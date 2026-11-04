@@ -12,6 +12,6 @@ description = "Diplomat bridge for the Campion C and C++ bindings"
 crate-type = ["lib", "staticlib", "cdylib"]
 
 [dependencies]
-campion-core = { path = "../campion-core" }
+campion-core = { path = "../../crates/campion-core" }
 diplomat = "=0.17.0"
 diplomat-runtime = "=0.16.1"

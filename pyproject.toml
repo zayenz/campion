@@ -37,14 +37,14 @@ dev = [
 ]
 
 [tool.maturin]
-manifest-path = "crates/campion-python/Cargo.toml"
-python-source = "python"
+manifest-path = "bindings/python/Cargo.toml"
+python-source = "bindings/python"
 module-name = "campion._campion"
 features = ["pyo3/extension-module"]
-exclude = ["python/campion/__pycache__/**", "**/*.pyc"]
+exclude = ["bindings/python/campion/__pycache__/**", "**/*.pyc"]
 
 [tool.pytest.ini_options]
-testpaths = ["python/tests"]
+testpaths = ["bindings/python/tests"]
 
 [tool.ruff]
 target-version = "py311"

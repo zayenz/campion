@@ -16,5 +16,5 @@ test = false
 doctest = false
 
 [dependencies]
-campion-core = { path = "../campion-core" }
+campion-core = { path = "../../crates/campion-core" }
 pyo3 = "0.30"

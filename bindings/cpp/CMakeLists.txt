@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # Campion versions move in lockstep; take the version from the Cargo workspace.
-set(CAMPION_CARGO_TOML "${CMAKE_CURRENT_LIST_DIR}/../Cargo.toml")
+set(CAMPION_CARGO_TOML "${CMAKE_CURRENT_LIST_DIR}/../../Cargo.toml")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CAMPION_CARGO_TOML}")
 file(READ "${CAMPION_CARGO_TOML}" CAMPION_CARGO_TOML_CONTENT)
 if(NOT CAMPION_CARGO_TOML_CONTENT MATCHES "\nversion = \"([0-9]+\\.[0-9]+\\.[0-9]+)\"")
@@ -19,7 +19,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Corrosion)
 
 corrosion_import_crate(
-  MANIFEST_PATH "${CMAKE_CURRENT_LIST_DIR}/../crates/campion-ffi/Cargo.toml"
+  MANIFEST_PATH "${CMAKE_CURRENT_LIST_DIR}/Cargo.toml"
   CRATES campion-ffi
   CRATE_TYPES staticlib
 )

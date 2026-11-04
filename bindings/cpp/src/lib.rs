@@ -1,6 +1,6 @@
 //! Diplomat bridge for Campion's C ABI and header-only C++ API.
 //!
-//! The generated headers live in `cpp/include`; regenerate them with
+//! The generated headers live in `bindings/cpp/include`; regenerate them with
 //! `just ffi-generate` after changing this bridge.
 
 #[diplomat::bridge]

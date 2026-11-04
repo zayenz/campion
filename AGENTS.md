@@ -11,19 +11,20 @@ the user in plain language.
 
 Campion is a Rust library for combinatorial algorithms and solvers, with
 Python and C++ bindings. The workspace is still a skeleton: `campion-core`,
-`campion-python` and `campion-ffi` hold placeholder APIs that the overall
-structure plan will reshape.
+`campion-python` and `campion-ffi` hold placeholder APIs. The agreed structure
+is in `docs/architecture.md`, with its decisions in `docs/adr/`; follow it when
+adding crates. The PBQP solver plan is the zdev area `.zdev/pbqp`.
 
 - `campion-python` builds the `campion._campion` extension with PyO3 and
-  maturin. The typed Python package lives in `python/campion`. Keep the
-  `.pyi` stubs in step with the extension.
-- `campion-ffi` is a Diplomat bridge. Diplomat generates the C ABI and the
-  header-only C++ API in `cpp/include/campion`. Treat those headers as build
-  output: change the bridge, then run `just ffi-generate` and commit both.
-  The `diplomat_version` in the `justfile` must match the crate's `diplomat`
-  dependency.
-- `cpp/CMakeLists.txt` builds the static library through Corrosion and exports
-  `Campion::campion` (C++23).
+  maturin from `bindings/python`. The typed Python package lives in
+  `bindings/python/campion`. Keep the `.pyi` stubs in step with the extension.
+- `campion-ffi` in `bindings/cpp` is a Diplomat bridge. Diplomat generates the
+  C ABI and the header-only C++ API in `bindings/cpp/include/campion`. Treat
+  those headers as build output: change the bridge, then run
+  `just ffi-generate` and commit both. The `diplomat_version` in the `justfile`
+  must match the crate's `diplomat` dependency.
+- `bindings/cpp/CMakeLists.txt` builds the static library through Corrosion
+  and exports `Campion::campion` (C++23).
 - All crates, the Python package and the C++ project share the workspace
   version in `Cargo.toml`.
 

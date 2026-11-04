@@ -319,11 +319,6 @@ needs them.
 
 ## Follow-ups
 
-- The skeleton on `setup/workspace` puts the binding crates in
-  `crates/campion-python` and `crates/campion-ffi`, with top-level `python/`
-  and `cpp/` directories. They move to `bindings/python/` and `bindings/cpp/`,
-  updating the paths in the workspace manifest, `pyproject.toml`, the CMake
-  project and the justfile.
 - The skeleton's CMake project builds from source through Corrosion and
   requires C++23, matching the Iris C++ library. The prebuilt
   `find_package(Campion)` archive is still to be built, and the C++ baseline

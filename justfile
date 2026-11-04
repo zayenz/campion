@@ -1,13 +1,13 @@
 # Campion development commands. Run `just` to list them.
 
-# Keep in step with the diplomat dependency of crates/campion-ffi.
+# Keep in step with the diplomat dependency of bindings/cpp.
 diplomat_version := "0.17.0"
 diplomat_tool := justfile_directory() / "target/tools/bin/diplomat-tool"
 msrv := "1.88.0"
 cmake_build := "target/cmake"
 
-# Hand-written C++ sources; Diplomat owns cpp/include/campion.
-cpp_sources := "find cpp -type f -name '*.?pp' -not -path 'cpp/include/campion/*'"
+# Hand-written C++ sources; Diplomat owns bindings/cpp/include/campion.
+cpp_sources := "find bindings/cpp -type f -name '*.?pp' -not -path 'bindings/cpp/include/campion/*'"
 
 [private]
 default:
@@ -19,7 +19,7 @@ check: rust python cpp
 # Format Rust, Python and C++ sources in place.
 fmt: python-env
     cargo fmt --all
-    uv run --locked --no-sync ruff format python
+    uv run --locked --no-sync ruff format bindings/python
     {{ cpp_sources }} | xargs uv run --locked --no-sync clang-format -i
 
 # Check the Rust workspace: format, Clippy, tests and docs.
@@ -36,14 +36,14 @@ msrv:
 # Build the Python extension in place and check the Python package.
 python: python-env
     uv run --locked --no-sync maturin develop --locked
-    uv run --locked --no-sync ruff format --check python
-    uv run --locked --no-sync ruff check python
-    uv run --locked --no-sync ty check python
+    uv run --locked --no-sync ruff format --check bindings/python
+    uv run --locked --no-sync ruff check bindings/python
+    uv run --locked --no-sync ty check bindings/python
     uv run --locked --no-sync pytest -q
 
 # Build and test the C++ interface, then check formatting and clang-tidy.
 cpp: ffi-check python-env
-    cmake -S cpp -B {{ cmake_build }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+    cmake -S bindings/cpp -B {{ cmake_build }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
     cmake --build {{ cmake_build }}
     ctest --test-dir {{ cmake_build }} --output-on-failure
     {{ cpp_sources }} | xargs uv run --locked --no-sync clang-format --dry-run --Werror
@@ -51,14 +51,14 @@ cpp: ffi-check python-env
 
 # Regenerate the C++ headers from the campion-ffi bridge.
 ffi-generate: diplomat-tool
-    rm -rf cpp/include/campion
-    cd crates/campion-ffi && {{ diplomat_tool }} cpp ../../cpp/include/campion --entry src/lib.rs --config-file config.toml --silent
+    rm -rf bindings/cpp/include/campion
+    cd bindings/cpp && {{ diplomat_tool }} cpp include/campion --entry src/lib.rs --config-file config.toml --silent
 
 # Check that the committed C++ headers match the campion-ffi bridge.
 ffi-check: diplomat-tool
     rm -rf target/ffi-check
-    cd crates/campion-ffi && {{ diplomat_tool }} cpp ../../target/ffi-check --entry src/lib.rs --config-file config.toml --silent
-    diff -r target/ffi-check cpp/include/campion
+    cd bindings/cpp && {{ diplomat_tool }} cpp ../../target/ffi-check --entry src/lib.rs --config-file config.toml --silent
+    diff -r target/ffi-check bindings/cpp/include/campion
 
 [private]
 diplomat-tool:

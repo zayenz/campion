@@ -7,5 +7,5 @@ Checks: >
   -readability-identifier-length,
   -readability-magic-numbers
 WarningsAsErrors: '*'
-# Diplomat generates the headers under cpp/include/campion.
-ExcludeHeaderFilterRegex: '.*/cpp/include/campion/.*'
+# Diplomat generates the headers under bindings/cpp/include/campion.
+ExcludeHeaderFilterRegex: '.*/bindings/cpp/include/campion/.*'
