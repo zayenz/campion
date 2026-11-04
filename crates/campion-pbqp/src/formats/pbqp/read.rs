@@ -7,23 +7,20 @@ use std::collections::HashMap;
 use std::iter::Skip;
 use std::vec;
 
-use gecode_iris::{Data, Failure, Params, iris};
+use gecode_iris::{Data, Params, iris};
 
-use super::cost::{CostFormat, parse_cost};
-use super::{FileCost, ReadError, ReadErrorKind, needs_escape};
-use crate::{BuildError, Instance, InstanceBuilder, MatrixId, NodeId};
+use super::needs_escape;
+use crate::formats::cost::{CostFormat, parse_cost};
+use crate::formats::{
+    FileCost, ReadError, ReadErrorKind, SEPARATORS, data_lines, int_at, layout_error, whole_file_error, word,
+};
+use crate::{Instance, InstanceBuilder, MatrixId, NodeId};
 
 /// The name Iris gives the input in its messages.
 const ORIGIN: &str = "pbqp";
 
 /// The lines before the first node: version, cost and the three counts.
 const HEADER_LINES: usize = 5;
-
-/// The bytes that separate tokens in Iris.
-const SEPARATORS: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
-
-/// The bytes that may indent a comment in Iris.
-const LINE_BLANKS: [char; 3] = [' ', '\t', '\r'];
 
 const COMMENT: char = '#';
 const QUOTE: char = '"';
@@ -40,8 +37,8 @@ pub fn read<C: FileCost>(input: &[u8]) -> Result<Instance<C>, ReadError> {
 
 /// Reads an instance, with `digits` as the scale of an `i64` target.
 ///
-/// Returns [`BuildError::Digits`] inside a [`ReadError`] if `digits` is above
-/// 18 and the target is `i64`.
+/// Returns [`BuildError::Digits`](crate::BuildError::Digits) inside a
+/// [`ReadError`] if `digits` is above 18 and the target is `i64`.
 pub fn read_with_digits<C: FileCost>(input: &[u8], digits: u32) -> Result<Instance<C>, ReadError> {
     read_at_scale(input, Some(digits))
 }
@@ -55,7 +52,7 @@ fn read_at_scale<C: FileCost>(input: &[u8], requested_digits: Option<u32>) -> Re
     let builder = C::builder(digits).map_err(whole_file_error)?;
     let mut records = Records {
         data: &data,
-        lines: data_lines(input).into_iter().skip(HEADER_LINES),
+        lines: data_lines(input, Some(COMMENT)).into_iter().skip(HEADER_LINES),
         format,
         digits,
         builder,
@@ -66,28 +63,6 @@ fn read_at_scale<C: FileCost>(input: &[u8], requested_digits: Option<u32>) -> Re
     records.builder.build().map_err(whole_file_error)
 }
 
-/// Maps an Iris failure to an error. Only language errors have a position.
-fn layout_error(failure: Failure) -> ReadError {
-    let (line, message) = match &failure {
-        Failure::Language(error) => (
-            error.input_location().and_then(|location| location.line),
-            error.message().to_owned(),
-        ),
-        other => (None, other.to_string()),
-    };
-    ReadError {
-        line,
-        kind: ReadErrorKind::Layout { message },
-    }
-}
-
-fn whole_file_error(error: BuildError) -> ReadError {
-    ReadError {
-        line: None,
-        kind: ReadErrorKind::Build(error),
-    }
-}
-
 fn cost_format(data: &Data) -> CostFormat {
     match word(data, "cost_type", &[]) {
         "int" => CostFormat::Int,
@@ -96,21 +71,6 @@ fn cost_format(data: &Data) -> CostFormat {
             digits: int(data, "digits") as u32,
         },
     }
-}
-
-/// Returns the line number, counted from one, of each line that Iris reads
-/// rather than skips. Iris has checked that the input is UTF-8.
-fn data_lines(input: &[u8]) -> Vec<usize> {
-    let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
-    let is_data = |line: &str| {
-        let is_blank = line.chars().all(|character| SEPARATORS.contains(&character));
-        !is_blank && !line.trim_start_matches(LINE_BLANKS).starts_with(COMMENT)
-    };
-    text.split('\n')
-        .enumerate()
-        .filter(|(_, line)| is_data(line))
-        .map(|(index, _)| index + 1)
-        .collect()
 }
 
 /// Walks the records of a file that Iris has accepted, in file order.
@@ -295,16 +255,4 @@ fn int(data: &Data, name: &str) -> i64 {
 
 fn count(data: &Data, name: &str) -> usize {
     int(data, name) as usize
-}
-
-fn int_at(data: &Data, name: &str, index: usize) -> usize {
-    data.value(name, &[index])
-        .and_then(|value| value.as_int())
-        .expect("the spec defines this integer for every record") as usize
-}
-
-fn word<'a>(data: &'a Data, name: &str, path: &[usize]) -> &'a str {
-    data.value(name, path)
-        .and_then(|value| value.as_str())
-        .expect("the spec defines this word")
 }

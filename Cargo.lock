@@ -84,6 +84,8 @@ dependencies = [
  "campion-pbqp",
  "gecode-iris",
  "proptest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,10 +1,168 @@
 //! Reading and writing instance files.
 //!
-//! Each submodule is one file format. Readers take the bytes of a file, because
+//! Each submodule is one file format, and all of them share [`ReadError`] and
+//! the cost types of [`FileCost`]. Readers take the bytes of a file, because
 //! `campion-runner` opens and decompresses files before they get here.
 
+use std::collections::HashMap;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use gecode_iris::{Data, Failure};
+
+use crate::{BuildError, NodeId};
+
+mod cost;
+pub mod papa;
 pub mod pbqp;
+pub mod pbqpgraph;
+
+pub use cost::FileCost;
 
 /// The decimal scale that a reader targeting `i64` gives to decimal and float
 /// costs, unless the caller chooses another.
 pub const DEFAULT_DIGITS: u32 = 6;
+
+/// The bytes that separate tokens in Iris.
+const SEPARATORS: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
+
+/// The bytes that may indent a comment in Iris.
+const LINE_BLANKS: [char; 3] = [' ', '\t', '\r'];
+
+/// The reason a file could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadError {
+    /// The line of the file, counted from one. It is `None` for a problem with
+    /// the file as a whole, such as costs that are too large to add up.
+    pub line: Option<usize>,
+    /// What went wrong.
+    pub kind: ReadErrorKind,
+}
+
+/// What went wrong while reading a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadErrorKind {
+    /// The file does not have the layout of the format.
+    Layout { message: String },
+    /// A cost is not written the way the format requires.
+    InvalidCost { token: String },
+    /// A cost does not fit the target cost type.
+    CostOutOfRange { token: String },
+    /// A cost has more fraction digits than the target's scale can hold.
+    CostPrecision { token: String },
+    /// A label is not a well-formed quoted string.
+    InvalidLabel { token: String },
+    /// A node line does not have the id of its position.
+    NodeOrder { expected: usize, found: usize },
+    /// Two nodes have the same id.
+    DuplicateNode { id: u64 },
+    /// An edge names a node that the file has not defined.
+    UnknownNode { id: u64 },
+    /// Two matrices have the same name.
+    DuplicateMatrix { name: String },
+    /// An edge names a matrix that the file does not define.
+    UnknownMatrix { name: String },
+    /// The model refused the instance.
+    Build(BuildError),
+}
+
+impl Display for ReadError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        if let Some(line) = self.line {
+            write!(formatter, "line {line}: ")?;
+        }
+        write!(formatter, "{}", self.kind)
+    }
+}
+
+impl Display for ReadErrorKind {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Layout { message } => write!(formatter, "{message}"),
+            Self::InvalidCost { token } => write!(formatter, "'{token}' is not a valid cost here"),
+            Self::CostOutOfRange { token } => write!(formatter, "the cost '{token}' is out of range"),
+            Self::CostPrecision { token } => {
+                write!(formatter, "the cost '{token}' has more digits than the target scale")
+            }
+            Self::InvalidLabel { token } => write!(formatter, "'{token}' is not a valid label"),
+            Self::NodeOrder { expected, found } => {
+                write!(formatter, "expected node {expected} but found node {found}")
+            }
+            Self::DuplicateNode { id } => write!(formatter, "the node {id} is defined twice"),
+            Self::UnknownNode { id } => write!(formatter, "there is no node {id}"),
+            Self::DuplicateMatrix { name } => write!(formatter, "the matrix '{name}' is defined twice"),
+            Self::UnknownMatrix { name } => write!(formatter, "there is no matrix '{name}'"),
+            Self::Build(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl Error for ReadError {}
+
+/// Maps an Iris failure to an error. Only language errors have a position.
+fn layout_error(failure: Failure) -> ReadError {
+    let (line, message) = match &failure {
+        Failure::Language(error) => (
+            error.input_location().and_then(|location| location.line),
+            error.message().to_owned(),
+        ),
+        other => (None, other.to_string()),
+    };
+    ReadError {
+        line,
+        kind: ReadErrorKind::Layout { message },
+    }
+}
+
+fn whole_file_error(error: BuildError) -> ReadError {
+    ReadError {
+        line: None,
+        kind: ReadErrorKind::Build(error),
+    }
+}
+
+/// Returns the line number, counted from one, of each line that Iris reads
+/// rather than skips, given the spec's `comment` prefix. Iris has checked that
+/// the input is UTF-8.
+fn data_lines(input: &[u8], comment: Option<char>) -> Vec<usize> {
+    let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
+    let is_data = |line: &str| {
+        let is_blank = line.chars().all(|character| SEPARATORS.contains(&character));
+        let is_comment = comment.is_some_and(|prefix| line.trim_start_matches(LINE_BLANKS).starts_with(prefix));
+        !is_blank && !is_comment
+    };
+    text.split('\n')
+        .enumerate()
+        .filter(|(_, line)| is_data(line))
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
+fn int_at(data: &Data, name: &str, index: usize) -> usize {
+    data.value(name, &[index])
+        .and_then(|value| value.as_int())
+        .expect("the spec defines this integer for every record") as usize
+}
+
+fn word<'a>(data: &'a Data, name: &str, path: &[usize]) -> &'a str {
+    data.value(name, path)
+        .and_then(|value| value.as_str())
+        .expect("the spec defines this word")
+}
+
+/// The model's nodes by the ids of a file whose ids need not be dense.
+#[derive(Default)]
+struct FileNodes(HashMap<u64, NodeId>);
+
+impl FileNodes {
+    fn insert(&mut self, id: u64, node: NodeId) -> Result<(), ReadErrorKind> {
+        match self.0.insert(id, node) {
+            Some(_) => Err(ReadErrorKind::DuplicateNode { id }),
+            None => Ok(()),
+        }
+    }
+
+    fn get(&self, id: u64) -> Result<NodeId, ReadErrorKind> {
+        self.0.get(&id).copied().ok_or(ReadErrorKind::UnknownNode { id })
+    }
+}

@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 use std::io;
 
-use super::cost::write_cost;
-use super::{FileCost, needs_escape};
+use super::needs_escape;
+use crate::formats::FileCost;
+use crate::formats::cost::write_cost;
 use crate::{Edge, Instance, Matrix, MatrixId, Node};
 
 /// Writes `instance` with its original costs.

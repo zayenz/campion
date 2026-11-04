@@ -2,7 +2,8 @@
 //! same, and malformed files name their line.
 
 use campion_core::Cost;
-use campion_pbqp::formats::pbqp::{FileCost, ReadError, ReadErrorKind, read, read_with_digits, write};
+use campion_pbqp::formats::pbqp::{read, read_with_digits, write};
+use campion_pbqp::formats::{FileCost, ReadError, ReadErrorKind};
 use campion_pbqp::generators::{Uniform, uniform};
 use campion_pbqp::{BuildError, Instance, InstanceBuilder, NodeId};
 use proptest::prelude::*;

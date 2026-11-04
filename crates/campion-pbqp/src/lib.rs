@@ -34,7 +34,8 @@
 //! seeded instance generators.
 //!
 //! The default `formats` feature adds [`formats::pbqp`], which reads and writes
-//! the native `.pbqp` text format.
+//! the native `.pbqp` text format, and readers for the compiler instances of
+//! [`formats::pbqpgraph`] (LLVM dumps) and [`formats::papa`] (pbqp-papa JSON).
 
 pub mod brute_force;
 mod builder;

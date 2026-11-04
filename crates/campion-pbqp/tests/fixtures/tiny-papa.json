@@ -1,0 +1,1 @@
+{"edges":[{"columns":2,"cost":["0","2","∞","0","5","1"],"rows":3,"source":10,"target":20},{"columns":2,"cost":["∞","0","0","∞"],"rows":2,"source":30,"target":20}],"meta":{"edgeCount":2,"nodeCount":3,"type":"INF unsigned short","version":1},"nodes":[{"cost":["4","∞","0"],"index":10},{"cost":["1","2"],"index":20},{"cost":["0","3"],"index":30}],"peo":[10,30,20]}

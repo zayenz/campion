@@ -1,0 +1,23 @@
+# The layout of a dump from LLVM's -pbqp-dump-graphs. campion-pbqp parses the
+# costs that this spec keeps as text. A dump has no counts, and Iris skips the
+# blank line after the nodes, so one repeat reads both kinds of record. Iris
+# needs every record to have the same scalars: a node is a record with no rows.
+format pbqpgraph
+
+type id = 0..4294967295
+type size = 1..2147483647
+
+repeat until eof {
+  let rows = 0
+  let cols = 0
+  let target = 0
+  let costs = ""
+  sections {
+    "{source:id} ({label}): [ {costs:rest}" optional last
+    "{source:id} ({label}) {rows:size} rows / {target:id} ({_}) {cols:size} cols:" optional last {
+      repeat rows {
+        line "[ {edge_row:rest}"
+      }
+    }
+  }
+}

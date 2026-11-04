@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-005"
 key = "compiler-converters"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,11 +26,19 @@ Read [the format notes](../background/instances-and-formats.md) and [the referen
 
 ## Done when
 
-- [ ] Both readers load their fixtures into the model.
-- [ ] The brute-force solver reproduces each fixture's hand-computed optimum and the checker accepts the result.
-- [ ] The pbqp-papa `"∞"` cost string and LLVM infinities map to infinite costs.
+- [x] Both readers load their fixtures into the model.
+- [x] The brute-force solver reproduces each fixture's hand-computed optimum and the checker accepts the result.
+- [x] The pbqp-papa `"∞"` cost string and LLVM infinities map to infinite costs.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added readers for LLVM .pbqpgraph dumps through an Iris spec and pbqp-papa JSON by hand, with synthetic fixtures whose hand-computed optima the brute-force solver reproduces and the checker accepts. Moved shared cost conversion and read errors up to the formats module.
+
+Validation:
+
+- just check; just msrv; cargo check -p campion-pbqp --no-default-features; zdev check pbqp; git diff --check; independent verifier pass on snapshot Wd01aab9d131a49a2

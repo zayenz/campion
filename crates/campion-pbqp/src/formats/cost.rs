@@ -13,14 +13,15 @@ const INFINITY_TOKEN: &str = "inf";
 /// 2^63. Every whole `f64` of smaller magnitude fits in `i64`.
 const I64_LIMIT: f64 = 9_223_372_036_854_775_808.0;
 
-/// A cost type the format can hold: `i64` or `f64`.
+/// A cost type that instance files can hold: `i64` or `f64`.
 pub trait FileCost: Cost + Conversion {}
 
 impl FileCost for i64 {}
 impl FileCost for f64 {}
 
-/// The meaning of a file's cost line. `cost int` and `cost decimal 0` allow the
-/// same costs, but only decimal and float costs scale to the default digits.
+/// How a file writes its costs. In a `.pbqp` file, `cost int` and `cost decimal 0`
+/// allow the same costs, but only decimal and float costs scale to the default
+/// digits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CostFormat {
     Int,

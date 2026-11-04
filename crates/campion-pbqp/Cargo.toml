@@ -10,12 +10,14 @@ readme = "../../README.md"
 
 [features]
 default = ["formats"]
-formats = ["dep:gecode-iris"]
+formats = ["dep:gecode-iris", "dep:serde", "dep:serde_json"]
 generators = []
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 gecode-iris = { git = "ssh://git@github.com/Gecode/iris.git", rev = "d9e39e3", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
 # Turns on `generators` for every test run, so that `just rust` covers them.
