@@ -1,0 +1,331 @@
+# Campion architecture
+
+This document records the overall structure of Campion: how the workspace is
+divided into crates, where the Python and C++ bindings sit, how experimental
+work is kept apart from stable work, and the shared infrastructure for formats,
+testing, benchmarking and proofs. The short records in [`adr/`](adr/README.md)
+give the reasons for each decision. The PBQP solver has its own plan.
+
+## Purpose
+
+Campion is a place to develop combinatorial algorithms and solvers side by
+side, as tested and benchmarked work: combinatorial optimisation, graphs,
+inference and, later, proofs. The core is Rust, with Python and C++ bindings.
+The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
+
+## Principles
+
+- **Library first.** Rust APIs come first: typed models, solvers and reusable
+  workspaces. Instance files, the command line, benchmarks and the bindings are
+  thin layers over the library.
+- **One crate per problem class.** A family crate holds one problem class: its
+  model, its formats and all of its solvers. Related problem classes get their
+  own crates and converters between them, rather than an early general model.
+- **Thin shared core.** Only vocabulary that every family uses goes in
+  `campion-core`. Shared building blocks such as graphs get their own
+  foundation crates.
+- **Crates appear when a consumer needs them.** The layout below names the
+  intended crates; each is created when the first piece of work needs it.
+- **No constraint programming engine.** Campion has no propagation framework
+  or search tree. Constraint programming belongs to vallmo, which may build on
+  Campion.
+
+## Crates and layers
+
+```
+            campion-cli   campion-bench   bindings (Python, C++)
+                   \           |           /
+                    campion-runner    campion (facade)
+                              \         /
+          family crates: campion-pbqp, …   (one per problem class)
+                              |
+   foundation crates: campion-graph, campion-proof, …
+                              |
+                         campion-core
+
+   campion-testkit: development-only, used by the tests of every layer
+```
+
+| Crate | Layer | Role | Published |
+|---|---|---|---|
+| `campion-core` | core | Shared vocabulary (below) | yes |
+| `campion-graph` | foundation | Graph data structures and graph algorithms | yes, when created |
+| `campion-proof` | foundation | VeriPB proof logging | yes, when created |
+| `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
+| `campion` | facade | Re-exports each family as `campion::<family>` behind a Cargo feature | yes |
+| `campion-runner` | tools | The uniform runner adapter and run record | yes |
+| `campion-cli` | tools | The `campion` binary | yes |
+| `campion-bench` | tools | Solver benchmarks over instance manifests | no |
+| `campion-testkit` | development | Differential testing harness and test helpers | no |
+| `campion-python` | bindings | The PyO3 extension `campion._campion` | no (ships as a wheel) |
+| `campion-ffi` | bindings | The Diplomat bridge for C and C++ | no (ships as a C++ package) |
+
+A crate may depend only on crates in lower layers. A family may depend on
+other families when the problems are related, for example to convert between
+them, as long as there are no cycles.
+
+### `campion-core`
+
+Core holds only what every family shares:
+
+- **Costs and values.** A `Cost` trait for ordered, additive costs with an
+  explicit infinity and defined overflow behaviour (checked or saturating),
+  implemented for exact integers (`i64`, and later `i128` or arbitrary
+  precision) and for `f64`. Exact integers are the primary choice; proofs
+  require them. Families are generic over `Cost`.
+- **Solving vocabulary.** Solve status and outcome (optimal, feasible,
+  infeasible, unknown), limits and budgets, cancellation, and statistics.
+- **Solution checking.** A trait for checking a claimed solution against its
+  model and recomputing its cost. Every family implements it.
+
+Core holds no graphs, file formats, generic solver traits, serialisation
+schemas or binding code.
+
+### Family crates
+
+A family crate is named `campion-<problem>`, for example `campion-pbqp`. It
+contains:
+
+- the model and its builder API;
+- its solvers, one module each, with concrete idiomatic APIs that use the core
+  vocabulary (there is no generic `Solver` trait);
+- solution checking for its model;
+- readers for the existing text formats of its problem, through Iris, and
+  hand-written writers (see [Instance formats](#instance-formats));
+- an exhaustive brute-force oracle for small instances;
+- instance generators;
+- its runner adapter;
+- experimental algorithms in an `experimental` module.
+
+Features of a family crate:
+
+| Feature | Enables | Default |
+|---|---|---|
+| `formats` | Iris readers and the writers | yes |
+| `runner` | The `campion-runner` adapter | no |
+| `generators` | Instance generators, shared by tests and benchmarks | no |
+| `proof` | Proof logging through `campion-proof` | no |
+| `experimental` | The `experimental` module | no |
+
+### Embedding in other solvers
+
+Algorithms that other solvers reuse inside their own loops, such as matching,
+flows and PBQP bounds inside vallmo propagators, expose embeddable APIs:
+
+- reusable workspaces with no allocation per call;
+- incremental updates where the algorithm supports them;
+- deterministic results;
+- no global state.
+
+## Runner and command line
+
+Library APIs stay concrete. Harnesses drive every solver through
+`campion-runner` instead. It defines an adapter trait (instance in; outcome,
+statistics and certificate out) and a versioned JSON run record. Each family
+implements the adapter behind its `runner` feature. The runner opens files and
+decompresses them (gzip, xz, zstd) before passing the text to the family's
+reader.
+
+`campion-cli` builds a single `campion` binary with a subcommand per family,
+for example `campion pbqp solve instance.pbqp`. `campion-bench` uses the same
+runner, so a command-line run and a benchmark run of a solver behave alike.
+
+## Instance formats
+
+Campion reads text instance files with [Iris](https://github.com/Gecode/iris),
+the declarative reader-spec language from Gecode. The aim is to read existing
+formats easily and to share that work with Gecode:
+
+- A family crate owns the reader specs (`.iris` files) for the formats of its
+  problem, in its `formats/` directory, and checks them at compile time with
+  the `gecode_iris::iris!` macro. It maps the Iris data to its model.
+- If Iris's format library already has a spec for a format, the family uses
+  it. General formats that Campion needs, such as DIMACS graph formats, are
+  contributed to that library.
+- Iris reads text only. Writers, and any binary formats, are hand-written in
+  the family crate.
+- C++ and Python users can read the same formats with the Iris C++ and Python
+  libraries and the same reader specs.
+
+## Bindings
+
+### Python
+
+One PyO3 extension crate, `campion-python`, builds `campion._campion`. Each
+family has a binding module inside it, exposed as `campion.pbqp`,
+`campion.graph` and so on, with typed Python wrappers and stubs on top. There
+is one wheel, named `campion`. One extension is needed because separately
+compiled extensions cannot share Rust types: a `campion.graph.Graph` must be
+the same type when it is passed to `campion.pbqp`.
+
+### C++
+
+One bridge crate, `campion-ffi`, uses
+[Diplomat](https://github.com/rust-diplomat/diplomat) to generate a C ABI, a C
+header and a header-only C++ API over it. The C++ API has RAII handles, string
+views and spans, optional values, result types instead of exceptions, and
+callbacks. There is one library for every family, with a header directory per
+family (`campion/pbqp/…`). One library is needed because shared types such as
+graphs must be one opaque type, and because several Rust static libraries in
+one program conflict.
+
+- The Diplomat version is pinned and the generated headers are committed. A
+  check regenerates them and compares the result.
+- Panics are caught at the boundary and returned as errors.
+- Generic APIs are fixed to concrete types at the boundary, for example `i64`
+  and `f64` costs.
+- If Diplomat gets in the way of one function, that function can drop to
+  plain `extern "C"` code.
+
+A C++ consumer links one CMake target:
+
+```cmake
+find_package(Campion REQUIRED)
+target_link_libraries(my_solver PRIVATE Campion::campion)
+```
+
+Releases ship prebuilt archives (`include/`, a static library and
+`lib/cmake/Campion/CampionConfig.cmake`), so C++ consumers need no Rust
+toolchain. Building from source through Corrosion remains available to anyone
+who has Rust. Conan and pkg-config packages can follow; vcpkg would need Rust
+on the build machine and is not planned.
+
+### What bindings expose
+
+Bindings expose preview and stable algorithms, and mark preview ones as such.
+They never expose experimental algorithms.
+
+## Maturity
+
+Every algorithm has one of three maturity levels:
+
+| Level | Meaning | Gate to enter |
+|---|---|---|
+| experimental | Being explored; may change or disappear | An entry in the registry naming its source or paper; tests against the family's oracle on small instances; a runner adapter |
+| preview | Usable and measured; the API may still change | Property and cross-check tests; recorded results on the family's benchmark set; a documentation page; reachable from the command line |
+| stable | Supported | A reviewed API; Python and C++ bindings; semantic-versioning guarantees |
+
+- The registry is one file, `algorithms.toml` at the repository root, with an
+  entry per algorithm: identifier, family, module path, maturity level and
+  source. A test keeps it consistent with the code.
+- Experimental code lives in its own family's crate under `experimental::`,
+  behind the `experimental` feature. It is never in default features, the
+  bindings or the facade's defaults. There is no cross-family "misc" or
+  "experimental" crate.
+- An experimental algorithm that breaks CI is fixed or deleted. Deleted code
+  remains in the git history.
+- A new family crate stays unpublished until it has a preview algorithm. The
+  facade's default features enable the published families.
+
+## Versioning and releases
+
+All published crates, the `campion` wheel and the C++ archive share one
+version, as in Zincite. Before 1.0, a breaking change bumps the minor version.
+One changelog has a section per family.
+
+## Testing
+
+- **`campion-testkit`** (unpublished) holds the differential-testing harness,
+  proptest helpers, seeded random-number conventions and certificate checks.
+- **Families** supply their own instance generators (behind `generators`) and
+  brute-force oracles.
+- **Tier 1, every CI run:** unit tests, and property tests against the
+  oracles.
+- **Tier 2, opt-in or nightly:** cross-checks against external reference
+  solvers run as subprocesses, such as toulbar2 or CP-SAT and MIP encodings,
+  and proof checking with VeriPB or CakePB.
+
+## Benchmarking
+
+- **Microbenchmarks** live in each crate's `benches/` directory and use divan.
+- **Solver benchmarks** run through `campion-bench`, which drives the runner
+  over instance sets declared in TOML manifests. A manifest entry gives the
+  instance's source URL, its checksum and its known optimum or best bound.
+- **Instances** are fetched into a local cache and never committed, apart from
+  tiny test instances.
+- **Results** are written as JSON-lines run records and compared between
+  commits.
+- Benchmarks are not part of ordinary CI.
+
+## Proofs and certificates
+
+- Every solver result can be checked as a solution certificate through the
+  core checking trait.
+- Proofs of optimality and infeasibility use pseudo-Boolean proof logging in
+  the VeriPB format. This is the format of the Gocht and McCreesh graph solvers
+  and the Glasgow constraint solver, and it has a formally verified checker,
+  CakePB.
+- `campion-proof` will provide OPB encoding helpers and a writer for proof
+  steps. It is built when the first family needs it, and families opt in with
+  their `proof` feature. Proofs require exact integer costs.
+
+## Relation to vallmo
+
+vallmo, the planned Rust constraint programming system, may depend on Campion.
+Campion never depends on vallmo. The code that turns Campion algorithms into
+propagators lives in vallmo. Campion's side of the bargain is the embeddable
+APIs described under [Embedding in other solvers](#embedding-in-other-solvers).
+
+## Repository layout
+
+```
+Cargo.toml              workspace
+algorithms.toml         maturity registry
+crates/
+  campion-core/
+  campion-graph/        when needed
+  campion-proof/        when needed
+  campion-pbqp/
+    formats/            Iris reader specs
+  campion/              facade
+  campion-runner/
+  campion-cli/          binary `campion`
+  campion-bench/
+  campion-testkit/
+bindings/
+  python/               crate campion-python and package campion
+  cpp/                  crate campion-ffi, generated headers, CMake package
+benchmarks/             instance manifests
+docs/
+  architecture.md
+  adr/
+```
+
+`pyproject.toml` stays at the repository root and points maturin at
+`bindings/python`. This layout has been tested with the workspace skeleton:
+the Diplomat header check, the CMake and ctest build, `maturin develop` and
+pytest, and a wheel built from the sdist all work.
+
+## Build order
+
+1. A thin slice: `campion-core`, `campion-pbqp` with one simple solver, Iris
+   reading, `campion-testkit` with the brute-force oracle, `campion-runner`
+   and `campion-cli`.
+2. The same slice through the Python and C++ bindings, including the CMake
+   package, to test the binding boundaries before the APIs harden.
+3. `campion-bench` and the first instance manifests.
+4. Stronger PBQP solvers, following the PBQP plan.
+
+`campion-proof` and `campion-graph` are added when PBQP or a second family
+needs them.
+
+## Working conventions
+
+- `main` keeps a linear history. Branches are rebased onto `main` before they
+  land, and already-published branches are updated with
+  `git push --force-with-lease`.
+- Campion uses zdev for briefs and tasks. Once the workspace skeleton is on
+  `main`, a `structure` area takes the build-order tasks above.
+
+## Follow-ups
+
+- The skeleton on `setup/workspace` puts the binding crates in
+  `crates/campion-python` and `crates/campion-ffi`, with top-level `python/`
+  and `cpp/` directories. They move to `bindings/python/` and `bindings/cpp/`,
+  updating the paths in the workspace manifest, `pyproject.toml`, the CMake
+  project and the justfile.
+- The skeleton's CMake project builds from source through Corrosion and
+  requires C++23, matching the Iris C++ library. The prebuilt
+  `find_package(Campion)` archive is still to be built, and the C++ baseline
+  should be confirmed against the first C++ consumer.
+- Campion's crates.io releases wait for the published Iris crates.

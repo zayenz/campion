@@ -1,0 +1,28 @@
+# 0012. Generic costs, exact integers first
+
+## Status
+
+Accepted, 2026-11-04.
+
+## Context
+
+VeriPB proofs need exact integer coefficients, while some users, such as
+register allocators and MRF inference, have floating-point costs
+([campion-core](../architecture.md#campion-core)).
+
+## Decision
+
+Core defines a `Cost` trait: ordered, additive, with an explicit infinity and
+defined overflow behaviour. It is implemented for exact integers (`i64`, and
+later `i128` or arbitrary precision) and `f64`. Families are generic over
+`Cost`. Exact integers are the primary choice. The bindings expose fixed
+instantiations, such as `i64` and `f64`.
+
+## Consequences
+
+Both exact and floating-point users are served, but family code is generic, and
+proofs are available only with exact costs.
+
+## Alternatives considered
+
+Exact integers only, and numeric types chosen per family.
