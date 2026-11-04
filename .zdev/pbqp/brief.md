@@ -43,8 +43,9 @@ Observable success:
   cost functions and general WCSP modelling are out of scope. A converter may
   reject non-pairwise input or, later, binarise it.
 - This area does not decide Campion's crate structure, shared
-  infrastructure or binding mechanism. Those belong to the `plan/structure`
-  and `setup/workspace` work. Where this brief needs them, it states its
+  infrastructure or binding mechanism. Those belong to
+  `docs/architecture.md` and the `structure` area, which also records how the
+  two areas divide the work. Where this brief needs them, it states its
   assumptions under [Open questions](#open-questions).
 - The design must not copy LLVM's data structures. LLVM, KAPS and toulbar2
   are references and baselines, not templates.
@@ -284,7 +285,8 @@ have the same builder and solve semantics:
 
 Each stage ends with something measurable. The benchmark harness grows from
 S1 onwards, and the compiler-instance corpus is built in parallel with S1
-and S2.
+and S2. The `structure` area delivers benchmark harness v1 and the minimal
+bindings with the S0 brute-force solver; S1 extends both to its solvers.
 
 | Stage | Content | Exit criterion |
 | --- | --- | --- |

@@ -174,6 +174,7 @@ one program conflict.
 - Panics are caught at the boundary and returned as errors.
 - Generic APIs are fixed to concrete types at the boundary, for example `i64`
   and `f64` costs.
+- The C++ baseline is C++23, matching the Iris C++ library.
 - If Diplomat gets in the way of one function, that function can drop to
   plain `extern "C"` code.
 
@@ -298,12 +299,15 @@ pytest, and a wheel built from the sdist all work.
 
 ## Build order
 
-1. A thin slice: `campion-core`, `campion-pbqp` with one simple solver, Iris
-   reading, `campion-testkit` with the brute-force oracle, `campion-runner`
-   and `campion-cli`.
-2. The same slice through the Python and C++ bindings, including the CMake
+1. A thin slice: `campion-core`, `campion-pbqp` with its brute-force solver,
+   Iris reading, `campion-testkit`, `campion-runner` and `campion-cli`. The
+   brute-force solver is also the family's oracle, so the slice checks it
+   with the independent solution checker and known optima.
+2. `campion-bench` and the first instance manifests. These come before the
+   bindings because bindings expose only preview algorithms, and the preview
+   gate needs recorded benchmark results.
+3. The same slice through the Python and C++ bindings, including the CMake
    package, to test the binding boundaries before the APIs harden.
-3. `campion-bench` and the first instance manifests.
 4. Stronger PBQP solvers, following the PBQP plan.
 
 `campion-proof` and `campion-graph` are added when PBQP or a second family
@@ -319,8 +323,7 @@ needs them.
 
 ## Follow-ups
 
-- The skeleton's CMake project builds from source through Corrosion and
-  requires C++23, matching the Iris C++ library. The prebuilt
-  `find_package(Campion)` archive is still to be built, and the C++ baseline
-  should be confirmed against the first C++ consumer.
-- Campion's crates.io releases wait for the published Iris crates.
+- The skeleton's CMake project builds from source through Corrosion. The
+  prebuilt `find_package(Campion)` archive is still to be built.
+- Iris must be public and released before Campion goes up, and Campion's
+  crates.io releases wait for the published Iris crates.

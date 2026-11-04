@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "structure"
+title = "Campion structure"
+objective = "Build the crates, tools and binding paths in docs/architecture.md, proven by one PBQP solver running end to end from Rust, the CLI, Python and C++."
+mode = "trunk"
+lifecycle = "open"
