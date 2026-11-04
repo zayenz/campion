@@ -16,6 +16,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-pbqp"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+]
+
+[[package]]
 name = "campion-python"
 version = "0.0.0"
 dependencies = [

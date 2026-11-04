@@ -1,0 +1,12 @@
+[package]
+name = "campion-pbqp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Partitioned Boolean Quadratic Programming for Campion"
+readme = "../../README.md"
+
+[dependencies]
+campion-core = { path = "../campion-core" }

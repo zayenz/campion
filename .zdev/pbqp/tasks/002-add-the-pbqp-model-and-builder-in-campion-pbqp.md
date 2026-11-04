@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-002"
 key = "model"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,15 +26,23 @@ Read D3 and D4 in `.zdev/pbqp/brief.md` and "Family crates" in `docs/architectur
 
 ## Done when
 
-- [ ] A test builds an instance with shared matrices, labels, infinite costs and negative costs through the public builder.
-- [ ] Identical matrices and cost vectors are stored once.
-- [ ] Negative finite costs are normalised to non-negative costs plus an offset, and the caller's original cost is recoverable.
-- [ ] The builder rejects mismatched matrix dimensions and invalid node references with typed errors.
-- [ ] The builder enforces D2's finite-range rule, including normalisation offsets, and returns a typed error for an unsafe instance.
-- [ ] Original cost tables stay available to a checker after normalisation.
-- [ ] Parallel edges are supported, separately or by equivalent aggregation, and reversing an edge's endpoints transposes its matrix.
+- [x] A test builds an instance with shared matrices, labels, infinite costs and negative costs through the public builder.
+- [x] Identical matrices and cost vectors are stored once.
+- [x] Negative finite costs are normalised to non-negative costs plus an offset, and the caller's original cost is recoverable.
+- [x] The builder rejects mismatched matrix dimensions and invalid node references with typed errors.
+- [x] The builder enforces D2's finite-range rule, including normalisation offsets, and returns a typed error for an unsafe instance.
+- [x] Original cost tables stay available to a checker after normalisation.
+- [x] Parallel edges are supported, separately or by equivalent aggregation, and reversing an edge's endpoints transposes its matrix.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added crates/campion-pbqp with an immutable Instance and a fallible builder: shared vectors and matrices, labels, normalisation with original tables kept, typed build errors and the D2 finite-range check.
+
+Validation:
+
+- just check; just msrv; zdev check pbqp; git diff --check; independent verifier pass on snapshot Wdf37dccbdcb52bfd
