@@ -1,0 +1,9 @@
+[package]
+name = "campion-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared foundations for the Campion algorithms and solvers"
+readme = "../../README.md"
