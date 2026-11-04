@@ -11,6 +11,9 @@ description = "PyO3 bindings for Campion"
 [lib]
 name = "_campion"
 crate-type = ["cdylib"]
+# Tested from Python; a Rust test harness would need to link libpython.
+test = false
+doctest = false
 
 [dependencies]
 campion-core = { path = "../campion-core" }
