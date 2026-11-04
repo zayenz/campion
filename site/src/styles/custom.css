@@ -1,0 +1,109 @@
+/* Campion follows the zayenz.se project sites: Avenir prose, Georgia display
+   headings, charcoal surfaces. The accent is campion pink; see ../assets/README.md. */
+:root,
+:root[data-theme='dark'] {
+  --sl-font: 'Avenir Next', 'Century Gothic', sans-serif;
+  --sl-font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --sl-color-accent-low: #4a1029;
+  --sl-color-accent: #ff6fa6;
+  --sl-color-accent-high: #ffb3d0;
+  --sl-color-black: #11191f;
+  --sl-color-gray-6: #1b252d;
+  --sl-color-gray-5: #34404a;
+  --sl-color-gray-2: #dbdbdb;
+  --sl-color-gray-3: #a0a0a0;
+  --sl-content-width: 52rem;
+  --campion: #e0307a;
+  --campion-wine: #a3174d;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #fde4ee;
+  --sl-color-accent: #b31b58;
+  --sl-color-accent-high: #7a1038;
+  --sl-color-black: #fffdf9;
+  --sl-color-gray-2: #45403a;
+  --sl-color-gray-3: #61594f;
+  --sl-color-gray-6: #f1ede7;
+  --sl-color-gray-5: #d7d0c6;
+}
+.site-title img { width: 10rem; height: auto; }
+.hero { padding-block: 4rem 2rem; gap: 3rem; }
+.hero h1 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+  max-width: 13ch;
+}
+.hero img { max-width: 17rem; }
+.hero .tagline { max-width: 42ch; line-height: 1.65; }
+h2 { letter-spacing: -0.025em; }
+.project-note {
+  font-family: var(--sl-font-mono);
+  font-size: 0.8rem;
+  color: var(--sl-color-gray-2);
+  border-block: 1px solid var(--sl-color-hairline);
+  padding-block: 1rem;
+  margin-bottom: 3rem;
+}
+
+/* The backronym, with each initial in the accent colour. */
+.sl-markdown-content .backronym {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.25rem, 3.4vw, 1.6rem);
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  color: var(--sl-color-white);
+  border-left: 3px solid var(--campion);
+  padding-left: 1.25rem;
+  margin-block: 1.5rem;
+}
+.backronym b { color: var(--sl-color-accent); font-weight: 700; }
+
+/* A two-node PBQP instance: node cost vectors on either side of an edge matrix. */
+.pbqp {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem 1.5rem;
+  margin-block: 1.5rem;
+  padding: 1.5rem 1rem 1rem;
+  border-top: 3px solid var(--campion);
+  background: var(--sl-color-gray-6);
+  font-family: var(--sl-font-mono);
+  font-size: 0.9rem;
+}
+.sl-markdown-content .pbqp > * { margin-top: 0; }
+.pbqp .node, .pbqp .edge { display: grid; justify-items: center; gap: 0.5rem; }
+.pbqp .label { font-family: var(--sl-font); font-size: 0.8rem; color: var(--sl-color-gray-3); }
+.pbqp .cells { display: grid; gap: 3px; }
+.pbqp .node .cells { grid-template-columns: auto auto; }
+.pbqp .edge .cells { grid-template-columns: auto auto auto; }
+.pbqp .cells span { min-width: 2.25rem; padding: 0.35rem 0.5rem; text-align: center; background: var(--sl-color-black); }
+.pbqp .cells .head { background: none; color: var(--sl-color-gray-3); }
+.pbqp .cells .chosen { background: var(--campion); color: #ffffff; font-weight: 700; }
+.pbqp figcaption {
+  grid-column: 1 / -1;
+  font-family: var(--sl-font);
+  font-size: 0.85rem;
+  color: var(--sl-color-gray-2);
+  max-width: 44ch;
+  text-align: center;
+  justify-self: center;
+}
+
+.sl-link-card { border-radius: 0; border-top: 3px solid var(--sl-color-accent); box-shadow: none; }
+.sl-link-card:hover { border-color: var(--sl-color-accent-high); }
+.site-footer { border-top: 1px solid var(--sl-color-hairline); margin-top: 4rem; padding-block: 1.5rem; font-size: 0.875rem; }
+.site-footer a { color: var(--sl-color-accent); }
+.site-footer a:hover { color: var(--sl-color-accent-high); }
+:focus-visible { outline: 3px solid var(--sl-color-accent-high); outline-offset: 4px; }
+@media (max-width: 49.99rem) {
+  .hero { padding-top: 2rem; gap: 1.5rem; }
+  .hero img { max-width: 9rem; }
+  .hero h1 { font-size: clamp(2.5rem, 10vw, 3.7rem); }
+  .project-note { font-size: 0.7rem; }
+  .pbqp { grid-template-columns: auto auto; gap: 1rem; }
+  .pbqp .edge { grid-column: 1 / -1; grid-row: 2; }
+}

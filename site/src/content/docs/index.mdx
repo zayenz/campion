@@ -1,0 +1,114 @@
+---
+title: Campion
+description: Campion is a new Rust project for combinatorial algorithms and solvers, with Python and C++ bindings. Its first solver is for PBQP. Nothing is released yet.
+template: splash
+hero:
+  title: Algorithms and solvers for combinatorial problems.
+  tagline: Campion is a Rust library for combinatorial optimisation, graphs and inference, with Python and C++ bindings. Its first solver is for partitioned Boolean quadratic programming.
+  image:
+    file: ../../../../assets/campion-mark.svg
+  actions:
+    - text: What Campion is
+      link: '#what-campion-is'
+      icon: right-arrow
+    - text: Repository (private for now)
+      link: https://github.com/zayenz/campion
+      icon: github
+      variant: minimal
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+<div className="project-note">Started 4 November 2026 · Rust · Python · C++ · Early development · Nothing released</div>
+
+## What Campion is
+
+Campion is a project for the long-term development of algorithms and solvers.
+Its scope is combinatorial optimisation, graphs and inference,
+and later proofs.
+Each part should be specified clearly, tested thoroughly
+and measured on problems where it is meant to help.
+
+The core is written in Rust.
+Python and C++ bindings expose the same algorithms,
+so a solver can be called from a modelling script
+or embedded in an existing C++ system
+without being rewritten.
+
+## The first solver: PBQP
+
+The first solver is for partitioned Boolean quadratic programming (PBQP).
+A PBQP instance is a graph.
+Each node is a variable that chooses exactly one of a few alternatives,
+and each alternative has a cost.
+Each edge has a cost matrix with one entry
+for every combination of choices at its two ends.
+A solution picks one alternative per node,
+and the aim is the lowest total cost over all nodes and edges.
+
+<figure className="pbqp" aria-label="A PBQP instance with two nodes, u and v, joined by one edge">
+  <div className="node">
+    <span className="label">node u</span>
+    <div className="cells"><span className="head">a</span><span>1</span><span className="head">b</span><span className="chosen">3</span></div>
+  </div>
+  <div className="edge">
+    <span className="label">edge u–v</span>
+    <div className="cells"><span className="head"></span><span className="head">v=a</span><span className="head">v=b</span><span className="head">u=a</span><span>0</span><span>5</span><span className="head">u=b</span><span>2</span><span className="chosen">0</span></div>
+  </div>
+  <div className="node">
+    <span className="label">node v</span>
+    <div className="cells"><span className="head">a</span><span>4</span><span className="head">b</span><span className="chosen">0</span></div>
+  </div>
+  <figcaption>Choosing each node's cheapest alternative gives u=a, v=b at cost 1 + 0 + 5 = 6. The edge makes u=b, v=b cheaper, at 3 + 0 + 0 = 3.</figcaption>
+</figure>
+
+The small example shows why the problem is hard.
+The cheapest choice for one node depends on the choices of its neighbours,
+and in a large graph those dependencies interact.
+PBQP is best known from compilers,
+where it models register allocation and instruction selection
+for processors with irregular register sets.
+
+The name comes from the Boolean formulation.
+Each node's alternatives become a group of Boolean variables,
+exactly one of which is true,
+so the variables are partitioned into one group per node.
+
+## The name
+
+A campion is a meadow flower of the genus *Silene*.
+Red campion, *Silene dioica*,
+grows in meadows and along woodland edges across northern Europe.
+Its five petals are each deeply notched,
+which the logo draws as two facets per petal:
+one partition with two choices.
+The name also sounds like *champion*.
+
+It is also a backronym:
+
+<p className="backronym"><b>C</b>ombinatorial <b>A</b>lgorithms, <b>M</b>odels, <b>P</b>roofs, <b>I</b>nference, <b>O</b>ptimisation and <b>N</b>etworks</p>
+
+The flower links Campion to
+[Gecode Iris](https://iris.gecode.dev/)
+and to vallmo, a planned constraint programming system in Rust.
+Vallmo is Swedish for poppy.
+
+## Status
+
+Campion has just started.
+Nothing has been released:
+there are no Rust crates, Python packages or C++ libraries to install,
+and every interface may change.
+The source is in the
+[zayenz/campion](https://github.com/zayenz/campion) repository on GitHub,
+which is private for now.
+This page will link to documentation and releases when they exist.
+
+## Related projects
+
+<CardGrid>
+  <LinkCard title="Zincite" description="Format, lint and query MiniZinc models and data." href="https://zayenz.se/zincite/" />
+  <LinkCard title="Zirium" description="Inspect, query and edit textual MLIR without linking LLVM." href="https://zayenz.se/zirium/" />
+  <LinkCard title="Zirql" description="A Rust library for query languages over native data." href="https://zayenz.se/zirql/" />
+  <LinkCard title="Gecode Iris" description="A declarative language for reading text instance files." href="https://iris.gecode.dev/" />
+</CardGrid>
