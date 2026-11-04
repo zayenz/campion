@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-003"
 key = "brute-force"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -26,16 +26,24 @@ Read D9 and the Testing section in `.zdev/pbqp/brief.md`. The brute-force solver
 
 ## Done when
 
-- [ ] The solver returns the optimum for fixtures with hand-computed optima, including negative costs and infinite costs.
-- [ ] An instance where every assignment costs infinity returns `Infeasible`.
-- [ ] The solver refuses instances above a stated enumeration limit rather than running without end, and it honours the core limits.
-- [ ] Property tests show the checker agrees with the solver on generated instances for `i64` and `f64`.
-- [ ] Metamorphic tests cover relabelling, adding a constant, splitting an edge and transposing an edge.
-- [ ] Checker tests reject incomplete and out-of-domain assignments, forbidden selections and wrong claimed costs.
-- [ ] Stopping on a limit never reports `Optimal` or `Infeasible` unless the search established that result.
+- [x] The solver returns the optimum for fixtures with hand-computed optima, including negative costs and infinite costs.
+- [x] An instance where every assignment costs infinity returns `Infeasible`.
+- [x] The solver refuses instances above a stated enumeration limit rather than running without end, and it honours the core limits.
+- [x] Property tests show the checker agrees with the solver on generated instances for `i64` and `f64`.
+- [x] Metamorphic tests cover relabelling, adding a constant, splitting an edge and transposing an edge.
+- [x] Checker tests reject incomplete and out-of-domain assignments, forbidden selections and wrong claimed costs.
+- [x] Stopping on a limit never reports `Optimal` or `Infeasible` unless the search established that result.
 
 ## Validation
 
 - Run `just check`.
 - Run `cargo test -p campion-pbqp --features generators`.
 - Run `just msrv`.
+
+## Result
+
+Added the brute-force solver and an independent checker in campion-pbqp, with an enumeration limit, core limits, seeded generators and property and metamorphic tests. Exempted the oracle from experimental placement in the architecture and ADR 0006.
+
+Validation:
+
+- just check; just msrv; cargo test -p campion-pbqp --features generators --locked; zdev check pbqp; git diff --check; independent verifier pass on snapshot W30a99f35b5516ff8

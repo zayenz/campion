@@ -25,10 +25,22 @@
 //! assert_eq!(instance.offset(), -2);
 //! # Ok::<(), campion_pbqp::BuildError>(())
 //! ```
+//!
+//! [`brute_force::solve`] finds an optimum of a small instance by trying every
+//! [`Assignment`]. It is also the family's oracle. `Instance` implements
+//! [`SolutionChecker`](campion_core::SolutionChecker), which recomputes a
+//! claimed solution from the original tables without using any solver and
+//! reports each problem as a [`Violation`]. The `generators` feature adds
+//! seeded instance generators.
 
+pub mod brute_force;
 mod builder;
+mod check;
+#[cfg(feature = "generators")]
+pub mod generators;
 mod intern;
 mod model;
 
 pub use builder::{BuildError, InstanceBuilder};
-pub use model::{Edge, EdgeId, Instance, Matrix, MatrixId, Node, NodeId, VectorId};
+pub use check::Violation;
+pub use model::{Assignment, Edge, EdgeId, Instance, Matrix, MatrixId, Node, NodeId, VectorId};

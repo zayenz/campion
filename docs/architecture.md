@@ -213,6 +213,11 @@ Every algorithm has one of three maturity levels:
   behind the `experimental` feature. It is never in default features, the
   bindings or the facade's defaults. There is no cross-family "misc" or
   "experimental" crate.
+- A family's brute-force oracle is exempt from that placement. Every family
+  crate needs its oracle, so it stays at its oracle module path, outside
+  `experimental::` and the `experimental` feature, at any maturity level. Its
+  level is still recorded in `algorithms.toml`, and the binding restrictions
+  and promotion gates still apply.
 - An experimental algorithm that breaks CI is fixed or deleted. Deleted code
   remains in the git history.
 - A new family crate stays unpublished until it has a preview algorithm. The

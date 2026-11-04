@@ -3,15 +3,15 @@
 # Tasks: pbqp
 
 - Total: 8
-- Ready: 2
+- Ready: 1
 - Blocked: 4
-- Done: 2
+- Done: 3
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [pbqp-001](tasks/001-add-the-cost-and-solving-vocabulary-to-campion-core.md) | Add the cost and solving vocabulary to campion-core | done | — |
 | [pbqp-002](tasks/002-add-the-pbqp-model-and-builder-in-campion-pbqp.md) | Add the PBQP model and builder in campion-pbqp | done | pbqp-001 |
-| [pbqp-003](tasks/003-add-the-brute-force-solver-and-independent-checker.md) | Add the brute-force solver and independent checker | ready | pbqp-002 |
+| [pbqp-003](tasks/003-add-the-brute-force-solver-and-independent-checker.md) | Add the brute-force solver and independent checker | done | pbqp-002 |
 | [pbqp-004](tasks/004-read-and-write-the-native-pbqp-format-through-iris.md) | Read and write the native .pbqp format through Iris | ready | pbqp-002 |
 | [pbqp-005](tasks/005-read-llvm-and-pbqp-papa-instances.md) | Read LLVM and pbqp-papa instances | blocked | pbqp-004, pbqp-003 |
 | [pbqp-006](tasks/006-read-and-write-pairwise-wcsp-files.md) | Read and write pairwise .wcsp files | blocked | pbqp-004, pbqp-003 |

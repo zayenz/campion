@@ -37,6 +37,9 @@ pub struct VectorId(pub(crate) usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MatrixId(pub(crate) usize);
 
+/// The chosen option of every node, ordered by node id.
+pub type Assignment = Vec<usize>;
+
 /// A dense matrix of costs in row-major order.
 #[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub struct Matrix<C> {

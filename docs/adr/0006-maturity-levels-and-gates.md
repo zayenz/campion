@@ -26,6 +26,11 @@ facade's defaults and the bindings. An experimental algorithm that breaks CI is
 fixed or deleted. A new family crate stays unpublished until it has a preview
 algorithm.
 
+A family's brute-force oracle is exempt from the module and feature placement,
+because every family crate needs its oracle. It stays at its oracle module path
+at any maturity level. The registry still records its level, and the binding
+restrictions and promotion gates still apply.
+
 ## Consequences
 
 Experiments share CI, oracles and benchmarks with the rest of their family, and

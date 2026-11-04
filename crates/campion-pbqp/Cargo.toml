@@ -8,5 +8,13 @@ repository.workspace = true
 description = "Partitioned Boolean Quadratic Programming for Campion"
 readme = "../../README.md"
 
+[features]
+generators = []
+
 [dependencies]
 campion-core = { path = "../campion-core" }
+
+[dev-dependencies]
+# Turns on `generators` for every test run, so that `just rust` covers them.
+campion-pbqp = { path = ".", features = ["generators"] }
+proptest = "1"
