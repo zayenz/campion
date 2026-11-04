@@ -326,7 +326,19 @@ workspace's standard Rust benchmarking tool.
 ### Structure and workspace
 
 These are assumptions about the work on `plan/structure` and
-`setup/workspace`, which own the decisions.
+`setup/workspace`, which own the decisions. Both have since landed, and
+`docs/architecture.md` settles some of the questions below:
+
+- Question 1: PBQP lives in `campion-pbqp`, the `Cost` trait is in
+  `campion-core`, generators sit behind a `generators` feature, and benchmarks
+  and the CLI go in `campion-bench` and `campion-cli`.
+- Question 3: the Python module is `campion.pbqp`, and the FFI boundary fixes
+  costs to `i64` and `f64`. The names of those instantiations are still open.
+- Question 5, in part: benchmark instances are listed in manifests, fetched
+  into a local cache and never committed. Where the self-built compiler suite
+  is hosted is still open.
+
+Questions 2 and 4 are still open.
 
 1. **Crate placement.** Does PBQP live in its own crate (for example
    `campion-pbqp`) on top of `campion-core`, or as a module in core? The
@@ -393,8 +405,7 @@ This is the area-level testing policy. Individual tasks may narrow it.
 ## Validation
 
 - Use the workspace's `just check`, which runs the Rust, Python and C++
-  checks. This assumes the `setup/workspace` skeleton lands as currently
-  drafted. Run `just msrv` when a change might affect the minimum supported
+  checks. Run `just msrv` when a change might affect the minimum supported
   Rust version.
 - Run `zdev check pbqp --format json`.
 
