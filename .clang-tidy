@@ -1,0 +1,11 @@
+Checks: >
+  bugprone-*,
+  modernize-*,
+  performance-*,
+  readability-*,
+  -modernize-use-trailing-return-type,
+  -readability-identifier-length,
+  -readability-magic-numbers
+WarningsAsErrors: '*'
+# Diplomat generates the headers under cpp/include/campion.
+ExcludeHeaderFilterRegex: '.*/cpp/include/campion/.*'

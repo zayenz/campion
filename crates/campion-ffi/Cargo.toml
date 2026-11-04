@@ -1,0 +1,17 @@
+[package]
+name = "campion-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Diplomat bridge for the Campion C and C++ bindings"
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+diplomat = "=0.17.0"
+diplomat-runtime = "=0.16.1"
