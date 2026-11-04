@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "pbqp"
+title = "PBQP solver"
+objective = "Build Campion's first solver: a research-grade, pluggable, parallel exact and heuristic PBQP solver with Python and C++ bindings."
+mode = "trunk"
+lifecycle = "open"
