@@ -102,13 +102,18 @@ guaranteed exactness, and only i64 results are certified. `f64` is supported
 but not certified. Python and C++ see two concrete graph and solver types
 selected by dtype.
 
-The following points are proposed and are to be confirmed in S0:
+Numeric rules:
 
-- i64 represents ∞ as a sentinel such as `i64::MAX`.
-- Construction rejects, or asks the caller to rescale, any instance whose
-  total finite cost range could overflow.
-- Float instances can be scaled to integers on import, with a recorded
-  precision.
+- i64 represents ∞ as `i64::MAX`.
+- Construction returns a typed error for any instance whose finite costs,
+  summed over its worst assignment together with the normalisation offset,
+  could reach the sentinel.
+- f64 uses IEEE infinity and compares costs exactly in S0. An f64 `Optimal`
+  means best under floating-point arithmetic, and it is never certified. S2
+  sets the tolerance for comparing against bounds.
+- A reader that targets i64 scales decimal and float costs by a power of ten
+  and records the digits on the instance. The default is 6 digits and the
+  caller can change it. A reader that targets f64 keeps the values.
 
 ### D3. ∞ and negative costs
 
@@ -273,8 +278,10 @@ have the same builder and solve semantics:
   - the lower bound;
   - statistics;
   - the certificate when available.
-- Python uses NumPy arrays for vectors and matrices and `math.inf` for ∞. The
-  int64 or float64 instantiation is chosen by dtype. Python callbacks reach
+- Python uses NumPy arrays for vectors and matrices. Float64 arrays use
+  `math.inf` for ∞, and int64 arrays use the constant `campion.pbqp.INF`, which
+  equals the i64 sentinel. The int64 or float64 instantiation is chosen by
+  dtype. Python callbacks reach
   the dyn escape hatch, including custom branchers and heuristics.
 - C++ gets observers for solutions and bounds at minimum. Custom C++
   branchers and heuristics are a stretch goal until Diplomat's callback
@@ -365,10 +372,9 @@ Questions 2 and 4 are still open.
    trailing, copying and hybrids, and the choice is made by measurement in
    S2 and S3. See
    [bounds-search-and-certification.md](background/bounds-search-and-certification.md#state-restoration).
-7. **i64 details.** What is the exact ∞ sentinel and the overflow policy, and
-   how is float-to-integer import scaled (D2)?
-8. **f64 semantics.** What tolerance applies when comparing against bounds,
-   and what does "optimal" mean for f64 results?
+7. **i64 details.** Settled in D2.
+8. **f64 bound tolerance.** What tolerance applies when comparing against
+   bounds? Decide this in S2. D2 settles what `Optimal` means for f64.
 9. **Hames & Scholz bounds.** Which bounds did the 2006 branch and bound
    use? Read the paper before S2 is finalised.
 10. **HBFS with work stealing.** How do HBFS's open-node queue and work
