@@ -1,0 +1,48 @@
+[build-system]
+requires = ["maturin==1.16.0"]
+build-backend = "maturin"
+
+[project]
+name = "campion"
+dynamic = ["version"]
+description = "Combinatorial algorithms, models, proofs, inference, optimisation and networks"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+authors = [{ name = "Zayenz" }]
+requires-python = ">=3.11,<3.15"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/zayenz/campion"
+Issues = "https://github.com/zayenz/campion/issues"
+
+[dependency-groups]
+dev = [
+    "maturin==1.16.0",
+    "pytest==9.2.0",
+    "ruff==0.17.3",
+    "ty==0.0.97",
+]
+
+[tool.maturin]
+manifest-path = "crates/campion-python/Cargo.toml"
+python-source = "python"
+module-name = "campion._campion"
+features = ["pyo3/extension-module"]
+exclude = ["python/campion/__pycache__/**", "**/*.pyc"]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+
+[tool.ruff]
+target-version = "py311"

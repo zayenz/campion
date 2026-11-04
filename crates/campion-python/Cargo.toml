@@ -1,0 +1,17 @@
+[package]
+name = "campion-python"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "PyO3 bindings for Campion"
+
+[lib]
+name = "_campion"
+crate-type = ["cdylib"]
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+pyo3 = "0.30"
