@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/campion-logo-light.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/campion-logo-dark.svg">
+    <img alt="Campion — a faceted red campion flower" src="assets/campion-logo-dark.svg" width="420">
+  </picture>
+</p>
+
 # Campion
 
 Campion is a Rust library for developing combinatorial algorithms and solvers,
@@ -19,6 +27,10 @@ tooling; it has no algorithms or stable API yet.
 | `crates/campion-core` | Rust core library |
 | `bindings/python` | PyO3 extension (`campion-python`) and the typed `campion` Python package |
 | `bindings/cpp` | Diplomat bridge (`campion-ffi`), generated header-only C++ API and CMake project |
+| `docs/` | [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md) |
+| `.zdev/` | Briefs and tasks, starting with the PBQP solver plan |
+| `assets/` | Logo, icons and social preview |
+| `site/` | The reference page at [zayenz.se/campion](https://zayenz.se/campion/) |
 
 ## Development
 
