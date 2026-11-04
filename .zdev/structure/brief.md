@@ -28,17 +28,15 @@ Observable success:
 
 This area owns everything shared between families:
 
-- the `campion-core` vocabulary, which must meet the `Cost` requirements in
-  decision D2 of the [PBQP brief](../pbqp/brief.md);
 - `campion-testkit`, `campion-runner`, `campion-cli`, `campion-bench` and the
   `campion` facade;
 - the shape of `bindings/python` and `bindings/cpp`, and the CMake package;
 - `algorithms.toml` and its consistency test.
 
-The `pbqp` area owns `campion-pbqp`: the model, formats, oracle, generators,
-solvers and runner adapter. Tasks here that need those parts wait on `pbqp`
-stage S0 tasks, and S0 tasks that need the core vocabulary wait on tasks here.
-Express both directions as task dependencies across the areas.
+The `pbqp` area owns `campion-pbqp` and, as its first consumer, the
+`campion-core` vocabulary: the model, formats, oracle, generators and solvers.
+Tasks here wait on `pbqp` stage S0 tasks through cross-area dependencies. `pbqp`
+S0 tasks never wait on this area, so the dependencies run one way.
 
 Non-goals:
 
@@ -60,7 +58,14 @@ The user settled these on 2026-11-04.
   adds Iris until Iris is public. Local `just check` remains the gate.
 - **First solver.** The thin slice uses the `pbqp` brute-force solver. It is
   also the family's oracle, so comparing the two proves nothing. Check it with
-  the independent solution checker and fixtures with known optima.
+  the independent solution checker and fixtures with known optima. Every family
+  has an oracle in its crate, so this one stays at its oracle module path
+  instead of under `experimental::`, and `algorithms.toml` carries its maturity
+  level.
+- **First manifest.** Public instances are too large for brute force, and the
+  public pbqp-papa samples are SPEC-derived. The first manifest therefore uses
+  generated instances. A generated entry records the generator, parameters,
+  seed and checksum in place of a source URL.
 - **Order.** Benchmarks come before bindings, as the architecture's build order
   now says. Bindings expose only preview algorithms, so the brute-force solver
   must pass the preview gate first: recorded benchmark results, a documentation
