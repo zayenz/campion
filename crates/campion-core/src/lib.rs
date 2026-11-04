@@ -1,8 +1,18 @@
 //! Shared foundations for Campion: Combinatorial Algorithms, Models, Proofs,
 //! Inference, Optimisation and Networks.
 //!
-//! The crate currently holds only a placeholder API that the Python and C++
-//! bindings use as a smoke test.
+//! Every problem family builds on the vocabulary in this crate: [`Cost`] for
+//! additive costs with an explicit infinity, [`Report`] and [`Limits`] for what
+//! a solve returns and how far it may run, and [`SolutionChecker`] for checking
+//! a claimed solution against its model.
+
+mod check;
+mod cost;
+mod solve;
+
+pub use check::{CheckError, SolutionChecker};
+pub use cost::Cost;
+pub use solve::{Limits, Outcome, Report, Solution, Statistics, Status};
 
 /// Returns the Campion version.
 ///

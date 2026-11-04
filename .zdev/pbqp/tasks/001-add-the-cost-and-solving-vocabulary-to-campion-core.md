@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-001"
 key = "core-vocabulary"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,12 +26,21 @@ blocked_by = []
 
 ## Done when
 
-- [ ] `Cost` is implemented for `i64` and `f64` with saturating addition with infinity, subtraction where infinity minus a finite cost stays infinity, comparison, zero and infinity.
-- [ ] Tests cover overflow at the sentinel and infinity arithmetic for both cost types.
-- [ ] Solve status covers optimal, feasible, infeasible and unknown, and an infeasible outcome cannot carry a cost.
-- [ ] The `i64` infinity sentinel is the value D2 states, and `f64` uses IEEE infinity.
+- [x] `Cost` is implemented for `i64` and `f64` with saturating addition with infinity, subtraction where infinity minus a finite cost stays infinity, comparison, zero and infinity.
+- [x] Tests cover overflow at the sentinel and infinity arithmetic for both cost types.
+- [x] Solve status covers optimal, feasible, infeasible and unknown, and an infeasible outcome cannot carry a cost.
+- [x] The `i64` infinity sentinel is the value D2 states, and `f64` uses IEEE infinity.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added the Cost trait for i64 and f64 and the solve outcome, limits, statistics and solution-checking vocabulary to campion-core. Independently verified.
+
+Validation:
+
+- just check passed
+- just msrv passed
