@@ -23,30 +23,26 @@ the favicon, and the link back to all projects.
 `dist/` holds the contents of `/campion/`;
 do not add another `campion` level when importing it.
 
-## Register the project (first publication only)
+## Registration and listing
 
 The personal site's import command only accepts projects listed in its
 `src/data/projects.ts` with `importedSite: true`.
-Before the first import, add an entry and copy the logo
-to `public/projects/campion-logo.svg`:
+Campion has been registered there since its first publication
+(zayenz.se commit `9c70744d`), with `listed: false`.
+The page, sitemap and analytics are live,
+but the projects page leaves Campion out.
+
+To list Campion on the projects page,
+remove `listed: false` from its entry and add the logo:
+copy `assets/campion-logo-dark.svg` to `public/projects/campion-logo.svg`
+and add these fields to the entry:
 
 ```ts
-{
-  slug: 'campion',
-  name: 'Campion',
-  summary: 'Combinatorial algorithms and solvers in Rust, with Python and C++ bindings.',
-  description:
-    'Optimisation, graphs and inference, with proofs to follow. The first solver is for PBQP. Early development; nothing is released yet.',
-  site: '/campion/',
-  importedSite: true,
   logo: '/projects/campion-logo.svg',
   logoWidth: 697,
   logoHeight: 180,
-}
 ```
 
-Copy `assets/campion-logo-dark.svg` as the project logo
-unless the projects page needs the light variant.
 Check `logoWidth` against the `viewBox` of the copied SVG.
 Add `repository: 'https://github.com/zayenz/campion'` when the repository
 becomes public.
@@ -56,11 +52,11 @@ becomes public.
 From a clean publication checkout of the personal site:
 
 ```sh
-npm run import:project -- --project campion --source /absolute/path/to/campion/site/dist --dry-run
-npm run import:project -- --project campion --source /absolute/path/to/campion/site/dist
+npm run import:project -- --project campion --source /absolute/path/to/campion/site/dist --dry-run --replace
+npm run import:project -- --project campion --source /absolute/path/to/campion/site/dist --replace
 ```
 
-Add `--replace` for later updates, once `public/campion/` exists.
+`public/campion/` already exists, so updates need `--replace`.
 The command checks canonical URLs and sitemaps,
 omits `404.html` because the personal site owns the error page,
 and places the output in `public/campion/`.
@@ -79,4 +75,4 @@ and the canonical URL is `https://zayenz.se/campion/`.
 
 To roll back, revert the import commit in the personal site
 and publish the revert through the same route.
-For a first publication this removes the directory.
+Reverting the first import (`9c70744d`) removes the directory and the registry entry.
