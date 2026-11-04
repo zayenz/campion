@@ -32,10 +32,15 @@
 //! claimed solution from the original tables without using any solver and
 //! reports each problem as a [`Violation`]. The `generators` feature adds
 //! seeded instance generators.
+//!
+//! The default `formats` feature adds [`formats::pbqp`], which reads and writes
+//! the native `.pbqp` text format.
 
 pub mod brute_force;
 mod builder;
 mod check;
+#[cfg(feature = "formats")]
+pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod intern;

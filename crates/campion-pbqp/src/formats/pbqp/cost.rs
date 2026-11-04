@@ -1,0 +1,224 @@
+//! How cost tokens and scales convert between a file and a cost type.
+
+use std::io;
+
+use campion_core::Cost;
+
+use super::ReadErrorKind;
+use crate::formats::DEFAULT_DIGITS;
+use crate::{BuildError, Instance, InstanceBuilder};
+
+const INFINITY_TOKEN: &str = "inf";
+
+/// 2^63. Every whole `f64` of smaller magnitude fits in `i64`.
+const I64_LIMIT: f64 = 9_223_372_036_854_775_808.0;
+
+/// A cost type the format can hold: `i64` or `f64`.
+pub trait FileCost: Cost + Conversion {}
+
+impl FileCost for i64 {}
+impl FileCost for f64 {}
+
+/// The meaning of a file's cost line. `cost int` and `cost decimal 0` allow the
+/// same costs, but only decimal and float costs scale to the default digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CostFormat {
+    Int,
+    Decimal { digits: u32 },
+    Float,
+}
+
+impl CostFormat {
+    /// Returns the most fraction digits an exact cost may have, or `None` if
+    /// costs are floats.
+    fn max_fraction(self) -> Option<u32> {
+        match self {
+            Self::Int => Some(0),
+            Self::Decimal { digits } => Some(digits),
+            Self::Float => None,
+        }
+    }
+}
+
+/// The conversions behind [`FileCost`]. This trait sits in a private module, so
+/// nothing outside the crate can implement `FileCost`.
+pub trait Conversion: Cost {
+    /// Returns the scale of an instance read from `format`, where `requested`
+    /// is the scale the caller asked for.
+    fn target_digits(format: CostFormat, requested: Option<u32>) -> u32;
+
+    /// Starts an instance with the scale from [`target_digits`](Self::target_digits).
+    fn builder(digits: u32) -> Result<InstanceBuilder<Self>, BuildError>;
+
+    /// Converts a finite cost token to this type at the scale `digits`.
+    fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind>;
+
+    /// Returns the cost line of an instance with the scale `digits`.
+    fn cost_line(digits: u32) -> String;
+
+    /// Writes a finite cost at the scale `digits`.
+    fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()>;
+}
+
+/// Converts a cost token, which may be infinity, to `C` at the scale `digits`.
+pub(super) fn parse_cost<C: FileCost>(token: &str, format: CostFormat, digits: u32) -> Result<C, ReadErrorKind> {
+    if token == INFINITY_TOKEN {
+        return Ok(C::INFINITY);
+    }
+    C::parse_finite(token, format, digits)
+}
+
+/// Writes a cost, which may be infinity, at the scale `digits`.
+pub(super) fn write_cost<C: FileCost>(cost: C, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+    if cost.is_infinite() {
+        return write!(out, "{INFINITY_TOKEN}");
+    }
+    cost.write_finite(digits, out)
+}
+
+impl Conversion for i64 {
+    fn target_digits(format: CostFormat, requested: Option<u32>) -> u32 {
+        requested.unwrap_or(match format {
+            CostFormat::Int => 0,
+            CostFormat::Decimal { .. } | CostFormat::Float => DEFAULT_DIGITS,
+        })
+    }
+
+    fn builder(digits: u32) -> Result<InstanceBuilder<Self>, BuildError> {
+        let mut builder = Instance::builder();
+        builder.set_digits(digits)?;
+        Ok(builder)
+    }
+
+    fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind> {
+        let cost = match format.max_fraction() {
+            Some(max_fraction) => ExactToken::parse(token, max_fraction)?.scaled(token, digits)?,
+            None => rounded(parse_float(token)?, token, digits)?,
+        };
+        // A finite cost must not turn into the infinity sentinel.
+        if cost.is_infinite() {
+            return Err(out_of_range(token));
+        }
+        Ok(cost)
+    }
+
+    fn cost_line(digits: u32) -> String {
+        match digits {
+            0 => "cost int".into(),
+            digits => format!("cost decimal {digits}"),
+        }
+    }
+
+    fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+        if digits == 0 {
+            return write!(out, "{self}");
+        }
+        let sign = if self < 0 { "-" } else { "" };
+        let digits = digits as usize;
+        // One digit more than the fraction, so that the whole part is never empty.
+        let magnitude = format!("{:0width$}", self.unsigned_abs(), width = digits + 1);
+        let (whole, fraction) = magnitude.split_at(magnitude.len() - digits);
+        write!(out, "{sign}{whole}.{fraction}")
+    }
+}
+
+impl Conversion for f64 {
+    fn target_digits(_format: CostFormat, _requested: Option<u32>) -> u32 {
+        0
+    }
+
+    fn builder(_digits: u32) -> Result<InstanceBuilder<Self>, BuildError> {
+        Ok(Instance::builder())
+    }
+
+    fn parse_finite(token: &str, format: CostFormat, _digits: u32) -> Result<Self, ReadErrorKind> {
+        if let Some(max_fraction) = format.max_fraction() {
+            ExactToken::parse(token, max_fraction)?;
+        }
+        parse_float(token)
+    }
+
+    fn cost_line(_digits: u32) -> String {
+        "cost float".into()
+    }
+
+    fn write_finite(self, _digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+        write!(out, "{self}")
+    }
+}
+
+/// A token of an exact cost format, split into its parts.
+struct ExactToken<'a> {
+    sign: &'a str,
+    whole: &'a str,
+    fraction: &'a str,
+}
+
+impl<'a> ExactToken<'a> {
+    /// Splits `token`, which may have at most `max_fraction` fraction digits.
+    fn parse(token: &'a str, max_fraction: u32) -> Result<Self, ReadErrorKind> {
+        let unsigned = token.trim_start_matches(['+', '-']);
+        let sign = &token[..token.len() - unsigned.len()];
+        let (whole, fraction) = unsigned
+            .split_once('.')
+            .map_or((unsigned, None), |(whole, fraction)| (whole, Some(fraction)));
+        let is_digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+        let is_valid = sign.len() <= 1
+            && is_digits(whole)
+            && fraction.is_none_or(|fraction| is_digits(fraction) && fraction.len() <= max_fraction as usize);
+        if !is_valid {
+            return Err(invalid(token));
+        }
+        Ok(Self {
+            sign,
+            whole,
+            fraction: fraction.unwrap_or(""),
+        })
+    }
+
+    /// Returns the cost times 10 to the power of `digits`, or an error if that
+    /// is not an integer in the range of `i64`. Nothing is rounded.
+    fn scaled(&self, token: &str, digits: u32) -> Result<i64, ReadErrorKind> {
+        let digits = digits as usize;
+        let fraction = self.fraction.trim_end_matches('0');
+        if fraction.len() > digits {
+            return Err(ReadErrorKind::CostPrecision { token: token.into() });
+        }
+        format!("{}{}{fraction:0<digits$}", self.sign, self.whole)
+            .parse()
+            .map_err(|_| out_of_range(token))
+    }
+}
+
+/// Parses a finite float. `str::parse` also accepts words such as `nan`, which
+/// the format does not.
+fn parse_float(token: &str) -> Result<f64, ReadErrorKind> {
+    let is_numeric = token
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'+' | b'-' | b'.' | b'e' | b'E'));
+    if !is_numeric {
+        return Err(invalid(token));
+    }
+    let value: f64 = token.parse().map_err(|_| invalid(token))?;
+    if !value.is_finite() {
+        return Err(out_of_range(token));
+    }
+    Ok(value)
+}
+
+/// Scales a float by 10 to the power of `digits` and rounds to the nearest integer.
+fn rounded(value: f64, token: &str, digits: u32) -> Result<i64, ReadErrorKind> {
+    let scaled = (value * 10_f64.powi(digits as i32)).round();
+    if scaled.abs() >= I64_LIMIT {
+        return Err(out_of_range(token));
+    }
+    Ok(scaled as i64)
+}
+
+fn invalid(token: &str) -> ReadErrorKind {
+    ReadErrorKind::InvalidCost { token: token.into() }
+}
+
+fn out_of_range(token: &str) -> ReadErrorKind {
+    ReadErrorKind::CostOutOfRange { token: token.into() }
+}

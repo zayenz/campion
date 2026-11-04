@@ -6,6 +6,10 @@ use campion_core::Cost;
 use crate::intern::Interner;
 use crate::model::{Edge, EdgeId, Instance, Matrix, MatrixId, Node, NodeId, VectorId};
 
+/// The largest decimal scale of an `i64` instance, because 10 to this power
+/// must fit in `i64`.
+const MAX_DIGITS: u32 = 18;
+
 impl<C: Cost> Instance<C> {
     /// Starts an empty instance.
     pub fn builder() -> InstanceBuilder<C> {
@@ -14,6 +18,7 @@ impl<C: Cost> Instance<C> {
             matrices: Interner::new(),
             nodes: Vec::new(),
             edges: Vec::new(),
+            digits: 0,
         }
     }
 }
@@ -28,6 +33,7 @@ pub struct InstanceBuilder<C> {
     matrices: Interner<Matrix<C>>,
     nodes: Vec<Node>,
     edges: Vec<Edge>,
+    digits: u32,
 }
 
 impl<C: Cost> InstanceBuilder<C> {
@@ -163,16 +169,33 @@ impl<C: Cost> InstanceBuilder<C> {
             vectors: self.vectors.into_items(),
             matrices: self.matrices.into_items(),
             offset,
+            digits: self.digits,
         })
     }
 
-    fn domain_size(&self, node: NodeId) -> Result<usize, BuildError> {
+    /// Returns the number of options of `node`.
+    pub(crate) fn domain_size(&self, node: NodeId) -> Result<usize, BuildError> {
         let costs = self
             .nodes
             .get(node.0)
             .ok_or(BuildError::UnknownNode(node))?
             .original_costs;
         Ok(self.vectors.items()[costs.0].len())
+    }
+}
+
+impl InstanceBuilder<i64> {
+    /// Records the decimal scale of the costs, which [`Instance::digits`]
+    /// reports. The costs themselves are not changed.
+    ///
+    /// Returns [`BuildError::Digits`] above 18, because 10 to the power of
+    /// `digits` must fit in `i64`.
+    pub fn set_digits(&mut self, digits: u32) -> Result<(), BuildError> {
+        if digits > MAX_DIGITS {
+            return Err(BuildError::Digits(digits));
+        }
+        self.digits = digits;
+        Ok(())
     }
 }
 
@@ -207,6 +230,8 @@ pub enum BuildError {
     /// The finite costs are so large that a sum could reach infinity or
     /// saturate.
     CostRange,
+    /// A decimal scale is above 18.
+    Digits(u32),
 }
 
 impl Display for BuildError {
@@ -239,6 +264,7 @@ impl Display for BuildError {
                 node.index()
             ),
             Self::CostRange => write!(formatter, "the finite costs are too large to add up safely"),
+            Self::Digits(digits) => write!(formatter, "{digits} digits is above the limit of {MAX_DIGITS}"),
         }
     }
 }
@@ -732,5 +758,23 @@ mod tests {
             [0.0, 1.5, f64::INFINITY]
         );
         assert_eq!(instance.offset(), -2.0);
+    }
+
+    #[test]
+    fn an_instance_keeps_the_digits_of_its_builder() {
+        let mut builder = Instance::<i64>::builder();
+        builder.set_digits(MAX_DIGITS).unwrap();
+        assert_eq!(builder.build().unwrap().digits(), MAX_DIGITS);
+
+        assert_eq!(Instance::<f64>::builder().build().unwrap().digits(), 0);
+    }
+
+    #[test]
+    fn digits_above_the_limit_are_refused() {
+        let mut builder = Instance::<i64>::builder();
+        assert_eq!(
+            builder.set_digits(MAX_DIGITS + 1),
+            Err(BuildError::Digits(MAX_DIGITS + 1))
+        );
     }
 }

@@ -3,13 +3,13 @@
 # Tasks: structure
 
 - Total: 10
-- Ready: 2
-- Blocked: 8
+- Ready: 3
+- Blocked: 7
 - Done: 0
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
-| [structure-001](tasks/001-add-campion-runner-and-the-pbqp-adapter.md) | Add campion-runner and the PBQP adapter | blocked | pbqp-003 (pbqp: done), pbqp-004 (pbqp: open) |
+| [structure-001](tasks/001-add-campion-runner-and-the-pbqp-adapter.md) | Add campion-runner and the PBQP adapter | ready | pbqp-003 (pbqp: done), pbqp-004 (pbqp: done) |
 | [structure-002](tasks/002-add-the-campion-binary-with-pbqp-solve.md) | Add the campion binary with pbqp solve | blocked | structure-001 |
 | [structure-003](tasks/003-add-campion-testkit-from-the-pbqp-test-helpers.md) | Add campion-testkit from the PBQP test helpers | ready | pbqp-003 (pbqp: done) |
 | [structure-004](tasks/004-add-the-campion-facade-crate.md) | Add the campion facade crate | ready | pbqp-003 (pbqp: done) |

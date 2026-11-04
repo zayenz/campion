@@ -174,6 +174,7 @@ pub struct Instance<C> {
     pub(crate) vectors: Vec<Vec<C>>,
     pub(crate) matrices: Vec<Matrix<C>>,
     pub(crate) offset: C,
+    pub(crate) digits: u32,
 }
 
 impl<C: Cost> Instance<C> {
@@ -251,5 +252,11 @@ impl<C: Cost> Instance<C> {
     /// scales, so recompute an `f64` cost from the original tables.
     pub fn offset(&self) -> C {
         self.offset
+    }
+
+    /// Returns the decimal scale of the costs: a stored cost is the real cost
+    /// times 10 to this power. It is zero unless the caller set it.
+    pub fn digits(&self) -> u32 {
+        self.digits
     }
 }

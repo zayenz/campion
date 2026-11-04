@@ -187,20 +187,7 @@ Eliminated nodes are restored by backpropagation at leaves.
   the same instances.
 - OpenGM hdf5 is deferred to S7.
 
-Below is a non-normative sketch of the format. S0 finalises the syntax.
-
-```text
-pbqp 1
-cost int                       # or: cost decimal <digits> | cost float
-node 0 "t1" : 10 0 0 inf       # optional labels; cost vector
-node 1 : 10 0 0 0
-matrix M 4 4                   # shared matrix, referenced by name
-0 0 0 0
-0 inf 0 0
-0 0 inf 0
-0 0 0 inf
-edge 0 1 M                     # or: edge 0 1 inline 4 4 <row-major costs>
-```
+The format is specified in `crates/campion-pbqp/formats/pbqp.md`.
 
 ### D9. Layered correctness, with VeriPB as a later stage
 

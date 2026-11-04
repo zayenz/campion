@@ -1,0 +1,43 @@
+# The layout of a native PBQP instance. pbqp.md specifies the format, and
+# campion-pbqp parses the costs and labels that this spec keeps as words.
+format pbqp
+
+comment "#"
+
+line "pbqp {version:1..1}"
+
+sections {
+  "cost int" optional last {
+    let cost_type = "int"
+    let digits = 0
+  }
+  "cost decimal {digits:0..18}" optional last {
+    let cost_type = "decimal"
+  }
+  "cost float" optional last {
+    let cost_type = "float"
+    let digits = 0
+  }
+}
+check defined(cost_type) "a cost line must follow the version line"
+
+line "nodes {node_count:0..2147483647}"
+line "matrices {matrix_count:0..2147483647}"
+line "edges {edge_count:0..2147483647}"
+
+repeat node_count {
+  line "node {node_id:0..<node_count} {node_tail:rest}"
+}
+
+repeat matrix_count {
+  line "matrix {matrix_name} {matrix_rows:1..2147483647} {matrix_cols:1..2147483647}"
+  check matrix_name != "inline" "a matrix cannot be named inline"
+  repeat matrix_rows {
+    list matrix_row: word until eol
+    check size(matrix_row) == matrix_cols "a matrix row has the wrong number of costs"
+  }
+}
+
+repeat edge_count {
+  line "edge {edge_first:0..<node_count} {edge_second:0..<node_count} {edge_tail:rest}"
+}
