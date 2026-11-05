@@ -1,0 +1,9 @@
+# Assignment [1, 1] is the optimum: 0.25 + 1.00 + 0.50 = 1.75.
+pbqp 1
+cost decimal 2
+nodes 2
+matrices 0
+edges 1
+node 0 1.50 0.25
+node 1 0.50 1.00
+edge 0 1 inline 0.00 2.00 1.50 0.50

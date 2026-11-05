@@ -1,0 +1,98 @@
+//! Opening and decompressing instance files.
+
+use std::fs;
+use std::io::{self, Read};
+use std::path::Path;
+
+use flate2::read::MultiGzDecoder;
+use lzma_rust2::XzReader;
+use ruzstd::decoding::StreamingDecoder;
+
+use crate::RunError;
+
+/// The decompressed content of an instance file.
+pub(crate) struct InstanceFile {
+    /// The file's extension, without any compression suffix.
+    pub(crate) format: String,
+    pub(crate) bytes: Vec<u8>,
+}
+
+/// Reads the file at `path` and decompresses it as its suffix says.
+pub(crate) fn open(path: &Path) -> Result<InstanceFile, RunError> {
+    let stored = fs::read(path).map_err(|source| RunError::Open {
+        path: path.to_owned(),
+        source,
+    })?;
+    let compression = Compression::of(path);
+    let format = compression
+        .format_of(path)
+        .ok_or_else(|| RunError::UnknownFormat { path: path.to_owned() })?;
+    let bytes = compression.decompress(stored).map_err(|source| RunError::Decompress {
+        path: path.to_owned(),
+        source,
+    })?;
+    Ok(InstanceFile { format, bytes })
+}
+
+#[derive(Clone, Copy)]
+enum Compression {
+    Plain,
+    Gzip,
+    Xz,
+    Zstd,
+}
+
+impl Compression {
+    fn of(path: &Path) -> Self {
+        match path.extension().and_then(|suffix| suffix.to_str()) {
+            Some("gz") => Self::Gzip,
+            Some("xz") => Self::Xz,
+            Some("zst") => Self::Zstd,
+            _ => Self::Plain,
+        }
+    }
+
+    /// Returns the extension of `path` once this compression's suffix is gone.
+    fn format_of(self, path: &Path) -> Option<String> {
+        let extension = match self {
+            Self::Plain => path.extension()?,
+            Self::Gzip | Self::Xz | Self::Zstd => Path::new(path.file_stem()?).extension()?,
+        };
+        extension.to_str().map(str::to_owned)
+    }
+
+    fn decompress(self, stored: Vec<u8>) -> io::Result<Vec<u8>> {
+        match self {
+            Self::Plain => Ok(stored),
+            Self::Gzip => read_all(MultiGzDecoder::new(stored.as_slice())),
+            Self::Xz => read_all(XzReader::new(stored.as_slice(), true)),
+            Self::Zstd => decompress_zstd(&stored),
+        }
+    }
+}
+
+fn read_all(mut reader: impl Read) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn decompress_zstd(mut input: &[u8]) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    // One decoder silently stops after its first frame, so each frame gets its
+    // own decoder.
+    while !input.is_empty() {
+        let mut frame = StreamingDecoder::new(&mut input).map_err(io::Error::other)?;
+        frame.read_to_end(&mut bytes)?;
+        // ruzstd reads a frame's checksum but never compares it.
+        let decoder = frame.into_frame_decoder();
+        let stored_checksum = decoder.get_checksum_from_data();
+        if stored_checksum.is_some() && stored_checksum != decoder.get_calculated_checksum() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "a zstd frame does not match its checksum",
+            ));
+        }
+    }
+    Ok(bytes)
+}

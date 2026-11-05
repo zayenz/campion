@@ -1,5 +1,5 @@
 [workspace]
-members = ["bindings/cpp", "bindings/python", "crates/campion-core", "crates/campion-pbqp"]
+members = ["bindings/cpp", "bindings/python", "crates/campion-core", "crates/campion-pbqp", "crates/campion-runner"]
 resolver = "3"
 
 [workspace.package]

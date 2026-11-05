@@ -62,7 +62,9 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 
 A crate may depend only on crates in lower layers. A family may depend on
 other families when the problems are related, for example to convert between
-them, as long as there are no cycles.
+them, as long as there are no cycles. A family's optional `runner` feature is
+the one exception: it depends on `campion-runner` to implement the adapter
+there, and `campion-runner` itself never depends on a family.
 
 ### `campion-core`
 

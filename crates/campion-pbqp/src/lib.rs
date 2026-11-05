@@ -39,6 +39,9 @@
 //! [`formats::wcsp`] and [`formats::cfn`], which read and write toulbar2's
 //! pairwise `.wcsp` and `.cfn` files, and [`formats::uai`], which reads pairwise
 //! UAI files and converts their probabilities to costs.
+//!
+//! The `runner` feature adds the `runner` module, whose adapter runs the
+//! brute-force solver through `campion-runner`.
 
 pub mod brute_force;
 mod builder;
@@ -49,6 +52,8 @@ pub mod formats;
 pub mod generators;
 mod intern;
 mod model;
+#[cfg(feature = "runner")]
+pub mod runner;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::Violation;

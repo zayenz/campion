@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-001"
 key = "runner"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -25,11 +25,19 @@ Read "Runner and command line" in `docs/architecture.md` and ADR 0002. The adapt
 
 ## Done when
 
-- [ ] A test runs the brute-force solver on a `.pbqp` fixture through the adapter and gets a run record.
-- [ ] Gzip, xz and zstd copies of the same fixture give the same result.
-- [ ] The run record carries a schema version and documents and tests instance identity, solver configuration and seed, status, cost and bound, statistics and elapsed time, and it defines how missing and infinite values are encoded.
+- [x] A test runs the brute-force solver on a `.pbqp` fixture through the adapter and gets a run record.
+- [x] Gzip, xz and zstd copies of the same fixture give the same result.
+- [x] The run record carries a schema version and documents and tests instance identity, solver configuration and seed, status, cost and bound, statistics and elapsed time, and it defines how missing and infinite values are encoded.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added campion-runner with the Adapter trait, run entry point, gzip, xz and zstd file opening and the schema-version-1 JSON run record, and a BruteForce adapter in campion-pbqp behind the runner feature.
+
+Validation:
+
+- just check; just msrv; cargo check -p campion-pbqp --no-default-features; cargo check -p campion-pbqp --no-default-features --features runner; zdev check structure; git diff --check; independent verifier pass on snapshot W509d4c7cf1beb077

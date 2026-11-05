@@ -26,6 +26,7 @@ tooling; it has no algorithms or stable API yet.
 | --- | --- |
 | `crates/campion-core` | Rust core library |
 | `crates/campion-pbqp` | PBQP model and builder |
+| `crates/campion-runner` | Uniform solver runner and JSON run record |
 | `bindings/python` | PyO3 extension (`campion-python`) and the typed `campion` Python package |
 | `bindings/cpp` | Diplomat bridge (`campion-ffi`), generated header-only C++ API and CMake project |
 | `docs/` | [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md) |
