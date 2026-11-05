@@ -146,10 +146,16 @@ impl GeneralMatchingWorkspace {
     /// Finds a maximum matching of `graph`, as
     /// [`maximum_matching`](super::maximum_matching) does, and keeps it here.
     pub fn maximum(&mut self, graph: &Graph) {
+        self.maximum_in(graph, View::ALL);
+    }
+
+    /// Finds a maximum matching of what `view` shows of `graph`, as
+    /// [`maximum`](Self::maximum) does. `view` must fit `graph`.
+    pub(super) fn maximum_in(&mut self, graph: &Graph, view: View<'_>) {
         self.mates.clear();
         self.reset(graph);
-        self.buckets.match_greedily(graph, View::ALL, &mut self.mates);
-        self.augment_to_maximum(graph, View::ALL);
+        self.buckets.match_greedily(graph, view, &mut self.mates);
+        self.augment_to_maximum(graph, view);
     }
 
     /// Finds a maximum matching of `graph` as [`maximum`](Self::maximum) does, but

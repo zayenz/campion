@@ -3,7 +3,8 @@ use std::iter::zip;
 use campion_core::{Cost, HalvableCost};
 
 use super::{
-    Blossom, Duals, GeneralMatchingWorkspace, LargestWeightedMatching, WeightError, WeightedInstance, WeightedMatching,
+    Blossom, Duals, GeneralMatching, GeneralMatchingWorkspace, LargestWeightedMatching, WeightError, WeightedInstance,
+    WeightedMatching,
 };
 use crate::assignment::fits_range;
 use crate::spanning::checked_total;
@@ -148,6 +149,24 @@ impl<C: HalvableCost> WeightedMatchingWorkspace<C> {
         }
     }
 
+    /// Takes the result of [`maximum_cardinality`](Self::maximum_cardinality) on negated
+    /// weights, on a graph with a perfect matching, and weighs it by the original `weights`.
+    ///
+    /// The matching comes from the run that found the barrier. That run keeps a maximum
+    /// seed, so on `i64` it is the matching of the solve. Rounding can leave an `f64` solve
+    /// short of perfect, and then that run has completed it.
+    pub(super) fn into_perfect(self, weights: &[C]) -> WeightedMatching<C> {
+        let duals = self.duals();
+        let GeneralMatching { mates, edges, .. } = self.cardinality.into_matching();
+        let weight = checked_total(edges.iter().map(|edge| weights[edge.index()])).expect(IN_RANGE);
+        WeightedMatching {
+            mates,
+            edges,
+            weight,
+            duals,
+        }
+    }
+
     fn solve(&mut self, graph: &Graph, weights: &[C], mode: Mode) -> Result<(), WeightError> {
         confirm_input(graph, weights)?;
         self.search.run(graph, weights, mode);
@@ -186,8 +205,9 @@ impl<C: HalvableCost> WeightedMatchingWorkspace<C> {
     }
 }
 
-/// Confirms that `weights` fits `graph` and is in range. Blossom ids run up to 2n in a
-/// `u32`, so this panics on a graph of 2³¹ nodes or more, before anything has changed.
+/// Confirms that `weights` fits `graph` and is in range, and returns the instance they
+/// make. Blossom ids run up to 2n in a `u32`, so this panics on a graph of 2³¹ nodes or
+/// more, before anything has changed.
 ///
 /// The rule is kW finite, for n nodes, W the largest magnitude of a usable weight, and k
 /// the product of 16 and n, rounded up to a power of two. Without the stop at a zero node
@@ -228,17 +248,20 @@ impl<C: HalvableCost> WeightedMatchingWorkspace<C> {
 /// weight needs only 6W for its duals, because D ≤ M, but its total still needs a factor
 /// of n / 2, so one rule serves both. The checks of [`WeightedInstance`] fit too, as their
 /// positive terms stay within (12n + 9)W, and a blossom needs n ≥ 3.
-fn confirm_input<C: Cost>(graph: &Graph, weights: &[C]) -> Result<(), WeightError> {
+pub(super) fn confirm_input<'a, C: Cost>(
+    graph: &'a Graph,
+    weights: &'a [C],
+) -> Result<WeightedInstance<'a, C>, WeightError> {
     assert!(
         graph.node_count() < 1 << 31,
         "blossom ids need a graph of under 2³¹ nodes"
     );
-    WeightedInstance::new(graph, weights)?;
+    let instance = WeightedInstance::new(graph, weights)?;
     let usable = zip(graph.edges(), weights)
         .filter(|&(&[first, second], weight)| first != second && !weight.is_infinite())
         .map(|(_, &weight)| weight);
     if fits_range(graph.node_count(), usable) {
-        Ok(())
+        Ok(instance)
     } else {
         Err(WeightError::Overflow)
     }

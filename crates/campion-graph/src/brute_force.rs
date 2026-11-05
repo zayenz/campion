@@ -156,9 +156,9 @@ fn largest_matching(ends: &[[u32; 2]], used: u64) -> u32 {
     size_without_edge.max(1 + largest_matching(rest, used | edge_nodes))
 }
 
-/// A matching of greatest weight, as an oracle found it.
+/// The best matching of an oracle's search, by the oracle's own measure.
 #[derive(Debug, Clone, PartialEq)]
-pub struct HeaviestMatching<C> {
+pub struct BestMatching<C> {
     /// The matched edges, in ascending id order.
     pub edges: Vec<EdgeId>,
     /// The total weight of `edges`.
@@ -189,7 +189,7 @@ pub struct HeaviestMatching<C> {
 /// saturating, so this returns [`ForestError::Overflow`] if that sum overflows, even when
 /// the matching's total would fit. It returns [`BruteForceError::TooManyEdges`] without
 /// searching if there are more than [`MAX_EDGES`] candidates.
-pub fn maximum_weight_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Result<HeaviestMatching<C>, BruteForceError> {
+pub fn maximum_weight_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Result<BestMatching<C>, BruteForceError> {
     best_matching(graph, weights, |with, without| with.weight > without.weight)
 }
 
@@ -207,13 +207,35 @@ pub fn maximum_weight_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Result<
 /// assert_eq!(matching.weight, 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn maximum_cardinality_matching<C: Cost>(
-    graph: &Graph,
-    weights: &[C],
-) -> Result<HeaviestMatching<C>, BruteForceError> {
+pub fn maximum_cardinality_matching<C: Cost>(graph: &Graph, weights: &[C]) -> Result<BestMatching<C>, BruteForceError> {
     best_matching(graph, weights, |with, without| {
         with.size > without.size || (with.size == without.size && with.weight > without.weight)
     })
+}
+
+/// Finds a perfect matching of least weight of `graph`, by trying every set of disjoint
+/// candidate edges, with the limits of [`maximum_weight_matching`]. Returns `None` if no
+/// such set covers every node.
+///
+/// ```
+/// use campion_graph::{EdgeId, Graph, brute_force};
+///
+/// let cycle = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+///
+/// let matching = brute_force::minimum_perfect_matching(&cycle, &[1, 3, 8, 4])?.unwrap();
+///
+/// assert_eq!(matching.edges, [EdgeId::new(1), EdgeId::new(3)]);
+/// assert_eq!(matching.weight, 7);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn minimum_perfect_matching<C: Cost>(
+    graph: &Graph,
+    weights: &[C],
+) -> Result<Option<BestMatching<C>>, BruteForceError> {
+    let best = best_matching(graph, weights, |with, without| {
+        with.size > without.size || (with.size == without.size && with.weight < without.weight)
+    })?;
+    Ok((2 * best.edges.len() == graph.node_count() as usize).then_some(best))
 }
 
 /// Returns the matching of the candidate edges that `is_better` prefers.
@@ -221,7 +243,7 @@ fn best_matching<C: Cost>(
     graph: &Graph,
     weights: &[C],
     is_better: fn(&PickedEdges<C>, &PickedEdges<C>) -> bool,
-) -> Result<HeaviestMatching<C>, BruteForceError> {
+) -> Result<BestMatching<C>, BruteForceError> {
     let candidates = Instance::new(graph, weights)?.candidates();
     if candidates.len() > MAX_EDGES {
         return Err(BruteForceError::TooManyEdges {
@@ -239,7 +261,7 @@ fn best_matching<C: Cost>(
     };
     let best = search.best_from(0, 0);
     let is_picked = |position: &usize| best.positions >> position & 1 == 1;
-    Ok(HeaviestMatching {
+    Ok(BestMatching {
         edges: (0..candidates.len())
             .filter(is_picked)
             .map(|position| candidates[position])

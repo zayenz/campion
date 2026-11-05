@@ -70,12 +70,28 @@ impl<'a> Instance<'a> {
         Ok(())
     }
 
+    /// Proves that no matching covers every visible node, with `barrier` as the
+    /// certificate. The bound of [`check_barrier`](Self::check_barrier) must fall short of
+    /// half the visible nodes, which is Tutte's condition, so this needs no matching.
+    pub fn check_no_perfect_matching(&self, barrier: &[NodeId]) -> Result<(), Violation> {
+        let is_in_barrier = self.marks_of(barrier)?;
+        let bound = self.matching_bound(&is_in_barrier, barrier.len());
+        let nodes = self.visible_nodes();
+        if 2 * bound >= nodes {
+            return Err(Violation::BarrierAllowsPerfect { bound, nodes });
+        }
+        Ok(())
+    }
+
     /// Returns the Tutte-Berge bound of a barrier of `barrier_size` nodes. There are at
     /// most as many odd components as visible nodes, so the subtraction cannot underflow.
     fn matching_bound(&self, is_in_barrier: &[bool], barrier_size: usize) -> usize {
+        (self.visible_nodes() + barrier_size - self.odd_components(is_in_barrier)) / 2
+    }
+
+    fn visible_nodes(&self) -> usize {
         let is_visible = |&node: &NodeId| self.view.shows_node(node);
-        let visible_nodes = (0..self.graph.node_count()).map(NodeId::new).filter(is_visible).count();
-        (visible_nodes + barrier_size - self.odd_components(is_in_barrier)) / 2
+        (0..self.graph.node_count()).map(NodeId::new).filter(is_visible).count()
     }
 
     /// Counts the components with an odd number of nodes among the visible nodes
@@ -191,6 +207,10 @@ pub enum Violation {
     CoverSize { cover: usize, matching: usize },
     /// The barrier bounds matchings at `bound` edges, which is not the matching's size.
     BarrierBound { bound: usize, matching: usize },
+    /// The barrier bounds matchings at `bound` edges, which is enough to cover `nodes`.
+    BarrierAllowsPerfect { bound: usize, nodes: usize },
+    /// The matching of this many edges leaves some of these `nodes` free.
+    NotPerfect { matching: usize, nodes: usize },
     /// The weight of this claimed edge is infinite, so the edge is absent.
     ForbiddenEdge { edge: EdgeId },
     /// The weights of the claimed edges have no total that the cost type can hold.
@@ -244,6 +264,15 @@ impl Display for Violation {
                     formatter,
                     "a barrier bounding matchings at {bound} edges does not fit a matching of {matching} edges"
                 )
+            }
+            Self::BarrierAllowsPerfect { bound, nodes } => {
+                write!(
+                    formatter,
+                    "a barrier bounding matchings at {bound} edges does not rule out covering {nodes} nodes"
+                )
+            }
+            Self::NotPerfect { matching, nodes } => {
+                write!(formatter, "a matching of {matching} edges does not cover {nodes} nodes")
             }
             Self::ForbiddenEdge { edge } => write!(formatter, "edge {} has an infinite weight", edge.index()),
             Self::TotalRange => write!(formatter, "the total weight overflows the cost type"),

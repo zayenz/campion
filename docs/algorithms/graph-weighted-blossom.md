@@ -8,17 +8,22 @@ or C++ interface yet.
 
 ## What it does
 
-The solver weighs the edges of any `Graph` and has two modes:
+The solver weighs the edges of any `Graph` and has three modes:
 
 - **Maximum weight.** `matching::maximum_weight_matching` returns a matching of
   greatest weight, of any size. This is the default mode.
 - **Maximum cardinality.** `matching::maximum_cardinality_matching` returns a heaviest
   matching among those with the most edges.
+- **Minimum perfect.** `matching::minimum_weight_perfect_matching` returns a perfect
+  matching of least weight, or reports that none exists. A perfect matching covers
+  every node.
 
 On the path 0-1-2-3 with weights 1, 10 and 1, maximum weight takes the middle edge, of
-weight 10. Maximum cardinality takes the two outer edges, of weight 2.
+weight 10. Maximum cardinality takes the two outer edges, of weight 2. On the four-cycle
+0-1-2-3 with weights 1, 3, 8 and 4 in order around it, minimum perfect takes the second
+and fourth edges, of weight 7, and maximum cardinality the other two, of weight 9.
 
-Both take a weight per edge, of any `HalvableCost`. That is `i64` for exact results.
+All take a weight per edge, of any `HalvableCost`. That is `i64` for exact results.
 With `f64` the result is a valid matching that may be suboptimal, as
 [Exactness](#exactness) explains. Each returns:
 
@@ -32,12 +37,19 @@ Maximum cardinality wraps these in a `LargestWeightedMatching`, which adds `barr
 the Gallai-Edmonds set of the finite edges. A check that passes with that set proves
 the size on `i64`, and on `f64` only as [Checking a result](#checking-a-result) says.
 
-`matching::WeightedMatchingWorkspace` runs the same solves on buffers that it keeps
+Minimum perfect returns a `PerfectMatchingOutcome`. `Optimal` holds the matching, whose
+`weight` is the total of the weights as given and whose `duals` are duals of the negated
+weights. `Infeasible` holds `barrier`, the Gallai-Edmonds set of the finite edges, which
+proves that no perfect matching exists. A missing perfect matching is an outcome and not
+an error, because it answers the question and comes with a proof.
+
+`matching::WeightedMatchingWorkspace` runs the first two modes on buffers that it keeps
 between calls. Once warm, it allocates nothing for a graph with no more nodes and no
 more edges than it has already seen. Its `duals` method allocates, so a caller who
-needs no proof does not pay for one.
+needs no proof does not pay for one. Minimum perfect has no workspace form, so each call
+allocates.
 
-Both modes are the primal-dual method in the form of Galil's survey. A stage grows
+The first two modes are the primal-dual method in the form of Galil's survey. A stage grows
 alternating trees from every free node at once. When no tight edge remains to follow,
 it moves the duals by the largest step they allow. A tight edge may label a node, close
 a blossom or join two trees, and the last of these augments the matching and ends the
@@ -45,6 +57,12 @@ stage. A stage that finds no augmenting path is the last.
 
 This takes O(n(n² + m)) time for n nodes and m edges, so O(n³) on a simple graph, and
 O(n + m) memory. No step recurses, however deep blossoms nest.
+
+Minimum perfect is a wrapper. It runs Edmonds' algorithm over the finite edges first, in
+O(nm α) time, and stops there if that matching is not perfect. Otherwise it negates the
+weights and runs maximum cardinality. A largest matching is then perfect, so a heaviest
+among the largest is a lightest perfect matching of the weights. It adds no constant to
+the weights, so its range is that of the other modes.
 
 `WeightedMatchingWorkspace::stages` returns how many stages the last solve ran, and
 `WeightedMatchingWorkspace::blossoms` how many blossoms it closed.
@@ -61,6 +79,8 @@ of van Rantwijk's `mwmatching.py`.
 - A self-loop is inert, whatever its weight.
 - Parallel edges stay distinct, and a matching uses at most one of them. A mate is an
   arc, so it says which one.
+- For minimum perfect, a node with only self-loops or absent edges rules out a perfect
+  matching. The empty graph has one, of no edges.
 
 The result is a function of the input, so a repeated call returns the same edges.
 Permuting the input can change which of several optima comes back. On `i64` the weight
@@ -77,6 +97,12 @@ stay exact in `f64` while kW, as [Errors](#errors) defines it, stays below 2⁵�
 every value in the solve is then an integer that `f64` holds. Otherwise treat the checks
 as advisory, as [Checking a result](#checking-a-result) says.
 
+Minimum perfect decides whether a perfect matching exists by counting alone, so its
+outcome is exact on `f64`, and an `Optimal` matching is always perfect. Its weight can
+fall short in the same way. Where rounding left the solve short of perfect, Edmonds'
+algorithm completes the matching. Its duals then need not certify the matching returned,
+and the rounded check may accept or refuse them.
+
 ## Errors
 
 `WeightError` gives the reason for a refusal:
@@ -89,16 +115,22 @@ For `Overflow`, write W for the largest magnitude of a weight on an edge that is
 neither infinite nor a self-loop, and k for 16n rounded up to a power of two. Then kW
 must be finite. On `i64`, W stays below 2⁵⁸ on two nodes, 2⁵⁰ on 512 and 2⁴⁹ on 1000.
 
+Minimum perfect applies this rule to the weights as given, before it negates them, so
+`-i64::MAX` and `i64::MIN` give `Overflow`. Negating them would give the infinite weight
+of an absent edge, and the edge would silently go. A refusal comes before any verdict
+of infeasible.
+
 A graph of 2³¹ nodes or more panics, because a blossom needs an id in a `u32`.
 
 The algorithm runs to completion, so it ignores `Limits`. An empty matching always
-exists, so the outcome through the runner is always optimal, never infeasible. Its
-`statistics.nodes` is zero, because it counts no search nodes.
+exists, so the first two modes are always optimal through the runner, never infeasible.
+Minimum perfect is infeasible when no perfect matching exists. Its `statistics.nodes` is
+zero, because it counts no search nodes.
 
 ## Checking a result
 
 `matching::WeightedInstance` borrows a graph and its weights, and it needs no solver.
-It has three checks, and they differ in what they prove.
+Its checks differ in what they prove.
 
 It implements `campion_core::SolutionChecker`, with a list of edge ids as the
 assignment and the total weight as the cost. This confirms that the edges are a
@@ -107,27 +139,35 @@ matching of that weight. It does not prove the matching optimal.
 On `i64`, `WeightedInstance::check_maximum_weight` proves a matching of greatest weight,
 from its edges and duals, and `WeightedInstance::check_maximum_cardinality` proves a
 heaviest matching among the largest. The second takes the barrier as well, because duals
-alone do not prove the size. The module documentation gives both arguments in full.
+alone do not prove the size. `WeightedInstance::check_minimum_perfect` proves a perfect
+matching of least weight, from its edges and the duals of the negated weights. The module
+documentation gives all three arguments in full.
 
-These checks are exact on `i64`. On `f64` they round too, so they are advisory: they
-can refuse a good result and accept a bad one. They are a proof only when the weights,
-the duals and their sums are integers below 2⁵³.
+These checks of duals are exact on `i64`. On `f64` they round too, so they are advisory:
+they can refuse a good result and accept a bad one. They are a proof only when the
+weights, the duals and their sums are integers below 2⁵³.
+
+`WeightedInstance::check_no_perfect_matching` proves an infeasible outcome from its
+barrier alone, by the Tutte-Berge bound. It counts nodes and adds no weights, so it is a
+proof on `f64` too.
 
 `matching::Violation` gives the reason for a refusal.
 
 ## The oracle
 
-`campion_graph::brute_force::maximum_weight_matching` and
-`campion_graph::brute_force::maximum_cardinality_matching` try every set of disjoint
-edges, and tests compare the solver with them. Above `MAX_EDGES`, which is 24 candidate
+`campion_graph::brute_force::maximum_weight_matching`,
+`campion_graph::brute_force::maximum_cardinality_matching` and
+`campion_graph::brute_force::minimum_perfect_matching` try every set of disjoint edges,
+and tests compare the solver with them. Above `MAX_EDGES`, which is 24 candidate
 edges, they return `TooManyEdges` without searching.
 
 ## When to use it
 
 Use it when edges have weights and the graph may have odd cycles. For an optimal
 assignment on a bipartite graph, use the assignment solver. When only the size matters,
-use Edmonds, whose O(nm α) bound is far better. Use `WeightedMatchingWorkspace` when you
-solve repeatedly, and the free functions otherwise. Prefer `i64` weights, and scale
+use Edmonds, whose O(nm α) bound is far better. Use minimum perfect when every node must
+be covered at least cost, as in the odd-node pairing of a route inspection problem. Use
+`WeightedMatchingWorkspace` when you solve repeatedly, and the free functions otherwise. Prefer `i64` weights, and scale
 fractional weights to integers, unless a near-optimal matching is enough.
 
 ## Command line
@@ -152,24 +192,37 @@ cost: 2
 assignment: 0 4
 ```
 
+```sh
+cargo run --release -p campion-cli -- graph matching --weighted --perfect crates/campion-graph/tests/fixtures/tiny-perfect.dimacs
+```
+
+```text
+status: Optimal
+cost: 7
+assignment: 4 5
+```
+
 `campion graph matching --weighted` reads a DIMACS `p edge` file, which may be
 compressed as `.gz`, `.xz` or `.zst`. The file needs an extension, but any extension
 will do. An edge with no cost has cost 1. Costs are `i64`, so results from the command
 line are exact.
 
-The `cost` line gives the matching's weight, which is the problem's objective value,
-and the problem maximises it. The `assignment` line lists the matched edges' ids, which
+The `cost` line gives the matching's weight, which is the problem's objective value.
+The problem maximises it, and `--perfect` minimises it. The `assignment` line lists the matched edges' ids, which
 count from zero in file order. An edge whose cost is `9223372036854775807` is infinite,
 so it is absent. The second edge of this file is infinite, and its ids still count it.
 
-`--max-cardinality` selects the second mode, and it needs `--weighted`. Without
-`--weighted` the command runs Edmonds and ignores finite costs.
+`--max-cardinality` selects the second mode and `--perfect` the third. Each needs
+`--weighted`, and they exclude each other. Without `--weighted` the command runs Edmonds
+and ignores finite costs.
 
 `--json` prints the run record instead of the summary. The record's
-`solver.configuration.mode` is `maximum_weight` or `maximum_cardinality`. `--help` lists
-the exit codes. An instance that cannot be read, or whose weights are out of range,
-prints an error and exits with code 1. The run record lists the matched edges, as the
-other matching commands do. The duals and the barrier come from the library.
+`solver.configuration.mode` is `maximum_weight`, `maximum_cardinality` or
+`minimum_perfect`. `--help` lists the exit codes. An instance that cannot be read, or
+whose weights are out of range, prints an error and exits with code 1. With `--perfect`,
+a graph with no perfect matching prints `status: Infeasible` and exits with code 3. The
+run record lists the matched edges, as the other matching commands do. The duals and the
+barrier come from the library.
 
 ## Rust
 
@@ -178,9 +231,10 @@ The crate is not published yet, so depend on it by path, or on the facade.
 ```rust
 use campion_core::{Solution, SolutionChecker};
 use campion_graph::matching::{
-    WeightedInstance, WeightedMatchingWorkspace, maximum_cardinality_matching, maximum_weight_matching,
+    PerfectMatchingOutcome, WeightedInstance, WeightedMatchingWorkspace, maximum_cardinality_matching,
+    maximum_weight_matching, minimum_weight_perfect_matching,
 };
-use campion_graph::{EdgeId, Graph};
+use campion_graph::{EdgeId, Graph, NodeId};
 
 let path = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
 let weights = [1, 10, 1];
@@ -205,13 +259,32 @@ assert_eq!(
 let mut workspace = WeightedMatchingWorkspace::new();
 workspace.maximum_weight(&path, &weights)?;
 assert_eq!(workspace.weight(), 10);
+
+let cycle = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+let weights = [1, 3, 8, 4];
+let instance = WeightedInstance::new(&cycle, &weights)?;
+let PerfectMatchingOutcome::Optimal(perfect) = minimum_weight_perfect_matching(&cycle, &weights)? else {
+    panic!("the cycle has a perfect matching");
+};
+assert_eq!(perfect.edges, [EdgeId::new(1), EdgeId::new(3)]);
+assert_eq!(perfect.weight, 7);
+assert_eq!(instance.check_minimum_perfect(&perfect.edges, &perfect.duals), Ok(()));
+
+let star = Graph::from_edges(4, &[1, 1, 1], &[0, 2, 3])?;
+let weights = [1, 1, 1];
+let instance = WeightedInstance::new(&star, &weights)?;
+let PerfectMatchingOutcome::Infeasible { barrier } = minimum_weight_perfect_matching(&star, &weights)? else {
+    panic!("a star of four nodes has no perfect matching");
+};
+assert_eq!(barrier, [NodeId::new(1)]);
+assert_eq!(instance.check_no_perfect_matching(&barrier), Ok(()));
 ```
 
 ## Benchmarks
 
 `benchmarks/graph-weighted-blossom.toml` holds three generated rings of cliques with 12,
 1,000 and 4,000 nodes and a 60-second time limit. It measures maximum weight mode,
-because a manifest has no solver parameters, and tests cover maximum cardinality mode.
+because a manifest has no solver parameters, and tests cover the other two modes.
 The large rings use cliques of five nodes and weights of 1 to 10, because odd cliques
 close far more blossoms than random graphs do. To run it:
 

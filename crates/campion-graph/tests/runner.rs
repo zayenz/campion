@@ -14,6 +14,11 @@
 //! 10, with an infinite edge and a heavy self-loop among its edges. So maximum weight mode
 //! takes edge 2 alone, and maximum cardinality mode edges 0 and 4.
 //!
+//! `tiny-perfect.dimacs` is a four-cycle with an infinite diagonal and a light self-loop.
+//! Its lighter perfect matching is edges 4 and 5, and its heavier one edges 0 and 2.
+//! `tiny-no-perfect.dimacs` is a star, whose only way to a perfect matching is an infinite
+//! edge.
+//!
 //! `tiny-asn.dimacs` has a parallel arc, so edges 0 and 1 are the cheapest pairs of
 //! its only assignment, for a cost of 3.
 //!
@@ -52,6 +57,14 @@ fn fixture() -> PathBuf {
 
 fn weighted_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-weighted.dimacs")
+}
+
+fn perfect_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-perfect.dimacs")
+}
+
+fn no_perfect_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-no-perfect.dimacs")
 }
 
 fn blossom_fixture() -> PathBuf {
@@ -272,10 +285,46 @@ fn maximum_cardinality_mode_trades_weight_for_size() {
 }
 
 #[test]
+fn minimum_perfect_mode_records_the_lightest_perfect_matching() {
+    let record = run(&WeightedBlossom::MinimumPerfect, &perfect_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.weighted_blossom");
+    assert_eq!(record.solver.configuration["mode"], "minimum_perfect");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(7)));
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(7),
+            certificate: vec![4, 5],
+        })
+    );
+}
+
+#[test]
+fn minimum_perfect_mode_records_infeasible_without_a_solution() {
+    let record = run(
+        &WeightedBlossom::MinimumPerfect,
+        &no_perfect_fixture(),
+        Limits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(record.solver.configuration["mode"], "minimum_perfect");
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
 fn weights_out_of_range_are_a_failed_solve() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow.dimacs");
 
-    for mode in [WeightedBlossom::MaximumWeight, WeightedBlossom::MaximumCardinality] {
+    let modes = [
+        WeightedBlossom::MaximumWeight,
+        WeightedBlossom::MaximumCardinality,
+        WeightedBlossom::MinimumPerfect,
+    ];
+    for mode in modes {
         let error = run(&mode, &fixture, Limits::default()).unwrap_err();
 
         assert!(matches!(error, RunError::Solve { .. }), "{error}");

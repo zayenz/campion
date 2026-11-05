@@ -116,17 +116,47 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
         let lower = |lowest: C, &dual: &C| if dual < lowest { dual } else { lowest };
         let free_dual = duals.doubled_nodes.iter().fold(C::ZERO, lower);
         self.confirm_complementary(edges, duals, free_dual)?;
+        self.on_finite_edges(|instance| instance.check_barrier(edges, barrier))
+    }
 
+    /// Checks that `edges` is a perfect matching of least weight, with `duals` as the
+    /// certificate. These are duals of the negated weights, which is what
+    /// [`minimum_weight_perfect_matching`](super::minimum_weight_perfect_matching) returns.
+    /// Node duals may have any sign, and no node is free. The
+    /// [module documentation](super#checking-weighted-matchings) gives the other conditions
+    /// and says why they suffice. On `i64` this is a proof, and on `f64` only when the
+    /// arithmetic is exact, as that documentation says.
+    pub fn check_minimum_perfect(&self, edges: &[EdgeId], duals: &Duals<C>) -> Result<(), Violation> {
+        self.confirm_well_formed(edges, duals)?;
+        let nodes = self.graph.node_count() as usize;
+        if 2 * edges.len() != nodes {
+            return Err(Violation::NotPerfect {
+                matching: edges.len(),
+                nodes,
+            });
+        }
+        self.confirm_slacks(&self.matched_flags(edges), duals, |weight| weight)?;
+        self.confirm_full(edges, &duals.blossoms)
+    }
+
+    /// Checks that no matching of the finite edges covers every node, with `barrier` as
+    /// the certificate, as [`Instance::check_no_perfect_matching`] does. This counts nodes
+    /// and never adds a weight, so it is a proof on `f64` too.
+    pub fn check_no_perfect_matching(&self, barrier: &[NodeId]) -> Result<(), Violation> {
+        self.on_finite_edges(|instance| instance.check_no_perfect_matching(barrier))
+    }
+
+    /// Runs `check` on the graph of the finite edges.
+    fn on_finite_edges(&self, check: impl FnOnce(Instance<'_>) -> Result<(), Violation>) -> Result<(), Violation> {
         let finite_edges = self.finite_edges();
         let view = View {
             nodes: None,
             edges: Some(&finite_edges),
         };
-        let instance = Instance::in_view(self.graph, view).expect("the mask has a flag per edge");
-        instance.check_barrier(edges, barrier)
+        check(Instance::in_view(self.graph, view).expect("the mask has a flag per edge"))
     }
 
-    fn finite_edges(&self) -> Mask {
+    pub(super) fn finite_edges(&self) -> Mask {
         let mut mask = Mask::showing_all(self.graph.edge_count());
         for (position, weight) in self.weights.iter().enumerate() {
             if weight.is_infinite() {
@@ -202,16 +232,29 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
     /// [module documentation](super#checking-weighted-matchings), on a well-formed claim
     /// whose free nodes must carry the doubled dual `free_dual`.
     fn confirm_complementary(&self, edges: &[EdgeId], duals: &Duals<C>, free_dual: C) -> Result<(), Violation> {
-        let mut is_matched = vec![false; self.graph.edge_count() as usize];
-        for edge in edges {
-            is_matched[edge.index()] = true;
-        }
-        self.confirm_slacks(&is_matched, duals)?;
+        // A weight whose negation saturates makes a slack infinite, so it fails too.
+        self.confirm_slacks(&self.matched_flags(edges), duals, |weight| C::ZERO.minus(weight))?;
         self.confirm_free_nodes(edges, &duals.doubled_nodes, free_dual)?;
         self.confirm_full(edges, &duals.blossoms)
     }
 
-    fn confirm_slacks(&self, is_matched: &[bool], duals: &Duals<C>) -> Result<(), Violation> {
+    fn matched_flags(&self, edges: &[EdgeId]) -> Vec<bool> {
+        let mut is_matched = vec![false; self.graph.edge_count() as usize];
+        for edge in edges {
+            is_matched[edge.index()] = true;
+        }
+        is_matched
+    }
+
+    /// Confirms condition 2 of the
+    /// [module documentation](super#checking-weighted-matchings). The problem that the
+    /// duals solve weighs an edge at the negation of `lost_weight` of its weight.
+    fn confirm_slacks(
+        &self,
+        is_matched: &[bool],
+        duals: &Duals<C>,
+        lost_weight: impl Fn(C) -> C,
+    ) -> Result<(), Violation> {
         let shared = self.shared_blossom_duals(&duals.blossoms);
         for (position, &[first, second]) in self.graph.edges().iter().enumerate() {
             let weight = self.weights[position];
@@ -219,15 +262,14 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
                 continue;
             }
             let edge = EdgeId::new(position as u32);
-            // A weight whose negation saturates makes the total infinite, so it fails too.
-            let lost_weight = C::ZERO.minus(weight);
+            let lost = lost_weight(weight);
             let terms = [
                 duals.doubled_nodes[first.index()],
                 duals.doubled_nodes[second.index()],
                 shared[position],
                 shared[position],
-                lost_weight,
-                lost_weight,
+                lost,
+                lost,
             ];
             let slack = checked_total(terms.into_iter()).ok_or(Violation::SlackRange { edge })?;
             if slack < C::ZERO {
@@ -299,9 +341,10 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
 
 /// Decides whether a claimed set of edges is a matching of finite edges, and returns its
 /// weight, summed in ascending id order. This does not prove the matching optimal:
-/// [`WeightedInstance::check_maximum_weight`] and
-/// [`WeightedInstance::check_maximum_cardinality`] are the checks that do, and on `f64`
-/// only as the [module documentation](super#checking-weighted-matchings) says.
+/// [`WeightedInstance::check_maximum_weight`],
+/// [`WeightedInstance::check_maximum_cardinality`] and
+/// [`WeightedInstance::check_minimum_perfect`] are the checks that do, and on `f64` only as
+/// the [module documentation](super#checking-weighted-matchings) says.
 impl<C: Cost> SolutionChecker for WeightedInstance<'_, C> {
     type Cost = C;
     type Assignment = Vec<EdgeId>;

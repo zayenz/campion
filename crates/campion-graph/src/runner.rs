@@ -29,8 +29,8 @@
 //! infinite edges are gone. For [`HopcroftKarp`], a graph with an odd cycle is an
 //! error, which the runner reports as a failed solve. [`Edmonds`] solves any graph, so
 //! an odd cycle is no error there. [`WeightedBlossom`] reports the matching's weight,
-//! which the problem also maximises. An infinite cost makes its edge absent there too,
-//! and weights out of [range](crate::matching#range) are an error, which the runner
+//! which the problem also maximises, except in [`WeightedBlossom::MinimumPerfect`], which
+//! minimises it. An infinite cost makes its edge absent there too, and weights out of [range](crate::matching#range) are an error, which the runner
 //! reports as a failed solve. Costs are `i64`, so its results are exact. Its mode is in
 //! the record's solver configuration. [`ShortestAugmentingPath`] reports the
 //! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] reports the
@@ -44,10 +44,10 @@
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
 //! is optimal or infeasible. A spanning forest, an empty matching and a cut tree always
 //! exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
-//! covers the smaller side, [`Dinic`] when a path of infinite arcs joins the terminals,
-//! and [`StoerWagner`] when infinite edges connect all the nodes. The run record has no
-//! place for the Hall violator, the path or the infinite edges, which the library
-//! returns. None counts search nodes, so `statistics.nodes` is zero.
+//! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
+//! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
+//! when infinite edges connect all the nodes. The run record has no place for the Hall
+//! violator, the barrier, the path or the infinite edges, which the library returns. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -62,6 +62,7 @@ use crate::cut_tree;
 use crate::flow::{self, FlowOutcome};
 use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{asn, max};
+use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
 use crate::{EdgeId, Graph, brute_force, matching, two_colour};
 
@@ -218,8 +219,8 @@ impl Adapter for Edmonds {
     }
 }
 
-/// Runs the weighted blossom on `p edge` files, in one of its two modes. Its id is the
-/// same in both, and the record's solver configuration holds the mode.
+/// Runs the weighted blossom on `p edge` files, in one of its three modes. Its id is the
+/// same in all, and the record's solver configuration holds the mode.
 #[derive(Debug, Clone, Copy, Default)]
 pub enum WeightedBlossom {
     /// Runs [`matching::maximum_weight_matching`].
@@ -228,6 +229,8 @@ pub enum WeightedBlossom {
     /// Runs [`matching::maximum_cardinality_matching`]. Finding the barrier that its
     /// result carries counts towards the solve's time.
     MaximumCardinality,
+    /// Runs [`matching::minimum_weight_perfect_matching`].
+    MinimumPerfect,
 }
 
 impl Adapter for WeightedBlossom {
@@ -239,6 +242,7 @@ impl Adapter for WeightedBlossom {
         let mode = match self {
             Self::MaximumWeight => "maximum_weight",
             Self::MaximumCardinality => "maximum_cardinality",
+            Self::MinimumPerfect => "minimum_perfect",
         };
         SolverInfo {
             configuration: BTreeMap::from([("mode".to_owned(), mode.to_owned())]),
@@ -256,13 +260,24 @@ impl Adapter for WeightedBlossom {
 
     fn solve(&self, file: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
         let start = Instant::now();
-        let matching = match self {
-            Self::MaximumWeight => matching::maximum_weight_matching(&file.graph, &file.weights)?,
-            Self::MaximumCardinality => matching::maximum_cardinality_matching(&file.graph, &file.weights)?.matching,
+        let found = match self {
+            Self::MaximumWeight => Some(matching::maximum_weight_matching(&file.graph, &file.weights)?),
+            Self::MaximumCardinality => {
+                Some(matching::maximum_cardinality_matching(&file.graph, &file.weights)?.matching)
+            }
+            Self::MinimumPerfect => match matching::minimum_weight_perfect_matching(&file.graph, &file.weights)? {
+                PerfectMatchingOutcome::Optimal(matching) => Some(matching),
+                PerfectMatchingOutcome::Infeasible { .. } => None,
+            },
         };
         let elapsed = start.elapsed();
-        let ids = matching.edges.iter().map(|edge| edge.index()).collect();
-        Ok(optimal_report(ids, matching.weight, elapsed))
+        Ok(match found {
+            Some(matching) => {
+                let ids = matching.edges.iter().map(|edge| edge.index()).collect();
+                optimal_report(ids, matching.weight, elapsed)
+            }
+            None => infeasible_report(elapsed),
+        })
     }
 }
 

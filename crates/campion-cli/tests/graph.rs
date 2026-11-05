@@ -31,6 +31,14 @@ fn tiny_weighted() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/tiny-weighted.dimacs")
 }
 
+fn tiny_perfect() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/tiny-perfect.dimacs")
+}
+
+fn tiny_no_perfect() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/tiny-no-perfect.dimacs")
+}
+
 fn tiny_assignment() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/tiny-asn.dimacs")
 }
@@ -288,13 +296,58 @@ fn maximum_cardinality_needs_the_weighted_option() {
 
 #[test]
 fn a_weighted_matching_that_could_overflow_is_an_error() {
-    let output = general_matching(&fixture("tests/fixtures/overflow.dimacs"), &["--weighted"]);
+    for options in [&["--weighted"][..], &["--weighted", "--perfect"]] {
+        let output = general_matching(&fixture("tests/fixtures/overflow.dimacs"), options);
 
-    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+        assert_eq!(output.status.code(), Some(ERROR_EXIT));
+        assert_eq!(text(&output.stdout), "");
+        let error = text(&output.stderr);
+        assert!(error.starts_with("error: cannot solve"), "{error}");
+        assert!(error.contains("cost range"), "{error}");
+    }
+}
+
+#[test]
+fn a_perfect_matching_takes_the_lighter_edges() {
+    let output = general_matching(&tiny_perfect(), &["--weighted", "--perfect"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 7\nassignment: 4 5\n");
+}
+
+#[test]
+fn a_perfect_matching_json_option_records_the_mode() {
+    let output = general_matching(&tiny_perfect(), &["--weighted", "--perfect", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.weighted_blossom");
+    assert_eq!(record["solver"]["configuration"]["mode"], "minimum_perfect");
+    assert_eq!(record["solution"], json!({ "cost": 7, "certificate": [4, 5] }));
+}
+
+#[test]
+fn a_graph_with_no_perfect_matching_has_its_own_exit_code() {
+    let output = general_matching(&tiny_no_perfect(), &["--weighted", "--perfect"]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn perfect_needs_the_weighted_option() {
+    let output = general_matching(&tiny_perfect(), &["--perfect"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
     assert_eq!(text(&output.stdout), "");
-    let error = text(&output.stderr);
-    assert!(error.starts_with("error: cannot solve"), "{error}");
-    assert!(error.contains("cost range"), "{error}");
+}
+
+#[test]
+fn perfect_and_maximum_cardinality_exclude_each_other() {
+    let output = general_matching(&tiny_perfect(), &["--weighted", "--perfect", "--max-cardinality"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert_eq!(text(&output.stdout), "");
 }
 
 #[test]

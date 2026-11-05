@@ -129,6 +129,10 @@ struct MatchingArgs {
     #[arg(long, requires = "weighted")]
     max_cardinality: bool,
 
+    /// With `--weighted`, find a perfect matching of least weight
+    #[arg(long, requires = "weighted", conflicts_with = "max_cardinality")]
+    perfect: bool,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
@@ -198,10 +202,11 @@ fn main() -> ExitCode {
         } => solve(&HopcroftKarp, &args.instance, args.json),
         Family::Graph {
             command: GraphCommand::Matching(args),
-        } => match (args.weighted, args.max_cardinality) {
-            (false, _) => solve(&Edmonds, &args.instance, args.json),
-            (true, false) => solve(&WeightedBlossom::MaximumWeight, &args.instance, args.json),
-            (true, true) => solve(&WeightedBlossom::MaximumCardinality, &args.instance, args.json),
+        } => match (args.weighted, args.max_cardinality, args.perfect) {
+            (false, ..) => solve(&Edmonds, &args.instance, args.json),
+            (true, false, false) => solve(&WeightedBlossom::MaximumWeight, &args.instance, args.json),
+            (true, true, _) => solve(&WeightedBlossom::MaximumCardinality, &args.instance, args.json),
+            (true, _, true) => solve(&WeightedBlossom::MinimumPerfect, &args.instance, args.json),
         },
         Family::Graph {
             command: GraphCommand::Assignment(args),

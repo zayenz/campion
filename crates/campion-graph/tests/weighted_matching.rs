@@ -8,7 +8,7 @@ use std::iter::zip;
 
 use campion_core::{Solution, SolutionChecker};
 use campion_graph::brute_force::{
-    BruteForceError, HeaviestMatching, MAX_EDGES, maximum_cardinality_matching, maximum_matching_size,
+    BestMatching, BruteForceError, MAX_EDGES, maximum_cardinality_matching, maximum_matching_size,
     maximum_weight_matching,
 };
 use campion_graph::matching::{Blossom, Duals, Violation, WeightError, WeightedInstance, maximum_matching};
@@ -709,14 +709,14 @@ fn the_oracles_differ_where_size_costs_weight() {
     let path = path();
     assert_eq!(
         maximum_weight_matching(&path, &PATH_WEIGHTS),
-        Ok(HeaviestMatching {
+        Ok(BestMatching {
             edges: edges(&[1]),
             weight: 10
         })
     );
     assert_eq!(
         maximum_cardinality_matching(&path, &PATH_WEIGHTS),
-        Ok(HeaviestMatching {
+        Ok(BestMatching {
             edges: edges(&[0, 2]),
             weight: 2
         })
@@ -728,14 +728,14 @@ fn maximum_weight_leaves_a_negative_edge_out() {
     let star = losing_star();
     assert_eq!(
         maximum_weight_matching(&star, &LOSING_WEIGHTS),
-        Ok(HeaviestMatching {
+        Ok(BestMatching {
             edges: Vec::new(),
             weight: 0
         })
     );
     assert_eq!(
         maximum_cardinality_matching(&star, &LOSING_WEIGHTS),
-        Ok(HeaviestMatching {
+        Ok(BestMatching {
             edges: edges(&[0]),
             weight: -2
         })
@@ -759,7 +759,7 @@ fn the_oracles_ignore_self_loops_and_infinite_edges() {
     for oracle in [maximum_weight_matching::<i64>, maximum_cardinality_matching::<i64>] {
         assert_eq!(
             oracle(&graph, &weights),
-            Ok(HeaviestMatching {
+            Ok(BestMatching {
                 edges: edges(&[2]),
                 weight: 2
             })
@@ -780,7 +780,7 @@ fn the_oracles_handle_a_graph_without_edges() {
     let graph = graph(3, &[]);
     assert_eq!(
         maximum_weight_matching::<i64>(&graph, &[]),
-        Ok(HeaviestMatching {
+        Ok(BestMatching {
             edges: Vec::new(),
             weight: 0
         })

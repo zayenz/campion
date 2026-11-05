@@ -1,0 +1,11 @@
+c A four-cycle 1-2-3-4 with an infinite diagonal and a light self-loop, both of which a
+c perfect matching ignores. Edges 0 and 2 weigh 9 in all, so maximum cardinality takes
+c them. Edges 4 and 5 weigh 7, so a perfect matching of least weight takes those.
+
+p edge 4 6
+e 1 2 1
+e 2 4 9223372036854775807
+e 3 4 8
+e 1 1 -100
+e 2 3 3
+e 1 4 4

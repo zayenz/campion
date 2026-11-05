@@ -2,7 +2,7 @@
 //!
 //! A matching is a set of edges of which no two share a node. A maximum matching
 //! has as many edges as any matching of the graph. Two solvers find one, and two more
-//! weigh the edges.
+//! weigh the edges. A perfect matching covers every node.
 //!
 //! [`maximum_matching`] takes any graph, and [`GeneralMatchingWorkspace`] is the same
 //! solve for a caller that repeats it, because the workspace keeps its buffers between
@@ -21,7 +21,9 @@
 //! [`maximum_weight_matching`] finds a matching of greatest weight, and
 //! [`maximum_cardinality_matching`] a heaviest matching among the largest, on any graph.
 //! [`WeightedMatchingWorkspace`] is their repeatable form. [The weighted
-//! blossom](#the-weighted-blossom) describes them.
+//! blossom](#the-weighted-blossom) describes them. [`minimum_weight_perfect_matching`]
+//! finds a [perfect matching](#minimum-weight-perfect-matching) of least weight, or
+//! reports that none exists.
 //!
 //! - A self-loop is inert. It is never matched, and it needs no covering.
 //! - Parallel edges stay distinct, and a matching uses at most one of them. A mate
@@ -86,14 +88,15 @@
 //! weight makes its edge absent, and a self-loop stays inert. Its
 //! [`SolutionChecker`](campion_core::SolutionChecker) implementation confirms that a
 //! claim is a matching of the claimed weight, and it does **not** prove the matching
-//! optimal. [`WeightedInstance::check_maximum_weight`] and
-//! [`WeightedInstance::check_maximum_cardinality`] do prove that on `i64`, given
-//! [`Duals`], and on `f64` only as the last paragraph here says.
+//! optimal. [`WeightedInstance::check_maximum_weight`],
+//! [`WeightedInstance::check_maximum_cardinality`] and
+//! [`WeightedInstance::check_minimum_perfect`] do prove that on `i64`, given [`Duals`],
+//! and on `f64` only as the last paragraph here says.
 //!
 //! Write u for the dual of a node, which [`Duals`] stores doubled, and z for the dual of
 //! a blossom, an odd set of nodes. Blossoms must be laminar: two are disjoint, or one lies
-//! strictly inside the other. Write f for the dual that a free node must carry. Both
-//! checks require:
+//! strictly inside the other. Write f for the dual that a free node must carry. The
+//! first two checks require:
 //!
 //! 1. z ≥ 0 on every blossom.
 //! 2. u(a) + u(b) + the z of the blossoms that hold both a and b ≥ w on every edge of
@@ -123,10 +126,21 @@
 //!   larger than M, and M is a heaviest matching among the largest. The Gallai-Edmonds set
 //!   of a [`GeneralMatching`] of those edges serves as the barrier.
 //!
-//! Each check takes O(nb + md) time, for m edges and b blossoms nested d deep. A dual sum
+//! [`WeightedInstance::check_minimum_perfect`] applies conditions 1, 2 and 4 to the negated
+//! weights, so w below means the negated weight of an edge, and it requires M to cover
+//! every node. Condition 3 has nothing to say, and u may have any sign. Every perfect
+//! matching N covers every node, so conditions 1 and 2 bound the sum of its w by D, and M
+//! reaches D by conditions 2 and 4. So M is a heaviest perfect matching of the negated
+//! weights, which is a lightest of the weights themselves.
+//!
+//! [`WeightedInstance::check_no_perfect_matching`] takes a barrier alone, and passes if the
+//! Tutte-Berge bound of [`Instance::check_barrier`] falls short of covering the nodes of
+//! the finite edges. It never adds a weight, so it is a proof on `f64` as well.
+//!
+//! Each check of duals takes O(nb + md) time, for m edges and b blossoms nested d deep. A dual sum
 //! that would saturate is a [`Violation::SlackRange`], and never passes.
 //!
-//! These checks are exact on `i64`. With `f64` they round too, so they are advisory:
+//! The checks of duals are exact on `i64`. With `f64` they round too, so they are advisory:
 //! they can refuse a good result, and they can accept a bad one, because duals of 2¹⁰⁰ can
 //! hide a weight in the rounding. They are a proof only when the weights, the duals and
 //! their sums are integers below 2⁵³.
@@ -170,6 +184,32 @@
 //! - Z. Galil, Efficient algorithms for finding maximum matching in graphs, ACM Computing
 //!   Surveys 18(1), 1986.
 //!
+//! # Minimum weight perfect matching
+//!
+//! [`minimum_weight_perfect_matching`] returns a perfect matching of least weight, as a
+//! [`PerfectMatchingOutcome::Optimal`]. On the four-cycle 0-1-2-3 with weights 1, 3, 8 and
+//! 4 in order around it, it takes the second and fourth edges, of weight 7, and maximum
+//! cardinality the other two, of weight 9. This claim holds exactly on `i64`, and on `f64`
+//! as [its section](#f64) says.
+//!
+//! - A perfect matching covers every node, so a node with only self-loops or absent edges
+//!   rules one out. The empty graph has one, of no edges.
+//! - An infinite weight makes its edge absent, as it does in the other modes.
+//! - Negative weights need no shift.
+//!
+//! It runs Edmonds' algorithm over the finite edges first. If that matching is not perfect,
+//! no perfect matching exists, and the outcome is
+//! [`PerfectMatchingOutcome::Infeasible`], with the Gallai-Edmonds set as its witness, for
+//! [`WeightedInstance::check_no_perfect_matching`]. This is an outcome and not an error,
+//! because it answers the question and comes with a proof. It takes O(nm α) time, and the
+//! weights play no part in it beyond the checks on entry.
+//!
+//! Otherwise it negates the weights and runs [`maximum_cardinality_matching`]. A largest
+//! matching is then perfect, so a heaviest among the largest is a lightest perfect matching
+//! of the weights. This adds no constant to the weights, so it needs no more
+//! [range](#range) than the other modes. Its `weight` is the total of the original weights,
+//! and its [`Duals`] are duals of the negated weights.
+//!
 //! # Attribution
 //!
 //! The weighted blossom is a port of `mwmatching.py` by Joris van Rantwijk, in its version
@@ -181,14 +221,19 @@
 //!
 //! # Range
 //!
-//! Both solvers refuse weights that could reach the end of the cost range, with
-//! [`WeightError::Overflow`]. Write W for the largest magnitude of a usable weight, which
+//! All three weighted solvers refuse weights that could reach the end of the cost range,
+//! with [`WeightError::Overflow`]. Write W for the largest magnitude of a usable weight, which
 //! is one on an edge that is neither infinite nor a self-loop, and k for 16n rounded up to
 //! a power of two. Then kW must be finite. On `i64`, W stays below 2⁵⁸ on two nodes, 2⁵⁰ on
 //! 512 and 2⁴⁹ on 1000, and `i64::MIN` and `-i64::MAX` are always refused, as their
 //! magnitude is infinite. A solve within this range cannot saturate, and neither can the
 //! checks of its result. [`WeightedInstance::new`] applies no such limit, because a check
 //! of a claim needs none.
+//!
+//! [`minimum_weight_perfect_matching`] applies this rule to the weights it was given,
+//! before it negates them, and the rule is the same for a weight and its negation. Negating
+//! `-i64::MAX` would otherwise give the infinite weight of an absent edge, and the edge
+//! would silently go.
 //!
 //! The factor of n is real. In maximum cardinality mode, a path of alternating edges of
 //! -W and W drives node duals far past W, and they grow with the length of the path. In
@@ -204,8 +249,14 @@
 //! are exact while kW stays below 2⁵³, because every value in the solve is then an integer
 //! that `f64` holds. Otherwise the checks stay advisory, as
 //! [their section](#checking-weighted-matchings) says.
+//!
+//! [`minimum_weight_perfect_matching`] decides whether a perfect matching exists by counting
+//! alone, so its outcome is exact on `f64`, and a result of `Optimal` is always perfect. The
+//! weight of that matching can fall short of the optimum in the same way. Where rounding
+//! left the solve short of perfect, Edmonds' algorithm completes it. Its duals then need
+//! not certify the matching returned, and the rounded check may accept or refuse them.
 
-use campion_core::HalvableCost;
+use campion_core::{Cost, HalvableCost};
 
 use crate::{ArcId, EdgeId, Graph, NodeId, Sides, SidesError, View};
 
@@ -220,6 +271,7 @@ pub use check::{Instance, Violation};
 pub use edmonds::GeneralMatchingWorkspace;
 pub use hopcroft_karp::MatchingWorkspace;
 pub use weighted_blossom::WeightedMatchingWorkspace;
+use weighted_blossom::confirm_input;
 pub use weighted_check::{Blossom, Duals, WeightError, WeightedInstance};
 
 /// A maximum matching of a bipartite graph, with its proof.
@@ -253,8 +305,9 @@ pub struct GeneralMatching {
 
 /// The matching of a weighted solve, with its duals, as the
 /// [module documentation](self#the-weighted-blossom) describes. It has the greatest weight
-/// from [`maximum_weight_matching`], and is a heaviest among the largest inside a
-/// [`LargestWeightedMatching`].
+/// from [`maximum_weight_matching`], is a heaviest among the largest inside a
+/// [`LargestWeightedMatching`], and a lightest perfect matching inside a
+/// [`PerfectMatchingOutcome`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct WeightedMatching<C> {
     /// Per node, the arc leaving it along its matched edge, or `None` if it is free.
@@ -266,7 +319,8 @@ pub struct WeightedMatching<C> {
     /// The certificate that the checks of [`WeightedInstance`] take, for the mode of the
     /// solve. It proves the matching optimal on `i64`, and on `f64` only as the
     /// [module documentation](self#f64) says. In maximum cardinality mode that takes the
-    /// barrier of the [`LargestWeightedMatching`] as well.
+    /// barrier of the [`LargestWeightedMatching`] as well. In a
+    /// [`PerfectMatchingOutcome`] these are duals of the negated weights.
     pub duals: Duals<C>,
 }
 
@@ -278,6 +332,17 @@ pub struct LargestWeightedMatching<C> {
     /// The Gallai-Edmonds set A of the finite edges, in ascending id order, which proves
     /// that no matching of those edges is larger.
     pub barrier: Vec<NodeId>,
+}
+
+/// The result of [`minimum_weight_perfect_matching`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum PerfectMatchingOutcome<C> {
+    /// A perfect matching of least weight, within rounding on `f64`.
+    Optimal(WeightedMatching<C>),
+    /// No perfect matching exists. `barrier` holds the Gallai-Edmonds set A of the finite
+    /// edges, in ascending id order, which
+    /// [`WeightedInstance::check_no_perfect_matching`] takes as proof.
+    Infeasible { barrier: Vec<NodeId> },
 }
 
 /// Finds a maximum matching of `graph`, as the [module documentation](self)
@@ -390,6 +455,71 @@ pub fn maximum_cardinality_matching<C: HalvableCost>(
     let mut workspace = WeightedMatchingWorkspace::new();
     workspace.maximum_cardinality(graph, weights)?;
     Ok(workspace.into_largest())
+}
+
+/// Finds a perfect matching of least weight of `graph`, or proves that none exists, as the
+/// [module documentation](self#minimum-weight-perfect-matching) describes. On `f64` a
+/// perfect matching can fall short of the least weight by rounding, as
+/// [that documentation](self#f64) says.
+///
+/// ```
+/// use campion_graph::matching::{PerfectMatchingOutcome, WeightedInstance, minimum_weight_perfect_matching};
+/// use campion_graph::{EdgeId, Graph, NodeId};
+///
+/// let cycle = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+/// let weights = [1, 3, 8, 4];
+/// let instance = WeightedInstance::new(&cycle, &weights)?;
+///
+/// let PerfectMatchingOutcome::Optimal(matching) = minimum_weight_perfect_matching(&cycle, &weights)? else {
+///     panic!("the cycle has a perfect matching");
+/// };
+/// assert_eq!(matching.edges, [EdgeId::new(1), EdgeId::new(3)]);
+/// assert_eq!(matching.weight, 7);
+/// assert_eq!(instance.check_minimum_perfect(&matching.edges, &matching.duals), Ok(()));
+///
+/// // Node 1 is the only neighbour of nodes 0 and 2 here.
+/// let star = Graph::from_edges(4, &[1, 1, 1], &[0, 2, 3])?;
+/// let weights = [1, 1, 1];
+/// let instance = WeightedInstance::new(&star, &weights)?;
+///
+/// let outcome = minimum_weight_perfect_matching(&star, &weights)?;
+/// let barrier = vec![NodeId::new(1)];
+/// assert_eq!(instance.check_no_perfect_matching(&barrier), Ok(()));
+/// assert_eq!(outcome, PerfectMatchingOutcome::Infeasible { barrier });
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn minimum_weight_perfect_matching<C: HalvableCost>(
+    graph: &Graph,
+    weights: &[C],
+) -> Result<PerfectMatchingOutcome<C>, WeightError> {
+    // This reads the weights as given, because negation can saturate into infinity.
+    let finite_edges = confirm_input(graph, weights)?.finite_edges();
+    let view = View {
+        nodes: None,
+        edges: Some(&finite_edges),
+    };
+    let mut largest = GeneralMatchingWorkspace::new();
+    largest.maximum_in(graph, view);
+    if 2 * largest.edges().len() < graph.node_count() as usize {
+        let barrier = largest.into_matching().barrier;
+        return Ok(PerfectMatchingOutcome::Infeasible { barrier });
+    }
+
+    let mut workspace = WeightedMatchingWorkspace::new();
+    workspace.maximum_cardinality(graph, &negated(weights))?;
+    Ok(PerfectMatchingOutcome::Optimal(workspace.into_perfect(weights)))
+}
+
+/// Negates the finite `weights`. An infinite weight stays, so its edge stays absent.
+fn negated<C: Cost>(weights: &[C]) -> Vec<C> {
+    let negate = |&weight: &C| {
+        if weight.is_infinite() {
+            weight
+        } else {
+            C::ZERO.minus(weight)
+        }
+    };
+    weights.iter().map(negate).collect()
 }
 
 /// Returns whether `arc`, which leaves the visible node `tail`, could be matched in

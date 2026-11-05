@@ -108,7 +108,9 @@
 //! [`matching::maximum_weight_matching`] finds a matching of greatest weight on any graph,
 //! and [`matching::maximum_cardinality_matching`] a heaviest matching among the largest,
 //! by the weighted blossom. Duals certify the first, and duals and a barrier the second,
-//! on `i64` always and on `f64` as [`matching`] says:
+//! on `i64` always and on `f64` as [`matching`] says.
+//! [`matching::minimum_weight_perfect_matching`] finds a perfect matching of least weight
+//! in the same way, or a barrier that proves that none exists:
 //!
 //! ```
 //! use campion_graph::matching::{WeightedInstance, maximum_weight_matching};
