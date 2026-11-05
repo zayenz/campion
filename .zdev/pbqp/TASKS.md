@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 8
-- Ready: 3
+- Ready: 2
 - Blocked: 0
-- Done: 5
+- Done: 6
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -14,6 +14,6 @@
 | [pbqp-003](tasks/003-add-the-brute-force-solver-and-independent-checker.md) | Add the brute-force solver and independent checker | done | pbqp-002 |
 | [pbqp-004](tasks/004-read-and-write-the-native-pbqp-format-through-iris.md) | Read and write the native .pbqp format through Iris | done | pbqp-002 |
 | [pbqp-005](tasks/005-read-llvm-and-pbqp-papa-instances.md) | Read LLVM and pbqp-papa instances | done | pbqp-004, pbqp-003 |
-| [pbqp-006](tasks/006-read-and-write-pairwise-wcsp-files.md) | Read and write pairwise .wcsp files | ready | pbqp-004, pbqp-003 |
+| [pbqp-006](tasks/006-read-and-write-pairwise-wcsp-files.md) | Read and write pairwise .wcsp files | done | pbqp-004, pbqp-003 |
 | [pbqp-007](tasks/007-read-and-write-pairwise-cfn-files.md) | Read and write pairwise .cfn files | ready | pbqp-004, pbqp-003 |
 | [pbqp-008](tasks/008-read-pairwise-uai-files.md) | Read pairwise UAI files | ready | pbqp-004, pbqp-003 |

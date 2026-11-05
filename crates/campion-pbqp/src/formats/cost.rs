@@ -59,6 +59,9 @@ pub trait Conversion: Cost {
 
     /// Writes a finite cost at the scale `digits`.
     fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()>;
+
+    /// Returns a finite cost as an integer, if it is an integer that fits `i64`.
+    fn to_integer(self) -> Option<i64>;
 }
 
 /// Converts a cost token, which may be infinity, to `C` at the scale `digits`.
@@ -121,6 +124,10 @@ impl Conversion for i64 {
         let (whole, fraction) = magnitude.split_at(magnitude.len() - digits);
         write!(out, "{sign}{whole}.{fraction}")
     }
+
+    fn to_integer(self) -> Option<i64> {
+        Some(self)
+    }
 }
 
 impl Conversion for f64 {
@@ -145,6 +152,10 @@ impl Conversion for f64 {
 
     fn write_finite(self, _digits: u32, out: &mut impl io::Write) -> io::Result<()> {
         write!(out, "{self}")
+    }
+
+    fn to_integer(self) -> Option<i64> {
+        (self.fract() == 0.0 && self.abs() < I64_LIMIT).then_some(self as i64)
     }
 }
 

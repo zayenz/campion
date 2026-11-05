@@ -16,6 +16,7 @@ mod cost;
 pub mod papa;
 pub mod pbqp;
 pub mod pbqpgraph;
+pub mod wcsp;
 
 pub use cost::FileCost;
 
@@ -62,6 +63,13 @@ pub enum ReadErrorKind {
     DuplicateMatrix { name: String },
     /// An edge names a matrix that the file does not define.
     UnknownMatrix { name: String },
+    /// A cost function has more than two variables.
+    NonPairwise { arity: usize },
+    /// A cost function is defined by a keyword rather than by a table of costs.
+    IntensionalFunction { keyword: String },
+    /// The costs of a file can add up to its upper bound, which limits the total
+    /// cost of an assignment. The model has no such limit.
+    TotalReachesBound { bound: i128, total: i128 },
     /// The model refused the instance.
     Build(BuildError),
 }
@@ -92,6 +100,16 @@ impl Display for ReadErrorKind {
             Self::UnknownNode { id } => write!(formatter, "there is no node {id}"),
             Self::DuplicateMatrix { name } => write!(formatter, "the matrix '{name}' is defined twice"),
             Self::UnknownMatrix { name } => write!(formatter, "there is no matrix '{name}'"),
+            Self::NonPairwise { arity } => write!(formatter, "a cost function of arity {arity} is not pairwise"),
+            Self::IntensionalFunction { keyword } => {
+                write!(formatter, "the cost function '{keyword}' has no table of costs")
+            }
+            Self::TotalReachesBound { bound, total } => {
+                write!(
+                    formatter,
+                    "the costs can add up to {total}, which reaches the upper bound {bound}"
+                )
+            }
             Self::Build(error) => write!(formatter, "{error}"),
         }
     }

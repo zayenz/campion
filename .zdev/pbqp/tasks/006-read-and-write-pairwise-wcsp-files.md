@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-006"
 key = "wcsp-codec"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,12 +25,20 @@ Read D2 and D8 in `.zdev/pbqp/brief.md` and [the format notes](../background/ins
 
 ## Done when
 
-- [ ] On a tiny fixture, every assignment has the same feasibility and original-scale cost before and after conversion, and the test enumerates them.
-- [ ] Constant cost functions and the forbidden-cost threshold are covered by fixtures.
-- [ ] An instance written and read back keeps every assignment's cost.
-- [ ] Non-pairwise input returns a typed error.
+- [x] On a tiny fixture, every assignment has the same feasibility and original-scale cost before and after conversion, and the test enumerates them.
+- [x] Constant cost functions and the forbidden-cost threshold are covered by fixtures.
+- [x] An instance written and read back keeps every assignment's cost.
+- [x] Non-pairwise input returns a typed error.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added a pairwise .wcsp reader through an Iris spec and a validating writer. Costs at or above the header bound become infinite, constants fold into node 0, non-pairwise input is a typed error, and files whose total could reach the bound are refused because the model has no global bound.
+
+Validation:
+
+- just check; just msrv; cargo check -p campion-pbqp --no-default-features; zdev check pbqp; git diff --check; one correction pass on the global bound, then independent recheck pass on snapshot W5d6d2c784ee2e30d. toulbar2 is not installed, so no written file ran through it.

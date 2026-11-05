@@ -1,0 +1,39 @@
+# The layout of a toulbar2 .wcsp file. campion-pbqp parses the costs that this
+# spec keeps as words, and refuses what the model cannot hold. The format is a
+# stream of tokens, so nothing here depends on line breaks.
+#
+# A function in intension has -1 as its default cost, then a keyword and
+# parameters whose layout depends on the keyword. Nothing can read past those
+# parameters, and campion-pbqp refuses such a function, so the spec keeps its
+# keyword and drops the rest of the file. That is why the repeat runs until the
+# end of the file and campion-pbqp compares its length with function_count.
+format wcsp
+
+problem_name: word
+var_count: 0..2147483647
+max_domain: 0..
+function_count: 0..2147483647
+upper_bound: word
+domains[var_count]: 1..2147483647
+
+repeat until eof {
+  signed_arity: int
+  let arity = max(signed_arity, -signed_arity)
+  scope[arity]: 0..<var_count
+  default_cost: word
+  if default_cost == "-1" {
+    keyword: word
+    let tuple_count = 0
+    repeat until eof {
+      _: word
+    }
+  } else {
+    let keyword = ""
+    tuple_count: int
+    check arity > 0 || tuple_count <= 1 "a constant cost has at most one tuple"
+  }
+  repeat max(tuple_count, 0) {
+    values[arity]: 0..2147483647
+    tuple_cost: word
+  }
+}
