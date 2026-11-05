@@ -4,8 +4,8 @@
 
 - Total: 10
 - Ready: 1
-- Blocked: 4
-- Done: 5
+- Blocked: 3
+- Done: 6
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -13,9 +13,9 @@
 | [structure-002](tasks/002-add-the-campion-binary-with-pbqp-solve.md) | Add the campion binary with pbqp solve | done | structure-001 |
 | [structure-003](tasks/003-add-campion-testkit-from-the-pbqp-test-helpers.md) | Add campion-testkit from the PBQP test helpers | done | pbqp-003 (pbqp: done) |
 | [structure-004](tasks/004-add-the-campion-facade-crate.md) | Add the campion facade crate | done | pbqp-003 (pbqp: done) |
-| [structure-005](tasks/005-add-the-algorithm-registry-and-its-consistency-test.md) | Add the algorithm registry and its consistency test | ready | pbqp-003 (pbqp: done), structure-001 |
+| [structure-005](tasks/005-add-the-algorithm-registry-and-its-consistency-test.md) | Add the algorithm registry and its consistency test | done | pbqp-003 (pbqp: done), structure-001 |
 | [structure-006](tasks/006-add-campion-bench-and-the-first-instance-manifest.md) | Add campion-bench and the first instance manifest | done | structure-002 |
-| [structure-007](tasks/007-promote-the-brute-force-solver-to-preview.md) | Promote the brute-force solver to preview | blocked | structure-006, structure-005, structure-004, structure-003 |
+| [structure-007](tasks/007-promote-the-brute-force-solver-to-preview.md) | Promote the brute-force solver to preview | ready | structure-006, structure-005, structure-004, structure-003 |
 | [structure-008](tasks/008-solve-pbqp-from-python.md) | Solve PBQP from Python | blocked | structure-007 |
 | [structure-009](tasks/009-solve-pbqp-from-c.md) | Solve PBQP from C++ | blocked | structure-007 |
 | [structure-010](tasks/010-build-the-prebuilt-c-archive.md) | Build the prebuilt C++ archive | blocked | structure-009 |

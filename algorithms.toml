@@ -1,0 +1,18 @@
+# The maturity registry, with one entry per algorithm. docs/architecture.md
+# defines the levels and what each one requires.
+#
+# - `id` is the solver's id in run records.
+# - `family` is the algorithm family, which has the crate `campion-<family>`.
+# - `module` is the public module that holds the algorithm.
+# - `maturity` is experimental, preview or stable.
+# - `source` names the paper or other origin of the algorithm.
+#
+# crates/campion/tests/registry.rs checks this file against the code. A new
+# algorithm also needs its module added to the checked paths in that test.
+
+[[algorithm]]
+id = "pbqp.brute_force"
+family = "pbqp"
+module = "campion_pbqp::brute_force"
+maturity = "experimental"
+source = "Exhaustive enumeration of all assignments, written for Campion from the problem definition"

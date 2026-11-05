@@ -133,6 +133,8 @@ name = "campion"
 version = "0.0.0"
 dependencies = [
  "campion-pbqp",
+ "serde",
+ "toml",
 ]
 
 [[package]]

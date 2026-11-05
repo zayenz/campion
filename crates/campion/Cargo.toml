@@ -13,3 +13,8 @@ pbqp = ["dep:campion-pbqp"]
 
 [dependencies]
 campion-pbqp = { path = "../campion-pbqp", optional = true }
+
+[dev-dependencies]
+campion-pbqp = { path = "../campion-pbqp", default-features = false }
+serde = { version = "1", features = ["derive"] }
+toml = "1"

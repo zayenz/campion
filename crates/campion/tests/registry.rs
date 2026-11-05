@@ -1,0 +1,113 @@
+//! Keeps `algorithms.toml` consistent with the code.
+//!
+//! The compiler checks the module paths in `MODULES`, and an entry may only
+//! name a module listed there. A new algorithm therefore needs its module
+//! added to the `checked_modules!` call as well as its entry in the registry.
+//! Add any feature the module needs to the `campion-pbqp` test dependency.
+
+use serde::Deserialize;
+
+const MATURITY_LEVELS: [&str; 3] = ["experimental", "preview", "stable"];
+
+/// Imports each module, which fails the build if it is not public, and lists
+/// the paths in `MODULES`.
+macro_rules! checked_modules {
+    ($($module:path),+ $(,)?) => {
+        $(
+            #[allow(unused_imports)]
+            use $module as _;
+        )+
+        const MODULES: &[&str] = &[$(stringify!($module)),+];
+    };
+}
+
+checked_modules!(campion_pbqp::brute_force);
+
+#[derive(Deserialize)]
+struct Registry {
+    #[serde(rename = "algorithm")]
+    algorithms: Vec<Algorithm>,
+}
+
+#[derive(Deserialize)]
+struct Algorithm {
+    id: String,
+    family: String,
+    module: String,
+    maturity: String,
+    source: String,
+}
+
+/// Lists what is wrong with the registry text.
+fn problems(registry: &str) -> Vec<String> {
+    let registry: Registry = toml::from_str(registry).unwrap();
+    let mut problems = Vec::new();
+    for Algorithm {
+        id,
+        family,
+        module,
+        maturity,
+        source,
+    } in &registry.algorithms
+    {
+        let is_in_family = module.starts_with(&format!("campion_{family}::"));
+        if !is_in_family || !MODULES.contains(&module.as_str()) {
+            problems.push(format!("{id}: {module} is not a checked module of family {family}"));
+        }
+        if !MATURITY_LEVELS.contains(&maturity.as_str()) {
+            problems.push(format!("{id}: unknown maturity level {maturity}"));
+        }
+        if source.trim().is_empty() {
+            problems.push(format!("{id}: no source"));
+        }
+    }
+    problems
+}
+
+fn problems_of_entry(module: &str, maturity: &str, source: &str) -> Vec<String> {
+    let registry = format!(
+        r#"
+        [[algorithm]]
+        id = "example"
+        family = "pbqp"
+        module = "{module}"
+        maturity = "{maturity}"
+        source = "{source}"
+        "#
+    );
+    problems(&registry)
+}
+
+#[test]
+fn the_registry_agrees_with_the_code() {
+    let registry = include_str!("../../../algorithms.toml");
+    assert_eq!(problems(registry), Vec::<String>::new());
+}
+
+#[test]
+fn a_module_must_be_a_checked_module_of_the_family() {
+    for module in [
+        "campion_pbqp::no_such_module",
+        "campion_pbqp::formats::no_such_module",
+        "campion_pbqp::builder",
+        "campion_core::brute_force",
+    ] {
+        let problems = problems_of_entry(module, "stable", "A paper");
+        assert_eq!(
+            problems,
+            [format!("example: {module} is not a checked module of family pbqp")]
+        );
+    }
+}
+
+#[test]
+fn a_maturity_level_must_be_known() {
+    let problems = problems_of_entry("campion_pbqp::brute_force", "beta", "A paper");
+    assert_eq!(problems, ["example: unknown maturity level beta"]);
+}
+
+#[test]
+fn a_source_must_be_named() {
+    let problems = problems_of_entry("campion_pbqp::brute_force", "stable", " ");
+    assert_eq!(problems, ["example: no source"]);
+}

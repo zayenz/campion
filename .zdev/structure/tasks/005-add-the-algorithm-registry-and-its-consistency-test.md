@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-005"
 key = "registry"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,10 +25,18 @@ Read "Maturity" in `docs/architecture.md` and ADR 0006. An entry has an identifi
 
 ## Done when
 
-- [ ] The registry lists brute force with all required fields.
-- [ ] The test fails if an entry names a module that does not exist or has an unknown maturity level, and a test demonstrates this.
+- [x] The registry lists brute force with all required fields.
+- [x] The test fails if an entry names a module that does not exist or has an unknown maturity level, and a test demonstrates this.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added algorithms.toml with the brute-force entry at experimental, and a registry test in the facade. Module paths are compiler-checked, so a missing or unlisted module, an unknown maturity level or an empty source fails. A review found the first source-text check accepted modules that did not exist, so it was replaced.
+
+Validation:
+
+- just check, just msrv, cargo test -p campion with and without the pbqp feature, zdev check structure and git diff --check passed; independent recheck passed on snapshot W8f910c30209c4561 after one correction.
