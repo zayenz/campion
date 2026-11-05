@@ -3,16 +3,16 @@
 # Tasks: structure
 
 - Total: 10
-- Ready: 2
+- Ready: 1
 - Blocked: 4
-- Done: 4
+- Done: 5
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [structure-001](tasks/001-add-campion-runner-and-the-pbqp-adapter.md) | Add campion-runner and the PBQP adapter | done | pbqp-003 (pbqp: done), pbqp-004 (pbqp: done) |
 | [structure-002](tasks/002-add-the-campion-binary-with-pbqp-solve.md) | Add the campion binary with pbqp solve | done | structure-001 |
 | [structure-003](tasks/003-add-campion-testkit-from-the-pbqp-test-helpers.md) | Add campion-testkit from the PBQP test helpers | done | pbqp-003 (pbqp: done) |
-| [structure-004](tasks/004-add-the-campion-facade-crate.md) | Add the campion facade crate | ready | pbqp-003 (pbqp: done) |
+| [structure-004](tasks/004-add-the-campion-facade-crate.md) | Add the campion facade crate | done | pbqp-003 (pbqp: done) |
 | [structure-005](tasks/005-add-the-algorithm-registry-and-its-consistency-test.md) | Add the algorithm registry and its consistency test | ready | pbqp-003 (pbqp: done), structure-001 |
 | [structure-006](tasks/006-add-campion-bench-and-the-first-instance-manifest.md) | Add campion-bench and the first instance manifest | done | structure-002 |
 | [structure-007](tasks/007-promote-the-brute-force-solver-to-preview.md) | Promote the brute-force solver to preview | blocked | structure-006, structure-005, structure-004, structure-003 |

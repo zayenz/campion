@@ -11,6 +11,8 @@ readme = "../../README.md"
 [[bin]]
 name = "campion"
 path = "src/main.rs"
+# The `campion` library owns the `campion` documentation path.
+doc = false
 
 [dependencies]
 campion-core = { path = "../campion-core" }

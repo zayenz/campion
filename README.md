@@ -24,6 +24,7 @@ tooling; it has no algorithms or stable API yet.
 
 | Path | Contents |
 | --- | --- |
+| `crates/campion` | Facade that re-exports each family behind a Cargo feature |
 | `crates/campion-bench` | The `campion-bench` benchmark harness |
 | `crates/campion-cli` | The `campion` binary |
 | `crates/campion-core` | Rust core library |

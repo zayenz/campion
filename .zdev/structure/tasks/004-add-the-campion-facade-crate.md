@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-004"
 key = "facade"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -25,10 +25,18 @@ Read the crate table in `docs/architecture.md`. Note the maturity rule that a fa
 
 ## Done when
 
-- [ ] A doctest reaches the PBQP builder through `campion::pbqp` with the feature on.
-- [ ] The crate builds with default features.
+- [x] A doctest reaches the PBQP builder through `campion::pbqp` with the feature on.
+- [x] The crate builds with default features.
 
 ## Validation
 
 - Run `just check`.
 - Run `cargo test -p campion --features pbqp`.
+
+## Result
+
+Added the campion facade crate, which re-exports campion-pbqp as campion::pbqp behind a pbqp feature that is off by default. just rust now runs the facade's doctest with the feature on, and the campion-cli binary skips rustdoc to avoid an output collision with the library.
+
+Validation:
+
+- just check, cargo test -p campion --features pbqp (doctest ran and passed), cargo build -p campion, just msrv, zdev check structure and git diff --check passed; independent verifier passed on snapshot W1a16848df2844dd5.
