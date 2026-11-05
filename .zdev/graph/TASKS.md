@@ -4,8 +4,8 @@
 
 - Total: 35
 - Ready: 3
-- Blocked: 25
-- Done: 7
+- Blocked: 24
+- Done: 8
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -16,8 +16,8 @@
 | [graph-005](tasks/005-let-campion-bench-run-more-than-one-solver.md) | Let campion-bench run more than one solver | done | — |
 | [graph-006](tasks/006-add-a-counting-allocator-to-the-testkit.md) | Add a counting allocator to the testkit | done | — |
 | [graph-007](tasks/007-take-kruskal-through-every-layer.md) | Take Kruskal through every layer | done | graph-002, graph-003, graph-004, graph-005 |
-| [graph-008](tasks/008-add-filter-kruskal-and-prim.md) | Add Filter-Kruskal and Prim | ready | graph-007 |
-| [graph-009](tasks/009-promote-spanning-forests-to-preview.md) | Promote spanning forests to preview | blocked | graph-008 |
+| [graph-008](tasks/008-add-filter-kruskal-and-prim.md) | Add Filter-Kruskal and Prim | done | graph-007 |
+| [graph-009](tasks/009-promote-spanning-forests-to-preview.md) | Promote spanning forests to preview | ready | graph-008 |
 | [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | ready | graph-004 |
 | [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | ready | graph-007, graph-006 |
 | [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | blocked | graph-011 |

@@ -3,9 +3,12 @@
 
 use campion_core::{CheckError, Cost, Solution, SolutionChecker};
 use campion_graph::brute_force::{self, BruteForceError, MAX_EDGES};
-use campion_graph::generators::{complete, path};
-use campion_graph::spanning::{Forest, ForestError, Instance, Violation, minimum_spanning_forest};
-use campion_graph::{EdgeId, Graph};
+use campion_graph::generators::{complete, fill_weights, gnm, path};
+use campion_graph::spanning::{
+    DenseForestError, Forest, ForestError, Instance, ParentForest, Violation, dense_prim, filter_kruskal,
+    minimum_spanning_forest, prim,
+};
+use campion_graph::{EdgeId, Graph, NodeId};
 use campion_testkit::{lowest_accepted_cost, property_config, shuffled};
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -397,6 +400,152 @@ fn the_oracle_never_returns_an_infinite_total() {
     );
 }
 
+// Filter-Kruskal and Prim.
+
+/// Asserts that all three algorithms return `expected`.
+fn assert_all_return<C: Cost + PartialEq>(graph: &Graph, weights: &[C], expected: Result<Forest<C>, ForestError>) {
+    assert_eq!(minimum_spanning_forest(graph, weights), expected, "Kruskal");
+    assert_eq!(filter_kruskal(graph, weights), expected, "Filter-Kruskal");
+    assert_eq!(prim(graph, weights), expected, "Prim");
+}
+
+#[test]
+fn every_algorithm_handles_the_special_edges_alike() {
+    let triangle = graph(3, &[(0, 1), (1, 2), (2, 0)]);
+    assert_all_return(&triangle, &[5, 5, 5], Ok(forest(&[0, 1], 10)));
+    assert_all_return(&triangle, &[ABSENT, 8, 9], Ok(forest(&[1, 2], 17)));
+
+    assert_all_return(&parallel_edges(3), &[4, 2, 2], Ok(forest(&[1], 2)));
+    assert_all_return(&graph(2, &[(0, 0), (0, 1), (1, 1)]), &[-9, 3, -9], Ok(forest(&[1], 3)));
+    assert_all_return(&graph(3, &[(0, 1), (1, 2)]), &[1, ABSENT], Ok(forest(&[0], 1)));
+    assert_all_return::<i64>(&graph(3, &[]), &[], Ok(forest(&[], 0)));
+}
+
+/// `0.0` and `-0.0` compare as equal, so they tie and go by edge id, although
+/// `total_cmp` would put `-0.0` first.
+#[test]
+fn every_algorithm_ties_the_two_zeros() {
+    assert_all_return(&parallel_edges(2), &[0.0, -0.0], Ok(forest(&[0], 0.0)));
+    assert_all_return(&parallel_edges(2), &[-0.0, 0.0], Ok(forest(&[0], 0.0)));
+}
+
+#[test]
+fn every_algorithm_refuses_what_kruskal_refuses() {
+    let two_edges = graph(3, &[(0, 1), (1, 2)]);
+
+    assert_all_return(
+        &two_edges,
+        &[1.0, f64::NAN],
+        Err(ForestError::InvalidWeight { edge: EdgeId::new(1) }),
+    );
+    assert_all_return(&two_edges, &[1], Err(ForestError::WeightCount { edges: 2, weights: 1 }));
+    assert_all_return(&two_edges, &[TOP, 1], Err(ForestError::Overflow));
+}
+
+// Dense Prim.
+
+/// Returns the cost matrix of a graph with no self-loops or parallel edges, in
+/// which a missing pair is infinite.
+fn matrix_of(graph: &Graph, weights: &[i64]) -> Vec<i64> {
+    let nodes = graph.node_count() as usize;
+    let mut costs = vec![ABSENT; nodes * nodes];
+    for (ends, &weight) in graph.edges().iter().zip(weights) {
+        let [first, second] = ends.map(NodeId::index);
+        costs[first * nodes + second] = weight;
+        costs[second * nodes + first] = weight;
+    }
+    costs
+}
+
+/// Maps a node's parent to the graph's edge between the two.
+fn edges_of_parents(graph: &Graph, parents: &[Option<NodeId>]) -> Vec<EdgeId> {
+    let edge_between = |first: NodeId, second: NodeId| {
+        let position = graph
+            .edges()
+            .iter()
+            .position(|ends| ends == &[first, second] || ends == &[second, first]);
+        EdgeId::new(position.expect("a parent is a neighbour") as u32)
+    };
+    (0..parents.len())
+        .filter_map(|node| parents[node].map(|parent| edge_between(NodeId::new(node as u32), parent)))
+        .collect()
+}
+
+#[test]
+fn dense_prim_prefers_the_first_reached_parent_and_the_lowest_node() {
+    let costs = [
+        0, 5, 5, //
+        5, 0, 5, //
+        5, 5, 0,
+    ];
+
+    assert_eq!(
+        dense_prim(3, &costs),
+        Ok(ParentForest {
+            parents: vec![None, Some(NodeId::new(0)), Some(NodeId::new(0))],
+            weight: 10,
+        })
+    );
+}
+
+#[test]
+fn dense_prim_ignores_the_diagonal_and_starts_a_tree_per_component() {
+    let costs = [
+        -9, ABSENT, 3, ABSENT, //
+        ABSENT, -9, ABSENT, ABSENT, //
+        3, ABSENT, -9, ABSENT, //
+        ABSENT, ABSENT, ABSENT, ABSENT,
+    ];
+
+    assert_eq!(
+        dense_prim(4, &costs),
+        Ok(ParentForest {
+            parents: vec![None, None, Some(NodeId::new(0)), None],
+            weight: 3,
+        })
+    );
+}
+
+#[test]
+fn dense_prim_accepts_an_empty_matrix() {
+    assert_eq!(
+        dense_prim::<i64>(0, &[]),
+        Ok(ParentForest {
+            parents: vec![],
+            weight: 0,
+        })
+    );
+}
+
+#[test]
+fn dense_prim_refuses_a_malformed_matrix() {
+    let (first, second) = (NodeId::new(0), NodeId::new(1));
+
+    assert_eq!(
+        dense_prim(2, &[0, 1, 1]),
+        Err(DenseForestError::CostCount { nodes: 2, costs: 3 })
+    );
+    assert_eq!(
+        dense_prim(2, &[0.0, f64::NAN, 1.0, 0.0]),
+        Err(DenseForestError::InvalidCost { first, second })
+    );
+    assert_eq!(
+        dense_prim(2, &[0, 1, 2, 0]),
+        Err(DenseForestError::Asymmetric { first, second })
+    );
+}
+
+#[test]
+fn dense_prim_reports_a_total_that_overflows() {
+    let costs = [
+        0, TOP, 1, //
+        TOP, 0, ABSENT, //
+        1, ABSENT, 0,
+    ];
+
+    assert_eq!(dense_prim(3, &costs), Err(DenseForestError::Overflow));
+}
+
 // Properties.
 
 /// A multigraph with self-loops, parallel edges, isolated nodes, many ties and
@@ -489,5 +638,90 @@ proptest! {
             minimum_spanning_forest(&permuted, &permuted_weights).unwrap().weight,
             minimum_spanning_forest(&graph, &weights).unwrap().weight
         );
+    }
+
+    /// The weights are tied often enough for the tie rule to decide, and there are
+    /// enough edges for Filter-Kruskal to split them more than once.
+    #[test]
+    fn every_algorithm_returns_the_same_forest((graph, weights) in weighted_graph(30, 300)) {
+        let kruskal = minimum_spanning_forest(&graph, &weights).unwrap();
+
+        prop_assert_eq!(&filter_kruskal(&graph, &weights).unwrap(), &kruskal);
+        prop_assert_eq!(&prim(&graph, &weights).unwrap(), &kruskal);
+    }
+
+    /// The forests have the same edges and sum them in one order, so even `f64`
+    /// totals agree exactly.
+    #[test]
+    fn every_algorithm_returns_the_same_forest_with_floats(
+        (graph, weights) in weighted_graph(30, 300),
+        scale in 0.001..1000.0_f64,
+    ) {
+        let weights: Vec<f64> = as_floats(&weights).iter().map(|weight| weight * scale).collect();
+        let kruskal = minimum_spanning_forest(&graph, &weights).unwrap();
+
+        prop_assert_eq!(&filter_kruskal(&graph, &weights).unwrap(), &kruskal);
+        prop_assert_eq!(&prim(&graph, &weights).unwrap(), &kruskal);
+    }
+
+    #[test]
+    fn every_algorithm_agrees_on_generated_graphs(
+        seed: u64,
+        nodes in 2..200_u32,
+        density in 1..20_u32,
+        max_weight in prop_oneof![Just(2_i64), Just(1000_i64)],
+    ) {
+        let edges = (nodes * density).min(nodes * (nodes - 1) / 2);
+        let graph = gnm(nodes, edges, seed).unwrap();
+        let mut weights = vec![0; edges as usize];
+        fill_weights(&mut weights, -max_weight..=max_weight, seed ^ 1).unwrap();
+
+        let kruskal = minimum_spanning_forest(&graph, &weights).unwrap();
+
+        prop_assert_eq!(&filter_kruskal(&graph, &weights).unwrap(), &kruskal);
+        prop_assert_eq!(&prim(&graph, &weights).unwrap(), &kruskal);
+        let claimed = Solution::new(kruskal.edges, kruskal.weight).unwrap();
+        prop_assert_eq!(Instance::new(&graph, &weights).unwrap().check(&claimed), Ok(()));
+    }
+
+    /// Ties can give dense Prim another forest, so it must match on weight and pass
+    /// the checker rather than match on edges.
+    #[test]
+    fn dense_prim_matches_kruskal_on_complete_graphs(
+        seed: u64,
+        nodes in 1..40_u32,
+        max_weight in prop_oneof![Just(2_i64), Just(1000_i64)],
+    ) {
+        let graph = complete(nodes).unwrap();
+        let mut weights = vec![0; graph.edge_count() as usize];
+        fill_weights(&mut weights, -max_weight..=max_weight, seed).unwrap();
+
+        let dense = dense_prim(nodes, &matrix_of(&graph, &weights)).unwrap();
+
+        let kruskal = minimum_spanning_forest(&graph, &weights).unwrap();
+        prop_assert_eq!(dense.weight, kruskal.weight);
+        let edges = edges_of_parents(&graph, &dense.parents);
+        let claimed = Solution::new(edges, dense.weight).unwrap();
+        prop_assert_eq!(Instance::new(&graph, &weights).unwrap().check(&claimed), Ok(()));
+    }
+
+    /// A pair missing from the matrix is infinite, which splits the graph as an
+    /// infinite weight would.
+    #[test]
+    fn dense_prim_matches_kruskal_on_graphs_with_missing_pairs(
+        seed: u64,
+        nodes in 2..40_u32,
+        density in 0..3_u32,
+    ) {
+        let edges = (nodes * density).min(nodes * (nodes - 1) / 2);
+        let graph = gnm(nodes, edges, seed).unwrap();
+        let mut weights = vec![0; edges as usize];
+        fill_weights(&mut weights, -3..=3, seed ^ 1).unwrap();
+
+        let dense = dense_prim(nodes, &matrix_of(&graph, &weights)).unwrap();
+
+        let claimed = Solution::new(edges_of_parents(&graph, &dense.parents), dense.weight).unwrap();
+        prop_assert_eq!(Instance::new(&graph, &weights).unwrap().check(&claimed), Ok(()));
+        prop_assert_eq!(dense.weight, minimum_spanning_forest(&graph, &weights).unwrap().weight);
     }
 }

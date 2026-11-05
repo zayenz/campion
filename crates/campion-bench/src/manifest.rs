@@ -216,10 +216,10 @@ mod tests {
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_graph::EdgeId;
     use campion_graph::brute_force::{self, BruteForceError};
-    use campion_graph::runner::Kruskal;
+    use campion_graph::runner::{FilterKruskal, Kruskal, Prim};
     use campion_graph::spanning::Instance;
     use campion_pbqp::runner::BruteForce;
-    use campion_runner::{CostValue, run};
+    use campion_runner::{Adapter, CostValue, run};
 
     use super::*;
     use crate::cache::Cache;
@@ -297,9 +297,27 @@ mod tests {
 
     #[test]
     fn the_kruskal_manifest_holds_checked_results_within_the_size_limit() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/graph-kruskal.toml");
+        assert_spanning_manifest_holds("graph-kruskal", &Kruskal);
+    }
+
+    #[test]
+    fn the_filter_kruskal_manifest_holds_checked_results_within_the_size_limit() {
+        assert_spanning_manifest_holds("graph-filter-kruskal", &FilterKruskal);
+    }
+
+    #[test]
+    fn the_prim_manifest_holds_checked_results_within_the_size_limit() {
+        assert_spanning_manifest_holds("graph-prim", &Prim);
+    }
+
+    fn assert_spanning_manifest_holds<A>(name: &str, adapter: &A)
+    where
+        A: Adapter<Cost = i64, Assignment = Vec<usize>>,
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
-        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-graph-{}", process::id()));
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
         let cache = Cache::new(directory.clone());
         let hardware = Hardware::capture();
         let mut results_bytes = 0;
@@ -307,7 +325,7 @@ mod tests {
 
         for entry in &manifest.instances {
             let file = cache.instance(entry).unwrap();
-            let record = run(&Kruskal, &file, manifest.limits()).unwrap();
+            let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
             let line = BenchRecord::new(entry, None, &hardware, None, &record);

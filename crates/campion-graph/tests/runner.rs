@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::EdgeId;
 use campion_graph::formats::edge;
-use campion_graph::runner::{BruteForce, Kruskal};
+use campion_graph::runner::{BruteForce, FilterKruskal, Kruskal, Prim};
 use campion_graph::spanning::Instance;
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunRecord, run};
 
@@ -34,9 +34,15 @@ fn assert_finds_the_known_optimum(record: &RunRecord<Vec<usize>>, solver: &str) 
 }
 
 #[test]
-fn both_adapters_find_the_known_optimum() {
+fn every_adapter_finds_the_known_optimum() {
     let kruskal = run(&Kruskal, &fixture(), Limits::default()).unwrap();
     assert_finds_the_known_optimum(&kruskal, "graph.kruskal");
+
+    let filter_kruskal = run(&FilterKruskal, &fixture(), Limits::default()).unwrap();
+    assert_finds_the_known_optimum(&filter_kruskal, "graph.filter_kruskal");
+
+    let prim = run(&Prim, &fixture(), Limits::default()).unwrap();
+    assert_finds_the_known_optimum(&prim, "graph.prim");
 
     let brute_force = run(&BruteForce, &fixture(), Limits::default()).unwrap();
     assert_finds_the_known_optimum(&brute_force, "graph.brute_force");
@@ -59,5 +65,7 @@ fn reading_ignores_the_format() {
     let expected = edge::read(BYTES).unwrap();
 
     assert_eq!(Kruskal.read("anything", BYTES).unwrap(), expected);
+    assert_eq!(FilterKruskal.read("anything", BYTES).unwrap(), expected);
+    assert_eq!(Prim.read("anything", BYTES).unwrap(), expected);
     assert_eq!(BruteForce.read("anything", BYTES).unwrap(), expected);
 }

@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 use serde_json::{Value, json};
 
 const ERROR_EXIT: i32 = 1;
+const USAGE_EXIT: i32 = 2;
 
 fn fixture(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
@@ -51,14 +52,40 @@ fn json_option_prints_the_run_record() {
 }
 
 #[test]
-fn a_total_that_overflows_is_an_error() {
-    let output = spanning_forest(&fixture("tests/fixtures/overflow.dimacs"), &[]);
+fn every_algorithm_returns_the_same_forest_under_its_own_id() {
+    for (algorithm, id) in [
+        ("kruskal", "graph.kruskal"),
+        ("filter-kruskal", "graph.filter_kruskal"),
+        ("prim", "graph.prim"),
+    ] {
+        let output = spanning_forest(&tiny(), &["--algorithm", algorithm, "--json"]);
 
-    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+        assert_eq!(output.status.code(), Some(0), "{algorithm}");
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["solver"]["id"], id);
+        assert_eq!(record["solution"], json!({ "cost": -2, "certificate": [1, 3] }));
+    }
+}
+
+#[test]
+fn an_unknown_algorithm_is_a_usage_error() {
+    let output = spanning_forest(&tiny(), &["--algorithm", "boruvka"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
     assert_eq!(text(&output.stdout), "");
-    let error = text(&output.stderr);
-    assert!(error.starts_with("error: cannot solve"), "{error}");
-    assert!(error.contains("overflows"), "{error}");
+}
+
+#[test]
+fn a_total_that_overflows_is_an_error() {
+    for algorithm in ["kruskal", "filter-kruskal", "prim"] {
+        let output = spanning_forest(&fixture("tests/fixtures/overflow.dimacs"), &["--algorithm", algorithm]);
+
+        assert_eq!(output.status.code(), Some(ERROR_EXIT));
+        assert_eq!(text(&output.stdout), "");
+        let error = text(&output.stderr);
+        assert!(error.starts_with("error: cannot solve"), "{error}");
+        assert!(error.contains("overflows"), "{error}");
+    }
 }
 
 #[test]

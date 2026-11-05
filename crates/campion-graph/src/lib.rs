@@ -62,8 +62,11 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`UnionFind`] is the disjoint-set structure behind it, and [`brute_force`]
-//! holds the oracle that tests compare the algorithms with.
+//! [`spanning::filter_kruskal`] and [`spanning::prim`] return the same edges, and
+//! [`spanning::dense_prim`] serves complete graphs given as a cost matrix.
+//!
+//! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
+//! [`brute_force`] holds the oracle that tests compare the algorithms with.
 //!
 //! The default `formats` feature adds [`formats::edge`], which reads and writes
 //! DIMACS `p edge` files. The `generators` feature adds seeded graph and weight
@@ -78,6 +81,7 @@ pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod graph;
+mod heap;
 mod ids;
 mod layout;
 #[cfg(feature = "runner")]
@@ -90,6 +94,7 @@ pub use bipartite::{OddCycle, Sides, SidesError, two_colour};
 pub use builder::{GraphBuilder, GraphError};
 pub use digraph::Digraph;
 pub use graph::Graph;
+pub use heap::FourAryHeap;
 pub use ids::{ArcId, EdgeId, NodeId};
 pub use traversal::{Bfs, Components, Dfs, Parent, bfs, components, dfs, directed_bfs, directed_dfs};
 pub use union_find::UnionFind;

@@ -30,8 +30,9 @@ weights, so no rounding or overflow can change the choice.
 
 Edges are ordered by (cost, edge id), and this order is a public guarantee. Ids
 are distinct, so the order is strict and the forest it gives is unique. The same
-input gives the same edges on every call, and every spanning algorithm Campion
-adds will return those edges too. In `f64`, `0.0` and `-0.0` compare as equal,
+input gives the same edges on every call, and
+[Filter-Kruskal](graph-filter-kruskal.md) and [Prim](graph-prim.md) return those
+edges too. In `f64`, `0.0` and `-0.0` compare as equal,
 so they tie and go by edge id.
 
 Edge ids follow input order, so permuting the input can change which of several
@@ -90,8 +91,19 @@ Its statistics count no nodes either.
 
 ## When to use it
 
-Use Kruskal for a minimum spanning forest of any `Graph`. It is Campion's only
-spanning algorithm so far. Use the oracle in tests and not as a solver.
+Campion has no measured ranking of its spanning algorithms yet, so this advice
+comes from published studies, which disagree on sparse graphs. The task that
+promotes these algorithms records Campion's own figures.
+
+| Algorithm | Choose it when |
+|---|---|
+| Kruskal | The graph is very sparse, up to about 8n edges for n nodes, or you want the plainest algorithm. It is the command line's default. |
+| [Filter-Kruskal](graph-filter-kruskal.md) | You have no reason to prefer another. Its authors found it good at every density, losing to Prim only on rather dense graphs. |
+| [Prim](graph-prim.md) | The graph is dense or small. It sorts nothing, so it also suits weights that change between calls. |
+| [Dense Prim](graph-prim.md#dense-form) | The graph is complete or nearly so and you have a cost matrix, so you need no `Graph`. |
+
+All but dense Prim return the same forest, so the choice affects only the time.
+Use the oracle in tests and not as a solver.
 
 ## Command line
 
@@ -112,6 +124,7 @@ The `assignment` line lists the forest's edge ids, which count from zero in file
 order. Here node 2 has only a self-loop, so it stays alone, and the edge of cost
 `9223372036854775807` is infinite, so it is absent.
 
+`--algorithm` chooses `kruskal`, which is the default, `filter-kruskal` or `prim`.
 `--json` prints the run record instead of the summary, and `--help` lists the
 exit codes. An instance that cannot be read, or a total that overflows, prints
 an error and exits with code 1.

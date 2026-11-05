@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use campion_core::{Limits, Status};
-use campion_graph::runner::Kruskal;
+use campion_graph::runner::{FilterKruskal, Kruskal, Prim};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 const ERROR_EXIT: u8 = 1;
 const INFEASIBLE_EXIT: u8 = 3;
@@ -54,7 +54,7 @@ enum PbqpCommand {
 
 #[derive(Subcommand)]
 enum GraphCommand {
-    /// Find a minimum spanning forest with Kruskal's algorithm
+    /// Find a minimum spanning forest
     #[command(after_help = EXIT_CODES)]
     SpanningForest(SpanningForestArgs),
 }
@@ -74,9 +74,20 @@ struct SpanningForestArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
+    /// The algorithm to run, all of which return the same edges
+    #[arg(long, value_enum, default_value_t = SpanningAlgorithm::Kruskal)]
+    algorithm: SpanningAlgorithm,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SpanningAlgorithm {
+    Kruskal,
+    FilterKruskal,
+    Prim,
 }
 
 fn main() -> ExitCode {
@@ -86,7 +97,11 @@ fn main() -> ExitCode {
         } => solve(&BruteForce::<i64>::default(), &args.instance, args.json),
         Family::Graph {
             command: GraphCommand::SpanningForest(args),
-        } => solve(&Kruskal, &args.instance, args.json),
+        } => match args.algorithm {
+            SpanningAlgorithm::Kruskal => solve(&Kruskal, &args.instance, args.json),
+            SpanningAlgorithm::FilterKruskal => solve(&FilterKruskal, &args.instance, args.json),
+            SpanningAlgorithm::Prim => solve(&Prim, &args.instance, args.json),
+        },
     }
 }
 

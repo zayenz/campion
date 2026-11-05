@@ -17,7 +17,7 @@ use std::iter::zip;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_graph::runner::Kruskal;
+use campion_graph::runner::{FilterKruskal, Kruskal, Prim};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
@@ -82,6 +82,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     match manifest.solver.as_str() {
         "pbqp.brute_force" => run_entries(&BruteForce::<i64>::default(), &manifest, &cache, out),
         "graph.kruskal" => run_entries(&Kruskal, &manifest, &cache, out),
+        "graph.filter_kruskal" => run_entries(&FilterKruskal, &manifest, &cache, out),
+        "graph.prim" => run_entries(&Prim, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),

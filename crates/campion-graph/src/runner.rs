@@ -11,14 +11,14 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
-//! Both adapters read DIMACS `p edge` files, whatever the file's extension. The
+//! The adapters read DIMACS `p edge` files, whatever the file's extension. The
 //! runner still needs an extension to exist, so generated instances use
 //! `.dimacs`. Their certificate is the forest's edge ids in ascending order, and
 //! they report the forest's weight as the cost.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`] and their
 //! outcome is always optimal. A spanning forest always exists, so it is never
-//! infeasible. Neither counts search nodes, so `statistics.nodes` is zero.
+//! infeasible. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -31,57 +31,64 @@ use crate::brute_force;
 use crate::formats::edge::{self, WeightedGraph};
 use crate::spanning::{self, Forest};
 
-/// Runs [`spanning::minimum_spanning_forest`] on `p edge` files.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Kruskal;
+/// Defines an adapter that reads `p edge` files and solves them with `$solve`.
+macro_rules! forest_adapter {
+    ($(#[$documentation:meta])* $name:ident, $id:literal, $solve:path) => {
+        $(#[$documentation])*
+        #[derive(Debug, Clone, Copy, Default)]
+        pub struct $name;
 
-impl Adapter for Kruskal {
-    type Instance = WeightedGraph;
-    type Cost = i64;
-    type Assignment = Vec<usize>;
+        impl Adapter for $name {
+            type Instance = WeightedGraph;
+            type Cost = i64;
+            type Assignment = Vec<usize>;
 
-    fn solver(&self) -> SolverInfo {
-        solver_info("graph.kruskal")
-    }
+            fn solver(&self) -> SolverInfo {
+                solver_info($id)
+            }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
-        Ok(edge::read(bytes)?)
-    }
+            fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+                Ok(edge::read(bytes)?)
+            }
 
-    fn digits(&self, _instance: &WeightedGraph) -> u32 {
-        0
-    }
+            fn digits(&self, _instance: &WeightedGraph) -> u32 {
+                0
+            }
 
-    fn solve(&self, instance: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        timed_report(|| spanning::minimum_spanning_forest(&instance.graph, &instance.weights))
-    }
+            fn solve(&self, instance: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+                timed_report(|| $solve(&instance.graph, &instance.weights))
+            }
+        }
+    };
 }
 
-/// Runs [`brute_force::minimum_spanning_forest`] on `p edge` files.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct BruteForce;
+forest_adapter!(
+    /// Runs [`spanning::minimum_spanning_forest`] on `p edge` files.
+    Kruskal,
+    "graph.kruskal",
+    spanning::minimum_spanning_forest
+);
 
-impl Adapter for BruteForce {
-    type Instance = WeightedGraph;
-    type Cost = i64;
-    type Assignment = Vec<usize>;
+forest_adapter!(
+    /// Runs [`spanning::filter_kruskal`] on `p edge` files.
+    FilterKruskal,
+    "graph.filter_kruskal",
+    spanning::filter_kruskal
+);
 
-    fn solver(&self) -> SolverInfo {
-        solver_info("graph.brute_force")
-    }
+forest_adapter!(
+    /// Runs [`spanning::prim`] on `p edge` files.
+    Prim,
+    "graph.prim",
+    spanning::prim
+);
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
-        Ok(edge::read(bytes)?)
-    }
-
-    fn digits(&self, _instance: &WeightedGraph) -> u32 {
-        0
-    }
-
-    fn solve(&self, instance: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        timed_report(|| brute_force::minimum_spanning_forest(&instance.graph, &instance.weights))
-    }
-}
+forest_adapter!(
+    /// Runs [`brute_force::minimum_spanning_forest`] on `p edge` files.
+    BruteForce,
+    "graph.brute_force",
+    brute_force::minimum_spanning_forest
+);
 
 fn solver_info(id: &str) -> SolverInfo {
     SolverInfo {

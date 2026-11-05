@@ -1,8 +1,11 @@
 //! Minimum spanning forests.
 //!
 //! A spanning forest holds one spanning tree per connected component, so a
-//! disconnected graph is not an error. [`minimum_spanning_forest`] uses Kruskal's
-//! algorithm and returns the edges of least total weight.
+//! disconnected graph is not an error. Three algorithms return the edges of least
+//! total weight: [`minimum_spanning_forest`] uses Kruskal's algorithm,
+//! [`filter_kruskal`] Filter-Kruskal and [`prim`] Prim's algorithm with a heap.
+//! They agree exactly, so what follows holds for all three. [`dense_prim`] takes a
+//! cost matrix instead of a [`Graph`], and it has rules of its own.
 //!
 //! Weights are a slice indexed by [`EdgeId`], with any [`Cost`] type:
 //!
@@ -14,7 +17,8 @@
 //! Choosing edges only compares weights. Ties go by edge id, so edges are ordered
 //! by (cost, edge id). That order is strict, because ids are distinct, and a
 //! matroid has one minimum basis under a strict order. Every algorithm that uses
-//! this order returns the same edges. Edge ids follow input order, so permuting
+//! this order returns the same edges, and those edges have the same total, because
+//! it is summed in one order. Edge ids follow input order, so permuting
 //! the input may change which of several tied edges wins, and only the weight of
 //! the forest stays the same. In `f64` the reported total can still differ by
 //! rounding, because it is summed in edge id order.
@@ -46,8 +50,12 @@ use campion_core::Cost;
 use crate::{EdgeId, Graph, UnionFind};
 
 mod check;
+mod filter_kruskal;
+mod prim;
 
 pub use check::Violation;
+pub use filter_kruskal::filter_kruskal;
+pub use prim::{DenseForestError, ParentForest, dense_prim, prim};
 
 /// A minimum spanning forest.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,8 +95,12 @@ pub fn minimum_spanning_forest<C: Cost>(graph: &Graph, weights: &[C]) -> Result<
         let [first, second] = graph.ends(edge);
         sets.union(first, second)
     });
-    edges.sort_unstable();
+    forest_of(edges, weights)
+}
 
+/// Returns the forest of `edges`, which may be in any order.
+fn forest_of<C: Cost>(mut edges: Vec<EdgeId>, weights: &[C]) -> Result<Forest<C>, ForestError> {
+    edges.sort_unstable();
     let weight = checked_total(edges.iter().map(|edge| weights[edge.index()])).ok_or(ForestError::Overflow)?;
     Ok(Forest { edges, weight })
 }
