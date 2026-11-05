@@ -1,0 +1,316 @@
+//! Seeded graph and weight generators, shared by tests and benchmarks.
+//!
+//! The same parameters and seed give the same output on every platform and in
+//! every release, edge ids included, so benchmark manifests can pin it by
+//! checksum. The generators carry their own small random number generator,
+//! compute in fixed-width integers and use no hashing.
+//!
+//! Every graph here is simple, with no self-loops and no parallel edges, except
+//! [`cycle`] of one or two nodes. A request that no graph can satisfy is a
+//! [`GeneratorError`]. Zero nodes give an empty graph.
+//!
+//! ```
+//! use campion_graph::generators::{fill_weights, gnm};
+//!
+//! let graph = gnm(6, 8, 42)?;
+//! assert_eq!(graph.edge_count(), 8);
+//! assert_eq!(graph, gnm(6, 8, 42)?);
+//!
+//! let mut weights = vec![0; graph.edge_count() as usize];
+//! fill_weights(&mut weights, 1..=100, 43)?;
+//! assert!(weights.iter().all(|weight| (1..=100).contains(weight)));
+//! # Ok::<(), campion_graph::generators::GeneratorError>(())
+//! ```
+
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::ops::RangeInclusive;
+
+use crate::builder::MAX_EDGES;
+use crate::{Digraph, Graph, NodeId, Sides};
+
+const EDGE_LIMIT: u64 = MAX_EDGES as u64;
+
+/// Generates a path through the nodes in id order.
+pub fn path(nodes: u32) -> Result<Graph, GeneratorError> {
+    check_edge_count(u64::from(nodes.saturating_sub(1)), EDGE_LIMIT)?;
+    let ends = (1..nodes).map(|node| edge(node - 1, node)).collect();
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a cycle through the nodes in id order, with one edge per node.
+///
+/// One node has a self-loop and two nodes have two parallel edges, which keeps
+/// that count and gives every node degree two.
+pub fn cycle(nodes: u32) -> Result<Graph, GeneratorError> {
+    check_edge_count(u64::from(nodes), EDGE_LIMIT)?;
+    let ends = (0..nodes).map(|node| edge(node, (node + 1) % nodes)).collect();
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a star with node 0 at its centre.
+pub fn star(nodes: u32) -> Result<Graph, GeneratorError> {
+    check_edge_count(u64::from(nodes.saturating_sub(1)), EDGE_LIMIT)?;
+    let ends = (1..nodes).map(|leaf| edge(0, leaf)).collect();
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a complete graph, with its edges in order of their first and then
+/// their second end.
+pub fn complete(nodes: u32) -> Result<Graph, GeneratorError> {
+    check_edge_count(unordered_pair_count(nodes), EDGE_LIMIT)?;
+    let ends = (0..nodes)
+        .flat_map(|first| (first + 1..nodes).map(move |second| edge(first, second)))
+        .collect();
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a grid, with its nodes numbered row by row. Each node joins the
+/// one to its right and the one below it, in that order. A grid with no rows
+/// or no columns has no nodes.
+pub fn grid(rows: u32, columns: u32) -> Result<Graph, GeneratorError> {
+    let (wide_rows, wide_columns) = (u64::from(rows), u64::from(columns));
+    let requested = wide_rows * wide_columns;
+    let nodes = u32::try_from(requested).map_err(|_| GeneratorError::TooManyNodes { requested })?;
+    let horizontal_edges = wide_rows * wide_columns.saturating_sub(1);
+    let vertical_edges = wide_columns * wide_rows.saturating_sub(1);
+    check_edge_count(horizontal_edges + vertical_edges, EDGE_LIMIT)?;
+
+    let mut ends = Vec::with_capacity((horizontal_edges + vertical_edges) as usize);
+    for node in 0..nodes {
+        let (row, column) = (node / columns, node % columns);
+        if column + 1 < columns {
+            ends.push(edge(node, node + 1));
+        }
+        if row + 1 < rows {
+            ends.push(edge(node, node + columns));
+        }
+    }
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a random recursive tree: each node after the first joins an
+/// earlier node chosen uniformly. Edge `e` is `[parent, e + 1]`.
+///
+/// This is not uniform over labelled trees. Depth grows with the logarithm of
+/// `nodes`, and [`path`] covers deep trees.
+pub fn random_tree(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    check_edge_count(u64::from(nodes.saturating_sub(1)), EDGE_LIMIT)?;
+    let mut random = SplitMix64 { state: seed };
+    let ends = (1..nodes)
+        .map(|node| edge(random.below(u64::from(node)) as u32, node))
+        .collect();
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a simple undirected graph drawn uniformly from those with `nodes`
+/// nodes and exactly `edges` edges, the G(n, m) model.
+///
+/// Each edge has its lower end first, and edges are sorted by higher end, then
+/// lower. Returns [`GeneratorError::TooManyEdges`] if `edges` exceeds the number
+/// of pairs of nodes. A dense request costs no more per edge than a sparse one.
+pub fn gnm(nodes: u32, edges: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    Ok(Graph::from_ends(nodes, random_ascending_pairs(nodes, edges, seed)?))
+}
+
+/// Generates a simple directed graph drawn uniformly from those with `nodes`
+/// nodes and exactly `edges` edges.
+///
+/// Opposite edges between two nodes are distinct and may both appear, and there
+/// are no self-loops. Edges are sorted by source, then target. Returns
+/// [`GeneratorError::TooManyEdges`] if `edges` exceeds the number of ordered
+/// pairs of different nodes.
+pub fn directed_gnm(nodes: u32, edges: u32, seed: u64) -> Result<Digraph, GeneratorError> {
+    let targets_per_source = u64::from(nodes.saturating_sub(1));
+    let indices = distinct_indices(u64::from(nodes) * targets_per_source, edges, seed)?;
+    let ends = indices
+        .into_iter()
+        .map(|index| {
+            let source = (index / targets_per_source) as u32;
+            let target = (index % targets_per_source) as u32;
+            // Targets skip the source, which is what rules out self-loops.
+            edge(source, target + u32::from(target >= source))
+        })
+        .collect();
+    Ok(Digraph::from_ends(nodes, ends))
+}
+
+/// A bipartite graph with its sides, from [`random_bipartite`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RandomBipartite {
+    /// The graph. Nodes below the size of the left side are on the left.
+    pub graph: Graph,
+    /// The two sides of `graph`.
+    pub sides: Sides,
+}
+
+/// Generates a simple bipartite graph drawn uniformly from those with `left`
+/// nodes on the left, `right` on the right and exactly `edges` edges.
+///
+/// The left side holds the lowest node ids. Each edge has its left end first,
+/// and edges are sorted by left end, then right. Returns
+/// [`GeneratorError::TooManyNodes`] if the sides together exceed a `u32`, and
+/// [`GeneratorError::TooManyEdges`] if `edges` exceeds `left * right`.
+pub fn random_bipartite(left: u32, right: u32, edges: u32, seed: u64) -> Result<RandomBipartite, GeneratorError> {
+    let requested = u64::from(left) + u64::from(right);
+    let nodes = u32::try_from(requested).map_err(|_| GeneratorError::TooManyNodes { requested })?;
+    let indices = distinct_indices(u64::from(left) * u64::from(right), edges, seed)?;
+    let ends = indices
+        .into_iter()
+        .map(|index| {
+            let (left_node, right_offset) = (index / u64::from(right), index % u64::from(right));
+            edge(left_node as u32, left + right_offset as u32)
+        })
+        .collect();
+    let graph = Graph::from_ends(nodes, ends);
+    let is_right = (0..nodes).map(|node| node >= left).collect();
+    let sides = Sides::new(&graph, is_right).expect("every generated edge joins the left side to the right");
+    Ok(RandomBipartite { graph, sides })
+}
+
+/// Generates a directed acyclic graph drawn uniformly from those with `nodes`
+/// nodes and exactly `edges` edges that all run from a lower id to a higher one.
+///
+/// Node id order is therefore a topological order. Edges are sorted by target,
+/// then source. Returns [`GeneratorError::TooManyEdges`] if `edges` exceeds the
+/// number of pairs of nodes.
+pub fn random_dag(nodes: u32, edges: u32, seed: u64) -> Result<Digraph, GeneratorError> {
+    Ok(Digraph::from_ends(nodes, random_ascending_pairs(nodes, edges, seed)?))
+}
+
+/// Fills `weights` with independent values drawn uniformly from `range`. The
+/// values depend only on `seed`, `range` and their position in the slice.
+///
+/// Give a graph and its weights different seeds, because they would otherwise
+/// share one random stream. Returns [`GeneratorError::EmptyRange`] if `range`
+/// holds no values.
+pub fn fill_weights(weights: &mut [i64], range: RangeInclusive<i64>, seed: u64) -> Result<(), GeneratorError> {
+    let (min, max) = range.into_inner();
+    if min > max {
+        return Err(GeneratorError::EmptyRange { min, max });
+    }
+    let mut random = SplitMix64 { state: seed };
+    let largest_offset = max.abs_diff(min);
+    for weight in weights {
+        *weight = min.wrapping_add_unsigned(random.at_most(largest_offset));
+    }
+    Ok(())
+}
+
+/// The reason a generator could not satisfy its parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GeneratorError {
+    /// The graph would need `requested` nodes, more than a `u32` can count.
+    TooManyNodes { requested: u64 },
+    /// The graph would need `requested` edges, and it can have at most `limit`.
+    TooManyEdges { requested: u64, limit: u64 },
+    /// A weight range holds no values, because `min` is above `max`.
+    EmptyRange { min: i64, max: i64 },
+}
+
+impl Display for GeneratorError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooManyNodes { requested } => {
+                write!(formatter, "{requested} nodes do not fit in 32 bits")
+            }
+            Self::TooManyEdges { requested, limit } => {
+                write!(formatter, "{requested} edges exceed the limit of {limit}")
+            }
+            Self::EmptyRange { min, max } => write!(formatter, "the weight range {min}..={max} is empty"),
+        }
+    }
+}
+
+impl Error for GeneratorError {}
+
+fn edge(first: u32, second: u32) -> [NodeId; 2] {
+    [NodeId::new(first), NodeId::new(second)]
+}
+
+fn check_edge_count(requested: u64, available: u64) -> Result<(), GeneratorError> {
+    let limit = available.min(EDGE_LIMIT);
+    if requested > limit {
+        return Err(GeneratorError::TooManyEdges { requested, limit });
+    }
+    Ok(())
+}
+
+fn unordered_pair_count(nodes: u32) -> u64 {
+    u64::from(nodes) * u64::from(nodes.saturating_sub(1)) / 2
+}
+
+/// Draws `edges` distinct pairs of nodes, each with its lower node first, sorted
+/// by higher node, then lower.
+fn random_ascending_pairs(nodes: u32, edges: u32, seed: u64) -> Result<Vec<[NodeId; 2]>, GeneratorError> {
+    let indices = distinct_indices(unordered_pair_count(nodes), edges, seed)?;
+    // Pair indices count up through (0, 1), (0, 2), (1, 2), (0, 3), and so on.
+    // They arrive sorted, so one walk over the higher nodes decodes them with
+    // integers alone.
+    let mut higher = 1;
+    let mut first_index_of_higher = 0;
+    let mut pairs = Vec::with_capacity(indices.len());
+    for index in indices {
+        while index - first_index_of_higher >= u64::from(higher) {
+            first_index_of_higher += u64::from(higher);
+            higher += 1;
+        }
+        pairs.push(edge((index - first_index_of_higher) as u32, higher));
+    }
+    Ok(pairs)
+}
+
+/// Draws `count` distinct values below `universe`, uniformly over all such sets,
+/// by Floyd's algorithm. A duplicate draw takes the current top value, which no
+/// earlier step could reach, so there is one draw per value at any density.
+fn distinct_indices(universe: u64, count: u32, seed: u64) -> Result<BTreeSet<u64>, GeneratorError> {
+    let count = u64::from(count);
+    check_edge_count(count, universe)?;
+    let mut random = SplitMix64 { state: seed };
+    let mut indices = BTreeSet::new();
+    for top in universe - count..universe {
+        let index = random.below(top + 1);
+        if !indices.insert(index) {
+            indices.insert(top);
+        }
+    }
+    Ok(indices)
+}
+
+/// The SplitMix64 generator of Steele, Lea and Flood (OOPSLA 2014).
+struct SplitMix64 {
+    state: u64,
+}
+
+impl SplitMix64 {
+    fn next(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.state;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        mixed ^ (mixed >> 31)
+    }
+
+    /// Returns a value below `bound`, which must not be zero, without bias.
+    /// Bounds here reach past 2^63, where a plain modulo would make low values
+    /// twice as likely, so draws under `2^64 % bound` are thrown away. At most
+    /// half of all draws are, and the stream holds every value, so this ends.
+    fn below(&mut self, bound: u64) -> u64 {
+        let first_accepted = bound.wrapping_neg() % bound;
+        loop {
+            let draw = self.next();
+            if draw >= first_accepted {
+                return draw % bound;
+            }
+        }
+    }
+
+    /// Returns a value from zero to `max`, without bias.
+    fn at_most(&mut self, max: u64) -> u64 {
+        match max.checked_add(1) {
+            Some(bound) => self.below(bound),
+            None => self.next(),
+        }
+    }
+}

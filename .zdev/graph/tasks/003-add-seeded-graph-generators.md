@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-003"
 key = "generators"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,10 +21,21 @@ Follow `crates/campion-pbqp/src/generators.rs`: generators carry their own small
 
 ## Done when
 
-- [ ] Path, cycle, star, complete, grid and random tree generators exist, with G(n, m) for undirected and directed graphs, a random bipartite graph with its `Sides`, and a random DAG.
-- [ ] A weight generator fills a slice with seeded `i64` values in a given range.
-- [ ] The same parameters and seed give an identical graph, and a test pins one output exactly.
+- [x] Path, cycle, star, complete, grid and random tree generators exist, with G(n, m) for undirected and directed graphs, a random bipartite graph with its `Sides`, and a random DAG.
+- [x] A weight generator fills a slice with seeded `i64` values in a given range.
+- [x] The same parameters and seed give an identical graph, and a test pins one output exactly.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added an opt-in generators feature with seeded deterministic graph families, G(n, m), random bipartite graphs with Sides, random DAGs and an i64 weight filler.
+
+Validation:
+
+- just rust exit 0 (independent verifier)
+- just check exit 0 (independent verifier)
+- just msrv exit 0 (independent verifier)
+- feature-off build, git diff --check and zdev check graph exit 0

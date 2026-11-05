@@ -41,10 +41,14 @@
 //! assert_eq!(two_colour(&triangle).unwrap_err().arcs.len(), 3);
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
+//!
+//! The `generators` feature adds seeded graph and weight generators.
 
 mod bipartite;
 mod builder;
 mod digraph;
+#[cfg(feature = "generators")]
+pub mod generators;
 mod graph;
 mod ids;
 mod layout;

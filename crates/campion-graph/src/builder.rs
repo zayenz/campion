@@ -4,7 +4,7 @@ use std::fmt::{self, Display, Formatter};
 use crate::{Digraph, EdgeId, Graph, NodeId};
 
 /// The most edges a graph can have, so that every arc id fits in a `u32`.
-const MAX_EDGES: usize = (u32::MAX / 2) as usize;
+pub(crate) const MAX_EDGES: usize = (u32::MAX / 2) as usize;
 
 /// Builds a [`Graph`] or a [`Digraph`] one edge at a time, checking each edge
 /// as it arrives.

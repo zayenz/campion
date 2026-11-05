@@ -9,6 +9,11 @@ description = "Graph data structures and graph algorithms for Campion"
 readme = "../../README.md"
 publish = false
 
+[features]
+generators = []
+
 [dev-dependencies]
+# Turns on `generators` for every test run, so that `just rust` covers it.
+campion-graph = { path = ".", features = ["generators"] }
 campion-testkit = { path = "../campion-testkit" }
 proptest = "1"
