@@ -1,0 +1,192 @@
+# Stoer-Wagner global minimum cut
+
+Maturity: on its way to preview. The module is `campion_graph::cut`, which is its final
+path, and its id in run records is `graph.stoer_wagner`. A later task records its
+benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
+The facade reaches it as `campion::graph::cut`. It has no Python or C++ interface yet.
+
+## What it does
+
+A cut splits the nodes of a graph into two nonempty sets, and its value is the total
+weight of the edges between them. A global minimum cut has the lowest value of all cuts,
+with no terminals named.
+
+`cut::Instance::new` takes a `Graph` and a weight per edge, and validates them.
+`cut::global_minimum_cut` then returns a `CutOutcome`, which is `Optimal` or `Infeasible`.
+An optimal outcome holds a `GlobalCut`:
+
+- `side`: per node, whether it is on the side of the cut that does not hold node 0;
+- `value`: the total weight of the edges that cross, summed in ascending id order.
+
+Any `Cost` type serves.
+
+The algorithm is Stoer and Wagner's (1997). A phase starts at the group that holds node 0
+and keeps adding the group most strongly attached to those already added. The last group
+is then separated from the rest by a minimum cut between the last two, so the phase
+records that cut and merges those two. The lightest cut any phase records is a global
+minimum.
+
+Contraction lives in a label per node, and the graph never changes. A phase reads the
+original arcs through the labels, so parallel edges add up without being merged.
+Attachments sit in the crate's four-ary heap, which has no decrease-key, so a phase pushes
+each change and skips stale items. For n nodes and m edges this takes O(nm log m) time,
+rather than the O(nm + n² log n) of the paper's Fibonacci heap.
+
+It is a free function with no workspace, because nothing calls it in a loop yet.
+
+## Edges and weights
+
+- Parallel edges add up.
+- A self-loop is inert. It never crosses a cut, whatever its weight.
+- A weight of zero hides an edge, so a solve takes no `View`.
+- A disconnected graph has a cut of zero, and so does a graph that only edges of weight
+  zero connect. The first phase finds this and stops.
+
+The result is a function of the input, so a repeated call returns the same result.
+Permuting the edges can change which of several tied cuts wins. With `i64` the value stays
+the same. With `f64` it can differ by rounding.
+
+## Infinite weights
+
+An infinite weight means an edge that may not be cut. If every cut holds such an edge, the
+outcome is `Infeasible`, which is exactly when the infinite edges connect all the nodes.
+`edges` then holds a spanning tree of infinite edges, in ascending id order.
+
+Infinite edges join their ends into groups before the first phase, so an infinite weight
+never enters a sum and no phase can cut such an edge.
+
+## Range and errors
+
+`Cost::plus` saturates, so entry refuses weights that could reach the end of the range,
+even when the cut would fit. With T the total of the finite weights of edges that are not
+self-loops, 2T must stay finite. The largest `i64` total accepted is 2⁶² − 1. Infinite
+weights and self-loops do not count towards T. Every sum of a solve adds distinct finite
+edges, so it is at most T. The doubling is a margin for `f64`, whose sums depend on their
+order.
+
+`cut::CutError` gives the reason for a refusal:
+
+- `WeightCount`: the slice has the wrong length.
+- `InvalidWeight`: a weight is NaN, negative infinity or negative, even on a self-loop.
+- `TooFewNodes`: a graph of fewer than two nodes has no cut.
+- `Overflow`: the weights are past the range above.
+
+The algorithm runs to completion, so it ignores `Limits`. Through the runner its outcome
+is optimal or infeasible, and its `statistics.nodes` is zero, because it counts no search
+nodes.
+
+## `f64`
+
+The search only adds and compares, so it never meets the drift of adding and then
+subtracting. Its sums still round, so it can prefer a cut that is heavier than the
+lightest by a rounding error. The result is a true global minimum, and every sum exact,
+when the weights are integers with T below 2⁵³. Otherwise "minimum" on this page means
+minimum up to rounding.
+
+The reported value is summed in ascending edge id order, as the checker sums it, so the
+check of a result repeats exactly whatever the weights are.
+
+## Checking a result
+
+`cut::Instance` reads the raw input and shares nothing with the search. It implements
+`campion_core::SolutionChecker`, which confirms that a claim is a cut and recomputes its
+value. Both sides must be nonempty, and no infinite edge may cross. This does not prove
+the cut minimum: a global cut has no compact witness of that, so a heavier cut passes. The
+evidence for minimality is differential. Tests compare the search with the oracle below,
+and with the smallest s-t cut from Dinic over all pairs of nodes.
+
+`check_infinite_edges` does prove an infeasible outcome, on `i64` and on `f64` alike,
+because it adds nothing. It requires infinite edges that connect all the nodes, which every
+cut must cross.
+
+`cut::Violation` gives the reason for a refusal. `check` also refuses a claim whose value
+is wrong. Each check takes O(n + m) time.
+
+## The oracle
+
+`campion_graph::brute_force::global_minimum_cut` tries every set of nodes that leaves
+node 0 out, and returns the lowest finite value. It returns `None` if an infinite edge
+crosses every set. Above `MAX_CUT_NODES`, which is 18 nodes, it returns `TooManyCutNodes`
+without searching. It sums for itself rather than through the checker, so a defect in one
+cannot hide in the other. It is a library function beside the other oracles, with no
+adapter or command of its own.
+
+## When to use it
+
+Use it for the lightest way to split an undirected graph, when no terminals are named. For
+a cut between two given nodes, or on a directed graph, use `flow::maximum_flow`. Use the
+oracle in tests and not as a solver.
+
+Faster exact codes exist, such as Nagamochi-Ono-Ibaraki and Hao-Orlin. This one is here
+because it is simple and deterministic, and it can later cross-check them.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph global-min-cut crates/campion-graph/tests/fixtures/cut-edge.dimacs
+```
+
+```text
+status: Optimal
+cost: 4
+assignment: false false true true false false true true
+```
+
+`campion graph global-min-cut` reads a DIMACS `p edge` file, which may be compressed as
+`.gz`, `.xz` or `.zst`. The file needs an extension, but any extension will do. The `cost`
+line gives the cut's value, and the `assignment` line has a flag per node, in file order,
+which is true on the side without the file's first node. An edge with no cost has
+weight 1, and a cost of `9223372036854775807` is infinite, so that edge may not be cut.
+
+`--json` prints the run record instead of the summary, and `--help` lists the exit codes.
+An infeasible instance prints `status: Infeasible` and exits with code 3. The run record
+has no place for the infinite edges, which only the library returns. Weights that are
+negative or past the range print an error and exit with code 1, as does a file of fewer
+than two nodes or one that cannot be read.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade.
+
+```rust
+use campion_core::{Solution, SolutionChecker};
+use campion_graph::Graph;
+use campion_graph::cut::{CutOutcome, Instance, global_minimum_cut};
+
+// Two triangles joined by one light edge.
+let graph = Graph::from_edges(6, &[0, 1, 2, 3, 4, 5, 2], &[1, 2, 0, 4, 5, 3, 3])?;
+let weights = [5, 5, 5, 5, 5, 5, 1];
+let instance = Instance::new(&graph, &weights)?;
+
+let CutOutcome::Optimal(found) = global_minimum_cut(&instance) else {
+    panic!("every weight is finite");
+};
+assert_eq!(found.value, 1);
+
+let claimed = Solution::new(found.side, found.value).unwrap();
+assert_eq!(instance.check(&claimed), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/graph-stoer-wagner.toml` holds three generated rings of cliques: 4 cliques of
+4 nodes, 20 of 20 and 40 of 25, with a 60-second time limit. To run it:
+
+```sh
+just bench benchmarks/graph-stoer-wagner.toml
+```
+
+No measured figures exist yet, because a recorded run must name a clean commit that
+already holds the algorithm. The task that promotes flows and cuts records them.
+
+Clique edges weigh 100 to 1000, and the two bridges from each clique to the next weigh 1
+to 50. Every node's edges therefore outweigh any two links, so the cut splits the ring in
+two. A random graph would not do, because its minimum cut usually lies at the lightest
+node, which the first phase finds with no contraction.
+
+The first entry's optimum comes from the oracle. The other two are too large for it, so
+their optima are the solver's own results, accepted by its checker. Agreement with those
+two catches regressions. The manifest's test also confirms every optimum with Dinic, from
+the first node to each other node, because every cut separates the first node from some
+node. It asserts that each optimum is below the lightest cut around one node, which is all
+a search without contraction can reach.

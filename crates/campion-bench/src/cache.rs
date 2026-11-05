@@ -54,6 +54,7 @@ impl Cache {
             Source::RandomBipartite(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RandomAssignment(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::GridNetwork(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::RingOfCliques(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

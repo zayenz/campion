@@ -1,0 +1,78 @@
+# Generated rings of cliques for the global minimum cut solver.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The first optimum comes from the oracle, campion_graph::brute_force. The other two
+# are too large for it, so they are the solver's own results accepted by its checker.
+# They catch regressions, and the manifest test also confirms every optimum with Dinic,
+# from the first node to each other node.
+#
+# The shape is a ring of cliques because a random graph usually has its minimum cut at
+# the lightest node, which the first phase already finds, so it would measure an easy
+# path. Here clique edges weigh 100 to 1000 and the two bridges of each link 1 to 50, so
+# every node's edges outweigh two links, and the cut splits the ring in two. A search
+# reaches it only through contraction, which the manifest test asserts by comparing each
+# optimum with the lightest node.
+#
+# Each sha256 pins fill_weights, ring_of_cliques and the output of the `p edge` writer.
+# A change to any of them must update this file in the same commit, and earlier results
+# are then not comparable.
+#
+# Every instance is feasible, because a known optimum treats infeasible as a
+# contradiction. A new seed keeps it so, because no weight is infinite. The recorded run
+# belongs to the task that promotes flows and cuts.
+
+solver = "graph.stoer_wagner"
+time_limit_seconds = 60
+
+[[instance]]
+name = "stoer-wagner-4x4-1.dimacs"
+sha256 = "490fc90698ce05811cb63c7274d8e30e23bc5d86b9ba2ebe424082b7d55d2409"
+known = { optimum = "60" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 4
+clique_size = 4
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50
+
+[[instance]]
+name = "stoer-wagner-20x20-1.dimacs"
+sha256 = "66c652c50d07b27a3c393bd60d6855fe7fb2a70d22702aafa537d81b72865f04"
+known = { optimum = "24" }
+
+[instance.source.ring_of_cliques]
+seed = 4
+clique_weight_seed = 5
+bridge_weight_seed = 6
+cliques = 20
+clique_size = 20
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50
+
+[[instance]]
+name = "stoer-wagner-40x25-1.dimacs"
+sha256 = "5efaa941d407f04ffc31d0964454e9dea3815aa5cd67fea16502273bf54f27f6"
+known = { optimum = "12" }
+
+[instance.source.ring_of_cliques]
+seed = 7
+clique_weight_seed = 8
+bridge_weight_seed = 9
+cliques = 40
+clique_size = 25
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50

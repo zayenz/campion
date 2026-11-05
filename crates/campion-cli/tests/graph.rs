@@ -1,5 +1,6 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
-//! `campion graph assignment` and `campion graph max-flow` on instance files.
+//! `campion graph assignment`, `campion graph max-flow` and
+//! `campion graph global-min-cut` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -30,6 +31,10 @@ fn flow_network() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/flow-max.dimacs")
 }
 
+fn cut_graph() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/cut-edge.dimacs")
+}
+
 fn graph_command(command: &str, instance: &Path, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_campion"))
         .args(["graph", command])
@@ -53,6 +58,10 @@ fn assignment(instance: &Path, options: &[&str]) -> Output {
 
 fn max_flow(instance: &Path, options: &[&str]) -> Output {
     graph_command("max-flow", instance, options)
+}
+
+fn global_min_cut(instance: &Path, options: &[&str]) -> Output {
+    graph_command("global-min-cut", instance, options)
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -265,4 +274,57 @@ fn a_max_flow_of_a_file_of_another_format_is_an_error() {
     assert_eq!(text(&output.stdout), "");
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+#[test]
+fn a_global_min_cut_reports_its_value_and_side() {
+    let output = global_min_cut(&cut_graph(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 4\nassignment: false false true true false false true true\n"
+    );
+}
+
+#[test]
+fn a_global_min_cut_json_option_prints_the_run_record() {
+    let output = global_min_cut(&cut_graph(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.stoer_wagner");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(
+        record["solution"]["certificate"],
+        json!([false, false, true, true, false, false, true, true])
+    );
+}
+
+#[test]
+fn an_infeasible_global_min_cut_has_its_own_exit_code() {
+    let output = global_min_cut(&fixture("../campion-graph/tests/fixtures/infinite-edge.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn a_global_min_cut_that_could_overflow_is_an_error() {
+    let output = global_min_cut(&fixture("tests/fixtures/overflow.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(error.contains("overflow"), "{error}");
+}
+
+#[test]
+fn a_global_min_cut_of_a_negative_weight_is_an_error() {
+    let output = global_min_cut(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
 }

@@ -23,7 +23,7 @@ use campion_core::Cost;
 
 use crate::assignment::{self, AssignmentError, DenseInstance, Model};
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
-use crate::{EdgeId, Graph, NodeId, Sides, components, flow};
+use crate::{EdgeId, Graph, NodeId, Sides, components, cut, flow};
 
 /// The most candidate edges an oracle agrees to enumerate. For
 /// [`minimum_spanning_forest`] a candidate is an edge that is neither a self-loop
@@ -34,7 +34,8 @@ pub const MAX_EDGES: usize = 24;
 /// The most nodes on either side that the assignment oracles agree to enumerate.
 pub const MAX_ASSIGNMENT_NODES: u32 = 10;
 
-/// The most nodes that [`minimum_cut`] agrees to enumerate the subsets of.
+/// The most nodes that [`minimum_cut`] and [`global_minimum_cut`] agree to enumerate
+/// the subsets of.
 pub const MAX_CUT_NODES: u32 = 18;
 
 /// Finds the minimum spanning forest of `graph` by trying every set of candidate
@@ -302,6 +303,55 @@ fn crossing_capacity<C: Cost>(instance: &flow::Instance<'_, C>, side: u32) -> C 
     total
 }
 
+/// Finds the value of a global minimum cut of `instance`, with the meaning of [`cut`],
+/// by trying every set of nodes that leaves node 0 out. Returns `None` if every such
+/// set is crossed by an infinite edge.
+///
+/// ```
+/// use campion_graph::cut::Instance;
+/// use campion_graph::{Graph, brute_force};
+///
+/// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
+/// let instance = Instance::new(&path, &[4, 2])?;
+///
+/// assert_eq!(brute_force::global_minimum_cut(&instance), Ok(Some(2)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A value is a plain sum in ascending id order, so with `f64` the lowest can differ
+/// from the solver's by rounding.
+///
+/// Returns [`BruteForceError::TooManyCutNodes`] without searching if there are more
+/// than [`MAX_CUT_NODES`] nodes.
+pub fn global_minimum_cut<C: Cost>(instance: &cut::Instance<'_, C>) -> Result<Option<C>, BruteForceError> {
+    let nodes = instance.node_count();
+    if nodes > MAX_CUT_NODES {
+        return Err(BruteForceError::TooManyCutNodes { nodes });
+    }
+    let mut lowest = None;
+    for side in (1..1 << nodes).filter(|side| side & 1 == 0) {
+        let value = crossing_weight(instance, side);
+        if !value.is_infinite() && lowest.is_none_or(|lowest| value < lowest) {
+            lowest = Some(value);
+        }
+    }
+    Ok(lowest)
+}
+
+/// Returns the total weight of the edges that cross `side`, which holds a bit per node,
+/// and that is infinite if an infinite edge crosses. This sums for itself, so that a
+/// defect in the cut checker cannot hide here too.
+fn crossing_weight<C: Cost>(instance: &cut::Instance<'_, C>, side: u32) -> C {
+    let is_inside = |node: NodeId| side >> node.index() & 1 == 1;
+    let mut total = C::ZERO;
+    for (&[first, second], &weight) in zip(instance.edges(), instance.weights()) {
+        if is_inside(first) != is_inside(second) {
+            total = total.plus(weight);
+        }
+    }
+    total
+}
+
 /// The cuts of the lowest value so far, with a bit per node in each set.
 struct TiedCuts<C> {
     value: C,
@@ -395,7 +445,7 @@ pub enum BruteForceError {
     InvalidAssignment(AssignmentError),
     /// A side of an assignment has more than [`MAX_ASSIGNMENT_NODES`] nodes.
     TooManyNodes { nodes: u32 },
-    /// A network has more than [`MAX_CUT_NODES`] nodes.
+    /// A network or a graph has more than [`MAX_CUT_NODES`] nodes.
     TooManyCutNodes { nodes: u32 },
 }
 

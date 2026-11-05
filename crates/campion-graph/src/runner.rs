@@ -12,10 +12,12 @@
 //! ```
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
-//! forests and matchings, `p asn` for [`ShortestAugmentingPath`] and `p max` for
-//! [`Dinic`]. The runner still needs an extension to exist, so generated instances use
-//! `.dimacs`. Their certificate is the chosen edge ids in ascending order, as the file
-//! numbers them, except for [`Dinic`], whose certificate is the flow on each edge.
+//! forests, the matchings and [`StoerWagner`], `p asn` for [`ShortestAugmentingPath`] and
+//! `p max` for [`Dinic`]. The runner still needs an extension to exist, so generated
+//! instances use `.dimacs`. Their certificate is the chosen edge ids in ascending order,
+//! as the file numbers them, except for [`Dinic`], whose certificate is the flow on each
+//! edge, and [`StoerWagner`], whose certificate is a flag per node that is true on the
+//! side of the cut without the file's first node.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`]
 //! reports the matching's size, the problem's objective value, although the
@@ -24,14 +26,17 @@
 //! infinite edges are gone. A graph with an odd cycle is an error, which the
 //! runner reports as a failed solve. [`ShortestAugmentingPath`] reports the
 //! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] reports the
-//! flow's value, and an arc with an infinite capacity may not be cut.
+//! flow's value, and an arc with an infinite capacity may not be cut. [`StoerWagner`]
+//! reports the cut's value, and an edge with an infinite cost may not be cut. A file of
+//! fewer than two nodes has no cut, which the runner reports as a failed solve.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
 //! is optimal or infeasible. A spanning forest and an empty matching always exist, so
 //! they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
-//! covers the smaller side, and [`Dinic`] when a path of infinite arcs joins the
-//! terminals. The run record has no place for the Hall violator or the path, which the
-//! library returns. None counts search nodes, so `statistics.nodes` is zero.
+//! covers the smaller side, [`Dinic`] when a path of infinite arcs joins the terminals,
+//! and [`StoerWagner`] when infinite edges connect all the nodes. The run record has no
+//! place for the Hall violator, the path or the infinite edges, which the library
+//! returns. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -41,6 +46,7 @@ use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::assignment::{self, AssignmentOutcome};
+use crate::cut::{self, CutOutcome};
 use crate::flow::{self, FlowOutcome};
 use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{asn, max};
@@ -197,10 +203,7 @@ impl Adapter for ShortestAugmentingPath {
                 let ids = found.edges.iter().map(|edge| edge.index()).collect();
                 optimal_report(ids, found.cost, elapsed)
             }
-            AssignmentOutcome::Infeasible { .. } => Report {
-                outcome: Outcome::Infeasible,
-                statistics: Statistics { nodes: 0, elapsed },
-            },
+            AssignmentOutcome::Infeasible { .. } => infeasible_report(elapsed),
         })
     }
 }
@@ -234,10 +237,41 @@ impl Adapter for Dinic {
         let elapsed = start.elapsed();
         Ok(match outcome {
             FlowOutcome::Optimal(found) => optimal_report(found.flows, found.value, elapsed),
-            FlowOutcome::Infeasible { .. } => Report {
-                outcome: Outcome::Infeasible,
-                statistics: Statistics { nodes: 0, elapsed },
-            },
+            FlowOutcome::Infeasible { .. } => infeasible_report(elapsed),
+        })
+    }
+}
+
+/// Runs [`cut::global_minimum_cut`] on `p edge` files. Validating the weights counts
+/// towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StoerWagner;
+
+impl Adapter for StoerWagner {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<bool>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.stoer_wagner")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<bool>>, FamilyError> {
+        let start = Instant::now();
+        let instance = cut::Instance::new(&file.graph, &file.weights)?;
+        let outcome = cut::global_minimum_cut(&instance);
+        let elapsed = start.elapsed();
+        Ok(match outcome {
+            CutOutcome::Optimal(found) => optimal_report(found.side, found.value, elapsed),
+            CutOutcome::Infeasible { .. } => infeasible_report(elapsed),
         })
     }
 }
@@ -259,6 +293,14 @@ fn timed_report<E: Error + Send + Sync + 'static>(
     let elapsed = start.elapsed();
     let ids = forest.edges.iter().map(|edge| edge.index()).collect();
     Ok(optimal_report(ids, forest.weight, elapsed))
+}
+
+/// Reports a proof of infeasibility from an algorithm that counts no search nodes.
+fn infeasible_report<A>(elapsed: Duration) -> Report<i64, A> {
+    Report {
+        outcome: Outcome::Infeasible,
+        statistics: Statistics { nodes: 0, elapsed },
+    }
 }
 
 /// Reports `certificate` as a proven optimum of the finite `cost`, from an algorithm

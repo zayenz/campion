@@ -55,7 +55,7 @@ use campion_graph::NodeId;
 use campion_graph::formats::asn;
 use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
-use campion_graph::generators::{RandomBipartite, fill_weights, gnm, grid_network, random_bipartite};
+use campion_graph::generators::{RandomBipartite, fill_weights, gnm, grid_network, random_bipartite, ring_of_cliques};
 use campion_pbqp::formats;
 use campion_pbqp::generators::{Uniform, uniform};
 use serde::Deserialize;
@@ -152,6 +152,9 @@ pub enum Source {
     /// The output of [`grid_network`], with capacities from [`fill_weights`] inside the
     /// grid and infinite ones on the terminals' edges.
     GridNetwork(GeneratedGridNetwork),
+    /// The output of [`ring_of_cliques`], with weights from [`fill_weights`], one range
+    /// for the cliques and one for the bridges.
+    RingOfCliques(GeneratedRingOfCliques),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -324,6 +327,57 @@ impl GeneratedGridNetwork {
     }
 }
 
+/// The seeds and parameters of a [`ring_of_cliques`] with weights. The graph, the
+/// cliques' weights and the bridges' weights have a seed each, because they would
+/// otherwise share one random stream.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedRingOfCliques {
+    seed: u64,
+    clique_weight_seed: u64,
+    bridge_weight_seed: u64,
+    cliques: u32,
+    clique_size: u32,
+    bridges: u32,
+    min_clique_weight: i64,
+    max_clique_weight: i64,
+    min_bridge_weight: i64,
+    max_bridge_weight: i64,
+}
+
+impl GeneratedRingOfCliques {
+    /// Generates the graph and returns its `p edge` file, or the reason the parameters
+    /// give no graph.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let WeightedGraph { graph, weights } = self.weighted_graph()?;
+        let mut file = Vec::new();
+        edge::write(&graph, &weights, &mut file).expect("there is a weight per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    fn weighted_graph(&self) -> Result<WeightedGraph, String> {
+        let graph = ring_of_cliques(self.cliques, self.clique_size, self.bridges, self.seed)
+            .map_err(|error| error.to_string())?;
+        let size = self.clique_size as usize;
+        let clique_edges = self.cliques as usize * (size * size.saturating_sub(1) / 2);
+        let mut weights = vec![0; graph.edge_count() as usize];
+        let (clique_weights, bridge_weights) = weights.split_at_mut(clique_edges);
+        fill_weights(
+            clique_weights,
+            self.min_clique_weight..=self.max_clique_weight,
+            self.clique_weight_seed,
+        )
+        .map_err(|error| error.to_string())?;
+        fill_weights(
+            bridge_weights,
+            self.min_bridge_weight..=self.max_bridge_weight,
+            self.bridge_weight_seed,
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(WeightedGraph { graph, weights })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
@@ -334,11 +388,14 @@ mod tests {
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_graph::assignment::{self, AssignmentOutcome};
     use campion_graph::brute_force::{self, BruteForceError};
-    use campion_graph::flow::{self, FlowStatus, FlowWorkspace};
+    use campion_graph::cut;
+    use campion_graph::flow::{self, FlowOutcome, FlowStatus, FlowWorkspace};
     use campion_graph::matching::{self, MatchingWorkspace};
-    use campion_graph::runner::{Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
+    use campion_graph::runner::{
+        Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+    };
     use campion_graph::spanning::Instance;
-    use campion_graph::{ArcId, EdgeId};
+    use campion_graph::{ArcId, EdgeId, Graph};
     use campion_pbqp::runner::BruteForce;
     use campion_runner::{Adapter, CostValue, run};
 
@@ -636,6 +693,86 @@ mod tests {
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_stoer_wagner_manifest_holds_checked_results() {
+        let name = "graph-stoer-wagner";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, StoerWagner.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&StoerWagner, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            let Source::RingOfCliques(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let WeightedGraph { graph, weights } = generator.weighted_graph().unwrap();
+            let instance = cut::Instance::new(&graph, &weights).unwrap();
+            let side = solution.certificate;
+            let claimed = Solution::new(side.clone(), cost).unwrap();
+            assert_eq!(instance.check(&claimed), Ok(()));
+
+            // The first phase can only cut off one node, so a search that never
+            // contracts falls short of this optimum.
+            assert!(
+                cost < lightest_node_cut(&graph, &weights),
+                "{} needs no contraction",
+                entry.name
+            );
+            assert_eq!(smallest_cut_from_first_node(&graph, &weights), cost, "{}", entry.name);
+
+            match brute_force::global_minimum_cut(&instance) {
+                Ok(lowest) => {
+                    assert_eq!(lowest, Some(cost), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyCutNodes { .. }) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns the lightest cut that splits off one node, which is all that a search
+    /// without contraction can reach.
+    fn lightest_node_cut(graph: &Graph, weights: &[i64]) -> i64 {
+        let mut totals = vec![0; graph.node_count() as usize];
+        for (&[first, second], &weight) in graph.edges().iter().zip(weights) {
+            totals[first.index()] += weight;
+            totals[second.index()] += weight;
+        }
+        totals.into_iter().min().unwrap()
+    }
+
+    /// Returns the smallest s-t cut from node 0 to any other node, by Dinic. Every cut
+    /// separates node 0 from some node, so this is the global minimum, reached without
+    /// Stoer and Wagner's algorithm.
+    fn smallest_cut_from_first_node(graph: &Graph, weights: &[i64]) -> i64 {
+        (1..graph.node_count())
+            .map(|sink| {
+                let instance = flow::Instance::undirected(graph, weights, NodeId::new(0), NodeId::new(sink)).unwrap();
+                match flow::maximum_flow(&instance) {
+                    FlowOutcome::Optimal(found) => found.value,
+                    FlowOutcome::Infeasible { .. } => panic!("the weights are finite"),
+                }
+            })
+            .min()
+            .unwrap()
     }
 
     /// Returns what repeated shortest pushes along forward arcs send, never undoing

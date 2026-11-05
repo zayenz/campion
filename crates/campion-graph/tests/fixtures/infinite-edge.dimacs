@@ -1,0 +1,6 @@
+c Infinite edges connect all three nodes, so every cut holds one.
+
+p edge 3 3
+e 1 2 9223372036854775807
+e 2 3 9223372036854775807
+e 1 3 4

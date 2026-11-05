@@ -130,6 +130,25 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`cut::global_minimum_cut`] finds the lightest way to split a [`Graph`] in two, by
+//! Stoer and Wagner's algorithm. A cut's value can be recomputed from the input, and
+//! tests compare its minimality with [`brute_force`] and with [`flow`]:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_graph::cut::{CutOutcome, Instance, global_minimum_cut};
+//!
+//! let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
+//! let weights = [4, 1];
+//!
+//! let CutOutcome::Optimal(found) = global_minimum_cut(&Instance::new(&path, &weights)?) else {
+//!     panic!("every weight is finite");
+//! };
+//! assert_eq!(found.value, 1);
+//! assert_eq!(found.side, [false, false, true]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -141,6 +160,7 @@ pub mod assignment;
 mod bipartite;
 pub mod brute_force;
 mod builder;
+pub mod cut;
 mod digraph;
 pub mod flow;
 #[cfg(feature = "formats")]

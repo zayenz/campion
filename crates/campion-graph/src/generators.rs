@@ -138,6 +138,48 @@ pub fn grid_network(rows: u32, columns: u32) -> Result<Digraph, GeneratorError> 
     Ok(Digraph::from_ends(nodes, ends))
 }
 
+/// Generates cliques joined in a ring by a few random edges, the shape whose minimum
+/// cut splits the ring between cliques when the bridges are light, rather than cutting
+/// off a single node.
+///
+/// Clique `c` holds the `clique_size` nodes from `c * clique_size` up, and its edges come
+/// first, sorted by lower end, then higher. The bridges are the last edges of the graph:
+/// `bridges` distinct edges from each clique to the next, drawn uniformly, with their
+/// end in the first of the two cliques first. The last clique joins the first to close
+/// the ring, unless there are only two cliques, which share one set of bridges so that
+/// the graph stays simple.
+///
+/// Returns [`GeneratorError::TooManyNodes`] if the nodes exceed a `u32`, and
+/// [`GeneratorError::TooManyEdges`] if `bridges` exceeds `clique_size * clique_size`.
+pub fn ring_of_cliques(cliques: u32, clique_size: u32, bridges: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    let requested = u64::from(cliques) * u64::from(clique_size);
+    let nodes = u32::try_from(requested).map_err(|_| GeneratorError::TooManyNodes { requested })?;
+    let links = match cliques {
+        0 | 1 => 0,
+        2 => 1,
+        _ => cliques,
+    };
+    let edges = u64::from(cliques) * unordered_pair_count(clique_size) + u64::from(links) * u64::from(bridges);
+    check_edge_count(edges, EDGE_LIMIT)?;
+
+    let mut ends = Vec::with_capacity(edges as usize);
+    for first_node in (0..cliques).map(|clique| clique * clique_size) {
+        for lower in first_node..first_node + clique_size {
+            ends.extend((lower + 1..first_node + clique_size).map(|higher| edge(lower, higher)));
+        }
+    }
+    let size = u64::from(clique_size);
+    for link in 0..links {
+        let next = (link + 1) % cliques;
+        // A link's seed differs from its neighbours', so each draws its own bridges.
+        for index in distinct_indices(size * size, bridges, seed.wrapping_add(u64::from(link)))? {
+            let (offset, next_offset) = ((index / size) as u32, (index % size) as u32);
+            ends.push(edge(link * clique_size + offset, next * clique_size + next_offset));
+        }
+    }
+    Ok(Graph::from_ends(nodes, ends))
+}
+
 /// Generates a random recursive tree: each node after the first joins an
 /// earlier node chosen uniformly. Edge `e` is `[parent, e + 1]`.
 ///

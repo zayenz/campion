@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campion_graph::generators::{
     GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, grid_network, path,
-    random_bipartite, random_dag, random_tree, star,
+    random_bipartite, random_dag, random_tree, ring_of_cliques, star,
 };
 use campion_graph::{Digraph, Graph, NodeId, components, two_colour};
 use campion_testkit::property_config;
@@ -478,6 +478,55 @@ fn a_grid_network_refuses_too_many_nodes_or_edges() {
         Err(GeneratorError::TooManyEdges {
             requested: 3_221_192_704,
             limit: EDGE_LIMIT
+        })
+    );
+}
+
+#[test]
+fn a_ring_of_cliques_has_its_cliques_first_and_its_bridges_last() {
+    let graph = ring_of_cliques(3, 3, 2, 5).unwrap();
+    let edges = pairs_of(&graph);
+
+    assert_eq!(graph.node_count(), 9);
+    assert_eq!(edges.len(), 3 * 3 + 3 * 2);
+    assert_eq!(edges[..3], [(0, 1), (0, 2), (1, 2)]);
+    assert_eq!(edges[6..9], [(6, 7), (6, 8), (7, 8)]);
+    for (position, &(first, second)) in edges[9..].iter().enumerate() {
+        let clique = position as u32 / 2;
+        assert_eq!(first / 3, clique);
+        assert_eq!(second / 3, (clique + 1) % 3);
+    }
+    assert_eq!(components(&graph).count, 1);
+    assert_eq!(graph, ring_of_cliques(3, 3, 2, 5).unwrap());
+    assert_ne!(graph, ring_of_cliques(3, 3, 2, 6).unwrap());
+}
+
+#[test]
+fn a_ring_of_cliques_stays_simple() {
+    for cliques in 0..5 {
+        let graph = ring_of_cliques(cliques, 2, 4, 1).unwrap();
+        let mut edges: Vec<(u32, u32)> = pairs_of(&graph)
+            .into_iter()
+            .map(|(first, second)| (first.min(second), first.max(second)))
+            .collect();
+        let count = edges.len();
+        edges.sort_unstable();
+        edges.dedup();
+
+        assert_eq!(edges.len(), count, "{cliques} cliques");
+    }
+}
+
+#[test]
+fn a_ring_of_cliques_refuses_what_cannot_exist() {
+    assert_eq!(
+        ring_of_cliques(3, 2, 5, 1),
+        Err(GeneratorError::TooManyEdges { requested: 5, limit: 4 })
+    );
+    assert_eq!(
+        ring_of_cliques(u32::MAX, 2, 0, 1),
+        Err(GeneratorError::TooManyNodes {
+            requested: 2 * u64::from(u32::MAX)
         })
     );
 }

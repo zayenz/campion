@@ -13,14 +13,19 @@
 //!
 //! `flow-max.dimacs` saturates every arc for a flow of 5, and `tiny-max.dimacs` has an
 //! infinite arc from its source to its sink.
+//!
+//! `cut-edge.dimacs` is Stoer and Wagner's example, whose minimum cut has weight 4, and
+//! infinite edges connect all the nodes of `infinite-edge.dimacs`.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
-use campion_graph::runner::{BruteForce, Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
+use campion_graph::runner::{
+    BruteForce, Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+};
 use campion_graph::spanning::Instance;
-use campion_graph::{EdgeId, assignment, flow, matching};
+use campion_graph::{EdgeId, assignment, cut, flow, matching};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = -2;
@@ -28,6 +33,7 @@ const BYTES: &[u8] = include_bytes!("fixtures/tiny-edge.dimacs");
 const BIPARTITE_BYTES: &[u8] = include_bytes!("fixtures/tiny-bipartite.dimacs");
 const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
 const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
+const CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-edge.dimacs");
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
@@ -43,6 +49,10 @@ fn assignment_fixture() -> PathBuf {
 
 fn flow_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/flow-max.dimacs")
+}
+
+fn cut_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cut-edge.dimacs")
 }
 
 fn assert_finds_the_known_optimum(record: &RunRecord<Vec<usize>>, solver: &str) {
@@ -266,6 +276,70 @@ fn a_flow_that_could_overflow_is_a_failed_solve() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow-max.dimacs");
 
     let error = run(&Dinic, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("overflow"), "{error}");
+}
+
+#[test]
+fn stoer_wagner_records_the_cut_and_its_value() {
+    let record = run(&StoerWagner, &cut_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.stoer_wagner");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(4)));
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(4),
+            certificate: vec![false, false, true, true, false, false, true, true],
+        })
+    );
+    assert_eq!(record.statistics.nodes, 0);
+}
+
+#[test]
+fn stoer_wagner_gives_a_certificate_the_checker_accepts() {
+    let record = run(&StoerWagner, &cut_fixture(), Limits::default()).unwrap();
+    let read = StoerWagner.read("dimacs", CUT_BYTES).unwrap();
+    let instance = cut::Instance::new(&read.graph, &read.weights).unwrap();
+
+    let side = record.solution.unwrap().certificate;
+
+    assert_eq!(instance.check(&Solution::new(side, 4).unwrap()), Ok(()));
+}
+
+#[test]
+fn stoer_wagner_ignores_the_format_it_is_given() {
+    assert_eq!(
+        StoerWagner.read("anything", CUT_BYTES).unwrap(),
+        StoerWagner.read("dimacs", CUT_BYTES).unwrap()
+    );
+}
+
+#[test]
+fn infinite_edges_that_connect_every_node_have_no_cut() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/infinite-edge.dimacs");
+
+    let record = run(&StoerWagner, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn a_negative_weight_is_a_failed_cut() {
+    let error = run(&StoerWagner, &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("not valid"), "{error}");
+}
+
+#[test]
+fn a_cut_that_could_overflow_is_a_failed_solve() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow.dimacs");
+
+    let error = run(&StoerWagner, &fixture, Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(error.to_string().contains("overflow"), "{error}");
