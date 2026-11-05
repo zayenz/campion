@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 10
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 9
+- Done: 10
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -18,4 +18,4 @@
 | [structure-007](tasks/007-promote-the-brute-force-solver-to-preview.md) | Promote the brute-force solver to preview | done | structure-006, structure-005, structure-004, structure-003 |
 | [structure-008](tasks/008-solve-pbqp-from-python.md) | Solve PBQP from Python | done | structure-007 |
 | [structure-009](tasks/009-solve-pbqp-from-c.md) | Solve PBQP from C++ | done | structure-007 |
-| [structure-010](tasks/010-build-the-prebuilt-c-archive.md) | Build the prebuilt C++ archive | ready | structure-009 |
+| [structure-010](tasks/010-build-the-prebuilt-c-archive.md) | Build the prebuilt C++ archive | done | structure-009 |

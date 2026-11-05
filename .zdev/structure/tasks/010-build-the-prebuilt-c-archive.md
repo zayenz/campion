@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-010"
 key = "cpp-archive"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -26,11 +26,22 @@ Read the end of the C++ section under "Bindings" in `docs/architecture.md`. The 
 
 ## Done when
 
-- [ ] A test unpacks the archive and builds and runs a small consumer with `cargo` and `rustc` absent from the path.
-- [ ] The consumer solves a graph and prints the expected cost.
-- [ ] The archive's CMake package version matches the workspace version.
+- [x] A test unpacks the archive and builds and runs a small consumer with `cargo` and `rustc` absent from the path.
+- [x] The consumer solves a graph and prints the expected cost.
+- [x] The archive's CMake package version matches the workspace version.
 
 ## Validation
 
 - Run the archive test.
 - Run `just cpp`.
+
+## Result
+
+just cpp-archive builds a relocatable host archive with headers, static library and CMake package; just cpp-archive-test builds and runs a consumer with no Rust reachable, and just cpp runs it.
+
+Validation:
+
+- just cpp-archive-test exit 0, printing 0.0.0 175 (independent verifier)
+- just cpp exit 0 (independent verifier)
+- just check exit 0 (independent verifier)
+- git diff --check and zdev check structure exit 0

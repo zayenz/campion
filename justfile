@@ -5,6 +5,8 @@ diplomat_version := "0.17.0"
 diplomat_tool := justfile_directory() / "target/tools/bin/diplomat-tool"
 msrv := "1.88.0"
 cmake_build := "target/cmake"
+version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
+archive_name := "campion-" + version + "-" + `rustc --print host-tuple`
 
 # Hand-written C++ sources; Diplomat owns bindings/cpp/include/campion.
 cpp_sources := "find bindings/cpp -type f -name '*.?pp' -not -path 'bindings/cpp/include/campion/*'"
@@ -45,13 +47,63 @@ python: python-env
     uv run --locked --no-sync ty check bindings/python
     uv run --locked --no-sync pytest -q
 
-# Build and test the C++ interface, then check formatting and clang-tidy.
-cpp: ffi-check python-env
+# Build and test the C++ interface, check formatting and clang-tidy, then test the archive.
+cpp: ffi-check python-env && cpp-archive-test
     cmake -S bindings/cpp -B {{ cmake_build }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
     cmake --build {{ cmake_build }}
     ctest --test-dir {{ cmake_build }} --output-on-failure
     {{ cpp_sources }} | xargs uv run --locked --no-sync clang-format --dry-run --Werror
     {{ cpp_sources }} -name '*.cpp' | xargs uv run --locked --no-sync clang-tidy --quiet -p {{ cmake_build }}
+
+# Build the prebuilt C++ archive for this host in target/archive.
+cpp-archive:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    stage=target/archive/{{ archive_name }}
+    rm -rf "$stage" "$stage.tar.gz"
+    mkdir -p "$stage/lib"
+    # No panic-injection and no panic=abort: the bridge's panic guard needs unwinding.
+    # CI forces Cargo's colours on, which would hide the note from sed below.
+    RUSTFLAGS="--remap-path-prefix=$HOME=~" cargo rustc --release --locked --color never \
+        --target-dir target/archive/cargo -p campion-ffi --lib --crate-type staticlib \
+        -- --print native-static-libs 2>&1 | tee target/archive/build.log
+    native_libs=$(sed -n 's/^note: native-static-libs: //p' target/archive/build.log | sed 's/ -/;-/g')
+    test -n "$native_libs"
+    cp -R bindings/cpp/include "$stage/include"
+    cp target/archive/cargo/release/libcampion_ffi.a "$stage/lib/libcampion.a"
+    cmake -DCAMPION_VERSION={{ version }} "-DCAMPION_NATIVE_LIBS=$native_libs" \
+        "-DCAMPION_PACKAGE_DIR=$stage/lib/cmake/Campion" -P bindings/cpp/package/write-package.cmake
+    COPYFILE_DISABLE=1 tar --no-xattrs --owner=0 --group=0 --numeric-owner \
+        -czf "$stage.tar.gz" -C target/archive {{ archive_name }}
+
+# Build and run a small consumer against the unpacked archive with no Rust toolchain.
+cpp-archive-test: cpp-archive
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    tar -xzf target/archive/{{ archive_name }}.tar.gz -C "$work"
+    mkdir "$work/bin" "$work/home"
+    ln -s "$(command -v cmake)" "$work/bin/cmake"
+    # Corrosion also looks in ~/.cargo/bin, so HOME has to go along with PATH.
+    no_rust=(env -i "HOME=$work/home" "PATH=$work/bin:/usr/bin:/bin")
+    if "${no_rust[@]}" sh -c 'command -v cargo || command -v rustc || command -v rustup'; then
+        echo 'Rust is still on the path' >&2
+        exit 1
+    fi
+    "${no_rust[@]}" cmake -S bindings/cpp/tests/archive -B "$work/build" \
+        -DCAMPION_EXPECTED_VERSION={{ version }} \
+        "-DCMAKE_PREFIX_PATH=$work/{{ archive_name }}" \
+        -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
+    "${no_rust[@]}" cmake --build "$work/build"
+    test ! -e "$work/build/_deps"
+    consumer_output=$("${no_rust[@]}" "$work/build/consumer")
+    test "$consumer_output" = "{{ version }} 175"
+    if LC_ALL=C grep -rlF -e "$HOME" -e campion_test_panic_on_next_call "$work/{{ archive_name }}"; then
+        echo 'The archive holds a home directory path or the panic-injection hook' >&2
+        exit 1
+    fi
+    echo "$consumer_output"
 
 # Regenerate the C++ headers from the campion-ffi bridge.
 ffi-generate: diplomat-tool

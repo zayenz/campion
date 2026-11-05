@@ -209,9 +209,11 @@ target_link_libraries(my_solver PRIVATE Campion::campion)
 
 Releases ship prebuilt archives (`include/`, a static library and
 `lib/cmake/Campion/CampionConfig.cmake`), so C++ consumers need no Rust
-toolchain. Building from source through Corrosion remains available to anyone
-who has Rust. Conan and pkg-config packages can follow; vcpkg would need Rust
-on the build machine and is not planned.
+toolchain. `just cpp-archive` builds one for the host under `target/archive`.
+Its `CampionConfigVersion.cmake` makes `find_package(Campion 0.x)` accept the
+same minor version only. Building from source through Corrosion remains
+available to anyone who has Rust. Conan and pkg-config packages can follow;
+vcpkg would need Rust on the build machine and is not planned.
 
 ### What bindings expose
 

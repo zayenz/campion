@@ -1,0 +1,16 @@
+# The prebuilt Campion static library. Paths are relative to this file, so the
+# archive works wherever it is unpacked.
+get_filename_component(_campion_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+
+if(NOT TARGET Campion::campion)
+  add_library(Campion::campion STATIC IMPORTED)
+  set_target_properties(Campion::campion PROPERTIES
+    IMPORTED_LOCATION "${_campion_prefix}/lib/libcampion.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${_campion_prefix}/include"
+    INTERFACE_COMPILE_FEATURES cxx_std_23
+    # From `rustc --print native-static-libs` when the archive was built.
+    INTERFACE_LINK_LIBRARIES "@CAMPION_NATIVE_LIBS@"
+  )
+endif()
+
+unset(_campion_prefix)
