@@ -33,6 +33,10 @@ rust:
 msrv:
     cargo +{{ msrv }} test --workspace --locked
 
+# Run a benchmark manifest and print its JSON lines.
+bench manifest="benchmarks/pbqp-generated.toml":
+    cargo run --release --locked -p campion-bench -- {{ manifest }}
+
 # Build the Python extension in place and check the Python package.
 python: python-env
     uv run --locked --no-sync maturin develop --locked

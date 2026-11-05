@@ -134,9 +134,14 @@ impl InstanceIdentity {
         Self {
             path: path.to_string_lossy().into_owned(),
             format,
-            sha256: Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect(),
+            sha256: sha256_hex(bytes),
         }
     }
+}
+
+/// Returns the lower-case hex SHA-256 of `bytes`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The solver of a run, as its adapter describes it.

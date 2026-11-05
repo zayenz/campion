@@ -1,0 +1,19 @@
+[package]
+name = "campion-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The benchmark harness for Campion's solvers"
+readme = "../../README.md"
+publish = false
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+campion-pbqp = { path = "../campion-pbqp", features = ["generators", "runner"] }
+campion-runner = { path = "../campion-runner" }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"

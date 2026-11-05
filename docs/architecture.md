@@ -258,12 +258,29 @@ One changelog has a section per family.
 
 - **Microbenchmarks** live in each crate's `benches/` directory and use divan.
 - **Solver benchmarks** run through `campion-bench`, which drives the runner
-  over instance sets declared in TOML manifests. A manifest entry gives the
-  instance's source URL, its checksum and its known optimum or best bound.
-- **Instances** are fetched into a local cache and never committed, apart from
-  tiny test instances.
-- **Results** are written as JSON-lines run records and compared between
-  commits.
+  over instance sets declared in TOML manifests. `just bench` runs the first
+  manifest, `benchmarks/pbqp-generated.toml`. A manifest sets one time limit
+  for its runs, and an entry gives the instance's source, its checksum and its
+  known optimum or best bound.
+- **Sources** are a URL, or a generator with its parameters and seed. `curl`
+  fetches a URL.
+- **Checksums** cover the file as fetched or generated, before decompression.
+  They are checked before anything reads the file, and they match what an
+  upstream publishes. A run record's `sha256` covers the decompressed bytes,
+  so the two differ for a compressed instance.
+- **Known values** are decimal strings holding the real cost, because a TOML
+  float would round them. `best_bound` is the cost of the best known solution,
+  which is an upper bound on the optimum of a minimising family. A result that
+  contradicts a known value is reported, and the run exits with code 3.
+- **Instances** are fetched or materialised into a local cache,
+  `target/bench-cache` by default, and never committed, apart from tiny test
+  instances. A file reaches the cache only after its checksum passes.
+- **Results** are JSON lines, compared between commits. Each line wraps the run
+  record with the entry's name, its known value, any contradiction, the commit
+  and the hardware.
+- **Generated checksums** pin both the generator's stream and the output of the
+  format writer. A change to either must update the manifests and their known
+  values in the same commit, and earlier results are then not comparable.
 - Benchmarks are not part of ordinary CI.
 
 ## Proofs and certificates

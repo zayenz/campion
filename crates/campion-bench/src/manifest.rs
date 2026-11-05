@@ -1,0 +1,236 @@
+//! Instance manifests.
+//!
+//! A manifest is a TOML file with a time limit and a list of instances:
+//!
+//! ```toml
+//! time_limit_seconds = 60
+//!
+//! [[instance]]
+//! name = "uniform-12-1.pbqp"
+//! sha256 = "9712ae86923f9ae17ccc2e22d5028c1f4c594db8acedd0847eade6e0c873a310"
+//! known = { optimum = "-267" }
+//!
+//! [instance.source.uniform]
+//! seed = 1
+//! nodes = 12
+//! max_options = 4
+//! edge_percent = 30
+//! forbidden_percent = 2
+//! max_magnitude = 100
+//!
+//! [[instance]]
+//! name = "public.pbqp.gz"
+//! sha256 = "..."
+//! source = { url = "https://example.org/public.pbqp.gz" }
+//! ```
+//!
+//! - `time_limit_seconds` is the limit of every run, so that a set has the one
+//!   fixed limit that PAR2 needs.
+//! - `name` is the file name in the cache, with its format and compression
+//!   suffixes, because those tell the runner how to open the file. A generated
+//!   entry uses `.pbqp`.
+//! - `sha256` covers the file as it was fetched or generated, before any
+//!   decompression, so it is checked before anything reads the file and it
+//!   matches what an upstream publishes. A record's `instance.sha256` covers the
+//!   decompressed bytes instead, so the two differ for a compressed file.
+//! - `source` is a `url` or a generator. `curl` fetches a URL, which may be a
+//!   `file://` one.
+//! - `known` is optional, and [`Known`] defines it.
+//!
+//! The `sha256` of a generated entry pins both the generator's stream and the
+//! output of the `.pbqp` writer. A change to either must update the manifests
+//! and their known values in the same commit, and makes earlier results
+//! incomparable.
+
+use std::fs;
+use std::path::Path;
+use std::time::Duration;
+
+use campion_core::Limits;
+use campion_pbqp::generators::{Uniform, uniform};
+use campion_pbqp::{BuildError, Instance};
+use serde::Deserialize;
+
+use crate::BenchError;
+use crate::known::Known;
+
+/// A set of instances and the limit to run them with.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    time_limit_seconds: u64,
+    #[serde(rename = "instance")]
+    pub instances: Vec<Entry>,
+}
+
+impl Manifest {
+    /// Reads and validates the manifest at `path`.
+    pub fn load(path: &Path) -> Result<Self, BenchError> {
+        let invalid = |reason: String| BenchError::Manifest {
+            path: path.to_owned(),
+            reason,
+        };
+        let text = fs::read_to_string(path).map_err(|error| invalid(error.to_string()))?;
+        let manifest: Self = toml::from_str(&text).map_err(|error| invalid(error.to_string()))?;
+        for entry in &manifest.instances {
+            entry.validate().map_err(invalid)?;
+        }
+        Ok(manifest)
+    }
+
+    /// Returns the limits of every run.
+    pub fn limits(&self) -> Limits {
+        Limits {
+            time: Some(Duration::from_secs(self.time_limit_seconds)),
+            nodes: None,
+        }
+    }
+}
+
+/// One instance of a manifest.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    /// The file's name, with its format and compression suffixes.
+    pub name: String,
+    /// The lower-case hex SHA-256 of the file before any decompression.
+    pub sha256: String,
+    /// Where the file comes from.
+    pub source: Source,
+    /// What is known about the instance's cost.
+    pub known: Option<Known>,
+}
+
+impl Entry {
+    /// Checks the fields that form a path in the cache.
+    fn validate(&self) -> Result<(), String> {
+        if Path::new(&self.name).file_name() != Some(self.name.as_ref()) {
+            return Err(format!("'{}' is not a plain file name", self.name));
+        }
+        let is_digest = self.sha256.len() == 64
+            && self
+                .sha256
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        if !is_digest {
+            return Err(format!("the sha256 of {} is not 64 lower-case hex digits", self.name));
+        }
+        Ok(())
+    }
+}
+
+/// Where an instance file comes from.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// A URL for `curl` to fetch.
+    Url(String),
+    /// The output of [`uniform`].
+    Uniform(GeneratedUniform),
+}
+
+/// The seed and parameters of a [`uniform`] instance.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedUniform {
+    seed: u64,
+    nodes: usize,
+    max_options: usize,
+    edge_percent: u32,
+    forbidden_percent: u32,
+    max_magnitude: u32,
+}
+
+impl GeneratedUniform {
+    /// Generates the instance. Its costs are the draws themselves, and another
+    /// scale would change the file and so the entry's checksum.
+    pub fn generate(&self) -> Result<Instance<i64>, BuildError> {
+        let parameters = Uniform {
+            nodes: self.nodes,
+            max_options: self.max_options,
+            edge_percent: self.edge_percent,
+            forbidden_percent: self.forbidden_percent,
+            max_magnitude: self.max_magnitude,
+        };
+        uniform(&parameters, self.seed, |draw| draw)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::path::PathBuf;
+    use std::process;
+
+    use campion_core::Status;
+    use campion_pbqp::runner::BruteForce;
+    use campion_runner::run;
+
+    use super::*;
+    use crate::cache::Cache;
+
+    const DIGEST: &str = "bf9ab5d802ad4b834ed9da78dad79c18c8bbf0bb6e597131e93e762207aa2f3f";
+
+    fn entry(name: &str, sha256: &str) -> Entry {
+        Entry {
+            name: name.to_owned(),
+            sha256: sha256.to_owned(),
+            source: Source::Url("file:///unused".to_owned()),
+            known: None,
+        }
+    }
+
+    #[test]
+    fn names_must_be_plain_file_names() {
+        assert!(entry("tiny.pbqp.gz", DIGEST).validate().is_ok());
+        for name in ["", ".", "..", "../tiny.pbqp", "sets/tiny.pbqp", "/tiny.pbqp", "tiny/"] {
+            assert!(entry(name, DIGEST).validate().is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn checksums_must_be_lower_case_hex() {
+        assert!(entry("tiny.pbqp", &DIGEST[1..]).validate().is_err());
+        assert!(entry("tiny.pbqp", &DIGEST.to_uppercase()).validate().is_err());
+        assert!(entry("tiny.pbqp", &DIGEST.replace('a', "g")).validate().is_err());
+    }
+
+    #[test]
+    fn a_source_is_a_url_or_a_generator_and_never_both() {
+        let manifest = |source: &str| {
+            format!(
+                "time_limit_seconds = 1\n[[instance]]\nname = \"a.pbqp\"\nsha256 = \"{DIGEST}\"\nsource = {source}\n"
+            )
+        };
+        let uniform = "uniform = { seed = 1, nodes = 2, max_options = 2, edge_percent = 50, \
+                       forbidden_percent = 0, max_magnitude = 9 }";
+
+        assert!(toml::from_str::<Manifest>(&manifest("{ url = \"file:///a\" }")).is_ok());
+        assert!(toml::from_str::<Manifest>(&manifest(&format!("{{ {uniform} }}"))).is_ok());
+        assert!(toml::from_str::<Manifest>(&manifest(&format!("{{ url = \"file:///a\", {uniform} }}"))).is_err());
+    }
+
+    /// Node limit zero stops every solve before its first assignment, but after
+    /// the refusal of an oversized instance, so this proves the checksums and
+    /// the size of the first manifest without solving it.
+    #[test]
+    fn the_first_manifest_materialises_within_the_size_limit() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/pbqp-generated.toml");
+        let manifest = Manifest::load(&path).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let limits = Limits {
+            nodes: Some(0),
+            ..Limits::default()
+        };
+
+        for entry in &manifest.instances {
+            let instance = cache.instance(entry).unwrap();
+            let record = run(&BruteForce::<i64>::default(), &instance, limits).unwrap();
+            assert_eq!(record.status, Status::Unknown);
+            assert_eq!(record.instance.sha256, entry.sha256);
+            assert!(entry.known.is_some(), "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+}

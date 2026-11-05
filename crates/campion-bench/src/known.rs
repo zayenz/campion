@@ -1,0 +1,341 @@
+//! Known costs of manifest entries, and the check of a run against them.
+
+use std::cmp::Ordering;
+use std::fmt::{self, Display, Formatter};
+
+use campion_core::Status;
+use campion_runner::{CostValue, RunRecord};
+use serde::{Deserialize, Serialize};
+
+/// The most fraction digits of a [`Decimal`], which is also the most digits an
+/// instance can have.
+const MAX_FRACTION_DIGITS: usize = 18;
+
+/// What a manifest knows about the cost of an instance. Both kinds hold a real
+/// cost, so the check divides a record's costs by the record's scale first.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Known {
+    /// The proven optimal cost.
+    Optimum(Decimal),
+    /// The cost of the best solution known. It is an upper bound on the optimum
+    /// of a minimising family.
+    BestBound(Decimal),
+}
+
+impl Known {
+    /// Describes how `record` contradicts this value, if it does.
+    ///
+    /// A solution below a best bound is a new best, and a run that stopped with
+    /// a worse solution has only failed to reach the value. Neither is a
+    /// contradiction.
+    pub fn contradiction<A>(&self, record: &RunRecord<A>) -> Option<String> {
+        let (Self::Optimum(value) | Self::BestBound(value)) = *self;
+        let digits = record.costs.digits;
+
+        if record.status == Status::Infeasible {
+            return Some(format!("the run proved infeasibility, but the manifest gives {self}"));
+        }
+        if let Some(solution) = &record.solution {
+            let cost = real_cost(solution.cost, digits);
+            let order = compare(solution.cost, digits, value);
+            if record.status == Status::Optimal && order == Ordering::Greater {
+                return Some(format!("the run proved {cost} optimal, above the {self}"));
+            }
+            if matches!(self, Self::Optimum(_)) && order == Ordering::Less {
+                return Some(format!("the run found the cost {cost}, below the {self}"));
+            }
+        }
+        if let Some(bound) = record.lower_bound
+            && compare(bound, digits, value) == Ordering::Greater
+        {
+            let bound = real_cost(bound, digits);
+            return Some(format!("the run proved the lower bound {bound}, above the {self}"));
+        }
+        None
+    }
+}
+
+impl Display for Known {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Optimum(value) => write!(formatter, "optimum {value}"),
+            Self::BestBound(value) => write!(formatter, "best bound {value}"),
+        }
+    }
+}
+
+/// Compares a recorded cost at the scale `digits` with a real value.
+fn compare(cost: CostValue, digits: u32, value: Decimal) -> Ordering {
+    match cost {
+        CostValue::Integer(mantissa) => Decimal { mantissa, digits }.compare(value),
+        CostValue::Infinite => Ordering::Greater,
+        CostValue::Float(_) => unreachable!("the harness solves with i64 costs"),
+    }
+}
+
+/// Returns the real value of a recorded cost at the scale `digits`.
+fn real_cost(cost: CostValue, digits: u32) -> String {
+    match cost {
+        CostValue::Integer(mantissa) => Decimal { mantissa, digits }.to_string(),
+        CostValue::Infinite => "inf".to_owned(),
+        CostValue::Float(_) => unreachable!("the harness solves with i64 costs"),
+    }
+}
+
+/// An exact real cost, which a manifest writes as a TOML string such as
+/// `"-1.75"`, because a TOML float would round it.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Decimal {
+    mantissa: i64,
+    digits: u32,
+}
+
+impl Decimal {
+    /// Compares two values exactly. At the scale of the finer one, the largest
+    /// value is about 9.2e36, which fits an `i128`.
+    fn compare(self, other: Self) -> Ordering {
+        let digits = self.digits.max(other.digits);
+        self.scaled_to(digits).cmp(&other.scaled_to(digits))
+    }
+
+    fn scaled_to(self, digits: u32) -> i128 {
+        i128::from(self.mantissa) * 10_i128.pow(digits - self.digits)
+    }
+}
+
+impl TryFrom<String> for Decimal {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        let invalid = || format!("'{text}' is not a decimal cost");
+        let unsigned = text.strip_prefix('-').unwrap_or(&text);
+        let (whole, fraction) = match unsigned.split_once('.') {
+            Some((_, "")) => return Err(invalid()),
+            Some(parts) => parts,
+            None => (unsigned, ""),
+        };
+        let are_digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+        if whole.is_empty() || !are_digits(whole) || !are_digits(fraction) {
+            return Err(invalid());
+        }
+        if fraction.len() > MAX_FRACTION_DIGITS {
+            return Err(format!("'{text}' has more than {MAX_FRACTION_DIGITS} fraction digits"));
+        }
+        let sign = if unsigned.len() < text.len() { "-" } else { "" };
+        let mantissa = format!("{sign}{whole}{fraction}").parse().map_err(|_| invalid())?;
+        Ok(Self {
+            mantissa,
+            digits: fraction.len() as u32,
+        })
+    }
+}
+
+impl From<Decimal> for String {
+    fn from(value: Decimal) -> Self {
+        value.to_string()
+    }
+}
+
+/// Places the decimal point in the text of the integer, because a float would
+/// round a large one.
+impl Display for Decimal {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        if self.digits == 0 {
+            return write!(formatter, "{}", self.mantissa);
+        }
+        let sign = if self.mantissa < 0 { "-" } else { "" };
+        let digits = self.digits as usize;
+        // One digit more than the fraction, so that the whole part is never empty.
+        let magnitude = format!("{:0width$}", self.mantissa.unsigned_abs(), width = digits + 1);
+        let (whole, fraction) = magnitude.split_at(magnitude.len() - digits);
+        write!(formatter, "{sign}{whole}.{fraction}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+    use campion_runner::{Adapter, FamilyError, SolverInfo, run};
+
+    use super::*;
+
+    fn decimal(text: &str) -> Decimal {
+        Decimal::try_from(text.to_owned()).unwrap()
+    }
+
+    fn order(cost: i64, digits: u32, value: &str) -> Ordering {
+        compare(CostValue::Integer(cost), digits, decimal(value))
+    }
+
+    #[test]
+    fn parsing_keeps_the_exact_value() {
+        assert_eq!(decimal("-531").to_string(), "-531");
+        assert_eq!(decimal("1.750").to_string(), "1.750");
+        assert_eq!(decimal("-0.025").to_string(), "-0.025");
+        assert_eq!(decimal("9.223372036854775807").to_string(), "9.223372036854775807");
+        assert_eq!(decimal("-9.223372036854775808").to_string(), "-9.223372036854775808");
+    }
+
+    #[test]
+    fn parsing_refuses_anything_but_a_plain_decimal() {
+        for text in [
+            "",
+            "-",
+            ".5",
+            "1.",
+            "1.2.3",
+            "+1",
+            "1e3",
+            "inf",
+            "--1",
+            "1 ",
+            "0.1234567890123456789",
+        ] {
+            assert!(Decimal::try_from(text.to_owned()).is_err(), "{text}");
+        }
+        assert!(Decimal::try_from("9.223372036854775808".to_owned()).is_err());
+    }
+
+    #[test]
+    fn comparison_is_exact_across_scales() {
+        assert_eq!(order(1_750_000, 6, "1.75"), Ordering::Equal);
+        assert_eq!(order(1_750_000, 6, "1.7500001"), Ordering::Less);
+        assert_eq!(order(1_750_001, 6, "1.75"), Ordering::Greater);
+        assert_eq!(order(-175, 2, "-1.750000000000000000"), Ordering::Equal);
+        assert_eq!(order(i64::MAX, 18, "9.223372036854775807"), Ordering::Equal);
+        assert_eq!(order(i64::MIN, 18, "-9.223372036854775808"), Ordering::Equal);
+        assert_eq!(order(i64::MAX, 0, "0.000000000000000001"), Ordering::Greater);
+        assert_eq!(order(i64::MIN, 0, "9.223372036854775807"), Ordering::Less);
+    }
+
+    #[test]
+    fn infinity_is_above_every_value() {
+        assert_eq!(
+            compare(CostValue::Infinite, 0, decimal("9223372036854775807")),
+            Ordering::Greater
+        );
+    }
+
+    /// An adapter whose solve returns a fixed outcome, at two digits.
+    struct Fixed(Outcome<i64, ()>);
+
+    impl Adapter for Fixed {
+        type Instance = ();
+        type Cost = i64;
+        type Assignment = ();
+
+        fn solver(&self) -> SolverInfo {
+            SolverInfo {
+                id: "fixed".to_owned(),
+                configuration: Default::default(),
+                seed: None,
+            }
+        }
+
+        fn read(&self, _format: &str, _bytes: &[u8]) -> Result<(), FamilyError> {
+            Ok(())
+        }
+
+        fn digits(&self, _instance: &()) -> u32 {
+            2
+        }
+
+        fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<i64, ()>, FamilyError> {
+            Ok(Report {
+                outcome: self.0.clone(),
+                statistics: Statistics::default(),
+            })
+        }
+    }
+
+    fn record(outcome: Outcome<i64, ()>) -> RunRecord<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-pbqp/tests/fixtures/tiny.pbqp");
+        run(&Fixed(outcome), &path, Limits::default()).unwrap()
+    }
+
+    fn solution(cost: i64) -> Solution<i64, ()> {
+        Solution::new((), cost).unwrap()
+    }
+
+    fn feasible(cost: i64, lower_bound: Option<i64>) -> Outcome<i64, ()> {
+        Outcome::Feasible {
+            solution: solution(cost),
+            lower_bound,
+        }
+    }
+
+    const OPTIMUM: Known = Known::Optimum(Decimal {
+        mantissa: 175,
+        digits: 2,
+    });
+    const BEST_BOUND: Known = Known::BestBound(Decimal {
+        mantissa: 175,
+        digits: 2,
+    });
+
+    #[test]
+    fn a_matching_run_contradicts_nothing() {
+        let run = record(Outcome::Optimal(solution(175)));
+        assert_eq!(OPTIMUM.contradiction(&run), None);
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
+    }
+
+    #[test]
+    fn infeasibility_contradicts_either_kind() {
+        let run = record(Outcome::Infeasible);
+        for known in [OPTIMUM, BEST_BOUND] {
+            let message = known.contradiction(&run).unwrap();
+            assert!(message.contains("infeasibility"), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_proven_optimum_above_the_value_contradicts_either_kind() {
+        let run = record(Outcome::Optimal(solution(176)));
+        for known in [OPTIMUM, BEST_BOUND] {
+            let message = known.contradiction(&run).unwrap();
+            assert!(message.contains("1.76"), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_lower_bound_above_the_value_contradicts_either_kind() {
+        let run = record(feasible(200, Some(176)));
+        for known in [OPTIMUM, BEST_BOUND] {
+            let message = known.contradiction(&run).unwrap();
+            assert!(message.contains("lower bound 1.76"), "{message}");
+        }
+
+        let run = record(Outcome::Unknown {
+            lower_bound: Some(i64::MAX),
+        });
+        let message = OPTIMUM.contradiction(&run).unwrap();
+        assert!(message.contains("lower bound inf"), "{message}");
+    }
+
+    #[test]
+    fn a_cost_below_the_value_contradicts_only_an_optimum() {
+        for run in [record(feasible(174, None)), record(Outcome::Optimal(solution(174)))] {
+            let message = OPTIMUM.contradiction(&run).unwrap();
+            assert!(message.contains("1.74"), "{message}");
+            assert_eq!(BEST_BOUND.contradiction(&run), None);
+        }
+    }
+
+    #[test]
+    fn stopping_at_a_worse_cost_is_no_contradiction() {
+        let stopped = [
+            record(feasible(200, None)),
+            record(feasible(200, Some(100))),
+            record(Outcome::Unknown { lower_bound: None }),
+        ];
+        for run in &stopped {
+            assert_eq!(OPTIMUM.contradiction(run), None);
+            assert_eq!(BEST_BOUND.contradiction(run), None);
+        }
+    }
+}

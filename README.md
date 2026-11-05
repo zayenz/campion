@@ -24,12 +24,14 @@ tooling; it has no algorithms or stable API yet.
 
 | Path | Contents |
 | --- | --- |
+| `crates/campion-bench` | The `campion-bench` benchmark harness |
 | `crates/campion-cli` | The `campion` binary |
 | `crates/campion-core` | Rust core library |
 | `crates/campion-pbqp` | PBQP model and builder |
 | `crates/campion-runner` | Uniform solver runner and JSON run record |
 | `bindings/python` | PyO3 extension (`campion-python`) and the typed `campion` Python package |
 | `bindings/cpp` | Diplomat bridge (`campion-ffi`), generated header-only C++ API and CMake project |
+| `benchmarks/` | Instance manifests for `campion-bench` |
 | `docs/` | [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md) |
 | `.zdev/` | Briefs and tasks, starting with the PBQP solver plan |
 | `assets/` | Logo, icons and social preview |

@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-006"
 key = "bench"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,13 +26,21 @@ Read "Benchmarking" in `docs/architecture.md`, ADR 0009, and the Evaluation sect
 
 ## Done when
 
-- [ ] A test runs the harness offline over a fixture manifest with a `file://` URL entry and a generated entry, and checks the JSON-lines output.
-- [ ] A checksum mismatch fails the run with a clear error.
-- [ ] A result that contradicts a manifest's known optimum is reported.
-- [ ] Each record also holds the commit and hardware that the PBQP Evaluation section requires.
-- [ ] A `just` recipe runs the first manifest.
+- [x] A test runs the harness offline over a fixture manifest with a `file://` URL entry and a generated entry, and checks the JSON-lines output.
+- [x] A checksum mismatch fails the run with a clear error.
+- [x] A result that contradicts a manifest's known optimum is reported.
+- [x] Each record also holds the commit and hardware that the PBQP Evaluation section requires.
+- [x] A `just` recipe runs the first manifest.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added the unpublished campion-bench binary, the first generated instance manifest and just bench. The harness verifies every checksum before solving, then prints one JSON line per entry with the run record, commit, hardware, known value and any contradiction.
+
+Validation:
+
+- just check, just msrv, just bench (six entries optimal, exit 0), zdev check structure and git diff --check passed; independent verifier passed on snapshot W7dd078a860103573.

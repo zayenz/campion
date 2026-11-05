@@ -1,0 +1,183 @@
+//! The `campion-bench` binary, which runs a solver over a manifest of instances.
+//!
+//! Every solve goes through `campion-runner`, so that a benchmark run and a
+//! command-line run of a solver behave alike. Each entry of the [manifest]
+//! prints one JSON line, as [`BenchRecord`] defines, to standard output, so
+//! `campion-bench manifest.toml > results.jsonl` stores the results.
+//! Diagnostics go to standard error.
+//!
+//! All instances are fetched and verified before the first solve, so that a
+//! bad checksum stops the run early and no download sits between timed solves.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{self, Write};
+use std::iter::zip;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use campion_pbqp::BuildError;
+use campion_pbqp::runner::BruteForce;
+use campion_runner::{RunError, run};
+use clap::Parser;
+
+use cache::Cache;
+use environment::{Commit, Hardware};
+use manifest::Manifest;
+use record::BenchRecord;
+
+mod cache;
+mod environment;
+mod known;
+mod manifest;
+mod record;
+
+const ERROR_EXIT: u8 = 1;
+const CONTRADICTION_EXIT: u8 = 3;
+
+const EXIT_CODES: &str = "\
+Exit codes:
+  0  Every result agrees with the manifest
+  1  The manifest, an instance, a run or the output failed
+  2  The command line is invalid
+  3  Every entry ran, and a result contradicts a known value";
+
+#[derive(Parser)]
+#[command(version, about = "Run Campion's solvers over an instance manifest", after_help = EXIT_CODES)]
+struct Cli {
+    /// The TOML manifest of instances
+    manifest: PathBuf,
+
+    /// The directory that holds fetched and generated instances
+    #[arg(long, default_value = "target/bench-cache")]
+    cache: PathBuf,
+}
+
+fn main() -> ExitCode {
+    match bench(&Cli::parse(), &mut io::stdout().lock()) {
+        Ok(0) => ExitCode::SUCCESS,
+        Ok(contradictions) => {
+            eprintln!("error: results that contradict the manifest: {contradictions}");
+            ExitCode::from(CONTRADICTION_EXIT)
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::from(ERROR_EXIT)
+        }
+    }
+}
+
+/// Runs every entry of the manifest and writes one line each to `out`. Returns
+/// how many results contradict the manifest.
+fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
+    let manifest = Manifest::load(&cli.manifest)?;
+    let cache = Cache::new(cli.cache.clone());
+    let paths = manifest
+        .instances
+        .iter()
+        .map(|entry| cache.instance(entry))
+        .collect::<Result<Vec<PathBuf>, BenchError>>()?;
+
+    let commit = Commit::capture();
+    warn_about(commit.as_ref());
+    let hardware = Hardware::capture();
+
+    let adapter = BruteForce::<i64>::default();
+    let limits = manifest.limits();
+    let mut contradictions = 0;
+    for (entry, path) in zip(&manifest.instances, &paths) {
+        let record = run(&adapter, path, limits).map_err(|source| BenchError::Run {
+            name: entry.name.clone(),
+            source,
+        })?;
+        let contradiction = entry.known.as_ref().and_then(|known| known.contradiction(&record));
+        let line = BenchRecord::new(entry, commit.as_ref(), &hardware, contradiction.as_deref(), &record);
+        let json = serde_json::to_string(&line).expect("a bench record has only JSON-safe values");
+        writeln!(out, "{json}").map_err(BenchError::Output)?;
+        if let Some(message) = contradiction {
+            eprintln!("contradiction: {}: {message}", entry.name);
+            contradictions += 1;
+        }
+    }
+    Ok(contradictions)
+}
+
+fn warn_about(commit: Option<&Commit>) {
+    match commit {
+        None => eprintln!("warning: no git commit found, so the records name none"),
+        Some(commit) if commit.dirty => eprintln!("warning: tracked files have uncommitted changes"),
+        Some(_) => {}
+    }
+}
+
+/// The reason a benchmark run stopped.
+#[derive(Debug)]
+enum BenchError {
+    /// The manifest could not be read, or its content is invalid.
+    Manifest { path: PathBuf, reason: String },
+    /// A file of the cache could not be read or written.
+    Cache { path: PathBuf, source: io::Error },
+    /// The source of an entry could not be fetched.
+    Fetch { name: String, reason: String },
+    /// The parameters of a generated entry give no instance.
+    Generate { name: String, source: BuildError },
+    /// A fetched or generated file does not match the entry's checksum.
+    Checksum {
+        name: String,
+        expected: String,
+        actual: String,
+    },
+    /// A file already in the cache does not match the entry's checksum.
+    CachedChecksum {
+        name: String,
+        path: PathBuf,
+        expected: String,
+        actual: String,
+    },
+    /// An entry gave no run record.
+    Run { name: String, source: RunError },
+    /// A line could not be written.
+    Output(io::Error),
+}
+
+impl Display for BenchError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Manifest { path, reason } => {
+                write!(formatter, "cannot load the manifest {}: {reason}", path.display())
+            }
+            Self::Cache { path, source } => write!(formatter, "cannot use the cache at {}: {source}", path.display()),
+            Self::Fetch { name, reason } => write!(formatter, "cannot fetch {name}: {reason}"),
+            Self::Generate { name, source } => write!(formatter, "cannot generate {name}: {source}"),
+            Self::Checksum { name, expected, actual } => {
+                write!(
+                    formatter,
+                    "checksum mismatch for {name}: expected {expected}, got {actual}"
+                )
+            }
+            Self::CachedChecksum {
+                name,
+                path,
+                expected,
+                actual,
+            } => write!(
+                formatter,
+                "checksum mismatch for {name}: expected {expected}, but {} has {actual}; delete it to fetch it again",
+                path.display()
+            ),
+            Self::Run { name, source } => write!(formatter, "cannot run {name}: {source}"),
+            Self::Output(source) => write!(formatter, "cannot write a result: {source}"),
+        }
+    }
+}
+
+impl Error for BenchError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Cache { source, .. } | Self::Output(source) => Some(source),
+            Self::Generate { source, .. } => Some(source),
+            Self::Run { source, .. } => Some(source),
+            Self::Manifest { .. } | Self::Fetch { .. } | Self::Checksum { .. } | Self::CachedChecksum { .. } => None,
+        }
+    }
+}

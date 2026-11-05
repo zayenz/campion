@@ -23,6 +23,7 @@ mod record;
 
 pub use record::{
     CostScale, CostValue, InstanceIdentity, RecordedCost, RecordedSolution, RunRecord, SCHEMA_VERSION, SolverInfo,
+    sha256_hex,
 };
 
 /// The error type of a family's reader or solver.

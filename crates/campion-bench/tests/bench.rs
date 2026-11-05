@@ -1,0 +1,279 @@
+//! Runs the `campion-bench` binary on manifests, without the network.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+const ERROR_EXIT: i32 = 1;
+const CONTRADICTION_EXIT: i32 = 3;
+
+/// The digest of `tiny.pbqp.gz` as stored, and of its decompressed content.
+const TINY_GZ_DIGEST: &str = "bf9ab5d802ad4b834ed9da78dad79c18c8bbf0bb6e597131e93e762207aa2f3f";
+const TINY_DIGEST: &str = "d4db90423efc2f0a358cf84bcf7e2076229b01b319aa13448f811642ed6969b4";
+
+const GENERATED_DIGEST: &str = "80dcf8c992cf5fe0ee28c37323db9004933a8049ce84e2f917c972ef96cc5a7c";
+const WRONG_DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// An empty directory for one test.
+fn scratch(test: &str) -> PathBuf {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
+    if directory.exists() {
+        fs::remove_dir_all(&directory).unwrap();
+    }
+    fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+/// Copies a fixture of another crate into `directory` and returns the copy.
+fn copy_fixture(fixture: &str, directory: &Path) -> PathBuf {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(fixture);
+    let copy = directory.join(source.file_name().unwrap());
+    fs::copy(source, &copy).unwrap();
+    copy
+}
+
+fn url_entry(name: &str, sha256: &str, source: &Path, known: &str) -> String {
+    format!(
+        "[[instance]]\nname = \"{name}\"\nsha256 = \"{sha256}\"\n{known}\nsource = {{ url = \"file://{}\" }}\n",
+        source.display()
+    )
+}
+
+fn generated_entry(sha256: &str, known: &str) -> String {
+    format!(
+        "[[instance]]\nname = \"generated.pbqp\"\nsha256 = \"{sha256}\"\n{known}\n\
+         [instance.source.uniform]\nseed = 7\nnodes = 4\nmax_options = 3\nedge_percent = 50\n\
+         forbidden_percent = 0\nmax_magnitude = 9\n"
+    )
+}
+
+/// Returns a command that runs `entries` in `directory`, with its cache there.
+fn bench(directory: &Path, entries: &str) -> Command {
+    let manifest = directory.join("manifest.toml");
+    fs::write(&manifest, format!("time_limit_seconds = 60\n{entries}")).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_campion-bench"));
+    command
+        .arg(manifest)
+        .arg("--cache")
+        .arg(directory.join("cache"))
+        .current_dir(directory);
+    command
+}
+
+fn cached_files(directory: &Path) -> usize {
+    fs::read_dir(directory.join("cache")).unwrap().count()
+}
+
+fn lines(output: &Output) -> Vec<Value> {
+    text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn text(bytes: &[u8]) -> &str {
+    str::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn runs_url_and_generated_entries_offline() {
+    let directory = scratch("offline");
+    let source = copy_fixture("campion-pbqp/tests/fixtures/tiny.pbqp.gz", &directory);
+    let entries = format!(
+        "{}{}",
+        url_entry(
+            "tiny.pbqp.gz",
+            TINY_GZ_DIGEST,
+            &source,
+            "known = { optimum = \"1.75\" }"
+        ),
+        generated_entry(GENERATED_DIGEST, "known = { best_bound = \"-13\" }")
+    );
+
+    let output = bench(&directory, &entries).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let records = lines(&output);
+    assert_eq!(records.len(), 2);
+    let (fetched, generated) = (&records[0], &records[1]);
+
+    assert_eq!(fetched["schema_version"], 1);
+    assert_eq!(fetched["name"], "tiny.pbqp.gz");
+    assert_eq!(fetched["known"], json!({ "optimum": "1.75" }));
+    assert_eq!(fetched["contradiction"], Value::Null);
+    assert_eq!(fetched["run"]["status"], "optimal");
+    assert_eq!(fetched["run"]["limits"]["time_seconds"], 60.0);
+    assert_eq!(fetched["run"]["solution"]["cost"], 1_750_000);
+    // The manifest pins the stored bytes and the record the decompressed ones.
+    assert_eq!(fetched["run"]["instance"]["sha256"], TINY_DIGEST);
+
+    assert_eq!(generated["name"], "generated.pbqp");
+    assert_eq!(generated["known"], json!({ "best_bound": "-13" }));
+    assert_eq!(generated["contradiction"], Value::Null);
+    assert_eq!(generated["run"]["status"], "optimal");
+    assert_eq!(generated["run"]["solution"]["cost"], -13);
+    assert_eq!(generated["run"]["instance"]["sha256"], GENERATED_DIGEST);
+
+    for record in &records {
+        assert!(record["commit"]["id"].is_string(), "{record}");
+        assert!(record["commit"]["dirty"].is_boolean(), "{record}");
+        assert_eq!(record["hardware"]["os"], std::env::consts::OS);
+        assert_eq!(record["hardware"]["arch"], std::env::consts::ARCH);
+        for key in ["cpu", "logical_cores", "memory_bytes"] {
+            assert!(record["hardware"].get(key).is_some(), "{record}");
+        }
+    }
+
+    fs::remove_file(source).unwrap();
+    let cached = bench(&directory, &entries).output().unwrap();
+    assert_eq!(cached.status.code(), Some(0), "{}", text(&cached.stderr));
+    assert_eq!(lines(&cached).len(), 2);
+}
+
+#[test]
+fn a_checksum_mismatch_stops_the_run_before_any_solve() {
+    let directory = scratch("mismatch");
+    let source = copy_fixture("campion-pbqp/tests/fixtures/tiny.pbqp.gz", &directory);
+    let entries = format!(
+        "{}{}",
+        generated_entry(GENERATED_DIGEST, ""),
+        url_entry("tiny.pbqp.gz", WRONG_DIGEST, &source, "")
+    );
+
+    let output = bench(&directory, &entries).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.contains("checksum mismatch for tiny.pbqp.gz"), "{error}");
+    assert!(error.contains(WRONG_DIGEST), "{error}");
+    assert!(error.contains(TINY_GZ_DIGEST), "{error}");
+    // Only the generated entry, which came first and is correct, is in the cache.
+    assert_eq!(cached_files(&directory), 1);
+}
+
+#[test]
+fn a_changed_cache_file_is_an_error_and_stays() {
+    let directory = scratch("changed-cache");
+    let entries = generated_entry(GENERATED_DIGEST, "");
+    assert!(bench(&directory, &entries).output().unwrap().status.success());
+    let cached = directory
+        .join("cache")
+        .join(format!("{GENERATED_DIGEST}-generated.pbqp"));
+    fs::write(&cached, "changed").unwrap();
+
+    let output = bench(&directory, &entries).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.contains(cached.to_str().unwrap()), "{error}");
+    assert!(error.contains("delete it"), "{error}");
+    assert_eq!(fs::read_to_string(cached).unwrap(), "changed");
+}
+
+#[test]
+fn a_failed_fetch_names_the_entry() {
+    let directory = scratch("failed-fetch");
+    let entries = url_entry("tiny.pbqp", WRONG_DIGEST, &directory.join("missing.pbqp"), "");
+
+    let output = bench(&directory, &entries).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot fetch tiny.pbqp: curl:"), "{error}");
+}
+
+#[test]
+fn a_failed_run_stops_with_the_entry_name_and_keeps_earlier_lines() {
+    let directory = scratch("failed-run");
+    let source = copy_fixture("campion-cli/tests/fixtures/malformed.pbqp", &directory);
+    let digest = campion_runner::sha256_hex(&fs::read(&source).unwrap());
+    let entries = format!(
+        "{}{}",
+        generated_entry(GENERATED_DIGEST, ""),
+        url_entry("malformed.pbqp", &digest, &source, "")
+    );
+
+    let output = bench(&directory, &entries).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(lines(&output).len(), 1);
+    let error = text(&output.stderr);
+    assert!(error.contains("error: cannot run malformed.pbqp:"), "{error}");
+}
+
+#[test]
+fn a_contradicted_optimum_is_reported_and_the_run_continues() {
+    let directory = scratch("contradiction");
+    let source = copy_fixture("campion-pbqp/tests/fixtures/tiny.pbqp.gz", &directory);
+    let entries = format!(
+        "{}{}",
+        url_entry(
+            "tiny.pbqp.gz",
+            TINY_GZ_DIGEST,
+            &source,
+            "known = { optimum = \"1.7500001\" }"
+        ),
+        generated_entry(GENERATED_DIGEST, "")
+    );
+
+    let output = bench(&directory, &entries).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(CONTRADICTION_EXIT));
+    let records = lines(&output);
+    assert_eq!(records.len(), 2);
+    let contradiction = records[0]["contradiction"].as_str().unwrap();
+    assert!(contradiction.contains("1.750000"), "{contradiction}");
+    assert!(contradiction.contains("1.7500001"), "{contradiction}");
+    assert_eq!(records[1]["contradiction"], Value::Null);
+    let error = text(&output.stderr);
+    assert!(error.contains(&format!("tiny.pbqp.gz: {contradiction}")), "{error}");
+}
+
+#[test]
+fn a_run_outside_a_checkout_records_no_commit() {
+    let directory = scratch("no-checkout");
+    let mut command = bench(&directory, &generated_entry(GENERATED_DIGEST, ""));
+
+    let output = command.env("GIT_DIR", directory.join("missing")).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(lines(&output)[0]["commit"], Value::Null);
+    let error = text(&output.stderr);
+    assert!(error.contains("warning: no git commit"), "{error}");
+}
+
+fn git(directory: &Path, arguments: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(["-c", "user.name=Campion", "-c", "user.email=campion@example.org"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(arguments)
+        .current_dir(directory)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    text(&output.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_run_records_its_commit_and_changes_to_tracked_files() {
+    let directory = scratch("commit");
+    git(&directory, &["init", "--quiet"]);
+    fs::write(directory.join("tracked"), "first").unwrap();
+    git(&directory, &["add", "tracked"]);
+    git(&directory, &["commit", "--quiet", "--message", "First"]);
+    let id = git(&directory, &["rev-parse", "HEAD"]);
+    let entries = generated_entry(GENERATED_DIGEST, "");
+
+    // The manifest and the cache are untracked, so the checkout stays clean.
+    let output = bench(&directory, &entries).output().unwrap();
+    assert_eq!(lines(&output)[0]["commit"], json!({ "id": id, "dirty": false }));
+    assert_eq!(text(&output.stderr), "");
+
+    fs::write(directory.join("tracked"), "second").unwrap();
+    let output = bench(&directory, &entries).output().unwrap();
+    assert_eq!(lines(&output)[0]["commit"], json!({ "id": id, "dirty": true }));
+    assert!(text(&output.stderr).contains("warning: tracked files"));
+}
