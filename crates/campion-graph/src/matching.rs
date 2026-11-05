@@ -72,6 +72,58 @@
 //! [`Instance::check_barrier`] given the Gallai-Edmonds set of a [`GeneralMatching`],
 //! through the Tutte-Berge formula. [`Instance::in_view`] checks a result against a
 //! [`View`].
+//!
+//! # Checking weighted matchings
+//!
+//! [`WeightedInstance`] checks a matching of greatest weight, and it comes before any
+//! solver, so that a solver is tested against something it did not write. An infinite
+//! weight makes its edge absent, and a self-loop stays inert. Its
+//! [`SolutionChecker`](campion_core::SolutionChecker) implementation confirms that a
+//! claim is a matching of the claimed weight, and it does **not** prove the matching
+//! optimal. [`WeightedInstance::check_maximum_weight`] and
+//! [`WeightedInstance::check_maximum_cardinality`] do prove that on `i64`, given
+//! [`Duals`], and on `f64` only as the last paragraph here says.
+//!
+//! Write u for the dual of a node, which [`Duals`] stores doubled, and z for the dual of
+//! a blossom, an odd set of nodes. Blossoms must be laminar: two are disjoint, or one lies
+//! strictly inside the other. Write f for the dual that a free node must carry. Both
+//! checks require:
+//!
+//! 1. z ≥ 0 on every blossom.
+//! 2. u(a) + u(b) + the z of the blossoms that hold both a and b ≥ w on every edge of
+//!    weight w between nodes a and b, parallel edges included, with equality on every
+//!    matched edge.
+//! 3. f ≤ 0, f ≤ u on every node, and u = f on every free node.
+//! 4. A blossom B with z > 0 holds (|B| - 1) / 2 matched edges, which is as many as any
+//!    matching can have inside an odd set.
+//!
+//! Take any matching N of the graph, with n nodes in all, and write D for Σu + Σz(|B| - 1) / 2.
+//! Conditions 1 and 2 bound w(N) by the u of the nodes it covers plus Σz(|B| - 1) / 2, and
+//! the nodes that it leaves free each have u ≥ f, so w(N) ≤ D - f(n - 2|N|). The claimed
+//! matching M reaches that bound, by conditions 2, 3 and 4, so
+//! w(M) - w(N) ≥ 2f(|M| - |N|). As f ≤ 0, M is at least as heavy as every matching at
+//! least as large.
+//!
+//! The two modes choose f, and each closes the argument in its own way:
+//!
+//! - **Maximum weight.** Every u must be non-negative and f is zero, so the difference
+//!   above is at least zero whatever the size of N. M is a matching of greatest weight.
+//! - **Maximum cardinality.** Node duals may be negative, and f is the smaller of zero and
+//!   the lowest u, the rule of van Rantwijk's `verifyOptimum`. That rule does **not**
+//!   prove M maximum in size. On the path 0-1-2-3 with weights 1, 10 and 1, the matching
+//!   of its middle edge passes with doubled node duals 0, 10, 10 and 0, though the two
+//!   outer edges match every node. So this check also takes a barrier, which
+//!   [`Instance::check_barrier`] tests against the finite edges. Then no matching is
+//!   larger than M, and M is a heaviest matching among the largest. The Gallai-Edmonds set
+//!   of a [`GeneralMatching`] of those edges serves as the barrier.
+//!
+//! Each check takes O(nb + md) time, for m edges and b blossoms nested d deep. A dual sum
+//! that would saturate is a [`Violation::SlackRange`], and never passes.
+//!
+//! These checks are exact on `i64`. With `f64` they round too, so they are advisory:
+//! they can refuse a good result, and they can accept a bad one, because duals of 2¹⁰⁰ can
+//! hide a weight in the rounding. They are a proof only when the weights, the duals and
+//! their sums are integers below 2⁵³.
 
 use crate::{ArcId, EdgeId, Graph, NodeId, Sides, SidesError, View};
 
@@ -79,10 +131,12 @@ mod check;
 mod edmonds;
 mod hopcroft_karp;
 mod minimum_degree;
+mod weighted_check;
 
 pub use check::{Instance, Violation};
 pub use edmonds::GeneralMatchingWorkspace;
 pub use hopcroft_karp::MatchingWorkspace;
+pub use weighted_check::{Blossom, Duals, WeightError, WeightedInstance};
 
 /// A maximum matching of a bipartite graph, with its proof.
 #[derive(Debug, Clone, PartialEq, Eq)]

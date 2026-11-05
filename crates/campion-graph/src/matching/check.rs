@@ -102,7 +102,7 @@ impl<'a> Instance<'a> {
 
     /// Confirms that `edges` are known edges that share no node. This also
     /// refuses a repeated edge, which shares its own ends.
-    fn confirm_matching(&self, edges: &[EdgeId]) -> Result<(), Violation> {
+    pub(super) fn confirm_matching(&self, edges: &[EdgeId]) -> Result<(), Violation> {
         let mut is_used = vec![false; self.graph.node_count() as usize];
         for &edge in edges {
             let [first, second] = *self
@@ -169,8 +169,8 @@ impl SolutionChecker for Instance<'_> {
     }
 }
 
-/// The reason a set of edges is not a matching of an [`Instance`], or a set of
-/// nodes does not prove it maximum.
+/// The reason a set of edges is not a matching of an [`Instance`] or a
+/// [`WeightedInstance`](super::WeightedInstance), or a certificate of it fails its check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Violation {
     /// The graph has no such edge.
@@ -183,7 +183,7 @@ pub enum Violation {
     SharedNode { node: NodeId },
     /// The graph has no such node.
     UnknownNode { node: NodeId },
-    /// The cover or the barrier holds this node twice.
+    /// The cover, the barrier or a blossom holds this node twice.
     RepeatedNode { node: NodeId },
     /// The cover holds neither end of this edge.
     UncoveredEdge { edge: EdgeId },
@@ -191,6 +191,34 @@ pub enum Violation {
     CoverSize { cover: usize, matching: usize },
     /// The barrier bounds matchings at `bound` edges, which is not the matching's size.
     BarrierBound { bound: usize, matching: usize },
+    /// The weight of this claimed edge is infinite, so the edge is absent.
+    ForbiddenEdge { edge: EdgeId },
+    /// The weights of the claimed edges have no total that the cost type can hold.
+    TotalRange,
+    /// There is not exactly one node dual per node.
+    NodeDualCount { expected: u32, duals: usize },
+    /// The dual of this node is invalid or infinite.
+    NodeDualRange { node: NodeId },
+    /// The dual of this node is negative, which maximum weight does not allow.
+    NegativeNodeDual { node: NodeId },
+    /// The dual of the blossom at this position is invalid or infinite.
+    BlossomDualRange { blossom: usize },
+    /// The dual of the blossom at this position is negative.
+    NegativeBlossomDual { blossom: usize },
+    /// The blossom at this position does not have an odd number of nodes, at least 3.
+    BlossomSize { blossom: usize, nodes: usize },
+    /// The blossoms at these positions neither are disjoint nor nest strictly.
+    NotLaminar { first: usize, second: usize },
+    /// The duals of this edge are too large for its slack to be computed.
+    SlackRange { edge: EdgeId },
+    /// The duals of this edge add up to less than its weight.
+    NegativeSlack { edge: EdgeId },
+    /// The duals of this matched edge do not add up to its weight.
+    SlackOnMatched { edge: EdgeId },
+    /// The dual of this free node is not the value its mode requires.
+    FreeNodeDual { node: NodeId },
+    /// The blossom at this position has a positive dual but too few matched edges.
+    NotFull { blossom: usize },
 }
 
 impl Display for Violation {
@@ -201,7 +229,9 @@ impl Display for Violation {
             Self::HiddenEdge { edge } => write!(formatter, "edge {} is hidden", edge.index()),
             Self::SharedNode { node } => write!(formatter, "two matched edges meet at node {}", node.index()),
             Self::UnknownNode { node } => write!(formatter, "there is no node {}", node.index()),
-            Self::RepeatedNode { node } => write!(formatter, "a cover or barrier repeats node {}", node.index()),
+            Self::RepeatedNode { node } => {
+                write!(formatter, "a cover, barrier or blossom repeats node {}", node.index())
+            }
             Self::UncoveredEdge { edge } => write!(formatter, "the cover misses edge {}", edge.index()),
             Self::CoverSize { cover, matching } => {
                 write!(
@@ -215,6 +245,43 @@ impl Display for Violation {
                     "a barrier bounding matchings at {bound} edges does not fit a matching of {matching} edges"
                 )
             }
+            Self::ForbiddenEdge { edge } => write!(formatter, "edge {} has an infinite weight", edge.index()),
+            Self::TotalRange => write!(formatter, "the total weight overflows the cost type"),
+            Self::NodeDualCount { expected, duals } => {
+                write!(formatter, "{duals} node duals do not match {expected} nodes")
+            }
+            Self::NodeDualRange { node } => write!(formatter, "the dual of node {} is out of range", node.index()),
+            Self::NegativeNodeDual { node } => write!(formatter, "the dual of node {} is negative", node.index()),
+            Self::BlossomDualRange { blossom } => write!(formatter, "the dual of blossom {blossom} is out of range"),
+            Self::NegativeBlossomDual { blossom } => write!(formatter, "the dual of blossom {blossom} is negative"),
+            Self::BlossomSize { blossom, nodes } => {
+                write!(
+                    formatter,
+                    "blossom {blossom} has {nodes} nodes, not an odd number of at least 3"
+                )
+            }
+            Self::NotLaminar { first, second } => {
+                write!(formatter, "blossoms {first} and {second} are not laminar")
+            }
+            Self::SlackRange { edge } => write!(formatter, "the slack of edge {} is out of range", edge.index()),
+            Self::NegativeSlack { edge } => {
+                write!(
+                    formatter,
+                    "the duals of edge {} add up to less than its weight",
+                    edge.index()
+                )
+            }
+            Self::SlackOnMatched { edge } => {
+                write!(
+                    formatter,
+                    "the duals of matched edge {} do not add up to its weight",
+                    edge.index()
+                )
+            }
+            Self::FreeNodeDual { node } => {
+                write!(formatter, "the free node {} has the wrong dual", node.index())
+            }
+            Self::NotFull { blossom } => write!(formatter, "blossom {blossom} has a positive dual but is not full"),
         }
     }
 }

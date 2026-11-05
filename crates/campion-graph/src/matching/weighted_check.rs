@@ -1,0 +1,384 @@
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use campion_core::{Cost, SolutionChecker};
+
+use super::{Instance, Violation};
+use crate::spanning::checked_total;
+use crate::{EdgeId, Graph, Mask, NodeId, View};
+
+/// A graph with a weight per edge, which is the model that a claimed weighted matching
+/// is checked against. The [module documentation](super#checking-weighted-matchings)
+/// says what its checks prove, and on which cost types.
+///
+/// ```
+/// use campion_graph::matching::{Blossom, Duals, WeightedInstance};
+/// use campion_graph::{EdgeId, Graph, NodeId};
+///
+/// let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+/// let weights = [2, 2, 2];
+/// let instance = WeightedInstance::new(&triangle, &weights)?;
+///
+/// // Every node dual is zero, so the blossom alone pays for each edge.
+/// let duals = Duals {
+///     doubled_nodes: vec![0, 0, 0],
+///     blossoms: vec![Blossom {
+///         nodes: vec![NodeId::new(0), NodeId::new(1), NodeId::new(2)],
+///         dual: 2,
+///     }],
+/// };
+///
+/// assert_eq!(instance.check_maximum_weight(&[EdgeId::new(0)], &duals), Ok(()));
+/// assert!(instance.check_maximum_weight(&[], &duals).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct WeightedInstance<'a, C> {
+    graph: &'a Graph,
+    weights: &'a [C],
+}
+
+/// The dual solution offered as a certificate of a weighted matching. The
+/// [module documentation](super#checking-weighted-matchings) says what it can prove.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Duals<C> {
+    /// Per node, twice its dual. Node duals of integer weights can be half-integers, so
+    /// doubling keeps them exact on `i64`.
+    pub doubled_nodes: Vec<C>,
+    /// The blossoms, in any order.
+    pub blossoms: Vec<Blossom<C>>,
+}
+
+/// An odd set of nodes with a dual of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blossom<C> {
+    /// The nodes of the blossom and of every blossom inside it, in any order.
+    pub nodes: Vec<NodeId>,
+    /// The dual of the blossom, which is not doubled, because it is an integer whenever
+    /// the weights are.
+    pub dual: C,
+}
+
+impl<'a, C: Cost> WeightedInstance<'a, C> {
+    /// Confirms that `weights` holds one valid weight per edge of `graph`. Any finite
+    /// weight is accepted, and a check reports a weight too large to compute with as
+    /// [`Violation::SlackRange`].
+    pub fn new(graph: &'a Graph, weights: &'a [C]) -> Result<Self, WeightError> {
+        let edges = graph.edge_count() as usize;
+        if weights.len() != edges {
+            return Err(WeightError::WeightCount {
+                edges,
+                weights: weights.len(),
+            });
+        }
+        if let Some(position) = weights.iter().position(|weight| !weight.is_valid()) {
+            return Err(WeightError::InvalidWeight {
+                edge: EdgeId::new(position as u32),
+            });
+        }
+        Ok(Self { graph, weights })
+    }
+
+    /// Checks that `edges` is a matching of greatest weight, of any size, with `duals`
+    /// as the certificate. Every node dual must be non-negative, and every free node
+    /// must have a dual of zero. The
+    /// [module documentation](super#checking-weighted-matchings) gives the other
+    /// conditions and says why they suffice. On `i64` this is a proof, and on `f64` only
+    /// when the arithmetic is exact, as that documentation says.
+    pub fn check_maximum_weight(&self, edges: &[EdgeId], duals: &Duals<C>) -> Result<(), Violation> {
+        self.confirm_well_formed(edges, duals)?;
+        let is_negative = |dual: &C| *dual < C::ZERO;
+        if let Some(position) = duals.doubled_nodes.iter().position(is_negative) {
+            return Err(Violation::NegativeNodeDual {
+                node: NodeId::new(position as u32),
+            });
+        }
+        self.confirm_complementary(edges, duals, C::ZERO)
+    }
+
+    /// Checks that `edges` is a heaviest matching among the largest, with `duals` and
+    /// `barrier` as the certificate. Node duals may be negative, and every free node must
+    /// carry the smaller of zero and the lowest node dual.
+    ///
+    /// Those duals say nothing about size, so `barrier` must prove that no matching of
+    /// the finite edges is larger, as [`Instance::check_barrier`] does. The
+    /// [module documentation](super#checking-weighted-matchings) gives the other
+    /// conditions, says why they suffice, and shows a matching that needs the barrier. On
+    /// `i64` this is a proof, and on `f64` only when the arithmetic is exact, as that
+    /// documentation says.
+    pub fn check_maximum_cardinality(
+        &self,
+        edges: &[EdgeId],
+        duals: &Duals<C>,
+        barrier: &[NodeId],
+    ) -> Result<(), Violation> {
+        self.confirm_well_formed(edges, duals)?;
+        let lower = |lowest: C, &dual: &C| if dual < lowest { dual } else { lowest };
+        let free_dual = duals.doubled_nodes.iter().fold(C::ZERO, lower);
+        self.confirm_complementary(edges, duals, free_dual)?;
+
+        let finite_edges = self.finite_edges();
+        let view = View {
+            nodes: None,
+            edges: Some(&finite_edges),
+        };
+        let instance = Instance::in_view(self.graph, view).expect("the mask has a flag per edge");
+        instance.check_barrier(edges, barrier)
+    }
+
+    fn finite_edges(&self) -> Mask {
+        let mut mask = Mask::showing_all(self.graph.edge_count());
+        for (position, weight) in self.weights.iter().enumerate() {
+            if weight.is_infinite() {
+                mask.hide(position);
+            }
+        }
+        mask
+    }
+
+    /// Confirms what does not depend on the mode: `edges` is a matching of finite edges,
+    /// and `duals` has the right shape, in range.
+    fn confirm_well_formed(&self, edges: &[EdgeId], duals: &Duals<C>) -> Result<(), Violation> {
+        self.confirm_matching(edges)?;
+        self.confirm_node_duals(&duals.doubled_nodes)?;
+        self.confirm_blossoms(&duals.blossoms)?;
+        confirm_laminar(self.graph.node_count(), &duals.blossoms)
+    }
+
+    fn confirm_matching(&self, edges: &[EdgeId]) -> Result<(), Violation> {
+        Instance::new(self.graph).confirm_matching(edges)?;
+        match edges.iter().find(|edge| self.weights[edge.index()].is_infinite()) {
+            Some(&edge) => Err(Violation::ForbiddenEdge { edge }),
+            None => Ok(()),
+        }
+    }
+
+    fn confirm_node_duals(&self, doubled_nodes: &[C]) -> Result<(), Violation> {
+        let expected = self.graph.node_count();
+        if doubled_nodes.len() != expected as usize {
+            return Err(Violation::NodeDualCount {
+                expected,
+                duals: doubled_nodes.len(),
+            });
+        }
+        match doubled_nodes.iter().position(|&dual| !is_finite(dual)) {
+            Some(position) => Err(Violation::NodeDualRange {
+                node: NodeId::new(position as u32),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// Confirms that each blossom holds an odd number of distinct known nodes, at least
+    /// 3, and a dual in range that is not negative.
+    fn confirm_blossoms(&self, blossoms: &[Blossom<C>]) -> Result<(), Violation> {
+        let mut is_member = vec![false; self.graph.node_count() as usize];
+        for (position, Blossom { nodes, dual }) in blossoms.iter().enumerate() {
+            if !is_finite(*dual) {
+                return Err(Violation::BlossomDualRange { blossom: position });
+            }
+            if *dual < C::ZERO {
+                return Err(Violation::NegativeBlossomDual { blossom: position });
+            }
+            if nodes.len() < 3 || nodes.len() % 2 == 0 {
+                return Err(Violation::BlossomSize {
+                    blossom: position,
+                    nodes: nodes.len(),
+                });
+            }
+            for &node in nodes {
+                let mark = is_member.get_mut(node.index()).ok_or(Violation::UnknownNode { node })?;
+                if *mark {
+                    return Err(Violation::RepeatedNode { node });
+                }
+                *mark = true;
+            }
+            unmark(&mut is_member, nodes);
+        }
+        Ok(())
+    }
+
+    /// Confirms conditions 2 to 4 of the
+    /// [module documentation](super#checking-weighted-matchings), on a well-formed claim
+    /// whose free nodes must carry the doubled dual `free_dual`.
+    fn confirm_complementary(&self, edges: &[EdgeId], duals: &Duals<C>, free_dual: C) -> Result<(), Violation> {
+        let mut is_matched = vec![false; self.graph.edge_count() as usize];
+        for edge in edges {
+            is_matched[edge.index()] = true;
+        }
+        self.confirm_slacks(&is_matched, duals)?;
+        self.confirm_free_nodes(edges, &duals.doubled_nodes, free_dual)?;
+        self.confirm_full(edges, &duals.blossoms)
+    }
+
+    fn confirm_slacks(&self, is_matched: &[bool], duals: &Duals<C>) -> Result<(), Violation> {
+        let shared = self.shared_blossom_duals(&duals.blossoms);
+        for (position, &[first, second]) in self.graph.edges().iter().enumerate() {
+            let weight = self.weights[position];
+            if first == second || weight.is_infinite() {
+                continue;
+            }
+            let edge = EdgeId::new(position as u32);
+            // A weight whose negation saturates makes the total infinite, so it fails too.
+            let lost_weight = C::ZERO.minus(weight);
+            let terms = [
+                duals.doubled_nodes[first.index()],
+                duals.doubled_nodes[second.index()],
+                shared[position],
+                shared[position],
+                lost_weight,
+                lost_weight,
+            ];
+            let slack = checked_total(terms.into_iter()).ok_or(Violation::SlackRange { edge })?;
+            if slack < C::ZERO {
+                return Err(Violation::NegativeSlack { edge });
+            }
+            if is_matched[position] && slack != C::ZERO {
+                return Err(Violation::SlackOnMatched { edge });
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns, per edge, the total dual of the blossoms that hold both its ends. A
+    /// total that saturates is infinite, and the slack refuses it. Duals are not
+    /// negative here, so a total cannot saturate and then come back.
+    fn shared_blossom_duals(&self, blossoms: &[Blossom<C>]) -> Vec<C> {
+        let mut shared = vec![C::ZERO; self.graph.edge_count() as usize];
+        let mut is_member = vec![false; self.graph.node_count() as usize];
+        for Blossom { nodes, dual } in blossoms {
+            mark(&mut is_member, nodes);
+            for &node in nodes {
+                for &arc in self.graph.arcs(node) {
+                    let head = self.graph.head(arc);
+                    // The lower end alone counts an edge, and a self-loop never counts.
+                    if node < head && is_member[head.index()] {
+                        let total = &mut shared[arc.edge().index()];
+                        *total = total.plus(*dual);
+                    }
+                }
+            }
+            unmark(&mut is_member, nodes);
+        }
+        shared
+    }
+
+    fn confirm_free_nodes(&self, edges: &[EdgeId], doubled_nodes: &[C], free_dual: C) -> Result<(), Violation> {
+        let mut is_covered = vec![false; doubled_nodes.len()];
+        for node in edges.iter().flat_map(|&edge| self.graph.ends(edge)) {
+            is_covered[node.index()] = true;
+        }
+        let is_wrong = |(position, &dual): (usize, &C)| !is_covered[position] && dual != free_dual;
+        match doubled_nodes.iter().enumerate().position(is_wrong) {
+            Some(position) => Err(Violation::FreeNodeDual {
+                node: NodeId::new(position as u32),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// Confirms that each blossom with a positive dual holds as many matched edges as
+    /// an odd set can.
+    fn confirm_full(&self, edges: &[EdgeId], blossoms: &[Blossom<C>]) -> Result<(), Violation> {
+        let mut is_member = vec![false; self.graph.node_count() as usize];
+        for (position, Blossom { nodes, dual }) in blossoms.iter().enumerate() {
+            if *dual <= C::ZERO {
+                continue;
+            }
+            mark(&mut is_member, nodes);
+            let is_inside = |edge: &&EdgeId| self.graph.ends(**edge).iter().all(|end| is_member[end.index()]);
+            let matched_inside = edges.iter().filter(is_inside).count();
+            unmark(&mut is_member, nodes);
+            if matched_inside != (nodes.len() - 1) / 2 {
+                return Err(Violation::NotFull { blossom: position });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Decides whether a claimed set of edges is a matching of finite edges, and returns its
+/// weight, summed in ascending id order. This does not prove the matching optimal:
+/// [`WeightedInstance::check_maximum_weight`] and
+/// [`WeightedInstance::check_maximum_cardinality`] are the checks that do, and on `f64`
+/// only as the [module documentation](super#checking-weighted-matchings) says.
+impl<C: Cost> SolutionChecker for WeightedInstance<'_, C> {
+    type Cost = C;
+    type Assignment = Vec<EdgeId>;
+    type Violation = Violation;
+
+    fn recompute_cost(&self, matching: &Vec<EdgeId>) -> Result<C, Violation> {
+        self.confirm_matching(matching)?;
+        let mut sorted = matching.clone();
+        sorted.sort_unstable();
+        checked_total(sorted.iter().map(|edge| self.weights[edge.index()])).ok_or(Violation::TotalRange)
+    }
+}
+
+fn is_finite<C: Cost>(cost: C) -> bool {
+    cost.is_valid() && !cost.is_infinite()
+}
+
+fn mark(is_member: &mut [bool], nodes: &[NodeId]) {
+    for node in nodes {
+        is_member[node.index()] = true;
+    }
+}
+
+fn unmark(is_member: &mut [bool], nodes: &[NodeId]) {
+    for node in nodes {
+        is_member[node.index()] = false;
+    }
+}
+
+/// Confirms that any two of `blossoms`, whose nodes are known and distinct, are disjoint
+/// or nest strictly. Going up in size, a blossom must swallow whole each blossom that it
+/// touches, and nothing of the same size.
+fn confirm_laminar<C>(node_count: u32, blossoms: &[Blossom<C>]) -> Result<(), Violation> {
+    let mut by_size: Vec<usize> = (0..blossoms.len()).collect();
+    by_size.sort_by_key(|&position| blossoms[position].nodes.len());
+
+    let mut outermost: Vec<Option<usize>> = vec![None; node_count as usize];
+    let mut nodes_swallowed = vec![0; blossoms.len()];
+    for &outer in &by_size {
+        let nodes = &blossoms[outer].nodes;
+        for inner in nodes.iter().filter_map(|node| outermost[node.index()]) {
+            nodes_swallowed[inner] += 1;
+        }
+        for node in nodes {
+            if let Some(inner) = outermost[node.index()] {
+                let size = blossoms[inner].nodes.len();
+                if nodes_swallowed[inner] != size || size == nodes.len() {
+                    return Err(Violation::NotLaminar {
+                        first: inner.min(outer),
+                        second: inner.max(outer),
+                    });
+                }
+            }
+            outermost[node.index()] = Some(outer);
+        }
+    }
+    Ok(())
+}
+
+/// The reason weights do not fit a graph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeightError {
+    /// The weight slice does not have one weight per edge.
+    WeightCount { edges: usize, weights: usize },
+    /// The edge's weight is NaN or negative infinity.
+    InvalidWeight { edge: EdgeId },
+}
+
+impl Display for WeightError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WeightCount { edges, weights } => {
+                write!(formatter, "the graph has {edges} edges but {weights} weights")
+            }
+            Self::InvalidWeight { edge } => write!(formatter, "edge {} has an invalid weight", edge.index()),
+        }
+    }
+}
+
+impl Error for WeightError {}

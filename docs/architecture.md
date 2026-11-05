@@ -83,7 +83,8 @@ Core holds only what every family shares:
   explicit infinity and defined overflow behaviour (checked or saturating),
   implemented for exact integers (`i64`, and later `i128` or arbitrary
   precision) and for `f64`. Exact integers are the primary choice; proofs
-  require them. Families are generic over `Cost`.
+  require them. Families are generic over `Cost`. A `HalvableCost` sub-trait adds
+  the exact halving that blossom duals need.
 - **Solving vocabulary.** Solve status and outcome (optimal, feasible,
   infeasible, unknown), limits and budgets, cancellation, and statistics.
 - **Solution checking.** A trait for checking a claimed solution against its

@@ -107,6 +107,46 @@ impl Cost for f64 {
     }
 }
 
+/// A [`Cost`] that can be halved, which the duals of a blossom algorithm need.
+///
+/// Those duals stay exact only if halving loses nothing, so an `i64` must be even:
+///
+/// ```
+/// use campion_core::HalvableCost;
+///
+/// assert_eq!(6_i64.half(), 3);
+/// assert_eq!((-6_i64).half(), -3);
+/// assert_eq!(1.5_f64.half(), 0.75);
+/// ```
+pub trait HalvableCost: Cost {
+    /// Returns half of this cost.
+    ///
+    /// On `i64` the result is exact. On `f64` it is exact unless it is subnormal,
+    /// and NaN stays NaN. An `f64` solve can still lose precision in its sums, so
+    /// exact halving does not make its result exact.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this cost is infinity, or an odd `i64`. Neither has a half of its
+    /// type, so the call is a bug in the caller.
+    fn half(self) -> Self;
+}
+
+impl HalvableCost for i64 {
+    fn half(self) -> Self {
+        assert!(self != Self::INFINITY, "cannot halve infinity");
+        assert!(self % 2 == 0, "cannot halve an odd cost");
+        self / 2
+    }
+}
+
+impl HalvableCost for f64 {
+    fn half(self) -> Self {
+        assert!(self != Self::INFINITY, "cannot halve infinity");
+        self / 2.0
+    }
+}
+
 /// Replaces the negative infinity of an overflowing finite result with the
 /// lowest finite cost. `f64::max` would also replace NaN, which must stay
 /// visible as an invalid cost.
@@ -207,5 +247,51 @@ mod tests {
     fn f64_arithmetic_keeps_nan_visible() {
         assert!(!f64::NAN.plus(1.0).is_valid());
         assert!(!f64::NAN.minus(1.0).is_valid());
+    }
+
+    #[test]
+    fn i64_halves_even_costs_exactly() {
+        assert_eq!(0_i64.half(), 0);
+        assert_eq!(14_i64.half(), 7);
+        assert_eq!((-14_i64).half(), -7);
+        assert_eq!((i64::MAX - 1).half(), i64::MAX / 2);
+        assert_eq!(i64::MIN.half(), i64::MIN / 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot halve an odd cost")]
+    fn i64_refuses_to_halve_an_odd_cost() {
+        3_i64.half();
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot halve an odd cost")]
+    fn i64_refuses_to_halve_a_negative_odd_cost() {
+        (-3_i64).half();
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot halve infinity")]
+    fn i64_refuses_to_halve_infinity() {
+        i64::INFINITY.half();
+    }
+
+    #[test]
+    fn f64_halves_costs() {
+        assert_eq!(0.0_f64.half(), 0.0);
+        assert_eq!(3.0_f64.half(), 1.5);
+        assert_eq!((-3.0_f64).half(), -1.5);
+        assert_eq!(f64::MAX.half() * 2.0, f64::MAX);
+    }
+
+    #[test]
+    fn f64_halving_keeps_nan_visible() {
+        assert!(!f64::NAN.half().is_valid());
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot halve infinity")]
+    fn f64_refuses_to_halve_infinity() {
+        f64::INFINITY.half();
     }
 }
