@@ -1,0 +1,236 @@
+# Weighted matching on general graphs
+
+Maturity: on its way to preview. The module is `campion_graph::matching`, which is
+its final path, and its id in run records is `graph.weighted_blossom`. A later task
+records its benchmark results and adds its registry entry, so `algorithms.toml` does
+not list it yet. The facade reaches it as `campion::graph::matching`. It has no Python
+or C++ interface yet.
+
+## What it does
+
+The solver weighs the edges of any `Graph` and has two modes:
+
+- **Maximum weight.** `matching::maximum_weight_matching` returns a matching of
+  greatest weight, of any size. This is the default mode.
+- **Maximum cardinality.** `matching::maximum_cardinality_matching` returns a heaviest
+  matching among those with the most edges.
+
+On the path 0-1-2-3 with weights 1, 10 and 1, maximum weight takes the middle edge, of
+weight 10. Maximum cardinality takes the two outer edges, of weight 2.
+
+Both take a weight per edge, of any `HalvableCost`. That is `i64` for exact results.
+With `f64` the result is a valid matching that may be suboptimal, as
+[Exactness](#exactness) explains. Each returns:
+
+- `mates`: per node, the arc leaving it along its matched edge, or `None` if it is
+  free.
+- `edges`: the matched edges in ascending id order.
+- `weight`: their total, summed in that order.
+- `duals`: the certificate that the checks take.
+
+Maximum cardinality wraps these in a `LargestWeightedMatching`, which adds `barrier`,
+the Gallai-Edmonds set of the finite edges. A check that passes with that set proves
+the size on `i64`, and on `f64` only as [Checking a result](#checking-a-result) says.
+
+`matching::WeightedMatchingWorkspace` runs the same solves on buffers that it keeps
+between calls. Once warm, it allocates nothing for a graph with no more nodes and no
+more edges than it has already seen. Its `duals` method allocates, so a caller who
+needs no proof does not pay for one.
+
+Both modes are the primal-dual method in the form of Galil's survey. A stage grows
+alternating trees from every free node at once. When no tight edge remains to follow,
+it moves the duals by the largest step they allow. A tight edge may label a node, close
+a blossom or join two trees, and the last of these augments the matching and ends the
+stage. A stage that finds no augmenting path is the last.
+
+This takes O(n(n² + m)) time for n nodes and m edges, so O(n³) on a simple graph, and
+O(n + m) memory. No step recurses, however deep blossoms nest.
+
+`WeightedMatchingWorkspace::stages` returns how many stages the last solve ran, and
+`WeightedMatchingWorkspace::blossoms` how many blossoms it closed.
+
+The `matching` module documentation gives the sources, and the attribution of the port
+of van Rantwijk's `mwmatching.py`.
+
+## Weights and graph shapes
+
+- Weights may be negative or zero. Maximum weight leaves out an edge that would lower
+  the total, and maximum cardinality takes one if the size needs it.
+- An infinite weight makes its edge absent, so it is never matched and counts for
+  nothing in the size of a matching.
+- A self-loop is inert, whatever its weight.
+- Parallel edges stay distinct, and a matching uses at most one of them. A mate is an
+  arc, so it says which one.
+
+The result is a function of the input, so a repeated call returns the same edges.
+Permuting the input can change which of several optima comes back. On `i64` the weight
+stays the same.
+
+## Exactness
+
+On `i64` every result is exact, and its certificate proves it.
+
+On `f64` a solve rounds. It still returns a valid matching and it always ends, but the
+matching may be suboptimal: it can fall short of the optimum, in weight or in size, by
+what rounding hides. A permuted input can change the weight by as much. Integer weights
+stay exact in `f64` while kW, as [Errors](#errors) defines it, stays below 2⁵³, because
+every value in the solve is then an integer that `f64` holds. Otherwise treat the checks
+as advisory, as [Checking a result](#checking-a-result) says.
+
+## Errors
+
+`WeightError` gives the reason for a refusal:
+
+- `WeightCount`: the list does not have one weight per edge.
+- `InvalidWeight`: a weight is NaN or negative infinity.
+- `Overflow`: the weights could reach the end of the cost range.
+
+For `Overflow`, write W for the largest magnitude of a weight on an edge that is
+neither infinite nor a self-loop, and k for 16n rounded up to a power of two. Then kW
+must be finite. On `i64`, W stays below 2⁵⁸ on two nodes, 2⁵⁰ on 512 and 2⁴⁹ on 1000.
+
+A graph of 2³¹ nodes or more panics, because a blossom needs an id in a `u32`.
+
+The algorithm runs to completion, so it ignores `Limits`. An empty matching always
+exists, so the outcome through the runner is always optimal, never infeasible. Its
+`statistics.nodes` is zero, because it counts no search nodes.
+
+## Checking a result
+
+`matching::WeightedInstance` borrows a graph and its weights, and it needs no solver.
+It has three checks, and they differ in what they prove.
+
+It implements `campion_core::SolutionChecker`, with a list of edge ids as the
+assignment and the total weight as the cost. This confirms that the edges are a
+matching of that weight. It does not prove the matching optimal.
+
+On `i64`, `WeightedInstance::check_maximum_weight` proves a matching of greatest weight,
+from its edges and duals, and `WeightedInstance::check_maximum_cardinality` proves a
+heaviest matching among the largest. The second takes the barrier as well, because duals
+alone do not prove the size. The module documentation gives both arguments in full.
+
+These checks are exact on `i64`. On `f64` they round too, so they are advisory: they
+can refuse a good result and accept a bad one. They are a proof only when the weights,
+the duals and their sums are integers below 2⁵³.
+
+`matching::Violation` gives the reason for a refusal.
+
+## The oracle
+
+`campion_graph::brute_force::maximum_weight_matching` and
+`campion_graph::brute_force::maximum_cardinality_matching` try every set of disjoint
+edges, and tests compare the solver with them. Above `MAX_EDGES`, which is 24 candidate
+edges, they return `TooManyEdges` without searching.
+
+## When to use it
+
+Use it when edges have weights and the graph may have odd cycles. For an optimal
+assignment on a bipartite graph, use the assignment solver. When only the size matters,
+use Edmonds, whose O(nm α) bound is far better. Use `WeightedMatchingWorkspace` when you
+solve repeatedly, and the free functions otherwise. Prefer `i64` weights, and scale
+fractional weights to integers, unless a near-optimal matching is enough.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph matching --weighted crates/campion-graph/tests/fixtures/tiny-weighted.dimacs
+```
+
+```text
+status: Optimal
+cost: 10
+assignment: 2
+```
+
+```sh
+cargo run --release -p campion-cli -- graph matching --weighted --max-cardinality crates/campion-graph/tests/fixtures/tiny-weighted.dimacs
+```
+
+```text
+status: Optimal
+cost: 2
+assignment: 0 4
+```
+
+`campion graph matching --weighted` reads a DIMACS `p edge` file, which may be
+compressed as `.gz`, `.xz` or `.zst`. The file needs an extension, but any extension
+will do. An edge with no cost has cost 1. Costs are `i64`, so results from the command
+line are exact.
+
+The `cost` line gives the matching's weight, which is the problem's objective value,
+and the problem maximises it. The `assignment` line lists the matched edges' ids, which
+count from zero in file order. An edge whose cost is `9223372036854775807` is infinite,
+so it is absent. The second edge of this file is infinite, and its ids still count it.
+
+`--max-cardinality` selects the second mode, and it needs `--weighted`. Without
+`--weighted` the command runs Edmonds and ignores finite costs.
+
+`--json` prints the run record instead of the summary. The record's
+`solver.configuration.mode` is `maximum_weight` or `maximum_cardinality`. `--help` lists
+the exit codes. An instance that cannot be read, or whose weights are out of range,
+prints an error and exits with code 1. The run record lists the matched edges, as the
+other matching commands do. The duals and the barrier come from the library.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade.
+
+```rust
+use campion_core::{Solution, SolutionChecker};
+use campion_graph::matching::{
+    WeightedInstance, WeightedMatchingWorkspace, maximum_cardinality_matching, maximum_weight_matching,
+};
+use campion_graph::{EdgeId, Graph};
+
+let path = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
+let weights = [1, 10, 1];
+let instance = WeightedInstance::new(&path, &weights)?;
+
+let heaviest = maximum_weight_matching(&path, &weights)?;
+assert_eq!(heaviest.edges, [EdgeId::new(1)]);
+assert_eq!(heaviest.weight, 10);
+let claimed = Solution::new(heaviest.edges.clone(), heaviest.weight).unwrap();
+assert_eq!(instance.check(&claimed), Ok(()));
+assert_eq!(instance.check_maximum_weight(&heaviest.edges, &heaviest.duals), Ok(()));
+
+let largest = maximum_cardinality_matching(&path, &weights)?;
+let matching = &largest.matching;
+assert_eq!(matching.edges, [EdgeId::new(0), EdgeId::new(2)]);
+assert_eq!(matching.weight, 2);
+assert_eq!(
+    instance.check_maximum_cardinality(&matching.edges, &matching.duals, &largest.barrier),
+    Ok(())
+);
+
+let mut workspace = WeightedMatchingWorkspace::new();
+workspace.maximum_weight(&path, &weights)?;
+assert_eq!(workspace.weight(), 10);
+```
+
+## Benchmarks
+
+`benchmarks/graph-weighted-blossom.toml` holds three generated rings of cliques with 12,
+1,000 and 4,000 nodes and a 60-second time limit. It measures maximum weight mode,
+because a manifest has no solver parameters, and tests cover maximum cardinality mode.
+The large rings use cliques of five nodes and weights of 1 to 10, because odd cliques
+close far more blossoms than random graphs do. To run it:
+
+```sh
+just bench benchmarks/graph-weighted-blossom.toml
+```
+
+No measured figures exist yet, because a recorded run must name a clean commit that
+already holds the algorithm. The task that promotes matching records them.
+
+The O(n³) bound is a worst case, and these instances grow more slowly. Trial runs on
+an uncommitted checkout took about four times as long for twice the nodes on random
+graphs of five edges per node, from 1,000 to 16,000 nodes, so close to n². Four times
+the nodes on the rings took about thirty times as long, so close to n²·⁵. The manifest
+stops at 4,000 nodes so that its test can run in a debug build. It finishes well inside
+the time limit, with room for larger graphs. Timing at larger sizes belongs in divan.
+
+The first entry's optimum comes from the oracle. The other two are too large for it, so
+their optima are the solver's own results, accepted by its checker. Agreement with those
+two catches regressions. The manifest's test also solves each entry through the library
+and checks the recorded edges against the duals, which proves the weight optimal because
+the manifest runs on `i64`, and it asserts that every entry closes a blossom.

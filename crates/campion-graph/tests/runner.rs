@@ -10,6 +10,10 @@
 //!
 //! `tiny-blossom.dimacs` holds a triangle, and its second edge is infinite.
 //!
+//! `tiny-weighted.dimacs` is a path whose outer edges weigh 1 and whose middle edge weighs
+//! 10, with an infinite edge and a heavy self-loop among its edges. So maximum weight mode
+//! takes edge 2 alone, and maximum cardinality mode edges 0 and 4.
+//!
 //! `tiny-asn.dimacs` has a parallel arc, so edges 0 and 1 are the cheapest pairs of
 //! its only assignment, for a cost of 3.
 //!
@@ -27,7 +31,7 @@ use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
     BruteForce, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath,
-    StoerWagner,
+    StoerWagner, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{EdgeId, NodeId, assignment, cut, cut_tree, flow, matching};
@@ -44,6 +48,10 @@ const CUT_TREE_TOTAL: i64 = 41;
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
+}
+
+fn weighted_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-weighted.dimacs")
 }
 
 fn blossom_fixture() -> PathBuf {
@@ -222,6 +230,57 @@ fn edmonds_solves_an_odd_cycle() {
 
     assert_eq!(record.status, Status::Optimal);
     assert_eq!(record.lower_bound, Some(CostValue::Integer(1)));
+}
+
+#[test]
+fn the_weighted_blossom_records_the_weight_as_cost_and_bound() {
+    let record = run(&WeightedBlossom::default(), &weighted_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.weighted_blossom");
+    assert_eq!(record.solver.configuration["mode"], "maximum_weight");
+    assert_eq!(record.costs.digits, 0);
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(10)));
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(10),
+            certificate: vec![2],
+        })
+    );
+}
+
+#[test]
+fn maximum_cardinality_mode_trades_weight_for_size() {
+    let record = run(
+        &WeightedBlossom::MaximumCardinality,
+        &weighted_fixture(),
+        Limits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(record.solver.id, "graph.weighted_blossom");
+    assert_eq!(record.solver.configuration["mode"], "maximum_cardinality");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(2),
+            certificate: vec![0, 4],
+        })
+    );
+}
+
+#[test]
+fn weights_out_of_range_are_a_failed_solve() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow.dimacs");
+
+    for mode in [WeightedBlossom::MaximumWeight, WeightedBlossom::MaximumCardinality] {
+        let error = run(&mode, &fixture, Limits::default()).unwrap_err();
+
+        assert!(matches!(error, RunError::Solve { .. }), "{error}");
+        assert!(error.to_string().contains("cost range"), "{error}");
+    }
 }
 
 #[test]

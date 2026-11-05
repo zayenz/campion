@@ -27,6 +27,10 @@ fn tiny_blossom() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/tiny-blossom.dimacs")
 }
 
+fn tiny_weighted() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/tiny-weighted.dimacs")
+}
+
 fn tiny_assignment() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/tiny-asn.dimacs")
 }
@@ -232,6 +236,65 @@ fn a_general_matching_of_an_unreadable_file_is_an_error() {
     assert_eq!(text(&output.stdout), "");
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot open"), "{error}");
+}
+
+#[test]
+fn a_weighted_matching_reports_its_weight_and_edges() {
+    let output = general_matching(&tiny_weighted(), &["--weighted"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 10\nassignment: 2\n");
+}
+
+#[test]
+fn a_weighted_matching_of_maximum_cardinality_trades_weight_for_size() {
+    let output = general_matching(&tiny_weighted(), &["--weighted", "--max-cardinality"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 0 4\n");
+}
+
+#[test]
+fn a_weighted_matching_json_option_prints_the_run_record() {
+    let output = general_matching(&tiny_weighted(), &["--weighted", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.weighted_blossom");
+    assert_eq!(record["solver"]["configuration"]["mode"], "maximum_weight");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["lower_bound"], 10);
+    assert_eq!(record["solution"], json!({ "cost": 10, "certificate": [2] }));
+}
+
+#[test]
+fn a_maximum_cardinality_json_option_records_the_mode() {
+    let output = general_matching(&tiny_weighted(), &["--weighted", "--max-cardinality", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.weighted_blossom");
+    assert_eq!(record["solver"]["configuration"]["mode"], "maximum_cardinality");
+    assert_eq!(record["solution"], json!({ "cost": 2, "certificate": [0, 4] }));
+}
+
+#[test]
+fn maximum_cardinality_needs_the_weighted_option() {
+    let output = general_matching(&tiny_weighted(), &["--max-cardinality"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert_eq!(text(&output.stdout), "");
+}
+
+#[test]
+fn a_weighted_matching_that_could_overflow_is_an_error() {
+    let output = general_matching(&fixture("tests/fixtures/overflow.dimacs"), &["--weighted"]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(error.contains("cost range"), "{error}");
 }
 
 #[test]

@@ -4,8 +4,8 @@
 
 - Total: 35
 - Ready: 5
-- Blocked: 10
-- Done: 20
+- Blocked: 9
+- Done: 21
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -29,8 +29,8 @@
 | [graph-018](tasks/018-add-edmonds-cardinality-blossom.md) | Add Edmonds' cardinality blossom | done | graph-011 |
 | [graph-019](tasks/019-add-exact-halving-and-the-weighted-matching-checker.md) | Add exact halving and the weighted matching checker | done | graph-011 |
 | [graph-020](tasks/020-implement-the-weighted-blossom.md) | Implement the weighted blossom | done | graph-018, graph-019, graph-013 |
-| [graph-021](tasks/021-reach-weighted-matching-from-the-command-line.md) | Reach weighted matching from the command line | ready | graph-020 |
-| [graph-022](tasks/022-add-minimum-weight-perfect-matching.md) | Add minimum weight perfect matching | blocked | graph-021 |
+| [graph-021](tasks/021-reach-weighted-matching-from-the-command-line.md) | Reach weighted matching from the command line | done | graph-020 |
+| [graph-022](tasks/022-add-minimum-weight-perfect-matching.md) | Add minimum weight perfect matching | ready | graph-021 |
 | [graph-023](tasks/023-promote-matching-to-preview.md) | Promote matching to preview | blocked | graph-012, graph-013, graph-018, graph-022, graph-009 |
 | [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | ready | graph-007, graph-012, graph-010, graph-006 |
 | [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | ready | graph-007, graph-010 |

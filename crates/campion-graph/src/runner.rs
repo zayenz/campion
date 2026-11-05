@@ -28,7 +28,11 @@
 //! other finite costs have no effect, so a file can be bipartite only once its
 //! infinite edges are gone. For [`HopcroftKarp`], a graph with an odd cycle is an
 //! error, which the runner reports as a failed solve. [`Edmonds`] solves any graph, so
-//! an odd cycle is no error there. [`ShortestAugmentingPath`] reports the
+//! an odd cycle is no error there. [`WeightedBlossom`] reports the matching's weight,
+//! which the problem also maximises. An infinite cost makes its edge absent there too,
+//! and weights out of [range](crate::matching#range) are an error, which the runner
+//! reports as a failed solve. Costs are `i64`, so its results are exact. Its mode is in
+//! the record's solver configuration. [`ShortestAugmentingPath`] reports the
 //! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] reports the
 //! flow's value, and an arc with an infinite capacity may not be cut. [`StoerWagner`]
 //! reports the cut's value, and an edge with an infinite cost may not be cut. A file of
@@ -211,6 +215,54 @@ impl Adapter for Edmonds {
         let matching = matching::maximum_matching(&instance.graph);
         let elapsed = start.elapsed();
         Ok(matching_report(instance, &matching.edges, elapsed))
+    }
+}
+
+/// Runs the weighted blossom on `p edge` files, in one of its two modes. Its id is the
+/// same in both, and the record's solver configuration holds the mode.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum WeightedBlossom {
+    /// Runs [`matching::maximum_weight_matching`].
+    #[default]
+    MaximumWeight,
+    /// Runs [`matching::maximum_cardinality_matching`]. Finding the barrier that its
+    /// result carries counts towards the solve's time.
+    MaximumCardinality,
+}
+
+impl Adapter for WeightedBlossom {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        let mode = match self {
+            Self::MaximumWeight => "maximum_weight",
+            Self::MaximumCardinality => "maximum_cardinality",
+        };
+        SolverInfo {
+            configuration: BTreeMap::from([("mode".to_owned(), mode.to_owned())]),
+            ..solver_info("graph.weighted_blossom")
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let matching = match self {
+            Self::MaximumWeight => matching::maximum_weight_matching(&file.graph, &file.weights)?,
+            Self::MaximumCardinality => matching::maximum_cardinality_matching(&file.graph, &file.weights)?.matching,
+        };
+        let elapsed = start.elapsed();
+        let ids = matching.edges.iter().map(|edge| edge.index()).collect();
+        Ok(optimal_report(ids, matching.weight, elapsed))
     }
 }
 

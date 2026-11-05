@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use campion_core::{Limits, Status};
 use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+    WeightedBlossom,
 };
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
@@ -120,6 +121,14 @@ struct MatchingArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
+    /// Find a matching of greatest weight, of any size, instead of a largest one
+    #[arg(long)]
+    weighted: bool,
+
+    /// With `--weighted`, find a heaviest matching among the largest
+    #[arg(long, requires = "weighted")]
+    max_cardinality: bool,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
@@ -189,7 +198,11 @@ fn main() -> ExitCode {
         } => solve(&HopcroftKarp, &args.instance, args.json),
         Family::Graph {
             command: GraphCommand::Matching(args),
-        } => solve(&Edmonds, &args.instance, args.json),
+        } => match (args.weighted, args.max_cardinality) {
+            (false, _) => solve(&Edmonds, &args.instance, args.json),
+            (true, false) => solve(&WeightedBlossom::MaximumWeight, &args.instance, args.json),
+            (true, true) => solve(&WeightedBlossom::MaximumCardinality, &args.instance, args.json),
+        },
         Family::Graph {
             command: GraphCommand::Assignment(args),
         } => solve(&ShortestAugmentingPath, &args.instance, args.json),

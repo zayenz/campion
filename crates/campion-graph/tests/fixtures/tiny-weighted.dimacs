@@ -1,0 +1,10 @@
+c The path 1-2-3-4 with weights 1, 10 and 1. Maximum weight takes its middle edge, and
+c maximum cardinality its two outer edges. The second edge is infinite, so it is absent,
+c and the fourth is a self-loop, which is inert whatever its weight.
+
+p edge 4 5
+e 1 2 1
+e 1 4 9223372036854775807
+e 2 3 10
+e 3 3 100
+e 3 4 1

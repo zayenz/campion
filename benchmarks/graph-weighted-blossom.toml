@@ -1,0 +1,79 @@
+# Generated rings of cliques for the weighted blossom, in maximum weight mode.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The first optimum comes from the oracle, campion_graph::brute_force. The other
+# two are too large for it, so they are the solver's own results accepted by its
+# checker. They catch regressions, and the duals of a second solve prove each
+# result optimal when the manifest test checks it.
+#
+# Rings of cliques of an odd size close far more blossoms than random graphs do. A
+# gnm graph of 4,000 nodes and 20,000 edges with weights up to 1,000 closes 6, and the
+# largest entry here closes 21,900. Weights of 1 to 10 close more than weights up to
+# 1,000 on the same ring. The manifest test asserts that every entry closes one.
+#
+# A manifest has no solver parameters, so this measures the default mode, and
+# tests cover maximum cardinality mode. The solver is O(n³) at worst, so these
+# sizes stay far inside the time limit, and a debug build can still run them.
+#
+# Each sha256 pins fill_weights, ring_of_cliques and the output of the `p edge`
+# writer. A change to any of them must update this file in the same commit, and
+# earlier results are then not comparable.
+#
+# Every instance is feasible, because an empty matching always exists. The
+# recorded run belongs to the task that promotes the weighted blossom.
+
+solver = "graph.weighted_blossom"
+time_limit_seconds = 60
+
+[[instance]]
+name = "weighted-blossom-4x3-1.dimacs"
+sha256 = "9e284603c8f6bcce68234da01d00029a6d7bc8d084432f96f6118a2fb9ed0a35"
+known = { optimum = "45" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 4
+clique_size = 3
+bridges = 1
+min_clique_weight = 1
+max_clique_weight = 10
+min_bridge_weight = 1
+max_bridge_weight = 10
+
+[[instance]]
+name = "weighted-blossom-200x5-1.dimacs"
+sha256 = "af6d6f65308d4db54a2df9702ffdc6e1e2236b1c0d5f75b1df1b4ed4d0bc213c"
+known = { optimum = "3836" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 200
+clique_size = 5
+bridges = 2
+min_clique_weight = 1
+max_clique_weight = 10
+min_bridge_weight = 1
+max_bridge_weight = 10
+
+[[instance]]
+name = "weighted-blossom-800x5-1.dimacs"
+sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
+known = { optimum = "15381" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 800
+clique_size = 5
+bridges = 2
+min_clique_weight = 1
+max_clique_weight = 10
+min_bridge_weight = 1
+max_bridge_weight = 10

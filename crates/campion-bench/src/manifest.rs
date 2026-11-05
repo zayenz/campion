@@ -391,9 +391,11 @@ mod tests {
     use campion_graph::cut::{self, CutOutcome};
     use campion_graph::cut_tree::{self, TreeEdge};
     use campion_graph::flow::{self, FlowOutcome, FlowStatus, FlowWorkspace};
-    use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace};
+    use campion_graph::formats::edge::WeightedGraph;
+    use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
         Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+        WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{ArcId, EdgeId, Graph};
@@ -629,6 +631,56 @@ mod tests {
         assert!(oracle_checks > 0);
         assert!(searches > 0, "the minimum-degree start solved every entry");
         assert!(blossoms > 0, "the search closed no blossom");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_weighted_blossom_manifest_holds_checked_results() {
+        let name = "graph-weighted-blossom";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = WeightedBlossom::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::RingOfCliques(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let WeightedGraph { graph, weights } = generator.weighted_graph().unwrap();
+            let edges: Vec<EdgeId> = solution.certificate.iter().map(|&id| EdgeId::new(id as u32)).collect();
+            let instance = matching::WeightedInstance::new(&graph, &weights).unwrap();
+            assert_eq!(instance.check(&Solution::new(edges.clone(), cost).unwrap()), Ok(()));
+
+            // The run record lists the edges alone, so a second solve supplies the duals.
+            let mut workspace = WeightedMatchingWorkspace::new();
+            workspace.maximum_weight(&graph, &weights).unwrap();
+            assert_eq!(instance.check_maximum_weight(&edges, &workspace.duals()), Ok(()));
+            assert!(workspace.blossoms() > 0, "{} closed no blossom", entry.name);
+
+            match brute_force::maximum_weight_matching(&graph, &weights) {
+                Ok(heaviest) => {
+                    assert_eq!(heaviest.weight, cost, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyEdges { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
     }
 
