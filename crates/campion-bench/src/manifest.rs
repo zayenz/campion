@@ -52,7 +52,7 @@ use std::time::Duration;
 
 use campion_core::Limits;
 use campion_graph::formats::edge::{self, WeightedGraph};
-use campion_graph::generators::{fill_weights, gnm};
+use campion_graph::generators::{RandomBipartite, fill_weights, gnm, random_bipartite};
 use campion_pbqp::formats;
 use campion_pbqp::generators::{Uniform, uniform};
 use serde::Deserialize;
@@ -142,6 +142,8 @@ pub enum Source {
     Uniform(GeneratedUniform),
     /// The output of [`gnm`] with weights from [`fill_weights`].
     Gnm(GeneratedGnm),
+    /// The output of [`random_bipartite`], with no costs.
+    RandomBipartite(GeneratedBipartite),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -207,6 +209,31 @@ impl GeneratedGnm {
     }
 }
 
+/// The seed and parameters of a [`random_bipartite`] graph.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedBipartite {
+    seed: u64,
+    left: u32,
+    right: u32,
+    edges: u32,
+}
+
+impl GeneratedBipartite {
+    /// Generates the graph and returns its `p edge` file, or the reason the
+    /// parameters give no graph.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let RandomBipartite { graph, .. } = self.random_bipartite()?;
+        let mut file = Vec::new();
+        edge::write_unweighted(&graph, &mut file).expect("writing to a vector cannot fail");
+        Ok(file)
+    }
+
+    fn random_bipartite(&self) -> Result<RandomBipartite, String> {
+        random_bipartite(self.left, self.right, self.edges, self.seed).map_err(|error| error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
@@ -216,7 +243,8 @@ mod tests {
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_graph::EdgeId;
     use campion_graph::brute_force::{self, BruteForceError};
-    use campion_graph::runner::{FilterKruskal, Kruskal, Prim};
+    use campion_graph::matching::{self, MatchingWorkspace};
+    use campion_graph::runner::{FilterKruskal, HopcroftKarp, Kruskal, Prim};
     use campion_graph::spanning::Instance;
     use campion_pbqp::runner::BruteForce;
     use campion_runner::{Adapter, CostValue, run};
@@ -355,6 +383,62 @@ mod tests {
             }
         }
         assert!(oracle_checks > 0);
+        assert!(results_bytes < MAX_RESULTS_BYTES, "{results_bytes}");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_hopcroft_karp_manifest_holds_checked_results_within_the_size_limit() {
+        let name = "graph-hopcroft-karp";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, HopcroftKarp.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let hardware = Hardware::capture();
+        let mut results_bytes = 0;
+        let mut oracle_checks = 0;
+        let mut search_phases = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&HopcroftKarp, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            let line = BenchRecord::new(entry, None, &hardware, None, &record);
+            results_bytes += serde_json::to_string(&line).unwrap().len();
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::RandomBipartite(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let RandomBipartite { graph, sides } = generator.random_bipartite().unwrap();
+            let edges = solution.certificate.iter().map(|&id| EdgeId::new(id as u32)).collect();
+            let instance = matching::Instance::new(&graph);
+            assert_eq!(instance.check(&Solution::new(edges, cost).unwrap()), Ok(()));
+
+            let mut workspace = MatchingWorkspace::new();
+            workspace.maximum_bipartite(&graph, &sides).unwrap();
+            assert_eq!(instance.check_cover(workspace.edges(), workspace.cover()), Ok(()));
+            assert_eq!(workspace.edges().len() as i64, cost, "{}", entry.name);
+            search_phases += workspace.phases();
+
+            match brute_force::maximum_matching_size(&graph) {
+                Ok(size) => {
+                    assert_eq!(i64::from(size), cost, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyEdges { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_phases > 0, "the minimum-degree start solved every entry");
         assert!(results_bytes < MAX_RESULTS_BYTES, "{results_bytes}");
         fs::remove_dir_all(directory).unwrap();
     }

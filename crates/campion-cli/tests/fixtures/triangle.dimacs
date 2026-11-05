@@ -1,0 +1,6 @@
+c A triangle, which is not bipartite.
+
+p edge 3 3
+e 1 2
+e 2 3
+e 3 1

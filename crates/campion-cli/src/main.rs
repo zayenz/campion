@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use campion_core::{Limits, Status};
-use campion_graph::runner::{FilterKruskal, Kruskal, Prim};
+use campion_graph::runner::{FilterKruskal, HopcroftKarp, Kruskal, Prim};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -57,6 +57,9 @@ enum GraphCommand {
     /// Find a minimum spanning forest
     #[command(after_help = EXIT_CODES)]
     SpanningForest(SpanningForestArgs),
+    /// Find a maximum matching of a bipartite graph
+    #[command(after_help = EXIT_CODES)]
+    BipartiteMatching(BipartiteMatchingArgs),
 }
 
 #[derive(Args)]
@@ -83,6 +86,16 @@ struct SpanningForestArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct BipartiteMatchingArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum SpanningAlgorithm {
     Kruskal,
@@ -102,6 +115,9 @@ fn main() -> ExitCode {
             SpanningAlgorithm::FilterKruskal => solve(&FilterKruskal, &args.instance, args.json),
             SpanningAlgorithm::Prim => solve(&Prim, &args.instance, args.json),
         },
+        Family::Graph {
+            command: GraphCommand::BipartiteMatching(args),
+        } => solve(&HopcroftKarp, &args.instance, args.json),
     }
 }
 

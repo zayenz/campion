@@ -1,4 +1,5 @@
-//! Runs `campion graph spanning-forest` on instance files.
+//! Runs `campion graph spanning-forest` and `campion graph bipartite-matching` on
+//! instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -16,13 +17,25 @@ fn tiny() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/tiny-edge.dimacs")
 }
 
-fn spanning_forest(instance: &Path, options: &[&str]) -> Output {
+fn tiny_bipartite() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/tiny-bipartite.dimacs")
+}
+
+fn graph_command(command: &str, instance: &Path, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_campion"))
-        .args(["graph", "spanning-forest"])
+        .args(["graph", command])
         .arg(instance)
         .args(options)
         .output()
         .unwrap()
+}
+
+fn spanning_forest(instance: &Path, options: &[&str]) -> Output {
+    graph_command("spanning-forest", instance, options)
+}
+
+fn bipartite_matching(instance: &Path, options: &[&str]) -> Output {
+    graph_command("bipartite-matching", instance, options)
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -96,4 +109,43 @@ fn a_file_of_another_format_is_an_error() {
     assert_eq!(text(&output.stdout), "");
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+#[test]
+fn a_matching_reports_its_size_and_edges() {
+    let output = bipartite_matching(&tiny_bipartite(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 0 2\n");
+}
+
+#[test]
+fn a_matching_json_option_prints_the_run_record() {
+    let output = bipartite_matching(&tiny_bipartite(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.hopcroft_karp");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["lower_bound"], 2);
+    assert_eq!(record["solution"], json!({ "cost": 2, "certificate": [0, 2] }));
+}
+
+#[test]
+fn a_graph_that_is_not_bipartite_is_an_error() {
+    let output = bipartite_matching(&fixture("tests/fixtures/triangle.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(error.contains("odd cycle"), "{error}");
+}
+
+#[test]
+fn an_unknown_matching_option_is_a_usage_error() {
+    let output = bipartite_matching(&tiny_bipartite(), &["--algorithm", "kruskal"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert_eq!(text(&output.stdout), "");
 }

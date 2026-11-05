@@ -1,21 +1,32 @@
-//! The spanning forest adapters through `campion-runner`, on a `p edge` file with
-//! a hand-computed optimum: edges 1 and 3 join nodes 0, 1 and 3 for a weight of -2,
-//! and node 2 has only a self-loop.
+//! The adapters through `campion-runner`, on `p edge` files with hand-computed
+//! optima.
+//!
+//! For the forest adapters, edges 1 and 3 of `tiny-edge.dimacs` join nodes 0, 1 and
+//! 3 for a weight of -2, and node 2 has only a self-loop.
+//!
+//! `tiny-bipartite.dimacs` is a path of four nodes with a self-loop on its second.
+//! Its last edge is infinite, and it would close an odd cycle if it were present.
+//! The path's only maximum matching is edges 0 and 2.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Solution, SolutionChecker, Status};
-use campion_graph::EdgeId;
 use campion_graph::formats::edge;
-use campion_graph::runner::{BruteForce, FilterKruskal, Kruskal, Prim};
+use campion_graph::runner::{BruteForce, FilterKruskal, HopcroftKarp, Kruskal, Prim};
 use campion_graph::spanning::Instance;
-use campion_runner::{Adapter, CostValue, RecordedSolution, RunRecord, run};
+use campion_graph::{EdgeId, matching};
+use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = -2;
 const BYTES: &[u8] = include_bytes!("fixtures/tiny-edge.dimacs");
+const BIPARTITE_BYTES: &[u8] = include_bytes!("fixtures/tiny-bipartite.dimacs");
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
+}
+
+fn bipartite_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-bipartite.dimacs")
 }
 
 fn assert_finds_the_known_optimum(record: &RunRecord<Vec<usize>>, solver: &str) {
@@ -68,4 +79,63 @@ fn reading_ignores_the_format() {
     assert_eq!(FilterKruskal.read("anything", BYTES).unwrap(), expected);
     assert_eq!(Prim.read("anything", BYTES).unwrap(), expected);
     assert_eq!(BruteForce.read("anything", BYTES).unwrap(), expected);
+}
+
+#[test]
+fn the_matching_adapter_records_the_size_as_cost_and_bound() {
+    let record = run(&HopcroftKarp, &bipartite_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.hopcroft_karp");
+    assert_eq!(record.costs.digits, 0);
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(2)));
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(2),
+            certificate: vec![0, 2],
+        })
+    );
+}
+
+#[test]
+fn the_matching_checker_accepts_the_certificate() {
+    let record = run(&HopcroftKarp, &bipartite_fixture(), Limits::default()).unwrap();
+    let instance = HopcroftKarp.read("dimacs", BIPARTITE_BYTES).unwrap();
+
+    let ids = record.solution.unwrap().certificate;
+    let edges = ids.into_iter().map(|id| EdgeId::new(id as u32)).collect();
+
+    let claimed = Solution::new(edges, 2).unwrap();
+    assert_eq!(matching::Instance::new(&instance.graph).check(&claimed), Ok(()));
+}
+
+#[test]
+fn the_matching_certificate_keeps_the_ids_of_the_file() {
+    let file = b"p edge 3 3\ne 1 2 9223372036854775807\ne 1 3 9223372036854775807\ne 2 3 5\n";
+    let instance = HopcroftKarp.read("dimacs", file).unwrap();
+    assert_eq!(instance.file_edges, [EdgeId::new(2)]);
+
+    let report = HopcroftKarp.solve(&instance, Limits::default()).unwrap();
+
+    let solution = report.outcome.solution().unwrap();
+    assert_eq!(solution.assignment(), &[2]);
+    assert_eq!(solution.cost(), 1);
+}
+
+#[test]
+fn the_matching_adapter_ignores_the_format() {
+    let expected = HopcroftKarp.read("dimacs", BIPARTITE_BYTES).unwrap();
+
+    assert_eq!(HopcroftKarp.read("anything", BIPARTITE_BYTES).unwrap(), expected);
+}
+
+#[test]
+fn an_odd_cycle_is_a_failed_solve() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/triangle.dimacs");
+
+    let error = run(&HopcroftKarp, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("odd cycle of 3 edges"), "{error}");
 }

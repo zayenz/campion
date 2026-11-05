@@ -23,8 +23,10 @@ use campion_core::Cost;
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
 use crate::{EdgeId, Graph, NodeId, components};
 
-/// The most candidate edges [`minimum_spanning_forest`] agrees to enumerate. A
-/// candidate is an edge that is neither a self-loop nor infinite.
+/// The most candidate edges an oracle agrees to enumerate. For
+/// [`minimum_spanning_forest`] a candidate is an edge that is neither a self-loop
+/// nor infinite, and for [`maximum_matching_size`] an edge that is not a
+/// self-loop.
 pub const MAX_EDGES: usize = 24;
 
 /// Finds the minimum spanning forest of `graph` by trying every set of candidate
@@ -96,6 +98,52 @@ fn advance(positions: &mut [usize], candidates: usize) -> bool {
         *position = first + offset;
     }
     true
+}
+
+/// Finds the size of a maximum matching of `graph`, which need not be bipartite,
+/// by trying every set of disjoint edges. Self-loops are inert, so they never
+/// count.
+///
+/// ```
+/// use campion_graph::{Graph, brute_force};
+///
+/// let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+///
+/// assert_eq!(brute_force::maximum_matching_size(&triangle), Ok(1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyEdges`] without searching if there are more
+/// than [`MAX_EDGES`] candidates.
+pub fn maximum_matching_size(graph: &Graph) -> Result<u32, BruteForceError> {
+    let candidates: Vec<EdgeId> = (0..graph.edge_count())
+        .map(EdgeId::new)
+        .filter(|&edge| {
+            let [first, second] = graph.ends(edge);
+            first != second
+        })
+        .collect();
+    if candidates.len() > MAX_EDGES {
+        return Err(BruteForceError::TooManyEdges {
+            edges: candidates.len(),
+        });
+    }
+    Ok(largest_matching(&CompactEnds::new(graph, &candidates).ends, 0))
+}
+
+/// Returns the size of the largest matching among `ends` that avoids the nodes
+/// set in `used`. At most [`MAX_EDGES`] edges touch at most 48 compact nodes, so
+/// one bit per node fits, and the recursion is no deeper than the edges.
+fn largest_matching(ends: &[[u32; 2]], used: u64) -> u32 {
+    let Some((&[first, second], rest)) = ends.split_first() else {
+        return 0;
+    };
+    let size_without_edge = largest_matching(rest, used);
+    let edge_nodes = 1 << first | 1 << second;
+    if used & edge_nodes != 0 {
+        return size_without_edge;
+    }
+    size_without_edge.max(1 + largest_matching(rest, used | edge_nodes))
 }
 
 /// The ends of the candidate edges, with the nodes they touch numbered from zero.

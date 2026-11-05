@@ -16,15 +16,23 @@ impl Sides {
     /// against every edge of `graph`. Self-loops are inert and never count as
     /// an edge inside a side.
     pub fn new(graph: &Graph, is_right: Vec<bool>) -> Result<Self, SidesError> {
-        if is_right.len() != graph.node_count() as usize {
+        let sides = Self { is_right };
+        sides.confirm_fits(graph)?;
+        Ok(sides)
+    }
+
+    /// Confirms that this split is valid for `graph`, as [`Sides::new`] requires.
+    /// A split checked against one graph says nothing about another.
+    pub(crate) fn confirm_fits(&self, graph: &Graph) -> Result<(), SidesError> {
+        if self.is_right.len() != graph.node_count() as usize {
             return Err(SidesError::NodeCount {
                 nodes: graph.node_count(),
-                flags: is_right.len(),
+                flags: self.is_right.len(),
             });
         }
-        match first_edge_inside_a_side(graph, &is_right) {
+        match first_edge_inside_a_side(graph, &self.is_right) {
             Some(edge) => Err(SidesError::EdgeInsideSide { edge }),
-            None => Ok(Self { is_right }),
+            None => Ok(()),
         }
     }
 

@@ -5,7 +5,9 @@ use crate::Cost;
 /// The kind of result a solve reached, without its data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// The solver proved that its solution has the lowest cost.
+    /// The solver proved that its solution has the best cost for the problem's
+    /// direction: the lowest if the problem minimises, the highest if it
+    /// maximises.
     Optimal,
     /// The solver found a solution but did not prove it optimal.
     Feasible,
@@ -47,21 +49,23 @@ impl<C: Cost, A> Solution<C, A> {
 
 /// What a solve established about its problem.
 ///
+/// A cost is the problem's objective value, whichever way the problem runs.
 /// Costs and bounds are in the caller's original scale, whatever the solver
 /// did to them internally.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome<C, A> {
-    /// The solution has the lowest cost of any assignment.
+    /// The solution has the best cost of any assignment, in the problem's
+    /// direction.
     Optimal(Solution<C, A>),
-    /// The solution is the best the solver found. No assignment costs less
-    /// than `lower_bound`, if the solver has one.
+    /// The solution is the best the solver found. The optimal cost is at least
+    /// `lower_bound`, if the solver has one.
     Feasible {
         solution: Solution<C, A>,
         lower_bound: Option<C>,
     },
     /// Every assignment has infinite cost.
     Infeasible,
-    /// The solver found nothing conclusive. No assignment costs less than
+    /// The solver found nothing conclusive. The optimal cost is at least
     /// `lower_bound`, if the solver has one.
     Unknown { lower_bound: Option<C> },
 }
@@ -85,8 +89,9 @@ impl<C: Cost, A> Outcome<C, A> {
         }
     }
 
-    /// Returns the best proven lower bound. An optimal solution's cost is its
-    /// own bound. An infeasible outcome has none, because it has no cost.
+    /// Returns the best proven lower bound on the optimal cost. An optimal
+    /// solution's cost is its own bound, whichever way the problem runs. An
+    /// infeasible outcome has none, because it has no cost.
     pub fn lower_bound(&self) -> Option<C> {
         match self {
             Self::Optimal(solution) => Some(solution.cost()),

@@ -48,9 +48,11 @@ pub const SCHEMA_VERSION: u32 = 1;
 ///   `f64`, and a real cost is the recorded cost divided by 10 to the power of
 ///   `digits`. An `f64` run always has zero digits.
 /// - `status` is `optimal`, `feasible`, `infeasible` or `unknown`.
-/// - `solution` has the `cost` and the `certificate`, which is the family's
-///   assignment. A run without a solution has neither.
-/// - `lower_bound` is the best proven bound on the cost of any assignment.
+/// - `solution` has the `cost`, which is the problem's objective value in either
+///   direction, and the `certificate`, which is the family's assignment. A run
+///   without a solution has neither.
+/// - `lower_bound` is the best proven lower bound on the optimal cost. A proven
+///   optimum is its own bound, whichever way the problem runs.
 /// - `statistics` has the search `nodes` visited and `elapsed_seconds`, the
 ///   wall-clock time of the solve alone.
 ///
@@ -81,7 +83,7 @@ pub struct RunRecord<A> {
     pub status: Status,
     /// The solution, if the solver found one.
     pub solution: Option<RecordedSolution<A>>,
-    /// The best proven lower bound, if the solver has one.
+    /// The best proven lower bound on the optimal cost, if the solver has one.
     pub lower_bound: Option<CostValue>,
     /// The effort the solve spent.
     #[serde(serialize_with = "serialize_statistics")]

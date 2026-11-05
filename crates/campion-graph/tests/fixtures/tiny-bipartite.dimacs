@@ -1,0 +1,9 @@
+c A path of four nodes with a self-loop. The last edge is infinite, so it is
+c absent, and with it the graph would not be bipartite.
+
+p edge 4 5
+e 1 2
+e 2 3
+e 3 4
+e 2 2
+e 1 3 9223372036854775807

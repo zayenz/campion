@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 35
-- Ready: 5
-- Blocked: 20
-- Done: 10
+- Ready: 8
+- Blocked: 16
+- Done: 11
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -19,15 +19,15 @@
 | [graph-008](tasks/008-add-filter-kruskal-and-prim.md) | Add Filter-Kruskal and Prim | done | graph-007 |
 | [graph-009](tasks/009-promote-spanning-forests-to-preview.md) | Promote spanning forests to preview | done | graph-008 |
 | [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | done | graph-004 |
-| [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | ready | graph-007, graph-006 |
-| [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | blocked | graph-011 |
-| [graph-013](tasks/013-add-the-assignment-solver.md) | Add the assignment solver | blocked | graph-007, graph-010, graph-011 |
+| [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | done | graph-007, graph-006 |
+| [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | ready | graph-011 |
+| [graph-013](tasks/013-add-the-assignment-solver.md) | Add the assignment solver | ready | graph-007, graph-010, graph-011 |
 | [graph-014](tasks/014-add-dinic-and-minimum-s-t-cuts.md) | Add Dinic and minimum s-t cuts | ready | graph-007, graph-010, graph-006 |
 | [graph-015](tasks/015-add-stoer-wagner.md) | Add Stoer-Wagner | blocked | graph-014 |
 | [graph-016](tasks/016-add-the-gusfield-cut-tree-disjoint-paths-and-vertex-connecti.md) | Add the Gusfield cut tree, disjoint paths and vertex connectivity | blocked | graph-015 |
 | [graph-017](tasks/017-promote-flows-and-cuts-to-preview.md) | Promote flows and cuts to preview | blocked | graph-016, graph-009 |
-| [graph-018](tasks/018-add-edmonds-cardinality-blossom.md) | Add Edmonds' cardinality blossom | blocked | graph-011 |
-| [graph-019](tasks/019-add-exact-halving-and-the-weighted-matching-checker.md) | Add exact halving and the weighted matching checker | blocked | graph-011 |
+| [graph-018](tasks/018-add-edmonds-cardinality-blossom.md) | Add Edmonds' cardinality blossom | ready | graph-011 |
+| [graph-019](tasks/019-add-exact-halving-and-the-weighted-matching-checker.md) | Add exact halving and the weighted matching checker | ready | graph-011 |
 | [graph-020](tasks/020-implement-the-weighted-blossom.md) | Implement the weighted blossom | blocked | graph-018, graph-019, graph-013 |
 | [graph-021](tasks/021-reach-weighted-matching-from-the-command-line.md) | Reach weighted matching from the command line | blocked | graph-020 |
 | [graph-022](tasks/022-add-minimum-weight-perfect-matching.md) | Add minimum weight perfect matching | blocked | graph-021 |

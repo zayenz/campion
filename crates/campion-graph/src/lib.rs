@@ -65,8 +65,27 @@
 //! [`spanning::filter_kruskal`] and [`spanning::prim`] return the same edges, and
 //! [`spanning::dense_prim`] serves complete graphs given as a cost matrix.
 //!
+//! [`matching::maximum_bipartite_matching`] runs Hopcroft-Karp on a graph split
+//! by [`Sides`], and returns a König cover that proves its matching maximum.
+//! [`matching::MatchingWorkspace`] repeats the solve without allocating:
+//!
+//! ```
+//! use campion_graph::matching::{Instance, maximum_bipartite_matching};
+//! use campion_graph::{EdgeId, Graph, two_colour};
+//!
+//! let path = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
+//! let sides = two_colour(&path)?;
+//!
+//! let matching = maximum_bipartite_matching(&path, &sides)?;
+//! assert_eq!(matching.edges, [EdgeId::new(0), EdgeId::new(2)]);
+//!
+//! let instance = Instance::new(&path);
+//! assert_eq!(instance.check_cover(&matching.edges, &matching.cover), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
-//! [`brute_force`] holds the oracle that tests compare the algorithms with.
+//! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
 //! The default `formats` feature adds [`formats`], which reads and writes the
 //! DIMACS `p edge`, `p asn`, `p max` and `p sp` forms. The `generators` feature adds seeded graph and weight
@@ -84,6 +103,7 @@ mod graph;
 mod heap;
 mod ids;
 mod layout;
+pub mod matching;
 #[cfg(feature = "runner")]
 pub mod runner;
 pub mod spanning;
