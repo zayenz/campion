@@ -161,6 +161,7 @@ dependencies = [
  "campion-pbqp",
  "campion-runner",
  "clap",
+ "serde",
  "serde_json",
 ]
 

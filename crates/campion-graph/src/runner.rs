@@ -12,9 +12,10 @@
 //! ```
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
-//! forests and matchings, and `p asn` for [`ShortestAugmentingPath`]. The runner
-//! still needs an extension to exist, so generated instances use `.dimacs`. Their
-//! certificate is the chosen edge ids in ascending order, as the file numbers them.
+//! forests and matchings, `p asn` for [`ShortestAugmentingPath`] and `p max` for
+//! [`Dinic`]. The runner still needs an extension to exist, so generated instances use
+//! `.dimacs`. Their certificate is the chosen edge ids in ascending order, as the file
+//! numbers them, except for [`Dinic`], whose certificate is the flow on each edge.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`]
 //! reports the matching's size, the problem's objective value, although the
@@ -22,12 +23,14 @@
 //! other finite costs have no effect, so a file can be bipartite only once its
 //! infinite edges are gone. A graph with an odd cycle is an error, which the
 //! runner reports as a failed solve. [`ShortestAugmentingPath`] reports the
-//! assignment's cost, and an arc with an infinite cost is absent.
+//! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] reports the
+//! flow's value, and an arc with an infinite capacity may not be cut.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
 //! is optimal or infeasible. A spanning forest and an empty matching always exist, so
-//! only [`ShortestAugmentingPath`] can report infeasible, when no assignment covers
-//! the smaller side. The run record has no place for its Hall violator, which the
+//! they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
+//! covers the smaller side, and [`Dinic`] when a path of infinite arcs joins the
+//! terminals. The run record has no place for the Hall violator or the path, which the
 //! library returns. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
@@ -38,8 +41,9 @@ use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::assignment::{self, AssignmentOutcome};
-use crate::formats::asn;
+use crate::flow::{self, FlowOutcome};
 use crate::formats::edge::{self, WeightedGraph};
+use crate::formats::{asn, max};
 use crate::spanning::{self, Forest};
 use crate::{EdgeId, Graph, brute_force, matching, two_colour};
 
@@ -201,6 +205,43 @@ impl Adapter for ShortestAugmentingPath {
     }
 }
 
+/// Runs [`flow::maximum_flow`] on `p max` files. Validating the capacities counts
+/// towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Dinic;
+
+impl Adapter for Dinic {
+    type Instance = max::FlowNetwork;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.dinic")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<max::FlowNetwork, FamilyError> {
+        Ok(max::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &max::FlowNetwork) -> u32 {
+        0
+    }
+
+    fn solve(&self, network: &max::FlowNetwork, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let instance = flow::Instance::directed(&network.graph, &network.capacities, network.source, network.sink)?;
+        let outcome = flow::maximum_flow(&instance);
+        let elapsed = start.elapsed();
+        Ok(match outcome {
+            FlowOutcome::Optimal(found) => optimal_report(found.flows, found.value, elapsed),
+            FlowOutcome::Infeasible { .. } => Report {
+                outcome: Outcome::Infeasible,
+                statistics: Statistics { nodes: 0, elapsed },
+            },
+        })
+    }
+}
+
 fn solver_info(id: &str) -> SolverInfo {
     SolverInfo {
         id: id.to_owned(),
@@ -220,10 +261,10 @@ fn timed_report<E: Error + Send + Sync + 'static>(
     Ok(optimal_report(ids, forest.weight, elapsed))
 }
 
-/// Reports `ids` as a proven optimum of the finite `cost`, from an algorithm that
-/// counts no search nodes.
-fn optimal_report(ids: Vec<usize>, cost: i64, elapsed: Duration) -> Report<i64, Vec<usize>> {
-    let solution = Solution::new(ids, cost).expect("a checked total or a matching's size is finite");
+/// Reports `certificate` as a proven optimum of the finite `cost`, from an algorithm
+/// that counts no search nodes.
+fn optimal_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64, A> {
+    let solution = Solution::new(certificate, cost).expect("a checked total or a matching's size is finite");
     Report {
         outcome: Outcome::Optimal(solution),
         statistics: Statistics { nodes: 0, elapsed },

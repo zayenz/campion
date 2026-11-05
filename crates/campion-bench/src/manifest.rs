@@ -42,18 +42,20 @@
 //! - `known` is optional, and [`Known`] defines it.
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
-//! output of the family's writer, which is `.pbqp`, DIMACS `p edge` or DIMACS
-//! `p asn`. A change to either must update the manifests and their known values in
-//! the same commit, and makes earlier results incomparable.
+//! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`
+//! or DIMACS `p max`. A change to either must update the manifests and their known
+//! values in the same commit, and makes earlier results incomparable.
 
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
 use campion_core::Limits;
+use campion_graph::NodeId;
 use campion_graph::formats::asn;
 use campion_graph::formats::edge::{self, WeightedGraph};
-use campion_graph::generators::{RandomBipartite, fill_weights, gnm, random_bipartite};
+use campion_graph::formats::max::{self, FlowNetwork};
+use campion_graph::generators::{RandomBipartite, fill_weights, gnm, grid_network, random_bipartite};
 use campion_pbqp::formats;
 use campion_pbqp::generators::{Uniform, uniform};
 use serde::Deserialize;
@@ -147,6 +149,9 @@ pub enum Source {
     RandomBipartite(GeneratedBipartite),
     /// The output of [`random_bipartite`] with costs from [`fill_weights`].
     RandomAssignment(GeneratedAssignment),
+    /// The output of [`grid_network`], with capacities from [`fill_weights`] inside the
+    /// grid and infinite ones on the terminals' edges.
+    GridNetwork(GeneratedGridNetwork),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -272,8 +277,56 @@ impl GeneratedAssignment {
     }
 }
 
+/// The seed and parameters of a [`grid_network`] with capacities. Its shape has no
+/// randomness, so the seed is the capacities' alone.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGridNetwork {
+    seed: u64,
+    rows: u32,
+    columns: u32,
+    min_capacity: i64,
+    max_capacity: i64,
+}
+
+impl GeneratedGridNetwork {
+    /// Generates the network and returns its `p max` file, or the reason the parameters
+    /// give no network.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let FlowNetwork {
+            graph,
+            capacities,
+            source,
+            sink,
+        } = self.network()?;
+        let mut file = Vec::new();
+        max::write(&graph, &capacities, source, sink, &mut file).map_err(|error| error.to_string())?;
+        Ok(file)
+    }
+
+    fn network(&self) -> Result<FlowNetwork, String> {
+        let graph = grid_network(self.rows, self.columns).map_err(|error| error.to_string())?;
+        let mut capacities = vec![i64::MAX; graph.edge_count() as usize];
+        let grid_edges = capacities.len().saturating_sub(2 * self.rows as usize);
+        fill_weights(
+            &mut capacities[..grid_edges],
+            self.min_capacity..=self.max_capacity,
+            self.seed,
+        )
+        .map_err(|error| error.to_string())?;
+        let source = graph.node_count() - 2;
+        Ok(FlowNetwork {
+            graph,
+            capacities,
+            source: NodeId::new(source),
+            sink: NodeId::new(source + 1),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
     use std::env;
     use std::path::PathBuf;
     use std::process;
@@ -281,10 +334,11 @@ mod tests {
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_graph::assignment::{self, AssignmentOutcome};
     use campion_graph::brute_force::{self, BruteForceError};
+    use campion_graph::flow::{self, FlowStatus, FlowWorkspace};
     use campion_graph::matching::{self, MatchingWorkspace};
-    use campion_graph::runner::{FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
+    use campion_graph::runner::{Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
     use campion_graph::spanning::Instance;
-    use campion_graph::{EdgeId, NodeId};
+    use campion_graph::{ArcId, EdgeId};
     use campion_pbqp::runner::BruteForce;
     use campion_runner::{Adapter, CostValue, run};
 
@@ -520,5 +574,104 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_dinic_manifest_holds_checked_results() {
+        let name = "graph-dinic";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Dinic.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Dinic, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this network to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::GridNetwork(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let network = generator.network().unwrap();
+            let instance =
+                flow::Instance::directed(&network.graph, &network.capacities, network.source, network.sink).unwrap();
+            let claimed = Solution::new(solution.certificate, cost).unwrap();
+            assert_eq!(instance.check(&claimed), Ok(()));
+
+            let mut workspace = FlowWorkspace::new();
+            assert_eq!(workspace.maximum_flow(&instance), FlowStatus::Optimal);
+            assert_eq!(
+                instance.check_cut(workspace.flows(), workspace.closest_to_source()),
+                Ok(())
+            );
+            assert_eq!(
+                instance.check_cut(workspace.flows(), workspace.closest_to_sink()),
+                Ok(())
+            );
+            assert_eq!(workspace.value(), cost, "{}", entry.name);
+
+            match brute_force::minimum_cut(&instance) {
+                Ok(summary) => {
+                    assert_eq!(summary.map(|summary| summary.value), Some(cost), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyCutNodes { .. }) => {
+                    assert!(workspace.phases() > 10, "{} took the easy path", entry.name);
+                    assert!(forward_only_value(&network) < cost, "{} needs no undoing", entry.name);
+                    search_checks += 1;
+                }
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns what repeated shortest pushes along forward arcs send, never undoing
+    /// anything. That is the search with its reverse arcs crippled.
+    fn forward_only_value(network: &FlowNetwork) -> i64 {
+        let FlowNetwork {
+            graph, source, sink, ..
+        } = network;
+        let mut remaining = network.capacities.clone();
+        let mut value = 0;
+        loop {
+            let mut parents: Vec<Option<ArcId>> = vec![None; graph.node_count() as usize];
+            let mut queue = VecDeque::from([*source]);
+            while let Some(node) = queue.pop_front() {
+                for &arc in graph.out_arcs(node) {
+                    let head = graph.head(arc);
+                    if head != *source && parents[head.index()].is_none() && remaining[arc.edge().index()] > 0 {
+                        parents[head.index()] = Some(arc);
+                        queue.push_back(head);
+                    }
+                }
+            }
+            if parents[sink.index()].is_none() {
+                return value;
+            }
+            let mut path = Vec::new();
+            let mut node = *sink;
+            while let Some(arc) = parents[node.index()] {
+                path.push(arc);
+                node = graph.head(arc.rev());
+            }
+            let amount = path.iter().map(|arc| remaining[arc.edge().index()]).min().unwrap();
+            for arc in path {
+                remaining[arc.edge().index()] -= amount;
+            }
+            value += amount;
+        }
     }
 }

@@ -626,7 +626,7 @@ fn confirm_range<C: Cost>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(
 
 /// Returns the magnitude of a finite cost. With `i64` that is infinite for `i64::MIN`
 /// and `-i64::MAX`, which have no finite magnitude.
-fn magnitude<C: Cost>(cost: C) -> C {
+pub(crate) fn magnitude<C: Cost>(cost: C) -> C {
     if cost < C::ZERO { C::ZERO.minus(cost) } else { cost }
 }
 

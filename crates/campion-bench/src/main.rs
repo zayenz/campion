@@ -17,7 +17,7 @@ use std::iter::zip;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_graph::runner::{FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
+use campion_graph::runner::{Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
@@ -86,6 +86,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.prim" => run_entries(&Prim, &manifest, &cache, out),
         "graph.hopcroft_karp" => run_entries(&HopcroftKarp, &manifest, &cache, out),
         "graph.assignment" => run_entries(&ShortestAugmentingPath, &manifest, &cache, out),
+        "graph.dinic" => run_entries(&Dinic, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),

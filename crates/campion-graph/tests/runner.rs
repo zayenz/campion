@@ -10,20 +10,24 @@
 //!
 //! `tiny-asn.dimacs` has a parallel arc, so edges 0 and 1 are the cheapest pairs of
 //! its only assignment, for a cost of 3.
+//!
+//! `flow-max.dimacs` saturates every arc for a flow of 5, and `tiny-max.dimacs` has an
+//! infinite arc from its source to its sink.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
-use campion_graph::runner::{BruteForce, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
+use campion_graph::runner::{BruteForce, Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
 use campion_graph::spanning::Instance;
-use campion_graph::{EdgeId, assignment, matching};
+use campion_graph::{EdgeId, assignment, flow, matching};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = -2;
 const BYTES: &[u8] = include_bytes!("fixtures/tiny-edge.dimacs");
 const BIPARTITE_BYTES: &[u8] = include_bytes!("fixtures/tiny-bipartite.dimacs");
 const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
+const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
@@ -35,6 +39,10 @@ fn bipartite_fixture() -> PathBuf {
 
 fn assignment_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-asn.dimacs")
+}
+
+fn flow_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/flow-max.dimacs")
 }
 
 fn assert_finds_the_known_optimum(record: &RunRecord<Vec<usize>>, solver: &str) {
@@ -202,6 +210,62 @@ fn an_assignment_that_could_overflow_is_a_failed_solve() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow-asn.dimacs");
 
     let error = run(&ShortestAugmentingPath, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("overflow"), "{error}");
+}
+
+#[test]
+fn dinic_records_the_flow_and_its_value() {
+    let record = run(&Dinic, &flow_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.dinic");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(5)));
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(5),
+            certificate: vec![3, 2, 1, 2, 3],
+        })
+    );
+    assert_eq!(record.statistics.nodes, 0);
+}
+
+#[test]
+fn dinic_gives_a_certificate_the_checker_accepts() {
+    let record = run(&Dinic, &flow_fixture(), Limits::default()).unwrap();
+    let read = Dinic.read("dimacs", FLOW_BYTES).unwrap();
+    let instance = flow::Instance::directed(&read.graph, &read.capacities, read.source, read.sink).unwrap();
+
+    let flows = record.solution.unwrap().certificate;
+
+    assert_eq!(instance.check(&Solution::new(flows, 5).unwrap()), Ok(()));
+}
+
+#[test]
+fn dinic_ignores_the_format_it_is_given() {
+    assert_eq!(
+        Dinic.read("anything", FLOW_BYTES).unwrap(),
+        Dinic.read("dimacs", FLOW_BYTES).unwrap()
+    );
+}
+
+#[test]
+fn an_infinite_path_from_source_to_sink_has_no_solution() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-max.dimacs");
+
+    let record = run(&Dinic, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn a_flow_that_could_overflow_is_a_failed_solve() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow-max.dimacs");
+
+    let error = run(&Dinic, &fixture, Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(error.to_string().contains("overflow"), "{error}");

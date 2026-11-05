@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use campion_graph::generators::{
-    GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, path, random_bipartite,
-    random_dag, random_tree, star,
+    GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, grid_network, path,
+    random_bipartite, random_dag, random_tree, star,
 };
 use campion_graph::{Digraph, Graph, NodeId, components, two_colour};
 use campion_testkit::property_config;
@@ -397,4 +397,87 @@ proptest! {
 
         prop_assert!(weights.iter().all(|weight| (min..=max).contains(weight)));
     }
+}
+
+#[test]
+fn a_grid_network_runs_right_and_both_ways_between_rows() {
+    let network = grid_network(2, 2).unwrap();
+
+    assert_eq!(network.node_count(), 6);
+    assert_eq!(
+        pairs_of_digraph(&network),
+        [
+            (0, 1),
+            (0, 2),
+            (2, 0),
+            (1, 3),
+            (3, 1),
+            (2, 3),
+            (4, 0),
+            (4, 2),
+            (1, 5),
+            (3, 5),
+        ]
+    );
+}
+
+#[test]
+fn a_grid_network_ends_with_the_edges_of_its_terminals() {
+    let network = grid_network(3, 5).unwrap();
+    let (source, sink) = (15, 16);
+
+    let edges = pairs_of_digraph(&network);
+    let (inner, terminal) = edges.split_at(edges.len() - 6);
+
+    assert_eq!(network.node_count(), 17);
+    assert_eq!(terminal[..3], [(source, 0), (source, 5), (source, 10)]);
+    assert_eq!(terminal[3..], [(4, sink), (9, sink), (14, sink)]);
+    assert!(inner.iter().all(|&(first, second)| first < source && second < source));
+    assert!(
+        inner
+            .iter()
+            .all(|&(first, second)| second != first.wrapping_sub(1) || first % 5 == 0)
+    );
+}
+
+#[test]
+fn a_grid_network_with_no_cells_has_only_its_terminals() {
+    for (rows, columns) in [(0, 0), (0, 4), (4, 0)] {
+        let network = grid_network(rows, columns).unwrap();
+
+        assert_eq!(network.node_count(), 2);
+        assert_eq!(network.edge_count(), 0);
+    }
+}
+
+#[test]
+fn a_grid_network_of_one_row_or_column_has_no_missing_edges() {
+    assert_eq!(pairs_of_digraph(&grid_network(1, 2).unwrap()), [(0, 1), (2, 0), (1, 3)]);
+    assert_eq!(
+        pairs_of_digraph(&grid_network(2, 1).unwrap()),
+        [(0, 1), (1, 0), (2, 0), (2, 1), (0, 3), (1, 3)]
+    );
+}
+
+#[test]
+fn a_grid_network_refuses_too_many_nodes_or_edges() {
+    assert_eq!(
+        grid_network(1 << 16, 1 << 16),
+        Err(GeneratorError::TooManyNodes {
+            requested: (1 << 32) + 2
+        })
+    );
+    assert_eq!(
+        grid_network(u32::MAX, u32::MAX),
+        Err(GeneratorError::TooManyNodes {
+            requested: u64::from(u32::MAX) * u64::from(u32::MAX) + 2
+        })
+    );
+    assert_eq!(
+        grid_network(1 << 15, 1 << 15),
+        Err(GeneratorError::TooManyEdges {
+            requested: 3_221_192_704,
+            limit: EDGE_LIMIT
+        })
+    );
 }

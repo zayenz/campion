@@ -108,6 +108,28 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`flow::maximum_flow`] finds a maximum flow by Dinitz's algorithm, on a [`Digraph`]
+//! or a [`Graph`], with the minimum cuts closest to each terminal.
+//! [`flow::FlowWorkspace`] repeats the solve without allocating. A cut of the flow's
+//! value certifies both, on `i64` always and on `f64` as [`flow`] says:
+//!
+//! ```
+//! use campion_graph::flow::{FlowOutcome, Instance, maximum_flow};
+//! use campion_graph::{Digraph, NodeId};
+//!
+//! let graph = Digraph::from_edges(3, &[0, 0, 1], &[1, 2, 2])?;
+//! let capacities = [4, 1, 2];
+//! let instance = Instance::directed(&graph, &capacities, NodeId::new(0), NodeId::new(2))?;
+//!
+//! let FlowOutcome::Optimal(found) = maximum_flow(&instance) else {
+//!     panic!("every capacity is finite");
+//! };
+//! assert_eq!(found.value, 3);
+//! assert_eq!(found.flows, [2, 1, 2]);
+//! assert_eq!(instance.check_cut(&found.flows, &found.closest_to_source), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -120,6 +142,7 @@ mod bipartite;
 pub mod brute_force;
 mod builder;
 mod digraph;
+pub mod flow;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]

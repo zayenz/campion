@@ -4,8 +4,8 @@
 
 - Total: 35
 - Ready: 7
-- Blocked: 15
-- Done: 13
+- Blocked: 14
+- Done: 14
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -22,8 +22,8 @@
 | [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | done | graph-007, graph-006 |
 | [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | done | graph-011 |
 | [graph-013](tasks/013-add-the-assignment-solver.md) | Add the assignment solver | done | graph-007, graph-010, graph-011 |
-| [graph-014](tasks/014-add-dinic-and-minimum-s-t-cuts.md) | Add Dinic and minimum s-t cuts | ready | graph-007, graph-010, graph-006 |
-| [graph-015](tasks/015-add-stoer-wagner.md) | Add Stoer-Wagner | blocked | graph-014 |
+| [graph-014](tasks/014-add-dinic-and-minimum-s-t-cuts.md) | Add Dinic and minimum s-t cuts | done | graph-007, graph-010, graph-006 |
+| [graph-015](tasks/015-add-stoer-wagner.md) | Add Stoer-Wagner | ready | graph-014 |
 | [graph-016](tasks/016-add-the-gusfield-cut-tree-disjoint-paths-and-vertex-connecti.md) | Add the Gusfield cut tree, disjoint paths and vertex connectivity | blocked | graph-015 |
 | [graph-017](tasks/017-promote-flows-and-cuts-to-preview.md) | Promote flows and cuts to preview | blocked | graph-016, graph-009 |
 | [graph-018](tasks/018-add-edmonds-cardinality-blossom.md) | Add Edmonds' cardinality blossom | ready | graph-011 |

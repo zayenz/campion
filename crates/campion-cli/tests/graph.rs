@@ -1,5 +1,5 @@
-//! Runs `campion graph spanning-forest`, `campion graph bipartite-matching` and
-//! `campion graph assignment` on instance files.
+//! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
+//! `campion graph assignment` and `campion graph max-flow` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -26,6 +26,10 @@ fn tiny_assignment() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/tiny-asn.dimacs")
 }
 
+fn flow_network() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/flow-max.dimacs")
+}
+
 fn graph_command(command: &str, instance: &Path, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_campion"))
         .args(["graph", command])
@@ -45,6 +49,10 @@ fn bipartite_matching(instance: &Path, options: &[&str]) -> Output {
 
 fn assignment(instance: &Path, options: &[&str]) -> Output {
     graph_command("assignment", instance, options)
+}
+
+fn max_flow(instance: &Path, options: &[&str]) -> Output {
+    graph_command("max-flow", instance, options)
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -201,6 +209,57 @@ fn an_assignment_that_could_overflow_is_an_error() {
 #[test]
 fn an_assignment_of_a_file_of_another_format_is_an_error() {
     let output = assignment(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+#[test]
+fn a_max_flow_reports_its_value_and_flows() {
+    let output = max_flow(&flow_network(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 5\nassignment: 3 2 1 2 3\n"
+    );
+}
+
+#[test]
+fn a_max_flow_json_option_prints_the_run_record() {
+    let output = max_flow(&flow_network(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.dinic");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["certificate"], json!([3, 2, 1, 2, 3]));
+}
+
+#[test]
+fn an_infeasible_max_flow_has_its_own_exit_code() {
+    let output = max_flow(&fixture("../campion-graph/tests/fixtures/tiny-max.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn a_max_flow_that_could_overflow_is_an_error() {
+    let output = max_flow(&fixture("tests/fixtures/overflow-max.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(error.contains("overflow"), "{error}");
+}
+
+#[test]
+fn a_max_flow_of_a_file_of_another_format_is_an_error() {
+    let output = max_flow(&tiny(), &[]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     assert_eq!(text(&output.stdout), "");

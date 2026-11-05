@@ -1,0 +1,231 @@
+# Dinic maximum flow and minimum s-t cuts
+
+Maturity: on its way to preview. The module is `campion_graph::flow`, which is its
+final path, and its id in run records is `graph.dinic`. A later task records its
+benchmark results and adds its registry entry, so `algorithms.toml` does not list it
+yet. The facade reaches it as `campion::graph::flow`. It has no Python or C++ interface
+yet.
+
+## What it does
+
+A flow sends as much as it can from a source node to a sink node, keeping every edge
+within its capacity and every other node in balance. An s-t cut is a set of nodes that
+holds the source and not the sink, and its value is the total capacity of the edges
+that cross it. The largest flow and the smallest cut have the same value, and one solve
+finds both.
+
+`flow::Instance::directed` takes a `Digraph`, a capacity per edge and the two terminals,
+and `flow::Instance::undirected` takes a `Graph` in the same way. Both validate their
+input. `flow::maximum_flow` then returns a `FlowOutcome`, which is `Optimal` or
+`Infeasible`. An optimal outcome holds a `MaximumFlow`:
+
+- `flows`: per edge, the net flow along its forward arc;
+- `value`: the net flow out of the source;
+- `closest_to_source` and `closest_to_sink`: per node, whether it is on the source side
+  of each closest minimum cut;
+- `is_cut_unique`: whether exactly one set of nodes gives a minimum cut;
+- `phases`: how many blocking flows the search pushed.
+
+Any `Cost` type serves.
+
+`flow::FlowWorkspace` is the same solve for a caller that repeats it. Once a solve has
+warmed it up, it allocates nothing for a network with no more nodes and no more edges
+than it has seen, and a result replaces the one before it. After an infeasible solve
+only `infinite_path` has meaning.
+
+The algorithm is Dinitz's. Each phase labels the nodes with their distance from the
+source along arcs with residual capacity, then pushes a blocking flow along arcs that
+climb one level. For n nodes and m edges this takes O(n²m) time, and
+O(min(n^(2/3), √m) m) on unit capacities. No step recurses.
+
+Residuals live in the workspace, indexed by `ArcId`, and `a.rev()` is the reverse of arc
+`a`. A directed edge starts at its capacity and 0, and an undirected one at its capacity
+on both arcs. Flows are kept per edge rather than read from the residuals, because both
+residuals of an undirected infinite edge stay infinite and say nothing of its flow.
+
+The `flow` module documentation cites Dinitz (1970) and his own account of the original
+version and Even's version (2006).
+
+## Edges and capacities
+
+- A directed edge carries flow from its first end to its second.
+- An undirected edge carries flow either way, up to its capacity. A negative flow runs
+  from its second end to its first.
+- A self-loop is inert. It carries no flow and never crosses a cut, whatever its
+  capacity.
+- Parallel edges stay distinct, each with its own flow.
+- A capacity of zero hides an edge, so a solve takes no `View`.
+- With no path from the source to the sink, the value and every flow are zero.
+
+The result is a function of the input, so a repeated call returns the same result.
+Permuting the edges can change the flows and which cuts tie. With `i64` the value stays
+the same. With `f64` it can differ by rounding.
+
+## Minimum cuts
+
+The minimum cuts of a network are closed under union and intersection, so one lies
+inside all the others and one contains them all. The cut closest to the source is the
+set of nodes the source reaches along arcs with residual capacity. The cut closest to
+the sink is the complement of the nodes that reach the sink along such arcs.
+
+Uniqueness is defined on sets of nodes: `is_cut_unique` says that exactly one set attains
+the minimum, which is when these two sets are equal. An isolated node therefore makes the
+cut not unique, because it can lie on either side while the same edges cross.
+
+## Infinite capacities
+
+An infinite capacity means an edge that may not be cut. If every s-t cut holds such an
+edge, the outcome is `Infeasible`, which is exactly when a path of infinite arcs runs
+from the source to the sink. `path` holds a shortest such path. On a `Digraph` only
+forward arcs count, so a path of infinite arcs that runs the wrong way proves nothing.
+
+One search along infinite arcs settles this before the first phase, so a stand-in for
+infinity never enters a sum.
+
+## Range and errors
+
+`Cost::plus` saturates, so entry refuses capacities that could reach the end of the
+range, even when the flow would fit. With T the total of the finite capacities of edges
+that are not self-loops, 4T must stay finite. The largest `i64` total accepted is
+2⁶¹ − 1. Infinite capacities and self-loops do not count towards T. The arithmetic of a
+solve needs 2T to be finite, because an undirected residual can reach twice its capacity.
+The second doubling is a margin for `f64`, whose sums depend on their order.
+
+`flow::FlowError` gives the reason for a refusal:
+
+- `CapacityCount`: the slice has the wrong length.
+- `InvalidCapacity`: a capacity is NaN, negative infinity or negative, even on a
+  self-loop.
+- `UnknownNode`: a terminal is not a node of the graph, which is always so with zero
+  nodes.
+- `SameTerminals`: the source and the sink are one node.
+- `Overflow`: the capacities are past the range above.
+
+The algorithm runs to completion, so it ignores `Limits`. Through the runner its outcome
+is optimal or infeasible, and its `statistics.nodes` is zero, because it counts no search
+nodes.
+
+## `f64`
+
+The search uses no tolerance, and it terminates. The arc that limits a path reaches exact
+zero, because x − x = 0. A positive residual never rounds to zero, because a − b ≠ 0 when
+a ≠ b, and the phases depend only on which residuals are positive.
+
+Rounding can leave a flow that breaks conservation or a capacity by a little, and a flow
+and a cut whose values differ. The closest cuts and `is_cut_unique` follow exact zeros of
+the residuals, so rounding can change them too.
+
+The checks below compare exactly, so with `f64` they are advisory. They can refuse a good
+result and accept a bad one. They are a proof only when the capacities, the flows and
+their sums are integers below 2⁵³. Integer capacities with 2T below 2⁵³ keep the search
+itself exact.
+
+## Checking a result
+
+`flow::Instance` reads the raw input and shares nothing with the search. It has three
+checks, and these differ in what they prove.
+
+It implements `campion_core::SolutionChecker`. This confirms that a claim is a feasible
+flow and recomputes its value, in the order the solver sums it. It does not prove the flow
+maximum: a blocking flow that no augmenting path along forward arcs can extend passes.
+
+`check_cut` does prove it, on `i64` always and on `f64` only as the section above says. It
+takes the flows and a set of nodes, confirms that the flow is feasible and that the set
+separates the terminals, and requires the cut's value to equal the flow's. The proof is
+weak duality. The net flow across any cut equals the flow's value, and it is at most the
+cut's capacity, so every flow is worth at most every cut. A feasible flow and a cut of
+equal value are therefore both optimal.
+
+`check_path` proves an infeasible outcome, under the same condition for `f64`. It requires
+a nonempty walk from the source to the sink along arcs of infinite capacity, which every
+cut must cross. The backward arc of a directed edge has capacity zero.
+
+`flow::Violation` gives the reason for a refusal. `check` also refuses a claim whose value
+is wrong. The check takes O(n + m) time.
+
+## The oracle
+
+`campion_graph::brute_force::minimum_cut` tries every set of nodes that holds the source
+and not the sink, and tests compare the solver with it. It returns a `CutSummary`: the
+minimum value, the intersection and the union of the source sides of all minimum cuts, and
+how many sets attain it. It returns `None` if an infinite edge crosses every set. Above
+`MAX_CUT_NODES`, which is 18 nodes, it returns `TooManyCutNodes` without searching. It sums
+for itself rather than through the checker, so a defect in one cannot hide in the other. It
+is a library function beside the other oracles, with no adapter or command of its own.
+
+## When to use it
+
+Use it for a maximum flow or a minimum s-t cut, on either kind of graph. For a matching,
+use `matching::maximum_bipartite_matching`, which needs no network built around the graph.
+Use the oracle in tests and not as a solver.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph max-flow crates/campion-graph/tests/fixtures/flow-max.dimacs
+```
+
+```text
+status: Optimal
+cost: 5
+assignment: 3 2 1 2 3
+```
+
+`campion graph max-flow` reads a DIMACS `p max` file, which may be compressed as `.gz`,
+`.xz` or `.zst`. The file needs an extension, but any extension will do. The `cost` line
+gives the flow's value, and the `assignment` line lists the flow on each arc, in file
+order. A capacity of `9223372036854775807` is infinite, so that arc may not be cut.
+
+`--json` prints the run record instead of the summary, and `--help` lists the exit codes.
+An infeasible instance prints `status: Infeasible` and exits with code 3. The run record
+has no place for the path, which only the library returns, or for the cuts, which a reader
+can rebuild from the flow. Capacities past the range print an error and exit with code 1,
+as does an instance that cannot be read.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade.
+
+```rust
+use campion_core::{Solution, SolutionChecker};
+use campion_graph::flow::{FlowOutcome, Instance, maximum_flow};
+use campion_graph::{Digraph, NodeId};
+
+let graph = Digraph::from_edges(4, &[0, 0, 1, 1, 2], &[1, 2, 2, 3, 3])?;
+let capacities = [3, 2, 1, 2, 3];
+let instance = Instance::directed(&graph, &capacities, NodeId::new(0), NodeId::new(3))?;
+
+let FlowOutcome::Optimal(found) = maximum_flow(&instance) else {
+    panic!("every capacity is finite");
+};
+assert_eq!(found.value, 5);
+assert_eq!(instance.check_cut(&found.flows, &found.closest_to_source), Ok(()));
+
+let claimed = Solution::new(found.flows, found.value).unwrap();
+assert_eq!(instance.check(&claimed), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/graph-dinic.toml` holds three generated grid networks of 4 × 4, 30 × 30 and
+100 × 100 nodes, with capacities from 1 to 1000 and a 60-second time limit. To run it:
+
+```sh
+just bench benchmarks/graph-dinic.toml
+```
+
+No measured figures exist yet, because a recorded run must name a clean commit that
+already holds the algorithm. The task that promotes flows and cuts records them.
+
+The source feeds the first column and the last column feeds the sink, along infinite
+edges, so every finite cut lies inside the grid and every instance is feasible. Edges run
+right and both ways between rows, and none runs left. A random directed graph would not
+do, because its minimum cut usually lies at a terminal, which needs few phases and undoes
+nothing.
+
+The first entry's optimum comes from the oracle. The other two are too large for it, so
+their optima are the solver's own results, accepted by its checker. Agreement with those
+two catches regressions. The manifest's test also solves each entry again through the
+library and checks both closest cuts, which prove the value optimal. For the two larger
+entries it asserts more than ten phases, and that a search that never undoes a push falls
+short of the optimum.

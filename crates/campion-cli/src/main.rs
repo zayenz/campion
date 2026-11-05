@@ -3,14 +3,16 @@
 //! Every solve goes through `campion-runner`, so that a command-line run and a
 //! benchmark run of a solver behave alike.
 
+use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use campion_core::{Limits, Status};
-use campion_graph::runner::{FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
+use campion_graph::runner::{Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde::Serialize;
 
 const ERROR_EXIT: u8 = 1;
 const INFEASIBLE_EXIT: u8 = 3;
@@ -63,6 +65,9 @@ enum GraphCommand {
     /// Find a least-cost assignment
     #[command(after_help = EXIT_CODES)]
     Assignment(AssignmentArgs),
+    /// Find a maximum flow
+    #[command(after_help = EXIT_CODES)]
+    MaxFlow(MaxFlowArgs),
 }
 
 #[derive(Args)]
@@ -109,6 +114,16 @@ struct AssignmentArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct MaxFlowArgs {
+    /// The DIMACS `p max` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum SpanningAlgorithm {
     Kruskal,
@@ -134,10 +149,17 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::Assignment(args),
         } => solve(&ShortestAugmentingPath, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::MaxFlow(args),
+        } => solve(&Dinic, &args.instance, args.json),
     }
 }
 
-fn solve<A: Adapter<Assignment = Vec<usize>>>(adapter: &A, instance: &Path, json: bool) -> ExitCode {
+fn solve<T, A>(adapter: &A, instance: &Path, json: bool) -> ExitCode
+where
+    T: Display + Serialize,
+    A: Adapter<Assignment = Vec<T>>,
+{
     let record = match run(adapter, instance, Limits::default()) {
         Ok(record) => record,
         Err(error) => {
@@ -154,7 +176,7 @@ fn solve<A: Adapter<Assignment = Vec<usize>>>(adapter: &A, instance: &Path, json
     exit_code(record.status)
 }
 
-fn print_summary(record: &RunRecord<Vec<usize>>) {
+fn print_summary<T: Display>(record: &RunRecord<Vec<T>>) {
     println!("status: {:?}", record.status);
     if let Some(solution) = &record.solution {
         let assignment: Vec<String> = solution.certificate.iter().map(ToString::to_string).collect();

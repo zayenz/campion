@@ -17,12 +17,13 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::iter::zip;
 
 use campion_core::Cost;
 
 use crate::assignment::{self, AssignmentError, DenseInstance, Model};
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
-use crate::{EdgeId, Graph, NodeId, Sides, components};
+use crate::{EdgeId, Graph, NodeId, Sides, components, flow};
 
 /// The most candidate edges an oracle agrees to enumerate. For
 /// [`minimum_spanning_forest`] a candidate is an edge that is neither a self-loop
@@ -32,6 +33,9 @@ pub const MAX_EDGES: usize = 24;
 
 /// The most nodes on either side that the assignment oracles agree to enumerate.
 pub const MAX_ASSIGNMENT_NODES: u32 = 10;
+
+/// The most nodes that [`minimum_cut`] agrees to enumerate the subsets of.
+pub const MAX_CUT_NODES: u32 = 18;
 
 /// Finds the minimum spanning forest of `graph` by trying every set of candidate
 /// edges of the right size, with the meaning of
@@ -226,6 +230,113 @@ fn cheapest_completion<C: Cost>(rows: &[Vec<Option<C>>], used: u32, total: C) ->
     lowest
 }
 
+/// What [`minimum_cut`] found out about the minimum s-t cuts of a network.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CutSummary<C> {
+    /// The value of a minimum cut.
+    pub value: C,
+    /// Per node, whether it is on the source side of every minimum cut.
+    pub closest_to_source: Vec<bool>,
+    /// Per node, whether it is on the source side of some minimum cut.
+    pub closest_to_sink: Vec<bool>,
+    /// How many sets of nodes give a minimum cut.
+    pub count: u64,
+}
+
+/// Finds the minimum s-t cuts of `instance`, with the meaning of [`flow`], by trying
+/// every set of nodes that holds the source and not the sink. Returns `None` if every
+/// such set is crossed by an infinite edge.
+///
+/// ```
+/// use campion_graph::flow::Instance;
+/// use campion_graph::{Digraph, NodeId, brute_force};
+///
+/// let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
+/// let instance = Instance::directed(&graph, &[4, 2], NodeId::new(0), NodeId::new(2))?;
+///
+/// let summary = brute_force::minimum_cut(&instance)?.unwrap();
+/// assert_eq!(summary.value, 2);
+/// assert_eq!(summary.count, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A value is a plain sum in ascending id order, so with `f64` two sets that the
+/// solver sees as tied can differ here by rounding.
+///
+/// Returns [`BruteForceError::TooManyCutNodes`] without searching if there are more
+/// than [`MAX_CUT_NODES`] nodes.
+pub fn minimum_cut<C: Cost>(instance: &flow::Instance<'_, C>) -> Result<Option<CutSummary<C>>, BruteForceError> {
+    let nodes = instance.node_count();
+    if nodes > MAX_CUT_NODES {
+        return Err(BruteForceError::TooManyCutNodes { nodes });
+    }
+    let (source, sink) = (1 << instance.source().index(), 1 << instance.sink().index());
+    let mut lowest: Option<TiedCuts<C>> = None;
+    for side in (0..1 << nodes).filter(|side| side & source != 0 && side & sink == 0) {
+        let value = crossing_capacity(instance, side);
+        if value.is_infinite() {
+            continue;
+        }
+        match &mut lowest {
+            Some(tied) if value == tied.value => tied.add(side),
+            Some(tied) if value > tied.value => {}
+            _ => lowest = Some(TiedCuts::new(value, side)),
+        }
+    }
+    Ok(lowest.map(|tied| tied.into_summary(nodes)))
+}
+
+/// Returns the total capacity of the edges that cross `side`, which holds a bit per
+/// node, and that is infinite if an infinite edge crosses. This sums for itself, so
+/// that a defect in the flow checker cannot hide here too.
+fn crossing_capacity<C: Cost>(instance: &flow::Instance<'_, C>, side: u32) -> C {
+    let is_inside = |node: NodeId| side >> node.index() & 1 == 1;
+    let mut total = C::ZERO;
+    for (&[first, second], &capacity) in zip(instance.edges(), instance.capacities()) {
+        let leaves = is_inside(first) && !is_inside(second);
+        let enters = is_inside(second) && !is_inside(first);
+        if leaves || (enters && !instance.is_directed()) {
+            total = total.plus(capacity);
+        }
+    }
+    total
+}
+
+/// The cuts of the lowest value so far, with a bit per node in each set.
+struct TiedCuts<C> {
+    value: C,
+    intersection: u32,
+    union: u32,
+    count: u64,
+}
+
+impl<C: Cost> TiedCuts<C> {
+    fn new(value: C, side: u32) -> Self {
+        Self {
+            value,
+            intersection: side,
+            union: side,
+            count: 1,
+        }
+    }
+
+    fn add(&mut self, side: u32) {
+        self.intersection &= side;
+        self.union |= side;
+        self.count += 1;
+    }
+
+    fn into_summary(self, nodes: u32) -> CutSummary<C> {
+        let flags = |set: u32| (0..nodes).map(|node| set >> node & 1 == 1).collect();
+        CutSummary {
+            value: self.value,
+            closest_to_source: flags(self.intersection),
+            closest_to_sink: flags(self.union),
+            count: self.count,
+        }
+    }
+}
+
 /// The ends of the candidate edges, with the nodes they touch numbered from zero.
 /// The cost of the search then depends on the edges alone, however many isolated
 /// nodes the graph has.
@@ -284,6 +395,8 @@ pub enum BruteForceError {
     InvalidAssignment(AssignmentError),
     /// A side of an assignment has more than [`MAX_ASSIGNMENT_NODES`] nodes.
     TooManyNodes { nodes: u32 },
+    /// A network has more than [`MAX_CUT_NODES`] nodes.
+    TooManyCutNodes { nodes: u32 },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -312,6 +425,9 @@ impl Display for BruteForceError {
                     "{nodes} nodes on a side exceed the limit of {MAX_ASSIGNMENT_NODES}"
                 )
             }
+            Self::TooManyCutNodes { nodes } => {
+                write!(formatter, "{nodes} nodes exceed the limit of {MAX_CUT_NODES}")
+            }
         }
     }
 }
@@ -321,7 +437,7 @@ impl Error for BruteForceError {
         match self {
             Self::Invalid(error) => Some(error),
             Self::InvalidAssignment(error) => Some(error),
-            Self::TooManyEdges { .. } | Self::TooManyNodes { .. } => None,
+            Self::TooManyEdges { .. } | Self::TooManyNodes { .. } | Self::TooManyCutNodes { .. } => None,
         }
     }
 }

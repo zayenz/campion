@@ -90,6 +90,54 @@ pub fn grid(rows: u32, columns: u32) -> Result<Graph, GeneratorError> {
     Ok(Graph::from_ends(nodes, ends))
 }
 
+/// Generates a directed grid between two terminals, the shape that makes a maximum
+/// flow search undo earlier pushes.
+///
+/// The nodes of the grid are numbered row by row. Node `rows * columns` is the source
+/// and the next node the sink. Row by row, each node has an edge to the node on its
+/// right, then an edge to the node below it and one back from that node. No edge runs
+/// left, because an opposite edge would let a search recover without undoing
+/// anything. Then come the source's edges to the first column, and the last column's
+/// edges to the sink, so the terminals' edges are the last `2 * rows`. A grid with no
+/// rows or no columns has only the two terminals.
+///
+/// Returns [`GeneratorError::TooManyNodes`] if the nodes exceed a `u32`.
+pub fn grid_network(rows: u32, columns: u32) -> Result<Digraph, GeneratorError> {
+    let (wide_rows, wide_columns) = (u64::from(rows), u64::from(columns));
+    let requested = wide_rows * wide_columns + 2;
+    let nodes = u32::try_from(requested).map_err(|_| GeneratorError::TooManyNodes { requested })?;
+    let cells = nodes - 2;
+    let horizontal_edges = wide_rows * wide_columns.saturating_sub(1);
+    let vertical_edges = 2 * wide_columns * wide_rows.saturating_sub(1);
+    let terminal_edges = 2 * wide_rows.min(u64::from(cells));
+    let edges = horizontal_edges + vertical_edges + terminal_edges;
+    check_edge_count(edges, EDGE_LIMIT)?;
+
+    let mut ends = Vec::with_capacity(edges as usize);
+    for node in 0..cells {
+        let (row, column) = (node / columns, node % columns);
+        if column + 1 < columns {
+            ends.push(edge(node, node + 1));
+        }
+        if row + 1 < rows {
+            ends.push(edge(node, node + columns));
+            ends.push(edge(node + columns, node));
+        }
+    }
+    let (source, sink) = (cells, cells + 1);
+    ends.extend(
+        (0..cells)
+            .filter(|node| node % columns == 0)
+            .map(|node| edge(source, node)),
+    );
+    ends.extend(
+        (0..cells)
+            .filter(|node| node % columns == columns - 1)
+            .map(|node| edge(node, sink)),
+    );
+    Ok(Digraph::from_ends(nodes, ends))
+}
+
 /// Generates a random recursive tree: each node after the first joins an
 /// earlier node chosen uniformly. Edge `e` is `[parent, e + 1]`.
 ///
