@@ -3,8 +3,8 @@
 //!
 //! Each family keeps its own instance generators and oracle. This crate holds
 //! what does not depend on a family: the proptest configuration, the
-//! differential checks between a solver, its oracle and its checker, and the
-//! salted permutations of metamorphic tests.
+//! differential checks between a solver, its oracle and its checker, the
+//! salted permutations of metamorphic tests, and an allocator that counts.
 //!
 //! # Replaying a property test
 //!
@@ -17,6 +17,8 @@
 //! from CI, add its line to that file. Commit the file only to keep a defect
 //! that you have fixed from coming back.
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::fmt::Debug;
 
 use campion_core::{Outcome, SolutionChecker, Status};
@@ -96,4 +98,56 @@ pub fn scrambled(salt: u64, index: usize) -> u64 {
     mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     mixed ^ (mixed >> 31)
+}
+
+thread_local! {
+    // A constant initialiser and a type without a destructor keep this free of
+    // allocation, which the allocator below depends on.
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// A global allocator that counts the allocations of each thread, so that
+/// parallel tests do not disturb each other. It leaves the work to [`System`].
+///
+/// A test binary installs it with `#[global_allocator]` on a static of this
+/// type, and measures with [`allocations_in`].
+pub struct CountingAllocator;
+
+// SAFETY: Each method passes its arguments on to `System` unchanged, so it
+// keeps the contract of `System`. Counting neither allocates nor panics.
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count_allocation();
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        count_allocation();
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        count_allocation();
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+/// Adds one to this thread's count, or does nothing if the thread is being
+/// torn down and its count is gone.
+fn count_allocation() {
+    let _ = ALLOCATIONS.try_with(|count| count.set(count.get().wrapping_add(1)));
+}
+
+/// Returns how many times `block` allocated or reallocated on this thread.
+///
+/// The answer is always zero unless the test binary installed
+/// [`CountingAllocator`].
+pub fn allocations_in(block: impl FnOnce()) -> usize {
+    let before = ALLOCATIONS.get();
+    block();
+    ALLOCATIONS.get().wrapping_sub(before)
 }

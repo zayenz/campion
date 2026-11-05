@@ -2,12 +2,21 @@
 
 use std::cell::RefCell;
 use std::fs;
+use std::hint::{black_box, spin_loop};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 use campion_core::{Outcome, Solution, SolutionChecker};
-use campion_testkit::{assert_claims_hold, lowest_accepted_cost, property_config, proven_optimum, scrambled, shuffled};
+use campion_testkit::{
+    CountingAllocator, allocations_in, assert_claims_hold, lowest_accepted_cost, property_config, proven_optimum,
+    scrambled, shuffled,
+};
 use proptest::prelude::*;
 use proptest::test_runner::{TestCaseError, TestRunner};
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 /// The cost of each choice, or `None` if it is forbidden.
 struct Choices(Vec<Option<i64>>);
@@ -123,4 +132,49 @@ fn a_saved_failure_is_tried_first_on_the_next_run() {
 
     assert!(saved.is_file());
     assert_eq!(values_tried(SOURCE)[0], first_failure);
+}
+
+#[test]
+fn a_block_that_allocates_is_counted() {
+    let allocations = allocations_in(|| {
+        let mut values = black_box(vec![0_u8; 8]);
+        values.reserve(64);
+        black_box(values);
+    });
+    assert_eq!(allocations, 2);
+}
+
+#[test]
+fn a_block_that_only_reads_counts_nothing() {
+    let values: Vec<i32> = (1..=3).collect();
+    let allocations = allocations_in(|| {
+        black_box(values.iter().sum::<i32>());
+    });
+    assert_eq!(allocations, 0);
+}
+
+#[test]
+fn another_threads_allocations_do_not_count() {
+    let started = AtomicBool::new(false);
+    let finished = AtomicBool::new(false);
+    thread::scope(|scope| {
+        // The thread exists before the measurement, as spawning allocates. The
+        // flags are atomics because a lock may allocate on first use.
+        let worker = scope.spawn(|| {
+            while !started.load(Ordering::Acquire) {
+                spin_loop();
+            }
+            let allocations = allocations_in(|| drop(black_box(Box::new(1))));
+            finished.store(true, Ordering::Release);
+            allocations
+        });
+        let allocations = allocations_in(|| {
+            started.store(true, Ordering::Release);
+            while !finished.load(Ordering::Acquire) {
+                spin_loop();
+            }
+        });
+        assert_eq!(allocations, 0);
+        assert_eq!(worker.join().unwrap(), 1);
+    });
 }

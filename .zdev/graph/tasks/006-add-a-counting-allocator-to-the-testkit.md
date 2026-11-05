@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-006"
 key = "alloc-counter"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,9 +21,22 @@ The brief requires matching, flow and SCC workspaces to allocate nothing per cal
 
 ## Done when
 
-- [ ] A test shows the counter sees an allocation in a measured block, and none in a block that only reads.
-- [ ] Another thread's allocations do not count, shown by a test.
+- [x] A test shows the counter sees an allocation in a measured block, and none in a block that only reads.
+- [x] Another thread's allocations do not count, shown by a test.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion-testkit offers CountingAllocator, a per-thread counting global allocator, and allocations_in, which measures a block.
+
+Validation:
+
+- just rust passed
+- just check passed
+- just msrv passed
+- zdev check graph passed
+- git diff --check passed
+- Independent verifier passed with no findings: release tests on Rust 1.98.1 and 1.88.0, 200 runs of the thread test, and both mutations caught
