@@ -14,5 +14,5 @@
 id = "pbqp.brute_force"
 family = "pbqp"
 module = "campion_pbqp::brute_force"
-maturity = "experimental"
+maturity = "preview"
 source = "Exhaustive enumeration of all assignments, written for Campion from the problem definition"

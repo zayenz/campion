@@ -277,7 +277,12 @@ One changelog has a section per family.
   instances. A file reaches the cache only after its checksum passes.
 - **Results** are JSON lines, compared between commits. Each line wraps the run
   record with the entry's name, its known value, any contradiction, the commit
-  and the hardware.
+  and the hardware. Recorded results live in `benchmarks/results/`, in a file
+  named after the manifest. Regenerate one from a clean checkout, so that each
+  line names a commit exactly: write `just bench` output outside the repository
+  and move it into place afterwards, because redirecting straight into the
+  tracked file makes the checkout dirty before the run starts. A file describes
+  the commit named in its lines, and later commits do not rewrite it.
 - **Generated checksums** pin both the generator's stream and the output of the
   format writer. A change to either must update the manifests and their known
   values in the same commit, and earlier results are then not comparable.
@@ -321,10 +326,11 @@ crates/
 bindings/
   python/               crate campion-python and package campion
   cpp/                  crate campion-ffi, generated headers, CMake package
-benchmarks/             instance manifests
+benchmarks/             instance manifests and recorded results
 docs/
   architecture.md
   adr/
+  algorithms/           a page per preview or stable algorithm
 ```
 
 `pyproject.toml` stays at the repository root and points maturin at

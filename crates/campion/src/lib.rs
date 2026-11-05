@@ -1,4 +1,5 @@
-//! Campion's algorithm families, each behind a Cargo feature of the same name.
+//! Campion's algorithm families, each behind a default Cargo feature of the same
+//! name.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///

@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-007"
 key = "preview-gate"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -25,12 +25,20 @@ The architecture's maturity table sets the gate: property and cross-check tests,
 
 ## Done when
 
-- [ ] Recorded results for the first manifest are committed.
-- [ ] The documentation page covers what the solver does, its limit and when to use it.
-- [ ] `algorithms.toml` says preview and the consistency test passes.
-- [ ] `campion-pbqp` is enabled in the facade's default features.
+- [x] Recorded results for the first manifest are committed.
+- [x] The documentation page covers what the solver does, its limit and when to use it.
+- [x] `algorithms.toml` says preview and the consistency test passes.
+- [x] `campion-pbqp` is enabled in the facade's default features.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Promoted the brute-force solver to preview: recorded results for the first manifest in benchmarks/results, wrote docs/algorithms/pbqp-brute-force.md, set the registry entry to preview and put pbqp in the facade's default features. The gate in the architecture is unchanged.
+
+Validation:
+
+- just check, just msrv, zdev check structure and git diff --check passed; all six recorded lines are optimal with dirty false at 344d7dc9; independent recheck passed on snapshot Wa8b28fa2c45defab after one docs correction.

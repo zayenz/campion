@@ -14,11 +14,11 @@ with Python and C++ bindings. The name is a meadow flower and a backronym:
 **O**ptimisation and **N**etworks.
 
 Campion covers combinatorial optimisation, graphs and inference, and later
-proofs. The first planned solver is for Partitioned Boolean Quadratic
-Programming (PBQP).
+proofs. The first family is Partitioned Boolean Quadratic Programming (PBQP).
 
-Campion is at an early stage. The repository holds the workspace skeleton and
-tooling; it has no algorithms or stable API yet.
+Campion is at an early stage and has no stable API yet. Its one algorithm so
+far is the [PBQP brute-force solver](docs/algorithms/pbqp-brute-force.md), at
+preview maturity.
 
 ## Layout
 
@@ -33,8 +33,8 @@ tooling; it has no algorithms or stable API yet.
 | `crates/campion-testkit` | Unpublished test helpers shared by the families |
 | `bindings/python` | PyO3 extension (`campion-python`) and the typed `campion` Python package |
 | `bindings/cpp` | Diplomat bridge (`campion-ffi`), generated header-only C++ API and CMake project |
-| `benchmarks/` | Instance manifests for `campion-bench` |
-| `docs/` | [Architecture](docs/architecture.md) and [decision records](docs/adr/README.md) |
+| `benchmarks/` | Instance manifests for `campion-bench`, and recorded results in `benchmarks/results/` |
+| `docs/` | [Architecture](docs/architecture.md), [decision records](docs/adr/README.md) and algorithm pages in `docs/algorithms/` |
 | `.zdev/` | Briefs and tasks, starting with the PBQP solver plan |
 | `assets/` | Logo, icons and social preview |
 | `site/` | The reference page at [zayenz.se/campion](https://zayenz.se/campion/) |

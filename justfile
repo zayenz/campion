@@ -27,7 +27,6 @@ rust:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
-    cargo test -p campion --features pbqp --locked
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
 # Test the Rust workspace with the minimum supported Rust version.

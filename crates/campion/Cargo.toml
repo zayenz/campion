@@ -9,6 +9,7 @@ description = "Combinatorial algorithms and solvers"
 readme = "../../README.md"
 
 [features]
+default = ["pbqp"]
 pbqp = ["dep:campion-pbqp"]
 
 [dependencies]
