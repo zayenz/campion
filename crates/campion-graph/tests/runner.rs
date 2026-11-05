@@ -7,19 +7,23 @@
 //! `tiny-bipartite.dimacs` is a path of four nodes with a self-loop on its second.
 //! Its last edge is infinite, and it would close an odd cycle if it were present.
 //! The path's only maximum matching is edges 0 and 2.
+//!
+//! `tiny-asn.dimacs` has a parallel arc, so edges 0 and 1 are the cheapest pairs of
+//! its only assignment, for a cost of 3.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
-use campion_graph::runner::{BruteForce, FilterKruskal, HopcroftKarp, Kruskal, Prim};
+use campion_graph::runner::{BruteForce, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
 use campion_graph::spanning::Instance;
-use campion_graph::{EdgeId, matching};
+use campion_graph::{EdgeId, assignment, matching};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = -2;
 const BYTES: &[u8] = include_bytes!("fixtures/tiny-edge.dimacs");
 const BIPARTITE_BYTES: &[u8] = include_bytes!("fixtures/tiny-bipartite.dimacs");
+const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
@@ -27,6 +31,10 @@ fn fixture() -> PathBuf {
 
 fn bipartite_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-bipartite.dimacs")
+}
+
+fn assignment_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-asn.dimacs")
 }
 
 fn assert_finds_the_known_optimum(record: &RunRecord<Vec<usize>>, solver: &str) {
@@ -138,4 +146,63 @@ fn an_odd_cycle_is_a_failed_solve() {
 
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(error.to_string().contains("odd cycle of 3 edges"), "{error}");
+}
+
+#[test]
+fn the_assignment_adapter_records_the_cost_and_bound() {
+    let record = run(&ShortestAugmentingPath, &assignment_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.assignment");
+    assert_eq!(record.costs.digits, 0);
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(3)));
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(3),
+            certificate: vec![0, 1],
+        })
+    );
+}
+
+#[test]
+fn the_assignment_checker_accepts_the_certificate() {
+    let record = run(&ShortestAugmentingPath, &assignment_fixture(), Limits::default()).unwrap();
+    let read = ShortestAugmentingPath.read("dimacs", ASSIGNMENT_BYTES).unwrap();
+    let instance = assignment::Instance::new(&read.graph, &read.sides, &read.costs).unwrap();
+
+    let ids = record.solution.unwrap().certificate;
+    let edges = ids.into_iter().map(|id| EdgeId::new(id as u32)).collect();
+
+    assert_eq!(instance.check(&Solution::new(edges, 3).unwrap()), Ok(()));
+}
+
+#[test]
+fn the_assignment_adapter_ignores_the_format() {
+    let expected = ShortestAugmentingPath.read("dimacs", ASSIGNMENT_BYTES).unwrap();
+
+    assert_eq!(
+        ShortestAugmentingPath.read("anything", ASSIGNMENT_BYTES).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn an_infeasible_assignment_has_no_solution() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/infeasible-asn.dimacs");
+
+    let record = run(&ShortestAugmentingPath, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn an_assignment_that_could_overflow_is_a_failed_solve() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow-asn.dimacs");
+
+    let error = run(&ShortestAugmentingPath, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("overflow"), "{error}");
 }

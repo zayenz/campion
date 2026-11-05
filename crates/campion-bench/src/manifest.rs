@@ -42,15 +42,16 @@
 //! - `known` is optional, and [`Known`] defines it.
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
-//! output of the family's writer, which is `.pbqp` or DIMACS `p edge`. A change to
-//! either must update the manifests and their known values in the same commit,
-//! and makes earlier results incomparable.
+//! output of the family's writer, which is `.pbqp`, DIMACS `p edge` or DIMACS
+//! `p asn`. A change to either must update the manifests and their known values in
+//! the same commit, and makes earlier results incomparable.
 
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
 use campion_core::Limits;
+use campion_graph::formats::asn;
 use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::generators::{RandomBipartite, fill_weights, gnm, random_bipartite};
 use campion_pbqp::formats;
@@ -144,6 +145,8 @@ pub enum Source {
     Gnm(GeneratedGnm),
     /// The output of [`random_bipartite`], with no costs.
     RandomBipartite(GeneratedBipartite),
+    /// The output of [`random_bipartite`] with costs from [`fill_weights`].
+    RandomAssignment(GeneratedAssignment),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -234,6 +237,41 @@ impl GeneratedBipartite {
     }
 }
 
+/// The seeds and parameters of a [`random_bipartite`] graph with costs. The graph
+/// and its costs have a seed each, because they would otherwise share one random
+/// stream.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedAssignment {
+    seed: u64,
+    cost_seed: u64,
+    left: u32,
+    right: u32,
+    edges: u32,
+    min_cost: i64,
+    max_cost: i64,
+}
+
+impl GeneratedAssignment {
+    /// Generates the instance and returns its `p asn` file, or the reason the
+    /// parameters give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let asn::Assignment { graph, sides, costs } = self.assignment()?;
+        let mut file = Vec::new();
+        asn::write(&graph, &sides, &costs, &mut file)
+            .expect("edges run from left to right, each has a cost, and a vector cannot fail");
+        Ok(file)
+    }
+
+    fn assignment(&self) -> Result<asn::Assignment, String> {
+        let RandomBipartite { graph, sides } =
+            random_bipartite(self.left, self.right, self.edges, self.seed).map_err(|error| error.to_string())?;
+        let mut costs = vec![0; graph.edge_count() as usize];
+        fill_weights(&mut costs, self.min_cost..=self.max_cost, self.cost_seed).map_err(|error| error.to_string())?;
+        Ok(asn::Assignment { graph, sides, costs })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
@@ -241,11 +279,12 @@ mod tests {
     use std::process;
 
     use campion_core::{Solution, SolutionChecker, Status};
-    use campion_graph::EdgeId;
+    use campion_graph::assignment::{self, AssignmentOutcome};
     use campion_graph::brute_force::{self, BruteForceError};
     use campion_graph::matching::{self, MatchingWorkspace};
-    use campion_graph::runner::{FilterKruskal, HopcroftKarp, Kruskal, Prim};
+    use campion_graph::runner::{FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath};
     use campion_graph::spanning::Instance;
+    use campion_graph::{EdgeId, NodeId};
     use campion_pbqp::runner::BruteForce;
     use campion_runner::{Adapter, CostValue, run};
 
@@ -439,6 +478,67 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         assert!(search_phases > 0, "the minimum-degree start solved every entry");
+        assert!(results_bytes < MAX_RESULTS_BYTES, "{results_bytes}");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_assignment_manifest_holds_checked_results_within_the_size_limit() {
+        let name = "graph-assignment";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, ShortestAugmentingPath.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let hardware = Hardware::capture();
+        let mut results_bytes = 0;
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&ShortestAugmentingPath, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            let line = BenchRecord::new(entry, None, &hardware, None, &record);
+            results_bytes += serde_json::to_string(&line).unwrap().len();
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::RandomAssignment(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let asn::Assignment { graph, sides, costs } = generator.assignment().unwrap();
+            let edges = solution.certificate.iter().map(|&id| EdgeId::new(id as u32)).collect();
+            let instance = assignment::Instance::new(&graph, &sides, &costs).unwrap();
+            assert_eq!(instance.check(&Solution::new(edges, cost).unwrap()), Ok(()));
+
+            let AssignmentOutcome::Optimal(found) = assignment::minimum_assignment(&graph, &sides, &costs).unwrap()
+            else {
+                panic!("{} is infeasible", entry.name);
+            };
+            assert_eq!(instance.check_potentials(&found.edges, &found.potentials), Ok(()));
+            assert_eq!(found.cost, cost, "{}", entry.name);
+
+            match brute_force::assignment_cost(&graph, &sides, &costs) {
+                Ok(optimum) => {
+                    assert_eq!(optimum, Some(cost), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyNodes { .. }) => {
+                    let right = (0..graph.node_count())
+                        .filter(|&node| sides.is_right(NodeId::new(node)))
+                        .count() as u64;
+                    let rows = right.min(u64::from(graph.node_count()) - right);
+                    assert!(found.scans > 5 * rows, "{} took the easy path", entry.name);
+                }
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
         assert!(results_bytes < MAX_RESULTS_BYTES, "{results_bytes}");
         fs::remove_dir_all(directory).unwrap();
     }

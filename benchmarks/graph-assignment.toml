@@ -1,0 +1,68 @@
+# Generated bipartite graphs with costs for the assignment solver.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The first optimum comes from the oracle, campion_graph::brute_force. The other
+# two are too large for it, so they are the solver's own results accepted by its
+# checker. They catch regressions, and each result's potentials prove it optimal
+# when the manifest test solves it again.
+#
+# Slack makes this problem easy, because a free column is usually close by, so the
+# sides are equal or nearly so. The second entry has more left nodes than right, so
+# its smaller side is the right side. Costs run from -50000 to 50000, so that a
+# search starts from negative costs. The manifest test asserts that the two larger
+# entries need many more scans than rows.
+#
+# Each sha256 pins the generator's stream and the output of the `p asn` writer. A
+# change to either must update this file in the same commit, and earlier results
+# are then not comparable.
+#
+# Every instance is feasible, because a known optimum treats infeasible as a
+# contradiction. A new seed must keep it so. The recorded run belongs to the task
+# that promotes the assignment solver.
+
+solver = "graph.assignment"
+time_limit_seconds = 60
+
+[[instance]]
+name = "assignment-8-1.dimacs"
+sha256 = "8ff8687806068ea62a9b1397227ec5b4f9b7dec567d540111024960f507093b4"
+known = { optimum = "-149212" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 2
+left = 8
+right = 8
+edges = 30
+min_cost = -50000
+max_cost = 50000
+
+[[instance]]
+name = "assignment-1010-1.dimacs"
+sha256 = "2f12bc474f13c4a4fb912976b5013a7344bf266205363b5ecab4f7f0afdda314"
+known = { optimum = "-36074406" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 2
+left = 1010
+right = 1000
+edges = 12000
+min_cost = -50000
+max_cost = 50000
+
+[[instance]]
+name = "assignment-2000-1.dimacs"
+sha256 = "6787308934f88f89d457f6fd4e90767ecd138c5967a1dc1855bb58923d55b6e2"
+known = { optimum = "-76015326" }
+
+[instance.source.random_assignment]
+seed = 1
+cost_seed = 2
+left = 2000
+right = 2000
+edges = 28000
+min_cost = -50000
+max_cost = 50000

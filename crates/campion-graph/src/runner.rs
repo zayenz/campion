@@ -11,22 +11,24 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
-//! The adapters read DIMACS `p edge` files, whatever the file's extension. The
-//! runner still needs an extension to exist, so generated instances use
-//! `.dimacs`. Their certificate is the chosen edge ids in ascending order, as the
-//! file numbers them.
+//! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
+//! forests and matchings, and `p asn` for [`ShortestAugmentingPath`]. The runner
+//! still needs an extension to exist, so generated instances use `.dimacs`. Their
+//! certificate is the chosen edge ids in ascending order, as the file numbers them.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`]
 //! reports the matching's size, the problem's objective value, although the
 //! problem maximises. An edge with an infinite cost is absent from a matching and
 //! other finite costs have no effect, so a file can be bipartite only once its
 //! infinite edges are gone. A graph with an odd cycle is an error, which the
-//! runner reports as a failed solve.
+//! runner reports as a failed solve. [`ShortestAugmentingPath`] reports the
+//! assignment's cost, and an arc with an infinite cost is absent.
 //!
-//! These algorithms run to completion, so they ignore [`Limits`] and their
-//! outcome is always optimal. A spanning forest and an empty matching always
-//! exist, so it is never infeasible. None counts search nodes, so
-//! `statistics.nodes` is zero.
+//! These algorithms run to completion, so they ignore [`Limits`], and their outcome
+//! is optimal or infeasible. A spanning forest and an empty matching always exist, so
+//! only [`ShortestAugmentingPath`] can report infeasible, when no assignment covers
+//! the smaller side. The run record has no place for its Hall violator, which the
+//! library returns. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -35,6 +37,8 @@ use std::time::{Duration, Instant};
 use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
+use crate::assignment::{self, AssignmentOutcome};
+use crate::formats::asn;
 use crate::formats::edge::{self, WeightedGraph};
 use crate::spanning::{self, Forest};
 use crate::{EdgeId, Graph, brute_force, matching, two_colour};
@@ -156,6 +160,44 @@ impl Adapter for HopcroftKarp {
             .collect();
         let size = ids.len() as i64;
         Ok(optimal_report(ids, size, elapsed))
+    }
+}
+
+/// Runs [`assignment::minimum_assignment`] on `p asn` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShortestAugmentingPath;
+
+impl Adapter for ShortestAugmentingPath {
+    type Instance = asn::Assignment;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.assignment")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<asn::Assignment, FamilyError> {
+        Ok(asn::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &asn::Assignment) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &asn::Assignment, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let outcome = assignment::minimum_assignment(&instance.graph, &instance.sides, &instance.costs)?;
+        let elapsed = start.elapsed();
+        Ok(match outcome {
+            AssignmentOutcome::Optimal(found) => {
+                let ids = found.edges.iter().map(|edge| edge.index()).collect();
+                optimal_report(ids, found.cost, elapsed)
+            }
+            AssignmentOutcome::Infeasible { .. } => Report {
+                outcome: Outcome::Infeasible,
+                statistics: Statistics { nodes: 0, elapsed },
+            },
+        })
     }
 }
 

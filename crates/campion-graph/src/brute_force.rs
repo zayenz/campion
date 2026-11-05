@@ -20,14 +20,18 @@ use std::fmt::{self, Display, Formatter};
 
 use campion_core::Cost;
 
+use crate::assignment::{self, AssignmentError, DenseInstance, Model};
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
-use crate::{EdgeId, Graph, NodeId, components};
+use crate::{EdgeId, Graph, NodeId, Sides, components};
 
 /// The most candidate edges an oracle agrees to enumerate. For
 /// [`minimum_spanning_forest`] a candidate is an edge that is neither a self-loop
 /// nor infinite, and for [`maximum_matching_size`] an edge that is not a
 /// self-loop.
 pub const MAX_EDGES: usize = 24;
+
+/// The most nodes on either side that the assignment oracles agree to enumerate.
+pub const MAX_ASSIGNMENT_NODES: u32 = 10;
 
 /// Finds the minimum spanning forest of `graph` by trying every set of candidate
 /// edges of the right size, with the meaning of
@@ -146,6 +150,82 @@ fn largest_matching(ends: &[[u32; 2]], used: u64) -> u32 {
     size_without_edge.max(1 + largest_matching(rest, used | edge_nodes))
 }
 
+/// Finds the cost of a least-cost assignment of `graph`, with the meaning of
+/// [`assignment::minimum_assignment`], by trying every way to give the nodes of the
+/// smaller side distinct partners. Returns `None` if no complete assignment exists.
+///
+/// ```
+/// use campion_graph::{Graph, Sides, brute_force};
+///
+/// let graph = Graph::from_edges(3, &[0, 0], &[1, 2])?;
+/// let sides = Sides::new(&graph, vec![false, true, true])?;
+///
+/// assert_eq!(brute_force::assignment_cost(&graph, &sides, &[5, 1]), Ok(Some(1)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// The total is a plain sum in the order of the smaller side, so with `f64` it can
+/// differ from the solver's by rounding.
+///
+/// Returns [`BruteForceError::TooManyNodes`] without searching if either side has
+/// more than [`MAX_ASSIGNMENT_NODES`] nodes.
+pub fn assignment_cost<C: Cost>(graph: &Graph, sides: &Sides, costs: &[C]) -> Result<Option<C>, BruteForceError> {
+    lowest_assignment_cost(&assignment::Instance::new(graph, sides, costs)?)
+}
+
+/// Finds the cost of a least-cost assignment of a matrix, with the meaning of
+/// [`assignment::dense_minimum_assignment`], as [`assignment_cost`] does.
+pub fn dense_assignment_cost<C: Cost>(rows: u32, columns: u32, costs: &[C]) -> Result<Option<C>, BruteForceError> {
+    lowest_assignment_cost(&DenseInstance::new(rows, columns, costs)?)
+}
+
+fn lowest_assignment_cost<C: Cost>(model: &impl Model<C>) -> Result<Option<C>, BruteForceError> {
+    let [_, larger] = model.side_sizes();
+    if larger > MAX_ASSIGNMENT_NODES {
+        return Err(BruteForceError::TooManyNodes { nodes: larger });
+    }
+    Ok(cheapest_completion(&cheapest_choices(model), 0, C::ZERO))
+}
+
+/// Returns, per node of the smaller side, the lowest cost to each node of the larger
+/// side, or `None` where they have no pair.
+fn cheapest_choices<C: Cost>(model: &impl Model<C>) -> Vec<Vec<Option<C>>> {
+    let (rows, columns): (Vec<NodeId>, Vec<NodeId>) = (0..model.node_count())
+        .map(NodeId::new)
+        .partition(|&node| model.is_on_smaller_side(node));
+    let position = |side: &[NodeId], node| side.binary_search(&node).expect("every end is on its side");
+
+    let mut choices = vec![vec![None; columns.len()]; rows.len()];
+    for pair in model.pairs() {
+        let [row, column] = pair.ends;
+        let choice: &mut Option<C> = &mut choices[position(&rows, row)][position(&columns, column)];
+        if choice.is_none_or(|lowest| pair.cost < lowest) {
+            *choice = Some(pair.cost);
+        }
+    }
+    choices
+}
+
+/// Returns the lowest `total` that gives each of `rows` a column outside `used`, or
+/// `None` if they cannot all have one. At most [`MAX_ASSIGNMENT_NODES`] columns fit
+/// the bits of `used`, and the recursion is no deeper than the rows.
+fn cheapest_completion<C: Cost>(rows: &[Vec<Option<C>>], used: u32, total: C) -> Option<C> {
+    let Some((row, rest)) = rows.split_first() else {
+        return Some(total);
+    };
+    let mut lowest = None;
+    for (column, &cost) in row.iter().enumerate() {
+        let Some(cost) = cost.filter(|_| used & 1 << column == 0) else {
+            continue;
+        };
+        let completed = cheapest_completion(rest, used | 1 << column, total.plus(cost));
+        if let Some(completed) = completed.filter(|&completed| lowest.is_none_or(|lowest| completed < lowest)) {
+            lowest = Some(completed);
+        }
+    }
+    lowest
+}
+
 /// The ends of the candidate edges, with the nodes they touch numbered from zero.
 /// The cost of the search then depends on the edges alone, however many isolated
 /// nodes the graph has.
@@ -200,11 +280,21 @@ pub enum BruteForceError {
     Invalid(ForestError),
     /// The graph has more than [`MAX_EDGES`] candidate edges.
     TooManyEdges { edges: usize },
+    /// The costs or the shape of an assignment are refused.
+    InvalidAssignment(AssignmentError),
+    /// A side of an assignment has more than [`MAX_ASSIGNMENT_NODES`] nodes.
+    TooManyNodes { nodes: u32 },
 }
 
 impl From<ForestError> for BruteForceError {
     fn from(error: ForestError) -> Self {
         Self::Invalid(error)
+    }
+}
+
+impl From<AssignmentError> for BruteForceError {
+    fn from(error: AssignmentError) -> Self {
+        Self::InvalidAssignment(error)
     }
 }
 
@@ -215,6 +305,13 @@ impl Display for BruteForceError {
             Self::TooManyEdges { edges } => {
                 write!(formatter, "{edges} candidate edges exceed the limit of {MAX_EDGES}")
             }
+            Self::InvalidAssignment(error) => write!(formatter, "{error}"),
+            Self::TooManyNodes { nodes } => {
+                write!(
+                    formatter,
+                    "{nodes} nodes on a side exceed the limit of {MAX_ASSIGNMENT_NODES}"
+                )
+            }
         }
     }
 }
@@ -223,7 +320,8 @@ impl Error for BruteForceError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Invalid(error) => Some(error),
-            Self::TooManyEdges { .. } => None,
+            Self::InvalidAssignment(error) => Some(error),
+            Self::TooManyEdges { .. } | Self::TooManyNodes { .. } => None,
         }
     }
 }

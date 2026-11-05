@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 35
-- Ready: 8
+- Ready: 7
 - Blocked: 15
-- Done: 12
+- Done: 13
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@
 | [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | done | graph-004 |
 | [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | done | graph-007, graph-006 |
 | [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | done | graph-011 |
-| [graph-013](tasks/013-add-the-assignment-solver.md) | Add the assignment solver | ready | graph-007, graph-010, graph-011 |
+| [graph-013](tasks/013-add-the-assignment-solver.md) | Add the assignment solver | done | graph-007, graph-010, graph-011 |
 | [graph-014](tasks/014-add-dinic-and-minimum-s-t-cuts.md) | Add Dinic and minimum s-t cuts | ready | graph-007, graph-010, graph-006 |
 | [graph-015](tasks/015-add-stoer-wagner.md) | Add Stoer-Wagner | blocked | graph-014 |
 | [graph-016](tasks/016-add-the-gusfield-cut-tree-disjoint-paths-and-vertex-connecti.md) | Add the Gusfield cut tree, disjoint paths and vertex connectivity | blocked | graph-015 |

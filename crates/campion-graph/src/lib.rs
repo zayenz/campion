@@ -85,6 +85,29 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`assignment::minimum_assignment`] finds a least-cost assignment by shortest
+//! augmenting paths, for a graph split by [`Sides`], and
+//! [`assignment::dense_minimum_assignment`] for a cost matrix. Both take rectangular
+//! shapes and forbidden pairs, and their potentials certify the result:
+//!
+//! ```
+//! use campion_graph::assignment::{AssignmentOutcome, DenseInstance, dense_minimum_assignment};
+//!
+//! // Two rows and three columns, with one forbidden pair.
+//! let costs = [4.0, f64::INFINITY, 1.0, 2.0, 0.0, 5.0];
+//!
+//! let AssignmentOutcome::Optimal(found) = dense_minimum_assignment(2, 3, &costs)? else {
+//!     panic!("both rows have a column");
+//! };
+//! assert_eq!(found.columns, [Some(2), Some(1)]);
+//! assert_eq!(found.cost, 1.0);
+//!
+//! let instance = DenseInstance::new(2, 3, &costs)?;
+//! let certified = instance.check_potentials(&found.columns, &found.row_potentials, &found.column_potentials);
+//! assert_eq!(certified, Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -92,6 +115,7 @@
 //! DIMACS `p edge`, `p asn`, `p max` and `p sp` forms. The `generators` feature adds seeded graph and weight
 //! generators. The `runner` feature adds the `campion-runner` adapters.
 
+pub mod assignment;
 mod bipartite;
 pub mod brute_force;
 mod builder;

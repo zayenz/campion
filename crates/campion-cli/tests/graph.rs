@@ -1,5 +1,5 @@
-//! Runs `campion graph spanning-forest` and `campion graph bipartite-matching` on
-//! instance files.
+//! Runs `campion graph spanning-forest`, `campion graph bipartite-matching` and
+//! `campion graph assignment` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 const ERROR_EXIT: i32 = 1;
 const USAGE_EXIT: i32 = 2;
+const INFEASIBLE_EXIT: i32 = 3;
 
 fn fixture(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
@@ -19,6 +20,10 @@ fn tiny() -> PathBuf {
 
 fn tiny_bipartite() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/tiny-bipartite.dimacs")
+}
+
+fn tiny_assignment() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/tiny-asn.dimacs")
 }
 
 fn graph_command(command: &str, instance: &Path, options: &[&str]) -> Output {
@@ -36,6 +41,10 @@ fn spanning_forest(instance: &Path, options: &[&str]) -> Output {
 
 fn bipartite_matching(instance: &Path, options: &[&str]) -> Output {
     graph_command("bipartite-matching", instance, options)
+}
+
+fn assignment(instance: &Path, options: &[&str]) -> Output {
+    graph_command("assignment", instance, options)
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -148,4 +157,53 @@ fn an_unknown_matching_option_is_a_usage_error() {
 
     assert_eq!(output.status.code(), Some(USAGE_EXIT));
     assert_eq!(text(&output.stdout), "");
+}
+
+#[test]
+fn an_assignment_reports_its_cost_and_edges() {
+    let output = assignment(&tiny_assignment(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 0 1\n");
+}
+
+#[test]
+fn an_assignment_json_option_prints_the_run_record() {
+    let output = assignment(&tiny_assignment(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.assignment");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["lower_bound"], 3);
+    assert_eq!(record["solution"], json!({ "cost": 3, "certificate": [0, 1] }));
+}
+
+#[test]
+fn an_infeasible_assignment_has_its_own_exit_code() {
+    let output = assignment(&fixture("tests/fixtures/infeasible-asn.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn an_assignment_that_could_overflow_is_an_error() {
+    let output = assignment(&fixture("tests/fixtures/overflow-asn.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(error.contains("overflow"), "{error}");
+}
+
+#[test]
+fn an_assignment_of_a_file_of_another_format_is_an_error() {
+    let output = assignment(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
 }

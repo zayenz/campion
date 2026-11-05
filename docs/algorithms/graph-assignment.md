@@ -1,0 +1,217 @@
+# Minimum-cost assignment
+
+Maturity: on its way to preview. The module is `campion_graph::assignment`, which
+is its final path, and its id in run records is `graph.assignment`. A later task
+records its benchmark results and adds its registry entry, so `algorithms.toml`
+does not list it yet. The facade reaches it as `campion::graph::assignment`. It has
+no Python or C++ interface yet.
+
+## What it does
+
+An assignment is a matching of a bipartite graph that covers every node of its
+smaller side. This solver finds one of least total cost. With equal sides that is a
+perfect matching. On a tie, the left side, or the matrix rows, count as the smaller
+side.
+
+There are two forms of input:
+
+- `assignment::minimum_assignment` takes a `Graph`, its `Sides` and a cost per edge,
+  and suits sparse problems. It returns an `Assignment`: the chosen `edges` in
+  ascending id order, a potential per node, the `cost` and a count of `scans`.
+- `assignment::dense_minimum_assignment` takes `rows`, `columns` and a row-major cost
+  slice. It returns a `DenseAssignment`: a column or `None` per row, the potentials of
+  the rows and of the columns, the `cost` and `scans`.
+
+Either way the result is an `AssignmentOutcome`, which is `Optimal` or `Infeasible`.
+Any `Cost` type serves, and costs may be negative.
+
+The algorithm runs one shortest augmenting path search per node of the smaller side,
+on reduced costs, with no initialisation phase. Each search keeps a list of the
+columns it has reached, so both forms share one loop. For r nodes on the smaller side
+and c on the larger, this takes O(r²c) time on a matrix and O(r(m + rc)) on a graph of
+m edges. No step recurses. `scans` counts the nodes the searches scanned. Each search
+scans at least one, so a count above r means that searches displaced earlier choices.
+
+The structure follows SciPy's `rectangular_lsap.cpp`, the form without initialisation
+that Crouse (2016) describes, after Jonker and Volgenant (1987). The `assignment`
+module documentation cites them in full.
+
+## Rectangular shapes and forbidden pairs
+
+The smaller side is always the one that is covered, so nodes of the larger side may
+stay free. A matrix with more rows than columns is transposed first, and its free
+rows have `None`.
+
+An infinite cost forbids its pair, so the pair is absent. If no assignment covers the
+smaller side, the outcome is `Infeasible`, and `violator` holds nodes of that side, in
+ascending id order, with fewer neighbours than members. In dense form, row `r` is node
+`r` and column `c` is node `rows + c`. A failed search gives this witness at no extra
+cost.
+
+Zero nodes on either side give `Optimal` with no pairs and cost zero. A node of the
+smaller side with no finite edge gives `Infeasible`, with that node in the witness.
+
+## Parallel edges and self-loops
+
+- A self-loop is inert. It is never chosen.
+- Parallel edges stay distinct. A result names the cheapest of a pair's edges, with
+  the lowest id on equal costs.
+- An isolated node of the larger side stays free, with potential zero.
+
+The result is a function of the input, so a repeated call returns the same result.
+Permuting the edges can change which of several optimal assignments comes back. With
+`i64` the cost stays the same. With `f64` it can differ by rounding, because totals are
+summed in id or row order.
+
+## Range and errors
+
+`Cost::plus` saturates, so the solve refuses costs that could reach the end of the
+range, even when the optimum would fit. With r nodes on the smaller side and M the
+largest magnitude of a finite cost, kM must stay finite, where k is 16r rounded up to a
+power of two. Potentials can reach 2rM, and the proved bound on an intermediate sum is
+10rM. The largest `i64` magnitude accepted is 2⁵⁹ − 1 for one node, 2⁵⁷ − 1 for three
+and 2⁵⁶ − 1 for eight. Infinite costs and self-loops do not count towards M.
+
+`AssignmentError` gives the reason for a refusal:
+
+- `CostCount`: the slice has the wrong length.
+- `InvalidCost`: a cost is NaN or negative infinity, even on a self-loop.
+- `Sides`: the sides do not fit the graph.
+- `TooManyNodes`: rows and columns together exceed the `u32` range of node ids.
+- `Overflow`: the costs are past the range above.
+
+The algorithm runs to completion, so it ignores `Limits`. Through the runner its
+outcome is optimal or infeasible, and its `statistics.nodes` is zero, because it counts
+no search nodes.
+
+## `f64`
+
+The search uses no tolerance, so it always terminates, and the result is a complete
+assignment. Rounding may leave it suboptimal. Integer costs stay exact while kM is
+below 2⁵³, because every intermediate value is then an integer that `f64` represents
+exactly.
+
+The checks below round too, so with `f64` they are advisory. They can refuse a good
+result, and they can accept a bad one: potentials of 2¹⁰⁰ hide every cost in the
+rounding. They are a proof only when the costs, the potentials and their sums are
+integers below 2⁵³.
+
+## Checking a result
+
+`assignment::Instance` and `assignment::DenseInstance` read the raw input and share
+nothing with the search. They have three checks, and these differ in what they prove.
+
+Both implement `campion_core::SolutionChecker`. This confirms that a claim is a
+complete assignment and recomputes its cost, in the order the solver sums it. It does
+not prove the assignment optimal.
+
+`check_potentials` does prove it, on `i64` always and on `f64` only as the section
+above says. With p the potential of a node, it requires:
+
+1. p(a) + p(b) ≤ c on every pair of nodes a and b with a finite cost c, parallel edges
+   included.
+2. p(a) + p(b) = c on every chosen pair.
+3. If the sides differ in size, p ≤ 0 on every node of the larger side, and p = 0 on
+   every free node of that side.
+
+Write u for the potentials of the smaller side and v for those of the larger. Any
+complete assignment costs at least Σu plus the v of the nodes it uses, by condition 1,
+which is at least Σu + Σv, because v ≤ 0. The chosen assignment costs exactly Σu + Σv,
+by conditions 2 and 3. Conditions 1 and 2 alone do not prove a rectangular claim: the
+1 × 2 matrix `[5, 1]` with the first column claimed has tight potentials u = 5 and
+v = (0, −4). With equal sides no node is free, so condition 3 is skipped, and a
+certificate shifted by a constant passes.
+
+The check also refuses a potential so large that its slack could saturate, because a
+saturated slack could pass.
+
+`check_violator` proves an infeasible outcome. Its nodes must be distinct, on the
+smaller side, and have fewer neighbours than members. The side matters, because the
+larger side need not be covered: in `[5, inf]` the second column has no neighbours, and
+the row still has a partner.
+
+`assignment::Violation` gives the reason for a refusal. `check` also refuses a claim
+whose cost is wrong.
+
+## The oracle
+
+`campion_graph::brute_force::assignment_cost` and `dense_assignment_cost` try every
+way to give the nodes of the smaller side distinct partners, and tests compare the
+solver with them. They return `None` if no complete assignment exists. Above
+`MAX_ASSIGNMENT_NODES`, which is 10 nodes on either side, they return `TooManyNodes`
+without searching. With `f64` a total can differ from the solver's by rounding. They
+are library functions beside the spanning forest oracle, with no adapter or command of
+their own.
+
+## When to use it
+
+Use it for a least-cost assignment. Use the dense form for a full matrix, and the
+sparse form when most pairs are absent. Use `matching::maximum_bipartite_matching` when
+costs do not matter. Use the oracle in tests and not as a solver.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph assignment crates/campion-graph/tests/fixtures/tiny-asn.dimacs
+```
+
+```text
+status: Optimal
+cost: 3
+assignment: 0 1
+```
+
+`campion graph assignment` reads a DIMACS `p asn` file, which may be compressed as
+`.gz`, `.xz` or `.zst`. The file needs an extension, but any extension will do. The
+`cost` line gives the assignment's cost, and the `assignment` line lists the chosen
+edges' ids, which count from zero in file order. An arc whose cost is
+`9223372036854775807` is infinite, so it is absent.
+
+`--json` prints the run record instead of the summary, and `--help` lists the exit
+codes. An infeasible instance prints `status: Infeasible` and exits with code 3. The
+run record has no place for the witness, which only the library returns. Costs past the
+range print an error and exit with code 1, as does an instance that cannot be read.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade.
+
+```rust
+use campion_core::{Solution, SolutionChecker};
+use campion_graph::assignment::{AssignmentOutcome, Instance, minimum_assignment};
+use campion_graph::{EdgeId, Graph, Sides};
+
+let graph = Graph::from_edges(4, &[0, 0, 1, 1], &[2, 3, 2, 3])?;
+let sides = Sides::new(&graph, vec![false, false, true, true])?;
+let costs = [1, 2, 1, 9];
+
+let AssignmentOutcome::Optimal(found) = minimum_assignment(&graph, &sides, &costs)? else {
+    panic!("the graph has a perfect matching");
+};
+assert_eq!(found.edges, [EdgeId::new(1), EdgeId::new(2)]);
+
+let instance = Instance::new(&graph, &sides, &costs)?;
+let claimed = Solution::new(found.edges.clone(), found.cost).unwrap();
+assert_eq!(instance.check(&claimed), Ok(()));
+assert_eq!(instance.check_potentials(&found.edges, &found.potentials), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/graph-assignment.toml` holds three generated instances with 8 × 8,
+1,010 × 1,000 and 2,000 × 2,000 nodes and a 60-second time limit. To run it:
+
+```sh
+just bench benchmarks/graph-assignment.toml
+```
+
+No measured figures exist yet, because a recorded run must name a clean commit that
+already holds the algorithm. The task that promotes the assignment solver records them.
+A file of `p asn` is sparse, so the manifest measures the sparse form.
+
+The first entry's optimum comes from the oracle. The other two are too large for it, so
+their optima are the solver's own results, accepted by its checker. Agreement with those
+two catches regressions. The manifest's test also solves each entry again through the
+library and checks its potentials, which prove the cost optimal. It asserts that the
+two larger entries need more than five scans per row, because slack makes this problem
+easy.

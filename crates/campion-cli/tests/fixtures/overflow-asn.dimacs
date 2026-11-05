@@ -1,0 +1,4 @@
+c One arc past the range that the solver accepts for one left node.
+p asn 2 1
+n 1
+a 1 2 576460752303423488

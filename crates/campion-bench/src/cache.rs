@@ -52,6 +52,7 @@ impl Cache {
             Source::Uniform(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::Gnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RandomBipartite(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::RandomAssignment(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {
