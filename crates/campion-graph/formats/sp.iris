@@ -1,0 +1,13 @@
+# The DIMACS `p sp` layout of the shortest-path challenge. Each arc has a weight,
+# which may be negative.
+#
+# Ids are 1-based, and the limits and the open-ended arcs are those of edge.iris.
+format dimacs-sp
+
+comment "c"
+
+line "p sp {node_count:0..268435456} {edge_count:0..2147483647}"
+
+repeat until eof {
+  line "a {tail:1..node_count} {head:1..node_count} {weight:int}"
+}

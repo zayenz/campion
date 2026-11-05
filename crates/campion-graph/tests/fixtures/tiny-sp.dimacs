@@ -1,0 +1,8 @@
+c Three nodes, with a parallel arc, a self-loop and a negative weight.
+
+p sp 3 4
+a 1 2 7
+a 1 2 -3
+  a 3 3 0
+c The last arc has the largest weight.
+a 2 1 9223372036854775807

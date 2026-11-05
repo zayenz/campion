@@ -1,0 +1,25 @@
+# The DIMACS `p max` layout of the network flow challenge. The `n ID s` and
+# `n ID t` lines come in either order before the arcs, and each arc has a
+# capacity that is not negative.
+#
+# Ids are 1-based, and the limits and the open-ended arcs are those of edge.iris.
+format dimacs-max
+
+comment "c"
+
+line "p max {node_count:0..268435456} {edge_count:0..2147483647}"
+
+sections {
+  "n {source:1..node_count} s" optional last
+  "n {sink:1..node_count} t" optional last
+}
+if defined(source) {
+  line "n {sink:1..node_count} t"
+} else {
+  line "n {source:1..node_count} s"
+}
+check source != sink "the source and the sink are the same node"
+
+repeat until eof {
+  line "a {tail:1..node_count} {head:1..node_count} {capacity:0..}"
+}

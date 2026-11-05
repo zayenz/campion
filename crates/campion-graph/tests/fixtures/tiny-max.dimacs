@@ -1,0 +1,10 @@
+c Four nodes, with the sink before the source and a parallel arc.
+
+p max 4 4
+n 4 t
+n 2 s
+a 2 1 3
+a 1 4 0
+c The largest capacity.
+a 2 4 9223372036854775807
+a 2 4 1

@@ -52,9 +52,12 @@
 
 use std::io;
 
-use gecode_iris::{Data, Params, iris};
+use gecode_iris::{Params, iris};
 
-use super::{ReadError, ReadErrorKind, WriteError, layout_error, problem_line};
+use super::{
+    ReadError, ReadErrorKind, WriteError, at_problem_line, check_edge_count, check_weight_count, column, int,
+    layout_error, node_indices,
+};
 use crate::Graph;
 
 /// The name Iris gives the input in its messages.
@@ -74,50 +77,23 @@ pub fn read(input: &[u8]) -> Result<WeightedGraph, ReadError> {
     let spec = iris!(file = "formats/edge.iris");
     let data = spec.read(input, ORIGIN, &Params::new()).map_err(layout_error)?;
 
-    let at_problem_line = |kind| ReadError {
-        line: problem_line(input),
-        kind,
-    };
     let weights = column(&data, "cost");
-    let declared = int(&data, "edge_count") as usize;
-    let found = weights.len();
-    if found != declared {
-        return Err(at_problem_line(ReadErrorKind::EdgeCount { declared, found }));
-    }
+    check_edge_count(input, &data, weights.len())?;
     let sources = node_indices(column(&data, "first"));
     let targets = node_indices(column(&data, "second"));
     let graph = Graph::from_edges(int(&data, "node_count") as u32, &sources, &targets)
-        .map_err(|error| at_problem_line(ReadErrorKind::Build(error)))?;
+        .map_err(|error| at_problem_line(input, ReadErrorKind::Build(error)))?;
     Ok(WeightedGraph {
         graph,
         weights: weights.to_vec(),
     })
 }
 
-fn int(data: &Data, name: &str) -> i64 {
-    data.int(name).expect("the spec defines this integer")
-}
-
-fn column<'a>(data: &'a Data, name: &str) -> &'a [i64] {
-    data.ints(name, &[])
-        .expect("the spec defines this integer for every edge")
-}
-
-/// Converts file ids, which the spec has checked, to zero-based node indices.
-fn node_indices(ids: &[i64]) -> Vec<u32> {
-    ids.iter().map(|&id| (id - 1) as u32).collect()
-}
-
 /// Writes `graph` with a cost on each edge. `weights` has one weight per edge,
 /// indexed by [`EdgeId`](crate::EdgeId). A refused graph writes nothing.
 pub fn write(graph: &Graph, weights: &[i64], out: &mut impl io::Write) -> Result<(), WriteError> {
     let edges = graph.edges();
-    if weights.len() != edges.len() {
-        return Err(WriteError::WeightCount {
-            edges: edges.len(),
-            weights: weights.len(),
-        });
-    }
+    check_weight_count(edges, weights)?;
     write_problem_line(graph, out)?;
     for ([first, second], weight) in edges.iter().zip(weights) {
         writeln!(out, "e {} {} {weight}", first.index() + 1, second.index() + 1)?;

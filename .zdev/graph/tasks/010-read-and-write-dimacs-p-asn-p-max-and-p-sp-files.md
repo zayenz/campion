@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-010"
 key = "dimacs-formats"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,24 @@ Follow the `edge-format` task. See "Formats" in [algorithm-catalogue.md](../back
 
 ## Done when
 
-- [ ] A tiny fixture of each form reads to the expected graph, weights and terminals or sides.
-- [ ] Writing then reading a generated instance gives the same instance for each form.
-- [ ] A missing terminal, a wrong arc count and a node id out of range each give a read error with its line number.
+- [x] A tiny fixture of each form reads to the expected graph, weights and terminals or sides.
+- [x] Writing then reading a generated instance gives the same instance for each form.
+- [x] A missing terminal, a wrong arc count and a node id out of range each give a read error with its line number.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion-graph reads and writes assignment, max-flow and shortest-path instances in their DIMACS forms beside p edge, and formats::read dispatches on the p line.
+
+Validation:
+
+- just rust passed
+- just check passed
+- just msrv passed
+- cargo check -p campion-graph --no-default-features passed
+- zdev check graph passed
+- git diff --check passed
+- Independent verifier passed with no findings: layouts agree with the DIMACS specifications, five mutations caught

@@ -1,0 +1,24 @@
+# The DIMACS `p asn` layout of the network flow challenge. An `n ID` line puts a
+# node on the left side, and each arc has a cost.
+#
+# Ids are 1-based, and the limits and the open-ended arcs are those of edge.iris.
+# Each line is one row of the columns below, where id 0 marks the fields that the
+# other kind of line does not have. A repeat cannot stop at the first arc without
+# consuming it, so `n` lines may also follow arcs. Whether an arc runs from the
+# left side to the right spans both kinds of line, so campion-graph checks it.
+format dimacs-asn
+
+comment "c"
+
+line "p asn {node_count:0..268435456} {edge_count:0..2147483647}"
+
+repeat until eof {
+  let left = 0
+  let first = 0
+  let second = 0
+  let cost = 0
+  sections {
+    "n {left:1..node_count}" optional last
+    "a {first:1..node_count} {second:1..node_count} {cost:int}" optional last
+  }
+}

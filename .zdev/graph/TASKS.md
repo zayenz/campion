@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 35
-- Ready: 4
-- Blocked: 22
-- Done: 9
+- Ready: 5
+- Blocked: 20
+- Done: 10
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -18,11 +18,11 @@
 | [graph-007](tasks/007-take-kruskal-through-every-layer.md) | Take Kruskal through every layer | done | graph-002, graph-003, graph-004, graph-005 |
 | [graph-008](tasks/008-add-filter-kruskal-and-prim.md) | Add Filter-Kruskal and Prim | done | graph-007 |
 | [graph-009](tasks/009-promote-spanning-forests-to-preview.md) | Promote spanning forests to preview | done | graph-008 |
-| [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | ready | graph-004 |
+| [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | done | graph-004 |
 | [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | ready | graph-007, graph-006 |
 | [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | blocked | graph-011 |
 | [graph-013](tasks/013-add-the-assignment-solver.md) | Add the assignment solver | blocked | graph-007, graph-010, graph-011 |
-| [graph-014](tasks/014-add-dinic-and-minimum-s-t-cuts.md) | Add Dinic and minimum s-t cuts | blocked | graph-007, graph-010, graph-006 |
+| [graph-014](tasks/014-add-dinic-and-minimum-s-t-cuts.md) | Add Dinic and minimum s-t cuts | ready | graph-007, graph-010, graph-006 |
 | [graph-015](tasks/015-add-stoer-wagner.md) | Add Stoer-Wagner | blocked | graph-014 |
 | [graph-016](tasks/016-add-the-gusfield-cut-tree-disjoint-paths-and-vertex-connecti.md) | Add the Gusfield cut tree, disjoint paths and vertex connectivity | blocked | graph-015 |
 | [graph-017](tasks/017-promote-flows-and-cuts-to-preview.md) | Promote flows and cuts to preview | blocked | graph-016, graph-009 |
@@ -33,7 +33,7 @@
 | [graph-022](tasks/022-add-minimum-weight-perfect-matching.md) | Add minimum weight perfect matching | blocked | graph-021 |
 | [graph-023](tasks/023-promote-matching-to-preview.md) | Promote matching to preview | blocked | graph-012, graph-013, graph-018, graph-022, graph-009 |
 | [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | blocked | graph-007, graph-012, graph-010, graph-006 |
-| [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | blocked | graph-007, graph-010 |
+| [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | ready | graph-007, graph-010 |
 | [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | blocked | graph-024, graph-025, graph-009 |
 | [graph-027](tasks/027-solve-spanning-forests-from-python.md) | Solve spanning forests from Python | ready | graph-009 |
 | [graph-028](tasks/028-solve-spanning-forests-from-c.md) | Solve spanning forests from C++ | ready | graph-009 |

@@ -1,0 +1,9 @@
+c Two nodes on the left, whose ids are not the lowest, and a parallel arc.
+
+p asn 4 3
+n 2
+n 4
+a 2 1 5
+a 4 3 -2
+c The parallel arc.
+a 4 3 0
