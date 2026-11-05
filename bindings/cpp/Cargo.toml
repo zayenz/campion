@@ -11,7 +11,13 @@ description = "Diplomat bridge for the Campion C and C++ bindings"
 [lib]
 crate-type = ["lib", "staticlib", "cdylib"]
 
+[features]
+# Lets the C++ smoke test make a bridge call panic. Only that test's build
+# enables it, and it adds an exported symbol, so never ship it.
+panic-injection = []
+
 [dependencies]
 campion-core = { path = "../../crates/campion-core" }
+campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false }
 diplomat = "=0.17.0"
 diplomat-runtime = "=0.16.1"

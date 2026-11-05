@@ -1,14 +1,316 @@
 #include <campion/free_functions.hpp>
+#include <campion/pbqp/Float64GraphBuilder.hpp>
+#include <campion/pbqp/Int64GraphBuilder.hpp>
+#include <campion/pbqp/free_functions.hpp>
 
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <exception>
+#include <fstream>
 #include <iostream>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <source_location>
+#include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
-int main() {
-    const std::string version = campion::version();
-    if (version != CAMPION_EXPECTED_VERSION) {
-        std::cerr << "expected version " << CAMPION_EXPECTED_VERSION << ", got " << version << '\n';
-        return EXIT_FAILURE;
+// Only this test's build has this function: see `panic_injection` in src/lib.rs.
+extern "C" void campion_test_panic_on_next_call();
+
+namespace {
+
+namespace pbqp = campion::pbqp;
+using pbqp::BuildError;
+using pbqp::Config;
+using pbqp::SolveError;
+using pbqp::Status;
+
+constexpr double infinity = std::numeric_limits<double>::infinity();
+constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+
+static_assert(pbqp::INF == std::numeric_limits<int64_t>::max());
+
+int failures = 0;
+
+void expect(bool condition, std::source_location location = std::source_location::current()) {
+    if (!condition) {
+        std::cerr << location.file_name() << ':' << location.line() << ": check failed in " << location.function_name()
+                  << '\n';
+        ++failures;
     }
-    return EXIT_SUCCESS;
+}
+
+/// Returns the value of `result`, ending the test if it holds an error.
+template <typename T, typename E>
+T value_of(campion::diplomat::result<T, E> result, std::source_location location = std::source_location::current()) {
+    auto value = std::move(result).ok();
+    if (!value) {
+        std::cerr << location.file_name() << ':' << location.line() << ": expected a value\n";
+        std::exit(EXIT_FAILURE);
+    }
+    return std::move(*value);
+}
+
+template <typename Cost> struct CostType;
+
+template <> struct CostType<int64_t> {
+    using Builder = pbqp::Int64GraphBuilder;
+    static constexpr int64_t forbidden = pbqp::INF;
+    static int64_t parse(const std::string &token) { return std::llround(std::stod(token) * 1'000'000); }
+};
+
+template <> struct CostType<double> {
+    using Builder = pbqp::Float64GraphBuilder;
+    static constexpr double forbidden = infinity;
+    static double parse(const std::string &token) { return std::stod(token); }
+};
+
+template <typename Cost> std::vector<Cost> read_costs(std::istream &tokens) {
+    std::vector<Cost> costs;
+    for (std::string token; tokens >> token;) {
+        costs.push_back(CostType<Cost>::parse(token));
+    }
+    return costs;
+}
+
+/// Builds a graph from the `node` and inline `edge` lines of a `.pbqp` file.
+template <typename Cost> auto read_graph(const std::string &path) {
+    auto builder = CostType<Cost>::Builder::create();
+    std::vector<size_t> domain_sizes;
+    std::ifstream file(path);
+    expect(file.is_open());
+    for (std::string line; std::getline(file, line);) {
+        std::istringstream tokens(line);
+        std::string keyword;
+        tokens >> keyword;
+        if (keyword == "node") {
+            size_t node = 0;
+            tokens >> node;
+            const auto costs = read_costs<Cost>(tokens);
+            domain_sizes.push_back(costs.size());
+            value_of(builder->add_node(costs));
+        } else if (keyword == "edge") {
+            size_t first = 0;
+            size_t second = 0;
+            std::string storage;
+            tokens >> first >> second >> storage;
+            expect(storage == "inline");
+            const auto costs = read_costs<Cost>(tokens);
+            value_of(builder->add_edge(first, second, domain_sizes.at(first), domain_sizes.at(second), costs));
+        }
+    }
+    return value_of(builder->build());
+}
+
+/// Returns a builder with nodes 0 and 1, each with two options, and `double` costs.
+std::unique_ptr<pbqp::Float64GraphBuilder> float_builder() {
+    auto builder = pbqp::Float64GraphBuilder::create();
+    const std::array<double, 2> costs{};
+    value_of(builder->add_node(costs));
+    value_of(builder->add_node(costs));
+    return builder;
+}
+
+template <typename Graph> auto solve(const Graph &graph) {
+    return value_of(pbqp::solve(graph, Config::BruteForce, std::nullopt));
+}
+
+template <typename Result> bool has_assignment(const Result &result, const std::vector<size_t> &expected) {
+    const auto assignment = result.assignment();
+    return assignment.has_value() && std::vector<size_t>(assignment->begin(), assignment->end()) == expected;
+}
+
+template <typename Cost> void solves_the_cli_fixture(Cost expected_cost) {
+    const auto graph = read_graph<Cost>(CAMPION_TINY_FIXTURE);
+
+    const auto result = solve(*graph);
+
+    expect(result->status() == Status::Optimal);
+    expect(result->cost() == expected_cost);
+    expect(has_assignment(*result, {1, 1}));
+    expect(result->lower_bound() == result->cost());
+    expect(result->statistics().nodes == 4);
+    expect(result->statistics().elapsed >= 0.0);
+}
+
+template <typename Cost> void forbidden_cost_excludes_an_option_pair() {
+    auto builder = CostType<Cost>::Builder::create();
+    const std::array<Cost, 2> first_costs{0, 10};
+    const std::array<Cost, 2> second_costs{5, 0};
+    const auto first = value_of(builder->add_node(first_costs));
+    const auto second = value_of(builder->add_node(second_costs));
+    // Rows belong to `first`: the transpose of this matrix would allow [0, 1] at cost 0.
+    const std::array<Cost, 4> matrix{0, CostType<Cost>::forbidden, 0, 0};
+    value_of(builder->add_edge(first, second, 2, 2, matrix));
+
+    const auto result = solve(*value_of(builder->build()));
+
+    expect(result->status() == Status::Optimal);
+    expect(has_assignment(*result, {0, 0}));
+    expect(result->cost() == Cost{5});
+}
+
+template <typename Cost> void graph_with_only_forbidden_options_is_infeasible() {
+    auto builder = CostType<Cost>::Builder::create();
+    const std::array<Cost, 2> costs{CostType<Cost>::forbidden, CostType<Cost>::forbidden};
+    value_of(builder->add_node(costs));
+
+    const auto result = solve(*value_of(builder->build()));
+
+    expect(result->status() == Status::Infeasible);
+    expect(!result->assignment().has_value());
+    expect(!result->cost().has_value());
+    expect(!result->lower_bound().has_value());
+}
+
+void builder_refusals_are_typed() {
+    const std::array<double, 4> two_by_two{};
+    const std::array<double, 6> three_by_two{};
+    const std::array<double, 1> not_a_number{nan};
+    const std::array<double, 1> negative_infinity{-infinity};
+    const std::array<campion::diplomat::string_view_for_slice, 1> one_label{"only"};
+    const std::array<campion::diplomat::string_view_for_slice, 2> invalid_labels{"valid", "\xff"};
+
+    expect(float_builder()->add_node({}).err() == BuildError::EmptyDomain);
+    expect(float_builder()->add_node(not_a_number).err() == BuildError::InvalidCost);
+    expect(float_builder()->add_node(negative_infinity).err() == BuildError::InvalidCost);
+    expect(float_builder()->add_edge(0, 0, 2, 2, two_by_two).err() == BuildError::SelfEdge);
+    expect(float_builder()->add_edge(0, 2, 2, 2, two_by_two).err() == BuildError::UnknownNode);
+    expect(float_builder()->label_node(2, "unknown").err() == BuildError::UnknownNode);
+    expect(float_builder()->add_edge(0, 1, 2, 3, two_by_two).err() == BuildError::MatrixSize);
+    expect(float_builder()->add_edge(0, 1, 3, 2, three_by_two).err() == BuildError::MatrixShape);
+    expect(float_builder()->label_options(0, one_label).err() == BuildError::OptionLabelCount);
+    expect(float_builder()->label_node(0, "\xff").err() == BuildError::InvalidLabel);
+    expect(float_builder()->label_options(0, invalid_labels).err() == BuildError::InvalidLabel);
+}
+
+void build_refuses_costs_that_could_reach_infinity() {
+    auto builder = pbqp::Int64GraphBuilder::create();
+    const std::array<int64_t, 1> costs{4'611'686'018'427'387'904}; // 2^62
+    value_of(builder->add_node(costs));
+    value_of(builder->add_node(costs));
+
+    expect(builder->build().err() == BuildError::CostRange);
+    expect(builder->label_node(0, "gone").err() == BuildError::UnknownNode);
+}
+
+void build_empties_the_builder() {
+    auto builder = float_builder();
+    value_of(builder->build());
+
+    expect(builder->label_node(0, "gone").err() == BuildError::UnknownNode);
+    const std::array<double, 1> costs{1.0};
+    expect(builder->add_node(costs).ok() == size_t{0});
+    expect(value_of(builder->build())->node_count() == 1);
+}
+
+void solver_refuses_too_many_assignments() {
+    auto builder = pbqp::Int64GraphBuilder::create();
+    const std::array<int64_t, 2> costs{};
+    for (int node = 0; node < 31; ++node) {
+        value_of(builder->add_node(costs));
+    }
+    const auto graph = value_of(builder->build());
+
+    expect(pbqp::solve(*graph, Config::BruteForce, std::nullopt).err() == SolveError::TooManyAssignments);
+}
+
+void reaching_the_time_limit_is_a_result() {
+    const auto graph = value_of(float_builder()->build());
+
+    const auto result = value_of(pbqp::solve(*graph, Config::BruteForce, 0.0));
+
+    expect(result->status() == Status::Unknown);
+    expect(!result->assignment().has_value());
+}
+
+void invalid_time_limits_are_refused() {
+    const auto graph = value_of(float_builder()->build());
+
+    for (const double time_limit : {-1.0, nan, infinity}) {
+        expect(pbqp::solve(*graph, Config::BruteForce, time_limit).err() == SolveError::InvalidTimeLimit);
+    }
+}
+
+void labels_reach_the_graph() {
+    auto builder = float_builder();
+    const std::array<campion::diplomat::string_view_for_slice, 2> labels{"left", "right"};
+    value_of(builder->label_node(0, "first"));
+    value_of(builder->label_options(1, labels));
+
+    const auto graph = value_of(builder->build());
+
+    expect(graph->node_label(0) == "first");
+    expect(!graph->node_label(1).has_value());
+    expect(!graph->node_label(2).has_value());
+    expect(graph->option_label(1, 1) == "right");
+    expect(!graph->option_label(0, 0).has_value());
+    expect(!graph->option_label(1, 2).has_value());
+    expect(!graph->option_label(2, 0).has_value());
+}
+
+void empty_graph_has_an_empty_optimal_assignment() {
+    const auto graph = value_of(pbqp::Int64GraphBuilder::create()->build());
+
+    const auto result = solve(*graph);
+
+    expect(result->status() == Status::Optimal);
+    expect(result->cost() == 0);
+    expect(has_assignment(*result, {}));
+}
+
+void builder_panic_is_returned_as_an_error() {
+    auto builder = pbqp::Int64GraphBuilder::create();
+    const std::array<int64_t, 1> costs{1};
+
+    campion_test_panic_on_next_call();
+    expect(builder->add_node(costs).err() == BuildError::Panic);
+
+    expect(builder->add_node(costs).is_ok());
+}
+
+void solve_panic_is_returned_as_an_error() {
+    const auto graph = value_of(float_builder()->build());
+
+    campion_test_panic_on_next_call();
+    expect(pbqp::solve(*graph, Config::BruteForce, std::nullopt).err() == SolveError::Panic);
+
+    expect(solve(*graph)->status() == Status::Optimal);
+}
+
+} // namespace
+
+int main() try {
+    expect(campion::version() == CAMPION_EXPECTED_VERSION);
+
+    // The CLI's run record holds this cost at six digits.
+    solves_the_cli_fixture<int64_t>(1'750'000);
+    // Every cost in the fixture is a multiple of 0.25, so the sum is exact.
+    solves_the_cli_fixture<double>(1.75);
+
+    forbidden_cost_excludes_an_option_pair<int64_t>();
+    forbidden_cost_excludes_an_option_pair<double>();
+    graph_with_only_forbidden_options_is_infeasible<int64_t>();
+    graph_with_only_forbidden_options_is_infeasible<double>();
+    builder_refusals_are_typed();
+    build_refuses_costs_that_could_reach_infinity();
+    build_empties_the_builder();
+    solver_refuses_too_many_assignments();
+    reaching_the_time_limit_is_a_result();
+    invalid_time_limits_are_refused();
+    labels_reach_the_graph();
+    empty_graph_has_an_empty_optimal_assignment();
+    builder_panic_is_returned_as_an_error();
+    solve_panic_is_returned_as_an_error();
+
+    return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+    return EXIT_FAILURE;
 }

@@ -346,8 +346,36 @@ Questions 2 and 4 are still open.
    leave room to move them.
 3. **Bindings.** What is the Python package namespace (`campion.pbqp`?), and
    how are the i64 and f64 instantiations named across FFI?
-4. **Diplomat callbacks.** How much callback support does Diplomat 0.17
-   provide for the C++ backend? The C++ dyn escape hatch depends on it.
+4. **Diplomat callbacks.** Settled for Diplomat 0.17.0 and diplomat-runtime
+   0.16.1 by a prototype that went through the real generator and ran as C++23
+   under Apple clang (`structure-009`). The C++ dyn escape hatch can use
+   closures now, but not traits.
+   - **Closures work.** An `impl Fn` or `impl FnMut` parameter becomes a
+     `std::function` parameter. Closures with primitive, struct, `&str` and
+     `&[T]` parameters ran, returning nothing, a primitive, `Option` or
+     `Result`. The generator also accepts `&mut [T]` parameters and `'static`
+     slice returns. A closure with a `'static` bound can be stored in a Rust
+     opaque and called after the binding call returns.
+   - **Closure limits.** A `&[usize]` parameter generates C++ that does not
+     compile, because the runtime has no span conversion for `size_t`, so an
+     observer must receive an assignment as `&[u64]` or `&[u32]`. An `&Opaque`
+     parameter needs the config `unsafe_references_in_callbacks = true`.
+     Closures cannot return `Box<Opaque>` or owned slices, cannot nest, and
+     cannot be fields of Diplomat structs. `impl Fn + Send` is refused, so a
+     closure cannot cross threads. A C++ exception that leaves a closure
+     aborts the process.
+   - **Traits are not usable yet.** A bridge trait becomes an abstract C++
+     class passed as `std::unique_ptr`, and with warnings off one ran,
+     including a `Send` trait on another thread. But the base class has no
+     virtual destructor, so a subclass destructor never runs, and the header
+     fails `-Wall -Wextra -Wpedantic -Werror`. Two traits in one translation
+     unit redefine `general_destructor`, and trait methods cannot take
+     `&[usize]` either.
+
+   S2 can therefore give C++ `on_solution` and `on_bound` as closures, as long
+   as they run on the calling thread. Custom C++ branchers and heuristics stay
+   a stretch goal: closures can carry them on one thread, and parallel search
+   needs an upstream trait fix or plain `extern "C"` code.
 5. **Corpus storage.** Where do large corpora live: a separate data
    repository or release assets?
 

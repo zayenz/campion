@@ -84,6 +84,65 @@ without searching. Reaching `time_limit` is a result and not an exception, with
 the status `Status.Feasible` or `Status.Unknown`. Ctrl-C has no effect until a
 solve returns, so set `time_limit` for a large graph.
 
+## C++
+
+The headers under `campion/pbqp/` build a graph from spans and solve it, and
+`Campion::campion` is the CMake target to link. This is the same instance again:
+
+```cpp
+#include <campion/pbqp/Int64GraphBuilder.hpp>
+#include <campion/pbqp/free_functions.hpp>
+
+#include <array>
+#include <cstdint>
+#include <iostream>
+
+namespace pbqp = campion::pbqp;
+
+int main() {
+    auto builder = pbqp::Int64GraphBuilder::create();
+    const std::array<int64_t, 2> first_costs{150, 25};
+    const std::array<int64_t, 2> second_costs{50, 100};
+    const std::array<int64_t, 4> matrix{0, 200, 150, 50};
+    const auto first = builder->add_node(first_costs).ok().value();
+    const auto second = builder->add_node(second_costs).ok().value();
+    if (builder->add_edge(first, second, 2, 2, matrix).is_err()) {
+        return 1;
+    }
+    const auto graph = builder->build().ok().value();
+
+    const auto result = pbqp::solve(*graph, pbqp::Config::BruteForce, 60.0).ok().value();
+    if (result->status() == pbqp::Status::Optimal) {
+        std::cout << result->cost().value() << '\n';
+    }
+}
+```
+
+```text
+175
+```
+
+`Int64GraphBuilder` and `Float64GraphBuilder` choose the cost type, and each has
+its own graph and result classes. `add_edge` takes a matrix's `costs` in
+row-major order, with rows for the first node. To forbid a choice, use
+`pbqp::INF` with `int64_t` costs and `std::numeric_limits<double>::infinity()`
+with `double` costs. `INF` in a `double` array is an ordinary large number. An
+`int64_t` result is exact. A `double` `Status::Optimal` means best under
+floating-point arithmetic and is never certified. `Config::BruteForce` is a
+preview algorithm whose API may change.
+
+Campion's calls do not throw. A refused call returns a `result` holding a
+`BuildError` or `SolveError`. The example's `.value()` calls would throw
+`std::bad_optional_access` on a refusal, so check `is_ok()` where one is
+possible. Above `MAX_ASSIGNMENTS` `solve` returns
+`SolveError::TooManyAssignments` without searching, and an invalid time limit is
+`SolveError::InvalidTimeLimit`. An infeasible graph and a reached time limit are
+results, so read `status()`: `assignment()`, `cost()` and `lower_bound()` return
+`std::nullopt` when there is no value. `time_limit` is in seconds, and
+`std::nullopt` sets none. `statistics().elapsed` is also in seconds. The
+`Panic` errors report a bug in Campion, after which the builder or graph should
+be discarded.
+
 ## Measured results
 
 `benchmarks/results/pbqp-generated.jsonl` holds the recorded runs of

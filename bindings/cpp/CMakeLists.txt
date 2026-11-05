@@ -35,9 +35,14 @@ if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
 endif()
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+  corrosion_set_features(campion_ffi FEATURES panic-injection)
   add_executable(campion_smoke tests/smoke.cpp)
   target_link_libraries(campion_smoke PRIVATE Campion::campion)
-  target_compile_definitions(campion_smoke PRIVATE CAMPION_EXPECTED_VERSION="${PROJECT_VERSION}")
+  target_compile_definitions(
+    campion_smoke PRIVATE
+    CAMPION_EXPECTED_VERSION="${PROJECT_VERSION}"
+    CAMPION_TINY_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/../../crates/campion-pbqp/tests/fixtures/tiny.pbqp"
+  )
   set_target_properties(campion_smoke PROPERTIES CXX_EXTENSIONS OFF)
   if(MSVC)
     target_compile_options(campion_smoke PRIVATE /W4 /WX)
