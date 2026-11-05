@@ -24,6 +24,9 @@ macro_rules! checked_modules {
 checked_modules!(
     campion_pbqp::brute_force,
     campion_graph::brute_force,
+    campion_graph::cut,
+    campion_graph::cut_tree,
+    campion_graph::flow,
     campion_graph::spanning
 );
 

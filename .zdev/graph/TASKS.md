@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 35
-- Ready: 7
+- Ready: 6
 - Blocked: 12
-- Done: 16
+- Done: 17
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@
 | [graph-014](tasks/014-add-dinic-and-minimum-s-t-cuts.md) | Add Dinic and minimum s-t cuts | done | graph-007, graph-010, graph-006 |
 | [graph-015](tasks/015-add-stoer-wagner.md) | Add Stoer-Wagner | done | graph-014 |
 | [graph-016](tasks/016-add-the-gusfield-cut-tree-disjoint-paths-and-vertex-connecti.md) | Add the Gusfield cut tree, disjoint paths and vertex connectivity | done | graph-015 |
-| [graph-017](tasks/017-promote-flows-and-cuts-to-preview.md) | Promote flows and cuts to preview | ready | graph-016, graph-009 |
+| [graph-017](tasks/017-promote-flows-and-cuts-to-preview.md) | Promote flows and cuts to preview | done | graph-016, graph-009 |
 | [graph-018](tasks/018-add-edmonds-cardinality-blossom.md) | Add Edmonds' cardinality blossom | ready | graph-011 |
 | [graph-019](tasks/019-add-exact-halving-and-the-weighted-matching-checker.md) | Add exact halving and the weighted matching checker | ready | graph-011 |
 | [graph-020](tasks/020-implement-the-weighted-blossom.md) | Implement the weighted blossom | blocked | graph-018, graph-019, graph-013 |

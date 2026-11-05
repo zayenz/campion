@@ -1,9 +1,8 @@
 # Stoer-Wagner global minimum cut
 
-Maturity: on its way to preview. The module is `campion_graph::cut`, which is its final
-path, and its id in run records is `graph.stoer_wagner`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::graph::cut`. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_graph::cut`, reached through the facade as
+`campion::graph::cut`, and its id in run records is `graph.stoer_wagner`. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -167,17 +166,28 @@ let claimed = Solution::new(found.side, found.value).unwrap();
 assert_eq!(instance.check(&claimed), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-stoer-wagner.toml` holds three generated rings of cliques: 4 cliques of
-4 nodes, 20 of 20 and 40 of 25, with a 60-second time limit. To run it:
+These figures come from `benchmarks/graph-stoer-wagner.toml`, which has a 60-second time limit.
+They were measured at commit `5207f0d0` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
-just bench benchmarks/graph-stoer-wagner.toml
+just bench benchmarks/graph-stoer-wagner.toml > target/graph-stoer-wagner.jsonl
 ```
 
-No measured figures exist yet, because a recorded run must name a clean commit that
-already holds the algorithm. The task that promotes flows and cuts records them.
+| Instance | Nodes | Cut value | Microseconds |
+|---|---:|---:|---:|
+| `stoer-wagner-4x4-1` | 16 | 60 | 50.500 |
+| `stoer-wagner-20x20-1` | 400 | 24 | 49,199.750 |
+| `stoer-wagner-40x25-1` | 1,000 | 12 | 495,359.459 |
+
+All three runs finished with an optimal outcome and no contradiction.
+
+The manifest holds three generated rings of cliques: 4 cliques of 4 nodes, 20 of 20 and 40
+of 25.
 
 Clique edges weigh 100 to 1000, and the two bridges from each clique to the next weigh 1
 to 50. Every node's edges therefore outweigh any two links, so the cut splits the ring in

@@ -39,6 +39,27 @@ maturity = "preview"
 source = "Prim, Shortest connection networks and some generalizations, 1957"
 
 [[algorithm]]
+id = "graph.dinic"
+family = "graph"
+module = "campion_graph::flow"
+maturity = "preview"
+source = "Dinitz, Algorithm for solution of a problem of maximum flow in networks with power estimation, 1970"
+
+[[algorithm]]
+id = "graph.stoer_wagner"
+family = "graph"
+module = "campion_graph::cut"
+maturity = "preview"
+source = "Stoer and Wagner, A simple min-cut algorithm, 1997"
+
+[[algorithm]]
+id = "graph.cut_tree"
+family = "graph"
+module = "campion_graph::cut_tree"
+maturity = "preview"
+source = "Gusfield, Very simple methods for all pairs network flow analysis, 1990"
+
+[[algorithm]]
 id = "graph.brute_force"
 family = "graph"
 module = "campion_graph::brute_force"

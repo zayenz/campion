@@ -18,10 +18,12 @@ proofs. The first family is Partitioned Boolean Quadratic Programming (PBQP).
 
 Campion is at an early stage and has no stable API yet. Its algorithms at
 preview maturity are the
-[PBQP brute-force solver](docs/algorithms/pbqp-brute-force.md) and the minimum
+[PBQP brute-force solver](docs/algorithms/pbqp-brute-force.md), the minimum
 spanning forests of [Kruskal](docs/algorithms/graph-kruskal.md),
 [Filter-Kruskal](docs/algorithms/graph-filter-kruskal.md) and
-[Prim](docs/algorithms/graph-prim.md).
+[Prim](docs/algorithms/graph-prim.md), [Dinic](docs/algorithms/graph-dinic.md)
+maximum flow, the [Stoer-Wagner](docs/algorithms/graph-stoer-wagner.md) global
+minimum cut and the [Gusfield cut tree](docs/algorithms/graph-cut-tree.md).
 
 ## Layout
 

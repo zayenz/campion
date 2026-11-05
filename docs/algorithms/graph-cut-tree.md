@@ -1,11 +1,9 @@
 # Gusfield cut tree, disjoint paths and vertex connectivity
 
-Maturity: on its way to preview. The modules are `campion_graph::cut_tree` and
-`campion_graph::connectivity`, which are their final paths, and the cut tree's id in run
-records is `graph.cut_tree`. A later task records its benchmark results and adds its
-registry entry, so `algorithms.toml` does not list it yet. The facade reaches them as
-`campion::graph::cut_tree` and `campion::graph::connectivity`. They have no Python or C++
-interface yet.
+Maturity: preview. The modules are `campion_graph::cut_tree` and
+`campion_graph::connectivity`, reached through the facade as `campion::graph::cut_tree`
+and `campion::graph::connectivity`, and the cut tree's id in run records is
+`graph.cut_tree`. They have no Python or C++ interface yet.
 
 Only the cut tree is a solver with a command. Disjoint paths and vertex connectivity are
 library building blocks, which [their section](#disjoint-paths-and-vertex-connectivity)
@@ -216,19 +214,31 @@ assert_eq!(
 );
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-cut-tree.toml` holds three generated rings of cliques: 4 cliques of 4
-nodes, 20 of 20 and 40 of 25, with a 60-second time limit. They are the instances of the
-[Stoer-Wagner](graph-stoer-wagner.md) manifest, whose values the lightest tree edges
-repeat. To run it:
+These figures come from `benchmarks/graph-cut-tree.toml`, which has a 60-second time limit.
+They were measured at commit `5207f0d0` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
-just bench benchmarks/graph-cut-tree.toml
+just bench benchmarks/graph-cut-tree.toml > target/graph-cut-tree.jsonl
 ```
 
-No measured figures exist yet, because a recorded run must name a clean commit that
-already holds the algorithm. The task that promotes flows and cuts records them.
+| Instance | Tree edges | Total | Microseconds |
+|---|---:|---:|---:|
+| `cut-tree-4x4-1` | 15 | 19962 | 82.542 |
+| `cut-tree-20x20-1` | 399 | 3868830 | 15,235.708 |
+| `cut-tree-40x25-1` | 999 | 12582032 | 99,783.250 |
+
+All three runs finished with an optimal outcome and no contradiction. Disjoint paths and
+vertex connectivity have no solver id, so they were not measured.
+
+The manifest holds three generated rings of cliques: 4 cliques of 4 nodes, 20 of 20 and 40
+of 25. They are the instances of the [Stoer-Wagner](graph-stoer-wagner.md#measured-results)
+manifest, whose values the lightest tree edges repeat. On the two larger instances the
+cut tree took less time than Stoer-Wagner, and on the smallest it took more.
 
 The light edges of such a tree join cliques and its heavy edges lie within them, so nodes
 move between parents all through a solve. A search that never moves them returns a star

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-017"
 key = "promote-flows"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,11 +21,25 @@ Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `graph
 
 ## Done when
 
-- [ ] A clean run of the three flow and cut manifests gives lines with `dirty` false and no contradiction.
-- [ ] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] The documentation pages state the measured figures.
+- [x] A clean run of the three flow and cut manifests gives lines with `dirty` false and no contradiction.
+- [x] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] The documentation pages state the measured figures.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check graph`.
+
+## Result
+
+Dinic, Stoer-Wagner and the cut tree are preview algorithms: a clean run at 5207f0d gave nine lines with dirty false and no contradiction, algorithms.toml lists them, the registry test checks their modules, and the pages state the figures. Connectivity stays a library building block with no registry entry.
+
+Validation:
+
+- Clean run of the three manifests at 5207f0d: nine lines, dirty false, no contradiction
+- just rust passed
+- just check passed
+- just msrv passed
+- zdev check graph passed
+- git diff --check passed
+- Independent verifier passed; every page figure matches the records

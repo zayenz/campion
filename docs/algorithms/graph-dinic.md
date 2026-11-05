@@ -1,10 +1,8 @@
 # Dinic maximum flow and minimum s-t cuts
 
-Maturity: on its way to preview. The module is `campion_graph::flow`, which is its
-final path, and its id in run records is `graph.dinic`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it
-yet. The facade reaches it as `campion::graph::flow`. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_graph::flow`, reached through the facade as
+`campion::graph::flow`, and its id in run records is `graph.dinic`. It has no Python or
+C++ interface yet.
 
 ## What it does
 
@@ -205,17 +203,28 @@ let claimed = Solution::new(found.flows, found.value).unwrap();
 assert_eq!(instance.check(&claimed), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-dinic.toml` holds three generated grid networks of 4 × 4, 30 × 30 and
-100 × 100 nodes, with capacities from 1 to 1000 and a 60-second time limit. To run it:
+These figures come from `benchmarks/graph-dinic.toml`, which has a 60-second time limit.
+They were measured at commit `5207f0d0` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
-just bench benchmarks/graph-dinic.toml
+just bench benchmarks/graph-dinic.toml > target/graph-dinic.jsonl
 ```
 
-No measured figures exist yet, because a recorded run must name a clean commit that
-already holds the algorithm. The task that promotes flows and cuts records them.
+| Instance | Edges | Flow value | Microseconds |
+|---|---:|---:|---:|
+| `dinic-4x4-1` | 44 | 1281 | 35.541 |
+| `dinic-30x30-1` | 2,670 | 9004 | 2,749.083 |
+| `dinic-100x100-1` | 29,900 | 29706 | 86,432.458 |
+
+All three runs finished with an optimal outcome and no contradiction.
+
+The manifest holds three generated grid networks of 4 × 4, 30 × 30 and 100 × 100 nodes,
+with capacities from 1 to 1000.
 
 The source feeds the first column and the last column feeds the sink, along infinite
 edges, so every finite cut lies inside the grid and every instance is feasible. Edges run
