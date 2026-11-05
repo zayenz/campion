@@ -37,7 +37,7 @@ spanning forests of [Kruskal](docs/algorithms/graph-kruskal.md),
 | `crates/campion-testkit` | Unpublished test helpers shared by the families |
 | `bindings/python` | PyO3 extension (`campion-python`) and the typed `campion` Python package |
 | `bindings/cpp` | Diplomat bridge (`campion-ffi`), generated header-only C++ API and CMake project |
-| `benchmarks/` | Instance manifests for `campion-bench`, and recorded results in `benchmarks/results/` |
+| `benchmarks/` | Instance manifests for `campion-bench` |
 | `docs/` | [Architecture](docs/architecture.md), [decision records](docs/adr/README.md) and algorithm pages in `docs/algorithms/` |
 | `.zdev/` | Briefs and tasks, starting with the PBQP solver plan |
 | `assets/` | Logo, icons and social preview |

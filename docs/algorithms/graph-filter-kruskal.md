@@ -62,17 +62,14 @@ assert_eq!(forest.weight, 3);
 
 ## Measured results
 
-`benchmarks/results/graph-filter-kruskal.jsonl` holds the recorded runs of
-`benchmarks/graph-filter-kruskal.toml`, which has a 60-second time limit. They were
-measured at commit `92d57649` on an Apple M1 Max with 10 logical cores and
-64 GiB of memory, running macOS. The time is that of the solve alone, from one
-run of each instance. To regenerate them, run this from a clean checkout, and
-write outside the repository so that the lines do not say the checkout was
-dirty.
+These figures come from `benchmarks/graph-filter-kruskal.toml`, which has a
+60-second time limit. They were measured at commit `92d57649` on an Apple M1 Max
+with 10 logical cores and 64 GiB of memory, running macOS. The time is that of the
+solve alone, from one run of each instance. To reproduce them, run this from a clean
+checkout. The output is evidence, so it is not committed.
 
 ```sh
-just bench benchmarks/graph-filter-kruskal.toml > /tmp/graph-filter-kruskal.jsonl
-mv /tmp/graph-filter-kruskal.jsonl benchmarks/results/
+just bench benchmarks/graph-filter-kruskal.toml > target/graph-filter-kruskal.jsonl
 ```
 
 | Instance | Forest edges | Weight | Microseconds |

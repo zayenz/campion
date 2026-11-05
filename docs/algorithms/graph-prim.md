@@ -85,17 +85,14 @@ assert_eq!(forest.weight, 3);
 
 ## Measured results
 
-`benchmarks/results/graph-prim.jsonl` holds the recorded runs of
-`benchmarks/graph-prim.toml`, which has a 60-second time limit. They were
-measured at commit `92d57649` on an Apple M1 Max with 10 logical cores and
-64 GiB of memory, running macOS. The time is that of the solve alone, from one
-run of each instance. To regenerate them, run this from a clean checkout, and
-write outside the repository so that the lines do not say the checkout was
-dirty.
+These figures come from `benchmarks/graph-prim.toml`, which has a 60-second time
+limit. They were measured at commit `92d57649` on an Apple M1 Max with 10 logical
+cores and 64 GiB of memory, running macOS. The time is that of the solve alone, from
+one run of each instance. To reproduce them, run this from a clean checkout. The
+output is evidence, so it is not committed.
 
 ```sh
-just bench benchmarks/graph-prim.toml > /tmp/graph-prim.jsonl
-mv /tmp/graph-prim.jsonl benchmarks/results/
+just bench benchmarks/graph-prim.toml > target/graph-prim.jsonl
 ```
 
 | Instance | Forest edges | Weight | Microseconds |

@@ -145,16 +145,13 @@ be discarded.
 
 ## Measured results
 
-`benchmarks/results/pbqp-generated.jsonl` holds the recorded runs of
-`benchmarks/pbqp-generated.toml`, which has a 60-second time limit. They were
-measured at commit `344d7dc9` on an Apple M1 Max with 10 logical cores and
-64 GiB of memory, running macOS. To regenerate them, run this from a clean
-checkout. Writing to the results file directly would change a tracked file
-before the run starts, and the lines would say the checkout was dirty.
+These figures come from `benchmarks/pbqp-generated.toml`, which has a 60-second
+time limit. They were measured at commit `344d7dc9` on an Apple M1 Max with 10
+logical cores and 64 GiB of memory, running macOS. To reproduce them, run this
+from a clean checkout. The output is evidence, so it is not committed.
 
 ```sh
-just bench > /tmp/pbqp-generated.jsonl
-mv /tmp/pbqp-generated.jsonl benchmarks/results/
+just bench > target/pbqp-generated.jsonl
 ```
 
 | Instance | Assignments | Optimum | Seconds |

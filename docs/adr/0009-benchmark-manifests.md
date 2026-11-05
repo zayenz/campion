@@ -39,7 +39,9 @@ Instances are fetched or materialised into a local cache, `target/bench-cache`
 by default, and never committed, apart from tiny test instances. Results are
 JSON lines, compared between commits. Each line nests the run record in a
 wrapper with the entry's name, its known value, any contradiction, the commit
-and the hardware. Benchmarks are not part of ordinary CI.
+and the hardware. Results are evidence and are not committed either, because a
+certificate per line makes them large: a documentation page states the measured
+figures and their commit. Benchmarks are not part of ordinary CI.
 
 ## Consequences
 

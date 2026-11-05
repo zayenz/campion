@@ -290,14 +290,8 @@ mod tests {
 
     use super::*;
     use crate::cache::Cache;
-    use crate::environment::Hardware;
-    use crate::record::BenchRecord;
 
     const DIGEST: &str = "bf9ab5d802ad4b834ed9da78dad79c18c8bbf0bb6e597131e93e762207aa2f3f";
-
-    /// A results file stays below this size, and timing at larger sizes belongs
-    /// in divan.
-    const MAX_RESULTS_BYTES: usize = 1_000_000;
 
     fn entry(name: &str, sha256: &str) -> Entry {
         Entry {
@@ -363,17 +357,17 @@ mod tests {
     }
 
     #[test]
-    fn the_kruskal_manifest_holds_checked_results_within_the_size_limit() {
+    fn the_kruskal_manifest_holds_checked_results() {
         assert_spanning_manifest_holds("graph-kruskal", &Kruskal);
     }
 
     #[test]
-    fn the_filter_kruskal_manifest_holds_checked_results_within_the_size_limit() {
+    fn the_filter_kruskal_manifest_holds_checked_results() {
         assert_spanning_manifest_holds("graph-filter-kruskal", &FilterKruskal);
     }
 
     #[test]
-    fn the_prim_manifest_holds_checked_results_within_the_size_limit() {
+    fn the_prim_manifest_holds_checked_results() {
         assert_spanning_manifest_holds("graph-prim", &Prim);
     }
 
@@ -386,8 +380,6 @@ mod tests {
         assert_eq!(manifest.solver, adapter.solver().id);
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
         let cache = Cache::new(directory.clone());
-        let hardware = Hardware::capture();
-        let mut results_bytes = 0;
         let mut oracle_checks = 0;
 
         for entry in &manifest.instances {
@@ -395,8 +387,6 @@ mod tests {
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
-            let line = BenchRecord::new(entry, None, &hardware, None, &record);
-            results_bytes += serde_json::to_string(&line).unwrap().len();
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -422,20 +412,17 @@ mod tests {
             }
         }
         assert!(oracle_checks > 0);
-        assert!(results_bytes < MAX_RESULTS_BYTES, "{results_bytes}");
         fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
-    fn the_hopcroft_karp_manifest_holds_checked_results_within_the_size_limit() {
+    fn the_hopcroft_karp_manifest_holds_checked_results() {
         let name = "graph-hopcroft-karp";
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
         assert_eq!(manifest.solver, HopcroftKarp.solver().id);
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
         let cache = Cache::new(directory.clone());
-        let hardware = Hardware::capture();
-        let mut results_bytes = 0;
         let mut oracle_checks = 0;
         let mut search_phases = 0;
 
@@ -444,8 +431,6 @@ mod tests {
             let record = run(&HopcroftKarp, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
-            let line = BenchRecord::new(entry, None, &hardware, None, &record);
-            results_bytes += serde_json::to_string(&line).unwrap().len();
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -478,20 +463,17 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         assert!(search_phases > 0, "the minimum-degree start solved every entry");
-        assert!(results_bytes < MAX_RESULTS_BYTES, "{results_bytes}");
         fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
-    fn the_assignment_manifest_holds_checked_results_within_the_size_limit() {
+    fn the_assignment_manifest_holds_checked_results() {
         let name = "graph-assignment";
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
         assert_eq!(manifest.solver, ShortestAugmentingPath.solver().id);
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
         let cache = Cache::new(directory.clone());
-        let hardware = Hardware::capture();
-        let mut results_bytes = 0;
         let mut oracle_checks = 0;
 
         for entry in &manifest.instances {
@@ -499,8 +481,6 @@ mod tests {
             let record = run(&ShortestAugmentingPath, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
-            let line = BenchRecord::new(entry, None, &hardware, None, &record);
-            results_bytes += serde_json::to_string(&line).unwrap().len();
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -539,7 +519,6 @@ mod tests {
             }
         }
         assert!(oracle_checks > 0);
-        assert!(results_bytes < MAX_RESULTS_BYTES, "{results_bytes}");
         fs::remove_dir_all(directory).unwrap();
     }
 }

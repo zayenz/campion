@@ -41,7 +41,7 @@ Observable success:
 | P2: DAGs | Shortest and longest paths in topological order |
 | P3: all pairs | Floyd-Warshall for dense graphs, Johnson for sparse ones |
 | P4: contraction hierarchies | Preprocessing and bidirectional query |
-| Promotion | Recorded results and registry entries |
+| Promotion | Measured figures and registry entries |
 | P5: reach | Python and C++ bindings |
 
 Later, when a consumer asks: A*, bidirectional Dijkstra as a public algorithm,

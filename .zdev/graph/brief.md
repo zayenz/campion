@@ -117,7 +117,7 @@ generic interface therefore buys a copy and a set of trait bounds.
 | G4: general cardinality matching | Edmonds with union-find and implicit blossoms, warm start, Gallai-Edmonds witness |
 | G5: general weighted matching | Galil's O(n³) weighted blossom, `maxcardinality`, minimum-weight perfect wrapper, dual certificate |
 | G6: directed | Iterative Tarjan SCC, condensation, topological order with a cycle witness; Tarjan arborescence with duals |
-| Promotion | One task per stage records results and adds registry entries |
+| Promotion | One task per stage states measured figures and adds registry entries |
 | G7: reach | Python and C++ bindings, a task per stage and language; Tier 2 cross-checks |
 
 G1, G2 and G3 are independent once G0 and the first algorithm are in. G4 builds
@@ -150,9 +150,9 @@ connectivity, and stable matching (neither a graph nor a `Cost` problem).
 - **Maturity.** These are known algorithms, so they go straight to preview at
   their final module path, with no stay in `experimental::`. An algorithm task
   delivers the library code, tests, adapter, command, manifest and documentation
-  page. Recorded results must name a clean commit that already holds the
-  algorithm, so a later promotion task per stage records them and adds the
-  registry entries, as `structure-007` did. Preview's cross-check is a second
+  page. Measured figures must come from a clean commit that already holds the
+  algorithm, so a later promotion task per stage states them on its pages and adds
+  the registry entries, as `graph-009` did. Preview's cross-check is a second
   algorithm in the crate where one exists. Building blocks that solve no problem
   of their own, such as union-find, BFS and components, have no registry entry
   or command. The brute-force oracles sit at `campion_graph::brute_force`, an
@@ -171,7 +171,7 @@ connectivity, and stable matching (neither a graph nor a `Cost` problem).
   solver, not solvers of their own. A manifest has no solver parameters, so it
   measures the default mode and tests cover the others.
 - **Benchmarks.** One manifest per solver, `benchmarks/graph-<solver>.toml`,
-  because a manifest names one solver and a results file is never rewritten.
+  because a manifest names one solver.
   Manifests use `known.optimum` only, because `best_bound` assumes minimising,
   and every instance must be feasible, because `Known` treats infeasible as a
   contradiction. A manifest holds at least three generated instances of rising
@@ -179,8 +179,8 @@ connectivity, and stable matching (neither a graph nor a `Cost` problem).
   the oracle for small entries, otherwise the solver's own result accepted by its
   checker, which catches regressions as in `pbqp-generated.toml`. A results line
   holds the whole certificate: edge ids, a label per node, or a distance matrix.
-  Sizes keep a results file under 1 MB, and timing at larger sizes belongs in
-  divan.
+  Results are evidence and are not committed: the documentation page states the
+  figures and their commit. Timing at larger sizes belongs in divan.
 - **Recorded cost.** The cost in a run record is the problem's objective value,
   whichever direction it runs: forest weight, matching size or weight, assignment
   cost, flow or cut value, arborescence weight. A problem with no single
