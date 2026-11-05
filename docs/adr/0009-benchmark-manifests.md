@@ -13,8 +13,14 @@ committing large corpora ([Benchmarking](../architecture.md#benchmarking)).
 
 Microbenchmarks use divan in each crate's `benches/`. Solver benchmarks run
 through the unpublished `campion-bench` over instance sets declared in TOML
-manifests, giving each instance's source, checksum and known optimum or best
-bound, and one time limit for the set.
+manifests, giving the id of the one solver that runs the set, each instance's
+source, checksum and known optimum or best bound, and one time limit for the
+set.
+
+The `solver` field is required, and `campion-bench` refuses a missing or unknown
+id before it fetches anything. It holds the id that run records show, such as
+`pbqp.brute_force`, and `campion-bench` maps it to an adapter in one `match`, so
+comparing solvers takes one manifest per solver.
 
 A source is a URL, which `curl` fetches, or a generator with its parameters
 and seed. A checksum covers the file as fetched or generated, before

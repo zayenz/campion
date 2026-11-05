@@ -8,11 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
 
-use campion_pbqp::formats;
 use campion_runner::sha256_hex;
 
 use crate::BenchError;
-use crate::manifest::{Entry, GeneratedUniform, Source};
+use crate::manifest::{Entry, Source};
 
 /// A directory of verified instance files.
 pub struct Cache {
@@ -50,7 +49,7 @@ impl Cache {
                 name: entry.name.clone(),
                 reason,
             })?,
-            Source::Uniform(generator) => materialise(generator, &entry.name, &part)?,
+            Source::Uniform(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {
@@ -95,13 +94,11 @@ fn fetch(url: &str, part: &Path) -> Result<(), String> {
     }
 }
 
-/// Generates the instance and writes it to the file at `part` in `.pbqp` form.
-fn materialise(generator: &GeneratedUniform, name: &str, part: &Path) -> Result<(), BenchError> {
-    let instance = generator.generate().map_err(|source| BenchError::Generate {
+/// Writes a generator's file to `part`, or reports why it gave none.
+fn materialise(generated: Result<Vec<u8>, String>, name: &str, part: &Path) -> Result<(), BenchError> {
+    let file = generated.map_err(|reason| BenchError::Generate {
         name: name.to_owned(),
-        source,
+        reason,
     })?;
-    let mut bytes = Vec::new();
-    formats::pbqp::write(&instance, &mut bytes).expect("writing to a vector cannot fail");
-    fs::write(part, bytes).map_err(|source| cache_error(part, source))
+    fs::write(part, file).map_err(|source| cache_error(part, source))
 }

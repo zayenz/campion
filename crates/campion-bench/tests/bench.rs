@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 const ERROR_EXIT: i32 = 1;
 const CONTRADICTION_EXIT: i32 = 3;
 
+const SOLVER: &str = "pbqp.brute_force";
+
 /// The digest of `tiny.pbqp.gz` as stored, and of its decompressed content.
 const TINY_GZ_DIGEST: &str = "bf9ab5d802ad4b834ed9da78dad79c18c8bbf0bb6e597131e93e762207aa2f3f";
 const TINY_DIGEST: &str = "d4db90423efc2f0a358cf84bcf7e2076229b01b319aa13448f811642ed6969b4";
@@ -51,8 +53,16 @@ fn generated_entry(sha256: &str, known: &str) -> String {
 
 /// Returns a command that runs `entries` in `directory`, with its cache there.
 fn bench(directory: &Path, entries: &str) -> Command {
+    bench_manifest(
+        directory,
+        &format!("solver = \"{SOLVER}\"\ntime_limit_seconds = 60\n{entries}"),
+    )
+}
+
+/// Returns a command that runs the manifest `text` in `directory`.
+fn bench_manifest(directory: &Path, text: &str) -> Command {
     let manifest = directory.join("manifest.toml");
-    fs::write(&manifest, format!("time_limit_seconds = 60\n{entries}")).unwrap();
+    fs::write(&manifest, text).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_campion-bench"));
     command
         .arg(manifest)
@@ -117,6 +127,7 @@ fn runs_url_and_generated_entries_offline() {
     assert_eq!(generated["run"]["instance"]["sha256"], GENERATED_DIGEST);
 
     for record in &records {
+        assert_eq!(record["run"]["solver"]["id"], SOLVER);
         assert!(record["commit"]["id"].is_string(), "{record}");
         assert!(record["commit"]["dirty"].is_boolean(), "{record}");
         assert_eq!(record["hardware"]["os"], std::env::consts::OS);
@@ -130,6 +141,38 @@ fn runs_url_and_generated_entries_offline() {
     let cached = bench(&directory, &entries).output().unwrap();
     assert_eq!(cached.status.code(), Some(0), "{}", text(&cached.stderr));
     assert_eq!(lines(&cached).len(), 2);
+}
+
+#[test]
+fn an_unknown_solver_stops_the_run_before_any_instance_is_generated() {
+    let directory = scratch("unknown-solver");
+    let entries = generated_entry(GENERATED_DIGEST, "");
+    let manifest = format!("solver = \"pbqp.missing\"\ntime_limit_seconds = 60\n{entries}");
+
+    let output = bench_manifest(&directory, &manifest).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(
+        error.contains("manifest.toml: the solver 'pbqp.missing' is unknown"),
+        "{error}"
+    );
+    assert!(!directory.join("cache").exists());
+}
+
+#[test]
+fn a_manifest_without_a_solver_is_refused() {
+    let directory = scratch("missing-solver");
+    let entries = generated_entry(GENERATED_DIGEST, "");
+    let manifest = format!("time_limit_seconds = 60\n{entries}");
+
+    let output = bench_manifest(&directory, &manifest).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.contains("missing field `solver`"), "{error}");
 }
 
 #[test]

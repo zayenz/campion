@@ -1,8 +1,9 @@
 //! Instance manifests.
 //!
-//! A manifest is a TOML file with a time limit and a list of instances:
+//! A manifest is a TOML file with a solver, a time limit and a list of instances:
 //!
 //! ```toml
+//! solver = "pbqp.brute_force"
 //! time_limit_seconds = 60
 //!
 //! [[instance]]
@@ -24,6 +25,9 @@
 //! source = { url = "https://example.org/public.pbqp.gz" }
 //! ```
 //!
+//! - `solver` is the id of the one solver that runs every entry, as a run record
+//!   shows it. It is required, and `campion-bench` refuses an id it does not
+//!   know.
 //! - `time_limit_seconds` is the limit of every run, so that a set has the one
 //!   fixed limit that PAR2 needs.
 //! - `name` is the file name in the cache, with its format and compression
@@ -47,8 +51,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use campion_core::Limits;
+use campion_pbqp::formats;
 use campion_pbqp::generators::{Uniform, uniform};
-use campion_pbqp::{BuildError, Instance};
 use serde::Deserialize;
 
 use crate::BenchError;
@@ -58,6 +62,8 @@ use crate::known::Known;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
+    /// The id of the solver that runs every entry.
+    pub solver: String,
     time_limit_seconds: u64,
     #[serde(rename = "instance")]
     pub instances: Vec<Entry>,
@@ -120,6 +126,11 @@ impl Entry {
 }
 
 /// Where an instance file comes from.
+///
+/// To add a generator, add a variant with a struct of its seed and parameters.
+/// Give the struct a `generate` method that returns the file's bytes, as
+/// [`GeneratedUniform::generate`] does, and call it from a new arm in
+/// [`Cache::instance`](crate::cache::Cache::instance).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
@@ -142,9 +153,10 @@ pub struct GeneratedUniform {
 }
 
 impl GeneratedUniform {
-    /// Generates the instance. Its costs are the draws themselves, and another
-    /// scale would change the file and so the entry's checksum.
-    pub fn generate(&self) -> Result<Instance<i64>, BuildError> {
+    /// Generates the instance and returns its `.pbqp` file, or the reason the
+    /// parameters give no instance. Its costs are the draws themselves, and
+    /// another scale would change the file and so the entry's checksum.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
         let parameters = Uniform {
             nodes: self.nodes,
             max_options: self.max_options,
@@ -152,7 +164,10 @@ impl GeneratedUniform {
             forbidden_percent: self.forbidden_percent,
             max_magnitude: self.max_magnitude,
         };
-        uniform(&parameters, self.seed, |draw| draw)
+        let instance = uniform(&parameters, self.seed, |draw| draw).map_err(|error| error.to_string())?;
+        let mut file = Vec::new();
+        formats::pbqp::write(&instance, &mut file).expect("writing to a vector cannot fail");
+        Ok(file)
     }
 }
 
@@ -199,7 +214,7 @@ mod tests {
     fn a_source_is_a_url_or_a_generator_and_never_both() {
         let manifest = |source: &str| {
             format!(
-                "time_limit_seconds = 1\n[[instance]]\nname = \"a.pbqp\"\nsha256 = \"{DIGEST}\"\nsource = {source}\n"
+                "solver = \"s\"\ntime_limit_seconds = 1\n[[instance]]\nname = \"a.pbqp\"\nsha256 = \"{DIGEST}\"\nsource = {source}\n"
             )
         };
         let uniform = "uniform = { seed = 1, nodes = 2, max_options = 2, edge_percent = 50, \

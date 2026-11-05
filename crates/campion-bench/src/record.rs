@@ -1,6 +1,5 @@
 //! The JSON line of one benchmark run.
 
-use campion_pbqp::Assignment;
 use campion_runner::RunRecord;
 use serde::Serialize;
 
@@ -56,23 +55,23 @@ const SCHEMA_VERSION: u32 = 1;
 /// `memory_bytes` on a system that does not report them, and `known` and
 /// `contradiction`.
 #[derive(Debug, Serialize)]
-pub struct BenchRecord<'a> {
+pub struct BenchRecord<'a, A> {
     schema_version: u32,
     name: &'a str,
     commit: Option<&'a Commit>,
     hardware: &'a Hardware,
     known: Option<&'a Known>,
     contradiction: Option<&'a str>,
-    run: &'a RunRecord<Assignment>,
+    run: &'a RunRecord<A>,
 }
 
-impl<'a> BenchRecord<'a> {
+impl<'a, A> BenchRecord<'a, A> {
     pub fn new(
         entry: &'a Entry,
         commit: Option<&'a Commit>,
         hardware: &'a Hardware,
         contradiction: Option<&'a str>,
-        run: &'a RunRecord<Assignment>,
+        run: &'a RunRecord<A>,
     ) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,

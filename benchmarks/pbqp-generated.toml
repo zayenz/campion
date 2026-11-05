@@ -11,6 +11,7 @@
 # A change to either must update this file in the same commit, and earlier
 # results are then not comparable.
 
+solver = "pbqp.brute_force"
 time_limit_seconds = 60
 
 [[instance]]

@@ -1,4 +1,5 @@
-//! The `campion-bench` binary, which runs a solver over a manifest of instances.
+//! The `campion-bench` binary, which runs the solver that a manifest names over
+//! the manifest's instances.
 //!
 //! Every solve goes through `campion-runner`, so that a benchmark run and a
 //! command-line run of a solver behave alike. Each entry of the [manifest]
@@ -16,9 +17,8 @@ use std::iter::zip;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_pbqp::BuildError;
 use campion_pbqp::runner::BruteForce;
-use campion_runner::{RunError, run};
+use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
 
 use cache::Cache;
@@ -67,11 +67,34 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs every entry of the manifest and writes one line each to `out`. Returns
-/// how many results contradict the manifest.
+/// Runs the solver that the manifest names and writes one line per entry to
+/// `out`. Returns how many results contradict the manifest.
+///
+/// To add a solver, add an arm to the `match` below that maps its id to its
+/// adapter, whose [`Adapter::solver`] reports the same id. The adapter's cost must
+/// be `i64`, and a new family's crate must become a dependency of this one. If
+/// the solver's instances are generated, add a generator to
+/// [`Source`](manifest::Source) too.
 fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     let manifest = Manifest::load(&cli.manifest)?;
     let cache = Cache::new(cli.cache.clone());
+    match manifest.solver.as_str() {
+        "pbqp.brute_force" => run_entries(&BruteForce::<i64>::default(), &manifest, &cache, out),
+        unknown => Err(BenchError::Manifest {
+            path: cli.manifest.clone(),
+            reason: format!("the solver '{unknown}' is unknown"),
+        }),
+    }
+}
+
+/// Runs `adapter` on every entry of the manifest and writes one line each to
+/// `out`. Returns how many results contradict the manifest.
+fn run_entries<A: Adapter<Cost = i64>>(
+    adapter: &A,
+    manifest: &Manifest,
+    cache: &Cache,
+    out: &mut impl Write,
+) -> Result<usize, BenchError> {
     let paths = manifest
         .instances
         .iter()
@@ -82,11 +105,10 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     warn_about(commit.as_ref());
     let hardware = Hardware::capture();
 
-    let adapter = BruteForce::<i64>::default();
     let limits = manifest.limits();
     let mut contradictions = 0;
     for (entry, path) in zip(&manifest.instances, &paths) {
-        let record = run(&adapter, path, limits).map_err(|source| BenchError::Run {
+        let record = run(adapter, path, limits).map_err(|source| BenchError::Run {
             name: entry.name.clone(),
             source,
         })?;
@@ -120,7 +142,7 @@ enum BenchError {
     /// The source of an entry could not be fetched.
     Fetch { name: String, reason: String },
     /// The parameters of a generated entry give no instance.
-    Generate { name: String, source: BuildError },
+    Generate { name: String, reason: String },
     /// A fetched or generated file does not match the entry's checksum.
     Checksum {
         name: String,
@@ -148,7 +170,7 @@ impl Display for BenchError {
             }
             Self::Cache { path, source } => write!(formatter, "cannot use the cache at {}: {source}", path.display()),
             Self::Fetch { name, reason } => write!(formatter, "cannot fetch {name}: {reason}"),
-            Self::Generate { name, source } => write!(formatter, "cannot generate {name}: {source}"),
+            Self::Generate { name, reason } => write!(formatter, "cannot generate {name}: {reason}"),
             Self::Checksum { name, expected, actual } => {
                 write!(
                     formatter,
@@ -175,9 +197,12 @@ impl Error for BenchError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Cache { source, .. } | Self::Output(source) => Some(source),
-            Self::Generate { source, .. } => Some(source),
             Self::Run { source, .. } => Some(source),
-            Self::Manifest { .. } | Self::Fetch { .. } | Self::Checksum { .. } | Self::CachedChecksum { .. } => None,
+            Self::Manifest { .. }
+            | Self::Fetch { .. }
+            | Self::Generate { .. }
+            | Self::Checksum { .. }
+            | Self::CachedChecksum { .. } => None,
         }
     }
 }
