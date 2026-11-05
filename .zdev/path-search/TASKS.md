@@ -14,6 +14,6 @@
 | [path-search-003](tasks/003-add-shortest-and-longest-paths-in-dags.md) | Add shortest and longest paths in DAGs | blocked | path-search-002, graph-024 (graph: open) |
 | [path-search-004](tasks/004-add-all-pairs-shortest-paths.md) | Add all-pairs shortest paths | blocked | path-search-002 |
 | [path-search-005](tasks/005-add-contraction-hierarchies.md) | Add contraction hierarchies | blocked | path-search-001 |
-| [path-search-006](tasks/006-promote-path-search-to-preview.md) | Promote path search to preview | blocked | path-search-001, path-search-002, path-search-003, path-search-004, path-search-005, graph-009 (graph: open) |
+| [path-search-006](tasks/006-promote-path-search-to-preview.md) | Promote path search to preview | blocked | path-search-001, path-search-002, path-search-003, path-search-004, path-search-005, graph-009 (graph: done) |
 | [path-search-007](tasks/007-reach-path-search-from-python.md) | Reach path search from Python | blocked | path-search-006, graph-029 (graph: open) |
 | [path-search-008](tasks/008-reach-path-search-from-c.md) | Reach path search from C++ | blocked | path-search-006, graph-030 (graph: open) |

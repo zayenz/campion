@@ -16,9 +16,12 @@ with Python and C++ bindings. The name is a meadow flower and a backronym:
 Campion covers combinatorial optimisation, graphs and inference, and later
 proofs. The first family is Partitioned Boolean Quadratic Programming (PBQP).
 
-Campion is at an early stage and has no stable API yet. Its one algorithm so
-far is the [PBQP brute-force solver](docs/algorithms/pbqp-brute-force.md), at
-preview maturity.
+Campion is at an early stage and has no stable API yet. Its algorithms at
+preview maturity are the
+[PBQP brute-force solver](docs/algorithms/pbqp-brute-force.md) and the minimum
+spanning forests of [Kruskal](docs/algorithms/graph-kruskal.md),
+[Filter-Kruskal](docs/algorithms/graph-filter-kruskal.md) and
+[Prim](docs/algorithms/graph-prim.md).
 
 ## Layout
 
@@ -28,6 +31,7 @@ preview maturity.
 | `crates/campion-bench` | The `campion-bench` benchmark harness |
 | `crates/campion-cli` | The `campion` binary |
 | `crates/campion-core` | Rust core library |
+| `crates/campion-graph` | Graph data structures and graph algorithms |
 | `crates/campion-pbqp` | PBQP model and builder |
 | `crates/campion-runner` | Uniform solver runner and JSON run record |
 | `crates/campion-testkit` | Unpublished test helpers shared by the families |

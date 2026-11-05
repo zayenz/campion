@@ -7,7 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "Graph data structures and graph algorithms for Campion"
 readme = "../../README.md"
-publish = false
 
 [features]
 default = ["formats"]

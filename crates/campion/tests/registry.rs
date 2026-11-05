@@ -21,7 +21,11 @@ macro_rules! checked_modules {
     };
 }
 
-checked_modules!(campion_pbqp::brute_force, campion_graph::brute_force);
+checked_modules!(
+    campion_pbqp::brute_force,
+    campion_graph::brute_force,
+    campion_graph::spanning
+);
 
 #[derive(Deserialize)]
 struct Registry {

@@ -9,7 +9,7 @@ description = "Combinatorial algorithms and solvers"
 readme = "../../README.md"
 
 [features]
-default = ["pbqp"]
+default = ["graph", "pbqp"]
 graph = ["dep:campion-graph"]
 pbqp = ["dep:campion-pbqp"]
 
@@ -18,8 +18,6 @@ campion-graph = { path = "../campion-graph", optional = true }
 campion-pbqp = { path = "../campion-pbqp", optional = true }
 
 [dev-dependencies]
-# Turns on `graph` for every test run, so that `just rust` covers it.
-campion = { path = ".", features = ["graph"] }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-pbqp = { path = "../campion-pbqp", default-features = false }
 serde = { version = "1", features = ["derive"] }

@@ -1,10 +1,9 @@
 # Prim's minimum spanning forest
 
-Maturity: on its way to preview. The functions are
-`campion_graph::spanning::prim` and `campion_graph::spanning::dense_prim`, which
-are their final paths, and the id of `prim` in run records is `graph.prim`. A later
-task records its benchmark results and adds its registry entry, so
-`algorithms.toml` does not list it yet. It has no Python or C++ interface yet.
+Maturity: preview. The functions are `campion_graph::spanning::prim` and
+`campion_graph::spanning::dense_prim`, reached through the facade under
+`campion::graph::spanning`, and the id of `prim` in run records is `graph.prim`.
+It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -84,15 +83,31 @@ assert_eq!(forest.parents, [None, Some(NodeId::new(2)), Some(NodeId::new(0))]);
 assert_eq!(forest.weight, 3);
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-prim.toml` holds the instances of
-`benchmarks/graph-kruskal.toml`, so the two can be compared. To run it:
+`benchmarks/results/graph-prim.jsonl` holds the recorded runs of
+`benchmarks/graph-prim.toml`, which has a 60-second time limit. They were
+measured at commit `92d57649` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one
+run of each instance. To regenerate them, run this from a clean checkout, and
+write outside the repository so that the lines do not say the checkout was
+dirty.
 
 ```sh
-just bench benchmarks/graph-prim.toml
+just bench benchmarks/graph-prim.toml > /tmp/graph-prim.jsonl
+mv /tmp/graph-prim.jsonl benchmarks/results/
 ```
 
-No measured figures exist yet, because a recorded run must name a clean commit
-that already holds the algorithm. The task that promotes the spanning algorithms
-records them.
+| Instance | Forest edges | Weight | Microseconds |
+|---|---:|---:|---:|
+| `gnm-10-1` | 9 | -1770 | 2.792 |
+| `gnm-1000-1` | 999 | -706684 | 448.208 |
+| `gnm-50000-1` | 49,980 | -34937715 | 35,776.000 |
+
+`benchmarks/graph-prim.toml` holds the instances of
+`benchmarks/graph-kruskal.toml`, so the two can be compared with
+[Kruskal's figures](graph-kruskal.md#measured-results). All three runs finished
+with an optimal outcome and no contradiction, and each returned the same edges as
+Kruskal. On the two larger graphs, which are sparse, `prim` took longer than
+Kruskal and Filter-Kruskal. `dense_prim` has no solver id, so it was not
+measured.

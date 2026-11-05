@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 35
-- Ready: 3
-- Blocked: 24
-- Done: 8
+- Ready: 4
+- Blocked: 22
+- Done: 9
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -17,7 +17,7 @@
 | [graph-006](tasks/006-add-a-counting-allocator-to-the-testkit.md) | Add a counting allocator to the testkit | done | — |
 | [graph-007](tasks/007-take-kruskal-through-every-layer.md) | Take Kruskal through every layer | done | graph-002, graph-003, graph-004, graph-005 |
 | [graph-008](tasks/008-add-filter-kruskal-and-prim.md) | Add Filter-Kruskal and Prim | done | graph-007 |
-| [graph-009](tasks/009-promote-spanning-forests-to-preview.md) | Promote spanning forests to preview | ready | graph-008 |
+| [graph-009](tasks/009-promote-spanning-forests-to-preview.md) | Promote spanning forests to preview | done | graph-008 |
 | [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | ready | graph-004 |
 | [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | ready | graph-007, graph-006 |
 | [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | blocked | graph-011 |
@@ -35,8 +35,8 @@
 | [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | blocked | graph-007, graph-012, graph-010, graph-006 |
 | [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | blocked | graph-007, graph-010 |
 | [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | blocked | graph-024, graph-025, graph-009 |
-| [graph-027](tasks/027-solve-spanning-forests-from-python.md) | Solve spanning forests from Python | blocked | graph-009 |
-| [graph-028](tasks/028-solve-spanning-forests-from-c.md) | Solve spanning forests from C++ | blocked | graph-009 |
+| [graph-027](tasks/027-solve-spanning-forests-from-python.md) | Solve spanning forests from Python | ready | graph-009 |
+| [graph-028](tasks/028-solve-spanning-forests-from-c.md) | Solve spanning forests from C++ | ready | graph-009 |
 | [graph-029](tasks/029-reach-flows-and-cuts-from-python.md) | Reach flows and cuts from Python | blocked | graph-017, graph-027 |
 | [graph-030](tasks/030-reach-flows-and-cuts-from-c.md) | Reach flows and cuts from C++ | blocked | graph-017, graph-028 |
 | [graph-031](tasks/031-reach-matching-from-python.md) | Reach matching from Python | blocked | graph-023, graph-027 |

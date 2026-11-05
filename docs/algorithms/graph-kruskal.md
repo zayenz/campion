@@ -1,11 +1,8 @@
 # Kruskal's minimum spanning forest
 
-Maturity: on its way to preview. The module is `campion_graph::spanning`, which
-is its final path, and its id in run records is `graph.kruskal`. A later task
-records its benchmark results and adds its registry entry, so `algorithms.toml`
-does not list it yet. The facade reaches it as `campion::graph::spanning` with
-the `graph` feature, which is not a default feature. It has no Python or C++
-interface yet.
+Maturity: preview. The module is `campion_graph::spanning`, reached through the
+facade as `campion::graph::spanning`, and its id in run records is
+`graph.kruskal`. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -91,9 +88,8 @@ Its statistics count no nodes either.
 
 ## When to use it
 
-Campion has no measured ranking of its spanning algorithms yet, so this advice
-comes from published studies, which disagree on sparse graphs. The task that
-promotes these algorithms records Campion's own figures.
+Campion's [measured results](#measured-results) cover only sparse random graphs,
+so this advice comes from published studies, which disagree on sparse graphs.
 
 | Algorithm | Choose it when |
 |---|---|
@@ -150,18 +146,31 @@ let claimed = Solution::new(forest.edges, forest.weight).unwrap();
 assert_eq!(Instance::new(&triangle, &weights)?.check(&claimed), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-kruskal.toml` holds three generated graphs with 10, 1,000 and
-50,000 nodes and a 60-second time limit. To run it:
+`benchmarks/results/graph-kruskal.jsonl` holds the recorded runs of
+`benchmarks/graph-kruskal.toml`, which has a 60-second time limit. They were
+measured at commit `92d57649` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one
+run of each instance. To regenerate them, run this from a clean checkout, and
+write outside the repository so that the lines do not say the checkout was
+dirty.
 
 ```sh
-just bench benchmarks/graph-kruskal.toml
+just bench benchmarks/graph-kruskal.toml > /tmp/graph-kruskal.jsonl
+mv /tmp/graph-kruskal.jsonl benchmarks/results/
 ```
 
-No measured figures exist yet, because a recorded run must name a clean commit
-that already holds the algorithm. The task that promotes Kruskal records them.
+| Instance | Forest edges | Weight | Microseconds |
+|---|---:|---:|---:|
+| `gnm-10-1` | 9 | -1770 | 2.333 |
+| `gnm-1000-1` | 999 | -706684 | 137.250 |
+| `gnm-50000-1` | 49,980 | -34937715 | 8,554.625 |
 
-The first entry's optimum comes from the oracle. The other two are too large for
-it, so their optima are Kruskal's own results, accepted by its checker.
-Agreement with those two catches regressions but does not validate Kruskal.
+All three runs finished with an optimal outcome and no contradiction. The first
+entry's optimum comes from the oracle. The other two are too large for it, so
+their optima are Kruskal's own results, accepted by its checker. Agreement with
+those two catches regressions but does not validate Kruskal.
+[Filter-Kruskal](graph-filter-kruskal.md#measured-results) and
+[Prim](graph-prim.md#measured-results) find the same forests independently, which
+cross-checks the three.
