@@ -1,6 +1,7 @@
 //! How cost tokens and scales convert between a file and a cost type.
 
 use std::io;
+use std::str::FromStr;
 
 use campion_core::Cost;
 
@@ -8,7 +9,11 @@ use super::ReadErrorKind;
 use crate::formats::DEFAULT_DIGITS;
 use crate::{BuildError, Instance, InstanceBuilder};
 
-const INFINITY_TOKEN: &str = "inf";
+pub(super) const INFINITY_TOKEN: &str = "inf";
+
+/// The most fraction digits that an exact `i128` value can use, as 10 to this
+/// power is the highest power of ten that fits it.
+const MAX_EXACT_DIGITS: usize = 38;
 
 /// 2^63. Every whole `f64` of smaller magnitude fits in `i64`.
 const I64_LIMIT: f64 = 9_223_372_036_854_775_808.0;
@@ -51,6 +56,10 @@ pub trait Conversion: Cost {
     /// Starts an instance with the scale from [`target_digits`](Self::target_digits).
     fn builder(digits: u32) -> Result<InstanceBuilder<Self>, BuildError>;
 
+    /// Adds two finite costs, or returns `None` if this type cannot hold the
+    /// sum as a finite cost.
+    fn finite_sum(self, other: Self) -> Option<Self>;
+
     /// Converts a finite cost token to this type at the scale `digits`.
     fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind>;
 
@@ -80,6 +89,34 @@ pub(super) fn write_cost<C: FileCost>(cost: C, digits: u32, out: &mut impl io::W
     cost.write_finite(digits, out)
 }
 
+/// Returns the fraction digits of an exact cost token, without trailing zeros.
+pub(super) fn fraction_digits(token: &str) -> Result<u32, ReadErrorKind> {
+    let fraction = ExactToken::parse(token, u32::MAX)?.fraction.trim_end_matches('0');
+    if fraction.len() > MAX_EXACT_DIGITS {
+        return Err(out_of_range(token));
+    }
+    Ok(fraction.len() as u32)
+}
+
+/// Returns an exact cost token as an integer that counts units of 10 to the
+/// power of `-digits`, whatever the target cost type.
+pub(super) fn exact_value(token: &str, digits: u32) -> Result<i128, ReadErrorKind> {
+    ExactToken::parse(token, u32::MAX)?.scaled(token, digits)
+}
+
+/// Writes `value`, which counts units of 10 to the power of `-digits`.
+pub(super) fn write_scaled(value: i128, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
+    if digits == 0 {
+        return write!(out, "{value}");
+    }
+    let sign = if value < 0 { "-" } else { "" };
+    let digits = digits as usize;
+    // One digit more than the fraction, so that the whole part is never empty.
+    let magnitude = format!("{:0width$}", value.unsigned_abs(), width = digits + 1);
+    let (whole, fraction) = magnitude.split_at(magnitude.len() - digits);
+    write!(out, "{sign}{whole}.{fraction}")
+}
+
 impl Conversion for i64 {
     fn target_digits(format: CostFormat, requested: Option<u32>) -> u32 {
         requested.unwrap_or(match format {
@@ -92,6 +129,10 @@ impl Conversion for i64 {
         let mut builder = Instance::builder();
         builder.set_digits(digits)?;
         Ok(builder)
+    }
+
+    fn finite_sum(self, other: Self) -> Option<Self> {
+        self.checked_add(other).filter(|sum| !Cost::is_infinite(*sum))
     }
 
     fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind> {
@@ -114,15 +155,7 @@ impl Conversion for i64 {
     }
 
     fn write_finite(self, digits: u32, out: &mut impl io::Write) -> io::Result<()> {
-        if digits == 0 {
-            return write!(out, "{self}");
-        }
-        let sign = if self < 0 { "-" } else { "" };
-        let digits = digits as usize;
-        // One digit more than the fraction, so that the whole part is never empty.
-        let magnitude = format!("{:0width$}", self.unsigned_abs(), width = digits + 1);
-        let (whole, fraction) = magnitude.split_at(magnitude.len() - digits);
-        write!(out, "{sign}{whole}.{fraction}")
+        write_scaled(self.into(), digits, out)
     }
 
     fn to_integer(self) -> Option<i64> {
@@ -137,6 +170,11 @@ impl Conversion for f64 {
 
     fn builder(_digits: u32) -> Result<InstanceBuilder<Self>, BuildError> {
         Ok(Instance::builder())
+    }
+
+    fn finite_sum(self, other: Self) -> Option<Self> {
+        let sum = self + other;
+        sum.is_finite().then_some(sum)
     }
 
     fn parse_finite(token: &str, format: CostFormat, _digits: u32) -> Result<Self, ReadErrorKind> {
@@ -189,8 +227,8 @@ impl<'a> ExactToken<'a> {
     }
 
     /// Returns the cost times 10 to the power of `digits`, or an error if that
-    /// is not an integer in the range of `i64`. Nothing is rounded.
-    fn scaled(&self, token: &str, digits: u32) -> Result<i64, ReadErrorKind> {
+    /// is not an integer in the range of `T`. Nothing is rounded.
+    fn scaled<T: FromStr>(&self, token: &str, digits: u32) -> Result<T, ReadErrorKind> {
         let digits = digits as usize;
         let fraction = self.fraction.trim_end_matches('0');
         if fraction.len() > digits {

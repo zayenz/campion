@@ -12,6 +12,8 @@ use gecode_iris::{Data, Failure};
 
 use crate::{BuildError, NodeId};
 
+mod bound;
+pub mod cfn;
 mod cost;
 pub mod papa;
 pub mod pbqp;
@@ -68,8 +70,11 @@ pub enum ReadErrorKind {
     /// A cost function is defined by a keyword rather than by a table of costs.
     IntensionalFunction { keyword: String },
     /// The costs of a file can add up to its upper bound, which limits the total
-    /// cost of an assignment. The model has no such limit.
+    /// cost of an assignment. The model has no such limit. A `.cfn` file with
+    /// fractions counts both numbers in units of its finest decimal place.
     TotalReachesBound { bound: i128, total: i128 },
+    /// A file asks to maximise, and the model only minimises.
+    Maximisation,
     /// The model refused the instance.
     Build(BuildError),
 }
@@ -110,6 +115,7 @@ impl Display for ReadErrorKind {
                     "the costs can add up to {total}, which reaches the upper bound {bound}"
                 )
             }
+            Self::Maximisation => write!(formatter, "a maximisation problem cannot keep its costs in the model"),
             Self::Build(error) => write!(formatter, "{error}"),
         }
     }

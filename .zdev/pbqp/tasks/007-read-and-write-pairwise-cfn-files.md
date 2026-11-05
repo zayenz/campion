@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-007"
 key = "cfn-codec"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,12 +25,20 @@ Read D2 and D8 in `.zdev/pbqp/brief.md` and [the format notes](../background/ins
 
 ## Done when
 
-- [ ] On a tiny fixture, every assignment has the same feasibility and original-scale cost before and after conversion, and the test enumerates them.
-- [ ] Decimal costs scale by the D2 rule and the digits are recorded on the instance.
-- [ ] An instance written and read back keeps every assignment's cost.
-- [ ] Non-pairwise input returns a typed error.
+- [x] On a tiny fixture, every assignment has the same feasibility and original-scale cost before and after conversion, and the test enumerates them.
+- [x] Decimal costs scale by the D2 rule and the digits are recorded on the instance.
+- [x] An instance written and read back keeps every assignment's cost.
+- [x] Non-pairwise input returns a typed error.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added a pairwise .cfn reader and writer, using Iris for tokens and Rust for structure. Decimal costs scale by the D2 rule, maximisation and non-pairwise input are typed errors, and the bound rule is shared with .wcsp in formats/bound.rs. Exact sums use checked arithmetic, so overflow refuses a file rather than changing a cost.
+
+Validation:
+
+- just check; just msrv; cargo check -p campion-pbqp --no-default-features; zdev check pbqp; git diff --check; one correction pass on overflow, then independent recheck pass on snapshot Wb7d32d63614c5ab0. toulbar2 is not installed, so no written file ran through it.

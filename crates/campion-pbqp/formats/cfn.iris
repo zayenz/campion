@@ -1,0 +1,13 @@
+# The tokens of a toulbar2 .cfn file, split as toulbar2 splits them: brackets are
+# tokens, and quotes, colons and commas only separate. campion-pbqp parses the
+# structure. Telling a name from a number takes the first byte of a token, and
+# the parameters of a global function nest to any depth, so neither fits a spec.
+format cfn
+
+comment "#" "//"
+tokens "{}[]"
+separators ":,\""
+
+repeat until eof {
+  token: word
+}

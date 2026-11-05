@@ -36,8 +36,8 @@
 //! The default `formats` feature adds [`formats::pbqp`], which reads and writes
 //! the native `.pbqp` text format, readers for the compiler instances of
 //! [`formats::pbqpgraph`] (LLVM dumps) and [`formats::papa`] (pbqp-papa JSON),
-//! and [`formats::wcsp`], which reads and writes toulbar2's pairwise `.wcsp`
-//! files.
+//! and [`formats::wcsp`] and [`formats::cfn`], which read and write toulbar2's
+//! pairwise `.wcsp` and `.cfn` files.
 
 pub mod brute_force;
 mod builder;

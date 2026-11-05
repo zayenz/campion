@@ -6,9 +6,9 @@
 use std::iter::Skip;
 use std::vec;
 
-use campion_core::Cost;
 use gecode_iris::{Data, Params, iris};
 
+use crate::formats::bound::{ExactCost, NodeCosts, Table, check_total, filled, highest_finite};
 use crate::formats::cost::CostFormat;
 use crate::formats::{FileCost, ReadError, ReadErrorKind, SEPARATORS, layout_error, whole_file_error, word};
 use crate::{BuildError, Instance, InstanceBuilder, MatrixId, NodeId};
@@ -22,10 +22,6 @@ const UPPER_BOUND_TOKEN: usize = 4;
 /// The digits of a file's integer costs, which are never scaled.
 const DIGITS: u32 = 0;
 
-/// The value of a cost in the file, or `None` if the cost is forbidden. A cost
-/// of type `C` cannot stand in for it, because `f64` rounds large integers.
-type ExactCost = Option<i128>;
-
 /// Reads an instance, as the [module documentation](super#reading) describes.
 ///
 /// `input` holds the file's bytes, already decompressed.
@@ -37,26 +33,14 @@ pub fn read<C: FileCost>(input: &[u8]) -> Result<Instance<C>, ReadError> {
     let bound_line = lines.nth(UPPER_BOUND_TOKEN);
     let upper_bound = parse_upper_bound(word(&data, "upper_bound", &[])).map_err(at(bound_line))?;
     let domains = domain_sizes(&data);
-    let node_costs = domains
-        .iter()
-        .map(|&size| filled(size, C::ZERO))
-        .collect::<Result<_, _>>()
-        .map_err(at(None))?;
-    let node_exact = domains
-        .iter()
-        .map(|&size| filled(size, Some(0)))
-        .collect::<Result<_, _>>()
-        .map_err(at(None))?;
+    let totals = NodeCosts::new(&domains).map_err(at(None))?;
     let mut functions = Functions {
         data: &data,
         lines: lines.skip(domains.len()),
         upper_bound,
         domains,
         builder: Instance::builder(),
-        constant: C::ZERO,
-        node_costs,
-        node_exact,
-        constants_and_edges: 0,
+        totals,
         edges: Vec::new(),
         shared: Vec::new(),
     };
@@ -114,45 +98,6 @@ fn parse_cost<C: FileCost>(token: &str, upper_bound: i128) -> Result<(C, ExactCo
     }
 }
 
-/// Returns a table of `cells` costs. A file can declare a table far larger
-/// than itself, so running out of memory is an error here.
-fn filled<T: Clone>(cells: usize, cost: T) -> Result<Vec<T>, ReadErrorKind> {
-    let mut costs = Vec::new();
-    costs.try_reserve_exact(cells).map_err(|_| ReadErrorKind::Layout {
-        message: format!("a table of {cells} costs is too large"),
-    })?;
-    costs.resize(cells, cost);
-    Ok(costs)
-}
-
-/// Adds two costs of a file, which are not negative. Only an infinite cost may
-/// give an infinite sum.
-fn sum<C: Cost>(left: C, right: C) -> Result<C, ReadErrorKind> {
-    let total = left.plus(right);
-    if total.is_infinite() && !left.is_infinite() && !right.is_infinite() {
-        return Err(ReadErrorKind::Build(BuildError::CostRange));
-    }
-    Ok(total)
-}
-
-/// Adds two exact costs. A sum that `i128` cannot hold stays at its highest
-/// value, which no bound exceeds.
-fn exact_sum(left: ExactCost, right: ExactCost) -> ExactCost {
-    Some(left?.saturating_add(right?))
-}
-
-/// Returns the highest finite cost of `table`, or zero if it has none.
-fn highest_finite(table: &[ExactCost]) -> i128 {
-    table.iter().flatten().copied().max().unwrap_or(0)
-}
-
-/// The costs of a function, in `C` and exactly, in row-major order.
-#[derive(Clone)]
-struct Table<C> {
-    costs: Vec<C>,
-    exact: Vec<ExactCost>,
-}
-
 /// A table that later functions can reuse. A binary table keeps its highest
 /// finite cost, because each use counts towards the total.
 enum SharedTable<C> {
@@ -177,11 +122,7 @@ struct Functions<'a, C> {
     upper_bound: i128,
     domains: Vec<usize>,
     builder: InstanceBuilder<C>,
-    constant: C,
-    node_costs: Vec<Vec<C>>,
-    node_exact: Vec<Vec<ExactCost>>,
-    /// The constants and the highest finite cost of each edge, added up.
-    constants_and_edges: i128,
+    totals: NodeCosts<C>,
     edges: Vec<FileEdge>,
     shared: Vec<SharedTable<C>>,
 }
@@ -209,23 +150,10 @@ impl<C: FileCost> Functions<'_, C> {
                 message: format!("the header declares {declared} cost functions but the file has {found}"),
             }));
         }
-        self.check_upper_bound().map_err(at(None))?;
+        // Costs are never negative, so a total beyond `i128` is above the bound.
+        let total = self.totals.highest_total().unwrap_or(i128::MAX);
+        check_total(total, self.upper_bound).map_err(at(None))?;
         too_large.map_or(Ok(()), Err)
-    }
-
-    /// Refuses a file whose total could reach the bound, which the model cannot
-    /// hold. The highest costs may not meet in one feasible assignment, so this
-    /// can refuse a file that never reaches the bound.
-    fn check_upper_bound(&self) -> Result<(), ReadErrorKind> {
-        let highest_of_nodes = self.node_exact.iter().map(|table| highest_finite(table));
-        let total = highest_of_nodes.fold(self.constants_and_edges, i128::saturating_add);
-        if total >= self.upper_bound {
-            return Err(ReadErrorKind::TotalReachesBound {
-                bound: self.upper_bound,
-                total,
-            });
-        }
-        Ok(())
     }
 
     fn read_function(&mut self, index: usize) -> Result<(), ReadError> {
@@ -306,13 +234,9 @@ impl<C: FileCost> Functions<'_, C> {
         line: Option<usize>,
     ) -> Result<(), ReadErrorKind> {
         match *scope {
-            [] => {
-                self.count_towards_total(highest_finite(&table.exact));
-                self.constant = sum(self.constant, table.costs[0])?;
-                Ok(())
-            }
+            [] => self.totals.add_constant(&table),
             [node] => {
-                let added = self.add_unary(node, &table);
+                let added = self.totals.add_unary(node, &table);
                 if is_shared {
                     self.shared.push(SharedTable::Unary(table));
                 }
@@ -335,28 +259,14 @@ impl<C: FileCost> Functions<'_, C> {
         }
     }
 
-    fn add_unary(&mut self, node: usize, table: &Table<C>) -> Result<(), ReadErrorKind> {
-        for (total, &cost) in self.node_exact[node].iter_mut().zip(&table.exact) {
-            *total = exact_sum(*total, cost);
-        }
-        for (total, &cost) in self.node_costs[node].iter_mut().zip(&table.costs) {
-            *total = sum(*total, cost)?;
-        }
-        Ok(())
-    }
-
     fn add_file_edge(&mut self, first: usize, second: usize, matrix: MatrixId, highest: i128, line: Option<usize>) {
-        self.count_towards_total(highest);
+        self.totals.count_highest(highest);
         self.edges.push(FileEdge {
             first,
             second,
             matrix,
             line,
         });
-    }
-
-    fn count_towards_total(&mut self, cost: i128) {
-        self.constants_and_edges = self.constants_and_edges.saturating_add(cost);
     }
 
     /// Adds the shared table `number`, counted from one, on `scope`.
@@ -371,7 +281,7 @@ impl<C: FileCost> Functions<'_, C> {
             }),
             (Some(SharedTable::Unary(table)), &[node]) if table.costs.len() == self.domains[node] => {
                 let table = table.clone();
-                self.add_unary(node, &table)
+                self.totals.add_unary(node, &table)
             }
             (Some(&SharedTable::Binary { matrix, highest }), &[first, second]) => {
                 self.add_file_edge(first, second, matrix, highest, line);
@@ -382,8 +292,7 @@ impl<C: FileCost> Functions<'_, C> {
     }
 
     fn build(mut self) -> Result<Instance<C>, ReadError> {
-        self.fold_constant().map_err(at(None))?;
-        for costs in self.node_costs {
+        for costs in self.totals.into_vectors().map_err(at(None))? {
             self.builder.add_node(costs).map_err(whole_file_error)?;
         }
         for edge in &self.edges {
@@ -393,19 +302,5 @@ impl<C: FileCost> Functions<'_, C> {
                 .map_err(|error| at(edge.line)(ReadErrorKind::Build(error)))?;
         }
         self.builder.build().map_err(whole_file_error)
-    }
-
-    /// Moves the constant into the node costs, as the model has no constant.
-    fn fold_constant(&mut self) -> Result<(), ReadErrorKind> {
-        match self.node_costs.first_mut() {
-            Some(costs) => {
-                for cost in costs {
-                    *cost = sum(*cost, self.constant)?;
-                }
-            }
-            None if self.constant != C::ZERO => self.node_costs.push(vec![self.constant]),
-            None => {}
-        }
-        Ok(())
     }
 }

@@ -1,0 +1,19 @@
+# A small network in the lenient syntax. tests/cfn_format.rs lists the cost of
+# each of its assignments.
+{
+  problem: {name: tiny, "mustbe": "<100.00"},
+  variables: {"a": ["red", "blue"], b: 3, "c": 2},
+  functions: {
+    // A constant, and unary functions, one of them sparse.
+    "constant": {"scope": [], "costs": [1.25]},
+    "ua": {"scope": ["a"], "costs": [0.5, -1.5]},
+    ub: {scope: [b] defaultcost: 2 costs: [2 inf]}
+    "ab": {
+      "scope": ["a", "b"],
+      "defaultcost": 0.75,
+      "costs": ["red", 0, -3, "blue", 2, "inf", "blue", 1, 120]
+    },
+    "ac": {"scope": ["a", 2], "costs": "ca"},
+    "ca": {"scope": ["c", "a"], "costs": [0, 1.5, 2.25, 0]}
+  }
+}
