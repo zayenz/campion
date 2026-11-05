@@ -190,6 +190,7 @@ impl MatchingWorkspace {
         self.roots.reserve(nodes);
         self.stack.clear();
         self.stack.reserve(nodes);
+        self.buckets.reserve(graph);
     }
 
     /// Frees every node whose mate is not a matchable pair of `view`, which leaves a

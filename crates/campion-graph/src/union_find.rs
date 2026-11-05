@@ -15,7 +15,7 @@ use crate::NodeId;
 /// assert_eq!(sets.find(first), sets.find(second));
 /// assert_ne!(sets.find(first), sets.find(third));
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UnionFind {
     parents: Vec<NodeId>,
     // A rank bounds the height of its tree and grows only when two trees of
@@ -29,6 +29,23 @@ impl UnionFind {
         Self {
             parents: (0..node_count).map(NodeId::new).collect(),
             ranks: vec![0; node_count as usize],
+        }
+    }
+
+    /// Makes `node_count` sets of one node each, keeping the buffers.
+    pub(crate) fn reset(&mut self, node_count: u32) {
+        self.parents.clear();
+        self.parents.extend((0..node_count).map(NodeId::new));
+        self.ranks.clear();
+        self.ranks.resize(node_count as usize, 0);
+    }
+
+    /// Makes each of `nodes` a set of its own again. `nodes` must hold whole sets,
+    /// because a node left out could still point at one of them.
+    pub(crate) fn release(&mut self, nodes: &[NodeId]) {
+        for &node in nodes {
+            self.parents[node.index()] = node;
+            self.ranks[node.index()] = 0;
         }
     }
 

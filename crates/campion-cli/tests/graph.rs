@@ -1,5 +1,5 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
-//! `campion graph assignment`, `campion graph max-flow`,
+//! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut` and `campion graph cut-tree` on instance files.
 
 use std::path::{Path, PathBuf};
@@ -21,6 +21,10 @@ fn tiny() -> PathBuf {
 
 fn tiny_bipartite() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/tiny-bipartite.dimacs")
+}
+
+fn tiny_blossom() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/tiny-blossom.dimacs")
 }
 
 fn tiny_assignment() -> PathBuf {
@@ -50,6 +54,10 @@ fn spanning_forest(instance: &Path, options: &[&str]) -> Output {
 
 fn bipartite_matching(instance: &Path, options: &[&str]) -> Output {
     graph_command("bipartite-matching", instance, options)
+}
+
+fn general_matching(instance: &Path, options: &[&str]) -> Output {
+    graph_command("matching", instance, options)
 }
 
 fn assignment(instance: &Path, options: &[&str]) -> Output {
@@ -178,6 +186,52 @@ fn an_unknown_matching_option_is_a_usage_error() {
 
     assert_eq!(output.status.code(), Some(USAGE_EXIT));
     assert_eq!(text(&output.stdout), "");
+}
+
+#[test]
+fn a_general_matching_reports_its_size_and_edges() {
+    let output = general_matching(&tiny_blossom(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 3 5 6\n");
+}
+
+#[test]
+fn a_general_matching_json_option_prints_the_run_record() {
+    let output = general_matching(&tiny_blossom(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.edmonds");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["lower_bound"], 3);
+    assert_eq!(record["solution"], json!({ "cost": 3, "certificate": [3, 5, 6] }));
+}
+
+#[test]
+fn a_general_matching_solves_a_graph_that_is_not_bipartite() {
+    let output = general_matching(&fixture("tests/fixtures/triangle.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert!(text(&output.stdout).contains("cost: 1\n"));
+}
+
+#[test]
+fn an_unknown_general_matching_option_is_a_usage_error() {
+    let output = general_matching(&tiny_blossom(), &["--algorithm", "kruskal"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert_eq!(text(&output.stdout), "");
+}
+
+#[test]
+fn a_general_matching_of_an_unreadable_file_is_an_error() {
+    let output = general_matching(&fixture("tests/fixtures/missing.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot open"), "{error}");
 }
 
 #[test]

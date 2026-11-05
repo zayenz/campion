@@ -85,6 +85,26 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`matching::maximum_matching`] runs Edmonds' algorithm on any graph, and returns a
+//! Gallai-Edmonds set that proves its matching maximum.
+//! [`matching::GeneralMatchingWorkspace`] repeats the solve without allocating, and
+//! starts from a partial matching:
+//!
+//! ```
+//! use campion_graph::matching::{Instance, maximum_matching};
+//! use campion_graph::Graph;
+//!
+//! let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+//!
+//! let matching = maximum_matching(&triangle);
+//! assert_eq!(matching.edges.len(), 1);
+//!
+//! let instance = Instance::new(&triangle);
+//! assert_eq!(instance.check_barrier(&matching.edges, &matching.barrier), Ok(()));
+//! assert!(instance.check_barrier(&[], &matching.barrier).is_err());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`assignment::minimum_assignment`] finds a least-cost assignment by shortest
 //! augmenting paths, for a graph split by [`Sides`], and
 //! [`assignment::dense_minimum_assignment`] for a cost matrix. Both take rectangular

@@ -8,6 +8,8 @@
 //! Its last edge is infinite, and it would close an odd cycle if it were present.
 //! The path's only maximum matching is edges 0 and 2.
 //!
+//! `tiny-blossom.dimacs` holds a triangle, and its second edge is infinite.
+//!
 //! `tiny-asn.dimacs` has a parallel arc, so edges 0 and 1 are the cheapest pairs of
 //! its only assignment, for a cost of 3.
 //!
@@ -24,7 +26,8 @@ use std::path::{Path, PathBuf};
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    BruteForce, Dinic, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+    BruteForce, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath,
+    StoerWagner,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{EdgeId, NodeId, assignment, cut, cut_tree, flow, matching};
@@ -33,6 +36,7 @@ use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, 
 const COST: i64 = -2;
 const BYTES: &[u8] = include_bytes!("fixtures/tiny-edge.dimacs");
 const BIPARTITE_BYTES: &[u8] = include_bytes!("fixtures/tiny-bipartite.dimacs");
+const BLOSSOM_BYTES: &[u8] = include_bytes!("fixtures/tiny-blossom.dimacs");
 const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
 const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
 const CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-edge.dimacs");
@@ -40,6 +44,10 @@ const CUT_TREE_TOTAL: i64 = 41;
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
+}
+
+fn blossom_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-blossom.dimacs")
 }
 
 fn bipartite_fixture() -> PathBuf {
@@ -167,6 +175,53 @@ fn an_odd_cycle_is_a_failed_solve() {
 
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(error.to_string().contains("odd cycle of 3 edges"), "{error}");
+}
+
+#[test]
+fn edmonds_records_the_size_as_cost_and_bound() {
+    let record = run(&Edmonds, &blossom_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.edmonds");
+    assert_eq!(record.costs.digits, 0);
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(3)));
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(3),
+            certificate: vec![3, 5, 6],
+        })
+    );
+}
+
+#[test]
+fn the_edmonds_certificate_keeps_the_ids_of_the_file() {
+    let instance = Edmonds.read("dimacs", BLOSSOM_BYTES).unwrap();
+    assert_eq!(instance.graph.edge_count(), 7);
+    assert_eq!(instance.file_edges[1], EdgeId::new(2));
+
+    let report = Edmonds.solve(&instance, Limits::default()).unwrap();
+
+    let solution = report.outcome.solution().unwrap();
+    assert_eq!(solution.assignment(), &[3, 5, 6]);
+    assert_eq!(solution.cost(), 3);
+}
+
+#[test]
+fn edmonds_ignores_the_format_it_is_given() {
+    let expected = Edmonds.read("dimacs", BLOSSOM_BYTES).unwrap();
+
+    assert_eq!(Edmonds.read("anything", BLOSSOM_BYTES).unwrap(), expected);
+}
+
+#[test]
+fn edmonds_solves_an_odd_cycle() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/triangle.dimacs");
+
+    let record = run(&Edmonds, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(1)));
 }
 
 #[test]

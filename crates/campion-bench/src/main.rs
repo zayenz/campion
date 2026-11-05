@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_graph::runner::{
-    Dinic, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
 };
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, RunError, run};
@@ -87,6 +87,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.filter_kruskal" => run_entries(&FilterKruskal, &manifest, &cache, out),
         "graph.prim" => run_entries(&Prim, &manifest, &cache, out),
         "graph.hopcroft_karp" => run_entries(&HopcroftKarp, &manifest, &cache, out),
+        "graph.edmonds" => run_entries(&Edmonds, &manifest, &cache, out),
         "graph.assignment" => run_entries(&ShortestAugmentingPath, &manifest, &cache, out),
         "graph.dinic" => run_entries(&Dinic, &manifest, &cache, out),
         "graph.stoer_wagner" => run_entries(&StoerWagner, &manifest, &cache, out),

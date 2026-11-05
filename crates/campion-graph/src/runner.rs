@@ -22,12 +22,13 @@
 //! order: its parent in the tree, counting nodes from zero, and the value of the tree
 //! edge to that parent.
 //!
-//! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`]
-//! reports the matching's size, the problem's objective value, although the
-//! problem maximises. An edge with an infinite cost is absent from a matching and
+//! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
+//! [`Edmonds`] report the matching's size, the problem's objective value, although
+//! the problem maximises. An edge with an infinite cost is absent from a matching and
 //! other finite costs have no effect, so a file can be bipartite only once its
-//! infinite edges are gone. A graph with an odd cycle is an error, which the
-//! runner reports as a failed solve. [`ShortestAugmentingPath`] reports the
+//! infinite edges are gone. For [`HopcroftKarp`], a graph with an odd cycle is an
+//! error, which the runner reports as a failed solve. [`Edmonds`] solves any graph, so
+//! an odd cycle is no error there. [`ShortestAugmentingPath`] reports the
 //! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] reports the
 //! flow's value, and an arc with an infinite capacity may not be cut. [`StoerWagner`]
 //! reports the cut's value, and an edge with an infinite cost may not be cut. A file of
@@ -170,13 +171,46 @@ impl Adapter for HopcroftKarp {
         let sides = two_colour(&instance.graph)?;
         let matching = matching::maximum_bipartite_matching(&instance.graph, &sides)?;
         let elapsed = start.elapsed();
-        let ids: Vec<usize> = matching
-            .edges
-            .iter()
-            .map(|edge| instance.file_edges[edge.index()].index())
-            .collect();
-        let size = ids.len() as i64;
-        Ok(optimal_report(ids, size, elapsed))
+        Ok(matching_report(instance, &matching.edges, elapsed))
+    }
+}
+
+/// Reports the matched `edges` by the file's ids, with their number as the cost.
+fn matching_report(instance: &FiniteGraph, edges: &[EdgeId], elapsed: Duration) -> Report<i64, Vec<usize>> {
+    let ids: Vec<usize> = edges
+        .iter()
+        .map(|edge| instance.file_edges[edge.index()].index())
+        .collect();
+    let size = ids.len() as i64;
+    optimal_report(ids, size, elapsed)
+}
+
+/// Runs [`matching::maximum_matching`] on `p edge` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Edmonds;
+
+impl Adapter for Edmonds {
+    type Instance = FiniteGraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.edmonds")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<FiniteGraph, FamilyError> {
+        Ok(FiniteGraph::new(&edge::read(bytes)?))
+    }
+
+    fn digits(&self, _instance: &FiniteGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &FiniteGraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let matching = matching::maximum_matching(&instance.graph);
+        let elapsed = start.elapsed();
+        Ok(matching_report(instance, &matching.edges, elapsed))
     }
 }
 

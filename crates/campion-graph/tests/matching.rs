@@ -3,7 +3,9 @@
 use campion_core::{CheckError, Solution, SolutionChecker};
 use campion_graph::brute_force::{BruteForceError, MAX_EDGES, maximum_matching_size};
 use campion_graph::generators::{RandomBipartite, random_bipartite, random_tree};
-use campion_graph::matching::{BipartiteMatching, Instance, MatchingWorkspace, Violation, maximum_bipartite_matching};
+use campion_graph::matching::{
+    BipartiteMatching, Instance, MatchingWorkspace, Violation, maximum_bipartite_matching, maximum_matching,
+};
 use campion_graph::{EdgeId, Graph, Mask, NodeId, Sides, SidesError, View, ViewError, two_colour};
 use campion_testkit::{property_config, scrambled, shuffled};
 use proptest::collection::vec;
@@ -443,6 +445,12 @@ proptest! {
     }
 
     #[test]
+    fn edmonds_agrees_with_hopcroft_karp_on_multigraphs((graph, is_right) in multigraph()) {
+        let sides = Sides::new(&graph, is_right).unwrap();
+        assert_edmonds_agrees_with_hopcroft_karp(&graph, &sides);
+    }
+
+    #[test]
     fn permuting_the_edges_keeps_the_size((graph, is_right) in multigraph(), salt in any::<u64>()) {
         let sides = Sides::new(&graph, is_right).unwrap();
         assert_permuting_keeps_the_size(&graph, &sides, salt);
@@ -452,6 +460,26 @@ proptest! {
     fn permuting_the_edges_of_traps_keeps_the_size(traps_salt in any::<u64>(), salt in any::<u64>()) {
         let (graph, sides) = crossed_traps(traps_salt);
         assert_permuting_keeps_the_size(&graph, &sides, salt);
+    }
+}
+
+/// Asserts that Edmonds and Hopcroft-Karp find matchings of one size, and that Edmonds'
+/// barrier proves its own.
+fn assert_edmonds_agrees_with_hopcroft_karp(graph: &Graph, sides: &Sides) {
+    let bipartite = maximum_bipartite_matching(graph, sides).unwrap();
+    let general = maximum_matching(graph);
+    assert_eq!(general.edges.len(), bipartite.edges.len());
+    assert_eq!(
+        Instance::new(graph).check_barrier(&general.edges, &general.barrier),
+        Ok(())
+    );
+}
+
+#[test]
+fn edmonds_agrees_with_hopcroft_karp_on_crossed_traps() {
+    for salt in 0..16 {
+        let (graph, sides) = crossed_traps(salt);
+        assert_edmonds_agrees_with_hopcroft_karp(&graph, &sides);
     }
 }
 

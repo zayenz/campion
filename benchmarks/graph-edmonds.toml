@@ -1,0 +1,63 @@
+# Generated graphs for Edmonds' maximum matching on general graphs.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The first optimum comes from the oracle, campion_graph::brute_force. The other
+# two are too large for it, so they are the solver's own results accepted by its
+# checker. They catch regressions, and each result's Gallai-Edmonds barrier proves
+# it maximum when the manifest test solves it again. The minimum-degree start alone
+# solves denser graphs, so these are sparse enough to need the search and its
+# blossoms.
+#
+# These reuse the weighted gnm source, which needs no generator of its own. Every
+# weight is 1, and the adapter ignores finite costs.
+#
+# Each sha256 pins the generator's stream and the output of the `p edge` writer.
+# A change to either must update this file in the same commit, and earlier
+# results are then not comparable.
+#
+# Every instance is feasible, because an empty matching always exists. The
+# recorded run belongs to the task that promotes Edmonds.
+
+solver = "graph.edmonds"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-8-1.dimacs"
+sha256 = "778bab84961b279218c51d90d78e52899fcd5e774e9331bf848fd6efdda31810"
+known = { optimum = "4" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 8
+edges = 20
+min_weight = 1
+max_weight = 1
+
+[[instance]]
+name = "gnm-1000-1.dimacs"
+sha256 = "72b464df8a223282cda2781d0c5dae3f6820dc3ae79fda49afb27665f8f1f555"
+known = { optimum = "461" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 1500
+min_weight = 1
+max_weight = 1
+
+[[instance]]
+name = "gnm-50000-1.dimacs"
+sha256 = "4ab9c89206c9c79d5d0f11a878516194a0765cb5e4e30b842dc6e120ee98c371"
+known = { optimum = "23190" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 50000
+edges = 75000
+min_weight = 1
+max_weight = 1

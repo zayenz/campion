@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use campion_core::{Limits, Status};
 use campion_graph::runner::{
-    Dinic, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
 };
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
@@ -64,6 +64,9 @@ enum GraphCommand {
     /// Find a maximum matching of a bipartite graph
     #[command(after_help = EXIT_CODES)]
     BipartiteMatching(BipartiteMatchingArgs),
+    /// Find a maximum matching of any graph
+    #[command(after_help = EXIT_CODES)]
+    Matching(MatchingArgs),
     /// Find a least-cost assignment
     #[command(after_help = EXIT_CODES)]
     Assignment(AssignmentArgs),
@@ -104,6 +107,16 @@ struct SpanningForestArgs {
 
 #[derive(Args)]
 struct BipartiteMatchingArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+struct MatchingArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
@@ -174,6 +187,9 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::BipartiteMatching(args),
         } => solve(&HopcroftKarp, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::Matching(args),
+        } => solve(&Edmonds, &args.instance, args.json),
         Family::Graph {
             command: GraphCommand::Assignment(args),
         } => solve(&ShortestAugmentingPath, &args.instance, args.json),

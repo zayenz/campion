@@ -1,16 +1,19 @@
 //! Maximum matchings.
 //!
 //! A matching is a set of edges of which no two share a node. A maximum matching
-//! has as many edges as any matching of the graph. The graph here is bipartite, so
-//! a [`Sides`] argument names its two sides. [`two_colour`](crate::two_colour)
-//! derives them, and a disconnected graph may split in any way that fits.
+//! has as many edges as any matching of the graph. There are two solvers.
 //!
-//! [`maximum_bipartite_matching`] is the one-line form, and [`MatchingWorkspace`]
-//! is the same solve for a caller that repeats it, because the workspace keeps its
-//! buffers between calls.
+//! [`maximum_matching`] takes any graph, and [`GeneralMatchingWorkspace`] is the same
+//! solve for a caller that repeats it, because the workspace keeps its buffers between
+//! calls. [`GeneralMatchingWorkspace::maximum_from`] starts from a partial matching.
 //!
-//! A [`View`] hides nodes and edges from a solve without changing the graph, and
-//! [`MatchingWorkspace::repair`] restores a maximum matching after a view hides more,
+//! [`maximum_bipartite_matching`] has the better time bound on a bipartite graph, and a
+//! [`Sides`] argument names its two sides. [`two_colour`](crate::two_colour) derives them, and a
+//! disconnected graph may split in any way that fits. [`MatchingWorkspace`] is its
+//! repeatable form.
+//!
+//! A [`View`] hides nodes and edges from a bipartite solve without changing the graph,
+//! and [`MatchingWorkspace::repair`] restores a maximum matching after a view hides more,
 //! by augmenting from the previous matching. This is what a propagator wants of an
 //! alldifferent constraint, whose graph stays fixed while its domains shrink.
 //!
@@ -21,12 +24,15 @@
 //!
 //! The result is a function of the input, so a repeated call returns the same
 //! edges. Edge ids follow input order, so permuting the input can change which of
-//! several maximum matchings comes back, and only the size stays the same.
+//! several maximum matchings comes back. Only the size stays the same, and the barrier
+//! of a [`GeneralMatching`], which depends on the graph alone.
 //!
-//! # The algorithm
+//! # The algorithms
 //!
-//! A two-sided minimum-degree greedy start matches most nodes. It is exact on
-//! forests, because it picks leaves first. Hopcroft-Karp then finds, in each phase,
+//! Both solvers begin with a two-sided minimum-degree greedy start, which matches most
+//! nodes. It is exact on forests, because it picks leaves first.
+//!
+//! On a bipartite graph, Hopcroft-Karp then finds, in each phase,
 //! a maximal set of disjoint shortest augmenting paths, and the Duff-Wiberg pass
 //! adds further disjoint paths from the free right nodes that remain. This takes
 //! O(√n m) time for n nodes and m edges, and no step recurses.
@@ -39,22 +45,43 @@
 //!   maximum transversal algorithms, ACM Transactions on Mathematical Software
 //!   38(2), 2011. Section 3.3.2 gives the phases, and section 4.3 the start.
 //!
+//! On a general graph, Edmonds' algorithm grows an alternating tree from each free
+//! node in turn. An odd cycle in a tree is a blossom. A union-find over nodes records
+//! each blossom with its base, so blossoms are never contracted in the graph, and
+//! Gabow's labels recover the augmenting path through any nesting. Trees grow depth
+//! first, which makes one end of a closing edge an ancestor of the other, and a node
+//! first looks for a free neighbour, the stopping test of Kececioglu and Pecqueur. A
+//! tree that finds no path keeps its labels, because no later search can use its nodes.
+//! This takes O(nm α) time, where α is the inverse Ackermann function, and no step
+//! recurses, however deep the nesting.
+//!
+//! - J. Edmonds, Paths, trees, and flowers, Canadian Journal of Mathematics 17, 1965.
+//! - H. N. Gabow, An efficient implementation of Edmonds' algorithm for maximum
+//!   matching on graphs, Journal of the ACM 23(2), 1976.
+//! - R. E. Tarjan, Data Structures and Network Algorithms, SIAM, 1983, chapter 9.
+//! - J. D. Kececioglu and J. Pecqueur, Computing maximum-cardinality matchings in
+//!   sparse general graphs, Workshop on Algorithm Engineering, 1998.
+//!
 //! # Checking
 //!
 //! [`Instance`] checks results without [`Sides`] or any solver.
 //! Its [`SolutionChecker`](campion_core::SolutionChecker) implementation confirms
 //! that a claim is a matching of the claimed size, and it does **not** prove the
 //! matching maximum, unlike the checker of [`spanning`](crate::spanning).
-//! [`Instance::check_cover`] does prove that, given the König cover of a result.
-//! [`Instance::in_view`] checks a result against a [`View`].
+//! [`Instance::check_cover`] does prove that, given the König cover of a result, and
+//! [`Instance::check_barrier`] given the Gallai-Edmonds set of a [`GeneralMatching`],
+//! through the Tutte-Berge formula. [`Instance::in_view`] checks a result against a
+//! [`View`].
 
 use crate::{ArcId, EdgeId, Graph, NodeId, Sides, SidesError, View};
 
 mod check;
+mod edmonds;
 mod hopcroft_karp;
 mod minimum_degree;
 
 pub use check::{Instance, Violation};
+pub use edmonds::GeneralMatchingWorkspace;
 pub use hopcroft_karp::MatchingWorkspace;
 
 /// A maximum matching of a bipartite graph, with its proof.
@@ -69,6 +96,21 @@ pub struct BipartiteMatching {
     /// end of every edge of the graph among them. Each matched edge needs a cover
     /// node of its own, so such a cover proves that no matching is larger.
     pub cover: Vec<NodeId>,
+}
+
+/// A maximum matching of a general graph, with its proof.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneralMatching {
+    /// Per node, the arc leaving it along its matched edge, or `None` if it is
+    /// free.
+    pub mates: Vec<Option<ArcId>>,
+    /// The matched edges, in ascending id order.
+    pub edges: Vec<EdgeId>,
+    /// The Gallai-Edmonds set A, in ascending id order: the nodes outside the set D of
+    /// nodes that some maximum matching leaves free, with a neighbour in D.
+    /// [`Instance::check_barrier`] proves the matching maximum with it. A depends only
+    /// on the graph, never on which maximum matching came back.
+    pub barrier: Vec<NodeId>,
 }
 
 /// Finds a maximum matching of `graph`, as the [module documentation](self)
@@ -93,6 +135,30 @@ pub fn maximum_bipartite_matching(graph: &Graph, sides: &Sides) -> Result<Bipart
     let mut workspace = MatchingWorkspace::new();
     workspace.maximum_bipartite(graph, sides)?;
     Ok(workspace.into_matching())
+}
+
+/// Finds a maximum matching of `graph`, which may be any graph, as the
+/// [module documentation](self) describes.
+///
+/// ```
+/// use campion_graph::matching::{Instance, maximum_matching};
+/// use campion_graph::{EdgeId, Graph, NodeId};
+///
+/// // A triangle with a pendant node: only the edges 0-1 and 2-3 match every node.
+/// let graph = Graph::from_edges(4, &[0, 1, 2, 2], &[1, 2, 0, 3])?;
+///
+/// let matching = maximum_matching(&graph);
+///
+/// assert_eq!(matching.edges, [EdgeId::new(0), EdgeId::new(3)]);
+/// assert!(matching.barrier.is_empty());
+/// assert_eq!(graph.head(matching.mates[3].unwrap()), NodeId::new(2));
+/// assert_eq!(Instance::new(&graph).check_barrier(&matching.edges, &matching.barrier), Ok(()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn maximum_matching(graph: &Graph) -> GeneralMatching {
+    let mut workspace = GeneralMatchingWorkspace::new();
+    workspace.maximum(graph);
+    workspace.into_matching()
 }
 
 /// Returns whether `arc`, which leaves the visible node `tail`, could be matched in

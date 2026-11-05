@@ -391,9 +391,9 @@ mod tests {
     use campion_graph::cut::{self, CutOutcome};
     use campion_graph::cut_tree::{self, TreeEdge};
     use campion_graph::flow::{self, FlowOutcome, FlowStatus, FlowWorkspace};
-    use campion_graph::matching::{self, MatchingWorkspace};
+    use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace};
     use campion_graph::runner::{
-        Dinic, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+        Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{ArcId, EdgeId, Graph};
@@ -575,6 +575,60 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         assert!(search_phases > 0, "the minimum-degree start solved every entry");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_edmonds_manifest_holds_checked_results() {
+        let name = "graph-edmonds";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Edmonds.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut searches = 0;
+        let mut blossoms = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Edmonds, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::Gnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let graph = generator.weighted_graph().unwrap().graph;
+            let edges = solution.certificate.iter().map(|&id| EdgeId::new(id as u32)).collect();
+            let instance = matching::Instance::new(&graph);
+            assert_eq!(instance.check(&Solution::new(edges, cost).unwrap()), Ok(()));
+
+            let mut workspace = GeneralMatchingWorkspace::new();
+            workspace.maximum(&graph);
+            assert_eq!(instance.check_barrier(workspace.edges(), workspace.barrier()), Ok(()));
+            assert_eq!(workspace.edges().len() as i64, cost, "{}", entry.name);
+            searches += workspace.searches();
+            blossoms += workspace.blossoms();
+
+            match brute_force::maximum_matching_size(&graph) {
+                Ok(size) => {
+                    assert_eq!(i64::from(size), cost, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyEdges { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(searches > 0, "the minimum-degree start solved every entry");
+        assert!(blossoms > 0, "the search closed no blossom");
         fs::remove_dir_all(directory).unwrap();
     }
 

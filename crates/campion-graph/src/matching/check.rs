@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 
 use campion_core::SolutionChecker;
 
-use crate::{EdgeId, Graph, NodeId, View, ViewError};
+use crate::{EdgeId, Graph, NodeId, UnionFind, View, ViewError};
 
 /// A graph, which is the model that a claimed matching is checked against. It
 /// needs no [`Sides`](crate::Sides), so it serves general graphs too.
@@ -22,7 +22,7 @@ impl<'a> Instance<'a> {
     }
 
     /// Checks claims against what `view` shows of `graph`: a matching uses no hidden
-    /// edge, and a cover need not cover one.
+    /// edge, a cover need not cover one, and a barrier counts only what is visible.
     pub fn in_view(graph: &'a Graph, view: View<'a>) -> Result<Self, ViewError> {
         view.confirm_fits(graph.node_count(), graph.edge_count())?;
         Ok(Self { graph, view })
@@ -46,6 +46,58 @@ impl<'a> Instance<'a> {
             });
         }
         Ok(())
+    }
+
+    /// Proves that `edges` is a maximum matching, with `barrier` as the certificate.
+    ///
+    /// The nodes of `barrier` must be distinct. Removing them leaves some odd
+    /// components, and a matching leaves a node of each one free, except for those
+    /// that it joins to a barrier node. With n visible nodes, that bounds every matching
+    /// at (n + barrier size - odd components) / 2 edges, the Tutte-Berge formula, and
+    /// `edges` must reach the bound. Unlike a cover, such a set exists on every graph.
+    ///
+    /// A hidden node in `barrier` only loosens the bound, so it proves nothing false.
+    pub fn check_barrier(&self, edges: &[EdgeId], barrier: &[NodeId]) -> Result<(), Violation> {
+        self.confirm_matching(edges)?;
+        let is_in_barrier = self.marks_of(barrier)?;
+        let bound = self.matching_bound(&is_in_barrier, barrier.len());
+        if edges.len() != bound {
+            return Err(Violation::BarrierBound {
+                bound,
+                matching: edges.len(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Returns the Tutte-Berge bound of a barrier of `barrier_size` nodes. There are at
+    /// most as many odd components as visible nodes, so the subtraction cannot underflow.
+    fn matching_bound(&self, is_in_barrier: &[bool], barrier_size: usize) -> usize {
+        let is_visible = |&node: &NodeId| self.view.shows_node(node);
+        let visible_nodes = (0..self.graph.node_count()).map(NodeId::new).filter(is_visible).count();
+        (visible_nodes + barrier_size - self.odd_components(is_in_barrier)) / 2
+    }
+
+    /// Counts the components with an odd number of nodes among the visible nodes
+    /// outside the barrier.
+    fn odd_components(&self, is_in_barrier: &[bool]) -> usize {
+        let mut components = UnionFind::new(self.graph.node_count());
+        for (position, &[first, second]) in self.graph.edges().iter().enumerate() {
+            let is_kept = !is_in_barrier[first.index()]
+                && !is_in_barrier[second.index()]
+                && self.view.shows_edge(EdgeId::new(position as u32), [first, second]);
+            if is_kept {
+                components.union(first, second);
+            }
+        }
+
+        let mut sizes = vec![0_u32; self.graph.node_count() as usize];
+        for node in (0..self.graph.node_count()).map(NodeId::new) {
+            if self.view.shows_node(node) && !is_in_barrier[node.index()] {
+                sizes[components.find(node).index()] += 1;
+            }
+        }
+        sizes.iter().filter(|&&size| size % 2 == 1).count()
     }
 
     /// Confirms that `edges` are known edges that share no node. This also
@@ -74,20 +126,17 @@ impl<'a> Instance<'a> {
         Ok(())
     }
 
-    /// Returns a flag per node for the nodes of `cover`, if they are known and
-    /// distinct.
-    fn marks_of(&self, cover: &[NodeId]) -> Result<Vec<bool>, Violation> {
-        let mut is_covered = vec![false; self.graph.node_count() as usize];
-        for &node in cover {
-            let mark = is_covered
-                .get_mut(node.index())
-                .ok_or(Violation::UnknownNode { node })?;
+    /// Returns a flag per node for `nodes`, if they are known and distinct.
+    fn marks_of(&self, nodes: &[NodeId]) -> Result<Vec<bool>, Violation> {
+        let mut is_marked = vec![false; self.graph.node_count() as usize];
+        for &node in nodes {
+            let mark = is_marked.get_mut(node.index()).ok_or(Violation::UnknownNode { node })?;
             if *mark {
                 return Err(Violation::RepeatedNode { node });
             }
             *mark = true;
         }
-        Ok(is_covered)
+        Ok(is_marked)
     }
 
     fn confirm_covers_every_edge(&self, is_covered: &[bool]) -> Result<(), Violation> {
@@ -108,7 +157,7 @@ impl<'a> Instance<'a> {
 
 /// Decides whether a claimed set of edges is a matching, and returns its size as
 /// the cost. This does not prove the matching maximum, and
-/// [`Instance::check_cover`] is the check that does.
+/// [`Instance::check_cover`] and [`Instance::check_barrier`] are the checks that do.
 impl SolutionChecker for Instance<'_> {
     type Cost = i64;
     type Assignment = Vec<EdgeId>;
@@ -134,12 +183,14 @@ pub enum Violation {
     SharedNode { node: NodeId },
     /// The graph has no such node.
     UnknownNode { node: NodeId },
-    /// The cover holds this node twice.
+    /// The cover or the barrier holds this node twice.
     RepeatedNode { node: NodeId },
     /// The cover holds neither end of this edge.
     UncoveredEdge { edge: EdgeId },
     /// The cover and the matching differ in size.
     CoverSize { cover: usize, matching: usize },
+    /// The barrier bounds matchings at `bound` edges, which is not the matching's size.
+    BarrierBound { bound: usize, matching: usize },
 }
 
 impl Display for Violation {
@@ -150,12 +201,18 @@ impl Display for Violation {
             Self::HiddenEdge { edge } => write!(formatter, "edge {} is hidden", edge.index()),
             Self::SharedNode { node } => write!(formatter, "two matched edges meet at node {}", node.index()),
             Self::UnknownNode { node } => write!(formatter, "there is no node {}", node.index()),
-            Self::RepeatedNode { node } => write!(formatter, "the cover repeats node {}", node.index()),
+            Self::RepeatedNode { node } => write!(formatter, "a cover or barrier repeats node {}", node.index()),
             Self::UncoveredEdge { edge } => write!(formatter, "the cover misses edge {}", edge.index()),
             Self::CoverSize { cover, matching } => {
                 write!(
                     formatter,
                     "a cover of {cover} nodes does not fit a matching of {matching} edges"
+                )
+            }
+            Self::BarrierBound { bound, matching } => {
+                write!(
+                    formatter,
+                    "a barrier bounding matchings at {bound} edges does not fit a matching of {matching} edges"
                 )
             }
         }

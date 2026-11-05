@@ -21,6 +21,20 @@ pub(super) struct DegreeBuckets {
 }
 
 impl DegreeBuckets {
+    /// Sizes the buffers for `graph`, so that a solve with no start of this kind warms
+    /// up a workspace for a later one with it.
+    pub(super) fn reserve(&mut self, graph: &Graph) {
+        let nodes = graph.node_count() as usize;
+        self.degrees.clear();
+        self.degrees.reserve(nodes);
+        self.next.clear();
+        self.next.reserve(nodes);
+        self.previous.clear();
+        self.previous.reserve(nodes);
+        self.heads.clear();
+        self.heads.reserve(graph.edge_count() as usize + 1);
+    }
+
     /// Matches a node of least degree to its free neighbour of least degree, until
     /// no two free nodes are adjacent in `view`. Every entry of `mates` starts as
     /// `None`.
