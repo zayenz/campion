@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-001"
 key = "graph-types"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,13 +21,24 @@ Read "Representation" in the [brief](../brief.md) and the design under "(a) Reco
 
 ## Done when
 
-- [ ] `Graph::from_edges` and `Digraph::from_edges` build a graph from node count and endpoint arrays, and reject an out-of-range endpoint with an error.
-- [ ] A builder with `add_nodes` and `add_edge` gives the same graph as `from_edges` for the same edges.
-- [ ] `ArcId` gives the reverse arc with `a ^ 1` and the edge with `a >> 1`, and edge ids stay in input order whatever the endpoints are.
-- [ ] A node's neighbours and arcs are sorted by head, then arc id, and `Digraph` gives out-arcs, in-arcs and all arcs of a node.
-- [ ] Tests cover parallel edges, self-loops, an empty graph and isolated nodes.
-- [ ] `crates/campion-graph/Cargo.toml` has `publish = false`, as the brief's "Publishing" decision says.
+- [x] `Graph::from_edges` and `Digraph::from_edges` build a graph from node count and endpoint arrays, and reject an out-of-range endpoint with an error.
+- [x] A builder with `add_nodes` and `add_edge` gives the same graph as `from_edges` for the same edges.
+- [x] `ArcId` gives the reverse arc with `a ^ 1` and the edge with `a >> 1`, and edge ids stay in input order whatever the endpoints are.
+- [x] A node's neighbours and arcs are sorted by head, then arc id, and `Digraph` gives out-arcs, in-arcs and all arcs of a node.
+- [x] Tests cover parallel edges, self-loops, an empty graph and isolated nodes.
+- [x] `crates/campion-graph/Cargo.toml` has `publish = false`, as the brief's "Publishing" decision says.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added campion-graph with immutable Graph and Digraph on dense ids, built from edge arrays or GraphBuilder, with reverse-paired arcs and head-then-arc-id adjacency.
+
+Validation:
+
+- just rust exit 0 (independent verifier)
+- just check exit 0 (independent verifier)
+- just msrv exit 0 (independent verifier)
+- git diff --check and zdev check graph exit 0

@@ -1,0 +1,14 @@
+[package]
+name = "campion-graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Graph data structures and graph algorithms for Campion"
+readme = "../../README.md"
+publish = false
+
+[dev-dependencies]
+campion-testkit = { path = "../campion-testkit" }
+proptest = "1"

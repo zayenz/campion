@@ -176,6 +176,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-graph"
+version = "0.0.0"
+dependencies = [
+ "campion-testkit",
+ "proptest",
+]
+
+[[package]]
 name = "campion-pbqp"
 version = "0.0.0"
 dependencies = [
