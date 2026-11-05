@@ -27,6 +27,14 @@ impl Mask {
         }
     }
 
+    /// Makes this a mask of `len` flags that shows everything, in the words it already
+    /// has if they are enough.
+    pub(crate) fn reset(&mut self, len: u32) {
+        self.words.clear();
+        self.words.resize(len.div_ceil(u64::BITS) as usize, u64::MAX);
+        self.len = len;
+    }
+
     /// Returns the number of flags.
     pub fn len(&self) -> u32 {
         self.len

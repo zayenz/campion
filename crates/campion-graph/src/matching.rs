@@ -1,7 +1,8 @@
 //! Maximum matchings.
 //!
 //! A matching is a set of edges of which no two share a node. A maximum matching
-//! has as many edges as any matching of the graph. There are two solvers.
+//! has as many edges as any matching of the graph. Two solvers find one, and two more
+//! weigh the edges.
 //!
 //! [`maximum_matching`] takes any graph, and [`GeneralMatchingWorkspace`] is the same
 //! solve for a caller that repeats it, because the workspace keeps its buffers between
@@ -17,6 +18,11 @@
 //! by augmenting from the previous matching. This is what a propagator wants of an
 //! alldifferent constraint, whose graph stays fixed while its domains shrink.
 //!
+//! [`maximum_weight_matching`] finds a matching of greatest weight, and
+//! [`maximum_cardinality_matching`] a heaviest matching among the largest, on any graph.
+//! [`WeightedMatchingWorkspace`] is their repeatable form. [The weighted
+//! blossom](#the-weighted-blossom) describes them.
+//!
 //! - A self-loop is inert. It is never matched, and it needs no covering.
 //! - Parallel edges stay distinct, and a matching uses at most one of them. A mate
 //!   is an [`ArcId`] rather than a node, so it says which one.
@@ -29,8 +35,8 @@
 //!
 //! # The algorithms
 //!
-//! Both solvers begin with a two-sided minimum-degree greedy start, which matches most
-//! nodes. It is exact on forests, because it picks leaves first.
+//! Both unweighted solvers begin with a two-sided minimum-degree greedy start, which
+//! matches most nodes. It is exact on forests, because it picks leaves first.
 //!
 //! On a bipartite graph, Hopcroft-Karp then finds, in each phase,
 //! a maximal set of disjoint shortest augmenting paths, and the Duff-Wiberg pass
@@ -124,6 +130,82 @@
 //! they can refuse a good result, and they can accept a bad one, because duals of 2¹⁰⁰ can
 //! hide a weight in the rounding. They are a proof only when the weights, the duals and
 //! their sums are integers below 2⁵³.
+//!
+//! # The weighted blossom
+//!
+//! [`maximum_weight_matching`] returns a matching of greatest weight, of any size, and
+//! [`maximum_cardinality_matching`] a heaviest matching among those with the most edges.
+//! On the path 0-1-2-3 with weights 1, 10 and 1, the first takes the middle edge, of weight
+//! 10, and the second the two outer edges, of weight 2. These claims hold exactly on
+//! `i64`, and on `f64` as [its section](#f64) says.
+//!
+//! - Weights may be negative or zero.
+//! - An infinite weight makes its edge absent, so it is never matched and counts for
+//!   nothing in the size of a matching.
+//! - A self-loop is inert, whatever its weight.
+//! - Parallel edges stay distinct, and a mate says which of them was matched.
+//! - A weight list of the wrong length, a NaN or a weight of negative infinity gives a
+//!   [`WeightError`], as [`WeightedInstance::new`] does, and so do weights out of
+//!   [range](#range).
+//! - A graph of 2³¹ nodes or more panics, because a blossom needs an id in a `u32`.
+//!
+//! Both are the primal-dual method in the form of Galil's survey. A stage grows
+//! alternating trees from every free node at once. When no tight edge remains to follow,
+//! it moves the duals by the largest step they allow, which makes an edge tight, empties a
+//! blossom's dual or ends the search. A tight edge may label a node, close a blossom or
+//! join two trees, and the last of these augments the matching and ends the stage. A stage
+//! that finds no augmenting path is the last. This takes O(n(n² + m)) time for n nodes and
+//! m edges, so O(n³) on a simple graph, and O(n + m) memory. No step recurses, however deep
+//! blossoms nest.
+//!
+//! Each result carries [`Duals`] for the [checks](#checking-weighted-matchings) above. To
+//! add a barrier, [`maximum_cardinality_matching`] runs Edmonds' algorithm over the finite
+//! edges from the matching it found, which is one failed search per tree.
+//!
+//! As with the other solvers, a repeated call returns the same edges, and permuting the
+//! input can change which of several optima comes back. On `i64` the weight stays the same.
+//!
+//! - J. Edmonds, Maximum matching and a polyhedron with 0,1-vertices, Journal of Research
+//!   of the National Bureau of Standards 69B, 1965.
+//! - Z. Galil, Efficient algorithms for finding maximum matching in graphs, ACM Computing
+//!   Surveys 18(1), 1986.
+//!
+//! # Attribution
+//!
+//! The weighted blossom is a port of `mwmatching.py` by Joris van Rantwijk, in its version
+//! of 2013-04-07, from <http://jorisvr.nl/article/maximum-matching>, and it follows Galil's
+//! survey as that file does. The file states no licence of its own. NetworkX carries a form
+//! of the same code under its BSD licence, and its versions 2.1 to 2.4 name his copyright
+//! of 2008. His later rewrite, <https://git.jorisvr.nl/joris/maximum-weight-matching>, is
+//! under the MIT licence. No code or text here comes from Blossom V.
+//!
+//! # Range
+//!
+//! Both solvers refuse weights that could reach the end of the cost range, with
+//! [`WeightError::Overflow`]. Write W for the largest magnitude of a usable weight, which
+//! is one on an edge that is neither infinite nor a self-loop, and k for 16n rounded up to
+//! a power of two. Then kW must be finite. On `i64`, W stays below 2⁵⁸ on two nodes, 2⁵⁰ on
+//! 512 and 2⁴⁹ on 1000, and `i64::MIN` and `-i64::MAX` are always refused, as their
+//! magnitude is infinite. A solve within this range cannot saturate, and neither can the
+//! checks of its result. [`WeightedInstance::new`] applies no such limit, because a check
+//! of a claim needs none.
+//!
+//! The factor of n is real. In maximum cardinality mode, a path of alternating edges of
+//! -W and W drives node duals far past W, and they grow with the length of the path. In
+//! maximum weight mode the duals stay within a few W, but the total of a matching still
+//! reaches nW / 2, so one rule serves both.
+//!
+//! # `f64`
+//!
+//! A solve on `f64` rounds. It still returns a valid matching and it always ends, because
+//! a stage treats the edge that a step of the duals chose as tight, whatever rounding left
+//! of its slack. The matching can fall short of the optimum, in weight or in size, by what
+//! rounding hides, and a permuted input can change the weight by as much. Integer weights
+//! are exact while kW stays below 2⁵³, because every value in the solve is then an integer
+//! that `f64` holds. Otherwise the checks stay advisory, as
+//! [their section](#checking-weighted-matchings) says.
+
+use campion_core::HalvableCost;
 
 use crate::{ArcId, EdgeId, Graph, NodeId, Sides, SidesError, View};
 
@@ -131,11 +213,13 @@ mod check;
 mod edmonds;
 mod hopcroft_karp;
 mod minimum_degree;
+mod weighted_blossom;
 mod weighted_check;
 
 pub use check::{Instance, Violation};
 pub use edmonds::GeneralMatchingWorkspace;
 pub use hopcroft_karp::MatchingWorkspace;
+pub use weighted_blossom::WeightedMatchingWorkspace;
 pub use weighted_check::{Blossom, Duals, WeightError, WeightedInstance};
 
 /// A maximum matching of a bipartite graph, with its proof.
@@ -164,6 +248,35 @@ pub struct GeneralMatching {
     /// nodes that some maximum matching leaves free, with a neighbour in D.
     /// [`Instance::check_barrier`] proves the matching maximum with it. A depends only
     /// on the graph, never on which maximum matching came back.
+    pub barrier: Vec<NodeId>,
+}
+
+/// The matching of a weighted solve, with its duals, as the
+/// [module documentation](self#the-weighted-blossom) describes. It has the greatest weight
+/// from [`maximum_weight_matching`], and is a heaviest among the largest inside a
+/// [`LargestWeightedMatching`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeightedMatching<C> {
+    /// Per node, the arc leaving it along its matched edge, or `None` if it is free.
+    pub mates: Vec<Option<ArcId>>,
+    /// The matched edges, in ascending id order.
+    pub edges: Vec<EdgeId>,
+    /// The total weight of `edges`, summed in ascending id order.
+    pub weight: C,
+    /// The certificate that the checks of [`WeightedInstance`] take, for the mode of the
+    /// solve. It proves the matching optimal on `i64`, and on `f64` only as the
+    /// [module documentation](self#f64) says. In maximum cardinality mode that takes the
+    /// barrier of the [`LargestWeightedMatching`] as well.
+    pub duals: Duals<C>,
+}
+
+/// A heaviest matching among the largest, with its proof, as the
+/// [module documentation](self#the-weighted-blossom) describes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LargestWeightedMatching<C> {
+    pub matching: WeightedMatching<C>,
+    /// The Gallai-Edmonds set A of the finite edges, in ascending id order, which proves
+    /// that no matching of those edges is larger.
     pub barrier: Vec<NodeId>,
 }
 
@@ -213,6 +326,70 @@ pub fn maximum_matching(graph: &Graph) -> GeneralMatching {
     let mut workspace = GeneralMatchingWorkspace::new();
     workspace.maximum(graph);
     workspace.into_matching()
+}
+
+/// Finds a matching of greatest weight of `graph`, of any size, as the
+/// [module documentation](self#the-weighted-blossom) describes. Weights may be negative,
+/// and an infinite weight makes its edge absent. On `f64` the result is a valid matching
+/// that can fall short by rounding, as [that documentation](self#f64) says.
+///
+/// ```
+/// use campion_graph::matching::{WeightedInstance, maximum_weight_matching};
+/// use campion_graph::{EdgeId, Graph};
+///
+/// let path = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
+/// let weights = [1, 10, 1];
+///
+/// let matching = maximum_weight_matching(&path, &weights)?;
+///
+/// assert_eq!(matching.edges, [EdgeId::new(1)]);
+/// assert_eq!(matching.weight, 10);
+///
+/// let instance = WeightedInstance::new(&path, &weights)?;
+/// assert_eq!(instance.check_maximum_weight(&matching.edges, &matching.duals), Ok(()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn maximum_weight_matching<C: HalvableCost>(
+    graph: &Graph,
+    weights: &[C],
+) -> Result<WeightedMatching<C>, WeightError> {
+    let mut workspace = WeightedMatchingWorkspace::new();
+    workspace.maximum_weight(graph, weights)?;
+    Ok(workspace.into_matching())
+}
+
+/// Finds a heaviest matching among the largest of `graph`, as the
+/// [module documentation](self#the-weighted-blossom) describes. An infinite weight makes
+/// its edge absent, so size counts finite edges alone. On `f64` the result is a valid
+/// matching that can fall short by rounding, as [that documentation](self#f64) says.
+///
+/// ```
+/// use campion_graph::matching::{WeightedInstance, maximum_cardinality_matching};
+/// use campion_graph::{EdgeId, Graph};
+///
+/// let path = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
+/// let weights = [1, 10, 1];
+///
+/// let largest = maximum_cardinality_matching(&path, &weights)?;
+/// let matching = &largest.matching;
+///
+/// assert_eq!(matching.edges, [EdgeId::new(0), EdgeId::new(2)]);
+/// assert_eq!(matching.weight, 2);
+///
+/// let instance = WeightedInstance::new(&path, &weights)?;
+/// assert_eq!(
+///     instance.check_maximum_cardinality(&matching.edges, &matching.duals, &largest.barrier),
+///     Ok(())
+/// );
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn maximum_cardinality_matching<C: HalvableCost>(
+    graph: &Graph,
+    weights: &[C],
+) -> Result<LargestWeightedMatching<C>, WeightError> {
+    let mut workspace = WeightedMatchingWorkspace::new();
+    workspace.maximum_cardinality(graph, weights)?;
+    Ok(workspace.into_largest())
 }
 
 /// Returns whether `arc`, which leaves the visible node `tail`, could be matched in

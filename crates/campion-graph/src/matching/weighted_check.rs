@@ -368,6 +368,9 @@ pub enum WeightError {
     WeightCount { edges: usize, weights: usize },
     /// The edge's weight is NaN or negative infinity.
     InvalidWeight { edge: EdgeId },
+    /// The weights could reach the end of the cost range. Only a solver refuses this, as
+    /// the [module documentation](super#range) says.
+    Overflow,
 }
 
 impl Display for WeightError {
@@ -377,6 +380,7 @@ impl Display for WeightError {
                 write!(formatter, "the graph has {edges} edges but {weights} weights")
             }
             Self::InvalidWeight { edge } => write!(formatter, "edge {} has an invalid weight", edge.index()),
+            Self::Overflow => write!(formatter, "the weights could reach the end of the cost range"),
         }
     }
 }

@@ -105,6 +105,26 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`matching::maximum_weight_matching`] finds a matching of greatest weight on any graph,
+//! and [`matching::maximum_cardinality_matching`] a heaviest matching among the largest,
+//! by the weighted blossom. Duals certify the first, and duals and a barrier the second,
+//! on `i64` always and on `f64` as [`matching`] says:
+//!
+//! ```
+//! use campion_graph::matching::{WeightedInstance, maximum_weight_matching};
+//! use campion_graph::{EdgeId, Graph};
+//!
+//! let path = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
+//! let weights = [1, 10, 1];
+//!
+//! let matching = maximum_weight_matching(&path, &weights)?;
+//! assert_eq!(matching.edges, [EdgeId::new(1)]);
+//!
+//! let instance = WeightedInstance::new(&path, &weights)?;
+//! assert_eq!(instance.check_maximum_weight(&matching.edges, &matching.duals), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`assignment::minimum_assignment`] finds a least-cost assignment by shortest
 //! augmenting paths, for a graph split by [`Sides`], and
 //! [`assignment::dense_minimum_assignment`] for a cost matrix. Both take rectangular

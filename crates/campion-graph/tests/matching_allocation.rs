@@ -1,8 +1,9 @@
-//! Shows that a warm [`MatchingWorkspace`] or [`GeneralMatchingWorkspace`] allocates
-//! nothing. This binary installs the counting allocator, so it holds only what needs it.
+//! Shows that a warm [`MatchingWorkspace`], [`GeneralMatchingWorkspace`] or
+//! [`WeightedMatchingWorkspace`] allocates nothing. This binary installs the counting
+//! allocator, so it holds only what needs it.
 
-use campion_graph::generators::{RandomBipartite, gnm, random_bipartite};
-use campion_graph::matching::{GeneralMatchingWorkspace, MatchingWorkspace};
+use campion_graph::generators::{RandomBipartite, fill_weights, gnm, random_bipartite};
+use campion_graph::matching::{GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
 use campion_graph::{EdgeId, Graph, Mask, View, two_colour};
 use campion_testkit::{CountingAllocator, allocations_in};
 
@@ -178,4 +179,82 @@ fn a_warm_general_workspace_warm_starts_without_allocating() {
     assert_eq!(allocations, 0);
     assert!(workspace.searches() > 0);
     assert!(workspace.blossoms() > 0);
+}
+
+/// A random graph with weights that close blossoms.
+fn weighted_gnm(nodes: u32, edges: u32, seed: u64) -> (Graph, Vec<i64>) {
+    let mut weights = vec![0; edges as usize];
+    fill_weights(&mut weights, 1..=100, seed).unwrap();
+    (gnm(nodes, edges, seed).unwrap(), weights)
+}
+
+#[test]
+fn a_warm_weighted_workspace_repeats_a_solve_without_allocating() {
+    let (graph, weights) = weighted_gnm(300, 1500, 0);
+    let mut workspace = WeightedMatchingWorkspace::new();
+    workspace.maximum_weight(&graph, &weights).unwrap();
+
+    let allocations = allocations_in(|| {
+        for _ in 0..3 {
+            workspace.maximum_weight(&graph, &weights).unwrap();
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(workspace.blossoms() > 0);
+    assert_eq!(workspace.duals().doubled_nodes.len(), 300);
+}
+
+#[test]
+fn a_warm_weighted_workspace_repeats_a_largest_solve_without_allocating() {
+    let (graph, weights) = weighted_gnm(300, 1500, 1);
+    let mut workspace = WeightedMatchingWorkspace::new();
+    workspace.maximum_cardinality(&graph, &weights).unwrap();
+
+    let allocations = allocations_in(|| {
+        for _ in 0..3 {
+            workspace.maximum_cardinality(&graph, &weights).unwrap();
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(workspace.blossoms() > 0);
+}
+
+#[test]
+fn a_warm_weighted_workspace_solves_a_smaller_graph_without_allocating() {
+    let (large, large_weights) = weighted_gnm(300, 1500, 2);
+    let (small, small_weights) = weighted_gnm(60, 200, 3);
+    let mut workspace = WeightedMatchingWorkspace::new();
+    workspace.maximum_weight(&large, &large_weights).unwrap();
+    workspace.maximum_cardinality(&large, &large_weights).unwrap();
+
+    let allocations = allocations_in(|| {
+        workspace.maximum_weight(&small, &small_weights).unwrap();
+        workspace.maximum_cardinality(&small, &small_weights).unwrap();
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(workspace.blossoms() > 0);
+}
+
+/// The ring needs no barrier and the stars need one of 50 nodes, so this measures what a
+/// solve reserves rather than what the last one used.
+#[test]
+fn a_warm_weighted_workspace_takes_a_larger_barrier_without_allocating() {
+    let cycle: Vec<u32> = (0..300).collect();
+    let next: Vec<u32> = (0..300).map(|node| (node + 1) % 300).collect();
+    let ring = Graph::from_edges(300, &cycle, &next).unwrap();
+    let centres: Vec<u32> = (0..100).map(|leaf| leaf % 50).collect();
+    let leaves: Vec<u32> = (50..150).collect();
+    let stars = Graph::from_edges(150, &centres, &leaves).unwrap();
+    let mut workspace = WeightedMatchingWorkspace::new();
+    workspace.maximum_cardinality(&ring, &vec![1; 300]).unwrap();
+    assert!(workspace.barrier().is_empty());
+    let weights = vec![1; 100];
+
+    let allocations = allocations_in(|| workspace.maximum_cardinality(&stars, &weights).unwrap());
+
+    assert_eq!(allocations, 0);
+    assert_eq!(workspace.barrier().len(), 50);
 }

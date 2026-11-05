@@ -1,5 +1,5 @@
-use super::GeneralMatching;
 use super::minimum_degree::DegreeBuckets;
+use super::{GeneralMatching, is_matchable};
 use crate::{ArcId, EdgeId, Graph, NodeId, UnionFind, View};
 
 /// The buffers of [`maximum_matching`](super::maximum_matching) and its last result,
@@ -149,7 +149,7 @@ impl GeneralMatchingWorkspace {
         self.mates.clear();
         self.reset(graph);
         self.buckets.match_greedily(graph, View::ALL, &mut self.mates);
-        self.augment_to_maximum(graph);
+        self.augment_to_maximum(graph, View::ALL);
     }
 
     /// Finds a maximum matching of `graph` as [`maximum`](Self::maximum) does, but
@@ -164,10 +164,17 @@ impl GeneralMatchingWorkspace {
     /// `seed` cannot borrow from this workspace, so a caller that continues from the
     /// last result copies [`edges`](Self::edges) first.
     pub fn maximum_from(&mut self, graph: &Graph, seed: &[EdgeId]) {
+        self.maximum_from_in(graph, View::ALL, seed);
+    }
+
+    /// Finds a maximum matching of what `view` shows of `graph`, as
+    /// [`maximum_from`](Self::maximum_from) does. `view` must fit `graph`, and `seed` must
+    /// hold visible edges only, because an edge is planted without asking `view`.
+    pub(super) fn maximum_from_in(&mut self, graph: &Graph, view: View<'_>, seed: &[EdgeId]) {
         self.mates.clear();
         self.reset(graph);
         self.plant(graph, seed);
-        self.augment_to_maximum(graph);
+        self.augment_to_maximum(graph, view);
     }
 
     /// Returns, per node, the arc leaving it along its matched edge, or `None` if it
@@ -251,13 +258,13 @@ impl GeneralMatchingWorkspace {
     /// Grows a tree from every free node, and collects the result. One pass is enough:
     /// a node matched by a search stays matched, and a free node that a search fails
     /// from stays free for good.
-    fn augment_to_maximum(&mut self, graph: &Graph) {
+    fn augment_to_maximum(&mut self, graph: &Graph, view: View<'_>) {
         for root in (0..graph.node_count()).map(NodeId::new) {
             if self.mates[root.index()].is_some() {
                 continue;
             }
             self.searches += 1;
-            if let Some(arc) = self.search_from(graph, root) {
+            if let Some(arc) = self.search_from(graph, view, root) {
                 self.augment(graph, arc);
                 self.forget_tree();
             }
@@ -273,7 +280,7 @@ impl GeneralMatchingWorkspace {
     /// in an earlier one, and the tree holds the mate of each of its nodes. A later tree
     /// therefore meets it only at odd nodes, which it skips, and never changes it. That
     /// gives all failed searches together O(m α) time, and each other search as much.
-    fn search_from(&mut self, graph: &Graph, root: NodeId) -> Option<ArcId> {
+    fn search_from(&mut self, graph: &Graph, view: View<'_>, root: NodeId) -> Option<ArcId> {
         self.clock = 0;
         self.stack.clear();
         self.labelled.clear();
@@ -284,7 +291,7 @@ impl GeneralMatchingWorkspace {
             let Frame { node, position } = *frame;
             frame.position += 1;
             if position == 0
-                && let Some(arc) = self.arc_to_free_node(graph, node)
+                && let Some(arc) = self.arc_to_free_node(graph, view, node)
             {
                 return Some(arc);
             }
@@ -292,10 +299,10 @@ impl GeneralMatchingWorkspace {
                 self.stack.pop();
                 continue;
             };
-            let head = graph.head(arc);
-            if head == node {
-                continue; // A self-loop is inert.
+            if !is_matchable(graph, view, node, arc) {
+                continue;
             }
+            let head = graph.head(arc);
             // A matched edge, or a parallel of one, needs no case of its own. Its head
             // is the node's own odd parent or child, or lies in the same blossom.
             match self.labels[head.index()] {
@@ -322,10 +329,10 @@ impl GeneralMatchingWorkspace {
     /// Returns an arc from `node` to a free node outside the forest. This is the
     /// stopping test of Kececioglu and Pecqueur, which looks ahead one step before the
     /// search goes deeper. It is also the only place that finds an augmenting path.
-    fn arc_to_free_node(&self, graph: &Graph, node: NodeId) -> Option<ArcId> {
+    fn arc_to_free_node(&self, graph: &Graph, view: View<'_>, node: NodeId) -> Option<ArcId> {
         graph.arcs(node).iter().copied().find(|&arc| {
             let head = graph.head(arc).index();
-            self.labels[head] == Label::Unreached && self.mates[head].is_none()
+            self.labels[head] == Label::Unreached && self.mates[head].is_none() && is_matchable(graph, view, node, arc)
         })
     }
 

@@ -608,20 +608,27 @@ fn confirm_costs<C: Cost>(expected: u64, costs: &[C]) -> Result<(), AssignmentEr
 /// depend on its earlier value, so D ≤ (4r − 2)M at all times. A matched row has
 /// u = c + v, so |u| ≤ (4r − 1)M. Distances are at most (6r − 3)M, and the largest
 /// intermediate is `base.plus(cost)`, at most (10r − 3)M. Stage updates and the total,
-/// at most rM, are smaller. So all values stay below 16rM, and `Cost` has no
-/// multiplication, so this doubles M up to the next power of two.
+/// at most rM, are smaller. So all values stay below 16rM.
 fn confirm_range<C: Cost>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(), AssignmentError> {
+    if fits_range(rows, costs) {
+        Ok(())
+    } else {
+        Err(AssignmentError::Overflow)
+    }
+}
+
+/// Returns whether kM stays finite, for M the largest magnitude of the finite `costs`
+/// and k the product of 16 and `count`, rounded up to a power of two. [`Cost`] has no
+/// multiplication, so this doubles M.
+pub(crate) fn fits_range<C: Cost>(count: u32, costs: impl Iterator<Item = C>) -> bool {
     let mut limit = costs
         .map(magnitude)
         .fold(C::ZERO, |largest, cost| if cost > largest { cost } else { largest });
-    let doublings = (16 * u64::from(rows.max(1))).next_power_of_two().ilog2();
+    let doublings = (16 * u64::from(count.max(1))).next_power_of_two().ilog2();
     for _ in 0..doublings {
         limit = limit.plus(limit);
     }
-    if limit.is_infinite() {
-        return Err(AssignmentError::Overflow);
-    }
-    Ok(())
+    !limit.is_infinite()
 }
 
 /// Returns the magnitude of a finite cost. With `i64` that is infinite for `i64::MIN`
