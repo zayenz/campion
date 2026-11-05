@@ -50,6 +50,7 @@ impl Cache {
                 reason,
             })?,
             Source::Uniform(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::Gnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

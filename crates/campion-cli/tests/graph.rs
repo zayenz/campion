@@ -1,0 +1,72 @@
+//! Runs `campion graph spanning-forest` on instance files.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+const ERROR_EXIT: i32 = 1;
+
+fn fixture(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
+}
+
+fn tiny() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/tiny-edge.dimacs")
+}
+
+fn spanning_forest(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["graph", "spanning-forest"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+fn text(bytes: &[u8]) -> &str {
+    str::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn reports_the_status_cost_and_edges() {
+    let output = spanning_forest(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: -2\nassignment: 1 3\n");
+}
+
+#[test]
+fn json_option_prints_the_run_record() {
+    let output = spanning_forest(&tiny(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["schema_version"], 1);
+    assert_eq!(record["solver"]["id"], "graph.kruskal");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["instance"]["format"], "dimacs");
+    assert_eq!(record["costs"], json!({ "type": "i64", "digits": 0 }));
+    assert_eq!(record["solution"], json!({ "cost": -2, "certificate": [1, 3] }));
+}
+
+#[test]
+fn a_total_that_overflows_is_an_error() {
+    let output = spanning_forest(&fixture("tests/fixtures/overflow.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(error.contains("overflows"), "{error}");
+}
+
+#[test]
+fn a_file_of_another_format_is_an_error() {
+    let output = spanning_forest(&fixture("../campion-pbqp/tests/fixtures/tiny.pbqp"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}

@@ -1,0 +1,57 @@
+# Generated graphs for Kruskal's minimum spanning forest.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The first optimum comes from the oracle, campion_graph::brute_force. The other
+# two are too large for it, so they are Kruskal's own results accepted by its
+# checker. They catch regressions, but they do not validate Kruskal.
+#
+# Each sha256 pins the generator's stream and the output of the `p edge` writer.
+# A change to either must update this file in the same commit, and earlier
+# results are then not comparable.
+#
+# Every instance is feasible, because a spanning forest always exists. The
+# recorded run belongs to the task that promotes Kruskal.
+
+solver = "graph.kruskal"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-10-1.dimacs"
+sha256 = "1279c1f66ad586c59b1466e052f0ac4680b31382c261441e86ca8aa5f2ed9d4d"
+known = { optimum = "-1770" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 10
+edges = 20
+min_weight = -1000
+max_weight = 1000
+
+[[instance]]
+name = "gnm-1000-1.dimacs"
+sha256 = "a9c1f352406ddd75344a93edfa584e6d07cfd5f099442ccdc2bc9ec5e17c1fb7"
+known = { optimum = "-706684" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 4000
+min_weight = -1000
+max_weight = 1000
+
+[[instance]]
+name = "gnm-50000-1.dimacs"
+sha256 = "628b42ab8ccb6b9541bc1f41d791ca3d9504c786190d8a440562718d855a0658"
+known = { optimum = "-34937715" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 50000
+edges = 200000
+min_weight = -1000
+max_weight = 1000

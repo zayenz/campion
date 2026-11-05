@@ -1,0 +1,181 @@
+//! The exhaustive solvers of the crate, which are its oracles.
+//!
+//! They try every candidate answer, so the algorithms and their checkers can be
+//! compared with them on small instances:
+//!
+//! ```
+//! use campion_graph::{EdgeId, Graph, brute_force};
+//!
+//! let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+//!
+//! let forest = brute_force::minimum_spanning_forest(&triangle, &[4, 1, 2])?;
+//!
+//! assert_eq!(forest.edges, [EdgeId::new(1), EdgeId::new(2)]);
+//! assert_eq!(forest.weight, 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use campion_core::Cost;
+
+use crate::spanning::{Forest, ForestError, Instance, checked_total};
+use crate::{EdgeId, Graph, NodeId, components};
+
+/// The most candidate edges [`minimum_spanning_forest`] agrees to enumerate. A
+/// candidate is an edge that is neither a self-loop nor infinite.
+pub const MAX_EDGES: usize = 24;
+
+/// Finds the minimum spanning forest of `graph` by trying every set of candidate
+/// edges of the right size, with the meaning of
+/// [`spanning::minimum_spanning_forest`](crate::spanning::minimum_spanning_forest).
+///
+/// The sets are tried in lexicographic order of the (cost, edge id) tie rule, and
+/// the first of equal totals is kept, so the two functions return the same edges.
+/// The weight is a plain sum in that order rather than in id order, so with `f64`
+/// it can differ from theirs by rounding.
+///
+/// Every candidate is summed before the search, which keeps each set's sum from
+/// saturating. Unlike the algorithm, this returns
+/// [`ForestError::Overflow`] if the sum of all candidates overflows, even when
+/// the forest's total would fit.
+///
+/// Returns [`BruteForceError::TooManyEdges`] without searching if there are more
+/// than [`MAX_EDGES`] candidates.
+pub fn minimum_spanning_forest<C: Cost>(graph: &Graph, weights: &[C]) -> Result<Forest<C>, BruteForceError> {
+    let instance = Instance::new(graph, weights)?;
+    let mut candidates = instance.candidates();
+    if candidates.len() > MAX_EDGES {
+        return Err(BruteForceError::TooManyEdges {
+            edges: candidates.len(),
+        });
+    }
+    let cost = |edge: &EdgeId| weights[edge.index()];
+    candidates.sort_unstable_by(|&first, &second| instance.edge_order(first, second));
+    // Checked in the order the search sums, because `f64` rounding depends on it.
+    checked_total(candidates.iter().map(cost)).ok_or(ForestError::Overflow)?;
+
+    let costs: Vec<C> = candidates.iter().map(cost).collect();
+    let (positions, weight) = cheapest_forest(&CompactEnds::new(graph, &candidates), &costs);
+    let mut edges: Vec<EdgeId> = positions.iter().map(|&position| candidates[position]).collect();
+    edges.sort_unstable();
+    Ok(Forest { edges, weight })
+}
+
+/// Returns the positions and the total of the cheapest spanning forest, keeping
+/// the first of equal totals in lexicographic order. `costs` is parallel to the
+/// edges of `ends`.
+fn cheapest_forest<C: Cost>(ends: &CompactEnds, costs: &[C]) -> (Vec<usize>, C) {
+    let mut positions: Vec<usize> = (0..ends.forest_size()).collect();
+    let mut best: Option<(Vec<usize>, C)> = None;
+    loop {
+        if ends.is_forest(&positions) {
+            let total = positions
+                .iter()
+                .fold(C::ZERO, |sum, &position| sum.plus(costs[position]));
+            if best.as_ref().is_none_or(|&(_, lowest)| total < lowest) {
+                best = Some((positions.clone(), total));
+            }
+        }
+        if !advance(&mut positions, costs.len()) {
+            return best.expect("the edges contain a spanning forest of their own graph");
+        }
+    }
+}
+
+/// Moves `positions` to the next combination of `0..candidates` in lexicographic
+/// order. Returns `false` after the last one.
+fn advance(positions: &mut [usize], candidates: usize) -> bool {
+    let size = positions.len();
+    let Some(slot) = (0..size).rev().find(|&slot| positions[slot] < candidates - size + slot) else {
+        return false;
+    };
+    let first = positions[slot] + 1;
+    for (offset, position) in positions[slot..].iter_mut().enumerate() {
+        *position = first + offset;
+    }
+    true
+}
+
+/// The ends of the candidate edges, with the nodes they touch numbered from zero.
+/// The cost of the search then depends on the edges alone, however many isolated
+/// nodes the graph has.
+struct CompactEnds {
+    ends: Vec<[u32; 2]>,
+    node_count: u32,
+}
+
+impl CompactEnds {
+    fn new(graph: &Graph, candidates: &[EdgeId]) -> Self {
+        let mut touched: Vec<NodeId> = candidates.iter().flat_map(|&edge| graph.ends(edge)).collect();
+        touched.sort_unstable();
+        touched.dedup();
+        let compact = |node| touched.binary_search(&node).expect("every end was collected") as u32;
+        Self {
+            ends: candidates.iter().map(|&edge| graph.ends(edge).map(compact)).collect(),
+            node_count: touched.len() as u32,
+        }
+    }
+
+    /// Returns how many edges a spanning forest of these edges has.
+    fn forest_size(&self) -> usize {
+        let (sources, targets): (Vec<u32>, Vec<u32>) = self.ends.iter().map(|&[first, second]| (first, second)).unzip();
+        let graph = Graph::from_edges(self.node_count, &sources, &targets).expect("the ends come from a graph");
+        (self.node_count - components(&graph).count) as usize
+    }
+
+    /// Returns whether the edges at `positions` have no cycle. This relabels
+    /// nodes rather than using [`UnionFind`](crate::UnionFind), so that the
+    /// oracle shares nothing with the algorithm it tests.
+    fn is_forest(&self, positions: &[usize]) -> bool {
+        let mut labels: Vec<u32> = (0..self.node_count).collect();
+        for &position in positions {
+            let [first, second] = self.ends[position].map(|node| labels[node as usize]);
+            if first == second {
+                return false;
+            }
+            for label in &mut labels {
+                if *label == second {
+                    *label = first;
+                }
+            }
+        }
+        true
+    }
+}
+
+/// The reason the oracle gave no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BruteForceError {
+    /// The weights are refused, or their sum overflows.
+    Invalid(ForestError),
+    /// The graph has more than [`MAX_EDGES`] candidate edges.
+    TooManyEdges { edges: usize },
+}
+
+impl From<ForestError> for BruteForceError {
+    fn from(error: ForestError) -> Self {
+        Self::Invalid(error)
+    }
+}
+
+impl Display for BruteForceError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(error) => write!(formatter, "{error}"),
+            Self::TooManyEdges { edges } => {
+                write!(formatter, "{edges} candidate edges exceed the limit of {MAX_EDGES}")
+            }
+        }
+    }
+}
+
+impl Error for BruteForceError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Invalid(error) => Some(error),
+            Self::TooManyEdges { .. } => None,
+        }
+    }
+}

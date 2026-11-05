@@ -270,11 +270,12 @@ One changelog has a section per family.
 - **Microbenchmarks** live in each crate's `benches/` directory and use divan.
 - **Solver benchmarks** run through `campion-bench`, which drives the runner
   over instance sets declared in TOML manifests. `just bench` runs the first
-  manifest, `benchmarks/pbqp-generated.toml`. A manifest names the one solver
-  it runs in its required `solver` field, with the id that run records show,
-  and `campion-bench` refuses a missing or unknown id. It sets one time limit
-  for its runs, and an entry gives the instance's source, its checksum and its
-  known optimum or best bound.
+  manifest, `benchmarks/pbqp-generated.toml`, and `just bench <manifest>` runs
+  another, such as `benchmarks/graph-kruskal.toml`. A manifest names the one
+  solver it runs in its required `solver` field, with the id that run records
+  show, and `campion-bench` refuses a missing or unknown id. It sets one time
+  limit for its runs, and an entry gives the instance's source, its checksum
+  and its known optimum or best bound.
 - **Sources** are a URL, or a generator with its parameters and seed. `curl`
   fetches a URL.
 - **Checksums** cover the file as fetched or generated, before decompression.

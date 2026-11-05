@@ -17,6 +17,7 @@ use std::iter::zip;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use campion_graph::runner::Kruskal;
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
@@ -80,6 +81,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     let cache = Cache::new(cli.cache.clone());
     match manifest.solver.as_str() {
         "pbqp.brute_force" => run_entries(&BruteForce::<i64>::default(), &manifest, &cache, out),
+        "graph.kruskal" => run_entries(&Kruskal, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),
@@ -95,6 +97,11 @@ fn run_entries<A: Adapter<Cost = i64>>(
     cache: &Cache,
     out: &mut impl Write,
 ) -> Result<usize, BenchError> {
+    assert_eq!(
+        adapter.solver().id,
+        manifest.solver,
+        "an arm of `bench` names the wrong adapter"
+    );
     let paths = manifest
         .instances
         .iter()

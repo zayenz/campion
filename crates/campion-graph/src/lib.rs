@@ -42,11 +42,35 @@
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
 //!
+//! [`spanning::minimum_spanning_forest`] runs Kruskal's algorithm over a slice of
+//! weights, and the result can be checked without trusting it:
+//!
+//! ```
+//! use campion_core::{Solution, SolutionChecker};
+//! use campion_graph::spanning::{Instance, minimum_spanning_forest};
+//! use campion_graph::{EdgeId, Graph};
+//!
+//! let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+//! let weights = [4, 1, 2];
+//!
+//! let forest = minimum_spanning_forest(&triangle, &weights)?;
+//! assert_eq!(forest.edges, [EdgeId::new(1), EdgeId::new(2)]);
+//! assert_eq!(forest.weight, 3);
+//!
+//! let claimed = Solution::new(forest.edges, forest.weight).unwrap();
+//! assert_eq!(Instance::new(&triangle, &weights)?.check(&claimed), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! [`UnionFind`] is the disjoint-set structure behind it, and [`brute_force`]
+//! holds the oracle that tests compare the algorithms with.
+//!
 //! The default `formats` feature adds [`formats::edge`], which reads and writes
 //! DIMACS `p edge` files. The `generators` feature adds seeded graph and weight
-//! generators.
+//! generators. The `runner` feature adds the `campion-runner` adapters.
 
 mod bipartite;
+pub mod brute_force;
 mod builder;
 mod digraph;
 #[cfg(feature = "formats")]
@@ -56,7 +80,11 @@ pub mod generators;
 mod graph;
 mod ids;
 mod layout;
+#[cfg(feature = "runner")]
+pub mod runner;
+pub mod spanning;
 mod traversal;
+mod union_find;
 
 pub use bipartite::{OddCycle, Sides, SidesError, two_colour};
 pub use builder::{GraphBuilder, GraphError};
@@ -64,3 +92,4 @@ pub use digraph::Digraph;
 pub use graph::Graph;
 pub use ids::{ArcId, EdgeId, NodeId};
 pub use traversal::{Bfs, Components, Dfs, Parent, bfs, components, dfs, directed_bfs, directed_dfs};
+pub use union_find::UnionFind;

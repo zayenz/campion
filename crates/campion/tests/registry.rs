@@ -3,7 +3,7 @@
 //! The compiler checks the module paths in `MODULES`, and an entry may only
 //! name a module listed there. A new algorithm therefore needs its module
 //! added to the `checked_modules!` call as well as its entry in the registry.
-//! Add any feature the module needs to the `campion-pbqp` test dependency.
+//! Add any feature the module needs to the family's test dependency.
 
 use serde::Deserialize;
 
@@ -21,7 +21,7 @@ macro_rules! checked_modules {
     };
 }
 
-checked_modules!(campion_pbqp::brute_force);
+checked_modules!(campion_pbqp::brute_force, campion_graph::brute_force);
 
 #[derive(Deserialize)]
 struct Registry {

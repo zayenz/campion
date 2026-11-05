@@ -16,6 +16,8 @@ const TINY_GZ_DIGEST: &str = "bf9ab5d802ad4b834ed9da78dad79c18c8bbf0bb6e597131e9
 const TINY_DIGEST: &str = "d4db90423efc2f0a358cf84bcf7e2076229b01b319aa13448f811642ed6969b4";
 
 const GENERATED_DIGEST: &str = "80dcf8c992cf5fe0ee28c37323db9004933a8049ce84e2f917c972ef96cc5a7c";
+const GENERATED_GRAPH_DIGEST: &str = "3063fca5425aa2c63b1cc2faa7652f5b4b50dc1623fba17be3a94972b9dedd71";
+const GENERATED_GRAPH_OPTIMUM: i64 = -3;
 const WRONG_DIGEST: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// An empty directory for one test.
@@ -141,6 +143,31 @@ fn runs_url_and_generated_entries_offline() {
     let cached = bench(&directory, &entries).output().unwrap();
     assert_eq!(cached.status.code(), Some(0), "{}", text(&cached.stderr));
     assert_eq!(lines(&cached).len(), 2);
+}
+
+#[test]
+fn runs_a_generated_graph_entry() {
+    let directory = scratch("generated-graph");
+    let manifest = format!(
+        "solver = \"graph.kruskal\"\ntime_limit_seconds = 60\n\
+         [[instance]]\nname = \"generated.dimacs\"\nsha256 = \"{GENERATED_GRAPH_DIGEST}\"\n\
+         known = {{ optimum = \"{GENERATED_GRAPH_OPTIMUM}\" }}\n\
+         [instance.source.gnm]\nseed = 7\nweight_seed = 8\nnodes = 6\nedges = 8\n\
+         min_weight = -9\nmax_weight = 9\n"
+    );
+
+    let output = bench_manifest(&directory, &manifest).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let records = lines(&output);
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!(record["contradiction"], Value::Null);
+    assert_eq!(record["run"]["solver"]["id"], "graph.kruskal");
+    assert_eq!(record["run"]["status"], "optimal");
+    assert_eq!(record["run"]["instance"]["format"], "dimacs");
+    assert_eq!(record["run"]["instance"]["sha256"], GENERATED_GRAPH_DIGEST);
+    assert_eq!(record["run"]["solution"]["cost"], GENERATED_GRAPH_OPTIMUM);
 }
 
 #[test]

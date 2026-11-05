@@ -16,3 +16,10 @@ family = "pbqp"
 module = "campion_pbqp::brute_force"
 maturity = "preview"
 source = "Exhaustive enumeration of all assignments, written for Campion from the problem definition"
+
+[[algorithm]]
+id = "graph.brute_force"
+family = "graph"
+module = "campion_graph::brute_force"
+maturity = "experimental"
+source = "Exhaustive enumeration of edge subsets, written for Campion from the problem definition"

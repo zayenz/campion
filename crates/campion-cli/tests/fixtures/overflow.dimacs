@@ -1,0 +1,4 @@
+c The two edges fit in i64 alone, but their total does not.
+p edge 3 2
+e 1 2 9223372036854775806
+e 2 3 9223372036854775806

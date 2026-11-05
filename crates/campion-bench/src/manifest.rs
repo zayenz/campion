@@ -32,7 +32,7 @@
 //!   fixed limit that PAR2 needs.
 //! - `name` is the file name in the cache, with its format and compression
 //!   suffixes, because those tell the runner how to open the file. A generated
-//!   entry uses `.pbqp`.
+//!   PBQP entry uses `.pbqp` and a generated graph entry `.dimacs`.
 //! - `sha256` covers the file as it was fetched or generated, before any
 //!   decompression, so it is checked before anything reads the file and it
 //!   matches what an upstream publishes. A record's `instance.sha256` covers the
@@ -42,15 +42,17 @@
 //! - `known` is optional, and [`Known`] defines it.
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
-//! output of the `.pbqp` writer. A change to either must update the manifests
-//! and their known values in the same commit, and makes earlier results
-//! incomparable.
+//! output of the family's writer, which is `.pbqp` or DIMACS `p edge`. A change to
+//! either must update the manifests and their known values in the same commit,
+//! and makes earlier results incomparable.
 
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
 use campion_core::Limits;
+use campion_graph::formats::edge::{self, WeightedGraph};
+use campion_graph::generators::{fill_weights, gnm};
 use campion_pbqp::formats;
 use campion_pbqp::generators::{Uniform, uniform};
 use serde::Deserialize;
@@ -138,6 +140,8 @@ pub enum Source {
     Url(String),
     /// The output of [`uniform`].
     Uniform(GeneratedUniform),
+    /// The output of [`gnm`] with weights from [`fill_weights`].
+    Gnm(GeneratedGnm),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -171,20 +175,62 @@ impl GeneratedUniform {
     }
 }
 
+/// The seeds and parameters of a weighted [`gnm`] graph. The graph and its weights
+/// have a seed each, because they would otherwise share one random stream.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGnm {
+    seed: u64,
+    weight_seed: u64,
+    nodes: u32,
+    edges: u32,
+    min_weight: i64,
+    max_weight: i64,
+}
+
+impl GeneratedGnm {
+    /// Generates the graph and returns its `p edge` file, or the reason the
+    /// parameters give no graph.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let WeightedGraph { graph, weights } = self.weighted_graph()?;
+        let mut file = Vec::new();
+        edge::write(&graph, &weights, &mut file).expect("there is a weight per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    fn weighted_graph(&self) -> Result<WeightedGraph, String> {
+        let graph = gnm(self.nodes, self.edges, self.seed).map_err(|error| error.to_string())?;
+        let mut weights = vec![0; graph.edge_count() as usize];
+        fill_weights(&mut weights, self.min_weight..=self.max_weight, self.weight_seed)
+            .map_err(|error| error.to_string())?;
+        Ok(WeightedGraph { graph, weights })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
     use std::path::PathBuf;
     use std::process;
 
-    use campion_core::Status;
+    use campion_core::{Solution, SolutionChecker, Status};
+    use campion_graph::EdgeId;
+    use campion_graph::brute_force::{self, BruteForceError};
+    use campion_graph::runner::Kruskal;
+    use campion_graph::spanning::Instance;
     use campion_pbqp::runner::BruteForce;
-    use campion_runner::run;
+    use campion_runner::{CostValue, run};
 
     use super::*;
     use crate::cache::Cache;
+    use crate::environment::Hardware;
+    use crate::record::BenchRecord;
 
     const DIGEST: &str = "bf9ab5d802ad4b834ed9da78dad79c18c8bbf0bb6e597131e93e762207aa2f3f";
+
+    /// A results file stays below this size, and timing at larger sizes belongs
+    /// in divan.
+    const MAX_RESULTS_BYTES: usize = 1_000_000;
 
     fn entry(name: &str, sha256: &str) -> Entry {
         Entry {
@@ -246,6 +292,52 @@ mod tests {
             assert_eq!(record.instance.sha256, entry.sha256);
             assert!(entry.known.is_some(), "{}", entry.name);
         }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_kruskal_manifest_holds_checked_results_within_the_size_limit() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/graph-kruskal.toml");
+        let manifest = Manifest::load(&path).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-graph-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let hardware = Hardware::capture();
+        let mut results_bytes = 0;
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Kruskal, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            let line = BenchRecord::new(entry, None, &hardware, None, &record);
+            results_bytes += serde_json::to_string(&line).unwrap().len();
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::Gnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let WeightedGraph { graph, weights } = generator.weighted_graph().unwrap();
+            let edges = solution.certificate.iter().map(|&id| EdgeId::new(id as u32)).collect();
+            let instance = Instance::new(&graph, &weights).unwrap();
+            assert_eq!(instance.check(&Solution::new(edges, cost).unwrap()), Ok(()));
+
+            match brute_force::minimum_spanning_forest(&graph, &weights) {
+                Ok(forest) => {
+                    assert_eq!(forest.weight, cost, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyEdges { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(results_bytes < MAX_RESULTS_BYTES, "{results_bytes}");
         fs::remove_dir_all(directory).unwrap();
     }
 }

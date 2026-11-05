@@ -3,12 +3,13 @@
 //! Every solve goes through `campion-runner`, so that a command-line run and a
 //! benchmark run of a solver behave alike.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use campion_core::{Limits, Status};
+use campion_graph::runner::Kruskal;
 use campion_pbqp::runner::BruteForce;
-use campion_runner::{CostValue, RunRecord, run};
+use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand};
 
 const ERROR_EXIT: u8 = 1;
@@ -37,6 +38,11 @@ enum Family {
         #[command(subcommand)]
         command: PbqpCommand,
     },
+    /// Graph algorithms
+    Graph {
+        #[command(subcommand)]
+        command: GraphCommand,
+    },
 }
 
 #[derive(Subcommand)]
@@ -44,6 +50,13 @@ enum PbqpCommand {
     /// Solve an instance by trying every assignment
     #[command(after_help = EXIT_CODES)]
     Solve(SolveArgs),
+}
+
+#[derive(Subcommand)]
+enum GraphCommand {
+    /// Find a minimum spanning forest with Kruskal's algorithm
+    #[command(after_help = EXIT_CODES)]
+    SpanningForest(SpanningForestArgs),
 }
 
 #[derive(Args)]
@@ -56,22 +69,36 @@ struct SolveArgs {
     json: bool,
 }
 
-fn main() -> ExitCode {
-    let Family::Pbqp {
-        command: PbqpCommand::Solve(args),
-    } = Cli::parse().family;
-    solve(&args)
+#[derive(Args)]
+struct SpanningForestArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
 }
 
-fn solve(args: &SolveArgs) -> ExitCode {
-    let record = match run(&BruteForce::<i64>::default(), &args.instance, Limits::default()) {
+fn main() -> ExitCode {
+    match Cli::parse().family {
+        Family::Pbqp {
+            command: PbqpCommand::Solve(args),
+        } => solve(&BruteForce::<i64>::default(), &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::SpanningForest(args),
+        } => solve(&Kruskal, &args.instance, args.json),
+    }
+}
+
+fn solve<A: Adapter<Assignment = Vec<usize>>>(adapter: &A, instance: &Path, json: bool) -> ExitCode {
+    let record = match run(adapter, instance, Limits::default()) {
         Ok(record) => record,
         Err(error) => {
             eprintln!("error: {error}");
             return ExitCode::from(ERROR_EXIT);
         }
     };
-    if args.json {
+    if json {
         let json = serde_json::to_string(&record).expect("a run record has only JSON-safe values");
         println!("{json}");
     } else {
