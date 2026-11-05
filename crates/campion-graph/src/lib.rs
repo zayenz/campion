@@ -42,11 +42,15 @@
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
 //!
-//! The `generators` feature adds seeded graph and weight generators.
+//! The default `formats` feature adds [`formats::edge`], which reads and writes
+//! DIMACS `p edge` files. The `generators` feature adds seeded graph and weight
+//! generators.
 
 mod bipartite;
 mod builder;
 mod digraph;
+#[cfg(feature = "formats")]
+pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod graph;

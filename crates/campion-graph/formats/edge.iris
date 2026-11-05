@@ -1,0 +1,22 @@
+# The DIMACS `p edge` layout, which the matching and colouring challenges share.
+# A matching file gives each edge a cost, and a colouring file does not. Both
+# forms may mix in one file, and an edge with no cost has cost 1.
+#
+# Ids are 1-based. The largest edge count is the limit of a `Graph`. The largest
+# node count is lower, 2^28, because a line this short can declare nodes that no
+# edge mentions and a graph allocates for each of them. The edges run until the
+# end of the file rather than `edge_count` times, so that campion-graph can report
+# a wrong count in its own terms.
+format dimacs-edge
+
+comment "c"
+
+line "p edge {node_count:0..268435456} {edge_count:0..2147483647}"
+
+repeat until eof {
+  let cost = 1
+  sections {
+    "e {first:1..node_count} {second:1..node_count}" optional last
+    "e {first:1..node_count} {second:1..node_count} {cost:int}" optional last
+  }
+}

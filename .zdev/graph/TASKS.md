@@ -4,21 +4,21 @@
 
 - Total: 35
 - Ready: 3
-- Blocked: 29
-- Done: 3
+- Blocked: 28
+- Done: 4
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [graph-001](tasks/001-add-campion-graph-with-graph-and-digraph.md) | Add campion-graph with Graph and Digraph | done | — |
 | [graph-002](tasks/002-add-traversal-components-and-the-bipartite-test.md) | Add traversal, components and the bipartite test | done | graph-001 |
 | [graph-003](tasks/003-add-seeded-graph-generators.md) | Add seeded graph generators | done | graph-002 |
-| [graph-004](tasks/004-read-and-write-dimacs-p-edge-files.md) | Read and write DIMACS p edge files | ready | graph-003 |
+| [graph-004](tasks/004-read-and-write-dimacs-p-edge-files.md) | Read and write DIMACS p edge files | done | graph-003 |
 | [graph-005](tasks/005-let-campion-bench-run-more-than-one-solver.md) | Let campion-bench run more than one solver | ready | — |
 | [graph-006](tasks/006-add-a-counting-allocator-to-the-testkit.md) | Add a counting allocator to the testkit | ready | — |
 | [graph-007](tasks/007-take-kruskal-through-every-layer.md) | Take Kruskal through every layer | blocked | graph-002, graph-003, graph-004, graph-005 |
 | [graph-008](tasks/008-add-filter-kruskal-and-prim.md) | Add Filter-Kruskal and Prim | blocked | graph-007 |
 | [graph-009](tasks/009-promote-spanning-forests-to-preview.md) | Promote spanning forests to preview | blocked | graph-008 |
-| [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | blocked | graph-004 |
+| [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | ready | graph-004 |
 | [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | blocked | graph-007, graph-006 |
 | [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | blocked | graph-011 |
 | [graph-013](tasks/013-add-the-assignment-solver.md) | Add the assignment solver | blocked | graph-007, graph-010, graph-011 |

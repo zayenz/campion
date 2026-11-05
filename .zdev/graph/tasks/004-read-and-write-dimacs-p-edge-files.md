@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-004"
 key = "edge-format"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -25,10 +25,21 @@ Read "Instance formats" in `docs/architecture.md`, and "Formats" in [algorithm-c
 
 ## Done when
 
-- [ ] A tiny fixture reads to the expected `Graph` and `i64` weights.
-- [ ] Writing then reading a generated graph gives the same graph and weights, including parallel edges.
-- [ ] A wrong edge count, a node id out of range and a missing `p` line each give a read error with its line number.
+- [x] A tiny fixture reads to the expected `Graph` and `i64` weights.
+- [x] Writing then reading a generated graph gives the same graph and weights, including parallel edges.
+- [x] A wrong edge count, a node id out of range and a missing `p` line each give a read error with its line number.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added a default formats feature that reads and writes DIMACS p edge files through an Iris spec, with line-numbered errors and a documented 2^28 limit on declared nodes.
+
+Validation:
+
+- just rust exit 0 (independent verifier)
+- just check exit 0 (independent verifier)
+- just msrv exit 0 (independent verifier)
+- feature-off build, git diff --check and zdev check graph exit 0
