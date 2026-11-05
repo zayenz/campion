@@ -542,6 +542,8 @@ fn parameters() -> impl Strategy<Value = Uniform> {
 }
 
 proptest! {
+    #![proptest_config(campion_testkit::property_config())]
+
     #[test]
     fn integer_instances_keep_every_assignment(parameters in parameters(), seed: u64) {
         assert_round_trip(&uniform(&parameters, seed, i64::abs).unwrap());

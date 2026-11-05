@@ -3,9 +3,10 @@
 //! The metamorphic tests compare optima exactly, so they use `i64` and an
 //! `f64` scale whose sums do not round.
 
-use campion_core::{Cost, Limits, Outcome, SolutionChecker, Status};
+use campion_core::{Cost, Limits, Status};
 use campion_pbqp::generators::{Uniform, uniform};
 use campion_pbqp::{Assignment, Instance, NodeId, brute_force};
+use campion_testkit::{assert_claims_hold, lowest_accepted_cost, property_config, proven_optimum, scrambled, shuffled};
 use proptest::prelude::*;
 
 const MAX_DRAW: i64 = 40;
@@ -52,22 +53,15 @@ fn all_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
 /// Returns the lowest cost the checker gives any assignment, or `None` if it
 /// rejects them all.
 fn checked_optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
-    all_assignments(instance)
-        .iter()
-        .filter_map(|assignment| instance.recompute_cost(assignment).ok())
-        .reduce(|lowest, cost| if cost < lowest { cost } else { lowest })
+    lowest_accepted_cost(instance, &all_assignments(instance))
 }
 
 /// Solves to completion and returns the optimum, after checking it.
 fn optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
-    match brute_force::solve(instance, Limits::default()).unwrap().outcome {
-        Outcome::Optimal(solution) => {
-            instance.check(&solution).unwrap();
-            Some(solution.cost())
-        }
-        Outcome::Infeasible => None,
-        outcome => panic!("an unlimited solve ended with {:?}", outcome.status()),
-    }
+    proven_optimum(
+        instance,
+        &brute_force::solve(instance, Limits::default()).unwrap().outcome,
+    )
 }
 
 fn assert_solver_and_checker_agree<C: Cost>(instance: &Instance<C>) {
@@ -81,20 +75,13 @@ fn assert_limited_solve_claims_only_what_it_established<C: Cost>(instance: &Inst
     };
     let report = brute_force::solve(instance, limits).unwrap();
     let assignments = all_assignments(instance).len() as u64;
-    let optimum = checked_optimum(instance);
 
     assert_eq!(report.statistics.nodes, nodes.min(assignments));
     match report.outcome.status() {
         Status::Optimal | Status::Infeasible => assert!(nodes >= assignments),
         Status::Feasible | Status::Unknown => assert!(nodes < assignments),
     }
-    if let Some(solution) = report.outcome.solution() {
-        instance.check(solution).unwrap();
-        assert!(optimum.unwrap() <= solution.cost());
-    }
-    if report.outcome.status() == Status::Optimal {
-        assert_eq!(report.outcome.lower_bound(), optimum);
-    }
+    assert_claims_hold(instance, &report.outcome, checked_optimum(instance));
 }
 
 /// The original tables of an instance, in a form that tests can transform and
@@ -162,20 +149,6 @@ impl<C: Cost> Tables<C> {
 /// Returns a number that depends on `salt` and `index`, in `-20..=20`.
 fn salted_draw(salt: u64, index: usize) -> i64 {
     (scrambled(salt, index) % 41) as i64 - 20
-}
-
-/// Returns `0..len` in an order that depends on `salt`.
-fn shuffled(len: usize, salt: u64) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..len).collect();
-    order.sort_by_key(|&index| scrambled(salt, index));
-    order
-}
-
-fn scrambled(salt: u64, index: usize) -> u64 {
-    (index as u64 + 1)
-        .wrapping_mul(salt | 1)
-        .rotate_left(32)
-        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }
 
 /// Renumbers the nodes and the options of each node.
@@ -314,6 +287,8 @@ fn assert_transposing_edges_keeps_the_optimum<C: Cost>(instance: &Instance<C>) {
 }
 
 proptest! {
+    #![proptest_config(property_config())]
+
     #[test]
     fn solver_and_checker_agree_for_i64(parameters in parameters(), seed: u64) {
         assert_solver_and_checker_agree(&uniform(&parameters, seed, whole).unwrap());

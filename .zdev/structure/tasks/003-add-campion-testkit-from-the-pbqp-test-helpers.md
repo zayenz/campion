@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-003"
 key = "testkit"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,11 +26,19 @@ Read "Testing" in `docs/architecture.md`. Move what the PBQP tests already do in
 
 ## Done when
 
-- [ ] `campion-pbqp` tests use `campion-testkit` as a dev-dependency.
-- [ ] A failing property test prints a seed that reproduces it.
-- [ ] The crate has `publish = false`.
+- [x] `campion-pbqp` tests use `campion-testkit` as a dev-dependency.
+- [x] A failing property test prints a seed that reproduces it.
+- [x] The crate has `publish = false`.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added the unpublished campion-testkit crate with the proptest configuration and differential checks moved out of the PBQP tests, which now use it as a dev-dependency. A failing property test prints a cc seed that replays the failure.
+
+Validation:
+
+- just check, just msrv, zdev check structure and git diff --check passed; independent verifier passed on snapshot W919c6012eebb26f4 and confirmed seed replay in a throwaway copy.

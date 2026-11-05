@@ -95,6 +95,8 @@ fn labels() -> impl Strategy<Value = Vec<String>> {
 }
 
 proptest! {
+    #![proptest_config(campion_testkit::property_config())]
+
     #[test]
     fn integer_instances_round_trip(parameters in parameters(), seed: u64, labels in labels()) {
         let plain = uniform(&parameters, seed, |draw| draw).unwrap();

@@ -25,4 +25,5 @@ serde_json = { version = "1", optional = true }
 # Turns on `generators` and `runner` for every test run, so that `just rust`
 # covers them.
 campion-pbqp = { path = ".", features = ["generators", "runner"] }
+campion-testkit = { path = "../campion-testkit" }
 proptest = "1"

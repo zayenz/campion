@@ -172,6 +172,7 @@ dependencies = [
  "campion-core",
  "campion-pbqp",
  "campion-runner",
+ "campion-testkit",
  "gecode-iris",
  "proptest",
  "serde",
@@ -197,6 +198,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "campion-testkit"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "proptest",
 ]
 
 [[package]]

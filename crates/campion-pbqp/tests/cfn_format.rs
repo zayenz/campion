@@ -940,6 +940,8 @@ fn parameters() -> impl Strategy<Value = Uniform> {
 }
 
 proptest! {
+    #![proptest_config(campion_testkit::property_config())]
+
     #[test]
     fn any_text_reads_or_gives_an_error(file in r##"[{}\[\]:,"#/ \t\r\n\x0b<ab1.-]{0,60}"##) {
         let _ = read::<i64>(file.as_bytes());

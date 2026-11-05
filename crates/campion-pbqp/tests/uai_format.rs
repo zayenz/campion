@@ -480,6 +480,8 @@ fn file_of(domains: &[usize], factors: &[Factor]) -> String {
 }
 
 proptest! {
+    #![proptest_config(campion_testkit::property_config())]
+
     #[test]
     fn generated_networks_keep_the_cost_of_every_assignment((domains, factors) in network()) {
         assert_costs_match(file_of(&domains, &factors).as_bytes(), &domains, &factors);
