@@ -1,0 +1,20 @@
+[package]
+name = "campion-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The campion command line"
+readme = "../../README.md"
+
+[[bin]]
+name = "campion"
+path = "src/main.rs"
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+campion-pbqp = { path = "../campion-pbqp", features = ["runner"] }
+campion-runner = { path = "../campion-runner" }
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,7 @@
+# Every assignment of the only node has infinite cost.
+pbqp 1
+cost int
+nodes 1
+matrices 0
+edges 0
+node 0 inf inf

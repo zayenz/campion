@@ -132,6 +132,17 @@ reader.
 for example `campion pbqp solve instance.pbqp`. `campion-bench` uses the same
 runner, so a command-line run and a benchmark run of a solver behave alike.
 
+`solve` prints a summary, or the JSON run record with `--json`. Its exit code
+tells scripts how the run ended:
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | A solution was found, whether or not it is proven optimal |
+| 1 | The instance could not be read or solved |
+| 2 | The command line is invalid |
+| 3 | The instance is infeasible |
+| 4 | The solver stopped without a solution or a proof |
+
 ## Instance formats
 
 Campion reads text instance files with [Iris](https://github.com/Gecode/iris),

@@ -24,6 +24,7 @@ tooling; it has no algorithms or stable API yet.
 
 | Path | Contents |
 | --- | --- |
+| `crates/campion-cli` | The `campion` binary |
 | `crates/campion-core` | Rust core library |
 | `crates/campion-pbqp` | PBQP model and builder |
 | `crates/campion-runner` | Uniform solver runner and JSON run record |

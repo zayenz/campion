@@ -1,0 +1,130 @@
+//! The `campion` binary, with a subcommand per family.
+//!
+//! Every solve goes through `campion-runner`, so that a command-line run and a
+//! benchmark run of a solver behave alike.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use campion_core::{Limits, Status};
+use campion_pbqp::runner::BruteForce;
+use campion_runner::{CostValue, RunRecord, run};
+use clap::{Args, Parser, Subcommand};
+
+const ERROR_EXIT: u8 = 1;
+const INFEASIBLE_EXIT: u8 = 3;
+const UNKNOWN_EXIT: u8 = 4;
+
+const EXIT_CODES: &str = "\
+Exit codes:
+  0  A solution was found
+  1  The instance could not be read or solved
+  2  The command line is invalid
+  3  The instance is infeasible
+  4  The solver stopped without a solution or a proof";
+
+#[derive(Parser)]
+#[command(name = "campion", version, about = "Run Campion's solvers on instance files")]
+struct Cli {
+    #[command(subcommand)]
+    family: Family,
+}
+
+#[derive(Subcommand)]
+enum Family {
+    /// Partitioned Boolean Quadratic Programming
+    Pbqp {
+        #[command(subcommand)]
+        command: PbqpCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum PbqpCommand {
+    /// Solve an instance by trying every assignment
+    #[command(after_help = EXIT_CODES)]
+    Solve(SolveArgs),
+}
+
+#[derive(Args)]
+struct SolveArgs {
+    /// The `.pbqp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+fn main() -> ExitCode {
+    let Family::Pbqp {
+        command: PbqpCommand::Solve(args),
+    } = Cli::parse().family;
+    solve(&args)
+}
+
+fn solve(args: &SolveArgs) -> ExitCode {
+    let record = match run(&BruteForce::<i64>::default(), &args.instance, Limits::default()) {
+        Ok(record) => record,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::from(ERROR_EXIT);
+        }
+    };
+    if args.json {
+        let json = serde_json::to_string(&record).expect("a run record has only JSON-safe values");
+        println!("{json}");
+    } else {
+        print_summary(&record);
+    }
+    exit_code(record.status)
+}
+
+fn print_summary(record: &RunRecord<Vec<usize>>) {
+    println!("status: {:?}", record.status);
+    if let Some(solution) = &record.solution {
+        let assignment: Vec<String> = solution.certificate.iter().map(ToString::to_string).collect();
+        println!("cost: {}", real_cost(solution.cost, record.costs.digits));
+        println!("assignment: {}", assignment.join(" "));
+    }
+}
+
+fn exit_code(status: Status) -> ExitCode {
+    match status {
+        Status::Optimal | Status::Feasible => ExitCode::SUCCESS,
+        Status::Infeasible => ExitCode::from(INFEASIBLE_EXIT),
+        Status::Unknown => ExitCode::from(UNKNOWN_EXIT),
+    }
+}
+
+/// Returns the real value of a recorded cost. The decimal point is placed in
+/// the text of an integer cost, because a float would round a large one.
+fn real_cost(cost: CostValue, digits: u32) -> String {
+    match cost {
+        CostValue::Integer(cost) if digits > 0 => {
+            let sign = if cost < 0 { "-" } else { "" };
+            let digits = digits as usize;
+            // One digit more than the fraction, so that the whole part is never empty.
+            let magnitude = format!("{:0width$}", cost.unsigned_abs(), width = digits + 1);
+            let (whole, fraction) = magnitude.split_at(magnitude.len() - digits);
+            format!("{sign}{whole}.{fraction}")
+        }
+        CostValue::Integer(cost) => cost.to_string(),
+        CostValue::Float(cost) => cost.to_string(),
+        CostValue::Infinite => "inf".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_cost_moves_the_decimal_point_exactly() {
+        assert_eq!(real_cost(CostValue::Integer(1_750_000), 6), "1.750000");
+        assert_eq!(real_cost(CostValue::Integer(-25), 3), "-0.025");
+        assert_eq!(real_cost(CostValue::Integer(42), 0), "42");
+        assert_eq!(real_cost(CostValue::Integer(i64::MAX), 6), "9223372036854.775807");
+        assert_eq!(real_cost(CostValue::Integer(i64::MIN), 6), "-9223372036854.775808");
+    }
+}
