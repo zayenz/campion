@@ -239,7 +239,12 @@ impl<'a, C: Cost> Instance<'a, C> {
         Self::new(Network::Undirected(graph), capacities, source, sink)
     }
 
-    fn new(network: Network<'a>, capacities: &'a [C], source: NodeId, sink: NodeId) -> Result<Self, FlowError> {
+    pub(crate) fn new(
+        network: Network<'a>,
+        capacities: &'a [C],
+        source: NodeId,
+        sink: NodeId,
+    ) -> Result<Self, FlowError> {
         confirm_capacities(network, capacities)?;
         confirm_terminals(network, source, sink)?;
         confirm_range(network, capacities)?;
@@ -276,33 +281,33 @@ impl<'a, C: Cost> Instance<'a, C> {
 
     /// Returns whether an edge carries flow one way only.
     pub(crate) fn is_directed(&self) -> bool {
-        matches!(self.network, Network::Directed(_))
+        self.network.is_directed()
     }
 }
 
 /// The graph of an [`Instance`], which is either kind.
 #[derive(Debug, Clone, Copy)]
-enum Network<'a> {
+pub(crate) enum Network<'a> {
     Directed(&'a Digraph),
     Undirected(&'a Graph),
 }
 
 impl<'a> Network<'a> {
-    fn node_count(self) -> u32 {
+    pub(crate) fn node_count(self) -> u32 {
         match self {
             Self::Directed(graph) => graph.node_count(),
             Self::Undirected(graph) => graph.node_count(),
         }
     }
 
-    fn edges(self) -> &'a [[NodeId; 2]] {
+    pub(crate) fn edges(self) -> &'a [[NodeId; 2]] {
         match self {
             Self::Directed(graph) => graph.edges(),
             Self::Undirected(graph) => graph.edges(),
         }
     }
 
-    fn head(self, arc: ArcId) -> NodeId {
+    pub(crate) fn head(self, arc: ArcId) -> NodeId {
         match self {
             Self::Directed(graph) => graph.head(arc),
             Self::Undirected(graph) => graph.head(arc),
@@ -311,11 +316,16 @@ impl<'a> Network<'a> {
 
     /// Returns every arc leaving `node`, backward arcs of directed edges included, so
     /// one search serves both kinds.
-    fn arcs(self, node: NodeId) -> &'a [ArcId] {
+    pub(crate) fn arcs(self, node: NodeId) -> &'a [ArcId] {
         match self {
             Self::Directed(graph) => graph.all_arcs(node),
             Self::Undirected(graph) => graph.arcs(node),
         }
+    }
+
+    /// Returns whether an edge runs one way only.
+    pub(crate) fn is_directed(self) -> bool {
+        matches!(self, Self::Directed(_))
     }
 }
 
@@ -336,7 +346,7 @@ fn confirm_capacities<C: Cost>(network: Network<'_>, capacities: &[C]) -> Result
     }
 }
 
-fn confirm_terminals(network: Network<'_>, source: NodeId, sink: NodeId) -> Result<(), FlowError> {
+pub(crate) fn confirm_terminals(network: Network<'_>, source: NodeId, sink: NodeId) -> Result<(), FlowError> {
     for node in [source, sink] {
         if node.index() >= network.node_count() as usize {
             return Err(FlowError::UnknownNode { node });
@@ -349,7 +359,7 @@ fn confirm_terminals(network: Network<'_>, source: NodeId, sink: NodeId) -> Resu
 }
 
 /// Confirms the rule of the [module documentation](self#range).
-fn confirm_range<C: Cost>(network: Network<'_>, capacities: &[C]) -> Result<(), FlowError> {
+pub(crate) fn confirm_range<C: Cost>(network: Network<'_>, capacities: &[C]) -> Result<(), FlowError> {
     let total = zip(network.edges(), capacities)
         .filter(|&(&[first, second], capacity)| first != second && !capacity.is_infinite())
         .fold(C::ZERO, |sum, (_, &capacity)| sum.plus(capacity));

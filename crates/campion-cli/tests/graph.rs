@@ -1,6 +1,6 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
-//! `campion graph assignment`, `campion graph max-flow` and
-//! `campion graph global-min-cut` on instance files.
+//! `campion graph assignment`, `campion graph max-flow`,
+//! `campion graph global-min-cut` and `campion graph cut-tree` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -62,6 +62,10 @@ fn max_flow(instance: &Path, options: &[&str]) -> Output {
 
 fn global_min_cut(instance: &Path, options: &[&str]) -> Output {
     graph_command("global-min-cut", instance, options)
+}
+
+fn cut_tree(instance: &Path, options: &[&str]) -> Output {
+    graph_command("cut-tree", instance, options)
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -323,6 +327,57 @@ fn a_global_min_cut_that_could_overflow_is_an_error() {
 #[test]
 fn a_global_min_cut_of_a_negative_weight_is_an_error() {
     let output = global_min_cut(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+}
+
+#[test]
+fn a_cut_tree_reports_its_total_and_tree() {
+    let output = cut_tree(&fixture("../campion-graph/tests/fixtures/two-triangles.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 41\nassignment: 0 10 0 10 2 1 3 10 3 10\n"
+    );
+}
+
+#[test]
+fn a_cut_tree_json_option_prints_the_run_record() {
+    let output = cut_tree(&cut_graph(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.cut_tree");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["certificate"].as_array().unwrap().len(), 14);
+}
+
+#[test]
+fn a_cut_tree_of_an_infinite_weight_is_an_error() {
+    let output = cut_tree(&fixture("../campion-graph/tests/fixtures/infinite-edge.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+}
+
+#[test]
+fn a_cut_tree_that_could_overflow_is_an_error() {
+    let output = cut_tree(&fixture("tests/fixtures/overflow.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(error.contains("overflow"), "{error}");
+}
+
+#[test]
+fn a_cut_tree_of_a_negative_weight_is_an_error() {
+    let output = cut_tree(&tiny(), &[]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);

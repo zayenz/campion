@@ -1,0 +1,77 @@
+# Generated rings of cliques for the Gusfield cut tree solver.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The optimum is the sum of the tree's values, which every cut tree of an instance shares.
+# The first optimum comes from the oracle, campion_graph::brute_force, by way of the
+# manifest test, which compares every pair of nodes with it. The other two are too large
+# for it, so they are the solver's own results accepted by its checkers. They catch
+# regressions, and Instance::check_minimum proves each tree with a flow per tree edge.
+#
+# The shape is a ring of cliques because the tree then has work to do. Its light edges
+# join cliques and its heavy edges lie within them, so nodes move between parents all
+# through the solve. A search that never moves them returns a star around the first node,
+# and the manifest test asserts that each optimum is above that star's total.
+#
+# Each sha256 pins fill_weights, ring_of_cliques and the output of the `p edge` writer.
+# A change to any of them must update this file in the same commit, and earlier results
+# are then not comparable.
+#
+# Every instance is feasible, because a known optimum treats infeasible as a
+# contradiction. A new seed keeps it so, because no weight is infinite. The recorded run
+# belongs to the task that promotes flows and cuts.
+
+solver = "graph.cut_tree"
+time_limit_seconds = 60
+
+[[instance]]
+name = "cut-tree-4x4-1.dimacs"
+sha256 = "490fc90698ce05811cb63c7274d8e30e23bc5d86b9ba2ebe424082b7d55d2409"
+known = { optimum = "19962" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 4
+clique_size = 4
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50
+
+[[instance]]
+name = "cut-tree-20x20-1.dimacs"
+sha256 = "66c652c50d07b27a3c393bd60d6855fe7fb2a70d22702aafa537d81b72865f04"
+known = { optimum = "3868830" }
+
+[instance.source.ring_of_cliques]
+seed = 4
+clique_weight_seed = 5
+bridge_weight_seed = 6
+cliques = 20
+clique_size = 20
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50
+
+[[instance]]
+name = "cut-tree-40x25-1.dimacs"
+sha256 = "5efaa941d407f04ffc31d0964454e9dea3815aa5cd67fea16502273bf54f27f6"
+known = { optimum = "12582032" }
+
+[instance.source.ring_of_cliques]
+seed = 7
+clique_weight_seed = 8
+bridge_weight_seed = 9
+cliques = 40
+clique_size = 25
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50

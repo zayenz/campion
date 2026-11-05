@@ -388,11 +388,12 @@ mod tests {
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_graph::assignment::{self, AssignmentOutcome};
     use campion_graph::brute_force::{self, BruteForceError};
-    use campion_graph::cut;
+    use campion_graph::cut::{self, CutOutcome};
+    use campion_graph::cut_tree::{self, TreeEdge};
     use campion_graph::flow::{self, FlowOutcome, FlowStatus, FlowWorkspace};
     use campion_graph::matching::{self, MatchingWorkspace};
     use campion_graph::runner::{
-        Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+        Dinic, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{ArcId, EdgeId, Graph};
@@ -746,6 +747,106 @@ mod tests {
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_cut_tree_manifest_holds_checked_results() {
+        let name = "graph-cut-tree";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Gusfield.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Gusfield, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            let Source::RingOfCliques(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let WeightedGraph { graph, weights } = generator.weighted_graph().unwrap();
+            let instance = cut_tree::Instance::new(&graph, &weights).unwrap();
+            let edges = tree_edges(&solution.certificate);
+            assert_eq!(instance.check_minimum(&edges), Ok(()), "{}", entry.name);
+            let claimed = Solution::new(edges.clone(), cost).unwrap();
+            assert_eq!(instance.check(&claimed), Ok(()), "{}", entry.name);
+
+            // Without its moves between parents, the search returns a star around the
+            // first node, whose total is this. Nodes of a clique have cuts of their own
+            // that are far heavier than the links to the first node's clique.
+            assert!(
+                cost > star_total(&graph, &weights),
+                "{} needs no moves in the tree",
+                entry.name
+            );
+
+            let lightest = edges.iter().map(|edge| edge.value).min();
+            let cut_instance = cut::Instance::new(&graph, &weights).unwrap();
+            let CutOutcome::Optimal(global) = cut::global_minimum_cut(&cut_instance) else {
+                panic!("{} has only finite weights", entry.name);
+            };
+            assert_eq!(lightest, Some(global.value), "{}", entry.name);
+
+            if graph.node_count() <= brute_force::MAX_CUT_NODES {
+                assert_every_pair_matches_the_oracle(&graph, &weights, &edges);
+                oracle_checks += 1;
+            } else {
+                search_checks += 1;
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Reads a certificate of [`Gusfield`], which holds a parent and a value per node
+    /// after the first.
+    fn tree_edges(certificate: &[i64]) -> Vec<TreeEdge<i64>> {
+        let pairs = certificate.chunks(2).zip(1..);
+        pairs
+            .map(|(pair, child)| TreeEdge {
+                child: NodeId::new(child),
+                parent: NodeId::new(pair[0] as u32),
+                value: pair[1],
+            })
+            .collect()
+    }
+
+    /// Returns the sum of the values from the first node to each other node.
+    fn star_total(graph: &Graph, weights: &[i64]) -> i64 {
+        (1..graph.node_count())
+            .map(|sink| {
+                let instance = flow::Instance::undirected(graph, weights, NodeId::new(0), NodeId::new(sink)).unwrap();
+                match flow::maximum_flow(&instance) {
+                    FlowOutcome::Optimal(found) => found.value,
+                    FlowOutcome::Infeasible { .. } => panic!("every weight is finite"),
+                }
+            })
+            .sum()
+    }
+
+    fn assert_every_pair_matches_the_oracle(graph: &Graph, weights: &[i64], edges: &[TreeEdge<i64>]) {
+        let total = edges.iter().map(|edge| edge.value).sum();
+        let tree = cut_tree::CutTree {
+            edges: edges.to_vec(),
+            total,
+        };
+        for first in (0..graph.node_count()).map(NodeId::new) {
+            for second in (0..first.index() as u32).map(NodeId::new) {
+                let instance = flow::Instance::undirected(graph, weights, first, second).unwrap();
+                let lowest = brute_force::minimum_cut(&instance).unwrap().unwrap();
+                assert_eq!(tree.minimum_cut(first, second), Some(lowest.value));
+            }
+        }
     }
 
     /// Returns the lightest cut that splits off one node, which is all that a search

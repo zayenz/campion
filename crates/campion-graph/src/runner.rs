@@ -12,12 +12,15 @@
 //! ```
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
-//! forests, the matchings and [`StoerWagner`], `p asn` for [`ShortestAugmentingPath`] and
-//! `p max` for [`Dinic`]. The runner still needs an extension to exist, so generated
-//! instances use `.dimacs`. Their certificate is the chosen edge ids in ascending order,
-//! as the file numbers them, except for [`Dinic`], whose certificate is the flow on each
-//! edge, and [`StoerWagner`], whose certificate is a flag per node that is true on the
-//! side of the cut without the file's first node.
+//! forests, the matchings, [`StoerWagner`] and [`Gusfield`], `p asn` for
+//! [`ShortestAugmentingPath`] and `p max` for [`Dinic`]. The runner still needs an
+//! extension to exist, so generated instances use `.dimacs`. Their certificate is the
+//! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`],
+//! whose certificate is the flow on each edge, [`StoerWagner`], whose certificate is a
+//! flag per node that is true on the side of the cut without the file's first node, and
+//! [`Gusfield`], whose certificate holds two numbers for each node after the first, in
+//! order: its parent in the tree, counting nodes from zero, and the value of the tree
+//! edge to that parent.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`]
 //! reports the matching's size, the problem's objective value, although the
@@ -29,10 +32,13 @@
 //! flow's value, and an arc with an infinite capacity may not be cut. [`StoerWagner`]
 //! reports the cut's value, and an edge with an infinite cost may not be cut. A file of
 //! fewer than two nodes has no cut, which the runner reports as a failed solve.
+//! [`Gusfield`] reports the sum of the tree's values, because the problem has no single
+//! objective. An infinite cost is an error, which the runner reports as a failed solve,
+//! because a cut tree needs a finite value for every pair.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
-//! is optimal or infeasible. A spanning forest and an empty matching always exist, so
-//! they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
+//! is optimal or infeasible. A spanning forest, an empty matching and a cut tree always
+//! exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`Dinic`] when a path of infinite arcs joins the terminals,
 //! and [`StoerWagner`] when infinite edges connect all the nodes. The run record has no
 //! place for the Hall violator, the path or the infinite edges, which the library
@@ -47,6 +53,7 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::assignment::{self, AssignmentOutcome};
 use crate::cut::{self, CutOutcome};
+use crate::cut_tree;
 use crate::flow::{self, FlowOutcome};
 use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{asn, max};
@@ -273,6 +280,42 @@ impl Adapter for StoerWagner {
             CutOutcome::Optimal(found) => optimal_report(found.side, found.value, elapsed),
             CutOutcome::Infeasible { .. } => infeasible_report(elapsed),
         })
+    }
+}
+
+/// Runs [`cut_tree::minimum_cut_tree`] on `p edge` files. Validating the weights counts
+/// towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Gusfield;
+
+impl Adapter for Gusfield {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.cut_tree")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let instance = cut_tree::Instance::new(&file.graph, &file.weights)?;
+        let tree = cut_tree::minimum_cut_tree(&instance);
+        let elapsed = start.elapsed();
+        let certificate = tree
+            .edges
+            .iter()
+            .flat_map(|edge| [edge.parent.index() as i64, edge.value])
+            .collect();
+        Ok(optimal_report(certificate, tree.total, elapsed))
     }
 }
 

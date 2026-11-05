@@ -1,0 +1,11 @@
+c Two triangles of edges of weight 5, joined by one edge of weight 1. Each node has a cut
+c of 10 to the others of its triangle, and of 1 to the other triangle.
+
+p edge 6 7
+e 1 2 5
+e 2 3 5
+e 3 1 5
+e 4 5 5
+e 5 6 5
+e 6 4 5
+e 3 4 1

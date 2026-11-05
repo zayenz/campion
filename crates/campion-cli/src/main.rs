@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use campion_core::{Limits, Status};
-use campion_graph::runner::{Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner};
+use campion_graph::runner::{
+    Dinic, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -71,6 +73,9 @@ enum GraphCommand {
     /// Find a global minimum cut
     #[command(after_help = EXIT_CODES)]
     GlobalMinCut(GlobalMinCutArgs),
+    /// Find a minimum cut between every pair of nodes, as a cut tree
+    #[command(after_help = EXIT_CODES)]
+    CutTree(CutTreeArgs),
 }
 
 #[derive(Args)]
@@ -137,6 +142,16 @@ struct GlobalMinCutArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct CutTreeArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum SpanningAlgorithm {
     Kruskal,
@@ -168,6 +183,9 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::GlobalMinCut(args),
         } => solve(&StoerWagner, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::CutTree(args),
+        } => solve(&Gusfield, &args.instance, args.json),
     }
 }
 

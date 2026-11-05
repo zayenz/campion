@@ -15,17 +15,19 @@
 //! infinite arc from its source to its sink.
 //!
 //! `cut-edge.dimacs` is Stoer and Wagner's example, whose minimum cut has weight 4, and
-//! infinite edges connect all the nodes of `infinite-edge.dimacs`.
+//! infinite edges connect all the nodes of `infinite-edge.dimacs`. A cut tree of the
+//! example totals 41, which is the weight of a maximum spanning tree of the values of all
+//! pairs, found by enumerating every cut outside this repository.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    BruteForce, Dinic, FilterKruskal, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+    BruteForce, Dinic, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
 };
 use campion_graph::spanning::Instance;
-use campion_graph::{EdgeId, assignment, cut, flow, matching};
+use campion_graph::{EdgeId, NodeId, assignment, cut, cut_tree, flow, matching};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = -2;
@@ -34,6 +36,7 @@ const BIPARTITE_BYTES: &[u8] = include_bytes!("fixtures/tiny-bipartite.dimacs");
 const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
 const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
 const CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-edge.dimacs");
+const CUT_TREE_TOTAL: i64 = 41;
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
@@ -340,6 +343,76 @@ fn a_cut_that_could_overflow_is_a_failed_solve() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow.dimacs");
 
     let error = run(&StoerWagner, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("overflow"), "{error}");
+}
+
+#[test]
+fn gusfield_records_the_tree_and_its_total() {
+    let record = run(&Gusfield, &cut_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.cut_tree");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(CUT_TREE_TOTAL)));
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(CUT_TREE_TOTAL));
+    assert_eq!(solution.certificate.len(), 2 * 7);
+    assert_eq!(record.statistics.nodes, 0);
+}
+
+#[test]
+fn gusfield_gives_a_certificate_of_a_cut_tree() {
+    let record = run(&Gusfield, &cut_fixture(), Limits::default()).unwrap();
+    let read = Gusfield.read("dimacs", CUT_BYTES).unwrap();
+    let instance = cut_tree::Instance::new(&read.graph, &read.weights).unwrap();
+
+    let certificate = record.solution.unwrap().certificate;
+    let edges: Vec<cut_tree::TreeEdge<i64>> = certificate
+        .chunks(2)
+        .zip(1..)
+        .map(|(pair, child)| cut_tree::TreeEdge {
+            child: NodeId::new(child),
+            parent: NodeId::new(pair[0] as u32),
+            value: pair[1],
+        })
+        .collect();
+
+    assert_eq!(instance.check_minimum(&edges), Ok(()));
+    assert_eq!(instance.check(&Solution::new(edges, CUT_TREE_TOTAL).unwrap()), Ok(()));
+}
+
+#[test]
+fn gusfield_ignores_the_format_it_is_given() {
+    assert_eq!(
+        Gusfield.read("anything", CUT_BYTES).unwrap(),
+        Gusfield.read("dimacs", CUT_BYTES).unwrap()
+    );
+}
+
+#[test]
+fn an_infinite_weight_is_a_failed_cut_tree() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/infinite-edge.dimacs");
+
+    let error = run(&Gusfield, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("not valid"), "{error}");
+}
+
+#[test]
+fn a_negative_weight_is_a_failed_cut_tree() {
+    let error = run(&Gusfield, &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("not valid"), "{error}");
+}
+
+#[test]
+fn a_cut_tree_that_could_overflow_is_a_failed_solve() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-cli/tests/fixtures/overflow.dimacs");
+
+    let error = run(&Gusfield, &fixture, Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(error.to_string().contains("overflow"), "{error}");

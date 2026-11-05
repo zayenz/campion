@@ -149,6 +149,47 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`cut_tree::minimum_cut_tree`] answers every pair of nodes at once, by Gusfield's
+//! algorithm, with n − 1 flows. The lightest tree edge on the path between two nodes is
+//! the value of a minimum cut between them, up to rounding on `f64`, and
+//! [`cut_tree::Instance::check_minimum`] proves a tree on `i64`, and on `f64` as
+//! [`cut_tree`] says:
+//!
+//! ```
+//! use campion_graph::cut_tree::{Instance, minimum_cut_tree};
+//! use campion_graph::{Graph, NodeId};
+//!
+//! let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
+//! let weights = [4, 1];
+//! let instance = Instance::new(&path, &weights)?;
+//!
+//! let tree = minimum_cut_tree(&instance);
+//! assert_eq!(tree.minimum_cut(NodeId::new(0), NodeId::new(2)), Some(1));
+//! assert_eq!(tree.total, 5);
+//! assert_eq!(instance.check_minimum(&tree.edges), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! [`connectivity`] builds on [`flow`] for edge-disjoint and vertex-disjoint paths, each
+//! with a cut of their number that proves them, and for vertex connectivity:
+//!
+//! ```
+//! use campion_graph::connectivity::{Instance, vertex_connectivity, vertex_disjoint_paths};
+//! use campion_graph::{Graph, NodeId};
+//!
+//! let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+//! assert_eq!(vertex_connectivity(&square), 2);
+//!
+//! let instance = Instance::undirected(&square, NodeId::new(0), NodeId::new(2))?;
+//! let found = vertex_disjoint_paths(&instance);
+//! assert_eq!(found.paths.len(), 2);
+//! assert_eq!(
+//!     instance.check_vertex_disjoint(&found.paths, &found.separator, &found.direct_edges),
+//!     Ok(())
+//! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -160,7 +201,9 @@ pub mod assignment;
 mod bipartite;
 pub mod brute_force;
 mod builder;
+pub mod connectivity;
 pub mod cut;
+pub mod cut_tree;
 mod digraph;
 pub mod flow;
 #[cfg(feature = "formats")]

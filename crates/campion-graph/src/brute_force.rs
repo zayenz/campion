@@ -23,7 +23,7 @@ use campion_core::Cost;
 
 use crate::assignment::{self, AssignmentError, DenseInstance, Model};
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
-use crate::{EdgeId, Graph, NodeId, Sides, components, cut, flow};
+use crate::{Digraph, EdgeId, Graph, NodeId, Sides, components, cut, flow};
 
 /// The most candidate edges an oracle agrees to enumerate. For
 /// [`minimum_spanning_forest`] a candidate is an edge that is neither a self-loop
@@ -34,8 +34,8 @@ pub const MAX_EDGES: usize = 24;
 /// The most nodes on either side that the assignment oracles agree to enumerate.
 pub const MAX_ASSIGNMENT_NODES: u32 = 10;
 
-/// The most nodes that [`minimum_cut`] and [`global_minimum_cut`] agree to enumerate
-/// the subsets of.
+/// The most nodes that [`minimum_cut`], [`global_minimum_cut`], [`vertex_connectivity`]
+/// and [`directed_vertex_connectivity`] agree to enumerate the subsets of.
 pub const MAX_CUT_NODES: u32 = 18;
 
 /// Finds the minimum spanning forest of `graph` by trying every set of candidate
@@ -350,6 +350,67 @@ fn crossing_weight<C: Cost>(instance: &cut::Instance<'_, C>, side: u32) -> C {
         }
     }
     total
+}
+
+/// Finds the connectivity of `graph`, with the meaning of
+/// [`connectivity`](crate::connectivity#vertex-connectivity), by trying every set of nodes
+/// to remove.
+///
+/// ```
+/// use campion_graph::{Graph, brute_force};
+///
+/// let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+///
+/// assert_eq!(brute_force::vertex_connectivity(&square), Ok(2));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyCutNodes`] without searching if there are more
+/// than [`MAX_CUT_NODES`] nodes.
+pub fn vertex_connectivity(graph: &Graph) -> Result<u32, BruteForceError> {
+    let reversed = graph.edges().iter().map(|&[first, second]| [second, first]);
+    let arcs: Vec<[NodeId; 2]> = graph.edges().iter().copied().chain(reversed).collect();
+    fewest_removed_nodes(graph.node_count(), &arcs)
+}
+
+/// Finds the connectivity of `graph`, as [`vertex_connectivity`] does. Removal must leave
+/// a graph that is not strongly connected.
+pub fn directed_vertex_connectivity(graph: &Digraph) -> Result<u32, BruteForceError> {
+    fewest_removed_nodes(graph.node_count(), graph.edges())
+}
+
+/// Returns the size of the smallest set of nodes whose removal leaves at most one node,
+/// or two with no way from one to the other along `arcs`.
+fn fewest_removed_nodes(nodes: u32, arcs: &[[NodeId; 2]]) -> Result<u32, BruteForceError> {
+    if nodes > MAX_CUT_NODES {
+        return Err(BruteForceError::TooManyCutNodes { nodes });
+    }
+    let mut successors = vec![0_u32; nodes as usize];
+    for &[tail, head] in arcs {
+        successors[tail.index()] |= 1 << head.index();
+    }
+    let all: u32 = (1 << nodes) - 1;
+    let separates = |removed: &u32| {
+        let kept = all & !removed;
+        kept.count_ones() <= 1
+            || (0..nodes).any(|node| kept >> node & 1 == 1 && reached(&successors, kept, node) != kept)
+    };
+    let fewest = (0..=all).filter(separates).map(u32::count_ones).min();
+    Ok(fewest.expect("removing every node leaves at most one"))
+}
+
+/// Returns the nodes of `kept` that `start` reaches through `kept`, with a bit per node.
+fn reached(successors: &[u32], kept: u32, start: u32) -> u32 {
+    let mut seen = 1 << start;
+    loop {
+        let grown = (0..successors.len())
+            .filter(|&node| seen >> node & 1 == 1)
+            .fold(seen, |set, node| set | successors[node] & kept);
+        if grown == seen {
+            return seen;
+        }
+        seen = grown;
+    }
 }
 
 /// The cuts of the lowest value so far, with a bit per node in each set.
