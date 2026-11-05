@@ -24,14 +24,35 @@
 //! assert_eq!(graph.arcs(NodeId::new(0)), [ArcId::new(2), ArcId::new(1)]);
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
+//!
+//! [`bfs`] and [`dfs`] search a [`Graph`], and [`directed_bfs`] and
+//! [`directed_dfs`] search a [`Digraph`] along its out-arcs. [`components`]
+//! labels connected components, and [`two_colour`] returns [`Sides`] or an
+//! [`OddCycle`]:
+//!
+//! ```
+//! use campion_graph::{Graph, NodeId, bfs, two_colour};
+//!
+//! let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
+//! assert_eq!(bfs(&path, NodeId::new(0)).levels, [Some(0), Some(1), Some(2)]);
+//! assert!(two_colour(&path).unwrap().is_right(NodeId::new(1)));
+//!
+//! let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+//! assert_eq!(two_colour(&triangle).unwrap_err().arcs.len(), 3);
+//! # Ok::<(), campion_graph::GraphError>(())
+//! ```
 
+mod bipartite;
 mod builder;
 mod digraph;
 mod graph;
 mod ids;
 mod layout;
+mod traversal;
 
+pub use bipartite::{OddCycle, Sides, SidesError, two_colour};
 pub use builder::{GraphBuilder, GraphError};
 pub use digraph::Digraph;
 pub use graph::Graph;
 pub use ids::{ArcId, EdgeId, NodeId};
+pub use traversal::{Bfs, Components, Dfs, Parent, bfs, components, dfs, directed_bfs, directed_dfs};

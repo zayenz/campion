@@ -4,14 +4,14 @@
 
 - Total: 35
 - Ready: 3
-- Blocked: 31
-- Done: 1
+- Blocked: 30
+- Done: 2
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [graph-001](tasks/001-add-campion-graph-with-graph-and-digraph.md) | Add campion-graph with Graph and Digraph | done | — |
-| [graph-002](tasks/002-add-traversal-components-and-the-bipartite-test.md) | Add traversal, components and the bipartite test | ready | graph-001 |
-| [graph-003](tasks/003-add-seeded-graph-generators.md) | Add seeded graph generators | blocked | graph-002 |
+| [graph-002](tasks/002-add-traversal-components-and-the-bipartite-test.md) | Add traversal, components and the bipartite test | done | graph-001 |
+| [graph-003](tasks/003-add-seeded-graph-generators.md) | Add seeded graph generators | ready | graph-002 |
 | [graph-004](tasks/004-read-and-write-dimacs-p-edge-files.md) | Read and write DIMACS p edge files | blocked | graph-003 |
 | [graph-005](tasks/005-let-campion-bench-run-more-than-one-solver.md) | Let campion-bench run more than one solver | ready | — |
 | [graph-006](tasks/006-add-a-counting-allocator-to-the-testkit.md) | Add a counting allocator to the testkit | ready | — |
