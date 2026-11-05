@@ -1,7 +1,216 @@
+import math
+from collections.abc import Callable
+from decimal import Decimal
 from importlib.metadata import version
+from pathlib import Path
+from typing import Any
 
 import campion
+import numpy as np
+import pytest
+from campion import pbqp
+
+TINY_FIXTURE = Path(__file__).parents[3] / "crates/campion-pbqp/tests/fixtures/tiny.pbqp"
+
+FORBIDDEN_COSTS = [(pbqp.INF, np.int64), (math.inf, np.float64)]
+
+
+def read_graph(path: Path, cost_of: Callable[[str], Any], dtype: Any) -> pbqp.Graph:
+    """Builds a graph from the `node` and inline `edge` lines of a `.pbqp` file."""
+    builder = pbqp.GraphBuilder()
+    domain_sizes = []
+    for line in path.read_text().splitlines():
+        match line.split():
+            case ["node", _, *tokens]:
+                builder.add_node(np.array([cost_of(token) for token in tokens], dtype=dtype))
+                domain_sizes.append(len(tokens))
+            case ["edge", first, second, "inline", *tokens]:
+                matrix = np.array([cost_of(token) for token in tokens], dtype=dtype)
+                shape = (domain_sizes[int(first)], domain_sizes[int(second)])
+                builder.add_edge(int(first), int(second), matrix.reshape(shape))
+    return builder.build()
+
+
+def float_builder() -> pbqp.GraphBuilder:
+    """Returns a builder with nodes 0 and 1, each with two options, and `float64` costs."""
+    builder = pbqp.GraphBuilder()
+    builder.add_node(np.zeros(2))
+    builder.add_node(np.zeros(2))
+    return builder
 
 
 def test_native_version_matches_distribution():
     assert campion.version() == campion.__version__ == version("campion")
+
+
+@pytest.mark.parametrize(
+    ("cost_of", "dtype", "graph_type", "expected_cost"),
+    [
+        # The CLI's run record holds this cost at six digits.
+        (lambda token: int(Decimal(token) * 10**6), np.int64, pbqp.Int64Graph, 1_750_000),
+        # Every cost in the fixture is a multiple of 0.25, so the sum is exact.
+        (float, np.float64, pbqp.Float64Graph, 1.75),
+    ],
+)
+def test_solves_the_cli_fixture(cost_of: Any, dtype: Any, graph_type: Any, expected_cost: Any):
+    graph = read_graph(TINY_FIXTURE, cost_of, dtype)
+    assert isinstance(graph, graph_type)
+
+    result = pbqp.solve(graph)
+
+    assert result.status == pbqp.Status.Optimal
+    assert result.cost == expected_cost
+    assert result.assignment == [1, 1]
+    assert result.lower_bound == result.cost
+    assert result.statistics.nodes == 4
+    assert result.statistics.elapsed >= 0
+
+
+def test_inf_is_the_int64_sentinel():
+    assert pbqp.INF == campion.pbqp.INF == np.iinfo(np.int64).max
+
+
+@pytest.mark.parametrize(("forbidden", "dtype"), FORBIDDEN_COSTS)
+def test_forbidden_cost_excludes_an_option_pair(forbidden: Any, dtype: Any):
+    builder = pbqp.GraphBuilder()
+    first = builder.add_node(np.array([0, 10], dtype=dtype))
+    second = builder.add_node(np.array([5, 0], dtype=dtype))
+    # Rows belong to `first`: the transpose of this matrix would allow [0, 1] at cost 0.
+    builder.add_edge(first, second, np.array([[0, forbidden], [0, 0]], dtype=dtype))
+
+    result = pbqp.solve(builder.build())
+
+    assert result.status == pbqp.Status.Optimal
+    assert result.assignment == [0, 0]
+    assert result.cost == 5
+
+
+@pytest.mark.parametrize(("forbidden", "dtype"), FORBIDDEN_COSTS)
+def test_graph_with_only_forbidden_options_is_infeasible(forbidden: Any, dtype: Any):
+    builder = pbqp.GraphBuilder()
+    builder.add_node(np.array([forbidden, forbidden], dtype=dtype))
+
+    result = pbqp.solve(builder.build())
+
+    assert result.status == pbqp.Status.Infeasible
+    assert result.assignment is None
+    assert result.cost is None
+    assert result.lower_bound is None
+
+
+@pytest.mark.parametrize(
+    ("refused_call", "error"),
+    [
+        (lambda builder: builder.add_node(np.array([], dtype=np.float64)), pbqp.EmptyDomainError),
+        (lambda builder: builder.add_node(np.array([math.nan])), pbqp.InvalidCostError),
+        (lambda builder: builder.add_node(np.array([-math.inf])), pbqp.InvalidCostError),
+        (lambda builder: builder.add_edge(0, 0, np.zeros((2, 2))), pbqp.SelfEdgeError),
+        (lambda builder: builder.add_edge(0, 2, np.zeros((2, 2))), pbqp.UnknownNodeError),
+        (lambda builder: builder.label_node(2, "unknown"), pbqp.UnknownNodeError),
+        (lambda builder: builder.add_edge(0, 1, np.zeros((3, 2))), pbqp.MatrixShapeError),
+        (lambda builder: builder.label_options(0, ["only"]), pbqp.OptionLabelCountError),
+    ],
+)
+def test_builder_refusals_are_typed(refused_call: Callable[[pbqp.GraphBuilder], Any], error: Any):
+    with pytest.raises(error) as refusal:
+        refused_call(float_builder())
+
+    assert isinstance(refusal.value, pbqp.BuildError)
+    assert isinstance(refusal.value, ValueError)
+
+
+def test_build_refuses_costs_that_could_reach_infinity():
+    builder = pbqp.GraphBuilder()
+    builder.add_node(np.array([2**62]))
+    builder.add_node(np.array([2**62]))
+
+    with pytest.raises(pbqp.CostRangeError):
+        builder.build()
+
+
+def test_build_empties_the_builder():
+    builder = float_builder()
+    builder.build()
+
+    with pytest.raises(pbqp.UnknownNodeError):
+        builder.label_node(0, "gone")
+    assert builder.add_node(np.array([1])) == 0
+    assert isinstance(builder.build(), pbqp.Int64Graph)
+
+
+@pytest.mark.parametrize(
+    "costs",
+    [
+        np.array([1], dtype=np.int32),
+        np.array([1], dtype=np.float32),
+        np.array([True]),
+        np.array([1], dtype=np.uint64),
+        np.array([1], dtype=object),
+        [1, 2],
+    ],
+)
+def test_other_costs_are_not_cast(costs: Any):
+    with pytest.raises(TypeError):
+        pbqp.GraphBuilder().add_node(costs)
+
+
+def test_dtypes_cannot_be_mixed():
+    with pytest.raises(TypeError):
+        float_builder().add_node(np.array([1]))
+
+
+def test_wrong_rank_is_refused():
+    with pytest.raises(ValueError):
+        pbqp.GraphBuilder().add_node(np.zeros((2, 2)))
+    with pytest.raises(ValueError):
+        float_builder().add_edge(0, 1, np.zeros(2))
+
+
+def test_solver_refuses_too_many_assignments():
+    builder = pbqp.GraphBuilder()
+    for _ in range(31):
+        builder.add_node(np.zeros(2, dtype=np.int64))
+
+    with pytest.raises(pbqp.TooManyAssignmentsError):
+        pbqp.solve(builder.build())
+
+
+def test_reaching_the_time_limit_is_a_result():
+    result = pbqp.solve(float_builder().build(), time_limit=0.0)
+
+    assert result.status == pbqp.Status.Unknown
+    assert result.assignment is None
+
+
+def test_negative_time_limit_is_refused():
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), time_limit=-1.0)
+
+
+def test_unknown_config_is_refused():
+    config: Any = "branch_and_bound"
+
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), config=config)
+
+
+def test_labels_reach_the_graph():
+    builder = float_builder()
+    builder.label_node(0, "first")
+    builder.label_options(1, ["left", "right"])
+
+    graph = builder.build()
+
+    assert graph.node_labels == ["first", None]
+    assert graph.option_labels == [None, ["left", "right"]]
+
+
+def test_empty_graph_has_an_empty_optimal_assignment():
+    graph = pbqp.GraphBuilder().build()
+    assert isinstance(graph, pbqp.Int64Graph)
+
+    result = pbqp.solve(graph)
+
+    assert result.status == pbqp.Status.Optimal
+    assert result.cost == 0
+    assert result.assignment == []

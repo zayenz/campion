@@ -1,0 +1,252 @@
+//! The `campion._campion.pbqp` module, which `campion.pbqp` wraps.
+
+use std::mem;
+use std::time::Duration;
+
+use campion_core::{Cost, Limits, Report};
+use campion_pbqp::brute_force::{self, TooManyAssignments};
+use campion_pbqp::{Assignment, Instance, InstanceBuilder, Node, NodeId};
+use pyo3::create_exception;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+
+create_exception!(campion.pbqp, BuildError, PyValueError, "The builder refused a graph.");
+create_exception!(campion.pbqp, EmptyDomainError, BuildError, "A node has no options.");
+create_exception!(
+    campion.pbqp,
+    InvalidCostError,
+    BuildError,
+    "A cost is NaN or negative infinity."
+);
+create_exception!(
+    campion.pbqp,
+    UnknownNodeError,
+    BuildError,
+    "A node id does not belong to this builder."
+);
+create_exception!(
+    campion.pbqp,
+    SelfEdgeError,
+    BuildError,
+    "An edge has the same node at both ends."
+);
+create_exception!(
+    campion.pbqp,
+    MatrixShapeError,
+    BuildError,
+    "A matrix does not fit the options of its edge's nodes."
+);
+create_exception!(
+    campion.pbqp,
+    OptionLabelCountError,
+    BuildError,
+    "A node has a different number of options and option labels."
+);
+create_exception!(
+    campion.pbqp,
+    CostRangeError,
+    BuildError,
+    "The finite costs are so large that a sum could reach infinity."
+);
+create_exception!(
+    campion.pbqp,
+    TooManyAssignmentsError,
+    PyValueError,
+    "The graph has too many assignments for the brute-force solver to enumerate."
+);
+
+fn build_error(error: campion_pbqp::BuildError) -> PyErr {
+    use campion_pbqp::BuildError as Refusal;
+
+    let message = error.to_string();
+    match error {
+        Refusal::EmptyDomain => EmptyDomainError::new_err(message),
+        Refusal::InvalidCost => InvalidCostError::new_err(message),
+        Refusal::UnknownNode(_) => UnknownNodeError::new_err(message),
+        Refusal::SelfEdge(_) => SelfEdgeError::new_err(message),
+        Refusal::MatrixShape { .. } => MatrixShapeError::new_err(message),
+        Refusal::OptionLabelCount { .. } => OptionLabelCountError::new_err(message),
+        Refusal::CostRange => CostRangeError::new_err(message),
+        // Python cannot cause these: an array's shape gives the matrix size,
+        // matrices are never addressed by id, and digits are not exposed.
+        Refusal::MatrixSize { .. } | Refusal::UnknownMatrix(_) | Refusal::Digits(_) => BuildError::new_err(message),
+    }
+}
+
+fn too_many_assignments(error: TooManyAssignments) -> PyErr {
+    TooManyAssignmentsError::new_err(error.to_string())
+}
+
+/// Returns the limits of a solve with at most `time_limit` seconds.
+fn limits(time_limit: Option<f64>) -> PyResult<Limits> {
+    let time = time_limit
+        .map(Duration::try_from_secs_f64)
+        .transpose()
+        .map_err(|error| PyValueError::new_err(format!("invalid time limit: {error}")))?;
+    Ok(Limits {
+        time,
+        ..Limits::default()
+    })
+}
+
+/// How a solve ended.
+#[pyclass(eq, frozen, module = "campion.pbqp")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Status {
+    Optimal,
+    Feasible,
+    Infeasible,
+    Unknown,
+}
+
+impl From<campion_core::Status> for Status {
+    fn from(status: campion_core::Status) -> Self {
+        match status {
+            campion_core::Status::Optimal => Self::Optimal,
+            campion_core::Status::Feasible => Self::Feasible,
+            campion_core::Status::Infeasible => Self::Infeasible,
+            campion_core::Status::Unknown => Self::Unknown,
+        }
+    }
+}
+
+/// The effort a solve spent: search nodes, and elapsed time in seconds.
+#[pyclass(frozen, get_all, module = "campion.pbqp")]
+#[derive(Clone, Copy)]
+struct Statistics {
+    nodes: u64,
+    elapsed: f64,
+}
+
+impl From<campion_core::Statistics> for Statistics {
+    fn from(statistics: campion_core::Statistics) -> Self {
+        Self {
+            nodes: statistics.nodes,
+            elapsed: statistics.elapsed.as_secs_f64(),
+        }
+    }
+}
+
+/// Generates the builder, graph and result classes of one cost type, because
+/// a `#[pyclass]` cannot be generic.
+macro_rules! bind_cost_type {
+    ($cost:ty, $builder:ident, $graph:ident, $result:ident) => {
+        /// Collects the nodes and edges of a graph.
+        #[pyclass(module = "campion.pbqp")]
+        struct $builder(InstanceBuilder<$cost>);
+
+        #[pymethods]
+        impl $builder {
+            #[new]
+            fn new() -> Self {
+                Self(Instance::builder())
+            }
+
+            fn add_node(&mut self, costs: Vec<$cost>) -> PyResult<usize> {
+                let node = self.0.add_node(costs).map_err(build_error)?;
+                Ok(node.index())
+            }
+
+            /// Adds an edge whose `costs` are `rows` by `cols`, in row-major order.
+            fn add_edge(
+                &mut self,
+                first: usize,
+                second: usize,
+                rows: usize,
+                cols: usize,
+                costs: Vec<$cost>,
+            ) -> PyResult<usize> {
+                let matrix = self.0.add_matrix(rows, cols, costs).map_err(build_error)?;
+                let edge = self
+                    .0
+                    .add_edge(NodeId::new(first), NodeId::new(second), matrix)
+                    .map_err(build_error)?;
+                Ok(edge.index())
+            }
+
+            fn label_node(&mut self, node: usize, label: String) -> PyResult<()> {
+                self.0.label_node(NodeId::new(node), label).map_err(build_error)
+            }
+
+            fn label_options(&mut self, node: usize, labels: Vec<String>) -> PyResult<()> {
+                self.0
+                    .label_options(NodeId::new(node), labels)
+                    .map_err(build_error)
+            }
+
+            /// Returns the graph and leaves this builder empty, even on failure.
+            fn build(&mut self) -> PyResult<$graph> {
+                let builder = mem::replace(&mut self.0, Instance::builder());
+                builder.build().map($graph).map_err(build_error)
+            }
+        }
+
+        /// A checked graph.
+        #[pyclass(frozen, module = "campion.pbqp")]
+        struct $graph(Instance<$cost>);
+
+        #[pymethods]
+        impl $graph {
+            #[getter]
+            fn node_labels(&self) -> Vec<Option<&str>> {
+                self.0.nodes().iter().map(Node::label).collect()
+            }
+
+            #[getter]
+            fn option_labels(&self) -> Vec<Option<&[String]>> {
+                self.0.nodes().iter().map(Node::option_labels).collect()
+            }
+
+            /// Runs the solver without the GIL, so other Python threads run
+            /// during a solve, which can take minutes.
+            #[pyo3(signature = (time_limit=None))]
+            fn solve_brute_force(&self, py: Python<'_>, time_limit: Option<f64>) -> PyResult<$result> {
+                let limits = limits(time_limit)?;
+                let report = py
+                    .detach(|| brute_force::solve(&self.0, limits))
+                    .map_err(too_many_assignments)?;
+                Ok(report.into())
+            }
+        }
+
+        /// What a solve found.
+        #[pyclass(frozen, get_all, module = "campion.pbqp")]
+        struct $result {
+            status: Status,
+            assignment: Option<Assignment>,
+            cost: Option<$cost>,
+            lower_bound: Option<$cost>,
+            statistics: Statistics,
+        }
+
+        impl From<Report<$cost, Assignment>> for $result {
+            fn from(report: Report<$cost, Assignment>) -> Self {
+                let Report { outcome, statistics } = report;
+                let solution = outcome.solution();
+                Self {
+                    status: outcome.status().into(),
+                    assignment: solution.map(|solution| solution.assignment().clone()),
+                    cost: solution.map(|solution| solution.cost()),
+                    lower_bound: outcome.lower_bound(),
+                    statistics: statistics.into(),
+                }
+            }
+        }
+    };
+}
+
+bind_cost_type!(i64, Int64GraphBuilder, Int64Graph, Int64Result);
+bind_cost_type!(f64, Float64GraphBuilder, Float64Graph, Float64Result);
+
+#[pymodule(gil_used = false)]
+pub mod pbqp {
+    #[pymodule_export]
+    const INF: i64 = <i64 as super::Cost>::INFINITY;
+
+    #[pymodule_export]
+    use super::{
+        BuildError, CostRangeError, EmptyDomainError, Float64Graph, Float64GraphBuilder, Float64Result, Int64Graph,
+        Int64GraphBuilder, Int64Result, InvalidCostError, MatrixShapeError, OptionLabelCountError, SelfEdgeError,
+        Statistics, Status, TooManyAssignmentsError, UnknownNodeError,
+    };
+}

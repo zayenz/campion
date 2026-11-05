@@ -2,9 +2,14 @@
 
 use pyo3::prelude::*;
 
+mod pbqp;
+
 #[pymodule(gil_used = false)]
 mod _campion {
     use pyo3::prelude::*;
+
+    #[pymodule_export]
+    use crate::pbqp::pbqp;
 
     /// Returns the Campion version.
     #[pyfunction]

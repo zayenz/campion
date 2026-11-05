@@ -51,6 +51,39 @@ assignment: 1 1
 instead of the summary, and `--help` lists the exit codes. The command sets no
 time limit, so it runs until the search finishes.
 
+## Python
+
+`campion.pbqp` builds a graph from NumPy arrays and solves it. This is the
+instance of the command-line example, with costs scaled to integers:
+
+```python
+import numpy as np
+from campion import pbqp
+
+builder = pbqp.GraphBuilder()
+first = builder.add_node(np.array([150, 25]))
+second = builder.add_node(np.array([50, 100]))
+builder.add_edge(first, second, np.array([[0, 200], [150, 50]]))
+
+result = pbqp.solve(builder.build(), time_limit=60.0)
+print(result.status, result.cost, result.assignment)
+```
+
+```text
+Status.Optimal 175 [1, 1]
+```
+
+The dtype of the arrays chooses the cost type, which must be `int64` or
+`float64`, and nothing is cast implicitly. To forbid a choice, use
+`pbqp.INF` in an `int64` array and `math.inf` in a `float64` array. An `int64`
+result is exact. A `float64` `Status.Optimal` means best under floating-point
+arithmetic and is never certified.
+
+Above `MAX_ASSIGNMENTS` `solve` raises `TooManyAssignmentsError`, a `ValueError`,
+without searching. Reaching `time_limit` is a result and not an exception, with
+the status `Status.Feasible` or `Status.Unknown`. Ctrl-C has no effect until a
+solve returns, so set `time_limit` for a large graph.
+
 ## Measured results
 
 `benchmarks/results/pbqp-generated.jsonl` holds the recorded runs of

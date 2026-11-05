@@ -1,0 +1,3 @@
+from . import pbqp as pbqp
+
+def version() -> str: ...

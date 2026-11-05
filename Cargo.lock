@@ -193,6 +193,7 @@ name = "campion-python"
 version = "0.0.0"
 dependencies = [
  "campion-core",
+ "campion-pbqp",
  "pyo3",
 ]
 
