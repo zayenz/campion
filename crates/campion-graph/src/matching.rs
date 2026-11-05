@@ -9,6 +9,11 @@
 //! is the same solve for a caller that repeats it, because the workspace keeps its
 //! buffers between calls.
 //!
+//! A [`View`] hides nodes and edges from a solve without changing the graph, and
+//! [`MatchingWorkspace::repair`] restores a maximum matching after a view hides more,
+//! by augmenting from the previous matching. This is what a propagator wants of an
+//! alldifferent constraint, whose graph stays fixed while its domains shrink.
+//!
 //! - A self-loop is inert. It is never matched, and it needs no covering.
 //! - Parallel edges stay distinct, and a matching uses at most one of them. A mate
 //!   is an [`ArcId`] rather than a node, so it says which one.
@@ -41,8 +46,9 @@
 //! that a claim is a matching of the claimed size, and it does **not** prove the
 //! matching maximum, unlike the checker of [`spanning`](crate::spanning).
 //! [`Instance::check_cover`] does prove that, given the König cover of a result.
+//! [`Instance::in_view`] checks a result against a [`View`].
 
-use crate::{ArcId, EdgeId, Graph, NodeId, Sides, SidesError};
+use crate::{ArcId, EdgeId, Graph, NodeId, Sides, SidesError, View};
 
 mod check;
 mod hopcroft_karp;
@@ -87,4 +93,11 @@ pub fn maximum_bipartite_matching(graph: &Graph, sides: &Sides) -> Result<Bipart
     let mut workspace = MatchingWorkspace::new();
     workspace.maximum_bipartite(graph, sides)?;
     Ok(workspace.into_matching())
+}
+
+/// Returns whether `arc`, which leaves the visible node `tail`, could be matched in
+/// `view`. A self-loop never is.
+fn is_matchable(graph: &Graph, view: View<'_>, tail: NodeId, arc: ArcId) -> bool {
+    let head = graph.head(arc);
+    head != tail && view.shows_edge(arc.edge(), [tail, head])
 }

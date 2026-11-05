@@ -1,6 +1,7 @@
 use super::BipartiteMatching;
+use super::is_matchable;
 use super::minimum_degree::DegreeBuckets;
-use crate::{ArcId, EdgeId, Graph, NodeId, Sides, SidesError};
+use crate::{ArcId, EdgeId, Graph, NodeId, Sides, SidesError, View};
 
 /// The level of a left node that no alternating path from a free left node reaches.
 const UNREACHED: u32 = u32::MAX;
@@ -29,6 +30,28 @@ const UNREACHED: u32 = u32::MAX;
 /// ```
 ///
 /// Before the first solve, its results are empty.
+///
+/// [`repair`](Self::repair) restores a maximum matching after a [`Mask`](crate::Mask)
+/// hides part of the graph. It keeps every matched edge that is still visible, and
+/// searches only for what the hidden ones cost:
+///
+/// ```
+/// use campion_graph::matching::MatchingWorkspace;
+/// use campion_graph::{EdgeId, Graph, Mask, View, two_colour};
+///
+/// let cycle = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+/// let sides = two_colour(&cycle)?;
+/// let mut workspace = MatchingWorkspace::new();
+/// workspace.maximum_bipartite(&cycle, &sides)?;
+///
+/// let mut hidden = Mask::showing_all(cycle.edge_count());
+/// hidden.hide(workspace.edges()[0].index());
+/// let view = View { nodes: None, edges: Some(&hidden) };
+/// workspace.repair(&cycle, &sides, view)?;
+///
+/// assert_eq!(workspace.edges().len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct MatchingWorkspace {
     mates: Vec<Option<ArcId>>,
@@ -49,6 +72,7 @@ pub struct MatchingWorkspace {
     stack: Vec<Frame>,
     buckets: DegreeBuckets,
     phases: u32,
+    searches: u64,
 }
 
 /// A right node on a search path.
@@ -72,15 +96,39 @@ impl MatchingWorkspace {
     /// keeps it here. If `sides` does not fit `graph`, this returns the error and
     /// leaves the previous result in place.
     pub fn maximum_bipartite(&mut self, graph: &Graph, sides: &Sides) -> Result<(), SidesError> {
-        sides.confirm_fits(graph)?;
+        self.maximum_bipartite_in(graph, sides, View::ALL)
+    }
+
+    /// Finds a maximum matching of what `view` shows of `graph`, from scratch, and
+    /// keeps it here. Hidden nodes stay free and out of the cover, and the cover
+    /// holds an end of every visible edge. `sides` need fit only `view`. If either
+    /// does not fit `graph`, this returns the error and leaves the previous result
+    /// in place.
+    pub fn maximum_bipartite_in(&mut self, graph: &Graph, sides: &Sides, view: View<'_>) -> Result<(), SidesError> {
+        sides.confirm_fits(graph, view)?;
+        self.mates.clear();
         self.reset(graph);
-        self.buckets.match_greedily(graph, &mut self.mates);
-        while let Some(level) = self.layer(graph, sides) {
-            self.phases += 1;
-            self.augment_along_layers(graph, level);
-            self.augment_from_free_right_nodes(graph, sides);
-        }
-        self.collect_result(graph, sides);
+        self.buckets.match_greedily(graph, view, &mut self.mates);
+        self.augment_to_maximum(graph, sides, view);
+        Ok(())
+    }
+
+    /// Finds a maximum matching of what `view` shows of `graph`, as
+    /// [`maximum_bipartite_in`](Self::maximum_bipartite_in) does, but starts from
+    /// the matching held here instead of the minimum-degree start.
+    ///
+    /// That matching is only a seed. Any pair of it that `view` hides or `graph`
+    /// does not have is dropped, so it may come from an earlier view, or from another
+    /// graph, and a stale seed costs time and never correctness. The result can
+    /// differ from a solve from scratch in which edges it holds, but not in its size.
+    ///
+    /// Each call still checks `sides` in O(m) time. The search then costs what
+    /// reaching the free left nodes costs, so it is cheap when little was lost.
+    pub fn repair(&mut self, graph: &Graph, sides: &Sides, view: View<'_>) -> Result<(), SidesError> {
+        sides.confirm_fits(graph, view)?;
+        self.reset(graph);
+        self.drop_invalid_pairs(graph, view);
+        self.augment_to_maximum(graph, sides, view);
         Ok(())
     }
 
@@ -102,9 +150,15 @@ impl MatchingWorkspace {
 
     /// Returns how many search phases the last solve ran. A phase needs a free
     /// right node that an augmenting path can reach, so zero means that the
-    /// minimum-degree start was already maximum.
+    /// minimum-degree start or the repaired matching was already maximum.
     pub fn phases(&self) -> u32 {
         self.phases
+    }
+
+    /// Returns how many augmenting path searches the last solve ran, whether or not
+    /// they found a path.
+    pub fn searches(&self) -> u64 {
+        self.searches
     }
 
     pub(super) fn into_matching(self) -> BipartiteMatching {
@@ -115,13 +169,14 @@ impl MatchingWorkspace {
         }
     }
 
-    /// Sizes every buffer for `graph`. Each list reserves its limit, so that a warm
-    /// workspace never grows during a solve: a matching has at most n / 2 edges
-    /// and a cover as many nodes, and a phase visits a node at most once.
+    /// Sizes every buffer for `graph`, and keeps what `mates` holds. Each list
+    /// reserves its limit, so that a warm workspace never grows during a solve: a
+    /// matching has at most n / 2 edges and a cover as many nodes, and a phase visits
+    /// a node at most once.
     fn reset(&mut self, graph: &Graph) {
         let nodes = graph.node_count() as usize;
         self.phases = 0;
-        self.mates.clear();
+        self.searches = 0;
         self.mates.resize(nodes, None);
         self.levels.resize(nodes, UNREACHED);
         self.seen.resize(nodes, false);
@@ -137,18 +192,51 @@ impl MatchingWorkspace {
         self.stack.reserve(nodes);
     }
 
+    /// Frees every node whose mate is not a matchable pair of `view`, which leaves a
+    /// matching. A pair's two ends agree on each test, and clearing one end fails the
+    /// other's, so one pass drops both whichever comes first.
+    fn drop_invalid_pairs(&mut self, graph: &Graph, view: View<'_>) {
+        for node in (0..graph.node_count()).map(NodeId::new) {
+            let Some(arc) = self.mates[node.index()] else {
+                continue;
+            };
+            if !self.is_valid_pair(graph, view, node, arc) {
+                self.mates[node.index()] = None;
+            }
+        }
+    }
+
+    /// Returns whether `arc`, the mate of `node`, joins two nodes that hold each other
+    /// by a matchable edge. The arc may belong to another graph.
+    fn is_valid_pair(&self, graph: &Graph, view: View<'_>, node: NodeId, arc: ArcId) -> bool {
+        arc.edge().index() < graph.edge_count() as usize
+            && graph.head(arc.rev()) == node
+            && is_matchable(graph, view, node, arc)
+            && self.mates[graph.head(arc).index()] == Some(arc.rev())
+    }
+
+    /// Runs search phases until no augmenting path remains, and collects the result.
+    fn augment_to_maximum(&mut self, graph: &Graph, sides: &Sides, view: View<'_>) {
+        while let Some(level) = self.layer(graph, sides, view) {
+            self.phases += 1;
+            self.augment_along_layers(graph, view, level);
+            self.augment_from_free_right_nodes(graph, sides, view);
+        }
+        self.collect_result(graph, sides);
+    }
+
     /// Levels the left nodes by breadth-first search from the free ones, stopping
     /// after the first level that reaches a free right node. Returns that level,
     /// with the free right nodes it reaches in `roots`, or `None` if there are none.
     /// Nothing stops the search early in that case, so `levels` then marks exactly
     /// the left nodes that alternating paths reach.
-    fn layer(&mut self, graph: &Graph, sides: &Sides) -> Option<u32> {
+    fn layer(&mut self, graph: &Graph, sides: &Sides, view: View<'_>) -> Option<u32> {
         self.levels.fill(UNREACHED);
         self.seen.fill(false);
         self.queue.clear();
         self.roots.clear();
         for node in (0..graph.node_count()).map(NodeId::new) {
-            if !sides.is_right(node) && self.mates[node.index()].is_none() {
+            if !sides.is_right(node) && self.mates[node.index()].is_none() && view.shows_node(node) {
                 self.levels[node.index()] = 0;
                 self.queue.push(node);
             }
@@ -162,8 +250,9 @@ impl MatchingWorkspace {
             if level > nearest {
                 break;
             }
-            for &right in graph.neighbours(left) {
-                if right == left || self.seen[right.index()] {
+            for &arc in graph.arcs(left) {
+                let right = graph.head(arc);
+                if self.seen[right.index()] || !is_matchable(graph, view, left, arc) {
                     continue;
                 }
                 self.seen[right.index()] = true;
@@ -185,9 +274,9 @@ impl MatchingWorkspace {
 
     /// Augments along disjoint shortest paths, searching down the layers from each
     /// root. The first root has an untouched path, so a phase always augments.
-    fn augment_along_layers(&mut self, graph: &Graph, level: u32) {
+    fn augment_along_layers(&mut self, graph: &Graph, view: View<'_>, level: u32) {
         for position in 0..self.roots.len() {
-            self.augment_from(graph, self.roots[position], Some(level));
+            self.augment_from(graph, view, self.roots[position], Some(level));
         }
     }
 
@@ -195,10 +284,10 @@ impl MatchingWorkspace {
     /// paths disjoint from those of this phase. It keeps the marks of the layered
     /// searches, so a phase visits no left node twice. Search runs from the right
     /// because the layering ran from the left (section 3.3.2 of Duff, Kaya and Uçar).
-    fn augment_from_free_right_nodes(&mut self, graph: &Graph, sides: &Sides) {
+    fn augment_from_free_right_nodes(&mut self, graph: &Graph, sides: &Sides, view: View<'_>) {
         for node in (0..graph.node_count()).map(NodeId::new) {
-            if sides.is_right(node) && self.mates[node.index()].is_none() {
-                self.augment_from(graph, node, None);
+            if sides.is_right(node) && self.mates[node.index()].is_none() && view.shows_node(node) {
+                self.augment_from(graph, view, node, None);
             }
         }
     }
@@ -208,7 +297,8 @@ impl MatchingWorkspace {
     ///
     /// A left node at level zero that is no longer free was matched in this phase,
     /// so it is already seen. Only a level above zero therefore reaches a mate.
-    fn augment_from(&mut self, graph: &Graph, root: NodeId, wanted_level: Option<u32>) {
+    fn augment_from(&mut self, graph: &Graph, view: View<'_>, root: NodeId, wanted_level: Option<u32>) {
+        self.searches += 1;
         self.stack.clear();
         self.stack.push(Frame {
             right: root,
@@ -225,7 +315,7 @@ impl MatchingWorkspace {
             let is_off_level = frame
                 .wanted_level
                 .is_some_and(|level| self.levels[left.index()] != level);
-            if left == frame.right || self.seen[left.index()] || is_off_level {
+            if self.seen[left.index()] || is_off_level || !is_matchable(graph, view, frame.right, arc) {
                 continue;
             }
             self.seen[left.index()] = true;

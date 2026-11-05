@@ -4,7 +4,7 @@ use campion_core::{CheckError, Solution, SolutionChecker};
 use campion_graph::brute_force::{BruteForceError, MAX_EDGES, maximum_matching_size};
 use campion_graph::generators::{RandomBipartite, random_bipartite, random_tree};
 use campion_graph::matching::{BipartiteMatching, Instance, MatchingWorkspace, Violation, maximum_bipartite_matching};
-use campion_graph::{EdgeId, Graph, NodeId, Sides, SidesError, two_colour};
+use campion_graph::{EdgeId, Graph, Mask, NodeId, Sides, SidesError, View, ViewError, two_colour};
 use campion_testkit::{property_config, scrambled, shuffled};
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -641,4 +641,406 @@ fn the_free_function_reports_sides_that_do_not_fit() {
         maximum_bipartite_matching(&path, &sides),
         Err(SidesError::EdgeInsideSide { edge: EdgeId::new(0) })
     );
+}
+
+// Views.
+
+/// Node and edge masks over a graph, which start by showing all of it.
+struct Masks {
+    nodes: Mask,
+    edges: Mask,
+}
+
+impl Masks {
+    fn over(graph: &Graph) -> Self {
+        Self {
+            nodes: Mask::showing_all(graph.node_count()),
+            edges: Mask::showing_all(graph.edge_count()),
+        }
+    }
+
+    fn view(&self) -> View<'_> {
+        View {
+            nodes: Some(&self.nodes),
+            edges: Some(&self.edges),
+        }
+    }
+
+    /// Hides or shows one node or edge, which `salt` chooses.
+    fn flip(&mut self, salt: u64) {
+        let mask = if salt.is_multiple_of(4) {
+            &mut self.nodes
+        } else {
+            &mut self.edges
+        };
+        if mask.is_empty() {
+            return;
+        }
+        let index = (scrambled(salt, 0) % u64::from(mask.len())) as usize;
+        if mask.shows(index) {
+            mask.hide(index);
+        } else {
+            mask.show(index);
+        }
+    }
+
+    /// Returns the visible part of `graph`, as a graph with the same node ids.
+    fn visible_part(&self, graph: &Graph) -> Graph {
+        let is_visible = |(edge, [first, second]): &(usize, &[NodeId; 2])| {
+            self.edges.shows(*edge) && self.nodes.shows(first.index()) && self.nodes.shows(second.index())
+        };
+        let (sources, targets): (Vec<u32>, Vec<u32>) = graph
+            .edges()
+            .iter()
+            .enumerate()
+            .filter(|edge| is_visible(edge))
+            .map(|(_, [first, second])| (first.index() as u32, second.index() as u32))
+            .unzip();
+        Graph::from_edges(graph.node_count(), &sources, &targets).unwrap()
+    }
+}
+
+fn edges_hidden(graph: &Graph, hidden: &[u32]) -> Mask {
+    let mut mask = Mask::showing_all(graph.edge_count());
+    for &edge in hidden {
+        mask.hide(edge as usize);
+    }
+    mask
+}
+
+fn showing_edges(mask: &Mask) -> View<'_> {
+    View {
+        nodes: None,
+        edges: Some(mask),
+    }
+}
+
+/// Asserts that the workspace holds a matching of `view` that its cover proves
+/// maximum, and that hidden nodes are free.
+fn assert_proven_maximum_in(graph: &Graph, masks: &Masks, workspace: &MatchingWorkspace) {
+    let instance = Instance::in_view(graph, masks.view()).unwrap();
+    assert_eq!(instance.check_cover(workspace.edges(), workspace.cover()), Ok(()));
+    assert_mates_agree_with_edges(graph, &result_of(workspace));
+    for (node, mate) in workspace.mates().iter().enumerate() {
+        assert!(masks.nodes.shows(node) || mate.is_none());
+    }
+}
+
+/// Repairs after each flip, and asserts that the result matches a solve from scratch
+/// on the same view. Returns the sizes it saw.
+fn assert_repairs_match_fresh_solves(graph: &Graph, sides: &Sides, flips: &[u64]) -> Vec<usize> {
+    let mut masks = Masks::over(graph);
+    let mut workspace = MatchingWorkspace::new();
+    let mut fresh = MatchingWorkspace::new();
+    workspace.maximum_bipartite(graph, sides).unwrap();
+
+    let mut sizes = Vec::new();
+    for &flip in flips {
+        masks.flip(flip);
+        workspace.repair(graph, sides, masks.view()).unwrap();
+        fresh.maximum_bipartite_in(graph, sides, masks.view()).unwrap();
+
+        assert_eq!(workspace.edges().len(), fresh.edges().len());
+        assert_proven_maximum_in(graph, &masks, &workspace);
+        assert_proven_maximum_in(graph, &masks, &fresh);
+        sizes.push(workspace.edges().len());
+    }
+    sizes
+}
+
+#[test]
+fn a_solve_does_not_match_a_hidden_edge() {
+    let path = path(4);
+    let sides = two_colour(&path).unwrap();
+    let hidden = edges_hidden(&path, &[0]);
+    let mut workspace = MatchingWorkspace::new();
+
+    workspace
+        .maximum_bipartite_in(&path, &sides, showing_edges(&hidden))
+        .unwrap();
+
+    assert_eq!(workspace.edges().len(), 1);
+    assert_ne!(workspace.edges(), edges(&[0]));
+    assert!(workspace.mates()[0].is_none());
+}
+
+#[test]
+fn a_solve_ignores_a_hidden_node_and_its_edges() {
+    let path = path(4);
+    let sides = two_colour(&path).unwrap();
+    let mut masks = Masks::over(&path);
+    masks.nodes.hide(1);
+    let mut workspace = MatchingWorkspace::new();
+
+    workspace.maximum_bipartite_in(&path, &sides, masks.view()).unwrap();
+
+    assert_eq!(workspace.edges(), edges(&[2]));
+    assert_proven_maximum_in(&path, &masks, &workspace);
+}
+
+#[test]
+fn a_solve_works_around_hidden_nodes_in_a_trap() {
+    let (graph, sides) = traps(&[3]).into_graph();
+    let mut masks = Masks::over(&graph);
+    masks.nodes.hide(0);
+    masks.nodes.hide(3);
+    let mut workspace = MatchingWorkspace::new();
+
+    workspace.maximum_bipartite_in(&graph, &sides, masks.view()).unwrap();
+
+    assert_proven_maximum_in(&graph, &masks, &workspace);
+}
+
+#[test]
+fn hiding_every_node_leaves_an_empty_matching() {
+    let graph = complete_bipartite(3, 3);
+    let sides = two_colour(&graph).unwrap();
+    let mut masks = Masks::over(&graph);
+    (0..6).for_each(|node| masks.nodes.hide(node));
+    let mut workspace = MatchingWorkspace::new();
+
+    workspace.maximum_bipartite_in(&graph, &sides, masks.view()).unwrap();
+
+    assert!(workspace.edges().is_empty() && workspace.cover().is_empty());
+}
+
+#[test]
+fn a_view_can_be_bipartite_when_its_graph_is_not() {
+    let triangle = graph(3, &[(0, 1), (1, 2), (2, 0)]);
+    let is_right = vec![false, true, false];
+    let hidden = edges_hidden(&triangle, &[2]);
+    assert_eq!(
+        Sides::new(&triangle, is_right.clone()),
+        Err(SidesError::EdgeInsideSide { edge: EdgeId::new(2) })
+    );
+
+    let sides = Sides::in_view(&triangle, showing_edges(&hidden), is_right).unwrap();
+    let mut workspace = MatchingWorkspace::new();
+    workspace
+        .maximum_bipartite_in(&triangle, &sides, showing_edges(&hidden))
+        .unwrap();
+
+    assert_eq!(workspace.edges().len(), 1);
+    assert_eq!(
+        workspace.repair(&triangle, &sides, View::ALL),
+        Err(SidesError::EdgeInsideSide { edge: EdgeId::new(2) })
+    );
+}
+
+#[test]
+fn a_mask_of_the_wrong_size_is_refused_and_leaves_the_previous_result() {
+    let path = path(4);
+    let sides = two_colour(&path).unwrap();
+    let mut workspace = MatchingWorkspace::new();
+    workspace.maximum_bipartite(&path, &sides).unwrap();
+    let first = result_of(&workspace);
+
+    let mask = Mask::showing_all(9);
+    let by_nodes = View {
+        nodes: Some(&mask),
+        edges: None,
+    };
+    let node_error = ViewError::NodeCount { nodes: 4, flags: 9 };
+    let edge_error = ViewError::EdgeCount { edges: 3, flags: 9 };
+
+    assert_eq!(
+        workspace.maximum_bipartite_in(&path, &sides, by_nodes),
+        Err(SidesError::View(node_error))
+    );
+    assert_eq!(
+        workspace.repair(&path, &sides, showing_edges(&mask)),
+        Err(SidesError::View(edge_error))
+    );
+    assert_eq!(result_of(&workspace), first);
+    assert_eq!(Instance::in_view(&path, by_nodes).unwrap_err(), node_error);
+}
+
+#[test]
+fn a_view_changes_what_the_checkers_accept() {
+    let path = path(4);
+    let hidden = edges_hidden(&path, &[1]);
+    let instance = Instance::in_view(&path, showing_edges(&hidden)).unwrap();
+
+    assert_eq!(
+        instance.recompute_cost(&edges(&[1])),
+        Err(Violation::HiddenEdge { edge: EdgeId::new(1) })
+    );
+    assert_eq!(instance.check_cover(&edges(&[0, 2]), &nodes(&[0, 3])), Ok(()));
+    assert_eq!(
+        Instance::new(&path).check_cover(&edges(&[0, 2]), &nodes(&[0, 3])),
+        Err(Violation::UncoveredEdge { edge: EdgeId::new(1) })
+    );
+}
+
+#[test]
+fn a_hidden_end_hides_an_edge_from_the_checkers() {
+    let path = path(3);
+    let mut masks = Masks::over(&path);
+    masks.nodes.hide(0);
+    let instance = Instance::in_view(&path, masks.view()).unwrap();
+
+    assert_eq!(
+        instance.recompute_cost(&edges(&[0])),
+        Err(Violation::HiddenEdge { edge: EdgeId::new(0) })
+    );
+    assert_eq!(instance.check_cover(&edges(&[1]), &nodes(&[1])), Ok(()));
+}
+
+// Repair.
+
+#[test]
+fn repair_restores_a_maximum_matching_around_a_hidden_matched_edge() {
+    let cycle = graph(4, &[(0, 1), (1, 2), (2, 3), (3, 0)]);
+    let sides = two_colour(&cycle).unwrap();
+    let mut workspace = MatchingWorkspace::new();
+    workspace.maximum_bipartite(&cycle, &sides).unwrap();
+
+    let matched = workspace.edges()[0];
+    let hidden = edges_hidden(&cycle, &[matched.index() as u32]);
+    workspace.repair(&cycle, &sides, showing_edges(&hidden)).unwrap();
+
+    assert_eq!(workspace.edges().len(), 2);
+    assert!(!workspace.edges().contains(&matched));
+    assert_eq!(workspace.phases(), 1);
+}
+
+#[test]
+fn repair_with_nothing_lost_searches_nothing_and_changes_nothing() {
+    let (graph, sides) = crossed_traps(3);
+    let mut workspace = MatchingWorkspace::new();
+    workspace.maximum_bipartite(&graph, &sides).unwrap();
+    let first = result_of(&workspace);
+
+    workspace.repair(&graph, &sides, View::ALL).unwrap();
+
+    assert_eq!(result_of(&workspace), first);
+    assert_eq!(workspace.searches(), 0);
+}
+
+#[test]
+fn repair_after_one_hidden_matched_edge_searches_less_than_a_fresh_solve() {
+    let (graph, sides) = traps(&[1, 2, 3, 4, 5, 6, 7, 8]).into_graph();
+    let mut repaired = MatchingWorkspace::new();
+    repaired.maximum_bipartite(&graph, &sides).unwrap();
+
+    let hidden = edges_hidden(&graph, &[repaired.edges()[0].index() as u32]);
+    let view = showing_edges(&hidden);
+    repaired.repair(&graph, &sides, view).unwrap();
+    let mut fresh = MatchingWorkspace::new();
+    fresh.maximum_bipartite_in(&graph, &sides, view).unwrap();
+
+    assert_eq!(repaired.edges().len(), fresh.edges().len());
+    assert!(repaired.searches() >= 1, "the repair had nothing to do");
+    assert!(
+        repaired.searches() < fresh.searches(),
+        "{} against {}",
+        repaired.searches(),
+        fresh.searches()
+    );
+}
+
+#[test]
+fn repair_recovers_what_a_view_gives_back() {
+    let (graph, sides) = traps(&[2, 5]).into_graph();
+    let mut workspace = MatchingWorkspace::new();
+    workspace.maximum_bipartite(&graph, &sides).unwrap();
+    let perfect = workspace.edges().len();
+
+    let mut masks = Masks::over(&graph);
+    masks.nodes.hide(0);
+    workspace.repair(&graph, &sides, masks.view()).unwrap();
+    assert!(workspace.edges().len() < perfect);
+
+    workspace.repair(&graph, &sides, View::ALL).unwrap();
+    assert_eq!(workspace.edges().len(), perfect);
+}
+
+#[test]
+fn repair_from_an_empty_workspace_solves_the_graph() {
+    let (graph, sides) = crossed_traps(11);
+    let mut workspace = MatchingWorkspace::new();
+
+    workspace.repair(&graph, &sides, View::ALL).unwrap();
+
+    assert_proven_maximum(&graph, &result_of(&workspace));
+}
+
+#[test]
+fn a_seed_from_a_graph_with_more_edges_is_dropped() {
+    let (large, large_sides) = traps(&[2]).into_graph();
+    let small = graph(large.node_count(), &[(0, 3)]);
+    let sides = two_colour(&small).unwrap();
+    let mut workspace = MatchingWorkspace::new();
+    workspace.maximum_bipartite(&large, &large_sides).unwrap();
+
+    workspace.repair(&small, &sides, View::ALL).unwrap();
+
+    assert_proven_maximum(&small, &result_of(&workspace));
+}
+
+#[test]
+fn repair_stays_maximum_on_crossed_traps_under_a_long_mask_sequence() {
+    let mut sizes_changed = false;
+    for salt in 0..20 {
+        let (graph, sides) = crossed_traps(salt);
+        let flips: Vec<u64> = (0..60).map(|step| scrambled(salt, step)).collect();
+
+        let sizes = assert_repairs_match_fresh_solves(&graph, &sides, &flips);
+
+        sizes_changed |= sizes.windows(2).any(|pair| pair[0] != pair[1]);
+    }
+    assert!(sizes_changed);
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn a_masked_solve_agrees_with_the_oracle(
+        (graph, is_right) in multigraph(),
+        flips in vec(any::<u64>(), 0..12),
+    ) {
+        let sides = Sides::new(&graph, is_right).unwrap();
+        let mut masks = Masks::over(&graph);
+        flips.iter().for_each(|&flip| masks.flip(flip));
+        let mut workspace = MatchingWorkspace::new();
+
+        workspace.maximum_bipartite_in(&graph, &sides, masks.view()).unwrap();
+
+        let oracle = maximum_matching_size(&masks.visible_part(&graph)).unwrap();
+        prop_assert_eq!(workspace.edges().len() as u32, oracle);
+        assert_proven_maximum_in(&graph, &masks, &workspace);
+    }
+
+    #[test]
+    fn repair_equals_a_fresh_solve_on_multigraphs(
+        (graph, is_right) in multigraph(),
+        flips in vec(any::<u64>(), 1..20),
+    ) {
+        let sides = Sides::new(&graph, is_right).unwrap();
+        assert_repairs_match_fresh_solves(&graph, &sides, &flips);
+    }
+
+    #[test]
+    fn repair_equals_a_fresh_solve_on_traps(salt in any::<u64>(), flips in vec(any::<u64>(), 1..20)) {
+        let (graph, sides) = crossed_traps(salt);
+        assert_repairs_match_fresh_solves(&graph, &sides, &flips);
+    }
+
+    /// Seeding from any other graph changes nothing but the speed.
+    #[test]
+    fn a_stale_seed_never_costs_correctness(
+        (seed_graph, seed_is_right) in multigraph(),
+        (graph, is_right) in multigraph(),
+    ) {
+        let seed_sides = Sides::new(&seed_graph, seed_is_right).unwrap();
+        let sides = Sides::new(&graph, is_right).unwrap();
+        let mut workspace = MatchingWorkspace::new();
+        workspace.maximum_bipartite(&seed_graph, &seed_sides).unwrap();
+
+        workspace.repair(&graph, &sides, View::ALL).unwrap();
+
+        prop_assert_eq!(workspace.edges().len() as u32, maximum_matching_size(&graph).unwrap());
+        assert_proven_maximum(&graph, &result_of(&workspace));
+    }
 }

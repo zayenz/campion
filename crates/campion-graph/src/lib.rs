@@ -67,7 +67,8 @@
 //!
 //! [`matching::maximum_bipartite_matching`] runs Hopcroft-Karp on a graph split
 //! by [`Sides`], and returns a König cover that proves its matching maximum.
-//! [`matching::MatchingWorkspace`] repeats the solve without allocating:
+//! [`matching::MatchingWorkspace`] repeats the solve without allocating, and
+//! restores a maximum matching after a [`Mask`] hides part of the graph:
 //!
 //! ```
 //! use campion_graph::matching::{Instance, maximum_bipartite_matching};
@@ -103,6 +104,7 @@ mod graph;
 mod heap;
 mod ids;
 mod layout;
+mod mask;
 pub mod matching;
 #[cfg(feature = "runner")]
 pub mod runner;
@@ -116,5 +118,6 @@ pub use digraph::Digraph;
 pub use graph::Graph;
 pub use heap::FourAryHeap;
 pub use ids::{ArcId, EdgeId, NodeId};
+pub use mask::{Mask, View, ViewError};
 pub use traversal::{Bfs, Components, Dfs, Parent, bfs, components, dfs, directed_bfs, directed_dfs};
 pub use union_find::UnionFind;

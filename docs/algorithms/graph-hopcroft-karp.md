@@ -27,17 +27,41 @@ augmenting paths, and the Duff-Wiberg pass adds further disjoint paths of any
 length from the free right nodes that remain. This takes O(√n m) time for n nodes
 and m edges. No step recurses, so a long path cannot exhaust the stack.
 
-`MatchingWorkspace::phases` returns how many phases the last solve ran. The start
-is strong enough that random graphs often need none.
+`MatchingWorkspace::phases` returns how many phases the last solve ran, and
+`MatchingWorkspace::searches` how many augmenting path searches. The start is strong
+enough that random graphs often need none.
 
 The sources are Hopcroft and Karp (1973), Duff and Wiberg (1988), and Duff, Kaya
 and Uçar (2011). The `matching` module documentation cites them in full.
+
+## Masks and repair
+
+A `Mask` holds one flag per node or per edge, and a `View` names a node mask, an edge
+mask or both. A view hides nodes and edges from a solve without changing the graph.
+An edge with a hidden end is hidden too. `View::ALL` shows everything.
+
+`MatchingWorkspace::maximum_bipartite_in` solves what a view shows, from scratch.
+`MatchingWorkspace::repair` does the same from the matching the workspace holds: it
+drops the pairs that are no longer valid and augments from what remains, with no
+minimum-degree start. This serves an alldifferent propagator, which keeps one graph
+over the initial domains and hides edges as they shrink. A warm repair allocates
+nothing.
+
+The held matching is only a seed. It may come from an earlier view or from another
+graph, and a stale seed costs time, never correctness. A caller that backtracks
+restores its mask and repairs, with no need to restore the workspace. A repair
+returns a matching of the same size as a fresh solve, though perhaps with other
+edges.
+
+Each repair still checks `Sides` against the view in O(m) time, so it is cheap in
+searches rather than sublinear in the graph.
 
 ## Sides, self-loops and parallel edges
 
 `Sides::new` checks a split given as one flag per node, and `two_colour` derives
 one. A disconnected graph has many valid splits, and any of them gives a matching
-of the same size.
+of the same size. `Sides::in_view` checks a split against the visible edges only,
+because a view can be bipartite when its graph is not.
 
 - A self-loop is inert. It is never matched and it needs no covering, and it does
   not stop a graph from being bipartite.
@@ -54,8 +78,9 @@ maximum matchings comes back, and only the size stays the same.
 `SidesError` reports `Sides` that do not fit the graph, because they were checked
 against another graph. `SidesError::NodeCount` means that there is not one flag per
 node, and `SidesError::EdgeInsideSide` names the lowest edge with both ends on one
-side. Every solve checks this first, in O(m) time. A workspace then keeps its
-previous result.
+side. `SidesError::View` holds a `ViewError`, which means that a mask does not have
+one flag per node or edge. Every solve checks this first, in O(m) time. A workspace
+then keeps its previous result.
 
 An empty graph is not an error, and neither is a graph with no edges. An empty
 matching always exists. The algorithm runs to completion, so it ignores `Limits`,
@@ -79,6 +104,9 @@ cover node of its own, and so does the edge of any other matching, so none is
 larger. The proof holds on any graph, although only a bipartite graph always has
 such a cover.
 
+`Instance::in_view` makes both checks against a view: a matching may not use a
+hidden edge, and a cover need not cover one.
+
 `matching::Violation` gives the reason for a refusal. `check` also refuses a claim
 whose size is wrong.
 
@@ -93,8 +121,8 @@ spanning forest oracle, and it has no adapter or command of its own.
 ## When to use it
 
 Use it for a maximum matching of a bipartite graph. Use `MatchingWorkspace` when
-you solve repeatedly, and the free function otherwise. Use the oracle in tests and
-not as a solver.
+you solve repeatedly, and the free function otherwise. Use `repair` when each solve
+differs little from the one before. Use the oracle in tests and not as a solver.
 
 ## Command line
 

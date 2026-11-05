@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-012"
 key = "matching-repair"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,11 +21,24 @@ This is the embedded use that alldifferent propagators need: see "Incremental an
 
 ## Done when
 
-- [ ] With a mask, Hopcroft-Karp ignores hidden nodes and edges.
-- [ ] After hiding edges, repair gives a matching as large as a fresh solve on the same view, on generated graphs and random mask sequences.
-- [ ] A test shows repair after one hidden matched edge does less work than a fresh solve, by counting augmentation searches.
-- [ ] The repair path allocates nothing once warmed up.
+- [x] With a mask, Hopcroft-Karp ignores hidden nodes and edges.
+- [x] After hiding edges, repair gives a matching as large as a fresh solve on the same view, on generated graphs and random mask sequences.
+- [x] A test shows repair after one hidden matched edge does less work than a fresh solve, by counting augmentation searches.
+- [x] The repair path allocates nothing once warmed up.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+MatchingWorkspace restores a maximum matching after a mask hides nodes or edges, by re-augmenting from its previous matching. Mask and View are new; a stale seed costs only speed.
+
+Validation:
+
+- just rust passed
+- just check passed
+- just msrv passed
+- zdev check graph passed
+- git diff --check passed
+- Independent verifier passed with no findings: 32,768 successive masked views against an exhaustive oracle and 14,641 seed configurations; the saving test measured one repair search against eight fresh ones

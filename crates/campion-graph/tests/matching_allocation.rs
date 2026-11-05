@@ -3,7 +3,7 @@
 
 use campion_graph::generators::{RandomBipartite, random_bipartite};
 use campion_graph::matching::MatchingWorkspace;
-use campion_graph::{Graph, two_colour};
+use campion_graph::{Graph, Mask, View, two_colour};
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
@@ -49,6 +49,41 @@ fn a_warm_workspace_takes_a_smaller_graph_with_a_busier_node_without_allocating(
     workspace.maximum_bipartite(&large.graph, &large.sides).unwrap();
 
     let allocations = allocations_in(|| workspace.maximum_bipartite(&star, &sides).unwrap());
+
+    assert_eq!(allocations, 0);
+}
+
+#[test]
+fn a_warm_workspace_repairs_without_allocating() {
+    let RandomBipartite { graph, sides } = random_bipartite(500, 500, 1500, 0).unwrap();
+    let mut hidden = Mask::showing_all(graph.edge_count());
+    let mut workspace = MatchingWorkspace::new();
+    workspace.maximum_bipartite(&graph, &sides).unwrap();
+    let mut searches = 0;
+
+    let allocations = allocations_in(|| {
+        for _ in 0..50 {
+            hidden.hide(workspace.edges()[0].index());
+            let view = View {
+                nodes: None,
+                edges: Some(&hidden),
+            };
+            workspace.repair(&graph, &sides, view).unwrap();
+            searches += workspace.searches();
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(searches > 0);
+}
+
+#[test]
+fn a_cold_repair_warms_up_the_workspace_for_later_repairs() {
+    let RandomBipartite { graph, sides } = random_bipartite(200, 200, 600, 2).unwrap();
+    let mut workspace = MatchingWorkspace::new();
+    workspace.repair(&graph, &sides, View::ALL).unwrap();
+
+    let allocations = allocations_in(|| workspace.repair(&graph, &sides, View::ALL).unwrap());
 
     assert_eq!(allocations, 0);
 }

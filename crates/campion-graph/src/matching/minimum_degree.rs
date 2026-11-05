@@ -1,4 +1,5 @@
-use crate::{ArcId, Graph, NodeId};
+use super::is_matchable;
+use crate::{ArcId, Graph, NodeId, View};
 
 /// Ends a list. A graph has at most `u32::MAX` nodes, so no node has this id.
 const NONE: NodeId = NodeId::new(u32::MAX);
@@ -8,7 +9,8 @@ const NONE: NodeId = NodeId::new(u32::MAX);
 /// (section 4.3, Algorithm 3), which needs no sides. It takes O(n + m) time.
 #[derive(Debug, Clone, Default)]
 pub(super) struct DegreeBuckets {
-    /// Per node, its arcs to free nodes other than itself, parallel arcs included.
+    /// Per node, its visible arcs to free nodes other than itself, parallel arcs
+    /// included.
     degrees: Vec<u32>,
     /// Per degree, the first node of its list. Nodes of degree zero are in none.
     heads: Vec<NodeId>,
@@ -20,22 +22,23 @@ pub(super) struct DegreeBuckets {
 
 impl DegreeBuckets {
     /// Matches a node of least degree to its free neighbour of least degree, until
-    /// no two free nodes are adjacent. Every entry of `mates` starts as `None`.
-    pub(super) fn match_greedily(&mut self, graph: &Graph, mates: &mut [Option<ArcId>]) {
-        self.reset(graph);
+    /// no two free nodes are adjacent in `view`. Every entry of `mates` starts as
+    /// `None`.
+    pub(super) fn match_greedily(&mut self, graph: &Graph, view: View<'_>, mates: &mut [Option<ArcId>]) {
+        self.reset(graph, view);
         while let Some(node) = self.lowest_node() {
-            let arc = self.arc_to_lowest_neighbour(graph, node, mates);
+            let arc = self.arc_to_lowest_neighbour(graph, view, node, mates);
             let neighbour = graph.head(arc);
             mates[node.index()] = Some(arc);
             mates[neighbour.index()] = Some(arc.rev());
             self.remove(node);
             self.remove(neighbour);
-            self.lower_free_neighbours(graph, node, mates);
-            self.lower_free_neighbours(graph, neighbour, mates);
+            self.lower_free_neighbours(graph, view, node, mates);
+            self.lower_free_neighbours(graph, view, neighbour, mates);
         }
     }
 
-    fn reset(&mut self, graph: &Graph) {
+    fn reset(&mut self, graph: &Graph, view: View<'_>) {
         let nodes = graph.node_count() as usize;
         self.lowest = 0;
         self.degrees.clear();
@@ -49,8 +52,11 @@ impl DegreeBuckets {
         self.heads.clear();
         self.heads.resize(graph.edge_count() as usize + 1, NONE);
         for node in (0..graph.node_count()).map(NodeId::new) {
-            let others = graph.neighbours(node).iter().filter(|&&head| head != node);
-            self.degrees.push(others.count() as u32);
+            let matchable = graph
+                .arcs(node)
+                .iter()
+                .filter(|&&arc| is_matchable(graph, view, node, arc));
+            self.degrees.push(matchable.count() as u32);
             self.insert(node);
         }
     }
@@ -65,23 +71,21 @@ impl DegreeBuckets {
     /// Returns the arc from `node` to its free neighbour of least degree. The first
     /// of equal degrees wins, so ties go by head, then arc id. `node` is in a list,
     /// so it has a free neighbour.
-    fn arc_to_lowest_neighbour(&self, graph: &Graph, node: NodeId, mates: &[Option<ArcId>]) -> ArcId {
+    fn arc_to_lowest_neighbour(&self, graph: &Graph, view: View<'_>, node: NodeId, mates: &[Option<ArcId>]) -> ArcId {
         graph
             .arcs(node)
             .iter()
             .copied()
-            .filter(|&arc| {
-                let head = graph.head(arc);
-                head != node && mates[head.index()].is_none()
-            })
+            .filter(|&arc| is_matchable(graph, view, node, arc) && mates[graph.head(arc).index()].is_none())
             .min_by_key(|&arc| self.degrees[graph.head(arc).index()])
             .expect("a node in a list has a free neighbour")
     }
 
     /// Accounts for `matched` leaving the free nodes.
-    fn lower_free_neighbours(&mut self, graph: &Graph, matched: NodeId, mates: &[Option<ArcId>]) {
-        for &head in graph.neighbours(matched) {
-            if mates[head.index()].is_none() {
+    fn lower_free_neighbours(&mut self, graph: &Graph, view: View<'_>, matched: NodeId, mates: &[Option<ArcId>]) {
+        for &arc in graph.arcs(matched) {
+            let head = graph.head(arc);
+            if is_matchable(graph, view, matched, arc) && mates[head.index()].is_none() {
                 self.remove(head);
                 self.degrees[head.index()] -= 1;
                 self.insert(head);

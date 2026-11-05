@@ -4,8 +4,8 @@
 
 - Total: 35
 - Ready: 8
-- Blocked: 16
-- Done: 11
+- Blocked: 15
+- Done: 12
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@
 | [graph-009](tasks/009-promote-spanning-forests-to-preview.md) | Promote spanning forests to preview | done | graph-008 |
 | [graph-010](tasks/010-read-and-write-dimacs-p-asn-p-max-and-p-sp-files.md) | Read and write DIMACS p asn, p max and p sp files | done | graph-004 |
 | [graph-011](tasks/011-add-hopcroft-karp.md) | Add Hopcroft-Karp | done | graph-007, graph-006 |
-| [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | ready | graph-011 |
+| [graph-012](tasks/012-repair-a-matching-after-edges-are-hidden.md) | Repair a matching after edges are hidden | done | graph-011 |
 | [graph-013](tasks/013-add-the-assignment-solver.md) | Add the assignment solver | ready | graph-007, graph-010, graph-011 |
 | [graph-014](tasks/014-add-dinic-and-minimum-s-t-cuts.md) | Add Dinic and minimum s-t cuts | ready | graph-007, graph-010, graph-006 |
 | [graph-015](tasks/015-add-stoer-wagner.md) | Add Stoer-Wagner | blocked | graph-014 |
@@ -32,7 +32,7 @@
 | [graph-021](tasks/021-reach-weighted-matching-from-the-command-line.md) | Reach weighted matching from the command line | blocked | graph-020 |
 | [graph-022](tasks/022-add-minimum-weight-perfect-matching.md) | Add minimum weight perfect matching | blocked | graph-021 |
 | [graph-023](tasks/023-promote-matching-to-preview.md) | Promote matching to preview | blocked | graph-012, graph-013, graph-018, graph-022, graph-009 |
-| [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | blocked | graph-007, graph-012, graph-010, graph-006 |
+| [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | ready | graph-007, graph-012, graph-010, graph-006 |
 | [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | ready | graph-007, graph-010 |
 | [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | blocked | graph-024, graph-025, graph-009 |
 | [graph-027](tasks/027-solve-spanning-forests-from-python.md) | Solve spanning forests from Python | ready | graph-009 |

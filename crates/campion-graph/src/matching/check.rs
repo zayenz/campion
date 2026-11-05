@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 
 use campion_core::SolutionChecker;
 
-use crate::{EdgeId, Graph, NodeId};
+use crate::{EdgeId, Graph, NodeId, View, ViewError};
 
 /// A graph, which is the model that a claimed matching is checked against. It
 /// needs no [`Sides`](crate::Sides), so it serves general graphs too.
@@ -13,17 +13,25 @@ use crate::{EdgeId, Graph, NodeId};
 #[derive(Debug, Clone, Copy)]
 pub struct Instance<'a> {
     graph: &'a Graph,
+    view: View<'a>,
 }
 
 impl<'a> Instance<'a> {
     pub fn new(graph: &'a Graph) -> Self {
-        Self { graph }
+        Self { graph, view: View::ALL }
+    }
+
+    /// Checks claims against what `view` shows of `graph`: a matching uses no hidden
+    /// edge, and a cover need not cover one.
+    pub fn in_view(graph: &'a Graph, view: View<'a>) -> Result<Self, ViewError> {
+        view.confirm_fits(graph.node_count(), graph.edge_count())?;
+        Ok(Self { graph, view })
     }
 
     /// Proves that `edges` is a maximum matching, with `cover` as the certificate.
     ///
-    /// The nodes of `cover` must be distinct, must hold an end of every edge of the
-    /// graph other than a self-loop, and must be as many as `edges`. Each matched
+    /// The nodes of `cover` must be distinct, must hold an end of every visible edge
+    /// other than a self-loop, and must be as many as `edges`. Each matched
     /// edge then needs a cover node of its own, and any matching has to fit the
     /// same way, so none is larger. This holds on any graph, but only a bipartite
     /// graph always has such a cover.
@@ -53,6 +61,9 @@ impl<'a> Instance<'a> {
             if first == second {
                 return Err(Violation::SelfLoop { edge });
             }
+            if !self.view.shows_edge(edge, [first, second]) {
+                return Err(Violation::HiddenEdge { edge });
+            }
             for node in [first, second] {
                 if is_used[node.index()] {
                     return Err(Violation::SharedNode { node });
@@ -80,10 +91,13 @@ impl<'a> Instance<'a> {
     }
 
     fn confirm_covers_every_edge(&self, is_covered: &[bool]) -> Result<(), Violation> {
-        let is_uncovered = |[first, second]: &[NodeId; 2]| {
-            first != second && !is_covered[first.index()] && !is_covered[second.index()]
+        let is_uncovered = |(position, &[first, second]): (usize, &[NodeId; 2])| {
+            first != second
+                && !is_covered[first.index()]
+                && !is_covered[second.index()]
+                && self.view.shows_edge(EdgeId::new(position as u32), [first, second])
         };
-        match self.graph.edges().iter().position(is_uncovered) {
+        match self.graph.edges().iter().enumerate().position(is_uncovered) {
             Some(position) => Err(Violation::UncoveredEdge {
                 edge: EdgeId::new(position as u32),
             }),
@@ -114,6 +128,8 @@ pub enum Violation {
     UnknownEdge { edge: EdgeId },
     /// The edge is a self-loop, which is inert and never matched.
     SelfLoop { edge: EdgeId },
+    /// The view hides the edge, or one of its ends.
+    HiddenEdge { edge: EdgeId },
     /// Two claimed edges meet at this node, or one edge is claimed twice.
     SharedNode { node: NodeId },
     /// The graph has no such node.
@@ -131,6 +147,7 @@ impl Display for Violation {
         match self {
             Self::UnknownEdge { edge } => write!(formatter, "there is no edge {}", edge.index()),
             Self::SelfLoop { edge } => write!(formatter, "edge {} is a self-loop", edge.index()),
+            Self::HiddenEdge { edge } => write!(formatter, "edge {} is hidden", edge.index()),
             Self::SharedNode { node } => write!(formatter, "two matched edges meet at node {}", node.index()),
             Self::UnknownNode { node } => write!(formatter, "there is no node {}", node.index()),
             Self::RepeatedNode { node } => write!(formatter, "the cover repeats node {}", node.index()),

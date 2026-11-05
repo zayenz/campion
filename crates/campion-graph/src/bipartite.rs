@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use crate::traversal::{Parent, bfs_forest};
-use crate::{ArcId, EdgeId, Graph, NodeId};
+use crate::{ArcId, EdgeId, Graph, NodeId, View, ViewError};
 
 /// A split of a graph's nodes into a left and a right side, with no edge inside
 /// either side.
@@ -16,21 +16,30 @@ impl Sides {
     /// against every edge of `graph`. Self-loops are inert and never count as
     /// an edge inside a side.
     pub fn new(graph: &Graph, is_right: Vec<bool>) -> Result<Self, SidesError> {
+        Self::in_view(graph, View::ALL, is_right)
+    }
+
+    /// Checks a split as [`Sides::new`] does, against the edges of `graph` that
+    /// `view` shows. A view can be bipartite when its graph is not, and such a split
+    /// then fits only views that hide the same edges.
+    pub fn in_view(graph: &Graph, view: View<'_>, is_right: Vec<bool>) -> Result<Self, SidesError> {
         let sides = Self { is_right };
-        sides.confirm_fits(graph)?;
+        sides.confirm_fits(graph, view)?;
         Ok(sides)
     }
 
-    /// Confirms that this split is valid for `graph`, as [`Sides::new`] requires.
-    /// A split checked against one graph says nothing about another.
-    pub(crate) fn confirm_fits(&self, graph: &Graph) -> Result<(), SidesError> {
+    /// Confirms that this split and `view` are valid for `graph`, as
+    /// [`Sides::in_view`] requires. A split checked against one graph or view says
+    /// nothing about another.
+    pub(crate) fn confirm_fits(&self, graph: &Graph, view: View<'_>) -> Result<(), SidesError> {
         if self.is_right.len() != graph.node_count() as usize {
             return Err(SidesError::NodeCount {
                 nodes: graph.node_count(),
                 flags: self.is_right.len(),
             });
         }
-        match first_edge_inside_a_side(graph, &self.is_right) {
+        view.confirm_fits(graph.node_count(), graph.edge_count())?;
+        match first_edge_inside_a_side(graph, view, &self.is_right) {
             Some(edge) => Err(SidesError::EdgeInsideSide { edge }),
             None => Ok(()),
         }
@@ -51,6 +60,14 @@ pub enum SidesError {
     NodeCount { nodes: u32, flags: usize },
     /// Both ends of `edge` are on one side. This is the lowest such edge.
     EdgeInsideSide { edge: EdgeId },
+    /// The view that the split was checked against does not fit the graph.
+    View(ViewError),
+}
+
+impl From<ViewError> for SidesError {
+    fn from(error: ViewError) -> Self {
+        Self::View(error)
+    }
 }
 
 impl Display for SidesError {
@@ -58,6 +75,7 @@ impl Display for SidesError {
         match self {
             Self::NodeCount { nodes, flags } => write!(formatter, "{flags} side flags do not match {nodes} nodes"),
             Self::EdgeInsideSide { edge } => write!(formatter, "edge {} joins one side to itself", edge.index()),
+            Self::View(error) => error.fmt(formatter),
         }
     }
 }
@@ -91,17 +109,22 @@ pub fn two_colour(graph: &Graph) -> Result<Sides, OddCycle> {
         .iter()
         .map(|level| level.is_some_and(|level| level % 2 == 1))
         .collect();
-    match first_edge_inside_a_side(graph, &is_right) {
+    match first_edge_inside_a_side(graph, View::ALL, &is_right) {
         Some(edge) => Err(close_odd_cycle(graph, &forest.parents, edge)),
         None => Ok(Sides { is_right }),
     }
 }
 
-fn first_edge_inside_a_side(graph: &Graph, is_right: &[bool]) -> Option<EdgeId> {
+fn first_edge_inside_a_side(graph: &Graph, view: View<'_>, is_right: &[bool]) -> Option<EdgeId> {
     let position = graph
         .edges()
         .iter()
-        .position(|[first, second]| first != second && is_right[first.index()] == is_right[second.index()])?;
+        .enumerate()
+        .position(|(position, &[first, second])| {
+            first != second
+                && is_right[first.index()] == is_right[second.index()]
+                && view.shows_edge(EdgeId::new(position as u32), [first, second])
+        })?;
     Some(EdgeId::new(position as u32))
 }
 
