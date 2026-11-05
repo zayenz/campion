@@ -40,8 +40,8 @@ S0 tasks never wait on this area, so the dependencies run one way.
 
 Non-goals:
 
-- Creating `campion-graph` or `campion-proof` before PBQP or a second family
-  needs them.
+- Creating `campion-graph`, which the `graph` area owns, or `campion-proof`
+  before a family needs it.
 - A generic `Solver` trait. Family APIs stay concrete, as ADR 0002 decides.
 - Publishing to crates.io or PyPI, a release workflow or macOS CI. Nothing is
   released yet, and crates.io publication waits for Iris to be published.

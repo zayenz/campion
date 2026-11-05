@@ -37,7 +37,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
                    \           |           /
                     campion-runner    campion (facade)
                               \         /
-          family crates: campion-pbqp, …   (one per problem class)
+          family crates: campion-pbqp, campion-path-search, …
                               |
    foundation crates: campion-graph, campion-proof, …
                               |
@@ -49,9 +49,10 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | Crate | Layer | Role | Published |
 |---|---|---|---|
 | `campion-core` | core | Shared vocabulary (below) | yes |
-| `campion-graph` | foundation | Graph data structures and graph algorithms | yes, when created |
+| `campion-graph` | foundation | Graph data structures and graph algorithms | yes |
 | `campion-proof` | foundation | VeriPB proof logging | yes, when created |
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
+| `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
 | `campion` | facade | Re-exports each family as `campion::<family>` behind a Cargo feature | yes |
 | `campion-runner` | tools | The uniform runner adapter and run record | yes |
 | `campion-cli` | tools | The `campion` binary | yes |
@@ -65,6 +66,14 @@ other families when the problems are related, for example to convert between
 them, as long as there are no cycles. A family's optional `runner` feature is
 the one exception: it depends on `campion-runner` to implement the adapter
 there, and `campion-runner` itself never depends on a family.
+
+`campion-graph` holds algorithms as well as data structures, so it follows the
+family rules below: the same features, an oracle, a registry entry per solver
+and the maturity gates, including the `runner` exception. It stays
+below the families so that they can build on its graphs. A group of graph
+algorithms becomes its own family crate when it is a problem class in its own
+right rather than a building block, as `campion-path-search` is. Other families
+may follow.
 
 ### `campion-core`
 
@@ -314,10 +323,12 @@ Cargo.toml              workspace
 algorithms.toml         maturity registry
 crates/
   campion-core/
-  campion-graph/        when needed
+  campion-graph/
+    formats/            Iris reader specs
   campion-proof/        when needed
   campion-pbqp/
     formats/            Iris reader specs
+  campion-path-search/
   campion/              facade
   campion-runner/
   campion-cli/          binary `campion`
@@ -351,8 +362,8 @@ pytest, and a wheel built from the sdist all work.
    package, to test the binding boundaries before the APIs harden.
 4. Stronger PBQP solvers, following the PBQP plan.
 
-`campion-proof` and `campion-graph` are added when PBQP or a second family
-needs them.
+`campion-graph` and the families on it follow the `graph` and `path-search`
+zdev areas, alongside step 4. `campion-proof` is added when a family needs it.
 
 ## Working conventions
 

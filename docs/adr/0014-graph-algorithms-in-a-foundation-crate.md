@@ -1,0 +1,52 @@
+# 0014. Graph algorithms in a foundation crate
+
+## Status
+
+Accepted, 2026-11-05.
+
+## Context
+
+The architecture planned `campion-graph` as a foundation crate, created when
+PBQP or a second family needed it. The user now wants a set of graph algorithms
+for their own sake, while PBQP keeps its own mutable graph and does not need
+this crate. The maturity gates were also written for families, so it was unclear
+how an algorithm in a foundation crate would reach preview
+([Crates and layers](../architecture.md#crates-and-layers)).
+
+## Decision
+
+`campion-graph` is created now. The request for graph algorithms is its need.
+
+It holds graph data structures and the polynomial algorithms that are building
+blocks of others: spanning trees, matching, flows, cuts, traversal and
+connectivity. Although it is a foundation crate, it follows the family rules:
+the family features, an oracle, a registry entry per solver, the maturity gates,
+and an adapter behind a `runner` feature. Building blocks that solve no problem
+of their own, such as union-find, need no entry.
+
+A group of graph algorithms becomes a family crate on `campion-graph` when it is
+a problem class in its own right. `campion-path-search` is the first, for
+shortest and longest paths. NP-hard solvers, such as maximum clique, are always
+families.
+
+## Consequences
+
+Graph algorithms get the same tests, benchmarks and bindings as any other
+solver, and `campion graph …` joins the command line. `campion-graph` depends on
+`campion-runner` behind a feature, as families do. A foundation crate cannot use
+a family, so an algorithm in `campion-graph` cannot use Dijkstra from
+`campion-path-search`; shared pieces such as heaps live in `campion-graph`, and
+min-cost flow, which needs Dijkstra, will be a family.
+
+## Alternatives considered
+
+- Every problem class as a family from the start, with `campion-graph` holding
+  only data structures. It is cleaner, but creates several crates before any of
+  them has grown its own formats. Modules can still move out later.
+- Exempting foundation crates from the gates. Their algorithms would then have
+  no benchmarks, command line or bindings.
+
+## Condition to revisit
+
+Split a module of `campion-graph` into a family when it grows a model and
+formats of its own, as matching or flows might.

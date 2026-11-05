@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "graph"
+title = "Graph algorithms"
+objective = "Give campion-graph a well-chosen set of graph algorithms, starting with minimum spanning trees, minimum cuts and bipartite and general matching, on a graph representation that serves them."
+mode = "trunk"
+lifecycle = "open"

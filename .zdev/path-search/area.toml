@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "path-search"
+title = "Path search"
+objective = "Add campion-path-search, a family crate on campion-graph for shortest paths, all-pairs shortest paths, longest paths in DAGs and contraction hierarchies."
+mode = "trunk"
+lifecycle = "open"

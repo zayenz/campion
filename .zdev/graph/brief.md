@@ -1,0 +1,256 @@
+# Graph algorithms
+
+This brief records the plan the user agreed on 2026-11-05 after the research of
+2026-11-04. It is the authoritative synthesis for the area. Where the user did
+not rule on a detail, the recommendation stands as a decision and can be
+reopened. Sources are in the files under [Background](#background), and
+[ADR 0014](../../docs/adr/0014-graph-algorithms-in-a-foundation-crate.md)
+records the crate decision.
+
+## Objective
+
+Give `campion-graph` a well-chosen set of graph algorithms, starting with
+minimum spanning trees, minimum cuts and matching, on a graph representation
+that serves them. Matching covers bipartite and general graphs, cardinality
+and weighted, which requires Edmonds' blossom algorithm. Strongly connected
+components and minimum arborescences follow in the same crate.
+
+Observable success:
+
+- From Rust, a caller builds a graph from edge arrays and gets a minimum
+  spanning forest, a minimum s-t cut, a global minimum cut, a maximum
+  bipartite matching, an optimal assignment, maximum cardinality and maximum
+  weight matchings on general graphs, strongly connected components and a
+  minimum arborescence.
+- Each of these is a preview algorithm: registered, reached as
+  `campion graph …`, measured on a benchmark manifest and documented.
+- Python and C++ users reach the same algorithms with the same results.
+- Every result can be checked by an independent checker that uses a
+  certificate from the algorithm: a cut for a flow, duals for a weighted
+  matching, a König or Gallai-Edmonds witness for a cardinality matching.
+- Every algorithm agrees with a brute-force oracle on small generated
+  instances, and with NetworkX or SciPy on larger ones.
+- Results are deterministic and do not depend on hashing. They are unchanged
+  by repeating a call, and optimal values are unchanged by permuting edges.
+- The workspaces of matching, flow and SCC allocate nothing per call once they
+  have warmed up.
+
+## Boundaries and non-goals
+
+- This area owns `campion-graph`. It extends the shared tools for a second
+  family: `campion-bench`, `campion-cli`, the facade and the bindings.
+- It does not change `campion-pbqp`, whose mutable graph with a change journal
+  stays its own.
+- Path algorithms belong to `campion-path-search` and the `path-search` area.
+  Tasks there wait on tasks here, never the other way round.
+- NP-hard solvers do not go in `campion-graph`. Maximum clique, independent
+  set, exact colouring, subgraph isomorphism and TSP are later family crates.
+- Network analysis is out of scope: centrality, PageRank, community detection
+  and layout. Campion's purpose is combinatorial optimisation.
+- Theory-only algorithms are out of scope, for example Chazelle's MST, Orlin's
+  max flow and almost-linear flow.
+
+## Terms
+
+- **Node, edge, arc.** Nodes and edges have dense ids. Each edge has two arcs,
+  one per direction. A directed edge uses one and leaves the other at zero
+  capacity.
+- **Workspace.** A caller-owned struct holding one algorithm's buffers and its
+  last result, reused between calls.
+- **Mask.** A bitset over nodes or edges that hides them from an algorithm
+  without changing the graph.
+- **Certificate.** Data returned with a result that lets a checker confirm it
+  without trusting the algorithm.
+
+## Representation
+
+[representation.md](background/representation.md) has the evidence and the
+signature sketches. The main finding is that serious algorithms copy generic
+graphs into dense arrays anyway: rustworkx's and JGraphT's blossoms both do. A
+generic interface therefore buys a copy and a set of trait bounds.
+
+- **Types.** `Graph` and `Digraph` are concrete and immutable, with one private
+  layout, no payload and no type parameters. Two types reject the wrong kind at
+  compile time. Both are multigraphs. Parallel edges and self-loops are kept,
+  with their own ids, and algorithms treat self-loops as inert.
+- **Ids.** `NodeId`, `EdgeId` and `ArcId` are `u32` newtypes, and `u32` is a
+  permanent limit. Edge ids stay in input order. Arcs of edge `e` are `2e` and
+  `2e + 1`, so `a ^ 1` is the reverse and `a >> 1` the edge. Arc ids are not
+  storage positions.
+- **Storage.** An edge list plus CSR adjacency sorted by head, then arc id. The
+  edge list stays directly readable, because building adjacency can cost ten
+  times as much as Kruskal itself.
+- **Weights.** `&[C]` slices indexed by `EdgeId`, with `C: Cost` on the
+  algorithm rather than the graph. One graph serves `i64`, `f64` and repeated
+  reweighting.
+- **Change.** Masks, caller-owned weight arrays and warm-started workspaces.
+  There is no structural mutation. Contraction and blossoms live inside
+  workspaces. `Mask` is a small bitset of our own, with no dependency.
+- **Bipartite graphs.** A `Graph` plus a checked `Sides` argument, as in igraph
+  and NetworkX. An undirected `Graph` already gives both directions, and a
+  masked view can be bipartite when the whole graph is not. The matching track
+  asked for a separate type.
+- **Traits.** None. A two-method read trait arrives with the first implicit
+  graph, such as SCC on a residual graph.
+- **Workspaces.** Matching, flow and SCC, which other solvers will call in their
+  loops, have a struct that owns its buffers, plus a one-line free function.
+  Other algorithms are free functions until a caller needs more.
+- **Reverse arcs.** The flow track asked for CSR positions with an explicit
+  `rev` array. Paired ids keep edge ids in input order with no permutation for
+  callers. Neither was measured. If benchmarks favour positions, the flow
+  workspace can gather a private layout without changing public ids.
+- **petgraph.** Neither adopted nor implemented. Its generics cannot cross
+  Diplomat, its `Csr` cannot run its own flow code, and its trunk is being
+  rewritten. Converting from it is a few lines through `from_edges`.
+- **Bindings.** One opaque graph, plain arrays in and out, and `-1` for "none".
+  Python takes arrays through `pyo3::buffer`, which adds no dependency.
+  Immutability fits PyO3 `frozen` classes and releasing the GIL.
+
+## Algorithm set
+
+| Stage | Contents |
+|---|---|
+| G0: foundation | Crate, ids, `Graph`, `Digraph`; BFS, iterative DFS, components, bipartite test; generators; `p edge` format; `campion-bench` for several solvers |
+| G1: spanning trees | Union-find, Kruskal, order-only forest checker; then Filter-Kruskal and Prim (4-ary heap and dense form) |
+| G2: bipartite matching | Matching checkers; Hopcroft-Karp with the Duff-Wiberg pass and a minimum-degree start; König cover; repair from an existing matching; shortest-augmenting-path assignment (dense, sparse, rectangular, forbidden pairs) with potentials |
+| G3: flows and cuts | Dinic; closest source and sink cuts with a flow and cut checker; Stoer-Wagner; Gusfield cut tree; disjoint paths and vertex connectivity as library builders over Dinic |
+| G4: general cardinality matching | Edmonds with union-find and implicit blossoms, warm start, Gallai-Edmonds witness |
+| G5: general weighted matching | Galil's O(n³) weighted blossom, `maxcardinality`, minimum-weight perfect wrapper, dual certificate |
+| G6: directed | Iterative Tarjan SCC, condensation, topological order with a cycle witness; Tarjan arborescence with duals |
+| Promotion | One task per stage records results and adds registry entries |
+| G7: reach | Python and C++ bindings, a task per stage and language; Tier 2 cross-checks |
+
+G1, G2 and G3 are independent once G0 and the first algorithm are in. G4 builds
+on G2 and G5 on G4, and G6 takes its masks from G2. G5 is much the largest stage and has the worst
+record of bugs elsewhere. Boost's old code failed on over half of large random
+graphs, so [matching.md](background/matching.md#known-bugs-and-subtleties) lists
+the failure shapes to test.
+
+Later, when a consumer or benchmark asks:
+
+| Group | Contents |
+|---|---|
+| Connectivity | Bridges, cut vertices, block-cut tree, rollback union-find, dominators |
+| Stronger flows | Push-relabel, Hao-Orlin, EIBFS as `experimental` |
+| Min-cost flow | Successive shortest paths, network simplex. A family crate, because it needs Dijkstra from `campion-path-search` |
+| Structural | k-core, chordal test, min-fill, tree decompositions, with `BitGraph` and `EliminationGraph` |
+| Faster blossom | O(nm log n) form, if a benchmark shows O(n³) is too slow |
+
+Deliberately excluded: Edmonds-Karp and Ford-Fulkerson (dominated by Dinic),
+Karger-Stein (Monte Carlo, and measured worse), Micali-Vazirani (hard, with
+troubled proofs and no evidence of winning), fully dynamic MST and
+connectivity, and stable matching (neither a graph nor a `Cost` problem).
+
+## Settled decisions
+
+- **Crate.** The user's request is the need for `campion-graph`, and it follows
+  the family rules (ADR 0014). Spanning trees, matching, flows and cuts stay
+  modules of it. The user expects some areas to become separate crates and
+  named path search. Others can move out when they grow formats of their own.
+- **Maturity.** These are known algorithms, so they go straight to preview at
+  their final module path, with no stay in `experimental::`. An algorithm task
+  delivers the library code, tests, adapter, command, manifest and documentation
+  page. Recorded results must name a clean commit that already holds the
+  algorithm, so a later promotion task per stage records them and adds the
+  registry entries, as `structure-007` did. Preview's cross-check is a second
+  algorithm in the crate where one exists. Building blocks that solve no problem
+  of their own, such as union-find, BFS and components, have no registry entry
+  or command. The brute-force oracles sit at `campion_graph::brute_force`, an
+  oracle module outside `experimental::`, as ADR 0006 allows, with an experimental
+  registry entry. One entry and one adapter cover the module. The adapter solves
+  spanning forests, and later oracles are library functions beside it.
+- **Publishing.** The crate has `publish = false` until `promote-spanning`
+  removes it. The command line depends on the crate before that, so a crates.io
+  release has to wait for that task.
+- **Solver ids.** Run records and the registry use `graph.kruskal`,
+  `graph.filter_kruskal`, `graph.prim`, `graph.brute_force`,
+  `graph.hopcroft_karp`, `graph.assignment`, `graph.dinic`, `graph.stoer_wagner`,
+  `graph.cut_tree`, `graph.edmonds`, `graph.weighted_blossom`, `graph.scc` and
+  `graph.arborescence`.
+- **Modes.** `--max-cardinality`, `--perfect` and `--longest` are flags on one
+  solver, not solvers of their own. A manifest has no solver parameters, so it
+  measures the default mode and tests cover the others.
+- **Benchmarks.** One manifest per solver, `benchmarks/graph-<solver>.toml`,
+  because a manifest names one solver and a results file is never rewritten.
+  Manifests use `known.optimum` only, because `best_bound` assumes minimising,
+  and every instance must be feasible, because `Known` treats infeasible as a
+  contradiction. A manifest holds at least three generated instances of rising
+  size. Public sets are later work. Its header says where its optima come from:
+  the oracle for small entries, otherwise the solver's own result accepted by its
+  checker, which catches regressions as in `pbqp-generated.toml`. A results line
+  holds the whole certificate: edge ids, a label per node, or a distance matrix.
+  Sizes keep a results file under 1 MB, and timing at larger sizes belongs in
+  divan.
+- **Recorded cost.** The cost in a run record is the problem's objective value,
+  whichever direction it runs: forest weight, matching size or weight, assignment
+  cost, flow or cut value, arborescence weight. A problem with no single
+  objective records a summary: the component count for SCC, and the sum of finite
+  distances for path problems. Such a sum is checked and overflow is an error,
+  because `Cost::plus` saturates. `Optimal` means the best value for the
+  problem's direction.
+- **Witnesses.** Library results carry witnesses, such as a negative cycle or a
+  Gallai-Edmonds set. The run record's schema does not change, so an adapter
+  reports only `Infeasible`.
+- **Command line.** `campion graph <problem> <file>`, with `--algorithm` where a
+  problem has several, and `--json` as in `campion pbqp solve`. Integer costs. A
+  root or source defaults to the first node, and `--root` or `--source` sets it,
+  so manifests need no solver parameters.
+- **Formats.** DIMACS `p edge`, `p asn`, `p max` and `p sp`, with reader specs in
+  `crates/campion-graph/formats/` and hand-written writers. Readers dispatch on
+  the `p` line and adapters ignore the `format` the runner passes. The runner
+  still needs an extension to exist, so generated instances use `.dimacs`.
+  Contributing the specs to Iris is outside this area.
+- **Infinity.** It keeps its meaning in `Cost`, a forbidden choice. An infinite
+  edge is absent from a spanning tree or matching, and may not be cut in a flow.
+  If every s-t cut contains one, the outcome is infeasible.
+- **Overflow.** Costs never saturate silently. An algorithm that sums costs
+  checks the input range on entry and returns an error if sums could reach
+  infinity. It does not compute in `i128`.
+- **Halving.** Blossom duals need exact halving, so a sub-trait of `Cost` in
+  `campion-core` adds `half` on even values. `i64` is the exact type. `f64` gives
+  a valid matching that may be suboptimal, and the documentation says so.
+- **Ties.** Ordering by (cost, edge id) is a public guarantee, so every MST
+  algorithm returns the same edges.
+- **Limits.** These polynomial algorithms run to completion. They ignore `Limits`
+  and report optimal or infeasible. No cancellation token is added to core.
+- **Licences.** Permissive code may be ported with attribution. GPL code
+  (Boykov-Kolmogorov, Blossom VI, igraph) and Blossom V are read for ideas only,
+  and are at most opt-in Tier 2 oracles.
+
+## Testing
+
+Broader regression coverage, because the main risk is a silently wrong optimum.
+Each algorithm tests public behaviour: checkers against deliberately wrong
+results, algorithms against brute-force oracles on small generated instances,
+and property tests over permuted edges, using the `campion-testkit` conventions.
+Workspaces have a test with a counting allocator. Matching also ports NetworkX's
+named blossom cases and adds large random graphs and constant weights. Tier 2
+cross-checks against NetworkX and SciPy are opt-in, as `docs/architecture.md`
+describes.
+
+## Validation
+
+Run `just rust` for changes confined to Rust, and `just check` for changes that
+reach the bindings. For this brief and the background files, run
+`git diff --check` and `zdev check --format json`.
+
+## Background
+
+The files record what was found, with sources, on 2026-11-04. Where one
+conflicts with this brief, this brief is the synthesis. All of them mark
+inference and anything unverified. Nothing was compiled or benchmarked, and
+vallmo could not be inspected, so claims about it rest on the architecture.
+
+- [representation.md](background/representation.md): how libraries represent
+  graphs, the proposed design, and what each feature costs.
+- [matching.md](background/matching.md): bipartite, assignment and general
+  matching, duals, certificates, bugs and licences.
+- [flows-and-cuts.md](background/flows-and-cuts.md): max flow, min cut, cut
+  trees, min-cost flow and the numeric contract.
+- [spanning-and-connectivity.md](background/spanning-and-connectivity.md): MST,
+  arborescence, union-find and certificates.
+- [algorithm-catalogue.md](background/algorithm-catalogue.md): the wider
+  catalogue, its consumers, the crate split, formats and benchmark sets.
+
+Contraction hierarchies, excluded in the catalogue, are now wanted and belong to
+the `path-search` area.
