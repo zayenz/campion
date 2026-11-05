@@ -1,0 +1,21 @@
+# The layout of a UAI model file. campion-pbqp parses the table entries that
+# this spec keeps as words, and refuses what the model cannot hold. The format
+# is a stream of tokens, so nothing here depends on line breaks. The scopes of
+# all factors come first and their tables follow, in the same order.
+format uai
+
+network: word
+check network == "MARKOV" || network == "BAYES" "a file must start with MARKOV or BAYES"
+var_count: 0..2147483647
+domains[var_count]: 1..2147483647
+factor_count: 0..2147483647
+
+repeat factor_count {
+  arity: 0..2147483647
+  scope[arity]: 0..<var_count
+}
+
+repeat factor_count {
+  entry_count: 0..2147483647
+  entries[entry_count]: word
+}

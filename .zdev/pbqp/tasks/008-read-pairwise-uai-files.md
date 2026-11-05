@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-008"
 key = "uai-reader"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,11 +26,19 @@ Read D2 and D8 in `.zdev/pbqp/brief.md` and [the format notes](../background/ins
 
 ## Done when
 
-- [ ] On a tiny fixture, a test enumerates every assignment and independently verifies feasibility and converted cost from the source factors: it sums negative logarithms for `f64`, applies the D2 scaling for `i64`, and treats zero factors as forbidden. The brute-force optimum also matches the fixture's MAP assignment.
-- [ ] Zero-probability entries become infinite costs.
-- [ ] Non-pairwise input returns a typed error.
+- [x] On a tiny fixture, a test enumerates every assignment and independently verifies feasibility and converted cost from the source factors: it sums negative logarithms for `f64`, applies the D2 scaling for `i64`, and treats zero factors as forbidden. The brute-force optimum also matches the fixture's MAP assignment.
+- [x] Zero-probability entries become infinite costs.
+- [x] Non-pairwise input returns a typed error.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added a pairwise UAI reader through an Iris spec, converting each probability to its negative logarithm, with zero entries infinite, i64 costs rounded per entry at the D2 digits, and non-pairwise input as a typed error. Split CostSums out of the shared bound code.
+
+Validation:
+
+- just check; just msrv; cargo check -p campion-pbqp --no-default-features; zdev check pbqp; git diff --check; independent verifier pass on snapshot Wbdfdd36709572284, including the table order against the UAI format page

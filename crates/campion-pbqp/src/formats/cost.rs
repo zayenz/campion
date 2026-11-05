@@ -63,6 +63,10 @@ pub trait Conversion: Cost {
     /// Converts a finite cost token to this type at the scale `digits`.
     fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind>;
 
+    /// Converts a finite float to this type at the scale `digits`. `token` names
+    /// the entry of the file that gave the float.
+    fn from_float(value: f64, token: &str, digits: u32) -> Result<Self, ReadErrorKind>;
+
     /// Returns the cost line of an instance with the scale `digits`.
     fn cost_line(digits: u32) -> String;
 
@@ -136,15 +140,14 @@ impl Conversion for i64 {
     }
 
     fn parse_finite(token: &str, format: CostFormat, digits: u32) -> Result<Self, ReadErrorKind> {
-        let cost = match format.max_fraction() {
-            Some(max_fraction) => ExactToken::parse(token, max_fraction)?.scaled(token, digits)?,
-            None => rounded(parse_float(token)?, token, digits)?,
-        };
-        // A finite cost must not turn into the infinity sentinel.
-        if cost.is_infinite() {
-            return Err(out_of_range(token));
+        match format.max_fraction() {
+            Some(max_fraction) => below_sentinel(ExactToken::parse(token, max_fraction)?.scaled(token, digits)?, token),
+            None => Self::from_float(parse_float(token)?, token, digits),
         }
-        Ok(cost)
+    }
+
+    fn from_float(value: f64, token: &str, digits: u32) -> Result<Self, ReadErrorKind> {
+        below_sentinel(rounded(value, token, digits)?, token)
     }
 
     fn cost_line(digits: u32) -> String {
@@ -182,6 +185,10 @@ impl Conversion for f64 {
             ExactToken::parse(token, max_fraction)?;
         }
         parse_float(token)
+    }
+
+    fn from_float(value: f64, _token: &str, _digits: u32) -> Result<Self, ReadErrorKind> {
+        Ok(value)
     }
 
     fn cost_line(_digits: u32) -> String {
@@ -242,7 +249,7 @@ impl<'a> ExactToken<'a> {
 
 /// Parses a finite float. `str::parse` also accepts words such as `nan`, which
 /// the format does not.
-fn parse_float(token: &str) -> Result<f64, ReadErrorKind> {
+pub(super) fn parse_float(token: &str) -> Result<f64, ReadErrorKind> {
     let is_numeric = token
         .bytes()
         .all(|byte| byte.is_ascii_digit() || matches!(byte, b'+' | b'-' | b'.' | b'e' | b'E'));
@@ -263,6 +270,14 @@ fn rounded(value: f64, token: &str, digits: u32) -> Result<i64, ReadErrorKind> {
         return Err(out_of_range(token));
     }
     Ok(scaled as i64)
+}
+
+/// Refuses a finite cost that would turn into the infinity sentinel.
+fn below_sentinel(cost: i64, token: &str) -> Result<i64, ReadErrorKind> {
+    if cost.is_infinite() {
+        return Err(out_of_range(token));
+    }
+    Ok(cost)
 }
 
 fn invalid(token: &str) -> ReadErrorKind {

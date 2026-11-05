@@ -1,9 +1,11 @@
-//! How the costs of a file with an upper bound add up into the model.
+//! How the costs of a file add up into the model.
 //!
-//! The bound limits the total cost of an assignment, and the model has no such
-//! limit, so these types keep each cost twice: in the target cost type and as
-//! an exact integer. An `f64` rounds large sums, and the bound must decide the
-//! same way for every target. A format chooses the unit of its exact integers.
+//! [`CostSums`] adds the constants and unary functions of any file. An upper
+//! bound limits the total cost of an assignment, and the model has no such
+//! limit, so [`NodeCosts`] and [`Table`] keep each cost twice: in the target cost
+//! type and as an exact integer. An `f64` rounds large sums, and the bound must
+//! decide the same way for every target. A format chooses the unit of its exact
+//! integers.
 
 use super::ReadErrorKind;
 use super::cost::FileCost;
@@ -87,18 +89,13 @@ pub(super) fn check_total(total: i128, bound: i128) -> Result<(), ReadErrorKind>
     Ok(())
 }
 
-/// What the constants and the unary functions of a file add up to, and the
-/// highest total that the file's costs can reach.
-pub(super) struct NodeCosts<C> {
+/// What the constants and the unary functions of a file add up to.
+pub(super) struct CostSums<C> {
     constant: C,
     costs: Vec<Vec<C>>,
-    exact: Vec<Vec<ExactTotal>>,
-    /// The constants and the highest finite cost of each edge, added up, or
-    /// `None` once that sum has left `i128`.
-    constants_and_edges: Option<i128>,
 }
 
-impl<C: FileCost> NodeCosts<C> {
+impl<C: FileCost> CostSums<C> {
     /// Starts with a zero cost for every option of nodes with the sizes `domains`.
     pub(super) fn new(domains: &[usize]) -> Result<Self, ReadErrorKind> {
         Ok(Self {
@@ -107,41 +104,19 @@ impl<C: FileCost> NodeCosts<C> {
                 .iter()
                 .map(|&size| filled(size, C::ZERO))
                 .collect::<Result<_, _>>()?,
-            exact: domains
-                .iter()
-                .map(|&size| filled(size, ExactTotal::Finite(0)))
-                .collect::<Result<_, _>>()?,
-            constants_and_edges: Some(0),
         })
     }
 
-    /// Adds a constant, which is a table with one cell.
-    pub(super) fn add_constant(&mut self, table: &Table<C>) -> Result<(), ReadErrorKind> {
-        self.count_highest(highest_finite(&table.exact));
-        self.constant = sum(self.constant, table.costs[0])?;
+    pub(super) fn add_constant(&mut self, cost: C) -> Result<(), ReadErrorKind> {
+        self.constant = sum(self.constant, cost)?;
         Ok(())
     }
 
-    pub(super) fn add_unary(&mut self, node: usize, table: &Table<C>) -> Result<(), ReadErrorKind> {
-        for (total, &cost) in self.exact[node].iter_mut().zip(&table.exact) {
-            *total = total.plus(cost);
-        }
-        for (total, &cost) in self.costs[node].iter_mut().zip(&table.costs) {
+    pub(super) fn add_unary(&mut self, node: usize, costs: &[C]) -> Result<(), ReadErrorKind> {
+        for (total, &cost) in self.costs[node].iter_mut().zip(costs) {
             *total = sum(*total, cost)?;
         }
         Ok(())
-    }
-
-    /// Counts the highest finite cost of a constant or of one use of an edge's table.
-    pub(super) fn count_highest(&mut self, highest: i128) {
-        self.constants_and_edges = self.constants_and_edges.and_then(|total| total.checked_add(highest));
-    }
-
-    /// Returns the highest total that the file's costs can reach, or `None` if
-    /// that total or a sum on the way to it is outside `i128`.
-    pub(super) fn highest_total(&self) -> Option<i128> {
-        let add_node = |total: i128, node: &Vec<ExactTotal>| total.checked_add(highest_of_node(node)?);
-        self.exact.iter().try_fold(self.constants_and_edges?, add_node)
     }
 
     /// Returns the cost vector of each node. The model has no constant, so the
@@ -158,5 +133,59 @@ impl<C: FileCost> NodeCosts<C> {
             None => {}
         }
         Ok(self.costs)
+    }
+}
+
+/// What the constants and the unary functions of a file add up to, and the
+/// highest total that the file's costs can reach.
+pub(super) struct NodeCosts<C> {
+    sums: CostSums<C>,
+    exact: Vec<Vec<ExactTotal>>,
+    /// The constants and the highest finite cost of each edge, added up, or
+    /// `None` once that sum has left `i128`.
+    constants_and_edges: Option<i128>,
+}
+
+impl<C: FileCost> NodeCosts<C> {
+    /// Starts with a zero cost for every option of nodes with the sizes `domains`.
+    pub(super) fn new(domains: &[usize]) -> Result<Self, ReadErrorKind> {
+        Ok(Self {
+            sums: CostSums::new(domains)?,
+            exact: domains
+                .iter()
+                .map(|&size| filled(size, ExactTotal::Finite(0)))
+                .collect::<Result<_, _>>()?,
+            constants_and_edges: Some(0),
+        })
+    }
+
+    /// Adds a constant, which is a table with one cell.
+    pub(super) fn add_constant(&mut self, table: &Table<C>) -> Result<(), ReadErrorKind> {
+        self.count_highest(highest_finite(&table.exact));
+        self.sums.add_constant(table.costs[0])
+    }
+
+    pub(super) fn add_unary(&mut self, node: usize, table: &Table<C>) -> Result<(), ReadErrorKind> {
+        for (total, &cost) in self.exact[node].iter_mut().zip(&table.exact) {
+            *total = total.plus(cost);
+        }
+        self.sums.add_unary(node, &table.costs)
+    }
+
+    /// Counts the highest finite cost of a constant or of one use of an edge's table.
+    pub(super) fn count_highest(&mut self, highest: i128) {
+        self.constants_and_edges = self.constants_and_edges.and_then(|total| total.checked_add(highest));
+    }
+
+    /// Returns the highest total that the file's costs can reach, or `None` if
+    /// that total or a sum on the way to it is outside `i128`.
+    pub(super) fn highest_total(&self) -> Option<i128> {
+        let add_node = |total: i128, node: &Vec<ExactTotal>| total.checked_add(highest_of_node(node)?);
+        self.exact.iter().try_fold(self.constants_and_edges?, add_node)
+    }
+
+    /// Returns the cost vector of each node, as [`CostSums::into_vectors`] does.
+    pub(super) fn into_vectors(self) -> Result<Vec<Vec<C>>, ReadErrorKind> {
+        self.sums.into_vectors()
     }
 }

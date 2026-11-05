@@ -18,6 +18,7 @@ mod cost;
 pub mod papa;
 pub mod pbqp;
 pub mod pbqpgraph;
+pub mod uai;
 pub mod wcsp;
 
 pub use cost::FileCost;
@@ -145,6 +146,10 @@ fn whole_file_error(error: BuildError) -> ReadError {
     }
 }
 
+fn at(line: Option<usize>) -> impl Fn(ReadErrorKind) -> ReadError {
+    move |kind| ReadError { line, kind }
+}
+
 /// Returns the line number, counted from one, of each line that Iris reads
 /// rather than skips, given the spec's `comment` prefix. Iris has checked that
 /// the input is UTF-8.
@@ -159,6 +164,17 @@ fn data_lines(input: &[u8], comment: Option<char>) -> Vec<usize> {
         .enumerate()
         .filter(|(_, line)| is_data(line))
         .map(|(index, _)| index + 1)
+        .collect()
+}
+
+/// Returns the line number, counted from one, of each token of the input, for a
+/// format without comments. Iris has checked that the input is UTF-8.
+fn token_lines(input: &[u8]) -> Vec<usize> {
+    let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
+    let tokens_on_line = |line: &str| line.split(SEPARATORS).filter(|token| !token.is_empty()).count();
+    text.split('\n')
+        .enumerate()
+        .flat_map(|(index, line)| std::iter::repeat_n(index + 1, tokens_on_line(line)))
         .collect()
 }
 

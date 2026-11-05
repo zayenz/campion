@@ -10,7 +10,7 @@ use gecode_iris::{Data, Params, iris};
 
 use crate::formats::bound::{ExactCost, NodeCosts, Table, check_total, filled, highest_finite};
 use crate::formats::cost::CostFormat;
-use crate::formats::{FileCost, ReadError, ReadErrorKind, SEPARATORS, layout_error, whole_file_error, word};
+use crate::formats::{FileCost, ReadError, ReadErrorKind, at, layout_error, token_lines, whole_file_error, word};
 use crate::{BuildError, Instance, InstanceBuilder, MatrixId, NodeId};
 
 /// The name Iris gives the input in its messages.
@@ -46,21 +46,6 @@ pub fn read<C: FileCost>(input: &[u8]) -> Result<Instance<C>, ReadError> {
     };
     functions.read_all()?;
     functions.build()
-}
-
-/// Returns the line number, counted from one, of each token of the input. Iris
-/// has checked that the input is UTF-8.
-fn token_lines(input: &[u8]) -> Vec<usize> {
-    let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
-    let tokens_on_line = |line: &str| line.split(SEPARATORS).filter(|token| !token.is_empty()).count();
-    text.split('\n')
-        .enumerate()
-        .flat_map(|(index, line)| std::iter::repeat_n(index + 1, tokens_on_line(line)))
-        .collect()
-}
-
-fn at(line: Option<usize>) -> impl Fn(ReadErrorKind) -> ReadError {
-    move |kind| ReadError { line, kind }
 }
 
 fn parse_upper_bound(token: &str) -> Result<i128, ReadErrorKind> {
