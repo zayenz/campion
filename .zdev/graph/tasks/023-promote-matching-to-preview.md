@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-023"
 key = "promote-matching"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,11 +21,19 @@ Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `graph
 
 ## Done when
 
-- [ ] A clean run of the matching and assignment manifests gives lines with `dirty` false and no contradiction.
-- [ ] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] The documentation pages state the measured figures.
+- [x] A clean run of the matching and assignment manifests gives lines with `dirty` false and no contradiction.
+- [x] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] The documentation pages state the measured figures.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check graph`.
+
+## Result
+
+Hopcroft-Karp, assignment, Edmonds and the weighted blossom are preview algorithms with measured figures. The weighted blossom was measured at 489592a on its rewritten core; the other three at 419db77, and nothing they measure changed since.
+
+Validation:
+
+- just rust\njust check\njust msrv\nzdev check graph --format json\ngit diff --check

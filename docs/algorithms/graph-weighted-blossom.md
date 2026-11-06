@@ -1,10 +1,8 @@
 # Weighted matching on general graphs
 
-Maturity: on its way to preview. The module is `campion_graph::matching`, which is
-its final path, and its id in run records is `graph.weighted_blossom`. A later task
-records its benchmark results and adds its registry entry, so `algorithms.toml` does
-not list it yet. The facade reaches it as `campion::graph::matching`. It has no Python
-or C++ interface yet.
+Maturity: preview. The module is `campion_graph::matching`, reached through the facade
+as `campion::graph::matching`, and its id in run records is `graph.weighted_blossom`. It
+has no Python or C++ interface yet.
 
 ## What it does
 
@@ -279,26 +277,37 @@ assert_eq!(barrier, [NodeId::new(1)]);
 assert_eq!(instance.check_no_perfect_matching(&barrier), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-weighted-blossom.toml` holds three generated rings of cliques with 12,
-1,000 and 4,000 nodes and a 60-second time limit. It measures maximum weight mode,
-because a manifest has no solver parameters, and tests cover the other two modes.
-The large rings use cliques of five nodes and weights of 1 to 10, because odd cliques
-close far more blossoms than random graphs do. To run it:
+These figures come from `benchmarks/graph-weighted-blossom.toml`, which has a 60-second time limit.
+They were measured at commit `489592a5` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
-just bench benchmarks/graph-weighted-blossom.toml
+just bench benchmarks/graph-weighted-blossom.toml > target/graph-weighted-blossom.jsonl
 ```
 
-No measured figures exist yet, because a recorded run must name a clean commit that
-already holds the algorithm. The task that promotes matching records them.
+| Instance | Nodes | Edges | Weight | Microseconds |
+|---|---:|---:|---:|---:|
+| `weighted-blossom-4x3-1.dimacs` | 12 | 16 | 45 | 25.875 |
+| `weighted-blossom-200x5-1.dimacs` | 1,000 | 2,400 | 3836 | 9,032.917 |
+| `weighted-blossom-800x5-1.dimacs` | 4,000 | 9,600 | 15381 | 221,533.500 |
+
+All three runs finished with an optimal outcome and no contradiction.
+
+The manifest holds three generated rings of cliques with 12, 1,000 and 4,000 nodes. It
+measures maximum weight mode, because a manifest has no solver parameters, and tests
+cover the other two modes, so those were not measured. The large rings use cliques of
+five nodes and weights of 1 to 10, because odd cliques close far more blossoms than random
+graphs do.
 
 The O(n³) bound is a worst case, and these instances grow more slowly. Trial runs on
 an uncommitted checkout took about four times as long for twice the nodes on random
-graphs of five edges per node, from 1,000 to 16,000 nodes, so close to n². Four times
-the nodes on the rings took about thirty times as long, so close to n²·⁵. The manifest
-stops at 4,000 nodes so that its test can run in a debug build. It finishes well inside
+graphs of five edges per node, from 1,000 to 16,000 nodes, so close to n². In the table,
+four times the nodes on the rings took about 25 times as long, so close to n²·³. The
+manifest stops at 4,000 nodes so that its test can run in a debug build. It finishes well inside
 the time limit, with room for larger graphs. Timing at larger sizes belongs in divan.
 
 The first entry's optimum comes from the oracle. The other two are too large for it, so

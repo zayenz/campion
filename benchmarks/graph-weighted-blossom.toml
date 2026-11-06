@@ -10,7 +10,7 @@
 #
 # Rings of cliques of an odd size close far more blossoms than random graphs do. A
 # gnm graph of 4,000 nodes and 20,000 edges with weights up to 1,000 closes 6, and the
-# largest entry here closes 21,900. Weights of 1 to 10 close more than weights up to
+# largest entry here closes 21,911. Weights of 1 to 10 close more than weights up to
 # 1,000 on the same ring. The manifest test asserts that every entry closes one.
 #
 # A manifest has no solver parameters, so this measures the default mode, and

@@ -1,10 +1,8 @@
 # Edmonds' maximum matching on general graphs
 
-Maturity: on its way to preview. The module is `campion_graph::matching`, which
-is its final path, and its id in run records is `graph.edmonds`. A later task
-records its benchmark results and adds its registry entry, so `algorithms.toml`
-does not list it yet. The facade reaches it as `campion::graph::matching`. It has
-no Python or C++ interface yet.
+Maturity: preview. The module is `campion_graph::matching`, reached through the facade
+as `campion::graph::matching`, and its id in run records is `graph.edmonds`. It has no
+Python or C++ interface yet.
 
 ## What it does
 
@@ -173,18 +171,29 @@ workspace.maximum_from(&graph, &[EdgeId::new(1)]);
 assert_eq!(workspace.edges().len(), 2);
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-edmonds.toml` holds three generated graphs with 8, 1,000 and 50,000
-nodes and a 60-second time limit. The two large ones have 1.5 edges per node, because
-the start leaves the search work to do at that density. To run it:
+These figures come from `benchmarks/graph-edmonds.toml`, which has a 60-second time limit.
+They were measured at commit `419db77e` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
-just bench benchmarks/graph-edmonds.toml
+just bench benchmarks/graph-edmonds.toml > target/graph-edmonds.jsonl
 ```
 
-No measured figures exist yet, because a recorded run must name a clean commit that
-already holds the algorithm. The task that promotes Edmonds records them.
+| Instance | Edges | Matching size | Microseconds |
+|---|---:|---:|---:|
+| `gnm-8-1.dimacs` | 20 | 4 | 17.458 |
+| `gnm-1000-1.dimacs` | 1,500 | 461 | 172.000 |
+| `gnm-50000-1.dimacs` | 75,000 | 23190 | 9,768.958 |
+
+All three runs finished with an optimal outcome and no contradiction.
+
+The manifest holds three generated graphs with 8, 1,000 and 50,000 nodes. The two large
+ones have 1.5 edges per node, because the start leaves the search work to do at that
+density.
 
 The first entry's optimum comes from the oracle. The other two are too large for it,
 so their optima are the solver's own results, accepted by its checker. Agreement with

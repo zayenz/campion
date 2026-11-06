@@ -23,7 +23,11 @@ spanning forests of [Kruskal](docs/algorithms/graph-kruskal.md),
 [Filter-Kruskal](docs/algorithms/graph-filter-kruskal.md) and
 [Prim](docs/algorithms/graph-prim.md), [Dinic](docs/algorithms/graph-dinic.md)
 maximum flow, the [Stoer-Wagner](docs/algorithms/graph-stoer-wagner.md) global
-minimum cut and the [Gusfield cut tree](docs/algorithms/graph-cut-tree.md).
+minimum cut, the [Gusfield cut tree](docs/algorithms/graph-cut-tree.md),
+[Hopcroft-Karp](docs/algorithms/graph-hopcroft-karp.md) bipartite matching,
+[minimum-cost assignment](docs/algorithms/graph-assignment.md),
+[Edmonds'](docs/algorithms/graph-edmonds.md) maximum matching and
+[weighted matching](docs/algorithms/graph-weighted-blossom.md) on general graphs.
 
 ## Layout
 

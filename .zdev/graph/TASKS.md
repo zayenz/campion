@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 36
-- Ready: 5
+- Ready: 4
 - Blocked: 8
-- Done: 23
+- Done: 24
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@
 | [graph-020](tasks/020-implement-the-weighted-blossom.md) | Implement the weighted blossom | done | graph-018, graph-019, graph-013 |
 | [graph-021](tasks/021-reach-weighted-matching-from-the-command-line.md) | Reach weighted matching from the command line | done | graph-020 |
 | [graph-022](tasks/022-add-minimum-weight-perfect-matching.md) | Add minimum weight perfect matching | done | graph-021 |
-| [graph-023](tasks/023-promote-matching-to-preview.md) | Promote matching to preview | ready | graph-012, graph-013, graph-018, graph-022, graph-009, graph-036 |
+| [graph-023](tasks/023-promote-matching-to-preview.md) | Promote matching to preview | done | graph-012, graph-013, graph-018, graph-022, graph-009, graph-036 |
 | [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | ready | graph-007, graph-012, graph-010, graph-006 |
 | [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | ready | graph-007, graph-010 |
 | [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | blocked | graph-024, graph-025, graph-009 |

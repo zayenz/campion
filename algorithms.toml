@@ -60,6 +60,34 @@ maturity = "preview"
 source = "Gusfield, Very simple methods for all pairs network flow analysis, 1990"
 
 [[algorithm]]
+id = "graph.hopcroft_karp"
+family = "graph"
+module = "campion_graph::matching"
+maturity = "preview"
+source = "Hopcroft and Karp, An n^5/2 algorithm for maximum matchings in bipartite graphs, 1973"
+
+[[algorithm]]
+id = "graph.assignment"
+family = "graph"
+module = "campion_graph::assignment"
+maturity = "preview"
+source = "Crouse, On implementing 2D rectangular assignment algorithms, 2016"
+
+[[algorithm]]
+id = "graph.edmonds"
+family = "graph"
+module = "campion_graph::matching"
+maturity = "preview"
+source = "Edmonds, Paths, trees, and flowers, 1965"
+
+[[algorithm]]
+id = "graph.weighted_blossom"
+family = "graph"
+module = "campion_graph::matching"
+maturity = "preview"
+source = "Galil, Efficient algorithms for finding maximum matching in graphs, 1986; see the attribution in campion_graph::matching"
+
+[[algorithm]]
 id = "graph.brute_force"
 family = "graph"
 module = "campion_graph::brute_force"
