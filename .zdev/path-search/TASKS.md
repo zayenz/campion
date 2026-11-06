@@ -11,7 +11,7 @@
 | --- | --- | --- | --- |
 | [path-search-001](tasks/001-add-campion-path-search-with-dijkstra.md) | Add campion-path-search with Dijkstra | ready | graph-010 (graph: done), graph-008 (graph: done), graph-006 (graph: done) |
 | [path-search-002](tasks/002-add-bellman-ford.md) | Add Bellman-Ford | blocked | path-search-001 |
-| [path-search-003](tasks/003-add-shortest-and-longest-paths-in-dags.md) | Add shortest and longest paths in DAGs | blocked | path-search-002, graph-024 (graph: open) |
+| [path-search-003](tasks/003-add-shortest-and-longest-paths-in-dags.md) | Add shortest and longest paths in DAGs | blocked | path-search-002, graph-024 (graph: done) |
 | [path-search-004](tasks/004-add-all-pairs-shortest-paths.md) | Add all-pairs shortest paths | blocked | path-search-002 |
 | [path-search-005](tasks/005-add-contraction-hierarchies.md) | Add contraction hierarchies | blocked | path-search-001 |
 | [path-search-006](tasks/006-promote-path-search-to-preview.md) | Promote path search to preview | blocked | path-search-001, path-search-002, path-search-003, path-search-004, path-search-005, graph-009 (graph: done) |

@@ -55,6 +55,7 @@ impl Cache {
             Source::RandomAssignment(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::GridNetwork(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RingOfCliques(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

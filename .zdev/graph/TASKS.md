@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 36
-- Ready: 4
+- Ready: 3
 - Blocked: 8
-- Done: 24
+- Done: 25
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@
 | [graph-021](tasks/021-reach-weighted-matching-from-the-command-line.md) | Reach weighted matching from the command line | done | graph-020 |
 | [graph-022](tasks/022-add-minimum-weight-perfect-matching.md) | Add minimum weight perfect matching | done | graph-021 |
 | [graph-023](tasks/023-promote-matching-to-preview.md) | Promote matching to preview | done | graph-012, graph-013, graph-018, graph-022, graph-009, graph-036 |
-| [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | ready | graph-007, graph-012, graph-010, graph-006 |
+| [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | done | graph-007, graph-012, graph-010, graph-006 |
 | [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | ready | graph-007, graph-010 |
 | [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | blocked | graph-024, graph-025, graph-009 |
 | [graph-027](tasks/027-solve-spanning-forests-from-python.md) | Solve spanning forests from Python | ready | graph-009 |

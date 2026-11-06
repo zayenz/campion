@@ -1,6 +1,7 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
-//! `campion graph global-min-cut` and `campion graph cut-tree` on instance files.
+//! `campion graph global-min-cut`, `campion graph cut-tree` and `campion graph scc` on
+//! instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -78,6 +79,10 @@ fn assignment(instance: &Path, options: &[&str]) -> Output {
 
 fn max_flow(instance: &Path, options: &[&str]) -> Output {
     graph_command("max-flow", instance, options)
+}
+
+fn scc(instance: &Path, options: &[&str]) -> Output {
+    graph_command("scc", instance, options)
 }
 
 fn global_min_cut(instance: &Path, options: &[&str]) -> Output {
@@ -552,4 +557,33 @@ fn a_cut_tree_of_a_negative_weight_is_an_error() {
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot solve"), "{error}");
+}
+
+#[test]
+fn scc_reports_the_component_count_and_labels() {
+    let output = scc(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 1 1 0\n");
+}
+
+#[test]
+fn an_scc_json_option_prints_the_run_record() {
+    let output = scc(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.scc");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["certificate"], json!([1, 1, 0]));
+}
+
+#[test]
+fn scc_refuses_a_file_of_another_form() {
+    let output = scc(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
 }

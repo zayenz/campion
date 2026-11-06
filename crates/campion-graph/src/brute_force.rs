@@ -39,6 +39,9 @@ pub const MAX_ASSIGNMENT_NODES: u32 = 10;
 /// and [`directed_vertex_connectivity`] agree to enumerate the subsets of.
 pub const MAX_CUT_NODES: u32 = 18;
 
+/// The most nodes whose reachability [`strong_components`] agrees to compute.
+pub const MAX_REACHABILITY_NODES: u32 = 64;
+
 /// Finds the minimum spanning forest of `graph` by trying every set of candidate
 /// edges of the right size, with the meaning of
 /// [`spanning::minimum_spanning_forest`](crate::spanning::minimum_spanning_forest).
@@ -539,6 +542,46 @@ pub fn directed_vertex_connectivity(graph: &Digraph) -> Result<u32, BruteForceEr
     fewest_removed_nodes(graph.node_count(), graph.edges())
 }
 
+/// Labels each node of `graph` with its strongly connected component, from the closure
+/// of the reachability relation by Warshall's algorithm. Two nodes share a label exactly
+/// when each reaches the other. Labels count from zero in order of each component's
+/// smallest node, which differs from the numbering of [`scc`](crate::scc).
+///
+/// Returns [`BruteForceError::TooManyReachabilityNodes`] without searching if there are
+/// more than [`MAX_REACHABILITY_NODES`] nodes.
+pub fn strong_components(graph: &Digraph) -> Result<Vec<u32>, BruteForceError> {
+    let nodes = graph.node_count();
+    if nodes > MAX_REACHABILITY_NODES {
+        return Err(BruteForceError::TooManyReachabilityNodes { nodes });
+    }
+    // Bit `b` of a node's entry says that the node reaches node `b`.
+    let mut reaches: Vec<u64> = (0..nodes).map(|node| 1 << node).collect();
+    for &[source, target] in graph.edges() {
+        reaches[source.index()] |= 1 << target.index();
+    }
+    for middle in 0..nodes as usize {
+        for node in 0..nodes as usize {
+            if reaches[node] >> middle & 1 == 1 {
+                reaches[node] |= reaches[middle];
+            }
+        }
+    }
+
+    let mut labels = vec![0; nodes as usize];
+    let mut count = 0;
+    for node in 0..nodes as usize {
+        let is_mutual = |&earlier: &usize| reaches[node] >> earlier & 1 == 1 && reaches[earlier] >> node & 1 == 1;
+        labels[node] = match (0..node).find(is_mutual) {
+            Some(earlier) => labels[earlier],
+            None => {
+                count += 1;
+                count - 1
+            }
+        };
+    }
+    Ok(labels)
+}
+
 /// Returns the size of the smallest set of nodes whose removal leaves at most one node,
 /// or two with no way from one to the other along `arcs`.
 fn fewest_removed_nodes(nodes: u32, arcs: &[[NodeId; 2]]) -> Result<u32, BruteForceError> {
@@ -668,6 +711,8 @@ pub enum BruteForceError {
     TooManyNodes { nodes: u32 },
     /// A network or a graph has more than [`MAX_CUT_NODES`] nodes.
     TooManyCutNodes { nodes: u32 },
+    /// A graph has more than [`MAX_REACHABILITY_NODES`] nodes.
+    TooManyReachabilityNodes { nodes: u32 },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -699,6 +744,9 @@ impl Display for BruteForceError {
             Self::TooManyCutNodes { nodes } => {
                 write!(formatter, "{nodes} nodes exceed the limit of {MAX_CUT_NODES}")
             }
+            Self::TooManyReachabilityNodes { nodes } => {
+                write!(formatter, "{nodes} nodes exceed the limit of {MAX_REACHABILITY_NODES}")
+            }
         }
     }
 }
@@ -708,7 +756,10 @@ impl Error for BruteForceError {
         match self {
             Self::Invalid(error) => Some(error),
             Self::InvalidAssignment(error) => Some(error),
-            Self::TooManyEdges { .. } | Self::TooManyNodes { .. } | Self::TooManyCutNodes { .. } => None,
+            Self::TooManyEdges { .. }
+            | Self::TooManyNodes { .. }
+            | Self::TooManyCutNodes { .. }
+            | Self::TooManyReachabilityNodes { .. } => None,
         }
     }
 }

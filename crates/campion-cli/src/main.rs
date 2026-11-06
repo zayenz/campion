@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use campion_core::{Limits, Status};
 use campion_graph::runner::{
-    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner, Tarjan,
     WeightedBlossom,
 };
 use campion_pbqp::runner::BruteForce;
@@ -80,6 +80,9 @@ enum GraphCommand {
     /// Find a minimum cut between every pair of nodes, as a cut tree
     #[command(after_help = EXIT_CODES)]
     CutTree(CutTreeArgs),
+    /// Find the strongly connected components of a directed graph
+    #[command(after_help = EXIT_CODES)]
+    Scc(SccArgs),
 }
 
 #[derive(Args)]
@@ -178,6 +181,17 @@ struct CutTreeArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct SccArgs {
+    /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
+    /// weights are ignored
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum SpanningAlgorithm {
     Kruskal,
@@ -220,6 +234,9 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::CutTree(args),
         } => solve(&Gusfield, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::Scc(args),
+        } => solve(&Tarjan, &args.instance, args.json),
     }
 }
 

@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_graph::runner::{
-    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
+    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner, Tarjan,
     WeightedBlossom,
 };
 use campion_pbqp::runner::BruteForce;
@@ -94,6 +94,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.dinic" => run_entries(&Dinic, &manifest, &cache, out),
         "graph.stoer_wagner" => run_entries(&StoerWagner, &manifest, &cache, out),
         "graph.cut_tree" => run_entries(&Gusfield, &manifest, &cache, out),
+        "graph.scc" => run_entries(&Tarjan, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),

@@ -13,14 +13,14 @@
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`] and [`Gusfield`], `p asn` for
-//! [`ShortestAugmentingPath`] and `p max` for [`Dinic`]. The runner still needs an
+//! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`]. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. Their certificate is the
 //! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`],
 //! whose certificate is the flow on each edge, [`StoerWagner`], whose certificate is a
 //! flag per node that is true on the side of the cut without the file's first node, and
 //! [`Gusfield`], whose certificate holds two numbers for each node after the first, in
 //! order: its parent in the tree, counting nodes from zero, and the value of the tree
-//! edge to that parent.
+//! edge to that parent, and [`Tarjan`], whose certificate is each node's component.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
 //! [`Edmonds`] report the matching's size, the problem's objective value, although
@@ -39,11 +39,13 @@
 //! fewer than two nodes has no cut, which the runner reports as a failed solve.
 //! [`Gusfield`] reports the sum of the tree's values, because the problem has no single
 //! objective. An infinite cost is an error, which the runner reports as a failed solve,
-//! because a cut tree needs a finite value for every pair.
+//! because a cut tree needs a finite value for every pair. [`Tarjan`] reports the number
+//! of components, which is a summary, because the problem has no objective. It ignores
+//! each arc's weight, so an arc with an infinite cost is an arc like any other.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
-//! is optimal or infeasible. A spanning forest, an empty matching and a cut tree always
-//! exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
+//! is optimal or infeasible. A spanning forest, an empty matching, a cut tree and strongly
+//! connected components always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes. The run record has no place for the Hall
@@ -61,10 +63,10 @@ use crate::cut::{self, CutOutcome};
 use crate::cut_tree;
 use crate::flow::{self, FlowOutcome};
 use crate::formats::edge::{self, WeightedGraph};
-use crate::formats::{asn, max};
+use crate::formats::{asn, max, sp};
 use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
-use crate::{EdgeId, Graph, brute_force, matching, two_colour};
+use crate::{Digraph, EdgeId, Graph, brute_force, matching, scc, two_colour};
 
 /// Defines an adapter that reads `p edge` files and solves them with `$solve`.
 macro_rules! forest_adapter {
@@ -420,6 +422,35 @@ impl Adapter for Gusfield {
     }
 }
 
+/// Runs [`scc::strongly_connected_components`] on `p sp` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Tarjan;
+
+impl Adapter for Tarjan {
+    type Instance = Digraph;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.scc")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Digraph, FamilyError> {
+        Ok(sp::read(bytes)?.graph)
+    }
+
+    fn digits(&self, _instance: &Digraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Digraph, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let components = scc::strongly_connected_components(graph);
+        let elapsed = start.elapsed();
+        Ok(optimal_report(components.labels, i64::from(components.count), elapsed))
+    }
+}
+
 fn solver_info(id: &str) -> SolverInfo {
     SolverInfo {
         id: id.to_owned(),
@@ -450,7 +481,7 @@ fn infeasible_report<A>(elapsed: Duration) -> Report<i64, A> {
 /// Reports `certificate` as a proven optimum of the finite `cost`, from an algorithm
 /// that counts no search nodes.
 fn optimal_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64, A> {
-    let solution = Solution::new(certificate, cost).expect("a checked total or a matching's size is finite");
+    let solution = Solution::new(certificate, cost).expect("a checked total or a count is finite");
     Report {
         outcome: Outcome::Optimal(solution),
         statistics: Statistics { nodes: 0, elapsed },

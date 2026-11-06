@@ -232,6 +232,26 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`scc::strongly_connected_components`] finds the strongly connected components of a
+//! [`Digraph`] by Tarjan's algorithm, with no recursion. [`scc::topological_order`] orders
+//! its nodes or returns a cycle, [`scc::condensation`] contracts each component, and
+//! [`scc::SccWorkspace`] repeats the solve without allocating, under a [`Mask`]:
+//!
+//! ```
+//! use campion_core::{Solution, SolutionChecker};
+//! use campion_graph::Digraph;
+//! use campion_graph::scc::{Instance, strongly_connected_components};
+//!
+//! let graph = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 1])?;
+//!
+//! let components = strongly_connected_components(&graph);
+//! assert_eq!(components.labels, [0, 1, 1]);
+//!
+//! let claimed = Solution::new(components.labels, i64::from(components.count)).unwrap();
+//! assert_eq!(Instance::new(&graph).check(&claimed), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -260,6 +280,7 @@ mod mask;
 pub mod matching;
 #[cfg(feature = "runner")]
 pub mod runner;
+pub mod scc;
 pub mod spanning;
 mod traversal;
 mod union_find;

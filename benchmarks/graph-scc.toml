@@ -1,0 +1,59 @@
+# Generated directed graphs for Tarjan's strongly connected components.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the component count, a summary of the labels, because the
+# problem has no objective. The first optimum comes from the reachability oracle,
+# campion_graph::brute_force. The other two are too large for it, so they are the
+# solver's own results accepted by its checker. They catch regressions, and the checker
+# proves each labelling exact when the manifest test solves it again.
+#
+# Each graph has two edges per node, on average. That density leaves about 60% of the
+# nodes in one giant component and most of the rest alone, so a run takes a long path
+# through the search, closes many components, and meets arcs into components already
+# closed, which a search must not follow. A sparser graph is nearly a forest and a denser
+# one nearly a single component, and neither tests much. The manifest test asserts that
+# each instance has a component of several nodes and more components than weakly
+# connected parts, that the two larger entries have a giant, and that they have many
+# components besides.
+#
+# Every weight is zero, because the solver ignores weights. Each sha256 pins directed_gnm
+# and the output of the `p sp` writer. A change to either must update this file in the
+# same commit, and earlier results are then not comparable.
+#
+# Every instance is feasible, because components always exist. The recorded run belongs
+# to the task that promotes the directed algorithms.
+
+solver = "graph.scc"
+time_limit_seconds = 60
+
+[[instance]]
+name = "directed-gnm-40-1.dimacs"
+sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
+known = { optimum = "17" }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 40
+edges = 80
+
+[[instance]]
+name = "directed-gnm-5000-1.dimacs"
+sha256 = "6b5b35a9279762fd831a81edcd0ff75dba92094fc7fdc76bdc38d3c5c5433565"
+known = { optimum = "1785" }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 5000
+edges = 10000
+
+[[instance]]
+name = "directed-gnm-200000-1.dimacs"
+sha256 = "495cc12dfecbe68c3aeafa9a0039e7ede67d30b51dd504d87c3bff6890c5a083"
+known = { optimum = "72940" }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 200000
+edges = 400000

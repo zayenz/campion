@@ -25,6 +25,10 @@
 //! `flow-max.dimacs` saturates every arc for a flow of 5, and `tiny-max.dimacs` has an
 //! infinite arc from its source to its sink.
 //!
+//! `tiny-sp.dimacs` has nodes 0 and 1 on a cycle through a parallel arc, and node 2 with
+//! only a self-loop, so it has two components. The search closes the cycle first, which
+//! numbers it after node 2.
+//!
 //! `cut-edge.dimacs` is Stoer and Wagner's example, whose minimum cut has weight 4, and
 //! infinite edges connect all the nodes of `infinite-edge.dimacs`. A cut tree of the
 //! example totals 41, which is the weight of a maximum spanning tree of the values of all
@@ -36,10 +40,10 @@ use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
     BruteForce, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath,
-    StoerWagner, WeightedBlossom,
+    StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
-use campion_graph::{EdgeId, NodeId, assignment, cut, cut_tree, flow, matching};
+use campion_graph::{EdgeId, NodeId, assignment, cut, cut_tree, flow, matching, scc};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = -2;
@@ -50,6 +54,7 @@ const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
 const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
 const CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-edge.dimacs");
 const CUT_TREE_TOTAL: i64 = 41;
+const SP_BYTES: &[u8] = include_bytes!("fixtures/tiny-sp.dimacs");
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
@@ -579,4 +584,49 @@ fn a_cut_tree_that_could_overflow_is_a_failed_solve() {
 
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(error.to_string().contains("overflow"), "{error}");
+}
+
+#[test]
+fn tarjan_reports_the_component_count_with_a_label_per_node() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
+
+    let record = run(&Tarjan, &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.scc");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(2));
+    assert_eq!(solution.certificate, [1, 1, 0]);
+
+    let graph = Tarjan.read("dimacs", SP_BYTES).unwrap();
+    let claimed = Solution::new(solution.certificate, 2).unwrap();
+    assert_eq!(scc::Instance::new(&graph).check(&claimed), Ok(()));
+}
+
+#[test]
+fn tarjan_ignores_the_weights() {
+    let mut record = Vec::new();
+    for weight in ["0", "-5", "9223372036854775807"] {
+        let file = format!("p sp 2 2\na 1 2 {weight}\na 2 1 {weight}\n");
+        let graph = Tarjan.read("dimacs", file.as_bytes()).unwrap();
+        record.push(
+            Tarjan
+                .solve(&graph, Limits::default())
+                .unwrap()
+                .outcome
+                .solution()
+                .unwrap()
+                .cost(),
+        );
+    }
+
+    assert_eq!(record, [1, 1, 1]);
+}
+
+#[test]
+fn tarjan_refuses_another_form_of_file() {
+    let error = run(&Tarjan, &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

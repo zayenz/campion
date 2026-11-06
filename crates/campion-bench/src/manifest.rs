@@ -51,11 +51,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use campion_core::Limits;
-use campion_graph::NodeId;
-use campion_graph::formats::asn;
 use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
-use campion_graph::generators::{RandomBipartite, fill_weights, gnm, grid_network, random_bipartite, ring_of_cliques};
+use campion_graph::formats::{asn, sp};
+use campion_graph::generators::{
+    RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, random_bipartite, ring_of_cliques,
+};
+use campion_graph::{Digraph, NodeId};
 use campion_pbqp::formats;
 use campion_pbqp::generators::{Uniform, uniform};
 use serde::Deserialize;
@@ -155,6 +157,8 @@ pub enum Source {
     /// The output of [`ring_of_cliques`], with weights from [`fill_weights`], one range
     /// for the cliques and one for the bridges.
     RingOfCliques(GeneratedRingOfCliques),
+    /// The output of [`directed_gnm`], with every weight zero.
+    DirectedGnm(GeneratedDirectedGnm),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -217,6 +221,31 @@ impl GeneratedGnm {
         fill_weights(&mut weights, self.min_weight..=self.max_weight, self.weight_seed)
             .map_err(|error| error.to_string())?;
         Ok(WeightedGraph { graph, weights })
+    }
+}
+
+/// The seed and parameters of a [`directed_gnm`] graph.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedDirectedGnm {
+    seed: u64,
+    nodes: u32,
+    edges: u32,
+}
+
+impl GeneratedDirectedGnm {
+    /// Generates the graph and returns its `p sp` file, or the reason the parameters
+    /// give no graph.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let graph = self.digraph()?;
+        let weights = vec![0; graph.edge_count() as usize];
+        let mut file = Vec::new();
+        sp::write(&graph, &weights, &mut file).expect("there is a weight per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    fn digraph(&self) -> Result<Digraph, String> {
+        directed_gnm(self.nodes, self.edges, self.seed).map_err(|error| error.to_string())
     }
 }
 
@@ -395,10 +424,10 @@ mod tests {
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
         Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
-        WeightedBlossom,
+        Tarjan, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
-    use campion_graph::{ArcId, EdgeId, Graph};
+    use campion_graph::{ArcId, EdgeId, Graph, UnionFind, scc};
     use campion_pbqp::runner::BruteForce;
     use campion_runner::{Adapter, CostValue, run};
 
@@ -853,6 +882,84 @@ mod tests {
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_scc_manifest_holds_checked_results() {
+        let name = "graph-scc";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Tarjan.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Tarjan, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::DirectedGnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let graph = generator.digraph().unwrap();
+            let sizes = component_sizes(&solution.certificate);
+            let claimed = Solution::new(solution.certificate, cost).unwrap();
+            assert_eq!(scc::Instance::new(&graph).check(&claimed), Ok(()));
+
+            // A graph with no cycle, or with one component per weakly connected part,
+            // would be right for a search that follows no back or cross arcs.
+            assert!(sizes.iter().filter(|&&size| size > 1).count() > 0, "{}", entry.name);
+            assert!(cost > weak_component_count(&graph), "{}", entry.name);
+
+            match brute_force::strong_components(&graph) {
+                Ok(labels) => {
+                    let count = labels.iter().max().map_or(0, |&last| i64::from(last) + 1);
+                    assert_eq!(count, cost, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyReachabilityNodes { .. }) => {
+                    // Most of the graph is one component, entered and left by many nodes
+                    // outside it, so the search has a long path to unwind.
+                    let largest = sizes.iter().copied().max().unwrap();
+                    assert!(2 * largest > graph.node_count(), "{} has no giant", entry.name);
+                    assert!(graph.node_count() / 10 < cost as u32, "{} is too connected", entry.name);
+                    search_checks += 1;
+                }
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns how many nodes each label of `labels` has.
+    fn component_sizes(labels: &[u32]) -> Vec<u32> {
+        let mut sizes = vec![0; labels.len()];
+        for &label in labels {
+            sizes[label as usize] += 1;
+        }
+        sizes
+    }
+
+    /// Returns the number of parts of `graph` when its edges lose their direction.
+    fn weak_component_count(graph: &Digraph) -> i64 {
+        let mut sets = UnionFind::new(graph.node_count());
+        let joins = graph
+            .edges()
+            .iter()
+            .filter(|&&[source, target]| sets.union(source, target))
+            .count();
+        i64::from(graph.node_count()) - joins as i64
     }
 
     #[test]

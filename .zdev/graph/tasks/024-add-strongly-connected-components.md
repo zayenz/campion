@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-024"
 key = "scc"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,15 +21,23 @@ Read "Traversal and structure" in [algorithm-catalogue.md](../background/algorit
 
 ## Done when
 
-- [ ] The result agrees with a reachability oracle on small generated digraphs.
-- [ ] A path of a million nodes runs without overflowing the stack.
-- [ ] Topological order is valid on generated DAGs, and a cycle witness on other graphs is a real cycle.
-- [ ] The condensation is a DAG, and a mask hides nodes and edges from the result.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] A property test shows that permuting the input edges leaves the component count unchanged.
-- [ ] `campion graph scc` works on a `p sp` file. An adapter, a command, a manifest of its own and a documentation page exist.
+- [x] The result agrees with a reachability oracle on small generated digraphs.
+- [x] A path of a million nodes runs without overflowing the stack.
+- [x] Topological order is valid on generated DAGs, and a cycle witness on other graphs is a real cycle.
+- [x] The condensation is a DAG, and a mask hides nodes and edges from the result.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] A property test shows that permuting the input edges leaves the component count unchanged.
+- [x] `campion graph scc` works on a `p sp` file. An adapter, a command, a manifest of its own and a documentation page exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on the new manifest; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
+
+## Result
+
+Added iterative Tarjan with condensation, topological order with a cycle witness, a reusable workspace, masks, an independent checker, a runner adapter, a command, a manifest and a page. Self-loops are inert. Independent verification passed after correcting the checker explanation.
+
+Validation:
+
+- just rust\njust bench benchmarks/graph-scc.toml\njust check\njust msrv\nzdev check graph --format json\ngit diff --check
