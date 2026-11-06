@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-036"
 key = "rewrite-the-weighted-blossom"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -27,10 +27,18 @@ The core landed by graph-020 is a close port of `mwmatching.py` of 2013-04-07, w
 
 ## Done when
 
-- [ ] `weighted_blossom/search.rs` and any helper modules are new work, and `tree.rs` as it stood is gone.
-- [ ] `crates/campion-graph/tests/weighted_blossom.rs`, `perfect_matching.rs`, `matching_allocation.rs` and `weighted_check.rs` pass unchanged.
-- [ ] `matching.rs`, the page and any other source cite the published algorithm and no longer describe the code as a port.
+- [x] `weighted_blossom/search.rs` and any helper modules are new work, and `tree.rs` as it stood is gone.
+- [x] `crates/campion-graph/tests/weighted_blossom.rs`, `perfect_matching.rs`, `matching_allocation.rs` and `weighted_check.rs` pass unchanged.
+- [x] `matching.rs`, the page and any other source cite the published algorithm and no longer describe the code as a port.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Replaced the core ported from mwmatching.py with an independent implementation written from a specification by an agent who never saw the port. Independent verification passed, including a comparison with the old core.
+
+Validation:
+
+- just rust\njust check\njust msrv\nzdev check graph --format json\ngit diff --check

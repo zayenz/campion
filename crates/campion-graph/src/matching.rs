@@ -212,12 +212,11 @@
 //!
 //! # Attribution
 //!
-//! The weighted blossom is a port of `mwmatching.py` by Joris van Rantwijk, in its version
-//! of 2013-04-07, from <http://jorisvr.nl/article/maximum-matching>, and it follows Galil's
-//! survey as that file does. The file states no licence of its own. NetworkX carries a form
-//! of the same code under its BSD licence, and its versions 2.1 to 2.4 name his copyright
-//! of 2008. His later rewrite, <https://git.jorisvr.nl/joris/maximum-weight-matching>, is
-//! under the MIT licence. No code or text here comes from Blossom V.
+//! The core of the weighted blossom was written from a description of the method, in the
+//! terms of Edmonds and Galil, by an author who had seen no other implementation of it.
+//! That description was drawn up from an earlier core, a port of `mwmatching.py` by Joris
+//! van Rantwijk, which has been removed. The hard test cases come from NetworkX, under its
+//! BSD licence. No code or text here comes from Blossom V.
 //!
 //! # Range
 //!

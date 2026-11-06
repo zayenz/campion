@@ -13,7 +13,6 @@ use crate::{ArcId, EdgeId, Graph, NodeId, View};
 use search::{Mode, Search};
 
 mod search;
-mod tree;
 
 const IN_RANGE: &str = "the range check on entry covers the total of any matching";
 

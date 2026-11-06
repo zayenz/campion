@@ -67,8 +67,7 @@ the weights, so its range is that of the other modes.
 `WeightedMatchingWorkspace::stages` returns how many stages the last solve ran, and
 `WeightedMatchingWorkspace::blossoms` how many blossoms it closed.
 
-The `matching` module documentation gives the sources, and the attribution of the port
-of van Rantwijk's `mwmatching.py`.
+The `matching` module documentation gives the sources and the history of this code.
 
 ## Weights and graph shapes
 

@@ -1,118 +1,109 @@
-//! The primal-dual core of the weighted blossom, which sees the graph, its doubled
-//! weights and nothing else of the input.
+//! The primal-dual core of the weighted blossom.
 //!
-//! This is a port of `mwmatching.py` by Joris van Rantwijk, in its version of 2013-04-07.
-//! The [module documentation](super::super#attribution) gives the attribution in full.
-//! Its stages, labels and delta rules are kept line for line, since they are the
-//! proven part, and "even" and "odd" here are its S and T. Three things differ:
+//! This is the method of J. Edmonds, Paths, trees, and flowers, and Maximum matching and a
+//! polyhedron with 0,1-vertices (1965), with the O(n³) bookkeeping that Z. Galil surveys
+//! in Efficient algorithms for finding maximum matching in graphs (1986).
 //!
-//! - An endpoint of the reference is an arc here, whose head is the endpoint's node.
-//! - A blossom's children are a linked cycle, and least-slack lists are linked per arc,
-//!   so that no solve allocates. See [`BlossomTree`] and [`NeighbourList`].
-//! - An explicit stack replaces each recursion, so no step recurses, however deep
-//!   blossoms nest.
+//! A solve is a run of stages. A stage roots a tree at every free blossom, then examines
+//! even nodes, moves the duals and acts, until it augments or nothing more can be gained.
+//! Node duals are doubled, so a step of δ moves a node's stored dual by δ and a top-level
+//! blossom's dual by δ. Integer weights then keep every value an integer: all even nodes
+//! share one parity, because all duals start equal and one δ serves every tree.
 //!
-//! Duals are stored doubled, as twice the dual of a node and the plain dual of a blossom,
-//! and all node duals start equal. So the slack between two even nodes is even on `i64`,
-//! and the reference's parity argument makes [`half`](HalvableCost::half) exact. Weights
-//! must be in the range of [`confirm_input`](super::confirm_input), so nothing saturates.
+//! The forest names no blossoms. An odd blossom keeps the arc that entered it, an even one
+//! has the matched edge of its base, and either end resolves through the node's current
+//! top-level blossom, so closing and expanding leave the relations right.
+//!
+//! The arithmetic forms only twice a weight, a sum of two node duals less that, half of
+//! such a slack, and a dual moved by a step. The range rule of
+//! [`confirm_input`](super::confirm_input) covers those and nothing larger.
+
+use std::iter::{successors, zip};
 
 use campion_core::HalvableCost;
 
-use super::tree::{BlossomId, BlossomTree};
-use crate::{ArcId, EdgeId, Graph, Mask, NodeId};
+use crate::{ArcId, Graph, Mask, NodeId};
 
-/// What a solve maximises.
+use family::{BlossomId, Direction, Family};
+
+mod family;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
-    /// The weight, of a matching of any size.
     MaximumWeight,
-    /// The size, and then the weight.
     MaximumCardinality,
 }
 
-/// The label of a top-level blossom. A node inside an odd blossom also has a label of
-/// its own, which is `Odd` if it has been reached from an even node outside that blossom.
+/// The status of a top-level blossom in a stage. A blossom below top level is
+/// `Unlabelled`, so a label also says that its blossom is top-level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Label {
     Unlabelled,
     Even,
-    Odd,
+    /// `entry` is the tree edge from the even parent, into this blossom.
+    Odd {
+        entry: ArcId,
+    },
 }
 
-/// The least-slack arcs from an even blossom to its neighbouring even blossoms.
-///
-/// An arc in a list has its tail in that list's blossom, and a tail has one top-level
-/// blossom, so an arc is in at most one live list. So one link per arc is enough, with no
-/// pool. Resetting this at the start of a stage kills every list, with their links left
-/// stale.
+/// What ends a dual step.
+#[derive(Debug, Clone, Copy)]
+enum Action {
+    Finish,
+    Expand(BlossomId),
+    /// Closes a blossom or augments along an arc between two even blossoms.
+    Join(ArcId),
+    /// Grows along an arc from an even blossom to an unlabelled one.
+    Grow(ArcId),
+}
+
+/// Whether a step of a stage augmented, which ends the stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NeighbourList {
-    /// Not built yet, so the arcs of the blossom's nodes stand in for it.
-    Unbuilt,
-    /// Built, and `first` is `None` if the blossom has no neighbours.
-    Built { first: Option<ArcId> },
-}
-
-/// The change of duals that a search needs next, and what it makes possible.
-#[derive(Debug, Clone, Copy)]
-struct DualStep<C> {
-    delta: C,
-    event: Event,
+enum Outcome {
+    Augmented,
+    NotAugmented,
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Event {
-    /// No matching is better, so the search is over.
-    Optimum,
-    /// This arc, with its tail at an even node, has no slack left.
-    TightArc(ArcId),
-    /// This odd blossom has reached a dual of zero, so it must open.
-    Spent(BlossomId),
+struct Problem<'a, C> {
+    graph: &'a Graph,
+    weights: &'a [C],
 }
 
-/// A stretch of a blossom whose matching must flip: it must end up based at `node`.
-#[derive(Debug, Clone, Copy)]
-struct Detour {
-    blossom: BlossomId,
-    node: NodeId,
-}
-
-/// The state of a solve. Arrays hold 2n entries, indexed by [`BlossomId`], unless noted.
+/// The state of a solve, and its result.
 #[derive(Debug, Clone)]
 pub(super) struct Search<C> {
-    tree: BlossomTree,
+    usable: Mask,
     /// Per node, the arc leaving it along its matched edge.
     mates: Vec<Option<ArcId>>,
+    /// Per node, its doubled dual.
+    node_duals: Vec<C>,
+    family: Family,
+    /// Per blossom number, its dual. Only non-trivial blossoms use theirs.
+    blossom_duals: Vec<C>,
+    /// Per blossom number, its label.
     labels: Vec<Label>,
-    /// The arc through which a blossom or a reached node got its label: its tail in the
-    /// labelled blossom, its head at the node that gave the label. A free root has `None`.
-    label_arcs: Vec<Option<ArcId>>,
-    /// Twice the dual of a node, and the dual of a non-trivial blossom.
-    duals: Vec<C>,
-    /// Per edge, twice its weight.
-    doubled_weights: Vec<C>,
-    /// Shows the edges that can be matched, which leaves out self-loops and infinite weights.
-    usable_edges: Mask,
-    /// Per edge, whether it is known to have no slack in this stage.
-    is_allowed: Vec<bool>,
-    /// The least-slack arc, always with its tail at the even end: to a different even
-    /// blossom from a top-level even blossom, and to an unlabelled or unreached node from
-    /// any even node.
-    best_arcs: Vec<Option<ArcId>>,
-    neighbour_lists: Vec<NeighbourList>,
-    /// Per arc, the next arc of the list that holds it.
-    next_in_list: Vec<Option<ArcId>>,
-    /// Scratch of [`close_blossom`](Self::close_blossom), empty between calls.
-    best_to: Vec<Option<ArcId>>,
-    /// The even nodes to scan, last in first out.
-    queue: Vec<NodeId>,
-    /// The breadcrumbs of [`find_base`](Self::find_base).
-    is_crumbed: Vec<bool>,
-    trail: Vec<BlossomId>,
-    /// The explicit stack of [`augment_blossom`](Self::augment_blossom).
-    detours: Vec<Detour>,
-    /// The explicit stack of [`expand_spent_even_blossoms`](Self::expand_spent_even_blossoms).
+    /// The nodes that have become even and await examination.
+    pending: Vec<NodeId>,
+    /// Per node, a least-slack arc into it from any examined even node, kept wherever the
+    /// node lies. All such arcs change slack together, so only a new arc can beat this
+    /// one, even after the node falls out of an odd blossom. A record of zero slack then
+    /// gives a step of zero that follows it, so expansion needs no relabelling.
+    nearest_even: Vec<Option<ArcId>>,
+    /// Per even top-level blossom, the first arc of its summary: the arcs seen leaving it
+    /// for another even blossom. Each pair of even blossoms joined by an edge has an arc
+    /// of least slack on at least one side, whichever node was examined later.
+    summaries: Vec<Option<ArcId>>,
+    /// Per arc, the arc after it in its summary. An arc leaves one top-level blossom and
+    /// joins a summary once a stage, so the lists need no other storage.
+    summary_links: Vec<Option<ArcId>>,
+    /// Per even top-level blossom, a least-slack arc of its summary.
+    least_summary_arcs: Vec<Option<ArcId>>,
+    /// Per blossom number, the arc that a merge is keeping to that neighbour, and the
+    /// neighbours that have one.
+    kept_arcs: Vec<Option<ArcId>>,
+    neighbours: Vec<BlossomId>,
+    /// The blossoms that the end of a stage has still to remove.
     spent: Vec<BlossomId>,
     stages: u64,
     blossoms: u64,
@@ -121,22 +112,19 @@ pub(super) struct Search<C> {
 impl<C> Default for Search<C> {
     fn default() -> Self {
         Self {
-            tree: BlossomTree::default(),
+            usable: Mask::showing_all(0),
             mates: Vec::new(),
+            node_duals: Vec::new(),
+            family: Family::default(),
+            blossom_duals: Vec::new(),
             labels: Vec::new(),
-            label_arcs: Vec::new(),
-            duals: Vec::new(),
-            doubled_weights: Vec::new(),
-            usable_edges: Mask::showing_all(0),
-            is_allowed: Vec::new(),
-            best_arcs: Vec::new(),
-            neighbour_lists: Vec::new(),
-            next_in_list: Vec::new(),
-            best_to: Vec::new(),
-            queue: Vec::new(),
-            is_crumbed: Vec::new(),
-            trail: Vec::new(),
-            detours: Vec::new(),
+            pending: Vec::new(),
+            nearest_even: Vec::new(),
+            summaries: Vec::new(),
+            summary_links: Vec::new(),
+            least_summary_arcs: Vec::new(),
+            kept_arcs: Vec::new(),
+            neighbours: Vec::new(),
             spent: Vec::new(),
             stages: 0,
             blossoms: 0,
@@ -145,17 +133,19 @@ impl<C> Default for Search<C> {
 }
 
 impl<C: HalvableCost> Search<C> {
-    /// Finds the matching of `graph` that `mode` asks for, with its duals.
+    /// Solves from nothing, on input that [`confirm_input`](super::confirm_input) passed.
     pub(super) fn run(&mut self, graph: &Graph, weights: &[C], mode: Mode) {
-        self.reset(graph, weights);
-        // Each stage but the last augments, and a matching has at most n / 2 edges, so
-        // the last stage always runs. That stage is the one that settles the free nodes.
-        for _ in 0..graph.node_count() {
-            self.begin_stage(graph);
-            if !self.grow_until_augmented(graph, mode) {
-                break;
+        let problem = Problem { graph, weights };
+        self.reset(problem);
+        if graph.node_count() == 0 {
+            return;
+        }
+        loop {
+            self.stages += 1;
+            match self.run_stage(problem, mode) {
+                Outcome::Augmented => self.remove_spent_blossoms(),
+                Outcome::NotAugmented => return,
             }
-            self.expand_spent_even_blossoms();
         }
     }
 
@@ -168,7 +158,23 @@ impl<C: HalvableCost> Search<C> {
     }
 
     pub(super) fn usable_edges(&self) -> &Mask {
-        &self.usable_edges
+        &self.usable
+    }
+
+    pub(super) fn doubled_nodes(&self) -> &[C] {
+        &self.node_duals
+    }
+
+    /// Calls `visit` with the nodes and the dual of each blossom of positive dual.
+    pub(super) fn for_each_blossom(&self, mut visit: impl FnMut(Vec<NodeId>, C)) {
+        for blossom in self.family.non_trivial_numbers() {
+            let dual = self.blossom_duals[blossom.index()];
+            if self.family.is_non_trivial(blossom) && dual > C::ZERO {
+                let mut nodes = Vec::new();
+                self.family.for_each_node(blossom, |node| nodes.push(node));
+                visit(nodes, dual);
+            }
+        }
     }
 
     pub(super) fn stages(&self) -> u64 {
@@ -179,618 +185,410 @@ impl<C: HalvableCost> Search<C> {
         self.blossoms
     }
 
-    /// Returns the doubled dual of each node.
-    pub(super) fn doubled_nodes(&self) -> &[C] {
-        &self.duals[..self.mates.len()]
-    }
+    /// Sets every dual to the greatest usable weight, or zero, and reserves all that the
+    /// solve can use.
+    fn reset(&mut self, Problem { graph, weights }: Problem<'_, C>) {
+        let nodes = graph.node_count() as usize;
+        let numbers = 2 * nodes;
+        let arcs = 2 * graph.edge_count() as usize;
 
-    /// Calls `visit` with the nodes and the dual of each blossom with a positive dual. A
-    /// blossom with a dual of zero constrains nothing, so a certificate can leave it out.
-    /// The last stage keeps its blossoms, so these are the ones that the duals belong to.
-    pub(super) fn for_each_blossom(&self, mut visit: impl FnMut(Vec<NodeId>, C)) {
-        let mut pending = Vec::new();
-        for blossom in self.tree.non_trivial_ids() {
-            let dual = self.duals[blossom.index()];
-            if self.tree.is_live(blossom) && dual > C::ZERO {
-                let mut nodes = Vec::new();
-                self.tree.collect_leaves(blossom, &mut pending, &mut nodes);
-                visit(nodes, dual);
+        self.usable.reset(graph.edge_count());
+        let mut greatest_weight = C::ZERO;
+        for (position, (&[first, second], &weight)) in zip(graph.edges(), weights).enumerate() {
+            if first == second || weight.is_infinite() {
+                self.usable.hide(position);
+            } else if weight > greatest_weight {
+                greatest_weight = weight;
             }
         }
-    }
 
-    /// Sizes every buffer for `graph`. Each stack reserves its limit, so that a warm
-    /// search never grows: a node enters the queue when it turns even, once per stage,
-    /// and a tight arc adds one more only when the queue is empty, while the stacks hold
-    /// disjoint blossoms.
-    fn reset(&mut self, graph: &Graph, weights: &[C]) {
-        let nodes = graph.node_count() as usize;
-        let ids = 2 * nodes;
-        let edges = graph.edge_count() as usize;
-        self.tree.reset(graph.node_count());
-        self.stages = 0;
-        self.blossoms = 0;
-        let heaviest = self.read_weights(graph, weights);
-        self.mates.clear();
-        self.mates.resize(nodes, None);
-        self.labels.clear();
-        self.labels.resize(ids, Label::Unlabelled);
-        self.label_arcs.clear();
-        self.label_arcs.resize(ids, None);
-        self.duals.clear();
-        self.duals.resize(nodes, heaviest);
-        self.duals.resize(ids, C::ZERO);
-        self.is_allowed.clear();
-        self.is_allowed.resize(edges, false);
-        self.best_arcs.clear();
-        self.best_arcs.resize(ids, None);
-        self.neighbour_lists.clear();
-        self.neighbour_lists.resize(ids, NeighbourList::Unbuilt);
-        self.next_in_list.clear();
-        self.next_in_list.resize(2 * edges, None);
-        self.best_to.clear();
-        self.best_to.resize(ids, None);
-        self.queue.clear();
-        self.queue.reserve(nodes + 1);
-        self.is_crumbed.clear();
-        self.is_crumbed.resize(ids, false);
-        self.trail.clear();
-        self.trail.reserve(ids);
-        self.detours.clear();
-        self.detours.reserve(nodes);
+        refill(&mut self.mates, nodes, None);
+        refill(&mut self.node_duals, nodes, greatest_weight);
+        self.family.reset(graph.node_count());
+        refill(&mut self.blossom_duals, numbers, C::ZERO);
+        refill(&mut self.labels, numbers, Label::Unlabelled);
+        refill(&mut self.nearest_even, nodes, None);
+        refill(&mut self.summaries, numbers, None);
+        refill(&mut self.summary_links, arcs, None);
+        refill(&mut self.least_summary_arcs, numbers, None);
+        refill(&mut self.kept_arcs, numbers, None);
+        self.pending.clear();
+        self.pending.reserve(nodes);
+        self.neighbours.clear();
+        self.neighbours.reserve(numbers);
         self.spent.clear();
         self.spent.reserve(nodes);
+        self.stages = 0;
+        self.blossoms = 0;
     }
 
-    /// Doubles the usable weights, hides the other edges, and returns the larger of zero
-    /// and the largest usable weight.
-    fn read_weights(&mut self, graph: &Graph, weights: &[C]) -> C {
-        self.usable_edges.reset(graph.edge_count());
-        self.doubled_weights.clear();
-        let mut heaviest = C::ZERO;
-        for (position, (&[first, second], &weight)) in graph.edges().iter().zip(weights).enumerate() {
-            if first == second || weight.is_infinite() {
-                self.usable_edges.hide(position);
-                self.doubled_weights.push(C::ZERO);
-                continue;
-            }
-            if weight > heaviest {
-                heaviest = weight;
-            }
-            self.doubled_weights.push(weight.plus(weight));
-        }
-        heaviest
-    }
-
-    /// Forgets the labels and least-slack arcs of the last stage, and starts a tree at
-    /// each free node. Edges that were tight may not stay so once labels go.
-    fn begin_stage(&mut self, graph: &Graph) {
-        self.stages += 1;
-        self.labels.fill(Label::Unlabelled);
-        self.best_arcs.fill(None);
-        self.neighbour_lists.fill(NeighbourList::Unbuilt);
-        self.is_allowed.fill(false);
-        self.queue.clear();
-        for node in (0..graph.node_count()).map(NodeId::new) {
-            let is_unlabelled = self.labels[self.tree.top(node).index()] == Label::Unlabelled;
-            if self.mates[node.index()].is_none() && is_unlabelled {
-                self.label_even(node, None);
-            }
-        }
-    }
-
-    /// Scans and moves the duals until the matching grows, and returns whether it did.
-    fn grow_until_augmented(&mut self, graph: &Graph, mode: Mode) -> bool {
+    /// Runs one stage. A stage that does not augment is the last.
+    fn run_stage(&mut self, problem: Problem<'_, C>, mode: Mode) -> Outcome {
+        self.plant_forest();
         loop {
-            if self.scan_queue(graph) {
-                return true;
+            if self.examine_pending(problem) == Outcome::Augmented {
+                return Outcome::Augmented;
             }
-            let DualStep { delta, event } = self.next_dual_step(graph, mode);
-            self.apply_delta(graph, delta);
-            match event {
-                Event::Optimum => return false,
-                Event::TightArc(arc) => {
-                    self.is_allowed[arc.edge().index()] = true;
-                    self.queue.push(tail(graph, arc));
+            let (delta, action) = self.next_step(problem, mode);
+            self.move_duals(delta);
+            match action {
+                Action::Finish => return Outcome::NotAugmented,
+                Action::Expand(blossom) => self.expand_odd(problem.graph, blossom),
+                Action::Grow(arc) => self.grow(problem.graph, arc),
+                Action::Join(arc) => {
+                    if self.join(problem, arc) == Outcome::Augmented {
+                        return Outcome::Augmented;
+                    }
                 }
-                Event::Spent(blossom) => self.expand_odd_blossom(graph, blossom),
             }
         }
     }
 
-    /// Scans the queue until it is empty or the matching grows, and returns whether it
-    /// did. The top-level blossom of a node can change during its scan, so each arc reads
-    /// it again.
-    fn scan_queue(&mut self, graph: &Graph) -> bool {
-        while let Some(node) = self.queue.pop() {
+    /// Forgets the last forest, and roots a tree at each blossom with a free base.
+    fn plant_forest(&mut self) {
+        self.labels.fill(Label::Unlabelled);
+        self.nearest_even.fill(None);
+        self.summaries.fill(None);
+        self.least_summary_arcs.fill(None);
+        self.pending.clear();
+        for position in 0..self.mates.len() {
+            if self.mates[position].is_none() {
+                self.make_even(self.family.top(NodeId::new(position as u32)));
+            }
+        }
+    }
+
+    fn make_even(&mut self, blossom: BlossomId) {
+        self.labels[blossom.index()] = Label::Even;
+        self.family.for_each_node(blossom, |node| self.pending.push(node));
+    }
+
+    /// Looks at every edge of every pending node, follows the tight ones, and records the
+    /// rest. A close can change the top-level blossom of `node` between two of its arcs.
+    fn examine_pending(&mut self, problem: Problem<'_, C>) -> Outcome {
+        let graph = problem.graph;
+        while let Some(node) = self.pending.pop() {
             for &arc in graph.arcs(node) {
-                let edge = arc.edge();
-                if !self.usable_edges.shows(edge.index()) || self.tree.top(node) == self.tree.top(graph.head(arc)) {
+                let head = graph.head(arc);
+                let (own_top, head_top) = (self.family.top(node), self.family.top(head));
+                if own_top == head_top || !self.usable.shows(arc.edge().index()) {
                     continue;
                 }
-                if !self.is_allowed[edge.index()] {
-                    let slack = self.slack(graph, edge);
-                    if slack > C::ZERO {
-                        self.note_least_slack(graph, arc, slack);
-                        continue;
-                    }
-                    self.is_allowed[edge.index()] = true;
-                }
-                if self.follow_tight_arc(graph, arc) {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
-    /// Returns twice the slack of `edge`, which must join different top-level blossoms.
-    fn slack(&self, graph: &Graph, edge: EdgeId) -> C {
-        let [first, second] = graph.ends(edge);
-        self.duals[first.index()]
-            .plus(self.duals[second.index()])
-            .minus(self.doubled_weights[edge.index()])
-    }
-
-    /// Acts on `arc`, which has no slack and leaves an even node. Returns whether it
-    /// completed an augmenting path.
-    fn follow_tight_arc(&mut self, graph: &Graph, arc: ArcId) -> bool {
-        let head = graph.head(arc);
-        match self.labels[self.tree.top(head).index()] {
-            Label::Unlabelled => self.label_odd(graph, head, arc.rev()),
-            Label::Even => match self.find_base(graph, tail(graph, arc), head) {
-                Some(base) => self.close_blossom(graph, base, arc),
-                None => {
-                    self.augment(graph, arc);
-                    return true;
-                }
-            },
-            // Inside an odd blossom, this notes that `head` can be reached, which
-            // relabelling needs if that blossom opens.
-            Label::Odd => {
-                if self.labels[head.index()] == Label::Unlabelled {
-                    self.labels[head.index()] = Label::Odd;
-                    self.label_arcs[head.index()] = Some(arc.rev());
-                }
-            }
-        }
-        false
-    }
-
-    /// Records `arc`, which leaves an even node with this positive `slack`, if it is the
-    /// least so far to a different even blossom or to an unreached node.
-    fn note_least_slack(&mut self, graph: &Graph, arc: ArcId, slack: C) {
-        let head = graph.head(arc);
-        if self.labels[self.tree.top(head).index()] == Label::Even {
-            let holder = self.tree.top(tail(graph, arc));
-            self.keep_if_least(graph, holder, arc, slack);
-        } else if self.labels[head.index()] == Label::Unlabelled {
-            self.keep_if_least(graph, BlossomId::of(head), arc, slack);
-        }
-    }
-
-    fn keep_if_least(&mut self, graph: &Graph, holder: BlossomId, arc: ArcId, slack: C) {
-        let best = self.best_arcs[holder.index()];
-        if best.is_none_or(|best| slack < self.slack(graph, best.edge())) {
-            self.best_arcs[holder.index()] = Some(arc);
-        }
-    }
-
-    /// Labels the top-level blossom of `node` odd, reached by `arc`, and its mate even.
-    /// A blossom's base is the only node with a mate outside it.
-    fn label_odd(&mut self, graph: &Graph, node: NodeId, arc: ArcId) {
-        let blossom = self.tree.top(node);
-        self.set_label(node, blossom, Label::Odd, Some(arc));
-        let base = self.tree.base(blossom);
-        let mate_arc = self.mates[base.index()].expect("a free base is even from the start of a stage");
-        self.label_even(graph.head(mate_arc), Some(mate_arc.rev()));
-    }
-
-    /// Labels the top-level blossom of `node` even, and queues its nodes. A free root
-    /// has no `arc`.
-    fn label_even(&mut self, node: NodeId, arc: Option<ArcId>) {
-        let blossom = self.tree.top(node);
-        self.set_label(node, blossom, Label::Even, arc);
-        self.tree.fill_leaves(blossom);
-        self.queue.extend_from_slice(self.tree.leaves());
-    }
-
-    fn set_label(&mut self, node: NodeId, blossom: BlossomId, label: Label, arc: Option<ArcId>) {
-        for index in [node.index(), blossom.index()] {
-            self.labels[index] = label;
-            self.label_arcs[index] = arc;
-            self.best_arcs[index] = None;
-        }
-    }
-
-    /// Traces back from two even nodes in turn, leaving breadcrumbs. Returns the base of
-    /// the blossom their paths close, or `None` if they reach different free roots, which
-    /// makes an augmenting path.
-    fn find_base(&mut self, graph: &Graph, first: NodeId, second: NodeId) -> Option<NodeId> {
-        let mut base = None;
-        let (mut current, mut other) = (Some(first), Some(second));
-        while let Some(node) = current {
-            let blossom = self.tree.top(node);
-            if self.is_crumbed[blossom.index()] {
-                base = Some(self.tree.base(blossom));
-                break;
-            }
-            self.is_crumbed[blossom.index()] = true;
-            self.trail.push(blossom);
-            current = self.even_node_before(graph, blossom);
-            if other.is_some() {
-                std::mem::swap(&mut current, &mut other);
-            }
-        }
-        for blossom in self.trail.drain(..) {
-            self.is_crumbed[blossom.index()] = false;
-        }
-        base
-    }
-
-    /// Returns the even node two steps nearer the root than the even `blossom`, or `None`
-    /// if `blossom` holds the root.
-    fn even_node_before(&self, graph: &Graph, blossom: BlossomId) -> Option<NodeId> {
-        let to_odd = self.label_arcs[blossom.index()]?;
-        let odd = self.tree.top(graph.head(to_odd));
-        let to_even = self.label_arcs[odd.index()].expect("an odd blossom has a label arc");
-        Some(graph.head(to_even))
-    }
-
-    /// Closes a new even blossom with base node `base` round the cycle that `bridge`, an
-    /// arc between two even nodes, makes in the tree. Its odd children turn even, and its
-    /// dual starts at zero.
-    fn close_blossom(&mut self, graph: &Graph, base: NodeId, bridge: ArcId) {
-        self.blossoms += 1;
-        let base_child = self.tree.top(base);
-        let blossom = self.tree.create(base_child, base);
-        self.link_children(graph, blossom, base_child, bridge);
-
-        self.labels[blossom.index()] = Label::Even;
-        self.label_arcs[blossom.index()] = self.label_arcs[base_child.index()];
-        self.duals[blossom.index()] = C::ZERO;
-        self.tree.fill_leaves(blossom);
-        for position in 0..self.tree.leaves().len() {
-            let leaf = self.tree.leaves()[position];
-            if self.labels[self.tree.top(leaf).index()] == Label::Odd {
-                self.queue.push(leaf);
-            }
-        }
-        self.tree.claim_leaves(blossom);
-        self.gather_neighbours(graph, blossom);
-    }
-
-    /// Links the children of the new `blossom` in a cycle, from the base along the side of
-    /// the tail of `bridge`, across it, and back along the side of its head.
-    fn link_children(&mut self, graph: &Graph, blossom: BlossomId, base_child: BlossomId, bridge: ArcId) {
-        let mut near = self.tree.top(tail(graph, bridge));
-        let mut far = self.tree.top(graph.head(bridge));
-        self.tree.link_siblings(blossom, near, far, bridge);
-        while near != base_child {
-            let towards_base = self.label_arcs[near.index()].expect("only the base can be a root");
-            let before = self.tree.top(graph.head(towards_base));
-            self.tree.link_siblings(blossom, before, near, towards_base.rev());
-            near = before;
-        }
-        while far != base_child {
-            let towards_base = self.label_arcs[far.index()].expect("only the base can be a root");
-            let after = self.tree.top(graph.head(towards_base));
-            self.tree.link_siblings(blossom, far, after, towards_base);
-            far = after;
-        }
-    }
-
-    /// Builds the neighbour list and the best arc of the new `blossom` from those of its
-    /// children, keeping the least-slack arc into each other top-level even blossom. Every
-    /// old list is read before the new one is built, because they share `next_in_list`.
-    fn gather_neighbours(&mut self, graph: &Graph, blossom: BlossomId) {
-        let first = self.tree.first_child(blossom);
-        let mut child = first;
-        loop {
-            self.read_neighbours(graph, blossom, child);
-            self.neighbour_lists[child.index()] = NeighbourList::Unbuilt;
-            self.best_arcs[child.index()] = None;
-            child = self.tree.next_sibling(child);
-            if child == first {
-                break;
-            }
-        }
-
-        let mut list = None;
-        let mut best: Option<ArcId> = None;
-        for position in 0..self.best_to.len() {
-            let Some(arc) = self.best_to[position].take() else {
-                continue;
-            };
-            self.next_in_list[arc.index()] = list;
-            list = Some(arc);
-            if best.is_none_or(|best| self.slack(graph, arc.edge()) < self.slack(graph, best.edge())) {
-                best = Some(arc);
-            }
-        }
-        self.neighbour_lists[blossom.index()] = NeighbourList::Built { first: list };
-        self.best_arcs[blossom.index()] = best;
-    }
-
-    fn read_neighbours(&mut self, graph: &Graph, blossom: BlossomId, child: BlossomId) {
-        match self.neighbour_lists[child.index()] {
-            NeighbourList::Built { first } => {
-                let mut next = first;
-                while let Some(arc) = next {
-                    self.consider_neighbour(graph, blossom, arc);
-                    next = self.next_in_list[arc.index()];
-                }
-            }
-            NeighbourList::Unbuilt => {
-                self.tree.fill_leaves(child);
-                for position in 0..self.tree.leaves().len() {
-                    for &arc in graph.arcs(self.tree.leaves()[position]) {
-                        if self.usable_edges.shows(arc.edge().index()) {
-                            self.consider_neighbour(graph, blossom, arc);
+                let is_tight = self.slack(problem, arc) <= C::ZERO;
+                match self.labels[head_top.index()] {
+                    Label::Even if is_tight => {
+                        if self.join(problem, arc) == Outcome::Augmented {
+                            return Outcome::Augmented;
                         }
                     }
+                    Label::Even => self.add_to_summary(problem, own_top, arc),
+                    Label::Unlabelled if is_tight => self.grow(graph, arc),
+                    Label::Unlabelled | Label::Odd { .. } => self.record_nearest(problem, head, arc),
                 }
             }
         }
+        Outcome::NotAugmented
     }
 
-    /// Keeps `arc`, which leaves `blossom`, if it is the least so far into its head's
-    /// top-level blossom, and that blossom is a different even one.
-    fn consider_neighbour(&mut self, graph: &Graph, blossom: BlossomId, arc: ArcId) {
-        let neighbour = self.tree.top(graph.head(arc));
-        if neighbour == blossom || self.labels[neighbour.index()] != Label::Even {
-            return;
-        }
-        let best = self.best_to[neighbour.index()];
-        if best.is_none_or(|best| self.slack(graph, arc.edge()) < self.slack(graph, best.edge())) {
-            self.best_to[neighbour.index()] = Some(arc);
+    /// Returns π(e) for an edge between two top-level blossoms, which is all that the
+    /// solve ever asks about, so no blossom dual enters it.
+    fn slack(&self, Problem { graph, weights }: Problem<'_, C>, arc: ArcId) -> C {
+        let weight = weights[arc.edge().index()];
+        let [first, second] = graph.ends(arc.edge());
+        let duals = self.node_duals[first.index()].plus(self.node_duals[second.index()]);
+        duals.minus(weight.plus(weight))
+    }
+
+    fn add_to_summary(&mut self, problem: Problem<'_, C>, blossom: BlossomId, arc: ArcId) {
+        self.summary_links[arc.index()] = self.summaries[blossom.index()];
+        self.summaries[blossom.index()] = Some(arc);
+        let least = self.least_summary_arcs[blossom.index()];
+        if least.is_none_or(|least| self.slack(problem, arc) < self.slack(problem, least)) {
+            self.least_summary_arcs[blossom.index()] = Some(arc);
         }
     }
 
-    /// Returns the smallest change of duals that lets the search go on. On equal deltas
-    /// the first candidate in the order of the reference wins.
-    fn next_dual_step(&self, graph: &Graph, mode: Mode) -> DualStep<C> {
-        let lowest = self.lowest_node_dual();
-        let mut step = match mode {
-            Mode::MaximumWeight => Some(DualStep {
-                delta: lowest,
-                event: Event::Optimum,
-            }),
-            Mode::MaximumCardinality => None,
-        };
-        let mut offer = |delta: C, event: Event| {
-            if step.is_none_or(|best: DualStep<C>| delta < best.delta) {
-                step = Some(DualStep { delta, event });
-            }
-        };
-
-        for node in (0..graph.node_count()).map(NodeId::new) {
-            if self.labels[self.tree.top(node).index()] == Label::Unlabelled
-                && let Some(arc) = self.best_arcs[node.index()]
-            {
-                offer(self.slack(graph, arc.edge()), Event::TightArc(arc));
-            }
+    fn record_nearest(&mut self, problem: Problem<'_, C>, node: NodeId, arc: ArcId) {
+        let nearest = self.nearest_even[node.index()];
+        if nearest.is_none_or(|nearest| self.slack(problem, arc) < self.slack(problem, nearest)) {
+            self.nearest_even[node.index()] = Some(arc);
         }
-        for id in 0..self.labels.len() {
-            let blossom = BlossomId::new(id as u32);
-            if self.tree.is_top_level(blossom)
-                && self.labels[id] == Label::Even
-                && let Some(arc) = self.best_arcs[id]
-            {
-                offer(self.slack(graph, arc.edge()).half(), Event::TightArc(arc));
-            }
-        }
-        for blossom in self.tree.non_trivial_ids() {
-            if self.tree.is_live(blossom)
-                && self.tree.is_top_level(blossom)
-                && self.labels[blossom.index()] == Label::Odd
-            {
-                offer(self.duals[blossom.index()], Event::Spent(blossom));
-            }
-        }
-
-        // With no step left, only maximum cardinality gets here. Taking positive free
-        // duals down to zero is what makes its free nodes pass the checker.
-        step.unwrap_or(DualStep {
-            delta: if lowest > C::ZERO { lowest } else { C::ZERO },
-            event: Event::Optimum,
-        })
     }
 
-    fn lowest_node_dual(&self) -> C {
-        let doubled_nodes = self.doubled_nodes();
-        let lower = |lowest: C, &dual: &C| if dual < lowest { dual } else { lowest };
-        doubled_nodes.iter().fold(doubled_nodes[0], lower)
+    /// Chooses the size of the next dual step and the action that ends it. The order of
+    /// the terms is the rule for ties: stop first, then expand, then join, then grow.
+    fn next_step(&self, problem: Problem<'_, C>, mode: Mode) -> (C, Action) {
+        let lower = |lowest: C, dual: C| if dual < lowest { dual } else { lowest };
+        let lowest_dual = self.node_duals.iter().copied().reduce(lower);
+        let lowest_dual = lowest_dual.expect("a stage runs only on a graph with nodes");
+        let terms = [
+            (mode == Mode::MaximumWeight).then_some((lowest_dual, Action::Finish)),
+            self.least_odd_dual(),
+            self.least_even_slack(problem),
+            self.least_unlabelled_slack(problem),
+        ];
+        // With no term left, maximum cardinality takes positive free duals to zero, and
+        // `move_duals` turns a dual at or below zero into a step of zero.
+        least(terms.into_iter().flatten()).unwrap_or((lowest_dual, Action::Finish))
     }
 
-    /// Moves the duals by `delta`. A rounded `f64` slack can make `delta` negative, and
-    /// clamping it keeps blossom duals from going below zero. A tight arc is allowed
-    /// whatever its slack says, so the search still moves on.
-    fn apply_delta(&mut self, graph: &Graph, delta: C) {
-        let delta = if delta < C::ZERO { C::ZERO } else { delta };
-        for node in (0..graph.node_count()).map(NodeId::new) {
-            let dual = &mut self.duals[node.index()];
-            match self.labels[self.tree.top(node).index()] {
+    fn least_odd_dual(&self) -> Option<(C, Action)> {
+        let is_odd = |blossom: &BlossomId| matches!(self.labels[blossom.index()], Label::Odd { .. });
+        let odd_blossoms = self.family.non_trivial_numbers().filter(is_odd);
+        least(odd_blossoms.map(|blossom| (self.blossom_duals[blossom.index()], Action::Expand(blossom))))
+    }
+
+    /// Only an even top-level blossom has a least arc, and its other end is even and
+    /// outside it, because a close rebuilds the arcs of the blossoms it merges.
+    fn least_even_slack(&self, problem: Problem<'_, C>) -> Option<(C, Action)> {
+        let arcs = self.least_summary_arcs.iter().flatten();
+        let (slack, arc) = least(arcs.map(|&arc| (self.slack(problem, arc), arc)))?;
+        Some((slack.half(), Action::Join(arc)))
+    }
+
+    /// Goes up the nodes, so that the unlabelled end of the arc chosen has the lowest id.
+    fn least_unlabelled_slack(&self, problem: Problem<'_, C>) -> Option<(C, Action)> {
+        let is_unlabelled = |node: NodeId| self.labels[self.family.top(node).index()] == Label::Unlabelled;
+        let arcs = self
+            .nearest_even
+            .iter()
+            .flatten()
+            .filter(|&&arc| is_unlabelled(problem.graph.head(arc)));
+        least(arcs.map(|&arc| (self.slack(problem, arc), Action::Grow(arc))))
+    }
+
+    /// Applies a step to the forest. Rounding can make the step chosen negative, and it
+    /// then counts as zero.
+    fn move_duals(&mut self, delta: C) {
+        let delta = if delta > C::ZERO { delta } else { C::ZERO };
+        for (position, dual) in self.node_duals.iter_mut().enumerate() {
+            let top = self.family.top(NodeId::new(position as u32));
+            match self.labels[top.index()] {
                 Label::Even => *dual = dual.minus(delta),
-                Label::Odd => *dual = dual.plus(delta),
+                Label::Odd { .. } => *dual = dual.plus(delta),
                 Label::Unlabelled => {}
             }
         }
-        for blossom in self.tree.non_trivial_ids() {
-            if !self.tree.is_live(blossom) || !self.tree.is_top_level(blossom) {
-                continue;
-            }
-            let dual = &mut self.duals[blossom.index()];
+        for blossom in self.family.non_trivial_numbers() {
+            let dual = &mut self.blossom_duals[blossom.index()];
             match self.labels[blossom.index()] {
                 Label::Even => *dual = dual.plus(delta),
-                Label::Odd => *dual = dual.minus(delta),
+                Label::Odd { .. } => *dual = dual.minus(delta),
                 Label::Unlabelled => {}
             }
         }
     }
 
-    /// Opens the top-level odd `blossom`. The children on the even path from its entry
-    /// to its base take over its place in the tree, and the others lose their labels
-    /// unless an even node outside has already reached them.
-    fn expand_odd_blossom(&mut self, graph: &Graph, blossom: BlossomId) {
-        let mut arc = self.label_arcs[blossom.index()].expect("an odd blossom has a label arc");
-        self.tree.promote_children(blossom);
-        let entry = self.tree.top(tail(graph, arc));
-        let way = self.tree.way_to_base(blossom, entry);
-        let base_child = self.tree.first_child(blossom);
-
-        let mut child = entry;
-        while child != base_child {
-            let (even_child, to_even) = self.tree.step(child, way);
-            let (next, to_next) = self.tree.step(even_child, way);
-            self.labels[tail(graph, arc).index()] = Label::Unlabelled;
-            self.labels[graph.head(to_even).index()] = Label::Unlabelled;
-            self.label_odd(graph, tail(graph, arc), arc);
-            self.is_allowed[to_even.edge().index()] = true;
-            arc = to_next.rev();
-            self.is_allowed[arc.edge().index()] = true;
-            child = next;
-        }
-
-        // The base child keeps the mate it has, which is already in the tree, so it takes
-        // the odd label without stepping to that mate.
-        let reached = tail(graph, arc).index();
-        for index in [reached, child.index()] {
-            self.labels[index] = Label::Odd;
-            self.label_arcs[index] = Some(arc);
-        }
-        self.best_arcs[child.index()] = None;
-
-        let (mut next, _) = self.tree.step(child, way);
-        while next != entry {
-            let sibling = next;
-            (next, _) = self.tree.step(sibling, way);
-            self.relabel_if_reached(graph, sibling);
-        }
-        self.recycle(blossom);
+    /// Labels the unlabelled blossom at the head of `arc` odd, and its matched partner
+    /// even.
+    fn grow(&mut self, graph: &Graph, arc: ArcId) {
+        let odd = self.family.top(graph.head(arc));
+        self.labels[odd.index()] = Label::Odd { entry: arc };
+        let base = self.family.base(odd);
+        let mate = self.mates[base.index()].expect("an unlabelled blossom has a matched base");
+        self.make_even(self.family.top(graph.head(mate)));
     }
 
-    /// Labels the former child `sibling` of an opened blossom odd if an even node outside
-    /// reached it, as if the search had found it through the arc that reached it.
-    fn relabel_if_reached(&mut self, graph: &Graph, sibling: BlossomId) {
-        if self.labels[sibling.index()] == Label::Even {
-            return; // It just took that label through a neighbour.
+    /// Closes a blossom if `arc` joins two even blossoms of one tree, and augments if it
+    /// joins two trees.
+    fn join(&mut self, problem: Problem<'_, C>, arc: ArcId) -> Outcome {
+        let graph = problem.graph;
+        let tail_top = self.family.top(graph.head(arc.rev()));
+        let head_top = self.family.top(graph.head(arc));
+        match self.common_ancestor(graph, tail_top, head_top) {
+            Some(ancestor) => {
+                self.close(problem, arc, ancestor);
+                Outcome::NotAugmented
+            }
+            None => {
+                self.flip_leg(graph, arc);
+                self.flip_leg(graph, arc.rev());
+                Outcome::Augmented
+            }
         }
-        self.tree.fill_leaves(sibling);
-        let is_reached = |leaf: &&NodeId| self.labels[leaf.index()] != Label::Unlabelled;
-        let Some(&node) = self.tree.leaves().iter().find(is_reached) else {
-            return;
+    }
+
+    /// Returns the arc from a labelled top-level blossom to its parent in the forest, or
+    /// `None` at a root. An even blossom hangs by the matched edge of its base.
+    fn arc_to_parent(&self, blossom: BlossomId) -> Option<ArcId> {
+        match self.labels[blossom.index()] {
+            Label::Even => self.mates[self.family.base(blossom).index()],
+            Label::Odd { entry } => Some(entry.rev()),
+            Label::Unlabelled => unreachable!("only a labelled blossom lies in the forest"),
+        }
+    }
+
+    /// Returns the nearest blossom that both are at or below, if they share a tree. Equal
+    /// numbers of ancestors line the two walks up, so they meet there if at all.
+    fn common_ancestor(&self, graph: &Graph, first: BlossomId, second: BlossomId) -> Option<BlossomId> {
+        let parent = |blossom: &BlossomId| {
+            let arc = self.arc_to_parent(*blossom)?;
+            Some(self.family.top(graph.head(arc)))
         };
-        let arc = self.label_arcs[node.index()].expect("a reached node has a label arc");
-        let base = self.tree.base(sibling);
-        let mate_arc = self.mates[base.index()].expect("the base of a child of an odd blossom is matched");
-        self.labels[node.index()] = Label::Unlabelled;
-        self.labels[graph.head(mate_arc).index()] = Label::Unlabelled;
-        self.label_odd(graph, node, arc);
+        let ancestors = |blossom| successors(Some(blossom), parent);
+        let (first_depth, second_depth) = (ancestors(first).count(), ancestors(second).count());
+        let first_ancestors = ancestors(first).skip(first_depth.saturating_sub(second_depth));
+        let second_ancestors = ancestors(second).skip(second_depth.saturating_sub(first_depth));
+        zip(first_ancestors, second_ancestors)
+            .find(|(first, second)| first == second)
+            .map(|(ancestor, _)| ancestor)
     }
 
-    /// Opens every top-level even blossom whose dual is zero, and any such blossom this
-    /// frees. No labels survive a stage, so nothing needs relabelling.
-    fn expand_spent_even_blossoms(&mut self) {
-        for blossom in self.tree.non_trivial_ids() {
-            if self.tree.is_live(blossom)
-                && self.tree.is_top_level(blossom)
-                && self.labels[blossom.index()] == Label::Even
-                && self.duals[blossom.index()] == C::ZERO
-            {
-                self.spent.push(blossom);
-                while let Some(spent) = self.spent.pop() {
-                    self.free_children_of_spent(spent);
+    /// Makes one blossom of the cycle that `arc` closes through `ancestor`, which is its
+    /// base child. Forward round the cycle runs down to the tail of `arc`, across it, and
+    /// up from its head.
+    fn close(&mut self, problem: Problem<'_, C>, arc: ArcId, ancestor: BlossomId) {
+        let graph = problem.graph;
+        let tail_top = self.family.top(graph.head(arc.rev()));
+        let head_top = self.family.top(graph.head(arc));
+        self.link_leg(graph, tail_top, ancestor, Direction::Backward);
+        self.link_leg(graph, head_top, ancestor, Direction::Forward);
+        self.family.link(tail_top, arc, head_top);
+        self.absorb(ancestor);
+
+        let blossom = self.family.enclose(ancestor);
+        self.blossom_duals[blossom.index()] = C::ZERO;
+        self.labels[blossom.index()] = Label::Even;
+        self.blossoms += 1;
+        self.merge_summaries(problem, blossom);
+    }
+
+    /// Links the cycle along the forest from `start` up to `ancestor`, which is `direction`
+    /// round the cycle, and absorbs all but `ancestor`.
+    fn link_leg(&mut self, graph: &Graph, start: BlossomId, ancestor: BlossomId, direction: Direction) {
+        let mut child = start;
+        while child != ancestor {
+            let arc = self.arc_to_parent(child).expect("the ancestor lies above");
+            let parent = self.family.top(graph.head(arc));
+            match direction {
+                Direction::Forward => self.family.link(child, arc, parent),
+                Direction::Backward => self.family.link(parent, arc.rev(), child),
+            }
+            self.absorb(child);
+            child = parent;
+        }
+    }
+
+    /// Takes the label from a blossom that a close is merging. The nodes of an odd one
+    /// are now even, so they await examination.
+    fn absorb(&mut self, blossom: BlossomId) {
+        if matches!(self.labels[blossom.index()], Label::Odd { .. }) {
+            self.family.for_each_node(blossom, |node| self.pending.push(node));
+        }
+        self.labels[blossom.index()] = Label::Unlabelled;
+    }
+
+    /// Gives a new `blossom` the summaries of its children, without the arcs now inside
+    /// it, and with one arc of least slack per neighbour. All arcs between two even
+    /// blossoms lose slack together, so a choice made earlier still stands.
+    fn merge_summaries(&mut self, problem: Problem<'_, C>, blossom: BlossomId) {
+        for child in self.family.children(blossom) {
+            self.least_summary_arcs[child.index()] = None;
+            let mut next_arc = self.summaries[child.index()].take();
+            while let Some(arc) = next_arc {
+                next_arc = self.summary_links[arc.index()];
+                let neighbour = self.family.top(problem.graph.head(arc));
+                if neighbour == blossom {
+                    continue;
+                }
+                match self.kept_arcs[neighbour.index()] {
+                    None => {
+                        self.neighbours.push(neighbour);
+                        self.kept_arcs[neighbour.index()] = Some(arc);
+                    }
+                    Some(kept) if self.slack(problem, arc) < self.slack(problem, kept) => {
+                        self.kept_arcs[neighbour.index()] = Some(arc);
+                    }
+                    Some(_) => {}
                 }
             }
         }
-    }
-
-    fn free_children_of_spent(&mut self, blossom: BlossomId) {
-        let first = self.tree.first_child(blossom);
-        let mut child = first;
-        loop {
-            if !self.tree.is_trivial(child) && self.duals[child.index()] == C::ZERO {
-                self.spent.push(child);
-            }
-            self.tree.promote(child);
-            child = self.tree.next_sibling(child);
-            if child == first {
-                break;
-            }
+        while let Some(neighbour) = self.neighbours.pop() {
+            let arc = self.kept_arcs[neighbour.index()].take();
+            self.add_to_summary(problem, blossom, arc.expect("a neighbour has an arc kept"));
         }
-        self.recycle(blossom);
     }
 
-    fn recycle(&mut self, blossom: BlossomId) {
-        self.tree.recycle(blossom);
-        self.labels[blossom.index()] = Label::Unlabelled;
-        self.label_arcs[blossom.index()] = None;
-        self.neighbour_lists[blossom.index()] = NeighbourList::Unbuilt;
-        self.best_arcs[blossom.index()] = None;
-    }
-
-    /// Flips the augmenting path through `bridge`, an arc between two even nodes, from
-    /// each of its ends back to a free root.
-    fn augment(&mut self, graph: &Graph, bridge: ArcId) {
-        self.flip_path_from(graph, tail(graph, bridge), bridge);
-        self.flip_path_from(graph, graph.head(bridge), bridge.rev());
-    }
-
-    /// Matches the even `node` along `arc`, which leaves it, then flips the tree path from
-    /// `node` to its root.
-    fn flip_path_from(&mut self, graph: &Graph, node: NodeId, arc: ArcId) {
-        let (mut even, mut outgoing) = (node, arc);
+    /// Flips the alternating path from the tail of `outward` to its root, leaving that
+    /// tail matched along `outward`. The tree above a blossom is read before re-basing
+    /// moves its base.
+    fn flip_leg(&mut self, graph: &Graph, outward: ArcId) {
+        let mut outward = outward;
         loop {
-            let even_top = self.tree.top(even);
-            self.augment_blossom(graph, even_top, even);
-            self.mates[even.index()] = Some(outgoing);
-            let Some(to_odd) = self.label_arcs[even_top.index()] else {
-                return; // The root, which was free.
+            let node = graph.head(outward.rev());
+            let even = self.family.top(node);
+            let arc_to_parent = self.mates[self.family.base(even).index()];
+            self.family.rebase(graph, &mut self.mates, even, node);
+            self.mates[node.index()] = Some(outward);
+
+            let Some(arc_to_parent) = arc_to_parent else {
+                return;
             };
-            let odd_top = self.tree.top(graph.head(to_odd));
-            let entering = self.label_arcs[odd_top.index()].expect("an odd blossom has a label arc");
-            let entry = tail(graph, entering);
-            self.augment_blossom(graph, odd_top, entry);
-            self.mates[entry.index()] = Some(entering);
-            even = graph.head(entering);
-            outgoing = entering.rev();
+            let odd = self.family.top(graph.head(arc_to_parent));
+            let Label::Odd { entry } = self.labels[odd.index()] else {
+                unreachable!("the parent of an even blossom is odd");
+            };
+            let entry_node = graph.head(entry);
+            self.family.rebase(graph, &mut self.mates, odd, entry_node);
+            self.mates[entry_node.index()] = Some(entry.rev());
+            outward = entry;
         }
     }
 
-    /// Flips the even path inside `blossom` from `node` to the base, and makes `node` the
-    /// base. Each stretch touches a subtree of its own and only writes mates, so the order
-    /// of the work list does not matter.
-    fn augment_blossom(&mut self, graph: &Graph, blossom: BlossomId, node: NodeId) {
-        self.push_detour(blossom, node);
-        while let Some(Detour { blossom, node }) = self.detours.pop() {
-            let entry = self.tree.child_holding(blossom, node);
-            self.push_detour(entry, node);
-            let way = self.tree.way_to_base(blossom, entry);
-            let base_child = self.tree.first_child(blossom);
-            let mut child = entry;
-            while child != base_child {
-                let (middle, _) = self.tree.step(child, way);
-                let (next, link) = self.tree.step(middle, way);
-                let (link_tail, link_head) = (tail(graph, link), graph.head(link));
-                self.push_detour(middle, link_tail);
-                self.push_detour(next, link_head);
-                self.mates[link_tail.index()] = Some(link);
-                self.mates[link_head.index()] = Some(link.rev());
-                child = next;
+    /// Removes an odd blossom of dual zero, and keeps the forest through it along the even
+    /// side of its cycle, from the child that holds its entry to its base child. The base
+    /// child stays odd, and the even blossom that hung from `blossom` hangs from it by the
+    /// same matched edge. The children off that side are left unlabelled.
+    fn expand_odd(&mut self, graph: &Graph, blossom: BlossomId) {
+        let Label::Odd { entry } = self.labels[blossom.index()] else {
+            unreachable!("only an odd blossom expands during a stage");
+        };
+        let entered = self.family.child_holding(blossom, graph.head(entry));
+        let last = self.family.base_child(blossom);
+        let direction = self.family.even_side(blossom, entered);
+        self.labels[blossom.index()] = Label::Unlabelled;
+        self.family.dissolve(blossom);
+
+        let mut odd = entered;
+        self.labels[odd.index()] = Label::Odd { entry };
+        while odd != last {
+            let (_, even) = self.family.step(odd, direction);
+            self.make_even(even);
+            let (entry, next_odd) = self.family.step(even, direction);
+            self.labels[next_odd.index()] = Label::Odd { entry };
+            odd = next_odd;
+        }
+    }
+
+    /// Removes each even blossom of the stage that has a dual of zero, and each child of
+    /// such a blossom that has one too, at every depth.
+    fn remove_spent_blossoms(&mut self) {
+        for blossom in self.family.non_trivial_numbers() {
+            let is_even = self.labels[blossom.index()] == Label::Even;
+            if is_even && self.blossom_duals[blossom.index()] == C::ZERO {
+                self.spent.push(blossom);
             }
-            self.tree.rotate(blossom, entry, node);
         }
-    }
-
-    /// Asks for a flip inside `blossom`, which a node never needs.
-    fn push_detour(&mut self, blossom: BlossomId, node: NodeId) {
-        if !self.tree.is_trivial(blossom) {
-            self.detours.push(Detour { blossom, node });
+        while let Some(blossom) = self.spent.pop() {
+            for child in self.family.children(blossom) {
+                let is_spent = self.blossom_duals[child.index()] == C::ZERO;
+                if self.family.is_non_trivial(child) && is_spent {
+                    self.spent.push(child);
+                }
+            }
+            self.family.dissolve(blossom);
         }
     }
 }
 
-fn tail(graph: &Graph, arc: ArcId) -> NodeId {
-    graph.head(arc.rev())
+/// Makes `values` hold `len` copies of `value`, in the storage that it has if that is
+/// enough.
+fn refill<T: Clone>(values: &mut Vec<T>, len: usize, value: T) {
+    values.clear();
+    values.resize(len, value);
+}
+
+/// Returns the candidate with the least value, and the first of equals.
+fn least<C: PartialOrd, T>(candidates: impl Iterator<Item = (C, T)>) -> Option<(C, T)> {
+    candidates.reduce(|best, candidate| if candidate.0 < best.0 { candidate } else { best })
 }
