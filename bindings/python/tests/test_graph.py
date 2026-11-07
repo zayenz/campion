@@ -462,3 +462,344 @@ def test_cuts_refuse_other_dtypes_and_digraphs(solve: Any):
         solve(graph.Graph(2, [0], [1]), np.array([1], dtype=">i8"))
     with pytest.raises(TypeError):
         solve(graph.Digraph(2, [0], [1]), [1])
+
+
+def read_finite_graph(path: Path) -> tuple[Any, list[int]]:
+    """Reads a fixture as a graph of its finite edges, with the file's id of each,
+    as the command line does for an unweighted matching."""
+    node_count, sources, targets, costs = read_edges(path)
+    file_edges = [edge for edge, cost in enumerate(costs) if cost != graph.INF]
+    finite = graph.Graph(node_count, [sources[edge] for edge in file_edges], [targets[edge] for edge in file_edges])
+    return finite, file_edges
+
+
+def read_left_nodes(path: Path) -> list[int]:
+    """Reads the 0-based left nodes of a DIMACS `p asn` file."""
+    return [int(line.split()[1]) - 1 for line in path.read_text().splitlines() if line.startswith("n ")]
+
+
+def test_bipartite_matching_solves_the_cli_fixture():
+    path, file_edges = read_finite_graph(FIXTURES / "tiny-bipartite.dimacs")
+
+    found = graph.maximum_bipartite_matching(path, [False, True, False, True])
+
+    # The command-line test of this fixture expects the same edges, which it
+    # reads without the infinite edge and reports by the file's ids.
+    assert [file_edges[edge] for edge in found.edges] == [0, 2]
+    assert found.edges.dtype == np.int64
+    assert found.mates.tolist() == [0, 1, 4, 5]
+    assert len(found.cover) == 2
+
+
+def test_bipartite_matching_leaves_free_nodes_at_minus_one():
+    # Both left nodes want right node 2, and only node 1 has another choice.
+    found = graph.maximum_bipartite_matching(
+        graph.Graph(5, [0, 1, 1], [2, 2, 3]), np.array([0, 0, 1, 1, 1], dtype=bool)
+    )
+
+    assert found.edges.tolist() == [0, 2]
+    assert found.mates.tolist() == [0, 4, 1, 5, -1]
+    assert found.cover.tolist() == [0, 1]
+
+
+@pytest.mark.parametrize(
+    "is_right",
+    [
+        [False, True, False],
+        [False, True, False, True, False],
+        [False, False, True, True],
+        np.zeros((1, 4), dtype=bool),
+        np.array(True),
+    ],
+)
+def test_bipartite_matching_refuses_sides_that_do_not_fit(is_right: Any):
+    with pytest.raises(ValueError):
+        graph.maximum_bipartite_matching(graph.Graph(4, [0, 1, 2, 1], [1, 2, 3, 1]), is_right)
+
+
+@pytest.mark.parametrize("is_right", [[0, 1], np.array([0, 1]), "ab", True])
+def test_bipartite_sides_are_not_cast(is_right: Any):
+    with pytest.raises(TypeError):
+        graph.maximum_bipartite_matching(graph.Graph(2, [0], [1]), is_right)
+
+
+def test_general_matching_solves_the_cli_fixture():
+    blossom, file_edges = read_finite_graph(FIXTURES / "tiny-blossom.dimacs")
+
+    found = graph.maximum_matching(blossom)
+
+    # The command-line test of this fixture expects the same edges.
+    assert [file_edges[edge] for edge in found.edges] == [3, 5, 6]
+    assert found.edges.dtype == np.int64
+    assert found.barrier.tolist() == []
+    assert -1 not in found.mates.tolist()
+
+
+def test_general_matching_returns_its_barrier():
+    # Node 1 is the only neighbour of nodes 0, 2 and 3.
+    found = graph.maximum_matching(graph.Graph(4, [1, 1, 1], [0, 2, 3]))
+
+    assert len(found.edges) == 1
+    assert found.barrier.tolist() == [1]
+    assert found.mates.tolist().count(-1) == 2
+
+
+@pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
+def test_assignment_solves_the_cli_fixture(dtype: Any, value_type: type):
+    path = FIXTURES / "tiny-asn.dimacs"
+    bipartite, costs = read_graph(path)
+    left = read_left_nodes(path)
+    is_right = [node not in left for node in range(bipartite.node_count)]
+
+    found = graph.minimum_assignment(bipartite, is_right, costs_of(costs, dtype))
+
+    # The command-line test of this fixture expects the same edges and cost.
+    assert isinstance(found, graph.Assignment)
+    assert found.edges.tolist() == [0, 1]
+    assert found.cost == 3
+    assert type(found.cost) is value_type
+    assert found.potentials.dtype == dtype
+    assert len(found.potentials) == 4
+    assert found.scans >= 2
+
+
+def test_infeasible_assignment_returns_a_hall_violator():
+    # Without its finite edges, node 1 has no partner.
+    bipartite = graph.Graph(4, [0, 0, 1, 1], [2, 3, 2, 3])
+
+    found = graph.minimum_assignment(bipartite, [False, False, True, True], [1, 2, graph.INF, graph.INF])
+
+    assert isinstance(found, graph.HallViolator)
+    assert found.nodes.dtype == np.int64
+    assert found.nodes.tolist() == [1]
+
+
+def test_assignment_with_an_empty_side_is_empty():
+    found = graph.minimum_assignment(graph.Graph(2, [], []), [True, True], np.array([], dtype=np.int64))
+
+    assert isinstance(found, graph.Assignment)
+    assert found.edges.tolist() == []
+    assert found.cost == 0
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.float64])
+def test_assignment_accepts_the_largest_magnitude(dtype: Any):
+    # One node on the smaller side, so 16M must stay finite.
+    largest = 2**59 - 1 if dtype == np.int64 else 2.0**1019
+
+    found = graph.minimum_assignment(graph.Graph(2, [0], [1]), [False, True], np.array([-largest], dtype=dtype))
+
+    assert isinstance(found, graph.Assignment)
+    assert found.cost == -largest
+
+
+@pytest.mark.parametrize(
+    ("is_right", "costs"),
+    [
+        ([False, True], [1, 1]),
+        ([False, False, True], [1, 1]),
+        ([False, True, True], [1]),
+        ([False, True, True], [1, 1, 1]),
+        ([False, True, True], np.ones((1, 2), dtype=np.int64)),
+        ([False, True, True], np.array(1, dtype=np.int64)),
+        ([False, True, True], [math.nan, 1.0]),
+        ([False, True, True], [-math.inf, 1.0]),
+        ([False, True, True], [2**59, 1]),
+        ([False, True, True], [-(2**59), 1]),
+        ([False, True, True], [2.0**1020, 1.0]),
+        ([False, True, True], [-(2**63 - 1), 1]),
+        ([False, True, True], [-(2**63), 1]),
+    ],
+)
+def test_assignment_refuses_what_rust_refuses(is_right: list[bool], costs: Any):
+    with pytest.raises(ValueError):
+        graph.minimum_assignment(graph.Graph(3, [0, 0], [1, 2]), is_right, costs)
+
+
+def test_assignment_refuses_an_invalid_cost_on_a_self_loop():
+    with pytest.raises(ValueError):
+        graph.minimum_assignment(graph.Graph(2, [0, 1], [1, 1]), [False, True], [1.0, -math.inf])
+
+
+def test_assignment_refuses_other_types():
+    bipartite = graph.Graph(2, [0], [1])
+    with pytest.raises(TypeError):
+        graph.minimum_assignment(bipartite, [False, True], np.array([1], dtype=np.int32))
+    with pytest.raises(TypeError):
+        graph.minimum_assignment(bipartite, [0, 1], [1])
+    with pytest.raises(TypeError):
+        graph.minimum_assignment(graph.Digraph(2, [0], [1]), [False, True], [1])  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
+def test_maximum_weight_matching_solves_the_cli_fixture(dtype: Any, value_type: type):
+    path, weights = read_graph(FIXTURES / "tiny-weighted.dimacs")
+
+    found = graph.maximum_weight_matching(path, costs_of(weights, dtype))
+
+    # The command-line test of this fixture expects the same edges and weight.
+    assert found.edges.tolist() == [2]
+    assert found.weight == 10
+    assert type(found.weight) is value_type
+    assert found.mates.tolist() == [-1, 4, 5, -1]
+    assert found.duals.doubled_nodes.dtype == dtype
+    assert len(found.duals.doubled_nodes) == 4
+
+
+@pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
+def test_maximum_cardinality_matching_solves_the_cli_fixture(dtype: Any, value_type: type):
+    path, weights = read_graph(FIXTURES / "tiny-weighted.dimacs")
+
+    found = graph.maximum_cardinality_matching(path, costs_of(weights, dtype))
+
+    # The command-line test of this fixture expects the same edges and weight.
+    assert found.matching.edges.tolist() == [0, 4]
+    assert found.matching.weight == 2
+    assert type(found.matching.weight) is value_type
+    assert found.barrier.dtype == np.int64
+    assert found.barrier.tolist() == []
+
+
+@pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
+def test_minimum_weight_perfect_matching_solves_the_cli_fixture(dtype: Any, value_type: type):
+    cycle, weights = read_graph(FIXTURES / "tiny-perfect.dimacs")
+
+    found = graph.minimum_weight_perfect_matching(cycle, costs_of(weights, dtype))
+
+    # The command-line test of this fixture expects the same edges and weight.
+    assert isinstance(found, graph.WeightedMatching)
+    assert found.edges.tolist() == [4, 5]
+    assert found.weight == 7
+    assert type(found.weight) is value_type
+
+
+def test_minimum_weight_perfect_matching_returns_a_barrier_if_none_exists():
+    star, weights = read_graph(FIXTURES / "tiny-no-perfect.dimacs")
+
+    found = graph.minimum_weight_perfect_matching(star, weights)
+
+    # The command-line test of this fixture reports it infeasible.
+    assert isinstance(found, graph.Barrier)
+    assert found.nodes.dtype == np.int64
+    assert found.nodes.tolist() == [0]
+
+
+def test_graph_of_no_nodes_has_an_empty_perfect_matching():
+    found = graph.minimum_weight_perfect_matching(graph.Graph(0, [], []), np.array([], dtype=np.int64))
+
+    assert isinstance(found, graph.WeightedMatching)
+    assert found.edges.tolist() == []
+    assert found.weight == 0
+
+
+def test_weighted_duals_list_each_blossom():
+    # A triangle of equal weights: every node dual is zero, and one blossom pays.
+    triangle = graph.Graph(3, [0, 1, 2], [1, 2, 0])
+
+    duals = graph.maximum_weight_matching(triangle, [2, 2, 2]).duals
+
+    assert duals.doubled_nodes.tolist() == [0, 0, 0]
+    assert duals.blossom_offsets.tolist() == [0, 3]
+    assert sorted(duals.blossom_nodes.tolist()) == [0, 1, 2]
+    assert duals.blossom_duals.dtype == np.int64
+    assert duals.blossom_duals.tolist() == [2]
+
+
+def test_matching_results_are_read_only():
+    triangle = graph.Graph(3, [0, 1, 2], [1, 2, 0])
+    found = graph.maximum_weight_matching(triangle, [2, 2, 2])
+    bipartite = graph.maximum_bipartite_matching(graph.Graph(2, [0], [1]), [False, True])
+
+    arrays = [found.mates, found.edges, found.duals.doubled_nodes, found.duals.blossom_nodes]
+    for array in [*arrays, found.duals.blossom_offsets, found.duals.blossom_duals, bipartite.cover]:
+        with pytest.raises(ValueError):
+            array[0] = 0
+
+
+WEIGHTED_SOLVES = [
+    graph.maximum_weight_matching,
+    graph.maximum_cardinality_matching,
+    graph.minimum_weight_perfect_matching,
+]
+
+
+@pytest.mark.parametrize("solve", WEIGHTED_SOLVES)
+@pytest.mark.parametrize(
+    ("node_count", "largest"),
+    [(2, 2**58 - 1), (3, 2**57 - 1), (2, -(2**58 - 1)), (2, 2.0**1018)],
+)
+def test_weighted_matching_accepts_the_largest_magnitude(solve: Any, node_count: int, largest: Any):
+    solve(graph.Graph(node_count, [0], [1]), [largest])
+
+
+@pytest.mark.parametrize("solve", WEIGHTED_SOLVES)
+@pytest.mark.parametrize(
+    ("node_count", "weights"),
+    [
+        (2, [1, 1]),
+        (2, []),
+        (2, np.ones((1, 1), dtype=np.int64)),
+        (2, np.array(1, dtype=np.int64)),
+        (2, [math.nan]),
+        (2, [-math.inf]),
+        (2, [2**58]),
+        (3, [2**57]),
+        (3, [-(2**57)]),
+        (2, [2.0**1019]),
+        (2, [-(2**63 - 1)]),
+        (2, [-(2**63)]),
+    ],
+)
+def test_weighted_matching_refuses_what_rust_refuses(solve: Any, node_count: int, weights: Any):
+    with pytest.raises(ValueError):
+        solve(graph.Graph(node_count, [0], [1]), weights)
+
+
+def test_perfect_matching_range_comes_before_a_verdict():
+    # The star has no perfect matching, but its weights are out of range first.
+    with pytest.raises(ValueError):
+        graph.minimum_weight_perfect_matching(graph.Graph(4, [1, 1, 1], [0, 2, 3]), [2**57, 1, 1])
+
+
+@pytest.mark.parametrize("solve", WEIGHTED_SOLVES)
+def test_weighted_matching_refuses_other_dtypes_and_digraphs(solve: Any):
+    with pytest.raises(TypeError):
+        solve(graph.Graph(2, [0], [1]), np.array([1], dtype=np.int32))
+    with pytest.raises(TypeError):
+        solve(graph.Graph(2, [0], [1]), np.array([1], dtype=">i8"))
+    with pytest.raises(TypeError):
+        solve(graph.Digraph(2, [0], [1]), [1])
+
+
+@pytest.mark.parametrize(
+    "solve",
+    [
+        graph.maximum_matching,
+        lambda digraph: graph.maximum_bipartite_matching(digraph, [False, True]),
+    ],
+)
+def test_unweighted_matchings_refuse_digraphs(solve: Any):
+    with pytest.raises(TypeError):
+        solve(graph.Digraph(2, [0], [1]))
+
+
+@pytest.mark.parametrize("extreme", [-(2**63 - 1), -(2**63)])
+def test_extreme_costs_on_a_self_loop_are_accepted(extreme: int):
+    built = graph.Graph(2, [0, 0], [1, 0])
+    costs = np.array([3, extreme], dtype=np.int64)
+
+    assignment = graph.minimum_assignment(built, [False, True], costs)
+    assert isinstance(assignment, graph.Assignment)
+    assert assignment.cost == 3
+    assert graph.maximum_weight_matching(built, costs).weight == 3
+    assert graph.maximum_cardinality_matching(built, costs).matching.weight == 3
+    perfect = graph.minimum_weight_perfect_matching(built, costs)
+    assert isinstance(perfect, graph.WeightedMatching)
+    assert perfect.weight == 3
+
+
+def test_cover_ignores_self_loops():
+    found = graph.maximum_bipartite_matching(graph.Graph(1, [0], [0]), [False])
+
+    assert found.edges.tolist() == []
+    assert found.cover.tolist() == []

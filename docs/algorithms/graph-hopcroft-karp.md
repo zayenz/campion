@@ -1,8 +1,9 @@
 # Hopcroft-Karp maximum bipartite matching
 
 Maturity: preview. The module is `campion_graph::matching`, reached through the facade
-as `campion::graph::matching`, and its id in run records is `graph.hopcroft_karp`. It
-has no Python or C++ interface yet.
+as `campion::graph::matching`, and its id in run records is `graph.hopcroft_karp`.
+Python reaches it as `campion.graph.maximum_bipartite_matching`. It has no C++ interface
+yet.
 
 ## What it does
 
@@ -173,6 +174,42 @@ let mut workspace = MatchingWorkspace::new();
 workspace.maximum_bipartite(&path, &sides)?;
 assert_eq!(workspace.edges(), matching.edges);
 ```
+
+## Python
+
+`campion.graph` builds a `Graph` from a node count and two arrays of edge ends, and
+`maximum_bipartite_matching` solves it with Hopcroft-Karp, given the sides. This is the
+instance of the Rust example:
+
+```python
+from campion import graph
+
+path = graph.Graph(4, [0, 1, 2], [1, 2, 3])
+
+found = graph.maximum_bipartite_matching(path, [False, True, False, True])
+print(found.edges, found.mates, found.cover)
+```
+
+```text
+[0 2] [0 1 4 5] [0 2]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. `is_right` holds
+one `bool` per node, `True` for the right side, as a list or a NumPy `bool` array, and
+its elements are not cast. Python has no `two_colour`, so the caller names the sides.
+
+The result is a `BipartiteMatching`, with the fields of Rust's as read-only `int64`
+arrays. `mates` holds arc ids, where arc `2e` runs along edge `e` from its first end to
+its second and arc `2e + 1` runs back, and -1 marks a free node. `edges` and `cover` are
+in ascending order, and they match Rust's exactly. Python has no checker, so to check a
+cover, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: an unknown node in the graph, ends that
+do not pair up, sides without one flag per node, or an edge other than a self-loop with
+both ends on one side. A node id outside 32 bits and an array that is not one-dimensional
+do too. Sides that are not a sequence of `bool` raise `TypeError`, as does a `Digraph`.
+The solve releases the GIL and runs to completion, so Ctrl-C has no effect until it
+returns. Python has no workspace, view or repair.
 
 ## Measured results
 

@@ -6,11 +6,13 @@
 use std::fmt::Display;
 use std::sync::Arc;
 
-use campion_core::Cost;
+use campion_core::{Cost, HalvableCost};
+use campion_graph::assignment::{self, AssignmentOutcome};
 use campion_graph::cut::{self, CutOutcome};
 use campion_graph::cut_tree;
 use campion_graph::flow::{self, FlowOutcome};
-use campion_graph::{NodeId, spanning};
+use campion_graph::matching::{self, PerfectMatchingOutcome};
+use campion_graph::{ArcId, EdgeId, NodeId, Sides, spanning};
 use pyo3::IntoPyObjectExt;
 use pyo3::buffer::{Element, PyBuffer, PyUntypedBuffer};
 use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
@@ -158,6 +160,20 @@ fn numpy_array<'py, T: ArrayElement>(py: Python<'py>, values: impl IntoIterator<
 /// Returns ids as a read-only NumPy `int64` array.
 fn id_array(py: Python<'_>, ids: impl Iterator<Item = usize>) -> PyResult<Py<PyAny>> {
     numpy_array(py, ids.map(|id| id as i64))
+}
+
+fn edge_array(py: Python<'_>, edges: &[EdgeId]) -> PyResult<Py<PyAny>> {
+    id_array(py, edges.iter().map(|edge| edge.index()))
+}
+
+fn node_array(py: Python<'_>, nodes: &[NodeId]) -> PyResult<Py<PyAny>> {
+    id_array(py, nodes.iter().map(|node| node.index()))
+}
+
+/// Returns mates as a read-only NumPy `int64` array of arc ids, with -1 for a free
+/// node.
+fn mate_array(py: Python<'_>, mates: &[Option<ArcId>]) -> PyResult<Py<PyAny>> {
+    numpy_array(py, mates.iter().map(|mate| mate.map_or(-1, |arc| arc.index() as i64)))
 }
 
 /// An undirected multigraph, which never changes once it is built.
@@ -441,6 +457,265 @@ fn minimum_cut_tree(py: Python<'_>, graph: &Graph, weights: &Bound<'_, PyAny>) -
     }
 }
 
+/// Reads a side per node, `true` for the right side, and checks it against `graph`.
+/// Each element must be a `bool` or a NumPy `bool`, and other values are not cast.
+fn read_sides(graph: &Graph, is_right: &Bound<'_, PyAny>) -> PyResult<Sides> {
+    check_one_dimension(is_right)?;
+    Sides::new(&graph.0, is_right.extract()?).map_err(value_error)
+}
+
+/// A maximum matching of a bipartite graph, with the König cover that proves it.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct BipartiteMatching {
+    mates: Py<PyAny>,
+    edges: Py<PyAny>,
+    cover: Py<PyAny>,
+}
+
+/// Runs Hopcroft-Karp without the GIL.
+#[pyfunction]
+fn maximum_bipartite_matching(
+    py: Python<'_>,
+    graph: &Graph,
+    is_right: &Bound<'_, PyAny>,
+) -> PyResult<BipartiteMatching> {
+    let sides = read_sides(graph, is_right)?;
+    let found = py
+        .detach(|| matching::maximum_bipartite_matching(&graph.0, &sides))
+        .map_err(value_error)?;
+    Ok(BipartiteMatching {
+        mates: mate_array(py, &found.mates)?,
+        edges: edge_array(py, &found.edges)?,
+        cover: node_array(py, &found.cover)?,
+    })
+}
+
+/// A maximum matching of a general graph, with the Gallai-Edmonds set that proves it.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct GeneralMatching {
+    mates: Py<PyAny>,
+    edges: Py<PyAny>,
+    barrier: Py<PyAny>,
+}
+
+/// Runs Edmonds' algorithm without the GIL.
+#[pyfunction]
+fn maximum_matching(py: Python<'_>, graph: &Graph) -> PyResult<GeneralMatching> {
+    let found = py.detach(|| matching::maximum_matching(&graph.0));
+    Ok(GeneralMatching {
+        mates: mate_array(py, &found.mates)?,
+        edges: edge_array(py, &found.edges)?,
+        barrier: node_array(py, &found.barrier)?,
+    })
+}
+
+/// A least-cost assignment, with the potentials that prove it.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct Assignment {
+    edges: Py<PyAny>,
+    potentials: Py<PyAny>,
+    cost: Py<PyAny>,
+    scans: u64,
+}
+
+/// Nodes of the smaller side with fewer neighbours than members, so no assignment
+/// covers that side.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct HallViolator {
+    nodes: Py<PyAny>,
+}
+
+fn solve_assignment<'py, C>(py: Python<'py>, graph: &Graph, sides: &Sides, costs: &[C]) -> PyResult<Py<PyAny>>
+where
+    C: Cost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+{
+    let outcome = py
+        .detach(|| assignment::minimum_assignment(&graph.0, sides, costs))
+        .map_err(value_error)?;
+    match outcome {
+        AssignmentOutcome::Optimal(found) => Assignment {
+            edges: edge_array(py, &found.edges)?,
+            potentials: numpy_array(py, found.potentials)?,
+            cost: found.cost.into_py_any(py)?,
+            scans: found.scans,
+        }
+        .into_py_any(py),
+        AssignmentOutcome::Infeasible { violator } => HallViolator {
+            nodes: node_array(py, &violator)?,
+        }
+        .into_py_any(py),
+    }
+}
+
+/// Runs the shortest augmenting path assignment without the GIL.
+#[pyfunction]
+fn minimum_assignment(
+    py: Python<'_>,
+    graph: &Graph,
+    is_right: &Bound<'_, PyAny>,
+    costs: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let sides = read_sides(graph, is_right)?;
+    match read_costs(costs, "costs")? {
+        Costs::Int64(costs) => solve_assignment(py, graph, &sides, &costs),
+        Costs::Float64(costs) => solve_assignment(py, graph, &sides, &costs),
+    }
+}
+
+/// The duals of a weighted matching, with the dtype of its weights.
+/// `doubled_nodes` holds twice the dual of each node. Blossom `i` holds the nodes
+/// `blossom_nodes[blossom_offsets[i]:blossom_offsets[i + 1]]`, those of the
+/// blossoms inside it included, and its dual, which is not doubled, is
+/// `blossom_duals[i]`.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct Duals {
+    doubled_nodes: Py<PyAny>,
+    blossom_nodes: Py<PyAny>,
+    blossom_offsets: Py<PyAny>,
+    blossom_duals: Py<PyAny>,
+}
+
+impl Duals {
+    fn new<C: ArrayElement>(py: Python<'_>, duals: matching::Duals<C>) -> PyResult<Self> {
+        let blossoms = &duals.blossoms;
+        let offsets = std::iter::once(0).chain(blossoms.iter().scan(0, |end, blossom| {
+            *end += blossom.nodes.len();
+            Some(*end)
+        }));
+        let nodes = blossoms.iter().flat_map(|blossom| &blossom.nodes);
+        Ok(Self {
+            doubled_nodes: numpy_array(py, duals.doubled_nodes)?,
+            blossom_nodes: id_array(py, nodes.map(|node| node.index()))?,
+            blossom_offsets: id_array(py, offsets)?,
+            blossom_duals: numpy_array(py, blossoms.iter().map(|blossom| blossom.dual))?,
+        })
+    }
+}
+
+/// A matching of a weighted solve, with its duals.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct WeightedMatching {
+    mates: Py<PyAny>,
+    edges: Py<PyAny>,
+    weight: Py<PyAny>,
+    duals: Py<Duals>,
+}
+
+impl WeightedMatching {
+    fn new<'py, C>(py: Python<'py>, found: matching::WeightedMatching<C>) -> PyResult<Self>
+    where
+        C: ArrayElement + IntoPyObject<'py>,
+    {
+        Ok(Self {
+            mates: mate_array(py, &found.mates)?,
+            edges: edge_array(py, &found.edges)?,
+            weight: found.weight.into_py_any(py)?,
+            duals: Py::new(py, Duals::new(py, found.duals)?)?,
+        })
+    }
+}
+
+/// A heaviest matching among the largest, with the Gallai-Edmonds set of the finite
+/// edges, which proves its size.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct LargestWeightedMatching {
+    matching: Py<WeightedMatching>,
+    barrier: Py<PyAny>,
+}
+
+/// The Gallai-Edmonds set of the finite edges, which proves that no perfect matching
+/// exists.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct Barrier {
+    nodes: Py<PyAny>,
+}
+
+/// Refuses a graph too large for the weighted blossom, which panics in Rust because
+/// a blossom needs an id that fits in a `u32`.
+fn check_blossom_ids(graph: &Graph) -> PyResult<()> {
+    if graph.0.node_count() < 1 << 31 {
+        Ok(())
+    } else {
+        Err(PyValueError::new_err(
+            "the weighted blossom needs a graph of under 2**31 nodes",
+        ))
+    }
+}
+
+fn solve_maximum_weight<'py, C>(py: Python<'py>, graph: &Graph, weights: &[C]) -> PyResult<WeightedMatching>
+where
+    C: HalvableCost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+{
+    check_blossom_ids(graph)?;
+    let found = py
+        .detach(|| matching::maximum_weight_matching(&graph.0, weights))
+        .map_err(value_error)?;
+    WeightedMatching::new(py, found)
+}
+
+/// Runs the weighted blossom for a matching of greatest weight, without the GIL.
+#[pyfunction]
+fn maximum_weight_matching(py: Python<'_>, graph: &Graph, weights: &Bound<'_, PyAny>) -> PyResult<WeightedMatching> {
+    match read_costs(weights, "weights")? {
+        Costs::Int64(weights) => solve_maximum_weight(py, graph, &weights),
+        Costs::Float64(weights) => solve_maximum_weight(py, graph, &weights),
+    }
+}
+
+fn solve_maximum_cardinality<'py, C>(py: Python<'py>, graph: &Graph, weights: &[C]) -> PyResult<LargestWeightedMatching>
+where
+    C: HalvableCost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+{
+    check_blossom_ids(graph)?;
+    let found = py
+        .detach(|| matching::maximum_cardinality_matching(&graph.0, weights))
+        .map_err(value_error)?;
+    Ok(LargestWeightedMatching {
+        matching: Py::new(py, WeightedMatching::new(py, found.matching)?)?,
+        barrier: node_array(py, &found.barrier)?,
+    })
+}
+
+/// Runs the weighted blossom for a heaviest matching among the largest, without the
+/// GIL.
+#[pyfunction]
+fn maximum_cardinality_matching(
+    py: Python<'_>,
+    graph: &Graph,
+    weights: &Bound<'_, PyAny>,
+) -> PyResult<LargestWeightedMatching> {
+    match read_costs(weights, "weights")? {
+        Costs::Int64(weights) => solve_maximum_cardinality(py, graph, &weights),
+        Costs::Float64(weights) => solve_maximum_cardinality(py, graph, &weights),
+    }
+}
+
+fn solve_minimum_perfect<'py, C>(py: Python<'py>, graph: &Graph, weights: &[C]) -> PyResult<Py<PyAny>>
+where
+    C: HalvableCost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+{
+    check_blossom_ids(graph)?;
+    let outcome = py
+        .detach(|| matching::minimum_weight_perfect_matching(&graph.0, weights))
+        .map_err(value_error)?;
+    match outcome {
+        PerfectMatchingOutcome::Optimal(found) => WeightedMatching::new(py, found)?.into_py_any(py),
+        PerfectMatchingOutcome::Infeasible { barrier } => Barrier {
+            nodes: node_array(py, &barrier)?,
+        }
+        .into_py_any(py),
+    }
+}
+
+/// Runs the weighted blossom for a perfect matching of least weight, without the GIL.
+#[pyfunction]
+fn minimum_weight_perfect_matching(py: Python<'_>, graph: &Graph, weights: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    match read_costs(weights, "weights")? {
+        Costs::Int64(weights) => solve_minimum_perfect(py, graph, &weights),
+        Costs::Float64(weights) => solve_minimum_perfect(py, graph, &weights),
+    }
+}
+
 #[pymodule(gil_used = false)]
 pub mod graph {
     #[pymodule_export]
@@ -448,7 +723,10 @@ pub mod graph {
 
     #[pymodule_export]
     use super::{
-        CutTree, Digraph, Forest, GlobalCut, Graph, InfiniteEdges, InfinitePath, MaximumFlow, global_minimum_cut,
-        maximum_flow, minimum_cut_tree, minimum_spanning_forest,
+        Assignment, Barrier, BipartiteMatching, CutTree, Digraph, Duals, Forest, GeneralMatching, GlobalCut, Graph,
+        HallViolator, InfiniteEdges, InfinitePath, LargestWeightedMatching, MaximumFlow, WeightedMatching,
+        global_minimum_cut, maximum_bipartite_matching, maximum_cardinality_matching, maximum_flow, maximum_matching,
+        maximum_weight_matching, minimum_assignment, minimum_cut_tree, minimum_spanning_forest,
+        minimum_weight_perfect_matching,
     };
 }

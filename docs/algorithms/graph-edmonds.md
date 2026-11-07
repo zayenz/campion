@@ -1,8 +1,8 @@
 # Edmonds' maximum matching on general graphs
 
 Maturity: preview. The module is `campion_graph::matching`, reached through the facade
-as `campion::graph::matching`, and its id in run records is `graph.edmonds`. It has no
-Python or C++ interface yet.
+as `campion::graph::matching`, and its id in run records is `graph.edmonds`. Python
+reaches it as `campion.graph.maximum_matching`. It has no C++ interface yet.
 
 ## What it does
 
@@ -170,6 +170,38 @@ let mut workspace = GeneralMatchingWorkspace::new();
 workspace.maximum_from(&graph, &[EdgeId::new(1)]);
 assert_eq!(workspace.edges().len(), 2);
 ```
+
+## Python
+
+`campion.graph` builds a `Graph` from a node count and two arrays of edge ends, and
+`maximum_matching` solves it with Edmonds' algorithm. This is the instance of the Rust
+example:
+
+```python
+from campion import graph
+
+triangle = graph.Graph(4, [0, 1, 2, 2], [1, 2, 0, 3])
+
+found = graph.maximum_matching(triangle)
+print(found.edges, found.mates, found.barrier)
+```
+
+```text
+[0 3] [0 1 6 7] []
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. The result is a
+`GeneralMatching`, with the fields of Rust's as read-only `int64` arrays. `mates` holds
+arc ids, where arc `2e` runs along edge `e` from its first end to its second and arc
+`2e + 1` runs back, and -1 marks a free node. `edges` and `barrier` are in ascending
+order, and they match Rust's exactly. Python has no checker, so to check a barrier, use
+the Rust one.
+
+Everything that Rust refuses when it builds the graph raises `ValueError`: an unknown
+node or ends that do not pair up. A node id outside 32 bits and an array that is not
+one-dimensional do too. A `Digraph` raises `TypeError`. The solve releases the GIL and
+runs to completion, so Ctrl-C has no effect until it returns. Python has no workspace or
+warm start.
 
 ## Measured results
 

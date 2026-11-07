@@ -1,8 +1,10 @@
 # Weighted matching on general graphs
 
 Maturity: preview. The module is `campion_graph::matching`, reached through the facade
-as `campion::graph::matching`, and its id in run records is `graph.weighted_blossom`. It
-has no Python or C++ interface yet.
+as `campion::graph::matching`, and its id in run records is `graph.weighted_blossom`.
+Python reaches its three modes as `campion.graph.maximum_weight_matching`,
+`maximum_cardinality_matching` and `minimum_weight_perfect_matching`. It has no C++
+interface yet.
 
 ## What it does
 
@@ -276,6 +278,72 @@ let PerfectMatchingOutcome::Infeasible { barrier } = minimum_weight_perfect_matc
 assert_eq!(barrier, [NodeId::new(1)]);
 assert_eq!(instance.check_no_perfect_matching(&barrier), Ok(()));
 ```
+
+## Python
+
+`campion.graph` builds a `Graph` from a node count and two arrays of edge ends, and
+three functions solve it in the three modes. These are the instances of the Rust
+example:
+
+```python
+from campion import graph
+
+path = graph.Graph(4, [0, 1, 2], [1, 2, 3])
+weights = [1, 10, 1]
+
+heaviest = graph.maximum_weight_matching(path, weights)
+print(heaviest.weight, heaviest.edges, heaviest.duals.doubled_nodes)
+
+largest = graph.maximum_cardinality_matching(path, weights)
+print(largest.matching.weight, largest.matching.edges, largest.barrier)
+
+cycle = graph.Graph(4, [0, 1, 2, 3], [1, 2, 3, 0])
+perfect = graph.minimum_weight_perfect_matching(cycle, [1, 3, 8, 4])
+print(perfect.weight, perfect.edges)
+
+star = graph.Graph(4, [1, 1, 1], [0, 2, 3])
+print(graph.minimum_weight_perfect_matching(star, [1, 1, 1]).nodes)
+```
+
+```text
+10 [1] [ 0 10 10  0]
+2 [0 2] []
+7 [1 3]
+[1]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. The dtype of the
+weights chooses the cost type, which must be `int64` or `float64` in the machine's byte
+order, and nothing is cast implicitly. A list becomes the array NumPy gives it. An
+infinite weight is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+`maximum_weight_matching` returns a `WeightedMatching`, with the fields of Rust's. `mates`
+and `edges` are read-only `int64` arrays, `weight` is an `int` or a `float`, and `duals`
+is a `Duals`. A mate is an arc id, where arc `2e` runs along edge `e` from its first end
+to its second and arc `2e + 1` runs back, and -1 marks a free node. `Duals` holds the
+certificate as read-only arrays: `doubled_nodes` has twice the dual of each node, with
+the weights' dtype, and blossom `i` holds the nodes
+`blossom_nodes[blossom_offsets[i]:blossom_offsets[i + 1]]`, as `int64`, with the dual
+`blossom_duals[i]`, which is not doubled.
+
+`maximum_cardinality_matching` returns a `LargestWeightedMatching`, whose `matching` is a
+`WeightedMatching` and whose `barrier` is a read-only `int64` array.
+`minimum_weight_perfect_matching` returns a `WeightedMatching`, whose duals are duals of
+the negated weights, or a `Barrier`, whose `nodes` are a read-only `int64` array of
+Rust's `barrier`.
+
+The results match Rust's exactly. On `int64` they are exact, and on `float64` they round
+as they do in Rust, so a matching can fall short of the optimum and its duals prove it
+only as [Exactness](#exactness) says. Whether a perfect matching exists is exact on
+`float64` too. Python has no checker, so to check a matching, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: an unknown node in the graph, ends that
+do not pair up, the wrong number of weights, a weight that is NaN or negative infinity,
+or weights past the range of [Errors](#errors), which minimum perfect applies before any
+verdict. A graph of 2³¹ nodes or more, which panics in Rust, raises `ValueError` in
+Python, and so do a node id outside 32 bits and an array that is not one-dimensional.
+Another dtype raises `TypeError`, as does a `Digraph`. The solves release the GIL and run
+to completion, so Ctrl-C has no effect until they return. Python has no workspace.
 
 ## Measured results
 

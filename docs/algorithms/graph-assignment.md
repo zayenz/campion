@@ -1,8 +1,9 @@
 # Minimum-cost assignment
 
 Maturity: preview. The module is `campion_graph::assignment`, reached through the facade
-as `campion::graph::assignment`, and its id in run records is `graph.assignment`. It has
-no Python or C++ interface yet.
+as `campion::graph::assignment`, and its id in run records is `graph.assignment`. Python
+reaches its sparse form as `campion.graph.minimum_assignment`. It has no C++ interface
+yet.
 
 ## What it does
 
@@ -193,6 +194,51 @@ let claimed = Solution::new(found.edges.clone(), found.cost).unwrap();
 assert_eq!(instance.check(&claimed), Ok(()));
 assert_eq!(instance.check_potentials(&found.edges, &found.potentials), Ok(()));
 ```
+
+## Python
+
+`campion.graph` builds a `Graph` from a node count and two arrays of edge ends, and
+`minimum_assignment` solves it, given the sides and a cost per edge. This is the
+instance of the Rust example:
+
+```python
+from campion import graph
+
+bipartite = graph.Graph(4, [0, 0, 1, 1], [2, 3, 2, 3])
+
+found = graph.minimum_assignment(bipartite, [False, False, True, True], [1, 2, 1, 9])
+print(found.cost, found.edges, found.potentials)
+
+forbidden = graph.minimum_assignment(bipartite, [False, False, True, True], [1, 2, graph.INF, graph.INF])
+print(forbidden.nodes)
+```
+
+```text
+3 [1 2] [ 2  2 -1  0]
+[1]
+```
+
+Python has the sparse form only. The ends may be NumPy arrays of any integer dtype or
+lists of integers. `is_right` holds one `bool` per node, `True` for the right side, as a
+list or a NumPy `bool` array, and its elements are not cast. The dtype of the costs
+chooses the cost type, which must be `int64` or `float64` in the machine's byte order,
+and nothing is cast implicitly. A list becomes the array NumPy gives it. An infinite cost
+is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+An optimal result is an `Assignment`, with the fields of Rust's. `edges` is a read-only
+`int64` array in ascending order, `potentials` a read-only array of the costs' dtype,
+`cost` an `int` or a `float`, and `scans` an `int`. They match Rust's exactly, and on
+`float64` they round as they do in Rust, so the assignment can be suboptimal and the
+potentials prove it only as [the `f64` section](#f64) says. An infeasible result is a
+`HallViolator`, whose `nodes` are a read-only `int64` array of Rust's `violator`. Python
+has no checker, so to check an assignment, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: an unknown node in the graph, ends that
+do not pair up, sides that do not fit the graph, the wrong number of costs, an invalid
+cost, or costs past [the range](#range-and-errors). A node id outside 32 bits and an
+array that is not one-dimensional do too. Another dtype raises `TypeError`, as do sides
+that are not a sequence of `bool` and a `Digraph`. The solve releases the GIL and runs to
+completion, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

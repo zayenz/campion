@@ -5,21 +5,25 @@ Nodes and edges have dense ids from zero, and edge ids follow input order. A
 `Digraph` edge runs from its source to its target. Graphs may have parallel
 edges and self-loops, and they never change once built, so one graph serves
 many weightings. Arc `2e` runs along edge `e` from its first end to its second,
-and arc `2e + 1` runs back.
+and arc `2e + 1` runs back. A matching's `mates` hold, per node, the arc that
+leaves it along its matched edge, or -1 if it is free.
 
-Weights and capacities are an array with one cost per edge, and its dtype
-chooses the cost type, which is `int64` or `float64` in the machine's byte
-order. Other dtypes raise `TypeError`, since nothing is cast implicitly. A list
-becomes the array NumPy gives it. Results are read-only NumPy arrays.
+Weights, costs and capacities are an array with one cost per edge, and its
+dtype chooses the cost type, which is `int64` or `float64` in the machine's
+byte order. Other dtypes raise `TypeError`, since nothing is cast implicitly. A
+list becomes the array NumPy gives it. The two sides of a bipartite graph are
+one `bool` per node, `True` for the right side. Results are read-only NumPy
+arrays.
 
 An infinite cost is `INF` in an `int64` array and `math.inf` in a `float64`
 array. `INF` inside a `float64` array is an ordinary large number. An infinite
-weight forbids its edge from a spanning forest, and an infinite capacity or cut
-weight is an edge that may not be cut.
+weight forbids its edge from a spanning forest, an assignment or a weighted
+matching, and an infinite capacity or cut weight is an edge that may not be cut.
 
-With `int64` every result is exact. With `float64` sums round, so a flow or a cut
-is optimal only up to rounding, unless the costs are integers whose sums stay
-below 2**53. The pages in `docs/algorithms` give each rule.
+With `int64` every result is exact. With `float64` sums round, so a flow, a cut,
+an assignment or a weighted matching is optimal only up to rounding, and its
+certificate proves it only where the arithmetic is exact. Integer costs within
+a range that each page in `docs/algorithms` gives keep it exact.
 
 These are preview algorithms, so their API may still change.
 """
@@ -39,21 +43,43 @@ InfinitePath = _native.InfinitePath
 GlobalCut = _native.GlobalCut
 InfiniteEdges = _native.InfiniteEdges
 CutTree = _native.CutTree
+BipartiteMatching = _native.BipartiteMatching
+GeneralMatching = _native.GeneralMatching
+Assignment = _native.Assignment
+HallViolator = _native.HallViolator
+Duals = _native.Duals
+WeightedMatching = _native.WeightedMatching
+LargestWeightedMatching = _native.LargestWeightedMatching
+Barrier = _native.Barrier
 
 __all__ = [
     "INF",
+    "Assignment",
+    "Barrier",
+    "BipartiteMatching",
     "CutTree",
     "Digraph",
+    "Duals",
     "Forest",
+    "GeneralMatching",
     "GlobalCut",
     "Graph",
+    "HallViolator",
     "InfiniteEdges",
     "InfinitePath",
+    "LargestWeightedMatching",
     "MaximumFlow",
+    "WeightedMatching",
     "global_minimum_cut",
+    "maximum_bipartite_matching",
+    "maximum_cardinality_matching",
     "maximum_flow",
+    "maximum_matching",
+    "maximum_weight_matching",
+    "minimum_assignment",
     "minimum_cut_tree",
     "minimum_spanning_forest",
+    "minimum_weight_perfect_matching",
 ]
 
 
@@ -160,3 +186,164 @@ def minimum_cut_tree(graph: Graph, weights: npt.ArrayLike) -> CutTree:
     32 bits.
     """
     return _native.minimum_cut_tree(graph, _cost_array(weights))
+
+
+def maximum_bipartite_matching(graph: Graph, is_right: npt.ArrayLike) -> BipartiteMatching:
+    """Returns a maximum matching of `graph`, from preview Hopcroft-Karp.
+
+    `is_right` holds one `bool` per node, `True` for the right side, and every
+    edge but a self-loop must join the two sides. A disconnected graph may split
+    in any way that fits, and any split gives a matching of the same size.
+    Self-loops are never matched, a matching uses at most one of a set of
+    parallel edges, and isolated nodes stay free.
+
+    `BipartiteMatching.mates` holds, per node, the arc leaving it along its
+    matched edge, or -1 if it is free. `edges` holds the matched edge ids and
+    `cover` a König cover, both in ascending order and as read-only `int64`
+    arrays. The cover has as many nodes as the matching has edges and holds an
+    end of every edge but a self-loop, which proves that no matching is larger.
+
+    Raises `ValueError` if `is_right` is not one-dimensional, if it does not
+    have one flag per node, or if an edge that is not a self-loop has both ends
+    on one side. Raises `TypeError` if `is_right` is not a sequence of `bool`,
+    or if `graph` is a `Digraph`.
+    """
+    return _native.maximum_bipartite_matching(graph, is_right)
+
+
+def maximum_matching(graph: Graph) -> GeneralMatching:
+    """Returns a maximum matching of `graph`, which may be any graph, from
+    preview Edmonds.
+
+    Self-loops are never matched, a matching uses at most one of a set of
+    parallel edges, and isolated nodes stay free.
+
+    `GeneralMatching.mates` holds, per node, the arc leaving it along its
+    matched edge, or -1 if it is free. `edges` holds the matched edge ids and
+    `barrier` the Gallai-Edmonds set, both in ascending order and as read-only
+    `int64` arrays. Through the Tutte-Berge formula the barrier proves that no
+    matching is larger, and it depends on the graph alone, never on which
+    maximum matching came back.
+
+    Raises `TypeError` if `graph` is a `Digraph`.
+    """
+    return _native.maximum_matching(graph)
+
+
+def minimum_assignment(graph: Graph, is_right: npt.ArrayLike, costs: npt.ArrayLike) -> Assignment | HallViolator:
+    """Returns a least-cost assignment of `graph`, from the preview shortest
+    augmenting path solver.
+
+    An assignment is a matching that covers every node of the smaller side, and
+    the left side counts as smaller on a tie. `is_right` holds one `bool` per
+    node, `True` for the right side, as in `maximum_bipartite_matching`. Costs
+    may be negative, and an infinite cost forbids its edge. A self-loop is never
+    chosen, and of parallel edges the cheapest is, with the lowest id on equal
+    costs. Zero nodes on either side give an empty assignment of cost zero.
+
+    `Assignment.edges` holds the chosen edge ids in ascending order as a
+    read-only `int64` array, and `Assignment.cost` is their total, summed in
+    that order, an `int` or a `float` as `costs` chooses. `potentials` holds a
+    potential per node, with the dtype of `costs`, which proves the assignment
+    optimal: on `float64` only when the costs, the potentials and their sums are
+    integers below 2**53. `scans` counts the nodes the searches scanned.
+
+    If no assignment covers the smaller side, the result is a `HallViolator`,
+    whose `nodes` are nodes of that side, in ascending order, with fewer
+    neighbours than members.
+
+    On `float64` the search rounds, so the assignment can be suboptimal. Integer
+    costs stay exact while kM is below 2**53, with k and M as below.
+
+    Raises `ValueError` if `is_right` does not fit `graph`, as in
+    `maximum_bipartite_matching`, if `costs` is not one-dimensional with one
+    cost per edge, if a cost is NaN or negative infinity, even on a self-loop,
+    or if kM is not finite. Here M is the largest magnitude of a finite cost on
+    an edge that is not a self-loop, and k is 16 times the size of the smaller
+    side, rounded up to a power of two, so the largest `int64` magnitude is
+    2**59 - 1 for one node on the smaller side and 2**57 - 1 for three, and
+    -(2**63 - 1) and -(2**63) are refused on any edge but a self-loop. Raises
+    `TypeError` if `is_right` is not a sequence of `bool`, for any other dtype
+    of `costs`, or if `graph` is a `Digraph`.
+    """
+    return _native.minimum_assignment(graph, is_right, _cost_array(costs))
+
+
+def maximum_weight_matching(graph: Graph, weights: npt.ArrayLike) -> WeightedMatching:
+    """Returns a matching of greatest weight of `graph`, of any size, from the
+    preview weighted blossom.
+
+    Weights may be negative or zero, an infinite weight makes its edge absent,
+    and a self-loop is inert, whatever its weight. A matching uses at most one
+    of a set of parallel edges.
+
+    `WeightedMatching.mates` holds, per node, the arc leaving it along its
+    matched edge, or -1 if it is free, and `edges` the matched edge ids in
+    ascending order, both as read-only `int64` arrays. `weight` is their total,
+    summed in that order, an `int` or a `float` as `weights` chooses.
+    `duals` is the certificate that Rust's `check_maximum_weight` takes, and
+    `Duals` describes its arrays.
+
+    On `int64` the matching is exact. On `float64` the solve rounds, so it
+    returns a valid matching that can fall short of the optimum, and its duals
+    prove it only when the weights, the duals and their sums are integers below
+    2**53. Integer weights stay exact while kW, as below, is below 2**53.
+
+    Raises `ValueError` if `weights` is not one-dimensional with one weight per
+    edge, if a weight is NaN or negative infinity, or if kW is not finite. Here
+    W is the largest magnitude of a weight on an edge that is neither infinite
+    nor a self-loop, and k is 16 times the node count, rounded up to a power of
+    two, so the largest `int64` magnitude is 2**58 - 1 on two nodes and
+    2**57 - 1 on three, and -(2**63 - 1) and -(2**63) are refused on any edge
+    but a self-loop. Also raises `ValueError` if `graph` has 2**31 nodes or
+    more, since a blossom needs an id that fits in 32 bits. Raises `TypeError`
+    for any other dtype or if `graph` is a `Digraph`.
+    """
+    return _native.maximum_weight_matching(graph, _cost_array(weights))
+
+
+def maximum_cardinality_matching(graph: Graph, weights: npt.ArrayLike) -> LargestWeightedMatching:
+    """Returns a heaviest matching among the largest of `graph`, from the
+    preview weighted blossom.
+
+    The weights follow the rules of `maximum_weight_matching`, and an infinite
+    weight makes its edge absent, so the size counts finite edges alone.
+
+    `LargestWeightedMatching.matching` is a `WeightedMatching`, as
+    `maximum_weight_matching` describes, whose duals Rust's
+    `check_maximum_cardinality` takes together with `barrier`. `barrier` is the
+    Gallai-Edmonds set of the finite edges, in ascending order as a read-only
+    `int64` array, which proves that no matching of those edges is larger.
+
+    On `int64` the matching is exact. On `float64` it can fall short of the
+    optimum in weight or in size, under the rules of `maximum_weight_matching`.
+
+    Raises `ValueError` and `TypeError` as `maximum_weight_matching` does.
+    """
+    return _native.maximum_cardinality_matching(graph, _cost_array(weights))
+
+
+def minimum_weight_perfect_matching(graph: Graph, weights: npt.ArrayLike) -> WeightedMatching | Barrier:
+    """Returns a perfect matching of least weight of `graph`, or proves that
+    none exists, from the preview weighted blossom.
+
+    A perfect matching covers every node, so a node with only self-loops or
+    infinite edges rules one out, and the graph of no nodes has one, of no
+    edges. The weights otherwise follow the rules of `maximum_weight_matching`.
+
+    The result is a `WeightedMatching`, as `maximum_weight_matching` describes,
+    whose `weight` is the total of the weights as given. Its `duals` are duals
+    of the negated weights, which Rust's `check_minimum_perfect` takes. If no
+    perfect matching exists, the result is a `Barrier`, whose `nodes` are the
+    Gallai-Edmonds set of the finite edges, in ascending order.
+
+    Whether a perfect matching exists is decided by counting alone, so the kind
+    of result is exact on `float64` too, and a `WeightedMatching` is always
+    perfect. On `float64` its weight can fall short of the least, under the
+    rules of `maximum_weight_matching`, and its duals need not certify it.
+
+    Raises `ValueError` and `TypeError` as `maximum_weight_matching` does, and
+    the range applies to the weights as given, before any verdict that no
+    perfect matching exists.
+    """
+    return _native.minimum_weight_perfect_matching(graph, _cost_array(weights))
