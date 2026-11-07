@@ -1,3 +1,4 @@
+#include <campion/graph/Digraph.hpp>
 #include <campion/graph/Float64Forest.hpp>
 #include <campion/graph/ForestError.hpp>
 #include <campion/graph/Graph.hpp>
@@ -6,17 +7,15 @@
 #include <campion/graph/free_functions.hpp>
 
 #include "check.hpp"
+#include "dimacs.hpp"
 
 #include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
-#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
-#include <sstream>
-#include <string>
 #include <vector>
 
 // Only this test's build has this function: see `panic_injection` in src/lib.rs.
@@ -32,39 +31,7 @@ constexpr double infinity = std::numeric_limits<double>::infinity();
 
 static_assert(graph::INF == std::numeric_limits<int64_t>::max());
 
-/// A graph's edges and their weights, as they appear in a DIMACS `p edge` file.
-struct EdgeList {
-    uint32_t node_count = 0;
-    std::vector<uint32_t> sources;
-    std::vector<uint32_t> targets;
-    std::vector<int64_t> weights;
-};
-
-/// Reads a DIMACS `p edge` file, with 0-based ends and a weight of 1 where an
-/// edge has none.
-EdgeList read_edges(const std::string &path) {
-    EdgeList edges;
-    std::ifstream file(path);
-    expect(file.is_open());
-    for (std::string line; std::getline(file, line);) {
-        std::istringstream tokens(line);
-        std::string keyword;
-        tokens >> keyword;
-        if (keyword == "p") {
-            std::string format;
-            tokens >> format >> edges.node_count;
-        } else if (keyword == "e") {
-            uint32_t source = 0;
-            uint32_t target = 0;
-            int64_t weight = 1;
-            tokens >> source >> target >> weight;
-            edges.sources.push_back(source - 1);
-            edges.targets.push_back(target - 1);
-            edges.weights.push_back(weight);
-        }
-    }
-    return edges;
-}
+constexpr const char *tiny_edge_fixture = CAMPION_GRAPH_FIXTURES "/tiny-edge.dimacs";
 
 std::unique_ptr<graph::Graph> build(const EdgeList &edges) {
     return value_of(graph::Graph::create(edges.node_count, edges.sources, edges.targets));
@@ -76,9 +43,9 @@ template <typename Forest> bool has_edges(const Forest &forest, const std::vecto
 }
 
 void solves_the_cli_fixture_with_int64_weights() {
-    const auto edges = read_edges(CAMPION_TINY_EDGE_FIXTURE);
+    const auto edges = read_edges(tiny_edge_fixture);
 
-    const auto forest = value_of(graph::minimum_spanning_forest(*build(edges), edges.weights));
+    const auto forest = value_of(graph::minimum_spanning_forest(*build(edges), edges.costs));
 
     // The command-line test of this fixture expects the same edges and cost.
     expect(has_edges(*forest, {1, 3}));
@@ -86,14 +53,9 @@ void solves_the_cli_fixture_with_int64_weights() {
 }
 
 void solves_the_cli_fixture_with_double_weights() {
-    const auto edges = read_edges(CAMPION_TINY_EDGE_FIXTURE);
-    std::vector<double> weights;
-    weights.reserve(edges.weights.size());
-    for (const int64_t weight : edges.weights) {
-        weights.push_back(weight == graph::INF ? infinity : static_cast<double>(weight));
-    }
+    const auto edges = read_edges(tiny_edge_fixture);
 
-    const auto forest = value_of(graph::minimum_spanning_forest(*build(edges), weights));
+    const auto forest = value_of(graph::minimum_spanning_forest(*build(edges), as_doubles(edges.costs)));
 
     expect(has_edges(*forest, {1, 3}));
     expect(forest->weight() == -2.0);
@@ -107,6 +69,16 @@ void graph_reports_its_size() {
 
     expect(built->node_count() == 4);
     expect(built->edge_count() == 2);
+}
+
+void digraph_reports_its_size() {
+    const std::array<uint32_t, 3> sources{0, 1, 1};
+    const std::array<uint32_t, 3> targets{1, 0, 2};
+
+    const auto built = value_of(graph::Digraph::create(3, sources, targets));
+
+    expect(built->node_count() == 3);
+    expect(built->edge_count() == 3);
 }
 
 void graph_with_no_edges_has_an_empty_forest() {
@@ -125,6 +97,8 @@ void graph_refusals_are_typed() {
 
     expect(graph::Graph::create(2, sources, out_of_range).err() == GraphError::UnknownNode);
     expect(graph::Graph::create(2, sources, one_target).err() == GraphError::EndpointCounts);
+    expect(graph::Digraph::create(2, sources, out_of_range).err() == GraphError::UnknownNode);
+    expect(graph::Digraph::create(2, sources, one_target).err() == GraphError::EndpointCounts);
 }
 
 void forest_refusals_are_typed() {
@@ -162,6 +136,7 @@ int main() try {
     solves_the_cli_fixture_with_int64_weights();
     solves_the_cli_fixture_with_double_weights();
     graph_reports_its_size();
+    digraph_reports_its_size();
     graph_with_no_edges_has_an_empty_forest();
     graph_refusals_are_typed();
     forest_refusals_are_typed();

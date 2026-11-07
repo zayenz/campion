@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::flow`, reached through the facade as
 `campion::graph::flow`, and its id in run records is `graph.dinic`. Python reaches it as
-`campion.graph.maximum_flow`. It has no C++ interface yet.
+`campion.graph.maximum_flow`, and C++ as `campion::graph::Int64FlowWorkspace` and
+`Float64FlowWorkspace`.
 
 ## What it does
 
@@ -243,6 +244,63 @@ one node as both terminals, or capacities past the range. A node id outside 32 b
 array that is not one-dimensional do too. Another dtype raises `TypeError`, as does a
 `graph` of neither kind. The solve releases the GIL and runs to completion, so Ctrl-C has
 no effect until it returns.
+
+## C++
+
+`campion/graph` builds a `Digraph` or a `Graph` from a node count and two spans of edge
+ends, and a flow workspace solves it with Dinic. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/Int64FlowWorkspace.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 5> sources{0, 0, 1, 1, 2};
+const std::array<uint32_t, 5> targets{1, 2, 2, 3, 3};
+const std::array<int64_t, 5> capacities{3, 2, 1, 2, 3};
+
+auto network = graph::Digraph::create(4, sources, targets).ok().value();
+auto workspace = graph::Int64FlowWorkspace::create();
+auto status = workspace->maximum_flow(*network, capacities, 0, 3).ok().value();
+// status is FlowStatus::Optimal, workspace->value() is 5, and workspace->flows()
+// holds 3, 2, 1, 2 and 3.
+```
+
+A workspace is an opaque handle that keeps Rust's `FlowWorkspace` and its last result, so
+a caller can reuse it, and once warmed up it allocates nothing for a network no larger
+than one it has solved. `Int64FlowWorkspace` takes `int64_t` capacities and
+`Float64FlowWorkspace` takes `double` ones, and nothing is converted implicitly.
+`maximum_flow` is overloaded on the graph: a `Digraph` carries flow along each edge, and a
+`Graph` either way. An infinite capacity is `graph::INF` in an `int64_t` span and
+`std::numeric_limits<double>::infinity()` in a `double` span. No call keeps a span.
+
+`maximum_flow` returns a `FlowStatus`. After `Optimal`, the workspace's `flows()`,
+`value()`, `closest_to_source()`, `closest_to_sink()`, `is_cut_unique()` and `phases()`
+are Rust's fields, and `infinite_path()` is empty. After `Infeasible`, only
+`infinite_path()` has meaning: the arc ids of the path, as `uint32_t`, where arc `2e` runs
+along edge `e` from its first end to its second and arc `2e + 1` runs back. The spans stay
+valid until the next solve or until the workspace is destroyed. The results match Rust's
+exactly, and on `double` they round as they do in Rust, so a cut proves the flow maximum
+only as [the `f64` section](#f64) says. C++ has no checker, so to check a flow, use the
+Rust one.
+
+Each refusal is an error result rather than an exception, and leaves the workspace's
+previous result in place:
+
+- `FlowError::CapacityCount`: the span does not have one capacity per edge.
+- `FlowError::InvalidCapacity`: a capacity is NaN, negative infinity or negative, even on
+  a self-loop.
+- `FlowError::UnknownNode`: a terminal is not below the node count.
+- `FlowError::SameTerminals`: the source and the sink are one node.
+- `FlowError::Overflow`: 4T is not finite, with T the total of the finite capacities of
+  edges that are not self-loops, as [Range and errors](#range-and-errors) describes. The
+  largest `int64_t` total accepted is 2⁶¹ − 1, even when the flow would be smaller.
+- `FlowError::Panic`: Campion panicked, which is a bug. The workspace's results have no
+  meaning until its next solve.
+
+`Digraph::create` refuses its input with the `GraphError` values of `Graph::create`, which
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Measured results
 

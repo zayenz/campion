@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::cut`, reached through the facade as
 `campion::graph::cut`, and its id in run records is `graph.stoer_wagner`. Python reaches
-it as `campion.graph.global_minimum_cut`. It has no C++ interface yet.
+it as `campion.graph.global_minimum_cut`, and C++ as `campion::graph::global_minimum_cut`.
 
 ## What it does
 
@@ -200,6 +200,53 @@ up, the wrong number of weights, an invalid weight, fewer than two nodes, or wei
 the range. An array that is not one-dimensional does too. Another dtype raises
 `TypeError`, as does a `Digraph`. The solve releases the GIL and runs to completion, so
 Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::global_minimum_cut` takes a `Graph` and a span of weights. This is the
+instance of the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/Int64CutOutcome.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 7> sources{0, 1, 2, 3, 4, 5, 2};
+const std::array<uint32_t, 7> targets{1, 2, 0, 4, 5, 3, 3};
+const std::array<int64_t, 7> weights{5, 5, 5, 5, 5, 5, 1};
+
+auto triangles = graph::Graph::create(6, sources, targets).ok().value();
+auto found = graph::global_minimum_cut(*triangles, weights).ok().value();
+// found->status() is CutStatus::Optimal, found->value() is 1, and found->side()
+// holds false, false, false, true, true and true.
+```
+
+`global_minimum_cut` is overloaded on the weights: an `int64_t` span gives an
+`Int64CutOutcome`, and a `double` span a `Float64CutOutcome`. Nothing is converted
+implicitly. An infinite weight is `graph::INF` in an `int64_t` span and
+`std::numeric_limits<double>::infinity()` in a `double` span. No call keeps a span.
+
+An outcome's `status()` is a `CutStatus`. After `Optimal`, `side()` is a span of `bool`
+and `value()` the cut's value, both matching Rust's exactly, and `infinite_edges()` is
+empty. On `double` the cut is minimum only up to rounding, as [the `f64` section](#f64)
+says. After `Infeasible`, `infinite_edges()` holds the infinite edges that span the graph,
+in ascending order, `side()` is empty and `value()` is zero. The spans stay valid while
+the outcome lives.
+
+Each refusal is an error result rather than an exception:
+
+- `CutError::WeightCount`: the span does not have one weight per edge.
+- `CutError::InvalidWeight`: a weight is NaN, negative infinity or negative, even on a
+  self-loop.
+- `CutError::TooFewNodes`: the graph has fewer than two nodes.
+- `CutError::Overflow`: 2T is not finite, with T the total of the finite weights of edges
+  that are not self-loops, as [Range and errors](#range-and-errors) describes. The largest
+  `int64_t` total accepted is 2⁶² − 1, even when the cut would be smaller.
+- `CutError::Panic`: Campion panicked, which is a bug.
+
+The solve runs to completion.
 
 ## Measured results
 

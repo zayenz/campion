@@ -3,9 +3,9 @@
 Maturity: preview. The modules are `campion_graph::cut_tree` and
 `campion_graph::connectivity`, reached through the facade as `campion::graph::cut_tree`
 and `campion::graph::connectivity`, and the cut tree's id in run records is
-`graph.cut_tree`. Python reaches the cut tree as `campion.graph.minimum_cut_tree`.
-Disjoint paths and vertex connectivity have no Python interface, and neither has a C++
-interface yet.
+`graph.cut_tree`. Python reaches the cut tree as `campion.graph.minimum_cut_tree`, and
+C++ as `campion::graph::minimum_cut_tree`. Disjoint paths and vertex connectivity have no
+Python or C++ interface.
 
 Only the cut tree is a solver with a command. Disjoint paths and vertex connectivity are
 library building blocks, which [their section](#disjoint-paths-and-vertex-connectivity)
@@ -194,6 +194,53 @@ weights past the range. An array that is not one-dimensional does too, as does a
 outside 32 bits given to `minimum_cut` or `side`. Another dtype raises `TypeError`, as
 does a `Digraph`. The solve releases the GIL and runs to completion, so Ctrl-C has no
 effect until it returns.
+
+## C++
+
+`campion::graph::minimum_cut_tree` takes a `Graph` and a span of weights. This is the
+instance of the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/Int64CutTree.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 7> sources{0, 1, 2, 3, 4, 5, 2};
+const std::array<uint32_t, 7> targets{1, 2, 0, 4, 5, 3, 3};
+const std::array<int64_t, 7> weights{5, 5, 5, 5, 5, 5, 1};
+
+auto triangles = graph::Graph::create(6, sources, targets).ok().value();
+auto tree = graph::minimum_cut_tree(*triangles, weights).ok().value();
+// tree->total() is 41, tree->parents() holds 0, 0, 2, 3 and 3, and
+// tree->minimum_cut(0, 4) is 1.
+```
+
+`minimum_cut_tree` is overloaded on the weights: an `int64_t` span gives an
+`Int64CutTree`, and a `double` span a `Float64CutTree`. Nothing is converted implicitly,
+and no call keeps a span.
+
+A tree holds Rust's tree edges as three spans, `children()`, `parents()` and `values()`,
+whose entry `i` is the tree edge above node `i + 1`. The first two are `uint32_t` and
+`values()` has the weights' type. `total()` is their sum. `minimum_cut(first, second)`
+returns a `std::optional`, and `side(child)` a `std::unique_ptr<Subtree>` whose `flags()`
+say per node whether it is in the subtree of `child`. Where Rust returns `None`, the
+optional is empty and the pointer null. All of these match Rust's exactly, and on `double` they are minimum
+only up to rounding, as [the `f64` section](#f64) says. The spans stay valid while the
+object that returned them lives.
+
+Each refusal is an error result rather than an exception:
+
+- `CutTreeError::WeightCount`: the span does not have one weight per edge.
+- `CutTreeError::InvalidWeight`: a weight is NaN, infinite or negative, even on a
+  self-loop.
+- `CutTreeError::Overflow`: 4T is not finite, with T the total of the weights of edges
+  that are not self-loops, as [Range and errors](#range-and-errors) describes. The largest
+  `int64_t` total accepted is 2⁶¹ − 1.
+- `CutTreeError::Panic`: Campion panicked, which is a bug.
+
+The solve runs to completion.
 
 ## Disjoint paths and vertex connectivity
 

@@ -27,7 +27,7 @@ namespace capi {
 
 namespace campion::graph {
 /**
- * Why `Graph::create` refused its input.
+ * Why `Graph::create` or `Digraph::create` refused its input.
  */
 class GraphError {
 public:
