@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::spanning`, reached through the
 facade as `campion::graph::spanning`, and its id in run records is
-`graph.kruskal`. It has no Python or C++ interface yet.
+`graph.kruskal`. Python reaches it as `campion.graph.minimum_spanning_forest`. It
+has no C++ interface yet.
 
 ## What it does
 
@@ -145,6 +146,40 @@ assert_eq!(forest.weight, 3);
 let claimed = Solution::new(forest.edges, forest.weight).unwrap();
 assert_eq!(Instance::new(&triangle, &weights)?.check(&claimed), Ok(()));
 ```
+
+## Python
+
+`campion.graph` builds a graph from a node count and two arrays of edge ends, and
+solves it with Kruskal. This is the instance of the Rust example:
+
+```python
+from campion import graph
+
+triangle = graph.Graph(3, [0, 1, 2], [1, 2, 0])
+
+forest = graph.minimum_spanning_forest(triangle, [4, 1, 2])
+print(forest.edges, forest.weight)
+```
+
+```text
+[1 2] 3
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. The dtype
+of the weights chooses the cost type, which must be `int64` or `float64` in the
+machine's byte order, and nothing is cast implicitly. A list becomes the array NumPy gives it. To forbid an
+edge, use `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+`forest.edges` is a read-only `int64` array, in ascending order, and
+`forest.weight` is an `int` or a `float`. The edges match Rust's exactly. A
+`float64` total is rounded as it is in Rust, in edge id order.
+
+Everything that Rust refuses raises `ValueError`: an unknown node, ends that do
+not pair up, the wrong number of weights, an invalid weight or a total that
+overflows. An array of more than one dimension does too. Another dtype raises
+`TypeError`. The solve releases the GIL and runs to completion, so Ctrl-C has no
+effect until it returns. `campion.graph` offers Kruskal alone, since Filter-Kruskal
+and Prim return the same forest.
 
 ## Measured results
 

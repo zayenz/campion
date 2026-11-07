@@ -2,11 +2,15 @@
 
 use pyo3::prelude::*;
 
+mod graph;
 mod pbqp;
 
 #[pymodule(gil_used = false)]
 mod _campion {
     use pyo3::prelude::*;
+
+    #[pymodule_export]
+    use crate::graph::graph;
 
     #[pymodule_export]
     use crate::pbqp::pbqp;
