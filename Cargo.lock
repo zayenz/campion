@@ -176,6 +176,7 @@ dependencies = [
  "campion-core",
  "campion-graph",
  "campion-pbqp",
+ "campion-testkit",
  "diplomat",
  "diplomat-runtime",
 ]

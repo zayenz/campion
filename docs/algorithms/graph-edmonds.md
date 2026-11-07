@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::matching`, reached through the facade
 as `campion::graph::matching`, and its id in run records is `graph.edmonds`. Python
-reaches it as `campion.graph.maximum_matching`. It has no C++ interface yet.
+reaches it as `campion.graph.maximum_matching`, and C++ as
+`campion::graph::GeneralMatchingWorkspace`.
 
 ## What it does
 
@@ -202,6 +203,46 @@ node or ends that do not pair up. A node id outside 32 bits and an array that is
 one-dimensional do too. A `Digraph` raises `TypeError`. The solve releases the GIL and
 runs to completion, so Ctrl-C has no effect until it returns. Python has no workspace or
 warm start.
+
+## C++
+
+`campion/graph` builds a `Graph` from a node count and two spans of edge ends, and a
+`GeneralMatchingWorkspace` solves it with Edmonds' algorithm. This is the instance of the
+Rust example:
+
+```cpp
+#include <campion/graph/GeneralMatchingWorkspace.hpp>
+#include <campion/graph/Graph.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 4> sources{0, 1, 2, 2};
+const std::array<uint32_t, 4> targets{1, 2, 0, 3};
+
+auto triangle = graph::Graph::create(4, sources, targets).ok().value();
+auto workspace = graph::GeneralMatchingWorkspace::create();
+workspace->maximum_matching(*triangle);
+// workspace->edges() holds 0 and 3, workspace->mates() 0, 1, 6 and 7, and
+// workspace->barrier() is empty.
+```
+
+A workspace is an opaque handle that keeps Rust's `GeneralMatchingWorkspace` and its last
+result, so a caller can reuse it, and once warmed up it allocates nothing for a graph with
+no more nodes and no more edges than one it has solved.
+
+After a solve, the workspace's `mates()`, `edges()`, `barrier()`, `searches()` and
+`blossoms()` are Rust's. `mates()` is a span of `int64_t` arc ids, where arc `2e` runs
+along edge `e` from its first end to its second and arc `2e + 1` runs back, and -1 marks a
+free node. `edges()` and `barrier()` are spans of `uint32_t` ids in ascending order. The
+spans stay valid until the next solve or until the workspace is destroyed. Before the
+first solve they are empty. The results match Rust's exactly. C++ has no checker, so to
+check a barrier, use the Rust one.
+
+Every graph has a maximum matching, so `maximum_matching` refuses nothing. It returns an
+error result only as `MatchingError::Panic`, when Campion panicked, which is a bug, and
+the workspace's results then have no meaning until its next solve. `Graph::create`
+refuses its input with the `GraphError` values that [Kruskal's page](graph-kruskal.md#c)
+lists. The solve runs to completion. C++ has no warm start.
 
 ## Measured results
 

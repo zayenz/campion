@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::assignment`, reached through the facade
 as `campion::graph::assignment`, and its id in run records is `graph.assignment`. Python
-reaches its sparse form as `campion.graph.minimum_assignment`. It has no C++ interface
-yet.
+reaches its sparse form as `campion.graph.minimum_assignment`, and C++ as
+`campion::graph::minimum_assignment`.
 
 ## What it does
 
@@ -239,6 +239,60 @@ cost, or costs past [the range](#range-and-errors). A node id outside 32 bits an
 array that is not one-dimensional do too. Another dtype raises `TypeError`, as do sides
 that are not a sequence of `bool` and a `Digraph`. The solve releases the GIL and runs to
 completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion/graph` builds a `Graph` from a node count and two spans of edge ends, and
+`minimum_assignment` solves it, given the sides and a cost per edge. This is the instance
+of the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/Int64AssignmentOutcome.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 4> sources{0, 0, 1, 1};
+const std::array<uint32_t, 4> targets{2, 3, 2, 3};
+const std::array<bool, 4> is_right{false, false, true, true};
+const std::array<int64_t, 4> costs{1, 2, 1, 9};
+
+auto bipartite = graph::Graph::create(4, sources, targets).ok().value();
+auto found = graph::minimum_assignment(*bipartite, is_right, costs).ok().value();
+// found->status() is AssignmentStatus::Optimal, found->cost() is 3, and
+// found->edges() holds 1 and 2.
+```
+
+C++ has the sparse form only. `is_right` holds one `bool` per node, `true` for the right
+side. An `int64_t` cost span returns an `Int64AssignmentOutcome`, and a `double` span a
+`Float64AssignmentOutcome`, and nothing is converted implicitly. An infinite cost is
+`graph::INF` in an `int64_t` span and `std::numeric_limits<double>::infinity()` in a
+`double` span. No call keeps a span.
+
+The outcome's `status()` is an `AssignmentStatus`. After `Optimal`, its `edges()`,
+`potentials()`, `cost()` and `scans()` are Rust's fields, with the edges as `uint32_t`
+ids, and `violator()` is empty. After `Infeasible`, only `violator()` has meaning: Rust's
+`violator`, as `uint32_t` ids. The spans stay valid while the outcome lives. The results
+match Rust's exactly, and on `double` they round as they do in Rust, so the assignment
+can be suboptimal and the potentials prove it only as [the `f64` section](#f64) says. C++
+has no checker, so to check an assignment, use the Rust one.
+
+Each refusal is an error result rather than an exception. The sides are checked before
+the costs.
+
+- `AssignmentError::FlagCount`: `is_right` does not have one flag per node.
+- `AssignmentError::EdgeInsideSide`: an edge other than a self-loop has both ends on one
+  side, even if its cost is infinite.
+- `AssignmentError::CostCount`: the cost span does not have one cost per edge.
+- `AssignmentError::InvalidCost`: a cost is NaN or negative infinity, even on a
+  self-loop.
+- `AssignmentError::Overflow`: costs past [the range](#range-and-errors), whose largest
+  `int64_t` magnitude is 2⁵⁹ − 1 for one node on the smaller side.
+- `AssignmentError::Panic`: Campion panicked, which is a bug.
+
+`Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Measured results
 

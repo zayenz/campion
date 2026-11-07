@@ -1,15 +1,18 @@
 //! The `campion::graph` part of the bridge.
 //!
-//! Node, edge and arc ids cross as plain `uint32_t` values. Each cost type has its
-//! own result types, and each solve is overloaded on the cost span.
+//! Node, edge and arc ids cross as plain `uint32_t` values, and a mate crosses as an
+//! `int64_t` arc id, with -1 for a free node, because every `uint32_t` is an arc id.
+//! Each cost type has its own result types, and each solve is overloaded on the cost
+//! span.
 //!
 //! Every result is the one Rust computes, by the same arithmetic in the same order,
-//! so it matches Rust's exactly for both cost types. On `i64` it is exact. On `f64`
-//! it rounds as Rust's does: a forest total is exact when the forest's weights are
-//! integers whose magnitudes sum to less than 2^53, and the flow and cut pages say
-//! when their values are exact and their cuts minimum.
+//! so it matches Rust's exactly for both cost types. On `i64` it is exact, and so is
+//! every matching that weighs nothing. On `f64` it rounds as Rust's does: a forest
+//! total is exact when the forest's weights are integers whose magnitudes sum to less
+//! than 2^53, and the flow, cut, assignment and weighted matching pages say when their
+//! values are exact and their results optimal.
 
-use campion_graph::{EdgeId, cut, cut_tree, flow, spanning};
+use campion_graph::{ArcId, EdgeId, NodeId, assignment, cut, cut_tree, flow, matching, spanning};
 
 impl From<campion_graph::GraphError> for ffi::GraphError {
     fn from(error: campion_graph::GraphError) -> Self {
@@ -99,6 +102,151 @@ fn solve_flow<C: campion_core::Cost>(
     }
 }
 
+impl From<campion_graph::SidesError> for ffi::SidesError {
+    fn from(error: campion_graph::SidesError) -> Self {
+        use campion_graph::SidesError as Refusal;
+
+        match error {
+            Refusal::NodeCount { .. } => Self::FlagCount,
+            Refusal::EdgeInsideSide { .. } => Self::EdgeInsideSide,
+            Refusal::View(_) => unreachable!("no view crosses the bridge"),
+        }
+    }
+}
+
+impl From<assignment::AssignmentError> for ffi::AssignmentError {
+    fn from(error: assignment::AssignmentError) -> Self {
+        use assignment::AssignmentError as Refusal;
+        use campion_graph::SidesError;
+
+        match error {
+            Refusal::CostCount { .. } => Self::CostCount,
+            Refusal::InvalidCost { .. } => Self::InvalidCost,
+            Refusal::Sides(SidesError::NodeCount { .. }) => Self::FlagCount,
+            Refusal::Sides(SidesError::EdgeInsideSide { .. }) => Self::EdgeInsideSide,
+            Refusal::Sides(SidesError::View(_)) => unreachable!("no view crosses the bridge"),
+            Refusal::TooManyNodes { .. } => unreachable!("only a cost matrix can have too many nodes"),
+            Refusal::Overflow => Self::Overflow,
+        }
+    }
+}
+
+impl From<matching::WeightError> for ffi::WeightError {
+    fn from(error: matching::WeightError) -> Self {
+        use matching::WeightError as Refusal;
+
+        match error {
+            Refusal::WeightCount { .. } => Self::WeightCount,
+            Refusal::InvalidWeight { .. } => Self::InvalidWeight,
+            Refusal::Overflow => Self::Overflow,
+        }
+    }
+}
+
+/// Returns node ids as the `uint32_t` values C++ reads.
+fn node_ids(nodes: &[NodeId]) -> Vec<u32> {
+    nodes.iter().map(|node| node.index() as u32).collect()
+}
+
+/// Returns a mate as the `int64_t` arc id C++ reads, or -1 for a free node.
+fn mate_id(mate: &Option<ArcId>) -> i64 {
+    mate.map_or(-1, |arc| arc.index() as i64)
+}
+
+/// Copies `nodes` into `buffer`, which keeps room for `capacity` of them, so that a
+/// later copy of no more allocates nothing.
+fn copy_nodes(buffer: &mut Vec<u32>, nodes: &[NodeId], capacity: usize) {
+    buffer.clear();
+    buffer.reserve(capacity);
+    buffer.extend(nodes.iter().map(|node| node.index() as u32));
+}
+
+/// The mates and edges of a workspace's matching, copied into buffers that it reuses.
+#[derive(Default)]
+struct MatchingArrays {
+    mates: Vec<i64>,
+    edges: Vec<u32>,
+}
+
+impl MatchingArrays {
+    /// Copies a matching of `mates.len()` nodes in. A matching has at most one edge per
+    /// two nodes, so keeping room for that many lets a later copy of a matching of no
+    /// more nodes allocate nothing.
+    fn copy(&mut self, mates: &[Option<ArcId>], edges: &[EdgeId]) {
+        self.mates.clear();
+        self.mates.reserve(mates.len());
+        self.mates.extend(mates.iter().map(mate_id));
+        self.edges.clear();
+        self.edges.reserve(mates.len() / 2);
+        self.edges.extend(edges.iter().map(|edge| edge.index() as u32));
+    }
+}
+
+/// Returns whether the weighted blossom can solve a graph of `node_count` nodes. Rust
+/// panics on a larger one, because a blossom needs an id that fits in a `u32`.
+fn fits_blossom_ids(node_count: u32) -> bool {
+    node_count < 1 << 31
+}
+
+/// Refuses a graph too large for the weighted blossom, before Rust panics on it.
+fn confirm_blossom_ids(graph: &campion_graph::Graph) -> Result<(), ffi::WeightError> {
+    if fits_blossom_ids(graph.node_count()) {
+        Ok(())
+    } else {
+        Err(ffi::WeightError::TooManyNodes)
+    }
+}
+
+/// Copies the last result of `solver` into `matching` and `barrier`. A barrier has
+/// as many nodes as the matching has edges, at most, so it keeps room for that many.
+fn copy_weighted<C: campion_core::HalvableCost>(
+    solver: &matching::WeightedMatchingWorkspace<C>,
+    matching: &mut MatchingArrays,
+    barrier: &mut Vec<u32>,
+) {
+    matching.copy(solver.mates(), solver.edges());
+    copy_nodes(barrier, solver.barrier(), solver.mates().len() / 2);
+}
+
+/// The duals of a weighted matching, flattened into arrays. Blossom `i` holds the
+/// nodes `blossom_nodes[blossom_offsets[i]..blossom_offsets[i + 1]]`.
+#[derive(Clone)]
+struct FlatDuals<C> {
+    doubled_nodes: Vec<C>,
+    blossom_nodes: Vec<u32>,
+    blossom_offsets: Vec<usize>,
+    blossom_duals: Vec<C>,
+}
+
+impl<C> FlatDuals<C> {
+    /// Returns the duals of no nodes and no blossoms.
+    fn empty() -> Self {
+        let none = matching::Duals {
+            doubled_nodes: Vec::new(),
+            blossoms: Vec::new(),
+        };
+        none.into()
+    }
+}
+
+impl<C> From<matching::Duals<C>> for FlatDuals<C> {
+    fn from(duals: matching::Duals<C>) -> Self {
+        let mut flat = Self {
+            doubled_nodes: duals.doubled_nodes,
+            blossom_nodes: Vec::new(),
+            blossom_offsets: vec![0],
+            blossom_duals: Vec::with_capacity(duals.blossoms.len()),
+        };
+        for blossom in duals.blossoms {
+            flat.blossom_nodes
+                .extend(blossom.nodes.iter().map(|node| node.index() as u32));
+            flat.blossom_offsets.push(flat.blossom_nodes.len());
+            flat.blossom_duals.push(blossom.dual);
+        }
+        flat
+    }
+}
+
 #[diplomat::bridge]
 #[allow(
     clippy::needless_lifetimes,
@@ -108,10 +256,15 @@ fn solve_flow<C: campion_core::Cost>(
 #[diplomat::attr(auto, namespace = "graph")]
 pub mod ffi {
     use campion_core::Cost;
+    use campion_graph::assignment::AssignmentOutcome;
     use campion_graph::cut::CutOutcome;
-    use campion_graph::{NodeId, cut, cut_tree, flow, spanning};
+    use campion_graph::matching::PerfectMatchingOutcome;
+    use campion_graph::{NodeId, Sides, assignment, cut, cut_tree, flow, matching, spanning};
 
-    use super::{edge_ids, solve_flow};
+    use super::{
+        FlatDuals, MatchingArrays, confirm_blossom_ids, copy_nodes, copy_weighted, edge_ids, mate_id, node_ids,
+        solve_flow,
+    };
     use crate::guarded;
 
     /// Why `Graph::create` or `Digraph::create` refused its input.
@@ -217,6 +370,90 @@ pub mod ffi {
         Overflow,
         /// Campion panicked, which is a bug.
         Panic,
+    }
+
+    /// Why `MatchingWorkspace::maximum_bipartite_matching` refused its sides. The
+    /// workspace keeps its previous result, except after `Panic`.
+    pub enum SidesError {
+        /// `is_right` does not have one flag per node.
+        FlagCount,
+        /// An edge other than a self-loop has both ends on one side.
+        EdgeInsideSide,
+        /// Campion panicked, which is a bug. The workspace's results have no
+        /// meaning until its next solve.
+        Panic,
+    }
+
+    /// Why `GeneralMatchingWorkspace::maximum_matching` returned no matching. Every
+    /// graph has one, so only a bug can cause this.
+    pub enum MatchingError {
+        /// Campion panicked, which is a bug. The workspace's results have no
+        /// meaning until its next solve.
+        Panic,
+    }
+
+    /// Why `minimum_assignment` returned no outcome. The sides are checked before the
+    /// costs.
+    pub enum AssignmentError {
+        /// The cost span does not have one cost per edge.
+        CostCount,
+        /// A cost is NaN or negative infinity, even on a self-loop.
+        InvalidCost,
+        /// `is_right` does not have one flag per node.
+        FlagCount,
+        /// An edge other than a self-loop has both ends on one side, even if its cost
+        /// is infinite.
+        EdgeInsideSide,
+        /// With r the node count of the smaller side, k 16r rounded up to a power of
+        /// two, and M the largest magnitude of a finite cost on an edge that is not a
+        /// self-loop, kM is not finite. So the largest `int64_t` magnitude accepted is
+        /// 2^59 - 1 when r is 0 or 1, 2^58 - 1 when it is 2 and 2^57 - 1 when it is 3
+        /// or 4, and `INT64_MIN` and `-INT64_MAX` are refused, even when the optimum
+        /// would fit.
+        Overflow,
+        /// Campion panicked, which is a bug.
+        Panic,
+    }
+
+    /// How a minimum assignment ended.
+    pub enum AssignmentStatus {
+        /// The outcome holds an assignment of least cost, up to rounding on `double`.
+        Optimal,
+        /// No assignment covers the smaller side, and the outcome holds a Hall
+        /// violator.
+        Infeasible,
+    }
+
+    /// Why a weighted matching refused its input. A workspace keeps its previous
+    /// result, except after `Panic`.
+    pub enum WeightError {
+        /// The weight span does not have one weight per edge.
+        WeightCount,
+        /// A weight is NaN or negative infinity, even on a self-loop.
+        InvalidWeight,
+        /// With n the node count, k 16n rounded up to a power of two, and W the
+        /// largest magnitude of a finite weight on an edge that is not a self-loop, kW
+        /// is not finite. So the largest `int64_t` magnitude accepted is 2^58 - 1 on
+        /// two nodes and 2^57 - 1 on three or four, and `INT64_MIN` and `-INT64_MAX`
+        /// are refused. `minimum_weight_perfect_matching` applies this before it looks
+        /// for a perfect matching.
+        Overflow,
+        /// The graph has 2^31 nodes or more, because a blossom needs an id that fits in
+        /// a `uint32_t`. Rust panics on such a graph, so the bridge refuses it first.
+        TooManyNodes,
+        /// Campion panicked, which is a bug. A workspace's results have no meaning
+        /// until its next solve.
+        Panic,
+    }
+
+    /// How a minimum weight perfect matching ended.
+    pub enum PerfectMatchingStatus {
+        /// The outcome holds a perfect matching of least weight, up to rounding on
+        /// `double`.
+        Optimal,
+        /// No matching of the finite edges covers every node, and the outcome holds a
+        /// Gallai-Edmonds set that proves it.
+        Infeasible,
     }
 
     /// An undirected multigraph, which never changes once it is built.
@@ -559,6 +796,432 @@ pub mod ffi {
         };
     }
 
+    /// The buffers of Hopcroft-Karp and its last result, reused between solves. Once
+    /// warmed up, it allocates nothing for a graph with no more nodes and no more
+    /// edges than one it has solved. Before the first solve every result is empty or
+    /// zero.
+    #[diplomat::opaque_mut]
+    pub struct MatchingWorkspace {
+        solver: matching::MatchingWorkspace,
+        /// The last split checked, kept for its buffer, even after a refusal.
+        sides: Option<Sides>,
+        matching: MatchingArrays,
+        cover: Vec<u32>,
+    }
+
+    impl MatchingWorkspace {
+        pub fn create() -> Box<MatchingWorkspace> {
+            Box::new(MatchingWorkspace {
+                solver: matching::MatchingWorkspace::new(),
+                sides: None,
+                matching: MatchingArrays::default(),
+                cover: Vec::new(),
+            })
+        }
+
+        /// Finds a maximum matching of the bipartite `graph` with Hopcroft-Karp.
+        /// `is_right` has one flag per node, true for the right side.
+        pub fn maximum_bipartite_matching(&mut self, graph: &Graph, is_right: &[bool]) -> Result<(), SidesError> {
+            guarded(SidesError::Panic, || {
+                match self.sides.as_mut() {
+                    Some(sides) => sides.replace(&graph.0, is_right)?,
+                    None => self.sides = Some(Sides::new(&graph.0, is_right.to_vec())?),
+                }
+                let sides = self.sides.as_ref().expect("a split was just checked");
+                let solved = self.solver.maximum_bipartite(&graph.0, sides);
+                solved.expect("the sides were just checked against this graph");
+                self.matching.copy(self.solver.mates(), self.solver.edges());
+                // A König cover has as many nodes as the matching has edges.
+                copy_nodes(&mut self.cover, self.solver.cover(), is_right.len() / 2);
+                Ok(())
+            })
+        }
+
+        /// Per node, the arc id of its mate, or -1 if it is free. Arc `2e` runs
+        /// along edge `e` from its first end to its second, and arc `2e + 1` runs
+        /// back.
+        pub fn mates<'a>(&'a self) -> &'a [i64] {
+            &self.matching.mates
+        }
+
+        /// The matched edges, in ascending id order.
+        pub fn edges<'a>(&'a self) -> &'a [u32] {
+            &self.matching.edges
+        }
+
+        /// A König cover, in ascending id order: as many nodes as `edges`, with an end
+        /// of every edge other than a self-loop among them, which proves the matching
+        /// maximum.
+        pub fn cover<'a>(&'a self) -> &'a [u32] {
+            &self.cover
+        }
+
+        /// How many search phases the last solve ran.
+        pub fn phases(&self) -> u32 {
+            self.solver.phases()
+        }
+
+        /// How many augmenting path searches the last solve ran.
+        pub fn searches(&self) -> u64 {
+            self.solver.searches()
+        }
+    }
+
+    /// The buffers of Edmonds' algorithm and its last result, reused between solves.
+    /// Once warmed up, it allocates nothing for a graph with no more nodes and no
+    /// more edges than one it has solved. Before the first solve every result is
+    /// empty or zero.
+    #[diplomat::opaque_mut]
+    pub struct GeneralMatchingWorkspace {
+        solver: matching::GeneralMatchingWorkspace,
+        matching: MatchingArrays,
+        barrier: Vec<u32>,
+    }
+
+    impl GeneralMatchingWorkspace {
+        pub fn create() -> Box<GeneralMatchingWorkspace> {
+            Box::new(GeneralMatchingWorkspace {
+                solver: matching::GeneralMatchingWorkspace::new(),
+                matching: MatchingArrays::default(),
+                barrier: Vec::new(),
+            })
+        }
+
+        /// Finds a maximum matching of `graph`, which may be any graph, with
+        /// Edmonds' algorithm.
+        pub fn maximum_matching(&mut self, graph: &Graph) -> Result<(), MatchingError> {
+            guarded(MatchingError::Panic, || {
+                self.solver.maximum(&graph.0);
+                self.matching.copy(self.solver.mates(), self.solver.edges());
+                // Every node of the barrier is matched to a node outside it.
+                let capacity = self.matching.mates.len() / 2;
+                copy_nodes(&mut self.barrier, self.solver.barrier(), capacity);
+                Ok(())
+            })
+        }
+
+        /// Per node, the arc id of its mate, or -1 if it is free, as
+        /// `MatchingWorkspace::mates` describes.
+        pub fn mates<'a>(&'a self) -> &'a [i64] {
+            &self.matching.mates
+        }
+
+        /// The matched edges, in ascending id order.
+        pub fn edges<'a>(&'a self) -> &'a [u32] {
+            &self.matching.edges
+        }
+
+        /// The Gallai-Edmonds set A, in ascending id order: the nodes outside the set
+        /// D of nodes that some maximum matching leaves free, with a neighbour in D.
+        /// It proves the matching maximum, and it depends only on the graph.
+        pub fn barrier<'a>(&'a self) -> &'a [u32] {
+            &self.barrier
+        }
+
+        /// How many alternating trees the last solve grew.
+        pub fn searches(&self) -> u64 {
+            self.solver.searches()
+        }
+
+        /// How many blossoms the last solve closed.
+        pub fn blossoms(&self) -> u64 {
+            self.solver.blossoms()
+        }
+    }
+
+    #[diplomat::macro_rules]
+    macro_rules! bind_assignment {
+        ($cost:ty, $outcome:ident, $solve:ident) => {
+            /// The outcome of a minimum assignment. After an optimal solve, `violator`
+            /// is empty. After an infeasible one, only `violator` has meaning.
+            ///
+            /// On `double` the search rounds as Rust's does, so the assignment is
+            /// complete but may not be of least cost. It is, and its cost is exact,
+            /// when the costs are integers and kM, with k and M as
+            /// `AssignmentError::Overflow` defines them, is below 2^53.
+            #[diplomat::opaque]
+            pub struct $outcome {
+                status: AssignmentStatus,
+                edges: Vec<u32>,
+                potentials: Vec<$cost>,
+                cost: $cost,
+                scans: u64,
+                violator: Vec<u32>,
+            }
+
+            impl $outcome {
+                pub fn status(&self) -> AssignmentStatus {
+                    self.status
+                }
+
+                /// The chosen edges, in ascending id order.
+                pub fn edges<'a>(&'a self) -> &'a [u32] {
+                    &self.edges
+                }
+
+                /// Per node, its potential, which proves the assignment of least cost,
+                /// on `double` only as the outcome says.
+                pub fn potentials<'a>(&'a self) -> &'a [$cost] {
+                    &self.potentials
+                }
+
+                /// The total cost of `edges`, summed in ascending id order.
+                pub fn cost(&self) -> $cost {
+                    self.cost
+                }
+
+                /// How many nodes the searches scanned.
+                pub fn scans(&self) -> u64 {
+                    self.scans
+                }
+
+                /// Nodes of the smaller side, in ascending id order, with fewer
+                /// neighbours than members.
+                pub fn violator<'a>(&'a self) -> &'a [u32] {
+                    &self.violator
+                }
+            }
+
+            /// Finds an assignment of least cost of the bipartite `graph`, which covers
+            /// every node of its smaller side, the left one on a tie. `is_right` has one
+            /// flag per node, true for the right side, and `costs` has one cost per
+            /// edge, indexed by edge id. An infinite cost forbids its edge.
+            #[diplomat::attr(cpp, rename = "minimum_assignment")]
+            pub fn $solve(graph: &Graph, is_right: &[bool], costs: &[$cost]) -> Result<Box<$outcome>, AssignmentError> {
+                guarded(AssignmentError::Panic, || {
+                    let sides = Sides::new(&graph.0, is_right.to_vec()).map_err(assignment::AssignmentError::Sides)?;
+                    let outcome = match assignment::minimum_assignment(&graph.0, &sides, costs)? {
+                        AssignmentOutcome::Optimal(found) => $outcome {
+                            status: AssignmentStatus::Optimal,
+                            edges: edge_ids(&found.edges),
+                            potentials: found.potentials,
+                            cost: found.cost,
+                            scans: found.scans,
+                            violator: Vec::new(),
+                        },
+                        AssignmentOutcome::Infeasible { violator } => $outcome {
+                            status: AssignmentStatus::Infeasible,
+                            edges: Vec::new(),
+                            potentials: Vec::new(),
+                            cost: <$cost as Cost>::ZERO,
+                            scans: 0,
+                            violator: node_ids(&violator),
+                        },
+                    };
+                    Ok(Box::new(outcome))
+                })
+            }
+        };
+    }
+
+    #[diplomat::macro_rules]
+    macro_rules! bind_weighted_matching {
+        ($cost:ty, $duals:ident, $workspace:ident, $outcome:ident, $solve:ident) => {
+            /// The duals of a weighted matching. Blossom `i` holds the nodes
+            /// `blossom_nodes()[blossom_offsets()[i]]` up to, but not including,
+            /// `blossom_nodes()[blossom_offsets()[i + 1]]`, those of the blossoms
+            /// inside it included.
+            #[diplomat::opaque]
+            pub struct $duals(FlatDuals<$cost>);
+
+            impl $duals {
+                /// Per node, twice its dual, so that half-integer duals of integer
+                /// weights stay exact.
+                pub fn doubled_nodes<'a>(&'a self) -> &'a [$cost] {
+                    &self.0.doubled_nodes
+                }
+
+                pub fn blossom_nodes<'a>(&'a self) -> &'a [u32] {
+                    &self.0.blossom_nodes
+                }
+
+                /// One offset per blossom and one more, starting with 0.
+                pub fn blossom_offsets<'a>(&'a self) -> &'a [usize] {
+                    &self.0.blossom_offsets
+                }
+
+                /// Per blossom, its dual, which is not doubled.
+                pub fn blossom_duals<'a>(&'a self) -> &'a [$cost] {
+                    &self.0.blossom_duals
+                }
+            }
+
+            /// The buffers of the weighted blossom and its last result, reused
+            /// between solves. Once a solve of the same kind has warmed it up, a solve
+            /// allocates nothing for a graph with no more nodes and no more edges than
+            /// one it has solved. Before the first solve every result is empty or zero.
+            ///
+            /// An infinite weight makes its edge absent, and a self-loop is inert. On
+            /// `double` the solve rounds as Rust's does, so the matching is valid but
+            /// can fall short of the optimum, in weight or in size. It is optimal, and
+            /// its weight exact, when the weights are integers and kW, with k and W as
+            /// `WeightError::Overflow` defines them, is below 2^53.
+            #[diplomat::opaque_mut]
+            pub struct $workspace {
+                solver: matching::WeightedMatchingWorkspace<$cost>,
+                matching: MatchingArrays,
+                barrier: Vec<u32>,
+            }
+
+            impl $workspace {
+                pub fn create() -> Box<$workspace> {
+                    Box::new($workspace {
+                        solver: matching::WeightedMatchingWorkspace::new(),
+                        matching: MatchingArrays::default(),
+                        barrier: Vec::new(),
+                    })
+                }
+
+                /// Finds a matching of greatest weight, of any size. `weights` has one
+                /// weight per edge, indexed by edge id, and may be negative.
+                pub fn maximum_weight_matching(&mut self, graph: &Graph, weights: &[$cost]) -> Result<(), WeightError> {
+                    guarded(WeightError::Panic, || {
+                        confirm_blossom_ids(&graph.0)?;
+                        self.solver.maximum_weight(&graph.0, weights)?;
+                        copy_weighted(&self.solver, &mut self.matching, &mut self.barrier);
+                        Ok(())
+                    })
+                }
+
+                /// Finds a heaviest matching among those with the most finite edges,
+                /// as `maximum_weight_matching` takes its weights.
+                pub fn maximum_cardinality_matching(
+                    &mut self,
+                    graph: &Graph,
+                    weights: &[$cost],
+                ) -> Result<(), WeightError> {
+                    guarded(WeightError::Panic, || {
+                        confirm_blossom_ids(&graph.0)?;
+                        self.solver.maximum_cardinality(&graph.0, weights)?;
+                        copy_weighted(&self.solver, &mut self.matching, &mut self.barrier);
+                        Ok(())
+                    })
+                }
+
+                /// Per node, the arc id of its mate, or -1 if it is free, as
+                /// `MatchingWorkspace::mates` describes.
+                pub fn mates<'a>(&'a self) -> &'a [i64] {
+                    &self.matching.mates
+                }
+
+                /// The matched edges, in ascending id order.
+                pub fn edges<'a>(&'a self) -> &'a [u32] {
+                    &self.matching.edges
+                }
+
+                /// The total weight of `edges`, summed in ascending id order.
+                pub fn weight(&self) -> $cost {
+                    self.solver.weight()
+                }
+
+                /// The Gallai-Edmonds set of the finite edges, in ascending id order,
+                /// which proves that no matching of them is larger. It is empty after
+                /// `maximum_weight_matching`.
+                pub fn barrier<'a>(&'a self) -> &'a [u32] {
+                    &self.barrier
+                }
+
+                /// The duals of the last solve, which with the barrier prove the
+                /// matching optimal, on `double` only when the weights, the duals and
+                /// their sums are integers below 2^53. This allocates, and a solve does
+                /// not.
+                pub fn duals(&self) -> Box<$duals> {
+                    Box::new($duals(self.solver.duals().into()))
+                }
+
+                /// How many stages the last solve ran.
+                pub fn stages(&self) -> u64 {
+                    self.solver.stages()
+                }
+
+                /// How many blossoms the last solve closed.
+                pub fn blossoms(&self) -> u64 {
+                    self.solver.blossoms()
+                }
+            }
+
+            /// The outcome of a minimum weight perfect matching. After an optimal
+            /// solve, `barrier` is empty. After an infeasible one, only `barrier` has
+            /// meaning.
+            ///
+            /// The status is exact on `double` too, because it counts nodes, and an
+            /// optimal matching is always perfect. On `double` its weight can fall
+            /// short of the least, as the workspace says, and where rounding left the
+            /// solve short of perfect, its duals need not prove the matching.
+            #[diplomat::opaque]
+            pub struct $outcome {
+                status: PerfectMatchingStatus,
+                mates: Vec<i64>,
+                edges: Vec<u32>,
+                weight: $cost,
+                duals: FlatDuals<$cost>,
+                barrier: Vec<u32>,
+            }
+
+            impl $outcome {
+                pub fn status(&self) -> PerfectMatchingStatus {
+                    self.status
+                }
+
+                /// Per node, the arc id of its mate, as `MatchingWorkspace::mates`
+                /// describes.
+                pub fn mates<'a>(&'a self) -> &'a [i64] {
+                    &self.mates
+                }
+
+                /// The matched edges, in ascending id order.
+                pub fn edges<'a>(&'a self) -> &'a [u32] {
+                    &self.edges
+                }
+
+                /// The total weight of `edges`, summed in ascending id order.
+                pub fn weight(&self) -> $cost {
+                    self.weight
+                }
+
+                /// Duals of the negated weights, which prove the matching a lightest
+                /// perfect one, on `double` only as the outcome says.
+                pub fn duals(&self) -> Box<$duals> {
+                    Box::new($duals(self.duals.clone()))
+                }
+
+                /// The Gallai-Edmonds set of the finite edges, in ascending id order.
+                pub fn barrier<'a>(&'a self) -> &'a [u32] {
+                    &self.barrier
+                }
+            }
+
+            /// Finds a perfect matching of least weight of `graph`, or proves that none
+            /// exists. `weights` has one weight per edge, indexed by edge id, and may be
+            /// negative. An infinite weight makes its edge absent.
+            #[diplomat::attr(cpp, rename = "minimum_weight_perfect_matching")]
+            pub fn $solve(graph: &Graph, weights: &[$cost]) -> Result<Box<$outcome>, WeightError> {
+                guarded(WeightError::Panic, || {
+                    confirm_blossom_ids(&graph.0)?;
+                    let outcome = match matching::minimum_weight_perfect_matching(&graph.0, weights)? {
+                        PerfectMatchingOutcome::Optimal(found) => $outcome {
+                            status: PerfectMatchingStatus::Optimal,
+                            mates: found.mates.iter().map(mate_id).collect(),
+                            edges: edge_ids(&found.edges),
+                            weight: found.weight,
+                            duals: found.duals.into(),
+                            barrier: Vec::new(),
+                        },
+                        PerfectMatchingOutcome::Infeasible { barrier } => $outcome {
+                            status: PerfectMatchingStatus::Infeasible,
+                            mates: Vec::new(),
+                            edges: Vec::new(),
+                            weight: <$cost as Cost>::ZERO,
+                            duals: FlatDuals::empty(),
+                            barrier: node_ids(&barrier),
+                        },
+                    };
+                    Ok(Box::new(outcome))
+                })
+            }
+        };
+    }
+
     bind_forest!(i64, Int64Forest, minimum_spanning_forest_int64);
     bind_forest!(f64, Float64Forest, minimum_spanning_forest_float64);
     bind_flow!(i64, Int64FlowWorkspace);
@@ -567,4 +1230,33 @@ pub mod ffi {
     bind_cut!(f64, Float64CutOutcome, global_minimum_cut_float64);
     bind_cut_tree!(i64, Int64CutTree, minimum_cut_tree_int64);
     bind_cut_tree!(f64, Float64CutTree, minimum_cut_tree_float64);
+    bind_assignment!(i64, Int64AssignmentOutcome, minimum_assignment_int64);
+    bind_assignment!(f64, Float64AssignmentOutcome, minimum_assignment_float64);
+    bind_weighted_matching!(
+        i64,
+        Int64Duals,
+        Int64WeightedMatchingWorkspace,
+        Int64PerfectMatchingOutcome,
+        minimum_weight_perfect_matching_int64
+    );
+    bind_weighted_matching!(
+        f64,
+        Float64Duals,
+        Float64WeightedMatchingWorkspace,
+        Float64PerfectMatchingOutcome,
+        minimum_weight_perfect_matching_float64
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fits_blossom_ids;
+
+    #[test]
+    fn the_weighted_blossom_refuses_two_to_the_31_nodes() {
+        // A graph of 2^31 nodes is too large to build in a test, so this checks the
+        // bound that `confirm_blossom_ids` applies.
+        assert!(fits_blossom_ids((1 << 31) - 1));
+        assert!(!fits_blossom_ids(1 << 31));
+    }
 }

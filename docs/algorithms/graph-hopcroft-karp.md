@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::matching`, reached through the facade
 as `campion::graph::matching`, and its id in run records is `graph.hopcroft_karp`.
-Python reaches it as `campion.graph.maximum_bipartite_matching`. It has no C++ interface
-yet.
+Python reaches it as `campion.graph.maximum_bipartite_matching`, and C++ as
+`campion::graph::MatchingWorkspace`.
 
 ## What it does
 
@@ -210,6 +210,55 @@ both ends on one side. A node id outside 32 bits and an array that is not one-di
 do too. Sides that are not a sequence of `bool` raise `TypeError`, as does a `Digraph`.
 The solve releases the GIL and runs to completion, so Ctrl-C has no effect until it
 returns. Python has no workspace, view or repair.
+
+## C++
+
+`campion/graph` builds a `Graph` from a node count and two spans of edge ends, and a
+`MatchingWorkspace` solves it with Hopcroft-Karp, given the sides. This is the instance of
+the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/MatchingWorkspace.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 3> sources{0, 1, 2};
+const std::array<uint32_t, 3> targets{1, 2, 3};
+const std::array<bool, 4> is_right{false, true, false, true};
+
+auto path = graph::Graph::create(4, sources, targets).ok().value();
+auto workspace = graph::MatchingWorkspace::create();
+workspace->maximum_bipartite_matching(*path, is_right);
+// workspace->edges() holds 0 and 2, workspace->mates() 0, 1, 4 and 5, and
+// workspace->cover() 0 and 2.
+```
+
+A workspace is an opaque handle that keeps Rust's `MatchingWorkspace` and its last result,
+so a caller can reuse it, and once warmed up it allocates nothing for a graph with no more
+nodes and no more edges than one it has solved. `is_right` holds one `bool` per node,
+`true` for the right side. C++ has no `two_colour`, so the caller names the sides. No call
+keeps a span.
+
+After a solve, the workspace's `mates()`, `edges()`, `cover()`, `phases()` and
+`searches()` are Rust's. `mates()` is a span of `int64_t` arc ids, where arc `2e` runs
+along edge `e` from its first end to its second and arc `2e + 1` runs back, and -1 marks a
+free node. `edges()` and `cover()` are spans of `uint32_t` ids in ascending order. The
+spans stay valid until the next solve or until the workspace is destroyed. Before the
+first solve they are empty. The results match Rust's exactly. C++ has no checker, so to
+check a cover, use the Rust one.
+
+Each refusal is an error result rather than an exception, and leaves the workspace's
+previous result in place:
+
+- `SidesError::FlagCount`: `is_right` does not have one flag per node.
+- `SidesError::EdgeInsideSide`: an edge other than a self-loop has both ends on one side.
+- `SidesError::Panic`: Campion panicked, which is a bug. The workspace's results have no
+  meaning until its next solve.
+
+`Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion. C++ has no
+view or repair.
 
 ## Measured results
 

@@ -51,6 +51,19 @@ impl Sides {
     pub fn is_right(&self, node: NodeId) -> bool {
         self.is_right[node.index()]
     }
+
+    /// Replaces this split with `is_right`, checked against `graph` as
+    /// [`Sides::new`] checks it, reusing this split's buffer. On an error the split
+    /// is left empty, so it fits only a graph with no nodes.
+    pub fn replace(&mut self, graph: &Graph, is_right: &[bool]) -> Result<(), SidesError> {
+        self.is_right.clear();
+        self.is_right.extend_from_slice(is_right);
+        let fits = self.confirm_fits(graph, View::ALL);
+        if fits.is_err() {
+            self.is_right.clear();
+        }
+        fits
+    }
 }
 
 /// The reason a split is not valid [`Sides`] for a graph.

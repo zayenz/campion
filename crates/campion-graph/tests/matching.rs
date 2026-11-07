@@ -660,6 +660,27 @@ fn sides_that_do_not_fit_leave_the_previous_result() {
 }
 
 #[test]
+fn replacing_a_split_checks_it_as_new_does() {
+    let path = path(3);
+    let mut sides = Sides::new(&path, vec![false, true, false]).unwrap();
+
+    assert_eq!(
+        sides.replace(&path, &[false, false, true]),
+        Err(SidesError::EdgeInsideSide { edge: EdgeId::new(0) })
+    );
+    assert_eq!(
+        sides.replace(&path, &[false, true]),
+        Err(SidesError::NodeCount { nodes: 3, flags: 2 })
+    );
+    assert_eq!(sides.replace(&path, &[true, false, true]), Ok(()));
+    assert!(sides.is_right(NodeId::new(0)) && !sides.is_right(NodeId::new(1)));
+    assert_eq!(
+        maximum_bipartite_matching(&path, &sides).map(|found| found.edges.len()),
+        Ok(1)
+    );
+}
+
+#[test]
 fn the_free_function_reports_sides_that_do_not_fit() {
     let path = path(3);
     let other = graph(3, &[(0, 2)]);

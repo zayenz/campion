@@ -10,16 +10,22 @@
 #include <optional>
 #include <cstdlib>
 #include "../diplomat_runtime.hpp"
+#include "AssignmentError.hpp"
 #include "CutError.hpp"
 #include "CutTreeError.hpp"
+#include "Float64AssignmentOutcome.hpp"
 #include "Float64CutOutcome.hpp"
 #include "Float64CutTree.hpp"
 #include "Float64Forest.hpp"
+#include "Float64PerfectMatchingOutcome.hpp"
 #include "ForestError.hpp"
 #include "Graph.hpp"
+#include "Int64AssignmentOutcome.hpp"
 #include "Int64CutOutcome.hpp"
 #include "Int64CutTree.hpp"
 #include "Int64Forest.hpp"
+#include "Int64PerfectMatchingOutcome.hpp"
+#include "WeightError.hpp"
 
 
 namespace campion::graph {
@@ -32,6 +38,12 @@ namespace capi {
     typedef struct campion_graph_global_minimum_cut_int64_result {union {campion::graph::capi::Int64CutOutcome* ok; campion::graph::capi::CutError err;}; bool is_ok;} campion_graph_global_minimum_cut_int64_result;
     campion_graph_global_minimum_cut_int64_result campion_graph_global_minimum_cut_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatI64View weights);
 
+    typedef struct campion_graph_minimum_assignment_float64_result {union {campion::graph::capi::Float64AssignmentOutcome* ok; campion::graph::capi::AssignmentError err;}; bool is_ok;} campion_graph_minimum_assignment_float64_result;
+    campion_graph_minimum_assignment_float64_result campion_graph_minimum_assignment_float64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatBoolView is_right, campion::diplomat::capi::DiplomatF64View costs);
+
+    typedef struct campion_graph_minimum_assignment_int64_result {union {campion::graph::capi::Int64AssignmentOutcome* ok; campion::graph::capi::AssignmentError err;}; bool is_ok;} campion_graph_minimum_assignment_int64_result;
+    campion_graph_minimum_assignment_int64_result campion_graph_minimum_assignment_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatBoolView is_right, campion::diplomat::capi::DiplomatI64View costs);
+
     typedef struct campion_graph_minimum_cut_tree_float64_result {union {campion::graph::capi::Float64CutTree* ok; campion::graph::capi::CutTreeError err;}; bool is_ok;} campion_graph_minimum_cut_tree_float64_result;
     campion_graph_minimum_cut_tree_float64_result campion_graph_minimum_cut_tree_float64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatF64View weights);
 
@@ -43,6 +55,12 @@ namespace capi {
 
     typedef struct campion_graph_minimum_spanning_forest_int64_result {union {campion::graph::capi::Int64Forest* ok; campion::graph::capi::ForestError err;}; bool is_ok;} campion_graph_minimum_spanning_forest_int64_result;
     campion_graph_minimum_spanning_forest_int64_result campion_graph_minimum_spanning_forest_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatI64View weights);
+
+    typedef struct campion_graph_minimum_weight_perfect_matching_float64_result {union {campion::graph::capi::Float64PerfectMatchingOutcome* ok; campion::graph::capi::WeightError err;}; bool is_ok;} campion_graph_minimum_weight_perfect_matching_float64_result;
+    campion_graph_minimum_weight_perfect_matching_float64_result campion_graph_minimum_weight_perfect_matching_float64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatF64View weights);
+
+    typedef struct campion_graph_minimum_weight_perfect_matching_int64_result {union {campion::graph::capi::Int64PerfectMatchingOutcome* ok; campion::graph::capi::WeightError err;}; bool is_ok;} campion_graph_minimum_weight_perfect_matching_int64_result;
+    campion_graph_minimum_weight_perfect_matching_int64_result campion_graph_minimum_weight_perfect_matching_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatI64View weights);
 
     } // extern "C"
 } // namespace capi
@@ -59,6 +77,18 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome
     auto result = campion::graph::capi::campion_graph_global_minimum_cut_int64(graph.AsFFI(),
         {weights.data(), weights.size()});
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome>, campion::graph::CutError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64CutOutcome>>(std::unique_ptr<campion::graph::Int64CutOutcome>(campion::graph::Int64CutOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome>, campion::graph::CutError>(campion::diplomat::Err<campion::graph::CutError>(campion::graph::CutError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64AssignmentOutcome>, campion::graph::AssignmentError> minimum_assignment(const campion::graph::Graph& graph, campion::diplomat::span<const bool> is_right, campion::diplomat::span<const double> costs) {
+    auto result = campion::graph::capi::campion_graph_minimum_assignment_float64(graph.AsFFI(),
+        {is_right.data(), is_right.size()},
+        {costs.data(), costs.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Float64AssignmentOutcome>, campion::graph::AssignmentError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Float64AssignmentOutcome>>(std::unique_ptr<campion::graph::Float64AssignmentOutcome>(campion::graph::Float64AssignmentOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Float64AssignmentOutcome>, campion::graph::AssignmentError>(campion::diplomat::Err<campion::graph::AssignmentError>(campion::graph::AssignmentError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64AssignmentOutcome>, campion::graph::AssignmentError> minimum_assignment(const campion::graph::Graph& graph, campion::diplomat::span<const bool> is_right, campion::diplomat::span<const int64_t> costs) {
+    auto result = campion::graph::capi::campion_graph_minimum_assignment_int64(graph.AsFFI(),
+        {is_right.data(), is_right.size()},
+        {costs.data(), costs.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64AssignmentOutcome>, campion::graph::AssignmentError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64AssignmentOutcome>>(std::unique_ptr<campion::graph::Int64AssignmentOutcome>(campion::graph::Int64AssignmentOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64AssignmentOutcome>, campion::graph::AssignmentError>(campion::diplomat::Err<campion::graph::AssignmentError>(campion::graph::AssignmentError::FromFFI(result.err)));
 }
 inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64CutTree>, campion::graph::CutTreeError> minimum_cut_tree(const campion::graph::Graph& graph, campion::diplomat::span<const double> weights) {
     auto result = campion::graph::capi::campion_graph_minimum_cut_tree_float64(graph.AsFFI(),
@@ -79,6 +109,16 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64Forest>, c
     auto result = campion::graph::capi::campion_graph_minimum_spanning_forest_int64(graph.AsFFI(),
         {weights.data(), weights.size()});
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64Forest>, campion::graph::ForestError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64Forest>>(std::unique_ptr<campion::graph::Int64Forest>(campion::graph::Int64Forest::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64Forest>, campion::graph::ForestError>(campion::diplomat::Err<campion::graph::ForestError>(campion::graph::ForestError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64PerfectMatchingOutcome>, campion::graph::WeightError> minimum_weight_perfect_matching(const campion::graph::Graph& graph, campion::diplomat::span<const double> weights) {
+    auto result = campion::graph::capi::campion_graph_minimum_weight_perfect_matching_float64(graph.AsFFI(),
+        {weights.data(), weights.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Float64PerfectMatchingOutcome>, campion::graph::WeightError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Float64PerfectMatchingOutcome>>(std::unique_ptr<campion::graph::Float64PerfectMatchingOutcome>(campion::graph::Float64PerfectMatchingOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Float64PerfectMatchingOutcome>, campion::graph::WeightError>(campion::diplomat::Err<campion::graph::WeightError>(campion::graph::WeightError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>, campion::graph::WeightError> minimum_weight_perfect_matching(const campion::graph::Graph& graph, campion::diplomat::span<const int64_t> weights) {
+    auto result = campion::graph::capi::campion_graph_minimum_weight_perfect_matching_int64(graph.AsFFI(),
+        {weights.data(), weights.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>, campion::graph::WeightError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>>(std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>(campion::graph::Int64PerfectMatchingOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>, campion::graph::WeightError>(campion::diplomat::Err<campion::graph::WeightError>(campion::graph::WeightError::FromFFI(result.err)));
 }
 
 } // namespace

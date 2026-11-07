@@ -69,6 +69,24 @@ inline Terminals read_terminals(const std::string &path) {
     return terminals;
 }
 
+/// Returns the 0-based nodes that the `n` lines of a DIMACS `p asn` file name,
+/// which are the left side.
+inline std::vector<uint32_t> read_left_nodes(const std::string &path) {
+    std::vector<uint32_t> nodes;
+    std::ifstream file(path);
+    expect(file.is_open());
+    for (std::string line; std::getline(file, line);) {
+        std::istringstream tokens(line);
+        std::string keyword;
+        uint32_t node = 0;
+        tokens >> keyword >> node;
+        if (keyword == "n") {
+            nodes.push_back(node - 1);
+        }
+    }
+    return nodes;
+}
+
 /// Returns `costs` as doubles, with `INF` as infinity.
 inline std::vector<double> as_doubles(const std::vector<int64_t> &costs) {
     std::vector<double> doubles;

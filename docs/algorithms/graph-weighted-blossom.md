@@ -3,8 +3,9 @@
 Maturity: preview. The module is `campion_graph::matching`, reached through the facade
 as `campion::graph::matching`, and its id in run records is `graph.weighted_blossom`.
 Python reaches its three modes as `campion.graph.maximum_weight_matching`,
-`maximum_cardinality_matching` and `minimum_weight_perfect_matching`. It has no C++
-interface yet.
+`maximum_cardinality_matching` and `minimum_weight_perfect_matching`, and C++ as
+`campion::graph::Int64WeightedMatchingWorkspace`, `Float64WeightedMatchingWorkspace` and
+`minimum_weight_perfect_matching`.
 
 ## What it does
 
@@ -344,6 +345,90 @@ verdict. A graph of 2³¹ nodes or more, which panics in Rust, raises `ValueErro
 Python, and so do a node id outside 32 bits and an array that is not one-dimensional.
 Another dtype raises `TypeError`, as does a `Digraph`. The solves release the GIL and run
 to completion, so Ctrl-C has no effect until they return. Python has no workspace.
+
+## C++
+
+`campion/graph` builds a `Graph` from a node count and two spans of edge ends. A weighted
+matching workspace solves it in the first two modes, and `minimum_weight_perfect_matching`
+in the third. These are the instances of the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/Int64Duals.hpp>
+#include <campion/graph/Int64PerfectMatchingOutcome.hpp>
+#include <campion/graph/Int64WeightedMatchingWorkspace.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 3> path_sources{0, 1, 2};
+const std::array<uint32_t, 3> path_targets{1, 2, 3};
+const std::array<int64_t, 3> weights{1, 10, 1};
+
+auto path = graph::Graph::create(4, path_sources, path_targets).ok().value();
+auto workspace = graph::Int64WeightedMatchingWorkspace::create();
+workspace->maximum_weight_matching(*path, weights);
+// workspace->weight() is 10, workspace->edges() holds 1, and
+// workspace->duals()->doubled_nodes() holds 0, 10, 10 and 0.
+workspace->maximum_cardinality_matching(*path, weights);
+// workspace->weight() is 2, workspace->edges() holds 0 and 2, and
+// workspace->barrier() is empty.
+
+const std::array<uint32_t, 4> cycle_sources{0, 1, 2, 3};
+const std::array<uint32_t, 4> cycle_targets{1, 2, 3, 0};
+const std::array<int64_t, 4> cycle_weights{1, 3, 8, 4};
+auto cycle = graph::Graph::create(4, cycle_sources, cycle_targets).ok().value();
+auto perfect = graph::minimum_weight_perfect_matching(*cycle, cycle_weights).ok().value();
+// perfect->status() is PerfectMatchingStatus::Optimal, perfect->weight() is 7, and
+// perfect->edges() holds 1 and 3.
+```
+
+A workspace is an opaque handle that keeps Rust's `WeightedMatchingWorkspace` and its last
+result, so a caller can reuse it. Once a solve of the same kind has warmed it up, a solve
+allocates nothing for a graph with no more nodes and no more edges than one it has solved.
+`Int64WeightedMatchingWorkspace` takes `int64_t` weights and
+`Float64WeightedMatchingWorkspace` takes `double` ones, and `minimum_weight_perfect_matching`
+is overloaded on the weight span. Nothing is converted implicitly. An infinite weight is
+`graph::INF` in an `int64_t` span and `std::numeric_limits<double>::infinity()` in a
+`double` span. No call keeps a span.
+
+After a solve, the workspace's `mates()`, `edges()`, `weight()`, `barrier()`, `stages()`
+and `blossoms()` are Rust's, and `barrier()` is empty after `maximum_weight_matching`.
+`mates()` is a span of `int64_t` arc ids, where arc `2e` runs along edge `e` from its
+first end to its second and arc `2e + 1` runs back, and -1 marks a free node. `edges()`
+and `barrier()` are spans of `uint32_t` ids in ascending order. The spans stay valid until
+the next solve or until the workspace is destroyed. Before the first solve they are empty.
+`duals()` returns a new `Int64Duals` or `Float64Duals`, and so allocates, as Rust's does.
+It holds the certificate: `doubled_nodes()` has twice the dual of each node, and blossom
+`i` holds the nodes of `blossom_nodes()` from `blossom_offsets()[i]` up to
+`blossom_offsets()[i + 1]`, with the dual `blossom_duals()[i]`, which is not doubled.
+
+`minimum_weight_perfect_matching` returns an `Int64PerfectMatchingOutcome` or a
+`Float64PerfectMatchingOutcome`. Its `status()` is a `PerfectMatchingStatus`. After
+`Optimal`, its `mates()`, `edges()`, `weight()` and `duals()` are Rust's, the duals being
+duals of the negated weights, and `barrier()` is empty. After `Infeasible`, only
+`barrier()` has meaning: the Gallai-Edmonds set of the finite edges.
+
+The results match Rust's exactly. On `int64_t` they are exact, and on `double` they round
+as they do in Rust, so a matching can fall short of the optimum and its duals prove it
+only as [Exactness](#exactness) says. Whether a perfect matching exists is exact on
+`double` too. C++ has no checker, so to check a matching, use the Rust one.
+
+Each refusal is an error result rather than an exception, and leaves a workspace's
+previous result in place:
+
+- `WeightError::WeightCount`: the weight span does not have one weight per edge.
+- `WeightError::InvalidWeight`: a weight is NaN or negative infinity, even on a self-loop.
+- `WeightError::Overflow`: weights past the range of [Errors](#errors), whose largest
+  `int64_t` magnitude is 2⁵⁸ − 1 on two nodes. `minimum_weight_perfect_matching` applies
+  it before it looks for a perfect matching.
+- `WeightError::TooManyNodes`: the graph has 2³¹ nodes or more. Rust panics on such a
+  graph, so the bridge refuses it first.
+- `WeightError::Panic`: Campion panicked, which is a bug. A workspace's results have no
+  meaning until its next solve.
+
+`Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solves run to completion.
 
 ## Measured results
 
