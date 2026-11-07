@@ -3,7 +3,9 @@
 Maturity: preview. The modules are `campion_graph::cut_tree` and
 `campion_graph::connectivity`, reached through the facade as `campion::graph::cut_tree`
 and `campion::graph::connectivity`, and the cut tree's id in run records is
-`graph.cut_tree`. They have no Python or C++ interface yet.
+`graph.cut_tree`. Python reaches the cut tree as `campion.graph.minimum_cut_tree`.
+Disjoint paths and vertex connectivity have no Python interface, and neither has a C++
+interface yet.
 
 Only the cut tree is a solver with a command. Disjoint paths and vertex connectivity are
 library building blocks, which [their section](#disjoint-paths-and-vertex-connectivity)
@@ -156,6 +158,42 @@ assert_eq!(instance.check_minimum(&tree.edges), Ok(()));
 let claimed = Solution::new(tree.edges, tree.total).unwrap();
 assert_eq!(instance.check(&claimed), Ok(()));
 ```
+
+## Python
+
+`campion.graph.minimum_cut_tree` takes a `Graph` and a weight per edge. This is the
+instance of the Rust example:
+
+```python
+from campion import graph
+
+triangles = graph.Graph(6, [0, 1, 2, 3, 4, 5, 2], [1, 2, 0, 4, 5, 3, 3])
+
+tree = graph.minimum_cut_tree(triangles, [5, 5, 5, 5, 5, 5, 1])
+print(tree.total, tree.parents, tree.values, tree.minimum_cut(0, 4))
+```
+
+```text
+41 [0 0 2 3 3] [10 10  1 10 10] 1
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. The dtype of the
+weights chooses the cost type, which must be `int64` or `float64` in the machine's byte
+order, and nothing is cast implicitly. A list becomes the array NumPy gives it.
+
+A `CutTree` holds Rust's tree edges as three read-only arrays, `children`, `parents` and
+`values`, whose entry `i` is the tree edge above node `i + 1`. The first two are `int64`
+and `values` has the weights' dtype. `total` is an `int` or a `float`. `minimum_cut` and
+`side` answer as they do in Rust, with `None` for a node the tree does not hold. All of
+these match Rust's exactly, and on `float64` they are minimum only up to rounding, as
+[the `f64` section](#f64) says.
+
+Everything that Rust refuses raises `ValueError`: an unknown node, ends that do not pair
+up, the wrong number of weights, an invalid weight, which includes an infinite one, or
+weights past the range. An array that is not one-dimensional does too, as does a node id
+outside 32 bits given to `minimum_cut` or `side`. Another dtype raises `TypeError`, as
+does a `Digraph`. The solve releases the GIL and runs to completion, so Ctrl-C has no
+effect until it returns.
 
 ## Disjoint paths and vertex connectivity
 

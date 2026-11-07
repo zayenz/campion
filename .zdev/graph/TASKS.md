@@ -4,8 +4,8 @@
 
 - Total: 36
 - Ready: 5
-- Blocked: 2
-- Done: 29
+- Blocked: 1
+- Done: 30
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -37,11 +37,11 @@
 | [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | done | graph-024, graph-025, graph-009 |
 | [graph-027](tasks/027-solve-spanning-forests-from-python.md) | Solve spanning forests from Python | done | graph-009 |
 | [graph-028](tasks/028-solve-spanning-forests-from-c.md) | Solve spanning forests from C++ | done | graph-009 |
-| [graph-029](tasks/029-reach-flows-and-cuts-from-python.md) | Reach flows and cuts from Python | ready | graph-017, graph-027 |
+| [graph-029](tasks/029-reach-flows-and-cuts-from-python.md) | Reach flows and cuts from Python | done | graph-017, graph-027 |
 | [graph-030](tasks/030-reach-flows-and-cuts-from-c.md) | Reach flows and cuts from C++ | ready | graph-017, graph-028 |
 | [graph-031](tasks/031-reach-matching-from-python.md) | Reach matching from Python | ready | graph-023, graph-027 |
 | [graph-032](tasks/032-reach-matching-from-c.md) | Reach matching from C++ | ready | graph-023, graph-028 |
-| [graph-033](tasks/033-reach-directed-algorithms-from-python.md) | Reach directed algorithms from Python | blocked | graph-026, graph-029 |
+| [graph-033](tasks/033-reach-directed-algorithms-from-python.md) | Reach directed algorithms from Python | ready | graph-026, graph-029 |
 | [graph-034](tasks/034-reach-directed-algorithms-from-c.md) | Reach directed algorithms from C++ | blocked | graph-026, graph-030 |
 | [graph-035](tasks/035-cross-check-against-networkx-and-scipy.md) | Cross-check against NetworkX and SciPy | ready | graph-009, graph-017, graph-023, graph-026 |
 | [graph-036](tasks/036-rewrite-the-weighted-blossom-from-a-specification.md) | Rewrite the weighted blossom from a specification | done | graph-022 |

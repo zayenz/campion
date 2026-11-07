@@ -1,8 +1,8 @@
 # Stoer-Wagner global minimum cut
 
 Maturity: preview. The module is `campion_graph::cut`, reached through the facade as
-`campion::graph::cut`, and its id in run records is `graph.stoer_wagner`. It has no Python
-or C++ interface yet.
+`campion::graph::cut`, and its id in run records is `graph.stoer_wagner`. Python reaches
+it as `campion.graph.global_minimum_cut`. It has no C++ interface yet.
 
 ## What it does
 
@@ -165,6 +165,41 @@ assert_eq!(found.value, 1);
 let claimed = Solution::new(found.side, found.value).unwrap();
 assert_eq!(instance.check(&claimed), Ok(()));
 ```
+
+## Python
+
+`campion.graph.global_minimum_cut` takes a `Graph` and a weight per edge. This is the
+instance of the Rust example:
+
+```python
+from campion import graph
+
+triangles = graph.Graph(6, [0, 1, 2, 3, 4, 5, 2], [1, 2, 0, 4, 5, 3, 3])
+
+found = graph.global_minimum_cut(triangles, [5, 5, 5, 5, 5, 5, 1])
+print(found.value, found.side)
+```
+
+```text
+1 [False False False  True  True  True]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. The dtype of the
+weights chooses the cost type, which must be `int64` or `float64` in the machine's byte
+order, and nothing is cast implicitly. A list becomes the array NumPy gives it. An
+infinite weight is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+An optimal result is a `GlobalCut`. `side` is a read-only `bool` array and `value` an
+`int` or a `float`, and both match Rust's exactly. On `float64` the cut is minimum only up
+to rounding, as [the `f64` section](#f64) says. An infeasible result is an
+`InfiniteEdges`, whose `edges` are a read-only `int64` array of the infinite edges that
+span the graph, in ascending order.
+
+Everything that Rust refuses raises `ValueError`: an unknown node, ends that do not pair
+up, the wrong number of weights, an invalid weight, fewer than two nodes, or weights past
+the range. An array that is not one-dimensional does too. Another dtype raises
+`TypeError`, as does a `Digraph`. The solve releases the GIL and runs to completion, so
+Ctrl-C has no effect until it returns.
 
 ## Measured results
 

@@ -1,8 +1,8 @@
 # Dinic maximum flow and minimum s-t cuts
 
 Maturity: preview. The module is `campion_graph::flow`, reached through the facade as
-`campion::graph::flow`, and its id in run records is `graph.dinic`. It has no Python or
-C++ interface yet.
+`campion::graph::flow`, and its id in run records is `graph.dinic`. Python reaches it as
+`campion.graph.maximum_flow`. It has no C++ interface yet.
 
 ## What it does
 
@@ -202,6 +202,47 @@ assert_eq!(instance.check_cut(&found.flows, &found.closest_to_source), Ok(()));
 let claimed = Solution::new(found.flows, found.value).unwrap();
 assert_eq!(instance.check(&claimed), Ok(()));
 ```
+
+## Python
+
+`campion.graph` builds a `Digraph` or a `Graph` from a node count and two arrays of edge
+ends, and `maximum_flow` solves it with Dinic. This is the instance of the Rust example:
+
+```python
+from campion import graph
+
+network = graph.Digraph(4, [0, 0, 1, 1, 2], [1, 2, 2, 3, 3])
+
+found = graph.maximum_flow(network, [3, 2, 1, 2, 3], 0, 3)
+print(found.value, found.flows)
+print(found.closest_to_source, found.closest_to_sink)
+```
+
+```text
+5 [3 2 1 2 3]
+[ True False False False] [ True  True  True False]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. The dtype of the
+capacities chooses the cost type, which must be `int64` or `float64` in the machine's byte
+order, and nothing is cast implicitly. A list becomes the array NumPy gives it. An
+infinite capacity is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+An optimal result is a `MaximumFlow`, with the fields of Rust's. `flows` is a read-only
+array of the capacities' dtype, the two closest cuts are read-only `bool` arrays, `value`
+is an `int` or a `float`, `is_cut_unique` is a `bool` and `phases` an `int`. They match
+Rust's exactly, and on `float64` they round as they do in Rust, so a cut proves the flow
+maximum only as [the `f64` section](#f64) says. An infeasible result is an
+`InfinitePath`, whose `arcs` are a read-only `int64` array of arc ids: arc `2e` runs along
+edge `e` from its first end to its second, and arc `2e + 1` runs back. Python has no
+checker, so to check a flow, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: an unknown node in the graph or as a
+terminal, ends that do not pair up, the wrong number of capacities, an invalid capacity,
+one node as both terminals, or capacities past the range. A node id outside 32 bits and an
+array that is not one-dimensional do too. Another dtype raises `TypeError`, as does a
+`graph` of neither kind. The solve releases the GIL and runs to completion, so Ctrl-C has
+no effect until it returns.
 
 ## Measured results
 

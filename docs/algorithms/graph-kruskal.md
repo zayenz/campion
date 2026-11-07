@@ -176,7 +176,7 @@ edge, use `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
 
 Everything that Rust refuses raises `ValueError`: an unknown node, ends that do
 not pair up, the wrong number of weights, an invalid weight or a total that
-overflows. An array of more than one dimension does too. Another dtype raises
+overflows. An array that is not one-dimensional does too. Another dtype raises
 `TypeError`. The solve releases the GIL and runs to completion, so Ctrl-C has no
 effect until it returns. `campion.graph` offers Kruskal alone, since Filter-Kruskal
 and Prim return the same forest.
