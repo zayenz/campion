@@ -1,9 +1,8 @@
 # Strongly connected components
 
-Maturity: on its way to preview. The module is `campion_graph::scc`, which is its final
-path, and its id in run records is `graph.scc`. A later task records its benchmark
-results and adds its registry entry, so `algorithms.toml` does not list it yet. The
-facade reaches it as `campion::graph::scc`. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_graph::scc`, reached through the facade as
+`campion::graph::scc`, and its id in run records is `graph.scc`. It has no Python or C++
+interface yet.
 
 ## What it does
 
@@ -150,12 +149,28 @@ let contracted = condensation(&graph, View::ALL)?;
 assert_eq!(contracted.graph.edge_count(), 1);
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-scc.toml` holds three directed random graphs with two edges per node,
-which leaves one giant component and many small ones. The task that promotes the directed
-algorithms records their figures here. To run them:
+These figures come from `benchmarks/graph-scc.toml`, which has a 60-second time limit.
+They were measured at commit `ebd987ac` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
 just bench benchmarks/graph-scc.toml > target/graph-scc.jsonl
 ```
+
+| Instance | Nodes | Edges | Components | Microseconds |
+|---|---:|---:|---:|---:|
+| `directed-gnm-40-1.dimacs` | 40 | 80 | 17 | 18.125 |
+| `directed-gnm-5000-1.dimacs` | 5,000 | 10,000 | 1,785 | 287.916 |
+| `directed-gnm-200000-1.dimacs` | 200,000 | 400,000 | 72,940 | 21,074.625 |
+
+All three runs finished with an optimal outcome and no contradiction.
+
+The manifest holds three directed random graphs with two edges per node, which leaves one
+giant component and many small ones.
+
+The first entry's count comes from the oracle. The other two are too large for it, so
+their counts are the solver's own results, accepted by its checker.

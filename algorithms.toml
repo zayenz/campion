@@ -88,6 +88,20 @@ maturity = "preview"
 source = "Galil, Efficient algorithms for finding maximum matching in graphs, 1986; see the attribution in campion_graph::matching"
 
 [[algorithm]]
+id = "graph.scc"
+family = "graph"
+module = "campion_graph::scc"
+maturity = "preview"
+source = "Tarjan, Depth-first search and linear graph algorithms, 1972"
+
+[[algorithm]]
+id = "graph.arborescence"
+family = "graph"
+module = "campion_graph::arborescence"
+maturity = "preview"
+source = "Tarjan, Finding optimum branchings, 1977; arc recovery from Camerini, Fratta and Maffioli, A note on finding optimum branchings, 1979"
+
+[[algorithm]]
 id = "graph.brute_force"
 family = "graph"
 module = "campion_graph::brute_force"

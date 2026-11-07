@@ -4,8 +4,8 @@
 
 - Total: 36
 - Ready: 3
-- Blocked: 7
-- Done: 26
+- Blocked: 6
+- Done: 27
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -34,7 +34,7 @@
 | [graph-023](tasks/023-promote-matching-to-preview.md) | Promote matching to preview | done | graph-012, graph-013, graph-018, graph-022, graph-009, graph-036 |
 | [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | done | graph-007, graph-012, graph-010, graph-006 |
 | [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | done | graph-007, graph-010 |
-| [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | ready | graph-024, graph-025, graph-009 |
+| [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | done | graph-024, graph-025, graph-009 |
 | [graph-027](tasks/027-solve-spanning-forests-from-python.md) | Solve spanning forests from Python | ready | graph-009 |
 | [graph-028](tasks/028-solve-spanning-forests-from-c.md) | Solve spanning forests from C++ | ready | graph-009 |
 | [graph-029](tasks/029-reach-flows-and-cuts-from-python.md) | Reach flows and cuts from Python | blocked | graph-017, graph-027 |
@@ -43,5 +43,5 @@
 | [graph-032](tasks/032-reach-matching-from-c.md) | Reach matching from C++ | blocked | graph-023, graph-028 |
 | [graph-033](tasks/033-reach-directed-algorithms-from-python.md) | Reach directed algorithms from Python | blocked | graph-026, graph-029 |
 | [graph-034](tasks/034-reach-directed-algorithms-from-c.md) | Reach directed algorithms from C++ | blocked | graph-026, graph-030 |
-| [graph-035](tasks/035-cross-check-against-networkx-and-scipy.md) | Cross-check against NetworkX and SciPy | blocked | graph-009, graph-017, graph-023, graph-026 |
+| [graph-035](tasks/035-cross-check-against-networkx-and-scipy.md) | Cross-check against NetworkX and SciPy | ready | graph-009, graph-017, graph-023, graph-026 |
 | [graph-036](tasks/036-rewrite-the-weighted-blossom-from-a-specification.md) | Rewrite the weighted blossom from a specification | done | graph-022 |

@@ -26,8 +26,10 @@ maximum flow, the [Stoer-Wagner](docs/algorithms/graph-stoer-wagner.md) global
 minimum cut, the [Gusfield cut tree](docs/algorithms/graph-cut-tree.md),
 [Hopcroft-Karp](docs/algorithms/graph-hopcroft-karp.md) bipartite matching,
 [minimum-cost assignment](docs/algorithms/graph-assignment.md),
-[Edmonds'](docs/algorithms/graph-edmonds.md) maximum matching and
-[weighted matching](docs/algorithms/graph-weighted-blossom.md) on general graphs.
+[Edmonds'](docs/algorithms/graph-edmonds.md) maximum matching,
+[weighted matching](docs/algorithms/graph-weighted-blossom.md) on general graphs,
+[strongly connected components](docs/algorithms/graph-scc.md) and the
+[minimum arborescence](docs/algorithms/graph-arborescence.md).
 
 ## Layout
 
