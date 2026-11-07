@@ -1,0 +1,288 @@
+"""Cross-checks Campion's graph commands against NetworkX and SciPy.
+
+This is the opt-in Tier 2 check in docs/architecture.md. For every instance that a
+benchmarks/graph-*.toml manifest names, it runs `campion graph <problem> <file> --json`
+and compares the recorded value with a reference library's. It compares values, not
+edges, because the libraries break ties differently. Every weight is an integer, so
+NetworkX's matching and SciPy's assignment are exact on these instances.
+
+Usage: python crosscheck.py CAMPION CAMPION_BENCH. `just crosscheck` runs it with the
+optional `crosscheck` dependency group. It exits with 1 on any mismatch. It reaches
+every instance, and NetworkX's general matching takes most of the time, about five
+minutes on the largest Edmonds instance.
+"""
+
+import json
+import subprocess
+import sys
+import time
+import tomllib
+from collections.abc import Callable, Iterator
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import networkx as nx
+import numpy as np
+from scipy.sparse import coo_array
+from scipy.sparse.csgraph import connected_components, maximum_bipartite_matching, min_weight_full_bipartite_matching
+
+INFINITY = 2**63 - 1
+CACHE = Path("target/bench-cache")
+
+
+Edge = tuple[int, int, int]
+
+
+def read_dimacs(path: Path) -> tuple[int, list[Edge], list[tuple[int, str]]]:
+    """Returns the node count, the edges as (tail, head, weight) numbered from one, and
+    the `n` lines as (node, designator). An edge without a weight weighs 1."""
+    nodes = 0
+    edges: list[Edge] = []
+    designators: list[tuple[int, str]] = []
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if not fields or fields[0] == "c":
+            continue
+        if fields[0] == "p":
+            nodes = int(fields[2])
+        elif fields[0] in ("e", "a"):
+            weight = int(fields[3]) if len(fields) > 3 else 1
+            edges.append((int(fields[1]), int(fields[2]), weight))
+        elif fields[0] == "n":
+            designators.append((int(fields[1]), fields[2] if len(fields) > 2 else ""))
+    return nodes, edges, designators
+
+
+def finite(edges: list[Edge]) -> list[Edge]:
+    """Returns the edges, and fails on an infinite weight, which only max flow models."""
+    if any(w == INFINITY for _, _, w in edges):
+        raise ValueError("an infinite weight outside a flow network")
+    return edges
+
+
+def simple_graph(path: Path, keep: Callable[[int, int], int] | str, directed: bool = False) -> Any:
+    """Returns a NetworkX graph without self-loops, in which `keep` picks the weight of
+    parallel edges: `min` for a forest or arborescence, `max` for a matching, `sum` for a
+    cut."""
+    nodes, edges, _ = read_dimacs(path)
+    graph = nx.DiGraph() if directed else nx.Graph()
+    graph.add_nodes_from(range(1, nodes + 1))
+    for u, v, w in finite(edges):
+        if u == v:
+            continue
+        if graph.has_edge(u, v):
+            old = graph[u][v]["weight"]
+            w = old + w if isinstance(keep, str) else keep(old, w)
+        graph.add_edge(u, v, weight=w)
+    return graph
+
+
+@cache
+def spanning_forest(path: Path) -> int:
+    return int(nx.minimum_spanning_tree(simple_graph(path, min)).size(weight="weight"))
+
+
+@cache
+def bipartite_matching(path: Path) -> int:
+    graph = simple_graph(path, max)
+    colour = nx.bipartite.color(graph)
+    left = sorted(v for v in graph if colour[v] == 0)
+    right = sorted(v for v in graph if colour[v] == 1)
+    row = {v: i for i, v in enumerate(left)}
+    column = {v: i for i, v in enumerate(right)}
+    pairs = [(row[u], column[v]) if colour[u] == 0 else (row[v], column[u]) for u, v in graph.edges]
+    rows, columns = zip(*pairs, strict=True)
+    matrix = coo_array((np.ones(len(pairs)), (rows, columns)), shape=(len(left), len(right))).tocsr()
+    return int((maximum_bipartite_matching(matrix, perm_type="column") >= 0).sum())
+
+
+def matching_weight(graph: Any, matching: set[tuple[int, int]]) -> int:
+    return sum(graph[u][v]["weight"] for u, v in matching)
+
+
+@cache
+def cardinality_matching(path: Path) -> int:
+    return len(nx.max_weight_matching(simple_graph(path, max), maxcardinality=True, weight=None))
+
+
+@cache
+def weighted_matchings(path: Path) -> tuple[int, int, int | None]:
+    """Returns the greatest weight of any matching and of a largest matching, and the
+    least weight of a perfect matching, or None when there is none. The maximising modes
+    keep the heaviest of parallel edges, and the perfect mode the lightest."""
+    graph = simple_graph(path, max)
+    heaviest = matching_weight(graph, nx.max_weight_matching(graph))
+    largest = nx.max_weight_matching(graph, maxcardinality=True)
+    perfect = None
+    if 2 * len(largest) == graph.number_of_nodes():
+        lightest = simple_graph(path, min)
+        top = max(w for _, _, w in lightest.edges(data="weight"))
+        flipped = nx.Graph()
+        flipped.add_weighted_edges_from((u, v, top + 1 - w) for u, v, w in lightest.edges(data="weight"))
+        perfect = matching_weight(lightest, nx.max_weight_matching(flipped, maxcardinality=True))
+    return heaviest, matching_weight(graph, largest), perfect
+
+
+@cache
+def assignment(path: Path) -> int:
+    nodes, edges, designators = read_dimacs(path)
+    left = sorted(v for v, _ in designators)
+    right = sorted(set(range(1, nodes + 1)) - set(left))
+    row = {v: i for i, v in enumerate(left)}
+    column = {v: i for i, v in enumerate(right)}
+    cheapest: dict[tuple[int, int], int] = {}
+    for u, v, w in finite(edges):
+        cheapest[u, v] = min(w, cheapest.get((u, v), w))
+    # SciPy reads a zero as no edge, so shift every cost above zero. Every assignment
+    # covers the smaller side, so the shift adds the same amount to each.
+    shift = 1 - min(cheapest.values())
+    rows = [row[u] for u, _ in cheapest]
+    columns = [column[v] for _, v in cheapest]
+    costs = np.array([w + shift for w in cheapest.values()], dtype=np.float64)
+    matrix = coo_array((costs, (rows, columns)), shape=(len(left), len(right))).tocsr()
+    chosen_rows, chosen_columns = min_weight_full_bipartite_matching(matrix)
+    total = sum(cheapest[left[r], right[c]] for r, c in zip(chosen_rows, chosen_columns, strict=True))
+    return int(total)
+
+
+@cache
+def max_flow(path: Path) -> int:
+    _, edges, designators = read_dimacs(path)
+    terminal = {kind: v for v, kind in designators}
+    network = nx.DiGraph()
+    for u, v, w in edges:
+        if u == v:
+            continue
+        if w == INFINITY or (network.has_edge(u, v) and "capacity" not in network[u][v]):
+            # NetworkX reads an arc without a capacity as infinite.
+            network.add_edge(u, v)
+            network[u][v].pop("capacity", None)
+        else:
+            network.add_edge(u, v, capacity=network.get_edge_data(u, v, {}).get("capacity", 0) + w)
+    return nx.maximum_flow_value(network, terminal["s"], terminal["t"])
+
+
+@cache
+def global_min_cut(path: Path) -> int:
+    return nx.stoer_wagner(simple_graph(path, "sum"))[0]
+
+
+@cache
+def cut_tree(path: Path) -> int:
+    tree = nx.gomory_hu_tree(simple_graph(path, "sum"), capacity="weight")
+    return int(tree.size(weight="weight"))
+
+
+@cache
+def components(path: Path) -> tuple[int, list[int]]:
+    nodes, edges, _ = read_dimacs(path)
+    tails = [u - 1 for u, _, _ in edges]
+    heads = [v - 1 for _, v, _ in edges]
+    matrix = coo_array((np.ones(len(edges)), (tails, heads)), shape=(nodes, nodes)).tocsr()
+    count, labels = connected_components(matrix, directed=True, connection="strong")
+    return int(count), canonical(labels)
+
+
+def canonical(labels: Any) -> list[int]:
+    """Renumbers labels in order of first appearance, so that equal partitions compare
+    equal."""
+    seen: dict[Any, int] = {}
+    return [seen.setdefault(label, len(seen)) for label in labels]
+
+
+@cache
+def arborescence(path: Path) -> int:
+    # NetworkX picks its own root, so drop the arcs into node 1, the command's default
+    # root. Node 1 is then the only node that can be the root.
+    graph = simple_graph(path, min, directed=True)
+    graph.remove_edges_from(list(graph.in_edges(1)))
+    return int(nx.minimum_spanning_arborescence(graph).size(weight="weight"))
+
+
+def campion(binary: str, problem: str, path: Path, *flags: str) -> dict[str, Any]:
+    """Runs a graph command and returns its run record, which is infeasible on exit code 3."""
+    result = subprocess.run(
+        [binary, "graph", problem, str(path), "--json", *flags], check=False, capture_output=True, text=True
+    )
+    if result.returncode not in (0, 3):
+        raise RuntimeError(f"campion graph {problem} {path} failed: {result.stderr.strip()}")
+    return json.loads(result.stdout)
+
+
+def cost(record: dict[str, Any]) -> Any:
+    return record["solution"]["cost"] if record["solution"] else None
+
+
+def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields (what, Campion's value, the oracle's value) for one instance."""
+    match solver:
+        case "graph.kruskal" | "graph.filter_kruskal" | "graph.prim":
+            algorithm = solver.removeprefix("graph.").replace("_", "-")
+            yield (
+                algorithm,
+                cost(campion(binary, "spanning-forest", path, "--algorithm", algorithm)),
+                spanning_forest(path),
+            )
+        case "graph.hopcroft_karp":
+            yield "bipartite matching", cost(campion(binary, "bipartite-matching", path)), bipartite_matching(path)
+        case "graph.edmonds":
+            yield "matching", cost(campion(binary, "matching", path)), cardinality_matching(path)
+        case "graph.weighted_blossom":
+            heaviest, largest, perfect = weighted_matchings(path)
+            yield "weighted", cost(campion(binary, "matching", path, "--weighted")), heaviest
+            yield "max cardinality", cost(campion(binary, "matching", path, "--weighted", "--max-cardinality")), largest
+            yield "perfect", cost(campion(binary, "matching", path, "--weighted", "--perfect")), perfect
+        case "graph.assignment":
+            yield "assignment", cost(campion(binary, "assignment", path)), assignment(path)
+        case "graph.dinic":
+            yield "max flow", cost(campion(binary, "max-flow", path)), max_flow(path)
+        case "graph.stoer_wagner":
+            yield "global cut", cost(campion(binary, "global-min-cut", path)), global_min_cut(path)
+        case "graph.cut_tree":
+            yield "cut tree", cost(campion(binary, "cut-tree", path)), cut_tree(path)
+        case "graph.scc":
+            record = campion(binary, "scc", path)
+            count, partition = components(path)
+            yield "components", cost(record), count
+            yield "partition", canonical(record["solution"]["certificate"]), partition
+        case "graph.arborescence":
+            yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
+        case _:
+            raise ValueError(f"no oracle for {solver}")
+
+
+def summary(value: object) -> str:
+    return f"{len(value)} labels" if isinstance(value, list) else str(value)
+
+
+def main(binary: str, bench: str) -> int:
+    mismatches = 0
+    manifests = sorted(Path("benchmarks").glob("graph-*.toml"))
+    if not manifests:
+        raise SystemExit("no benchmarks/graph-*.toml manifests to compare")
+    for manifest in manifests:
+        spec = tomllib.loads(manifest.read_text())
+        if not spec.get("instance"):
+            raise SystemExit(f"{manifest} names no instances to compare")
+        paths = [CACHE / f"{entry['sha256']}-{entry['name']}" for entry in spec["instance"]]
+        if not all(path.exists() for path in paths):
+            # campion-bench materialises instances only as it runs them.
+            subprocess.run([bench, str(manifest)], check=True, stdout=subprocess.DEVNULL)
+        for entry, path in zip(spec["instance"], paths, strict=True):
+            start = time.perf_counter()
+            for what, ours, theirs in checks(binary, spec["solver"], path):
+                agrees = ours == theirs
+                mismatches += not agrees
+                value = summary(ours) if agrees else f"{summary(ours)} != {summary(theirs)}"
+                seconds = time.perf_counter() - start
+                verdict = "ok" if agrees else "MISMATCH"
+                print(
+                    f"{verdict:8} {manifest.stem:22} {entry['name']:30} {what:18} {value} ({seconds:.1f}s)", flush=True
+                )
+    print(f"{mismatches} mismatches")
+    return 1 if mismatches else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]))

@@ -28,6 +28,10 @@ Repository = "https://github.com/zayenz/campion"
 Issues = "https://github.com/zayenz/campion/issues"
 
 [dependency-groups]
+crosscheck = [
+    "networkx>=3.6.1",
+    "scipy>=1.17.1",
+]
 dev = [
     "clang-format==23.1.5",
     "clang-tidy==23.1.4",

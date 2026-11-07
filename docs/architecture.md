@@ -264,7 +264,9 @@ One changelog has a section per family.
   oracles.
 - **Tier 2, opt-in or nightly:** cross-checks against external reference
   solvers run as subprocesses, such as toulbar2 or CP-SAT and MIP encodings,
-  and proof checking with VeriPB or CakePB.
+  and proof checking with VeriPB or CakePB. `just crosscheck` compares every
+  graph command with NetworkX or SciPy on the graph manifests' instances,
+  through the optional `crosscheck` dependency group.
 
 ## Benchmarking
 

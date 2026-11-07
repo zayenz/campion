@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-035"
 key = "tier2-crosscheck"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,11 +21,25 @@ This is Tier 2 in `docs/architecture.md`: opt-in and not part of ordinary CI. Co
 
 ## Done when
 
-- [ ] A `just` recipe runs the comparison and fails on any mismatch, and a passing run is reported in the task result.
-- [ ] It covers spanning forest, max flow, global cut, bipartite and general matching, weighted matching, assignment, SCC and arborescence.
-- [ ] Ordinary `just check` does not need NetworkX or SciPy.
+- [x] A `just` recipe runs the comparison and fails on any mismatch, and a passing run is reported in the task result.
+- [x] It covers spanning forest, max flow, global cut, bipartite and general matching, weighted matching, assignment, SCC and arborescence.
+- [x] Ordinary `just check` does not need NetworkX or SciPy.
 
 ## Validation
 
 - Run the new `just` recipe.
 - Run `just check`.
+
+## Result
+
+just crosscheck compares every graph command with NetworkX or SciPy on every instance the graph manifests materialise, through an optional uv dependency group; a run gave 45 checks and 0 mismatches.
+
+Validation:
+
+- just crosscheck passed: 45 checks, 0 mismatches
+- just check passed
+- just rust passed
+- just msrv passed
+- zdev check graph passed
+- git diff --check passed
+- independent verification: full review, one correction pass, a passing focused recheck

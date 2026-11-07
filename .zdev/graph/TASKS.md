@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 36
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 35
+- Done: 36
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -43,5 +43,5 @@
 | [graph-032](tasks/032-reach-matching-from-c.md) | Reach matching from C++ | done | graph-023, graph-028 |
 | [graph-033](tasks/033-reach-directed-algorithms-from-python.md) | Reach directed algorithms from Python | done | graph-026, graph-029 |
 | [graph-034](tasks/034-reach-directed-algorithms-from-c.md) | Reach directed algorithms from C++ | done | graph-026, graph-030 |
-| [graph-035](tasks/035-cross-check-against-networkx-and-scipy.md) | Cross-check against NetworkX and SciPy | ready | graph-009, graph-017, graph-023, graph-026 |
+| [graph-035](tasks/035-cross-check-against-networkx-and-scipy.md) | Cross-check against NetworkX and SciPy | done | graph-009, graph-017, graph-023, graph-026 |
 | [graph-036](tasks/036-rewrite-the-weighted-blossom-from-a-specification.md) | Rewrite the weighted blossom from a specification | done | graph-022 |

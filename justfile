@@ -39,6 +39,11 @@ msrv:
 bench manifest="benchmarks/pbqp-generated.toml":
     cargo run --release --locked -p campion-bench -- {{ manifest }}
 
+# Compare every graph command with NetworkX or SciPy on the graph manifests' instances.
+crosscheck:
+    cargo build --release --locked -p campion-cli -p campion-bench
+    uv run --locked --isolated --only-group crosscheck python benchmarks/crosscheck.py target/release/campion target/release/campion-bench
+
 # Build the Python extension in place and check the Python package.
 python: python-env
     uv run --locked --no-sync maturin develop --locked
