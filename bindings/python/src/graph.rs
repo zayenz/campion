@@ -7,12 +7,13 @@ use std::fmt::Display;
 use std::sync::Arc;
 
 use campion_core::{Cost, HalvableCost};
+use campion_graph::arborescence::{self, ArborescenceOutcome};
 use campion_graph::assignment::{self, AssignmentOutcome};
 use campion_graph::cut::{self, CutOutcome};
 use campion_graph::cut_tree;
 use campion_graph::flow::{self, FlowOutcome};
 use campion_graph::matching::{self, PerfectMatchingOutcome};
-use campion_graph::{ArcId, EdgeId, NodeId, Sides, spanning};
+use campion_graph::{ArcId, EdgeId, NodeId, Sides, View, scc, spanning};
 use pyo3::IntoPyObjectExt;
 use pyo3::buffer::{Element, PyBuffer, PyUntypedBuffer};
 use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
@@ -170,6 +171,10 @@ fn node_array(py: Python<'_>, nodes: &[NodeId]) -> PyResult<Py<PyAny>> {
     id_array(py, nodes.iter().map(|node| node.index()))
 }
 
+fn arc_array(py: Python<'_>, arcs: &[ArcId]) -> PyResult<Py<PyAny>> {
+    id_array(py, arcs.iter().map(|arc| arc.index()))
+}
+
 /// Returns mates as a read-only NumPy `int64` array of arc ids, with -1 for a free
 /// node.
 fn mate_array(py: Python<'_>, mates: &[Option<ArcId>]) -> PyResult<Py<PyAny>> {
@@ -312,7 +317,7 @@ where
         }
         .into_py_any(py),
         FlowOutcome::Infeasible { path } => InfinitePath {
-            arcs: id_array(py, path.iter().map(|arc| arc.index()))?,
+            arcs: arc_array(py, &path)?,
         }
         .into_py_any(py),
     }
@@ -716,6 +721,125 @@ fn minimum_weight_perfect_matching(py: Python<'_>, graph: &Graph, weights: &Boun
     }
 }
 
+/// The strongly connected components of a digraph: their number, and each node's
+/// component, numbered so that no edge runs from a higher label to a lower one.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct StrongComponents {
+    count: u32,
+    labels: Py<PyAny>,
+}
+
+/// Runs Tarjan's algorithm without the GIL.
+#[pyfunction]
+fn strongly_connected_components(py: Python<'_>, graph: &Digraph) -> PyResult<StrongComponents> {
+    let found = py.detach(|| scc::strongly_connected_components(&graph.0));
+    Ok(StrongComponents {
+        count: found.count,
+        labels: id_array(py, found.labels.iter().map(|&label| label as usize))?,
+    })
+}
+
+/// A directed cycle with no repeated node and at least two edges: its forward arcs,
+/// in order.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct Cycle {
+    arcs: Py<PyAny>,
+}
+
+/// Runs Tarjan's algorithm for a topological order, or a cycle, without the GIL.
+#[pyfunction]
+fn topological_order(py: Python<'_>, graph: &Digraph) -> PyResult<Py<PyAny>> {
+    match py.detach(|| scc::topological_order(&graph.0)) {
+        Ok(order) => node_array(py, &order),
+        Err(cycle) => Cycle {
+            arcs: arc_array(py, &cycle.arcs)?,
+        }
+        .into_py_any(py),
+    }
+}
+
+/// A digraph with each strongly connected component contracted to a node.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct Condensation {
+    graph: Py<Digraph>,
+    input_edges: Py<PyAny>,
+    labels: Py<PyAny>,
+}
+
+/// Contracts the components of the whole graph without the GIL.
+#[pyfunction]
+fn condensation(py: Python<'_>, graph: &Digraph) -> PyResult<Condensation> {
+    let found = py
+        .detach(|| scc::condensation(&graph.0, View::ALL))
+        .expect("a view of everything fits any graph");
+    let labels = found
+        .labels
+        .iter()
+        .map(|label| label.expect("a condensation of the whole graph labels every node") as usize);
+    Ok(Condensation {
+        labels: id_array(py, labels)?,
+        input_edges: edge_array(py, &found.input_edges)?,
+        graph: Py::new(py, Digraph(Arc::new(found.graph)))?,
+    })
+}
+
+/// A minimum arborescence, with the duals that certify it. Set `i` of the duals is
+/// node `i` alone for `i` below the node count, and a contracted set after that. Its
+/// parent is `dual_parents[i]`, or -1 for none, and its value is `dual_values[i]`.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct Arborescence {
+    edges: Py<PyAny>,
+    weight: Py<PyAny>,
+    dual_parents: Py<PyAny>,
+    dual_values: Py<PyAny>,
+}
+
+/// Every node that the root cannot reach along usable arcs.
+#[pyclass(frozen, get_all, module = "campion.graph")]
+struct Unreachable {
+    nodes: Py<PyAny>,
+}
+
+fn solve_arborescence<'py, C>(py: Python<'py>, graph: &Digraph, weights: &[C], root: NodeId) -> PyResult<Py<PyAny>>
+where
+    C: Cost + ArrayElement + Send + Sync + IntoPyObject<'py>,
+{
+    let instance = arborescence::Instance::new(&graph.0, weights, root).map_err(value_error)?;
+    match py.detach(|| arborescence::minimum_arborescence(&instance)) {
+        ArborescenceOutcome::Optimal(found) => {
+            let sets = &found.duals.sets;
+            let parents = sets.iter().map(|set| set.parent.map_or(-1, |parent| parent as i64));
+            Arborescence {
+                edges: edge_array(py, &found.edges)?,
+                weight: found.weight.into_py_any(py)?,
+                dual_parents: numpy_array(py, parents)?,
+                dual_values: numpy_array(py, sets.iter().map(|set| set.value))?,
+            }
+            .into_py_any(py)
+        }
+        ArborescenceOutcome::Infeasible { unreachable } => Unreachable {
+            nodes: node_array(py, &unreachable)?,
+        }
+        .into_py_any(py),
+    }
+}
+
+/// Runs Tarjan's minimum arborescence without the GIL.
+#[pyfunction]
+fn minimum_arborescence(
+    py: Python<'_>,
+    graph: &Digraph,
+    weights: &Bound<'_, PyAny>,
+    root: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let costs = read_costs(weights, "weights")?;
+    let root = NodeId::new(read_u32(root)?);
+    match costs {
+        Costs::Int64(weights) => solve_arborescence(py, graph, &weights, root),
+        Costs::Float64(weights) => solve_arborescence(py, graph, &weights, root),
+    }
+}
+
 #[pymodule(gil_used = false)]
 pub mod graph {
     #[pymodule_export]
@@ -723,10 +847,11 @@ pub mod graph {
 
     #[pymodule_export]
     use super::{
-        Assignment, Barrier, BipartiteMatching, CutTree, Digraph, Duals, Forest, GeneralMatching, GlobalCut, Graph,
-        HallViolator, InfiniteEdges, InfinitePath, LargestWeightedMatching, MaximumFlow, WeightedMatching,
-        global_minimum_cut, maximum_bipartite_matching, maximum_cardinality_matching, maximum_flow, maximum_matching,
-        maximum_weight_matching, minimum_assignment, minimum_cut_tree, minimum_spanning_forest,
-        minimum_weight_perfect_matching,
+        Arborescence, Assignment, Barrier, BipartiteMatching, Condensation, CutTree, Cycle, Digraph, Duals, Forest,
+        GeneralMatching, GlobalCut, Graph, HallViolator, InfiniteEdges, InfinitePath, LargestWeightedMatching,
+        MaximumFlow, StrongComponents, Unreachable, WeightedMatching, condensation, global_minimum_cut,
+        maximum_bipartite_matching, maximum_cardinality_matching, maximum_flow, maximum_matching,
+        maximum_weight_matching, minimum_arborescence, minimum_assignment, minimum_cut_tree, minimum_spanning_forest,
+        minimum_weight_perfect_matching, strongly_connected_components, topological_order,
     };
 }

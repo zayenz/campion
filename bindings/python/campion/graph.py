@@ -4,7 +4,8 @@ Build a `Graph` or a `Digraph` from a node count and two arrays of edge ends.
 Nodes and edges have dense ids from zero, and edge ids follow input order. A
 `Digraph` edge runs from its source to its target. Graphs may have parallel
 edges and self-loops, and they never change once built, so one graph serves
-many weightings. Arc `2e` runs along edge `e` from its first end to its second,
+many weightings. Every id counts from 0, roots and terminals included, though
+the command line's `--root` counts nodes from 1 as a DIMACS file does. Arc `2e` runs along edge `e` from its first end to its second,
 and arc `2e + 1` runs back. A matching's `mates` hold, per node, the arc that
 leaves it along its matched edge, or -1 if it is free.
 
@@ -17,11 +18,12 @@ arrays.
 
 An infinite cost is `INF` in an `int64` array and `math.inf` in a `float64`
 array. `INF` inside a `float64` array is an ordinary large number. An infinite
-weight forbids its edge from a spanning forest, an assignment or a weighted
-matching, and an infinite capacity or cut weight is an edge that may not be cut.
+weight forbids its edge from a spanning forest, an arborescence, an assignment
+or a weighted matching, and an infinite capacity or cut weight is an edge that may not be cut.
 
 With `int64` every result is exact. With `float64` sums round, so a flow, a cut,
-an assignment or a weighted matching is optimal only up to rounding, and its
+an arborescence, an assignment or a weighted matching is optimal only up to
+rounding, and its
 certificate proves it only where the arithmetic is exact. Integer costs within
 a range that each page in `docs/algorithms` gives keep it exact.
 
@@ -37,6 +39,11 @@ INF = _native.INF
 
 Graph = _native.Graph
 Digraph = _native.Digraph
+StrongComponents = _native.StrongComponents
+Cycle = _native.Cycle
+Condensation = _native.Condensation
+Arborescence = _native.Arborescence
+Unreachable = _native.Unreachable
 Forest = _native.Forest
 MaximumFlow = _native.MaximumFlow
 InfinitePath = _native.InfinitePath
@@ -54,10 +61,13 @@ Barrier = _native.Barrier
 
 __all__ = [
     "INF",
+    "Arborescence",
     "Assignment",
     "Barrier",
     "BipartiteMatching",
+    "Condensation",
     "CutTree",
+    "Cycle",
     "Digraph",
     "Duals",
     "Forest",
@@ -69,17 +79,23 @@ __all__ = [
     "InfinitePath",
     "LargestWeightedMatching",
     "MaximumFlow",
+    "StrongComponents",
+    "Unreachable",
     "WeightedMatching",
+    "condensation",
     "global_minimum_cut",
     "maximum_bipartite_matching",
     "maximum_cardinality_matching",
     "maximum_flow",
     "maximum_matching",
     "maximum_weight_matching",
+    "minimum_arborescence",
     "minimum_assignment",
     "minimum_cut_tree",
     "minimum_spanning_forest",
     "minimum_weight_perfect_matching",
+    "strongly_connected_components",
+    "topological_order",
 ]
 
 
@@ -347,3 +363,93 @@ def minimum_weight_perfect_matching(graph: Graph, weights: npt.ArrayLike) -> Wei
     perfect matching exists.
     """
     return _native.minimum_weight_perfect_matching(graph, _cost_array(weights))
+
+
+def strongly_connected_components(graph: Digraph) -> StrongComponents:
+    """Returns the strongly connected components of `graph`, from preview Tarjan.
+
+    Two nodes share a component when each reaches the other along edges, and a
+    node on no cycle is a component of its own. `StrongComponents.count` is the
+    number of components, and `labels` holds each node's component as a
+    read-only `int64` array. Components count from 0 in a topological order of
+    the condensation, so no edge runs from a higher label to a lower one. The
+    labels depend only on which edges exist, never on their order. Self-loops
+    and parallel edges change nothing.
+
+    Raises `TypeError` if `graph` is a `Graph`.
+    """
+    return _native.strongly_connected_components(graph)
+
+
+def topological_order(graph: Digraph) -> npt.NDArray[np.int64] | Cycle:
+    """Returns the nodes of `graph` in an order that runs every edge forward, or
+    a `Cycle` that shows no such order exists, from preview Tarjan.
+
+    The order is a read-only `int64` array of node ids. A self-loop is inert, so
+    it is not a cycle and puts no constraint on the order: look for edges with
+    equal ends if `x before x` is a contradiction for you. `Cycle.arcs` holds
+    the cycle's forward arcs in order as a read-only `int64` array, where arc
+    `2e` runs along edge `e`. The cycle has at least two edges and no repeated
+    node.
+
+    Raises `TypeError` if `graph` is a `Graph`.
+    """
+    return _native.topological_order(graph)
+
+
+def condensation(graph: Digraph) -> Condensation:
+    """Returns `graph` with each strongly connected component contracted to a
+    node, from preview Tarjan.
+
+    `Condensation.graph` is a `Digraph` whose node `c` is component `c`, so each
+    of its edges runs from a lower id to a higher one and it has no cycle.
+    Every edge of `graph` between two components stays, so it can have parallel
+    edges, while self-loops and edges inside a component leave none.
+    `input_edges` holds, per edge of the contracted graph, the edge of `graph`
+    it stands for, in ascending order, and `labels` holds each node's component
+    as `strongly_connected_components` numbers it. Both are read-only `int64`
+    arrays.
+
+    Raises `TypeError` if `graph` is a `Graph`.
+    """
+    return _native.condensation(graph)
+
+
+def minimum_arborescence(graph: Digraph, weights: npt.ArrayLike, root: int) -> Arborescence | Unreachable:
+    """Returns a minimum arborescence of `graph` from `root`, from preview
+    Tarjan.
+
+    An arborescence gives every node but the root one edge entering it, so that
+    following them back from any node ends at the root. `root` is a node id from
+    0, unlike the command line's `--root`, which counts from 1. An arc is usable
+    when its weight is finite, it is no self-loop and it does not enter the
+    root, and only usable arcs exist for the solve. Weights may have any sign.
+
+    `Arborescence.edges` holds the chosen edge ids in ascending order as a
+    read-only `int64` array, and `weight` is their total, summed in that order,
+    an `int` or a `float` as `weights` chooses. `dual_parents` and `dual_values`
+    hold the duals that Rust's `check_optimal` takes, one entry per set. Set `i`
+    is node `i` alone for `i` below the node count, and each later set is a
+    contracted cycle, which comes after its members. `dual_parents[i]` is the
+    contracted set that holds set `i`, or -1, as an `int64` array, and
+    `dual_values[i]` its value, with the dtype of `weights`.
+
+    If the root cannot reach every node along usable arcs, the result is an
+    `Unreachable`, whose `nodes` hold every such node in ascending order.
+
+    On `int64` the result is exact. On `float64` the solve rounds, so it returns
+    an arborescence that can be slightly heavier than the lightest, and its
+    duals prove it minimum only when the weights are integers and 4nW, as
+    below, is below 2**53. An `Unreachable` result is exact on `float64` too.
+
+    Raises `ValueError` if `weights` is not one-dimensional with one weight per
+    edge, if a weight is NaN or negative infinity, on any edge, if `root` is not
+    a node of `graph`, which holds for every root of a graph with no nodes, or
+    if kW is not finite. Here W is the largest magnitude of a weight on a usable
+    arc and k is 16 times the node count, rounded up to a power of two, so the
+    largest `int64` magnitude is 2**58 - 1 on two nodes and 2**57 - 1 on three,
+    and -(2**63 - 1) and -(2**63) are refused on a usable arc. Weights on
+    self-loops, on arcs into the root and infinite weights are exempt from that
+    range. Raises `TypeError` for any other dtype or if `graph` is a `Graph`.
+    """
+    return _native.minimum_arborescence(graph, _cost_array(weights), root)

@@ -1,8 +1,9 @@
 # Strongly connected components
 
 Maturity: preview. The module is `campion_graph::scc`, reached through the facade as
-`campion::graph::scc`, and its id in run records is `graph.scc`. It has no Python or C++
-interface yet.
+`campion::graph::scc`, and its id in run records is `graph.scc`. Python reaches it as
+`campion.graph.strongly_connected_components`, `topological_order` and `condensation`.
+It has no C++ interface yet.
 
 ## What it does
 
@@ -148,6 +149,54 @@ assert_eq!(instance.check_cycle(&cycle.arcs), Ok(()));
 let contracted = condensation(&graph, View::ALL)?;
 assert_eq!(contracted.graph.edge_count(), 1);
 ```
+
+## Python
+
+`campion.graph` builds a `Digraph` from a node count and two arrays of edge ends, and
+three functions give the three answers of the Rust functions. This is the instance of the
+Rust example:
+
+```python
+from campion import graph
+
+# Nodes 1 and 2 form a cycle, entered from node 0.
+digraph = graph.Digraph(3, [0, 1, 2], [1, 2, 1])
+
+components = graph.strongly_connected_components(digraph)
+print(components.count, components.labels)
+
+cycle = graph.topological_order(digraph)
+print(cycle.arcs)
+
+contracted = graph.condensation(digraph)
+print(contracted.graph.edge_count, contracted.input_edges)
+
+print(graph.topological_order(graph.Digraph(3, [2, 0], [0, 1])))
+```
+
+```text
+2 [0 1 1]
+[2 4]
+1 [0]
+[2 0 1]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers, and ids count
+from zero.
+
+`strongly_connected_components` returns a `StrongComponents`, whose `count` is an `int`
+and whose `labels` are a read-only `int64` array, numbered as [Numbering](#numbering)
+says. `topological_order` returns the order as a read-only `int64` array of node ids, or a
+`Cycle`, whose `arcs` are a read-only `int64` array: arc `2e` runs along edge `e` from its
+source to its target. `condensation` contracts the whole graph and returns a
+`Condensation`, whose `graph` is a `Digraph` and whose `input_edges` and `labels` are
+read-only `int64` arrays. Python has no masks, so every node has a label. The results
+match Rust's exactly. Python has no checker, so to check a result, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: an unknown node in the graph or ends
+that do not pair up. A node id outside 32 bits and an array that is not one-dimensional do
+too. A `Graph` raises `TypeError`. The solves release the GIL and run to completion, so
+Ctrl-C has no effect until they return. Python has no workspace.
 
 ## Measured results
 

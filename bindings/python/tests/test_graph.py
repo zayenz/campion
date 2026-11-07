@@ -803,3 +803,230 @@ def test_cover_ignores_self_loops():
 
     assert found.edges.tolist() == []
     assert found.cover.tolist() == []
+
+
+def test_strongly_connected_components_solve_the_cli_fixture():
+    digraph, _ = read_graph(FIXTURES / "tiny-sp.dimacs", graph.Digraph)
+
+    found = graph.strongly_connected_components(digraph)
+
+    # The command-line test of this fixture expects the same count and labels.
+    assert found.count == 2
+    assert found.labels.dtype == np.int64
+    assert found.labels.tolist() == [1, 1, 0]
+
+
+def test_labels_never_fall_along_an_edge():
+    # Nodes 1 and 2 form a cycle, entered from node 0 and leaving to node 3.
+    digraph = graph.Digraph(4, [2, 1, 0, 2], [1, 2, 1, 3])
+
+    found = graph.strongly_connected_components(digraph)
+
+    assert found.count == 3
+    assert found.labels.tolist() == [0, 1, 1, 2]
+
+
+def test_topological_order_runs_every_edge_forward():
+    chain = graph.Digraph(3, [2, 0, 1], [0, 1, 1])
+
+    order = graph.topological_order(chain)
+
+    assert isinstance(order, np.ndarray)
+    assert order.dtype == np.int64
+    assert order.tolist() == [2, 0, 1]
+
+
+def test_topological_order_of_a_cycle_returns_its_arcs():
+    digraph, _ = read_graph(FIXTURES / "tiny-sp.dimacs", graph.Digraph)
+
+    found = graph.topological_order(digraph)
+
+    # Arc 0 runs forward along edge 0 from node 0 to node 1, and arc 6 along
+    # edge 3 back. The self-loop is no cycle.
+    assert isinstance(found, graph.Cycle)
+    assert found.arcs.dtype == np.int64
+    assert sorted(found.arcs.tolist()) == [0, 6]
+
+
+def test_self_loops_leave_a_topological_order():
+    order = graph.topological_order(graph.Digraph(2, [0, 1, 0], [0, 1, 1]))
+
+    assert isinstance(order, np.ndarray)
+    assert order.tolist() == [0, 1]
+
+
+def test_condensation_contracts_each_component():
+    # Nodes 1 and 2 form a cycle with a self-loop on node 1, and two parallel
+    # edges leave it for node 3.
+    digraph = graph.Digraph(4, [0, 1, 2, 1, 1, 2], [1, 2, 1, 1, 3, 3])
+
+    found = graph.condensation(digraph)
+
+    assert isinstance(found.graph, graph.Digraph)
+    assert (found.graph.node_count, found.graph.edge_count) == (3, 3)
+    assert found.input_edges.tolist() == [0, 4, 5]
+    assert found.labels.tolist() == [0, 1, 1, 2]
+
+
+def test_directed_results_are_read_only():
+    digraph = graph.Digraph(2, [0, 1], [1, 0])
+    cycle = graph.topological_order(digraph)
+    assert isinstance(cycle, graph.Cycle)
+    order = graph.topological_order(graph.Digraph(1, [], []))
+    assert isinstance(order, np.ndarray)
+    contracted = graph.condensation(digraph)
+    tree = graph.minimum_arborescence(digraph, [1, 1], 0)
+    assert isinstance(tree, graph.Arborescence)
+
+    labels = graph.strongly_connected_components(digraph).labels
+    arrays = [labels, cycle.arcs, order, contracted.labels, tree.edges, tree.dual_parents, tree.dual_values]
+    for array in arrays:
+        with pytest.raises(ValueError):
+            array[0] = 0
+
+
+@pytest.mark.parametrize(
+    "solve",
+    [
+        graph.strongly_connected_components,
+        graph.topological_order,
+        graph.condensation,
+        lambda undirected: graph.minimum_arborescence(undirected, [1], 0),
+    ],
+)
+def test_directed_algorithms_refuse_graphs(solve: Any):
+    with pytest.raises(TypeError):
+        solve(graph.Graph(2, [0], [1]))
+
+
+@pytest.mark.parametrize(
+    ("root", "dtype", "value_type", "expected_weight", "expected_edges"),
+    [
+        (0, np.int64, int, 13, [0, 2, 3, 5]),
+        (0, np.float64, float, 13, [0, 2, 3, 5]),
+        (2, np.int64, int, 9, [2, 3, 5, 8]),
+    ],
+)
+def test_minimum_arborescence_solves_the_cli_fixture(
+    root: int, dtype: Any, value_type: type, expected_weight: int, expected_edges: list[int]
+):
+    digraph, weights = read_graph(FIXTURES / "tiny-arborescence.dimacs", graph.Digraph)
+
+    found = graph.minimum_arborescence(digraph, costs_of(weights, dtype), root)
+
+    # The command-line tests of this fixture expect the same edges and weights,
+    # with `--root 1` and `--root 3`, as the command line counts nodes from 1.
+    assert isinstance(found, graph.Arborescence)
+    assert found.edges.tolist() == expected_edges
+    assert found.weight == expected_weight
+    assert type(found.weight) is value_type
+    assert found.dual_parents.dtype == np.int64
+    assert found.dual_values.dtype == dtype
+    assert len(found.dual_parents) == len(found.dual_values)
+    assert sum(found.dual_values.tolist()) == expected_weight
+
+
+def test_minimum_arborescence_returns_every_unreachable_node():
+    digraph, weights = read_graph(FIXTURES / "tiny-sp.dimacs", graph.Digraph)
+
+    found = graph.minimum_arborescence(digraph, costs_of(weights, np.int64), 0)
+
+    # The command-line test of this fixture reports it infeasible. Node 2 has
+    # only a self-loop, and its infinite edge into node 0 enters the root.
+    assert isinstance(found, graph.Unreachable)
+    assert found.nodes.dtype == np.int64
+    assert found.nodes.tolist() == [2]
+
+
+def test_arborescence_duals_list_each_contracted_set():
+    # Nodes 1 and 2 form a cheap cycle, which the root must break into.
+    digraph = graph.Digraph(3, [0, 0, 1, 2], [1, 2, 2, 1])
+
+    found = graph.minimum_arborescence(digraph, [5, 7, 1, 1], 0)
+
+    assert isinstance(found, graph.Arborescence)
+    assert found.edges.tolist() == [0, 2]
+    assert found.weight == 6
+    assert found.dual_parents.tolist() == [-1, 3, 3, -1]
+    assert found.dual_values.tolist() == [0, 1, 1, 4]
+
+
+def test_arborescence_of_one_node_is_empty():
+    found = graph.minimum_arborescence(graph.Digraph(1, [0], [0]), np.array([-(2**63)], dtype=np.int64), 0)
+
+    assert isinstance(found, graph.Arborescence)
+    assert found.edges.tolist() == []
+    assert found.weight == 0
+
+
+@pytest.mark.parametrize(
+    ("node_count", "largest"),
+    [(2, 2**58 - 1), (3, 2**57 - 1), (2, -(2**58 - 1)), (2, 2.0**1018)],
+)
+def test_minimum_arborescence_accepts_the_largest_magnitude(node_count: int, largest: Any):
+    edges = node_count - 1
+    chain = graph.Digraph(node_count, list(range(edges)), list(range(1, node_count)))
+    weights = np.array([largest] + [0] * (edges - 1))
+
+    found = graph.minimum_arborescence(chain, weights, 0)
+
+    assert isinstance(found, graph.Arborescence)
+    assert found.weight == largest
+
+
+@pytest.mark.parametrize("extreme", [-(2**63 - 1), -(2**63), 2**60])
+def test_unusable_arcs_are_exempt_from_the_range(extreme: int):
+    # Edge 1 is a self-loop and edge 2 enters the root.
+    digraph = graph.Digraph(2, [0, 1, 1], [1, 1, 0])
+    for position in [1, 2]:
+        weights = np.array([3, 0, 0], dtype=np.int64)
+        weights[position] = extreme
+
+        found = graph.minimum_arborescence(digraph, weights, 0)
+
+        assert isinstance(found, graph.Arborescence)
+        assert found.weight == 3
+
+
+@pytest.mark.parametrize(
+    ("node_count", "weights", "root"),
+    [
+        (2, [1, 1], 0),
+        (2, [], 0),
+        (2, np.ones((1, 1), dtype=np.int64), 0),
+        (2, np.array(1, dtype=np.int64), 0),
+        (2, [math.nan], 0),
+        (2, [-math.inf], 0),
+        (2, [1], 2),
+        (2, [1], -1),
+        (2, [1], 2**32),
+        (2, [2**58], 0),
+        (3, [2**57], 0),
+        (3, [-(2**57)], 0),
+        (2, [2.0**1019], 0),
+        (2, [-(2**63 - 1)], 0),
+        (2, [-(2**63)], 0),
+    ],
+)
+def test_minimum_arborescence_refuses_what_rust_refuses(node_count: int, weights: Any, root: int):
+    with pytest.raises(ValueError):
+        graph.minimum_arborescence(graph.Digraph(node_count, [0], [1]), weights, root)
+
+
+@pytest.mark.parametrize("weights", [[math.nan, 1.0], [-math.inf, 1.0]])
+def test_minimum_arborescence_refuses_an_invalid_weight_on_an_unusable_arc(weights: list[float]):
+    # Edge 0 is a self-loop.
+    with pytest.raises(ValueError):
+        graph.minimum_arborescence(graph.Digraph(2, [0, 0], [0, 1]), weights, 0)
+
+
+def test_minimum_arborescence_needs_a_root_in_the_graph():
+    with pytest.raises(ValueError):
+        graph.minimum_arborescence(graph.Digraph(0, [], []), np.array([], dtype=np.int64), 0)
+
+
+def test_minimum_arborescence_weights_are_not_cast():
+    with pytest.raises(TypeError):
+        graph.minimum_arborescence(graph.Digraph(2, [0], [1]), np.array([1], dtype=np.int32), 0)
+    with pytest.raises(TypeError):
+        graph.minimum_arborescence(graph.Digraph(2, [0], [1]), np.array([1], dtype=">i8"), 0)

@@ -1,8 +1,8 @@
 # Minimum arborescence
 
 Maturity: preview. The module is `campion_graph::arborescence`, reached through the facade
-as `campion::graph::arborescence`, and its id in run records is `graph.arborescence`. It
-has no Python or C++ interface yet.
+as `campion::graph::arborescence`, and its id in run records is `graph.arborescence`.
+Python reaches it as `campion.graph.minimum_arborescence`. It has no C++ interface yet.
 
 ## What it does
 
@@ -205,6 +205,59 @@ assert_eq!(instance.check_optimal(&found.edges, &found.duals), Ok(()));
 let claimed = Solution::new(found.edges, found.weight).unwrap();
 assert_eq!(instance.check(&claimed), Ok(()));
 ```
+
+## Python
+
+`campion.graph` builds a `Digraph` from a node count and two arrays of edge ends, and
+`minimum_arborescence` solves it from a root. This is the instance of the Rust example:
+
+```python
+from campion import graph
+
+# Nodes 1 and 2 form a cheap cycle, which the root must break into.
+digraph = graph.Digraph(3, [0, 0, 1, 2], [1, 2, 2, 1])
+
+found = graph.minimum_arborescence(digraph, [5, 7, 1, 1], 0)
+print(found.weight, found.edges)
+print(found.dual_parents, found.dual_values)
+
+print(graph.minimum_arborescence(digraph, [5, 7, 1, 1], 1).nodes)
+```
+
+```text
+6 [0 2]
+[-1  3  3 -1] [0 1 1 4]
+[0]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. The root is a node
+id counting from zero, as every id in `campion.graph` does, so it is one less than the
+command line's `--root`. The dtype of the weights chooses the cost type, which must be
+`int64` or `float64` in the machine's byte order, and nothing is cast implicitly. A list
+becomes the array NumPy gives it. An infinite weight is `graph.INF` in an `int64` array
+and `math.inf` in a `float64` array.
+
+An optimal result is an `Arborescence`. Its `edges` are a read-only `int64` array and its
+`weight` an `int` or a `float`, as in Rust. The duals come as two read-only arrays with an
+entry per set of Rust's `Duals::sets`: `dual_parents` holds each set's `parent` as
+`int64`, with -1 for none, and `dual_values` holds its `value`, with the weights' dtype.
+An infeasible result is an `Unreachable`, whose `nodes` are a read-only `int64` array of
+Rust's `unreachable`.
+
+The results match Rust's exactly. On `int64` they are exact, and on `float64` they round
+as they do in Rust, so an arborescence can be slightly heavier than the lightest and its
+duals prove it minimum only as [Exactness](#exactness) says. An `Unreachable` result is
+exact on `float64` too. Python has no checker, so to check a result, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: an unknown node in the graph, ends that
+do not pair up, the wrong number of weights, a weight that is NaN or negative infinity on
+any edge, a root the graph lacks, or usable weights past the [Range](#range), whose largest
+`int64` magnitude is 2⁵⁸ − 1 on two nodes and 2⁵⁷ − 1 on three. Weights on self-loops, on
+arcs into the root and infinite weights are exempt from the range, so −(2⁶³ − 1) and −2⁶³
+are refused only on a usable arc. A node id or root outside 32 bits, a negative root and an
+array that is not one-dimensional raise `ValueError` too. Another dtype raises
+`TypeError`, as does a `Graph`. The solve releases the GIL and runs to completion, so
+Ctrl-C has no effect until it returns.
 
 ## Measured results
 
