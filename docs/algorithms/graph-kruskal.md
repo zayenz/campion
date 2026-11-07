@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::spanning`, reached through the
 facade as `campion::graph::spanning`, and its id in run records is
-`graph.kruskal`. Python reaches it as `campion.graph.minimum_spanning_forest`. It
-has no C++ interface yet.
+`graph.kruskal`. Python reaches it as `campion.graph.minimum_spanning_forest`, and
+C++ as `campion::graph::minimum_spanning_forest`.
 
 ## What it does
 
@@ -180,6 +180,58 @@ overflows. An array of more than one dimension does too. Another dtype raises
 `TypeError`. The solve releases the GIL and runs to completion, so Ctrl-C has no
 effect until it returns. `campion.graph` offers Kruskal alone, since Filter-Kruskal
 and Prim return the same forest.
+
+## C++
+
+`campion/graph` builds a `Graph` from a node count and two spans of edge ends,
+and solves it with Kruskal. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/Int64Forest.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+const std::array<uint32_t, 3> sources{0, 1, 2};
+const std::array<uint32_t, 3> targets{1, 2, 0};
+const std::array<int64_t, 3> weights{4, 1, 2};
+
+auto triangle = graph::Graph::create(3, sources, targets).ok().value();
+auto forest = graph::minimum_spanning_forest(*triangle, weights).ok().value();
+// forest->edges() holds 1 and 2, and forest->weight() is 3.
+```
+
+Ends are `uint32_t` node ids, and edge `i` joins `sources[i]` and `targets[i]`.
+`minimum_spanning_forest` is overloaded on the weights: an `int64_t` span gives an
+`Int64Forest`, and a `double` span a `Float64Forest`. Nothing is converted
+implicitly. To forbid an edge, use `graph::INF` as an `int64_t` weight and
+`std::numeric_limits<double>::infinity()` as a `double` weight. `graph::INF` in a
+`double` span is an ordinary large number.
+
+`edges()` returns the forest's edge ids as a span of `uint32_t`, in ascending
+order, which stays valid while the forest lives. `weight()` returns the total.
+The edges match Rust's exactly for both cost types. An `int64_t` total is exact.
+A `double` total is rounded as it is in Rust, in edge id order. It is exact when
+the forest's weights are integers whose magnitudes sum to less than 2^53. No
+call keeps a span, so the caller may change one once the call returns.
+
+Each refusal is an error result rather than an exception:
+
+- `GraphError::UnknownNode`: an end is not below the node count.
+- `GraphError::EndpointCounts`: `sources` and `targets` have different lengths.
+- `GraphError::TooManyEdges`: there are more than 2^31 - 1 edges.
+- `ForestError::WeightCount`: the weight span does not have one weight per edge.
+- `ForestError::InvalidWeight`: a weight is NaN or negative infinity.
+- `ForestError::Overflow`: the forest's non-negative weights, or the magnitudes
+  of its negative weights, sum to the magnitude of infinity or more, even when
+  the total would fit, as [Errors](#errors) describes.
+- `GraphError::Panic` and `ForestError::Panic`: Campion panicked, which is a bug.
+  Nothing is left to discard, because a failed call returns no object.
+
+A disconnected or empty graph is not an error. The solve runs to completion.
+`campion::graph` offers Kruskal alone, since Filter-Kruskal and Prim return the
+same forest.
 
 ## Measured results
 

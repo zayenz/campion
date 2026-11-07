@@ -3,6 +3,8 @@
 #include <campion/pbqp/Int64GraphBuilder.hpp>
 #include <campion/pbqp/free_functions.hpp>
 
+#include "check.hpp"
+
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -14,10 +16,8 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <source_location>
 #include <sstream>
 #include <string>
-#include <utility>
 #include <vector>
 
 // Only this test's build has this function: see `panic_injection` in src/lib.rs.
@@ -35,27 +35,6 @@ constexpr double infinity = std::numeric_limits<double>::infinity();
 constexpr double nan = std::numeric_limits<double>::quiet_NaN();
 
 static_assert(pbqp::INF == std::numeric_limits<int64_t>::max());
-
-int failures = 0;
-
-void expect(bool condition, std::source_location location = std::source_location::current()) {
-    if (!condition) {
-        std::cerr << location.file_name() << ':' << location.line() << ": check failed in " << location.function_name()
-                  << '\n';
-        ++failures;
-    }
-}
-
-/// Returns the value of `result`, ending the test if it holds an error.
-template <typename T, typename E>
-T value_of(campion::diplomat::result<T, E> result, std::source_location location = std::source_location::current()) {
-    auto value = std::move(result).ok();
-    if (!value) {
-        std::cerr << location.file_name() << ':' << location.line() << ": expected a value\n";
-        std::exit(EXIT_FAILURE);
-    }
-    return std::move(*value);
-}
 
 template <typename Cost> struct CostType;
 

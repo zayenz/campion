@@ -18,6 +18,7 @@ panic-injection = []
 
 [dependencies]
 campion-core = { path = "../../crates/campion-core" }
+campion-graph = { path = "../../crates/campion-graph", default-features = false }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false }
 diplomat = "=0.17.0"
 diplomat-runtime = "=0.16.1"

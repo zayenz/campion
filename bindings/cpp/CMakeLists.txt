@@ -36,18 +36,25 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
   corrosion_set_features(campion_ffi FEATURES panic-injection)
-  add_executable(campion_smoke tests/smoke.cpp)
-  target_link_libraries(campion_smoke PRIVATE Campion::campion)
+  set(CAMPION_FIXTURES "${CMAKE_CURRENT_LIST_DIR}/../../crates")
+  foreach(test smoke graph)
+    add_executable(campion_${test} tests/${test}.cpp)
+    target_link_libraries(campion_${test} PRIVATE Campion::campion)
+    set_target_properties(campion_${test} PROPERTIES CXX_EXTENSIONS OFF)
+    if(MSVC)
+      target_compile_options(campion_${test} PRIVATE /W4 /WX)
+    else()
+      target_compile_options(campion_${test} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME campion_${test} COMMAND campion_${test})
+  endforeach()
   target_compile_definitions(
     campion_smoke PRIVATE
     CAMPION_EXPECTED_VERSION="${PROJECT_VERSION}"
-    CAMPION_TINY_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/../../crates/campion-pbqp/tests/fixtures/tiny.pbqp"
+    CAMPION_TINY_FIXTURE="${CAMPION_FIXTURES}/campion-pbqp/tests/fixtures/tiny.pbqp"
   )
-  set_target_properties(campion_smoke PROPERTIES CXX_EXTENSIONS OFF)
-  if(MSVC)
-    target_compile_options(campion_smoke PRIVATE /W4 /WX)
-  else()
-    target_compile_options(campion_smoke PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
-  add_test(NAME campion_smoke COMMAND campion_smoke)
+  target_compile_definitions(
+    campion_graph PRIVATE
+    CAMPION_TINY_EDGE_FIXTURE="${CAMPION_FIXTURES}/campion-graph/tests/fixtures/tiny-edge.dimacs"
+  )
 endif()
