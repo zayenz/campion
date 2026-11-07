@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use campion_core::{Limits, Status};
+use campion_graph::NodeId;
 use campion_graph::runner::{
-    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner, Tarjan,
-    WeightedBlossom,
+    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
+    StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
@@ -83,6 +84,9 @@ enum GraphCommand {
     /// Find the strongly connected components of a directed graph
     #[command(after_help = EXIT_CODES)]
     Scc(SccArgs),
+    /// Find a minimum spanning arborescence of a directed graph
+    #[command(after_help = EXIT_CODES)]
+    Arborescence(ArborescenceArgs),
 }
 
 #[derive(Args)]
@@ -192,6 +196,20 @@ struct SccArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct ArborescenceArgs {
+    /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The root, numbered from one as in the file
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    root: u32,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum SpanningAlgorithm {
     Kruskal,
@@ -237,6 +255,14 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::Scc(args),
         } => solve(&Tarjan, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::Arborescence(args),
+        } => {
+            let adapter = MinimumArborescence {
+                root: NodeId::new(args.root - 1),
+            };
+            solve(&adapter, &args.instance, args.json)
+        }
     }
 }
 

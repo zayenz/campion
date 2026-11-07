@@ -39,11 +39,11 @@ use std::path::{Path, PathBuf};
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    BruteForce, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath,
-    StoerWagner, Tarjan, WeightedBlossom,
+    BruteForce, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
+    ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
-use campion_graph::{EdgeId, NodeId, assignment, cut, cut_tree, flow, matching, scc};
+use campion_graph::{EdgeId, NodeId, arborescence, assignment, cut, cut_tree, flow, matching, scc};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = -2;
@@ -55,6 +55,7 @@ const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
 const CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-edge.dimacs");
 const CUT_TREE_TOTAL: i64 = 41;
 const SP_BYTES: &[u8] = include_bytes!("fixtures/tiny-sp.dimacs");
+const ARBORESCENCE_BYTES: &[u8] = include_bytes!("fixtures/tiny-arborescence.dimacs");
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-edge.dimacs")
@@ -627,6 +628,84 @@ fn tarjan_ignores_the_weights() {
 #[test]
 fn tarjan_refuses_another_form_of_file() {
     let error = run(&Tarjan, &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+fn arborescence_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-arborescence.dimacs")
+}
+
+#[test]
+fn minimum_arborescence_reports_the_weight_and_the_edges_from_the_first_node() {
+    let adapter = MinimumArborescence::default();
+
+    let record = run(&adapter, &arborescence_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.arborescence");
+    assert_eq!(record.solver.configuration["root"], "1");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(13));
+    assert_eq!(solution.certificate, [0, 2, 3, 5]);
+
+    let file = adapter.read("dimacs", ARBORESCENCE_BYTES).unwrap();
+    let instance = arborescence::Instance::new(&file.graph, &file.weights, adapter.root).unwrap();
+    let edges = solution
+        .certificate
+        .iter()
+        .map(|&edge| EdgeId::new(edge as u32))
+        .collect();
+    assert_eq!(instance.check(&Solution::new(edges, 13).unwrap()), Ok(()));
+}
+
+#[test]
+fn minimum_arborescence_starts_from_the_root_it_is_given() {
+    let adapter = MinimumArborescence { root: NodeId::new(2) };
+
+    let record = run(&adapter, &arborescence_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["root"], "3");
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(9));
+    assert_eq!(solution.certificate, [2, 3, 5, 8]);
+}
+
+#[test]
+fn minimum_arborescence_reports_an_unreachable_node_as_infeasible() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
+
+    let record = run(&MinimumArborescence::default(), &fixture, Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn minimum_arborescence_fails_on_a_root_the_file_lacks() {
+    let adapter = MinimumArborescence { root: NodeId::new(5) };
+
+    let error = run(&adapter, &arborescence_fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+}
+
+#[test]
+fn minimum_arborescence_fails_on_weights_out_of_range() {
+    let adapter = MinimumArborescence::default();
+    let file = adapter
+        .read("dimacs", b"p sp 2 1\na 1 2 -9223372036854775808\n")
+        .unwrap();
+
+    let error = adapter.solve(&file, Limits::default()).unwrap_err();
+
+    assert!(error.to_string().contains("overflow"), "{error}");
+}
+
+#[test]
+fn minimum_arborescence_refuses_another_form_of_file() {
+    let error = run(&MinimumArborescence::default(), &fixture(), Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

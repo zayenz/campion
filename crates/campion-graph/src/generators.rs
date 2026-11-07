@@ -6,7 +6,8 @@
 //! compute in fixed-width integers and use no hashing.
 //!
 //! Every graph here is simple, with no self-loops and no parallel edges, except
-//! [`cycle`] of one or two nodes. A request that no graph can satisfy is a
+//! [`cycle`] of one or two nodes and [`rooted_gnm`], which can have parallel edges. A
+//! request that no graph can satisfy is a
 //! [`GeneratorError`]. Zero nodes give an empty graph.
 //!
 //! ```
@@ -223,6 +224,22 @@ pub fn directed_gnm(nodes: u32, edges: u32, seed: u64) -> Result<Digraph, Genera
             edge(source, target + u32::from(target >= source))
         })
         .collect();
+    Ok(Digraph::from_ends(nodes, ends))
+}
+
+/// Generates a directed graph in which node 0 reaches every node: the edges of a
+/// [`random_tree`], each from parent to child, then `extra_edges` edges of a
+/// [`directed_gnm`] graph.
+///
+/// The tree comes first, so edge `e` for `e` below `nodes - 1` enters node `e + 1`. An
+/// extra edge can run parallel to a tree edge, and there are no self-loops. Returns
+/// [`GeneratorError::TooManyEdges`] if `extra_edges` exceeds the number of ordered pairs
+/// of different nodes, or the total exceeds the edge limit.
+pub fn rooted_gnm(nodes: u32, extra_edges: u32, seed: u64) -> Result<Digraph, GeneratorError> {
+    check_edge_count(u64::from(nodes.saturating_sub(1)) + u64::from(extra_edges), EDGE_LIMIT)?;
+    let tree = random_tree(nodes, seed)?;
+    let extra = directed_gnm(nodes, extra_edges, seed.wrapping_add(1))?;
+    let ends = tree.edges().iter().chain(extra.edges()).copied().collect();
     Ok(Digraph::from_ends(nodes, ends))
 }
 

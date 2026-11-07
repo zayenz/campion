@@ -38,6 +38,16 @@ impl<T> FourAryHeap<T> {
     pub fn new() -> Self {
         Self { items: Vec::new() }
     }
+
+    /// Returns how many items the heap holds.
+    pub(crate) fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Returns the items in no particular order.
+    pub(crate) fn into_items(self) -> Vec<T> {
+        self.items
+    }
 }
 
 impl<T> Default for FourAryHeap<T> {

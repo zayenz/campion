@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campion_graph::generators::{
     GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, grid_network, path,
-    random_bipartite, random_dag, random_tree, ring_of_cliques, star,
+    random_bipartite, random_dag, random_tree, ring_of_cliques, rooted_gnm, star,
 };
-use campion_graph::{Digraph, Graph, NodeId, components, two_colour};
+use campion_graph::{Digraph, Graph, NodeId, components, directed_bfs, two_colour};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 
@@ -379,6 +379,18 @@ proptest! {
     }
 
     #[test]
+    fn a_rooted_gnm_reaches_every_node_from_the_first(nodes in 1..40_u32, extra in 0..40_u32, seed: u64) {
+        let extra = extra.min(nodes * (nodes - 1));
+        let graph = rooted_gnm(nodes, extra, seed).unwrap();
+
+        prop_assert_eq!(graph.edge_count(), nodes - 1 + extra);
+        let levels = directed_bfs(&graph, NodeId::new(0)).levels;
+        prop_assert!(levels.iter().all(Option::is_some));
+        prop_assert!(graph.edges().iter().all(|[tail, head]| tail != head));
+        prop_assert_eq!(&graph, &rooted_gnm(nodes, extra, seed).unwrap());
+    }
+
+    #[test]
     fn grid_has_the_edges_of_its_shape(rows in 1..12_u32, columns in 1..12_u32) {
         let graph = grid(rows, columns).unwrap();
 
@@ -397,6 +409,24 @@ proptest! {
 
         prop_assert!(weights.iter().all(|weight| (min..=max).contains(weight)));
     }
+}
+
+#[test]
+fn a_rooted_gnm_starts_with_its_tree_and_keeps_parallel_edges() {
+    let tree = pairs_of(&random_tree(3, 7).unwrap());
+    let extra = pairs_of_digraph(&directed_gnm(3, 6, 8).unwrap());
+
+    let graph = rooted_gnm(3, 6, 7).unwrap();
+
+    assert_eq!(pairs_of_digraph(&graph), [tree, extra].concat());
+}
+
+#[test]
+fn a_rooted_gnm_handles_no_nodes_and_refuses_too_many_extra_edges() {
+    assert_eq!(rooted_gnm(0, 0, 1).unwrap().node_count(), 0);
+    assert_eq!(rooted_gnm(1, 0, 1).unwrap().edge_count(), 0);
+    assert!(matches!(rooted_gnm(0, 1, 1), Err(GeneratorError::TooManyEdges { .. })));
+    assert!(matches!(rooted_gnm(3, 7, 1), Err(GeneratorError::TooManyEdges { .. })));
 }
 
 #[test]

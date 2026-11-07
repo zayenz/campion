@@ -4,8 +4,8 @@
 
 - Total: 36
 - Ready: 3
-- Blocked: 8
-- Done: 25
+- Blocked: 7
+- Done: 26
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -33,8 +33,8 @@
 | [graph-022](tasks/022-add-minimum-weight-perfect-matching.md) | Add minimum weight perfect matching | done | graph-021 |
 | [graph-023](tasks/023-promote-matching-to-preview.md) | Promote matching to preview | done | graph-012, graph-013, graph-018, graph-022, graph-009, graph-036 |
 | [graph-024](tasks/024-add-strongly-connected-components.md) | Add strongly connected components | done | graph-007, graph-012, graph-010, graph-006 |
-| [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | ready | graph-007, graph-010 |
-| [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | blocked | graph-024, graph-025, graph-009 |
+| [graph-025](tasks/025-add-minimum-arborescence.md) | Add minimum arborescence | done | graph-007, graph-010 |
+| [graph-026](tasks/026-promote-directed-algorithms-to-preview.md) | Promote directed algorithms to preview | ready | graph-024, graph-025, graph-009 |
 | [graph-027](tasks/027-solve-spanning-forests-from-python.md) | Solve spanning forests from Python | ready | graph-009 |
 | [graph-028](tasks/028-solve-spanning-forests-from-c.md) | Solve spanning forests from C++ | ready | graph-009 |
 | [graph-029](tasks/029-reach-flows-and-cuts-from-python.md) | Reach flows and cuts from Python | blocked | graph-017, graph-027 |

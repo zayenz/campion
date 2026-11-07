@@ -23,7 +23,7 @@ use campion_core::Cost;
 
 use crate::assignment::{self, AssignmentError, DenseInstance, Model};
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
-use crate::{Digraph, EdgeId, Graph, NodeId, Sides, components, cut, flow};
+use crate::{Digraph, EdgeId, Graph, NodeId, Sides, arborescence, components, cut, flow};
 
 /// The most candidate edges an oracle agrees to enumerate. For
 /// [`minimum_spanning_forest`], [`maximum_weight_matching`] and
@@ -41,6 +41,10 @@ pub const MAX_CUT_NODES: u32 = 18;
 
 /// The most nodes whose reachability [`strong_components`] agrees to compute.
 pub const MAX_REACHABILITY_NODES: u32 = 64;
+
+/// The most ways to choose an entering arc for every node that
+/// [`minimum_arborescence_weight`] agrees to try.
+pub const MAX_ARBORESCENCE_CHOICES: u64 = 1 << 22;
 
 /// Finds the minimum spanning forest of `graph` by trying every set of candidate
 /// edges of the right size, with the meaning of
@@ -582,6 +586,107 @@ pub fn strong_components(graph: &Digraph) -> Result<Vec<u32>, BruteForceError> {
     Ok(labels)
 }
 
+/// Finds the weight of a minimum arborescence of `instance`, with the meaning of
+/// [`arborescence`], by trying every way to give each node but the root a usable arc
+/// entering it, and keeping those that lead every node back to the root. Returns `None`
+/// if no arborescence exists.
+///
+/// ```
+/// use campion_graph::arborescence::Instance;
+/// use campion_graph::{Digraph, NodeId, brute_force};
+///
+/// let graph = Digraph::from_edges(3, &[0, 1, 2, 0], &[1, 2, 1, 2])?;
+/// let weights = [4, 1, 1, 9];
+/// let instance = Instance::new(&graph, &weights, NodeId::new(0))?;
+///
+/// assert_eq!(brute_force::minimum_arborescence_weight(&instance), Ok(Some(5)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A total is a plain sum in ascending node order, so with `f64` the lowest can differ from
+/// the solver's by rounding.
+///
+/// Returns [`BruteForceError::TooManyArborescenceChoices`] without searching if there are
+/// more than [`MAX_ARBORESCENCE_CHOICES`] ways to choose.
+pub fn minimum_arborescence_weight<C: Cost>(
+    instance: &arborescence::Instance<'_, C>,
+) -> Result<Option<C>, BruteForceError> {
+    let (graph, weights, root) = (instance.graph(), instance.weights(), instance.root().index());
+    let mut entering = vec![Vec::new(); graph.node_count() as usize];
+    for edge in (0..graph.edge_count())
+        .map(EdgeId::new)
+        .filter(|&edge| instance.is_usable(edge))
+    {
+        let [tail, head] = graph.ends(edge);
+        entering[head.index()].push(EnteringArc {
+            tail: tail.index(),
+            weight: weights[edge.index()],
+        });
+    }
+    let choosing = |node: &usize| *node != root;
+    let nodes: Vec<usize> = (0..entering.len()).filter(choosing).collect();
+    if nodes.iter().any(|&node| entering[node].is_empty()) {
+        return Ok(None);
+    }
+    let choices = nodes.iter().fold(1, |product: u64, &node| {
+        product.saturating_mul(entering[node].len() as u64)
+    });
+    if choices > MAX_ARBORESCENCE_CHOICES {
+        return Err(BruteForceError::TooManyArborescenceChoices { choices });
+    }
+
+    let mut positions = vec![0; entering.len()];
+    let mut lowest = None;
+    loop {
+        let parent = |node: usize| {
+            if node == root {
+                root
+            } else {
+                entering[node][positions[node]].tail
+            }
+        };
+        if (0..entering.len()).all(|node| leads_to(root, node, entering.len(), parent)) {
+            let chosen = nodes.iter().map(|&node| entering[node][positions[node]].weight);
+            let total = chosen.fold(C::ZERO, |sum, weight| sum.plus(weight));
+            if lowest.is_none_or(|lowest| total < lowest) {
+                lowest = Some(total);
+            }
+        }
+        if !advance_choices(&mut positions, &nodes, &entering) {
+            return Ok(lowest);
+        }
+    }
+}
+
+/// An arc entering a node, which is one choice of [`minimum_arborescence_weight`].
+#[derive(Clone)]
+struct EnteringArc<C> {
+    tail: usize,
+    weight: C,
+}
+
+/// Returns whether `steps` moves along `parent` lead from `node` to `root`.
+fn leads_to(root: usize, node: usize, steps: usize, parent: impl Fn(usize) -> usize) -> bool {
+    let mut current = node;
+    for _ in 0..steps {
+        current = parent(current);
+    }
+    current == root
+}
+
+/// Moves `positions` to the next way to choose an entry of `entering` for each of `nodes`,
+/// counting like an odometer. Returns `false` after the last one.
+fn advance_choices<C>(positions: &mut [usize], nodes: &[usize], entering: &[Vec<EnteringArc<C>>]) -> bool {
+    for &node in nodes {
+        positions[node] += 1;
+        if positions[node] < entering[node].len() {
+            return true;
+        }
+        positions[node] = 0;
+    }
+    false
+}
+
 /// Returns the size of the smallest set of nodes whose removal leaves at most one node,
 /// or two with no way from one to the other along `arcs`.
 fn fewest_removed_nodes(nodes: u32, arcs: &[[NodeId; 2]]) -> Result<u32, BruteForceError> {
@@ -713,6 +818,9 @@ pub enum BruteForceError {
     TooManyCutNodes { nodes: u32 },
     /// A graph has more than [`MAX_REACHABILITY_NODES`] nodes.
     TooManyReachabilityNodes { nodes: u32 },
+    /// A digraph has more than [`MAX_ARBORESCENCE_CHOICES`] ways to choose an arc entering
+    /// each node, and `choices` is their number, or `u64::MAX` if it does not fit.
+    TooManyArborescenceChoices { choices: u64 },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -747,6 +855,12 @@ impl Display for BruteForceError {
             Self::TooManyReachabilityNodes { nodes } => {
                 write!(formatter, "{nodes} nodes exceed the limit of {MAX_REACHABILITY_NODES}")
             }
+            Self::TooManyArborescenceChoices { choices } => {
+                write!(
+                    formatter,
+                    "{choices} choices exceed the limit of {MAX_ARBORESCENCE_CHOICES}"
+                )
+            }
         }
     }
 }
@@ -759,7 +873,8 @@ impl Error for BruteForceError {
             Self::TooManyEdges { .. }
             | Self::TooManyNodes { .. }
             | Self::TooManyCutNodes { .. }
-            | Self::TooManyReachabilityNodes { .. } => None,
+            | Self::TooManyReachabilityNodes { .. }
+            | Self::TooManyArborescenceChoices { .. } => None,
         }
     }
 }

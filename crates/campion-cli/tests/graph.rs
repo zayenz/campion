@@ -1,7 +1,7 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
-//! `campion graph global-min-cut`, `campion graph cut-tree` and `campion graph scc` on
-//! instance files.
+//! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc` and
+//! `campion graph arborescence` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -83,6 +83,14 @@ fn max_flow(instance: &Path, options: &[&str]) -> Output {
 
 fn scc(instance: &Path, options: &[&str]) -> Output {
     graph_command("scc", instance, options)
+}
+
+fn arborescence(instance: &Path, options: &[&str]) -> Output {
+    graph_command("arborescence", instance, options)
+}
+
+fn tiny_arborescence() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/tiny-arborescence.dimacs")
 }
 
 fn global_min_cut(instance: &Path, options: &[&str]) -> Output {
@@ -581,6 +589,69 @@ fn an_scc_json_option_prints_the_run_record() {
 #[test]
 fn scc_refuses_a_file_of_another_form() {
     let output = scc(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+#[test]
+fn arborescence_starts_from_the_first_node_by_default() {
+    let output = arborescence(&tiny_arborescence(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 13\nassignment: 0 2 3 5\n");
+}
+
+#[test]
+fn an_arborescence_root_counts_nodes_from_one() {
+    let output = arborescence(&tiny_arborescence(), &["--root", "3"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 9\nassignment: 2 3 5 8\n");
+}
+
+#[test]
+fn an_arborescence_json_option_prints_the_run_record() {
+    let output = arborescence(&tiny_arborescence(), &["--root", "3", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.arborescence");
+    assert_eq!(record["solver"]["configuration"]["root"], "3");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["certificate"], json!([2, 3, 5, 8]));
+}
+
+#[test]
+fn an_unreachable_node_exits_as_infeasible() {
+    let output = arborescence(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn an_arborescence_root_beyond_the_file_cannot_be_solved() {
+    let output = arborescence(&tiny_arborescence(), &["--root", "6"]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+}
+
+#[test]
+fn an_arborescence_root_of_zero_is_a_usage_error() {
+    let output = arborescence(&tiny_arborescence(), &["--root", "0"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+}
+
+#[test]
+fn arborescence_refuses_a_file_of_another_form() {
+    let output = arborescence(&tiny(), &[]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     assert_eq!(text(&output.stdout), "");

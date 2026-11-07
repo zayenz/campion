@@ -56,6 +56,7 @@ impl Cache {
             Source::GridNetwork(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RingOfCliques(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::RootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

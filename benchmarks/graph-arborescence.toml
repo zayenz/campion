@@ -1,0 +1,66 @@
+# Generated rooted digraphs for Tarjan's minimum arborescence.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the arborescence's weight. The first optimum comes from the oracle,
+# campion_graph::brute_force. The other two are too large for it, so they are the solver's
+# own results accepted by its checker. They catch regressions, and the checker proves each
+# one minimum when the manifest test solves it again.
+#
+# Each graph is a random tree from node 0 with four extra arcs per node, or one and a half
+# on the smallest. Weights run from -1000 to 1000, so most nodes take a negative arc. The
+# seeds are picked so that each instance contracts a cycle inside a cycle, which most small
+# graphs do not, and the manifest test asserts that. A single level of contraction would
+# leave the arc entering the outer cycle with nothing to decide. weight_seed is the seed
+# plus two, because rooted_gnm draws from the seed and the next one.
+#
+# Each sha256 pins rooted_gnm, fill_weights and the output of the `p sp` writer. A change
+# to any of them must update this file in the same commit, and earlier results are then
+# not comparable.
+#
+# Every instance is feasible, because the tree reaches every node from the file's first
+# node, which is the default root. The recorded run belongs to the task that promotes the
+# directed algorithms.
+
+solver = "graph.arborescence"
+time_limit_seconds = 60
+
+[[instance]]
+name = "rooted-gnm-12-3.dimacs"
+sha256 = "8580c954c56932e41986db235fa1050f65128f9bf927d24e8d7afa5d550a8a25"
+known = { optimum = "-3270" }
+
+[instance.source.rooted_gnm]
+seed = 3
+weight_seed = 5
+nodes = 12
+extra_edges = 18
+min_weight = -1000
+max_weight = 1000
+
+[[instance]]
+name = "rooted-gnm-2000-3.dimacs"
+sha256 = "d140e6c3976ec4f547ca8912e4af8d41f0ccde492052c768e04d66b8ed179d94"
+known = { optimum = "-1261461" }
+
+[instance.source.rooted_gnm]
+seed = 3
+weight_seed = 5
+nodes = 2000
+extra_edges = 8000
+min_weight = -1000
+max_weight = 1000
+
+[[instance]]
+name = "rooted-gnm-20000-1.dimacs"
+sha256 = "318c492855b3828d84ba8b27878917caee29578f7612ffaaec18a566d603f506"
+known = { optimum = "-12417683" }
+
+[instance.source.rooted_gnm]
+seed = 1
+weight_seed = 3
+nodes = 20000
+extra_edges = 80000
+min_weight = -1000
+max_weight = 1000

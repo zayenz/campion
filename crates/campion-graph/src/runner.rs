@@ -13,7 +13,8 @@
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`] and [`Gusfield`], `p asn` for
-//! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`]. The runner still needs an
+//! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
+//! [`MinimumArborescence`]. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. Their certificate is the
 //! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`],
 //! whose certificate is the flow on each edge, [`StoerWagner`], whose certificate is a
@@ -42,14 +43,21 @@
 //! because a cut tree needs a finite value for every pair. [`Tarjan`] reports the number
 //! of components, which is a summary, because the problem has no objective. It ignores
 //! each arc's weight, so an arc with an infinite cost is an arc like any other.
+//! [`MinimumArborescence`] reports the arborescence's weight, and an arc with an infinite
+//! cost is absent. Weights out of [range](crate::arborescence#range) and a root the file
+//! does not have are errors, which the runner reports as failed solves. Costs are `i64`,
+//! so its results are exact. Its root is in the record's solver configuration, numbered
+//! from one as in the file, although its certificate counts edges from zero.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
 //! is optimal or infeasible. A spanning forest, an empty matching, a cut tree and strongly
 //! connected components always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
-//! when infinite edges connect all the nodes. The run record has no place for the Hall
-//! violator, the barrier, the path or the infinite edges, which the library returns. None counts search nodes, so `statistics.nodes` is zero.
+//! when infinite edges connect all the nodes, and [`MinimumArborescence`] when the root
+//! cannot reach a node. The run record has no place for the Hall violator, the barrier,
+//! the path, the infinite edges, the unreachable nodes or the duals, which the library
+//! returns. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -58,6 +66,7 @@ use std::time::{Duration, Instant};
 use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
+use crate::arborescence::{self, ArborescenceOutcome};
 use crate::assignment::{self, AssignmentOutcome};
 use crate::cut::{self, CutOutcome};
 use crate::cut_tree;
@@ -66,7 +75,7 @@ use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{asn, max, sp};
 use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
-use crate::{Digraph, EdgeId, Graph, brute_force, matching, scc, two_colour};
+use crate::{Digraph, EdgeId, Graph, NodeId, brute_force, matching, scc, two_colour};
 
 /// Defines an adapter that reads `p edge` files and solves them with `$solve`.
 macro_rules! forest_adapter {
@@ -448,6 +457,56 @@ impl Adapter for Tarjan {
         let components = scc::strongly_connected_components(graph);
         let elapsed = start.elapsed();
         Ok(optimal_report(components.labels, i64::from(components.count), elapsed))
+    }
+}
+
+/// Runs [`arborescence::minimum_arborescence`] on `p sp` files, from `root`. Validating
+/// the weights counts towards the solve's time.
+#[derive(Debug, Clone, Copy)]
+pub struct MinimumArborescence {
+    /// The root, counting nodes from zero. The default is the file's first node.
+    pub root: NodeId,
+}
+
+impl Default for MinimumArborescence {
+    fn default() -> Self {
+        Self { root: NodeId::new(0) }
+    }
+}
+
+impl Adapter for MinimumArborescence {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        let root = (self.root.index() + 1).to_string();
+        SolverInfo {
+            configuration: BTreeMap::from([("root".to_owned(), root)]),
+            ..solver_info("graph.arborescence")
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &sp::WeightedDigraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let instance = arborescence::Instance::new(&file.graph, &file.weights, self.root)?;
+        let outcome = arborescence::minimum_arborescence(&instance);
+        let elapsed = start.elapsed();
+        Ok(match outcome {
+            ArborescenceOutcome::Optimal(found) => {
+                let ids = found.edges.iter().map(|edge| edge.index()).collect();
+                optimal_report(ids, found.weight, elapsed)
+            }
+            ArborescenceOutcome::Infeasible { .. } => infeasible_report(elapsed),
+        })
     }
 }
 

@@ -1,0 +1,236 @@
+# Minimum arborescence
+
+Maturity: on its way to preview. The module is `campion_graph::arborescence`, which is its
+final path, and its id in run records is `graph.arborescence`. A later task records its
+benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
+The facade reaches it as `campion::graph::arborescence`. It has no Python or C++ interface
+yet.
+
+## What it does
+
+An arborescence from a root gives every other node exactly one edge entering it, so that
+following those edges back from any node ends at the root. A minimum arborescence has the
+lowest total weight of all arborescences from that root. It is the directed counterpart of
+a minimum spanning tree, where direction makes the greedy choices of Kruskal and Prim
+fail.
+
+`arborescence::Instance::new` takes a `Digraph`, a weight per edge of any `Cost` type and
+a root. `arborescence::minimum_arborescence` returns one of two outcomes:
+
+- `Optimal` holds an `Arborescence`: its `edges` in ascending id order, their `weight`,
+  and the `duals` that certify it. On `i64` it is exactly minimum. On `f64` it is an
+  arborescence that may be slightly heavier than the lightest, as
+  [Exactness](#exactness) explains.
+- `Infeasible` holds `unreachable`: every node the root cannot reach, in ascending order.
+
+The algorithm is Tarjan's form of the algorithm of Chu and Liu, Edmonds and Bock, with
+heaps merged smaller into larger, in O(n + m log² m) time for n nodes and m edges, so
+O(n + m log² n) on a simple graph. The heap is the crate's `FourAryHeap`. It does not recurse, so cycles nested a million deep need no
+more of the thread's stack than one cycle. It runs to completion, so it ignores `Limits`.
+
+The result is the same on every repeated call. Permuting the edges cannot change the
+weight on `i64`, but it can change which of several tied arborescences wins: the
+(cost, edge id) guarantee of the spanning trees does not hold here.
+
+## Usable arcs
+
+An arc is usable when its weight is finite, it is no self-loop and it does not enter the
+root. Only usable arcs exist for the solve, the checks and the oracle.
+
+- **Infinite weights.** An infinite weight makes its arc absent, so a node entered only by
+  such arcs, or reached only through them, is unreachable.
+- **Negative weights.** Weights can have any sign, with no shift. An arborescence has one
+  arc per node but the root, so a cycle of negative weight needs no special care.
+- **Self-loops and arcs into the root.** No arborescence can use them, so they do not
+  count towards the [range](#range). Their weights need only be valid.
+- **Parallel arcs.** Each keeps its own id.
+
+A single node gives no edges and a weight of zero.
+
+## Duals and how cycles appear
+
+Each node starts as a set of its own. The search walks backwards from a set along the
+cheapest arc entering it and subtracts that arc's cost from every arc entering the set.
+The amount subtracted is the set's dual. If the walk returns to itself, it has found a
+cycle of arcs of reduced cost zero, so it contracts them into a new set, which picks its
+own cheapest entering arc in turn.
+
+`Duals::sets` records all of this. Entry `v`, for `v` below the node count, is node `v`
+alone. Each later entry is a contracted cycle: its members are the entries that name it as
+`parent`, and its nodes are the single nodes below it. An entry always comes after its
+members. `value` is the set's dual:
+
+- On the root it is zero.
+- On another single node it is the weight of the cheapest arc entering it, of any sign.
+- On a contracted set it is the reduced cost of the arc entering it, which is zero or more.
+
+Every set selects one arc, so the sets form the forest of selected arcs that Camerini,
+Fratta and Maffioli describe. The arcs of the result come from that forest, from the
+highest set down: an arc selected by a set still undecided stays, and it replaces the
+selection of every set between that arc's head and the set.
+
+Tarjan's paper does something else. It searches all the selected arcs from the root, and
+that gives a valid arborescence that can be too heavy, because the arc entering a nested
+cycle can leave two simple paths to a node. A test holds a nine-node graph on which such a
+search returns weight 27 and the true minimum is 26, whatever order it tries neighbours in.
+
+## Checking a result
+
+`arborescence::Instance` implements `campion_core::SolutionChecker`, with a list of edges
+as the assignment and their weight as the cost. It confirms that a claim is an arborescence
+and recomputes its weight, and it says nothing about minimality.
+
+`Instance::check_optimal` also takes the `Duals` and proves the claim minimum on `i64`, and
+on `f64` as [Exactness](#exactness) says. It reads the raw input and shares nothing with
+the search but the rule for a usable arc. A set's value is a credit on every arc entering
+it, and an arc's paid amount is the sum of the values of the sets it enters. It requires,
+in this order:
+
+1. The claim has n − 1 usable edges, no node is entered twice, and they form no cycle.
+2. The sets form a forest. Each parent is a contracted set above its child, each contracted
+   set has at least two members, and the root is in no set and has the value zero.
+3. Each value is finite, at most 2W in magnitude as [Range](#range) defines W, and not
+   negative on a contracted set.
+4. No usable arc is paid more than its weight.
+5. The values add up to the weight of the claim.
+
+Then any arborescence T′ weighs at least the sum of what its arcs are paid. That sum counts
+each set's value once per arc of T′ entering the set. A single node is entered exactly once,
+whatever the sign of its value, and a contracted set at least once with a value of zero or
+more. So T′ weighs at least the sum of the values, which is the weight of the claim. For
+non-negative weights this is the Bock-Fulkerson theorem.
+
+The rule of two members is what keeps this sound. An empty set is entered by nothing, so a
+positive value on one would pad the total and let a heavier arborescence pass. The limit
+of 2W keeps a check's arithmetic safe, because claimed values are unbounded input. It can
+refuse a certificate from another source with larger duals, which is conservative and
+never unsound.
+
+A check walks up the forest for each arc, so it takes O(nm) time in the worst case, and far
+less when arcs join nearby sets.
+
+`Instance::check_unreachable` proves an infeasible outcome on `i64` and on `f64` alike,
+because it adds nothing. An arborescence needs an arc into any set of nodes without the
+root, so a set that no usable arc enters rules them all out. The set need not hold every
+unreachable node.
+
+A claim is refused with `arborescence::Violation`.
+
+## Exactness
+
+On `i64` every result is exact, and its duals prove it.
+
+The arcs of a result depend only on which arc each set selected, so a solve on `f64` always
+returns an arborescence. Rounding can still make a dual slightly negative or a key slightly
+wrong, so the arborescence can be slightly heavier than the lightest, and the exact
+`check_optimal` can refuse it. There is no tolerance and no clamp.
+
+When the weights are integers and 4nW is below 2⁵³, every value of a solve is an integer
+that `f64` holds, so the result is minimum and its own duals prove it, as on `i64`. A check
+of other duals is a proof only if their values are integers too, because sums of fractions
+can round. Otherwise treat "minimum" as minimum up to rounding and the checks of duals as
+advisory.
+
+## Range
+
+`Cost::plus` saturates, so `Instance::new` returns `ArborescenceError::Overflow` for weights
+that could reach the end of the range, even when the arborescence would fit. With W the
+largest magnitude of a usable weight and k the product of 16 and n rounded up to a power of
+two, kW must stay finite. With three nodes the largest `i64` magnitude accepted is 2⁵⁷ − 1,
+and `i64::MIN` is refused on a usable arc. The module documentation derives the rule from
+the bounds on the duals. Every value stays within 4nW, and the spare factor lets the crate
+share one rule with assignment.
+
+`Instance::new` also refuses a wrong number of weights, NaN and negative infinity on any
+edge, and a root the graph lacks, which includes every root of a graph with no nodes. After
+that a solve cannot fail.
+
+## The oracle
+
+`campion_graph::brute_force::minimum_arborescence_weight` tries every way to give each node
+but the root a usable arc entering it, and keeps those that lead every node back to the
+root. It returns `None` if a node has no such arc or no choice works. Above
+`MAX_ARBORESCENCE_CHOICES`, which is 2²² ways to choose, it returns
+`TooManyArborescenceChoices` without searching.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph arborescence crates/campion-graph/tests/fixtures/tiny-arborescence.dimacs
+```
+
+```text
+status: Optimal
+cost: 13
+assignment: 0 2 3 5
+```
+
+`campion graph arborescence` reads a DIMACS `p sp` file, which may be compressed as `.gz`,
+`.xz` or `.zst`. The file needs an extension, but any extension will do. The `cost` line is
+the arborescence's weight, and the `assignment` line gives its edges in ascending order,
+counting from zero in file order.
+
+`--root` names the root, numbered from one as in the file, and defaults to the first node.
+With `--root 3` the same file gives cost 9 and the edges 2 3 5 8. Note that edges count from
+zero there and nodes from one, because a file numbers its nodes and only its order numbers
+its edges.
+
+`--json` prints the run record instead of the summary, with the root in
+`solver.configuration.root`, and `--help` lists the exit codes. An unreachable node exits
+with code 3. A file that cannot be read, a root beyond the file and weights out of range
+print an error and exit with code 1, and `--root 0` exits with code 2. `statistics.nodes` is
+zero, because it does not search. The run record has no place for the duals or the
+unreachable nodes, which the library returns.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`graph` feature.
+
+```rust
+use campion_core::{Solution, SolutionChecker};
+use campion_graph::arborescence::{ArborescenceOutcome, Instance, minimum_arborescence};
+use campion_graph::{Digraph, EdgeId, NodeId};
+
+// Nodes 1 and 2 form a cheap cycle, which the root must break into.
+let graph = Digraph::from_edges(3, &[0, 0, 1, 2], &[1, 2, 2, 1])?;
+let weights = [5, 7, 1, 1];
+let instance = Instance::new(&graph, &weights, NodeId::new(0))?;
+
+let ArborescenceOutcome::Optimal(found) = minimum_arborescence(&instance) else {
+    panic!("the root reaches every node");
+};
+assert_eq!(found.edges, [EdgeId::new(0), EdgeId::new(2)]);
+assert_eq!(found.weight, 6);
+assert_eq!(instance.check_optimal(&found.edges, &found.duals), Ok(()));
+
+let claimed = Solution::new(found.edges, found.weight).unwrap();
+assert_eq!(instance.check(&claimed), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/graph-arborescence.toml` holds three generated digraphs from `rooted_gnm`, a
+random tree from node 0 with extra random arcs, with weights from −1000 to 1000. Their seeds
+give each a cycle contracted inside a cycle, which the manifest test asserts. The task that
+promotes the directed algorithms records their figures here. To run them:
+
+```sh
+just bench benchmarks/graph-arborescence.toml > target/graph-arborescence.jsonl
+```
+
+## References
+
+- Y. J. Chu and T. H. Liu, On the shortest arborescence of a directed graph, Science Sinica
+  14, 1965.
+- J. Edmonds, Optimum branchings, Journal of Research of the National Bureau of Standards
+  71B, 1967.
+- F. Bock, An algorithm to construct a minimum directed spanning tree in a directed network,
+  in Developments in Operations Research, 1971.
+- D. R. Fulkerson, Packing rooted directed cuts in a weighted directed graph, Mathematical
+  Programming 6, 1974.
+- R. E. Tarjan, Finding optimum branchings, Networks 7, 1977.
+- P. M. Camerini, L. Fratta and F. Maffioli, A note on finding optimum branchings, Networks
+  9, 1979.
+- M. Böther, O. Kißig and C. Weyand, Efficiently computing directed minimum spanning trees,
+  ALENEX 2023.

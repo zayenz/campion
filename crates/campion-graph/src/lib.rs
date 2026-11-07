@@ -252,6 +252,28 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`arborescence::minimum_arborescence`] finds the lightest way to reach every node of a
+//! [`Digraph`] from a root, by Tarjan's form of Edmonds' algorithm, or the nodes the root
+//! cannot reach. Weights can be negative. Duals prove the result minimum on `i64`, and on
+//! `f64` as [`arborescence`] says:
+//!
+//! ```
+//! use campion_graph::arborescence::{ArborescenceOutcome, Instance, minimum_arborescence};
+//! use campion_graph::{Digraph, EdgeId, NodeId};
+//!
+//! let graph = Digraph::from_edges(3, &[0, 1, 2, 0], &[1, 2, 1, 2])?;
+//! let weights = [4, 1, 1, 9];
+//! let instance = Instance::new(&graph, &weights, NodeId::new(0))?;
+//!
+//! let ArborescenceOutcome::Optimal(found) = minimum_arborescence(&instance) else {
+//!     panic!("the root reaches every node");
+//! };
+//! assert_eq!(found.edges, [EdgeId::new(0), EdgeId::new(1)]);
+//! assert_eq!(found.weight, 5);
+//! assert_eq!(instance.check_optimal(&found.edges, &found.duals), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -259,6 +281,7 @@
 //! DIMACS `p edge`, `p asn`, `p max` and `p sp` forms. The `generators` feature adds seeded graph and weight
 //! generators. The `runner` feature adds the `campion-runner` adapters.
 
+pub mod arborescence;
 pub mod assignment;
 mod bipartite;
 pub mod brute_force;

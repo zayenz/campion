@@ -55,7 +55,7 @@ use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
 use campion_graph::formats::{asn, sp};
 use campion_graph::generators::{
-    RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, random_bipartite, ring_of_cliques,
+    RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, random_bipartite, ring_of_cliques, rooted_gnm,
 };
 use campion_graph::{Digraph, NodeId};
 use campion_pbqp::formats;
@@ -159,6 +159,8 @@ pub enum Source {
     RingOfCliques(GeneratedRingOfCliques),
     /// The output of [`directed_gnm`], with every weight zero.
     DirectedGnm(GeneratedDirectedGnm),
+    /// The output of [`rooted_gnm`] with weights from [`fill_weights`].
+    RootedGnm(GeneratedRootedGnm),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -246,6 +248,38 @@ impl GeneratedDirectedGnm {
 
     fn digraph(&self) -> Result<Digraph, String> {
         directed_gnm(self.nodes, self.edges, self.seed).map_err(|error| error.to_string())
+    }
+}
+
+/// The seeds and parameters of a weighted [`rooted_gnm`] graph. The graph and its weights
+/// have a seed each, because they would otherwise share one random stream.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedRootedGnm {
+    seed: u64,
+    weight_seed: u64,
+    nodes: u32,
+    extra_edges: u32,
+    min_weight: i64,
+    max_weight: i64,
+}
+
+impl GeneratedRootedGnm {
+    /// Generates the graph and returns its `p sp` file, or the reason the parameters
+    /// give no graph.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let sp::WeightedDigraph { graph, weights } = self.weighted_digraph()?;
+        let mut file = Vec::new();
+        sp::write(&graph, &weights, &mut file).expect("there is a weight per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    fn weighted_digraph(&self) -> Result<sp::WeightedDigraph, String> {
+        let graph = rooted_gnm(self.nodes, self.extra_edges, self.seed).map_err(|error| error.to_string())?;
+        let mut weights = vec![0; graph.edge_count() as usize];
+        fill_weights(&mut weights, self.min_weight..=self.max_weight, self.weight_seed)
+            .map_err(|error| error.to_string())?;
+        Ok(sp::WeightedDigraph { graph, weights })
     }
 }
 
@@ -415,6 +449,7 @@ mod tests {
     use std::process;
 
     use campion_core::{Solution, SolutionChecker, Status};
+    use campion_graph::arborescence::{self, ArborescenceOutcome};
     use campion_graph::assignment::{self, AssignmentOutcome};
     use campion_graph::brute_force::{self, BruteForceError};
     use campion_graph::cut::{self, CutOutcome};
@@ -423,8 +458,8 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, Prim, ShortestAugmentingPath, StoerWagner,
-        Tarjan, WeightedBlossom,
+        Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
+        ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{ArcId, EdgeId, Graph, UnionFind, scc};
@@ -876,6 +911,68 @@ mod tests {
                     oracle_checks += 1;
                 }
                 Err(BruteForceError::TooManyCutNodes { .. }) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_arborescence_manifest_holds_checked_results() {
+        let name = "graph-arborescence";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = MinimumArborescence::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::RootedGnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            let instance = arborescence::Instance::new(&graph, &weights, NodeId::new(0)).unwrap();
+            let edges: Vec<EdgeId> = solution
+                .certificate
+                .iter()
+                .map(|&edge| EdgeId::new(edge as u32))
+                .collect();
+            let claimed = Solution::new(edges, cost).unwrap();
+            assert_eq!(instance.check(&claimed), Ok(()));
+
+            let ArborescenceOutcome::Optimal(found) = arborescence::minimum_arborescence(&instance) else {
+                panic!("{} is feasible by construction", entry.name);
+            };
+            assert_eq!(found.weight, cost, "{}", entry.name);
+            assert_eq!(instance.check_optimal(&found.edges, &found.duals), Ok(()));
+
+            // A contracted set with a parent is a cycle inside a cycle, the case in which
+            // the arcs of the result are not simply the selected arcs of each level.
+            let contracted = &found.duals.sets[graph.node_count() as usize..];
+            assert!(contracted.iter().any(|set| set.parent.is_some()), "{}", entry.name);
+
+            match brute_force::minimum_arborescence_weight(&instance) {
+                Ok(weight) => {
+                    assert_eq!(weight, Some(cost), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyArborescenceChoices { .. }) => search_checks += 1,
                 Err(error) => panic!("{}: {error}", entry.name),
             }
         }
