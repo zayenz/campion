@@ -462,9 +462,12 @@ mod tests {
         ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
-    use campion_graph::{ArcId, EdgeId, Graph, UnionFind, scc};
+    use campion_graph::{ArcId, EdgeId, Graph, UnionFind, directed_bfs, scc};
+    use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
+    use campion_path_search::dijkstra::{self, ShortestPaths};
+    use campion_path_search::runner::Dijkstra;
     use campion_pbqp::runner::BruteForce;
-    use campion_runner::{Adapter, CostValue, run};
+    use campion_runner::{Adapter, CostValue, RecordedCost, run};
 
     use super::*;
     use crate::cache::Cache;
@@ -979,6 +982,76 @@ mod tests {
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_dijkstra_manifest_holds_checked_results() {
+        let name = "path-search-dijkstra";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = Dijkstra::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::RootedGnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            let instance = dijkstra::Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+            let paths = dijkstra::shortest_paths(&instance);
+            let distances: Vec<CostValue> = paths.distances.iter().map(|&distance| distance.to_value()).collect();
+            assert_eq!(solution.certificate, distances, "{}", entry.name);
+            assert_eq!(instance.check(&Solution::new(paths.clone(), cost).unwrap()), Ok(()));
+
+            // The generator's tree holds the first n - 1 edges, so a search along the tree
+            // alone would miss the extra arc that a parent here takes.
+            let tree_edges = graph.node_count() as usize - 1;
+            let takes_extra_arc = paths.parents.iter().flatten().any(|edge| edge.index() >= tree_edges);
+            assert!(takes_extra_arc, "{} needs no extra arc", entry.name);
+            // A search that counts arcs rather than adding weights would miss a path of
+            // more arcs than the fewest.
+            let levels = directed_bfs(&graph, NodeId::new(0)).levels;
+            let takes_more_arcs = (0..graph.node_count())
+                .map(NodeId::new)
+                .any(|node| arcs_to(&graph, &paths, node) > levels[node.index()].unwrap());
+            assert!(takes_more_arcs, "{} needs no path of more arcs", entry.name);
+
+            match campion_path_search::brute_force::shortest_distances(&instance) {
+                Ok(oracle) => {
+                    assert_eq!(oracle, paths.distances, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyPathSteps) => search_checks += 1,
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns how many arcs the parents of `node` follow back to the source.
+    fn arcs_to(graph: &Digraph, paths: &ShortestPaths<i64>, mut node: NodeId) -> u32 {
+        let mut arcs = 0;
+        while let Some(edge) = paths.parents[node.index()] {
+            node = graph.ends(edge)[0];
+            arcs += 1;
+        }
+        arcs
     }
 
     #[test]

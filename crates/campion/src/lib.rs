@@ -1,5 +1,7 @@
-//! Campion's algorithm families, each behind a default Cargo feature of the same
-//! name.
+//! Campion's algorithm families, each behind a Cargo feature of the same name.
+//!
+//! `pbqp` and `graph` are default features. `path-search` is off by default until its
+//! algorithms have recorded results.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -30,3 +32,19 @@ pub use campion_pbqp as pbqp;
 /// ```
 #[cfg(feature = "graph")]
 pub use campion_graph as graph;
+
+/// Shortest and longest paths on `campion-graph` graphs, from `campion-path-search`.
+///
+/// ```
+/// use campion::graph::{Digraph, NodeId};
+/// use campion::path_search::dijkstra::{Instance, shortest_paths};
+///
+/// let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
+/// let weights = [2, 3];
+/// let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
+///
+/// assert_eq!(shortest_paths(&instance).distances, [0, 2, 5]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "path-search")]
+pub use campion_path_search as path_search;

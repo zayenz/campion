@@ -1,0 +1,4 @@
+c A negative weight, which shortest paths refuse.
+
+p sp 2 1
+a 1 2 -1

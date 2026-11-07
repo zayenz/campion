@@ -21,6 +21,7 @@ use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
     StoerWagner, Tarjan, WeightedBlossom,
 };
+use campion_path_search::runner::Dijkstra;
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
@@ -96,6 +97,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.cut_tree" => run_entries(&Gusfield, &manifest, &cache, out),
         "graph.scc" => run_entries(&Tarjan, &manifest, &cache, out),
         "graph.arborescence" => run_entries(&MinimumArborescence::default(), &manifest, &cache, out),
+        "path-search.dijkstra" => run_entries(&Dijkstra::default(), &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),

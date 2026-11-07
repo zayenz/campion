@@ -17,6 +17,7 @@ doc = false
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", features = ["runner"] }
+campion-path-search = { path = "../campion-path-search", features = ["runner"] }
 campion-pbqp = { path = "../campion-pbqp", features = ["runner"] }
 campion-runner = { path = "../campion-runner" }
 clap = { version = "4", features = ["derive"] }

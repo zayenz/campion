@@ -40,6 +40,7 @@ minimum cut, the [Gusfield cut tree](docs/algorithms/graph-cut-tree.md),
 | `crates/campion-cli` | The `campion` binary |
 | `crates/campion-core` | Rust core library |
 | `crates/campion-graph` | Graph data structures and graph algorithms |
+| `crates/campion-path-search` | Shortest paths on `campion-graph` graphs |
 | `crates/campion-pbqp` | PBQP model and builder |
 | `crates/campion-runner` | Uniform solver runner and JSON run record |
 | `crates/campion-testkit` | Unpublished test helpers shared by the families |

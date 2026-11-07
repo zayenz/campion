@@ -1,0 +1,5 @@
+c With three nodes the largest weight accepted is 2^59 - 1, and this one is 2^59.
+
+p sp 3 2
+a 1 2 1
+a 2 3 576460752303423488

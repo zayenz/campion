@@ -1,0 +1,227 @@
+# Dijkstra's shortest paths
+
+Maturity: on its way to preview. The module is `campion_path_search::dijkstra`, which is its
+final path, and its id in run records is `path-search.dijkstra`. A later task records its
+benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
+The facade reaches it as `campion::path_search::dijkstra` with the `path-search` feature. It
+has no Python or C++ interface yet.
+
+## What it does
+
+Dijkstra's algorithm finds the shortest paths from one source to every node of a graph whose
+weights are not negative.
+
+`dijkstra::Instance::directed` takes a `Digraph`, a weight per edge of any `Cost` type and a
+source, and `Instance::undirected` takes a `Graph`, whose edges can be used both ways.
+`dijkstra::shortest_paths` returns `ShortestPaths`:
+
+- `distances` holds each node's distance from the source, indexed by node id, and infinity
+  for a node the source cannot reach.
+- `parents` holds each node's parent edge, the edge by which a shortest path enters it.
+  Following parents back from a node traces a shortest path from the source. The source
+  and the nodes it cannot reach have none.
+
+On `i64` the distances are exact. On `f64` they are optimal in the arithmetic of `f64`, as
+[Exactness](#exactness) explains.
+
+The heap is `campion-graph`'s `FourAryHeap`, with lazy deletion: a node is pushed each time
+its distance improves, and a stale copy is skipped when it comes out. That takes
+O((n + m) log m) time for n nodes and m edges. The solve runs to completion, so it ignores
+`Limits`.
+
+## Weights, self-loops and parallel edges
+
+- **Negative weights.** They are an error, `PathError::NegativeWeight`. On `f64`, −0.0 is
+  not below zero and is accepted.
+- **Infinite weights.** An infinite weight makes its edge absent, so a node entered only
+  by such edges, or reached only through them, is unreachable.
+- **Self-loops.** A self-loop can never shorten a path, so the search needs no special
+  case for it. Its weight still counts towards the [range](#range).
+- **Parallel edges.** Each keeps its own id, and the lightest serves.
+
+A single node gives a distance of zero and no parent.
+
+## Ties and determinism
+
+The distances are a function of the input. Permuting the edges leaves every distance
+unchanged, on `f64` too, because a distance is the least sum over a set of paths.
+
+The parents are deterministic too. Nodes settle in order of (distance, node id), each
+node's arcs are tried in the graph's order, by head and then arc id, and a node keeps the
+first edge that reached its final distance. Among tied paths the edge order therefore
+decides which one a parent follows, so permuting the edges can change the parents but not
+the distances.
+
+## The workspace
+
+`dijkstra::DijkstraWorkspace` holds the distances, the parents and the heap, and repeats a
+solve without allocating. Once it has solved an instance, a solve with no more nodes and no
+more arcs to search allocates nothing, whatever the weights. A directed edge gives one arc
+to search and an undirected edge two. The heap reserves room for every arc on each solve,
+because how many stale copies it holds at its peak depends on the weights. A test with a
+counting allocator shows this, including new weights that fill the heap with far more stale
+copies than the first solve did.
+
+## Checking a result
+
+`Instance::check_shortest_paths` confirms distances and parents from the input alone. It
+walks the edges rather than the search's adjacency, and shares nothing with the search but
+the rule that an infinite weight makes its edge absent. It requires, in this order:
+
+1. A distance and a parent per node.
+2. Every distance infinite, or finite, not below zero and at most L, the limit that
+   [Range](#range) defines.
+3. The source at distance zero, with no parent.
+4. Feasible potentials: no usable arc from a node at a finite distance leads to a node
+   whose distance is above the tail's distance plus the weight. This also proves that the
+   source cannot reach the nodes at infinite distance.
+5. Tight parents: every other node at a finite distance has a parent edge that enters it
+   from a node at a finite distance, and its distance is that node's distance plus the
+   weight. A node at infinite distance has no parent.
+6. No cycle among the parents.
+
+Steps 3 and 4 give, by induction along any path from the source, that each claimed distance
+is at most that path's sum. Steps 5 and 6 make each finite distance the sum of a real path,
+the one its parents trace back to the source. So the claimed distances are the shortest.
+
+Step 6 is needed because zero weights allow a cycle of tight arcs whose distances are all
+too low: with arcs 0 → 1 of weight 5 and 1 → 2 and 2 → 1 of weight 0, the claim that nodes 1
+and 2 are at distance 3, each the parent of the other, passes every other step. The limit in
+step 2 keeps the sums of steps 4 and 5 clear of saturation, because claimed distances are
+unbounded input.
+
+`dijkstra::Instance` also implements `campion_core::SolutionChecker`, with `ShortestPaths`
+as the assignment. It runs that check and recomputes the sum of the finite distances as the
+cost. A claim is refused with `dijkstra::Violation`.
+
+## Exactness
+
+On `i64` every result is exact, and the check is a proof.
+
+A solve adds the weights of a path from the source in path order, rounding each time. On
+`f64` a returned distance is exactly the least such sum over all paths from the source, so
+the result is optimal in the arithmetic it uses, and it can differ from the exact real
+distance by rounding. It equals the exact distance when the weights are integers and
+(n − 1)W is at most 2⁵³, with W as [Range](#range) defines it. There is no tolerance and no
+clamp.
+
+The check computes in the same arithmetic. On `f64` it proves that the distances are the
+least path sums in that arithmetic, and it proves them exact when the weights and the
+claimed distances are integers and L + W is at most 2⁵³.
+
+The recorded sum of the distances is rounded in node order on `f64`. It is exact when the
+distances are integers and every partial sum is at most 2⁵³.
+
+## Range
+
+`Cost::plus` saturates, so `Instance::directed` and `Instance::undirected` return
+`PathError::Overflow` for weights that could reach the end of the range. Let W be the
+largest finite weight of any edge, self-loops and edges the source cannot reach included,
+or zero if no weight is finite. Let k be 4n rounded up to a power of two. Then kW must stay
+finite: on `i64` below `i64::MAX`, which is its infinity, and on `f64` at most `f64::MAX`.
+With three nodes, k is 16, so the largest `i64` weight accepted is 2⁵⁹ − 1 and 2⁵⁹ is
+refused. On `f64`, `f64::MAX / 16.0` is accepted and the next value up is refused.
+
+A shortest distance is at most (n − 1)W, and on `f64` rounding keeps it below 2nW for any n
+below 2³². A check refuses a finite claimed distance above L = kW / 2, which is at least
+2nW, so every true distance passes, and every sum a check computes is at most L + W ≤ kW.
+The factor 4 rather than 2 is what keeps the bound on `f64` rigorous.
+
+The sum of the distances, which the run record holds as its cost, can reach about n²W / 2,
+which this rule does not bound. `dijkstra::distance_sum` adds the finite distances in node
+order and returns `None` if the sum overflows, which on `i64` includes a sum that lands
+exactly on `i64::MAX`. The partial sums never decrease and infinity absorbs, so a finite
+result shows that no addition overflowed. A chain of sixteen nodes with every weight
+2⁵⁷ − 1 passes the entry rule, and its distances add up to 120 times the weight, beyond
+`i64`.
+
+Entry also refuses a wrong number of weights, NaN and negative infinity on any edge, and a
+source the graph lacks, which includes every source of a graph with no nodes. After that a
+solve cannot fail.
+
+## The oracle
+
+`campion_path_search::brute_force::shortest_distances` enumerates every simple path from
+the source over edges of finite weight, depth first, and keeps the least sum per node. It
+sums each path from the source in path order, as the search does, so on `f64` the two agree
+exactly. It never prunes a path by the best sum found so far, so it shares nothing else with
+the search. Above `MAX_PATH_STEPS`, which is 2²⁰ arcs examined, it returns
+`TooManyPathSteps`. Its registry entry is `path-search.brute_force`, at experimental level.
+
+Tests compare the two on small digraphs and graphs with many zero weights, ties, parallel
+edges, self-loops and infinite edges, on `i64` and on `f64`.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- path-search shortest-paths crates/campion-path-search/tests/fixtures/tiny-sp.dimacs
+```
+
+```text
+status: Optimal
+cost: 5
+assignment: 0 2 3 inf
+```
+
+`campion path-search shortest-paths` reads a DIMACS `p sp` file, which may be compressed as
+`.gz`, `.xz` or `.zst`. The file needs an extension, but any extension will do. The
+`assignment` line gives each node's distance in file order, and `inf` for a node the source
+cannot reach. The `cost` line is the sum of the finite distances, which is a summary,
+because the problem has no single objective.
+
+`--source` names the source, numbered from one as in the file, and defaults to the first
+node. With `--source 3` the same file gives cost 2 and the distances 0 2 0 inf.
+
+`--json` prints the run record instead of the summary, with the source in
+`solver.configuration.source` and `"inf"` in the certificate for an unreachable node, and
+`--help` lists the exit codes. The outcome is always optimal, because distances always
+exist. A file that cannot be read, a negative weight, weights out of range, a sum of
+distances that overflows and a source beyond the file print an error and exit with code 1,
+and `--source 0` exits with code 2. `statistics.nodes` is zero, because it does not count
+search nodes. The run record has no place for the parents, which the library returns.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`path-search` feature.
+
+```rust
+use campion_core::{Solution, SolutionChecker};
+use campion_graph::{Digraph, EdgeId, NodeId};
+use campion_path_search::dijkstra::{Instance, distance_sum, shortest_paths};
+
+// The direct arc to node 2 is heavier than the way through node 1.
+let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
+let weights = [10, 1, 1];
+let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
+
+let paths = shortest_paths(&instance);
+assert_eq!(paths.distances, [0, 1, 2]);
+assert_eq!(paths.parents, [None, Some(EdgeId::new(1)), Some(EdgeId::new(2))]);
+assert_eq!(instance.check_shortest_paths(&paths.distances, &paths.parents), Ok(()));
+
+let sum = distance_sum(&paths.distances).unwrap();
+assert_eq!(instance.check(&Solution::new(paths, sum).unwrap()), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/path-search-dijkstra.toml` holds three generated digraphs from `rooted_gnm`, a
+random tree from node 0 with extra random arcs, with weights from 0 to 1000. The manifest
+test asserts that each has a shortest path through an extra arc and one of more arcs than
+the fewest, so neither a search along the tree nor one by the number of arcs would pass it.
+Results are not committed. The task that promotes the path algorithms records their
+figures here. To run them:
+
+```sh
+just bench benchmarks/path-search-dijkstra.toml > target/path-search-dijkstra.jsonl
+```
+
+## References
+
+- E. W. Dijkstra, A note on two problems in connexion with graphs, Numerische Mathematik 1,
+  1959.
+- D. B. Johnson, Priority queues with update and finding minimum spanning trees,
+  Information Processing Letters 4, 1975.
+- M. Chen, R. A. Chowdhury, V. Ramachandran, D. L. Roche and L. Tong, Priority queues and
+  Dijkstra's algorithm, UTCS technical report TR-07-54, 2007.

@@ -13,6 +13,7 @@ use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
     StoerWagner, Tarjan, WeightedBlossom,
 };
+use campion_path_search::runner::Dijkstra;
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -48,6 +49,11 @@ enum Family {
     Graph {
         #[command(subcommand)]
         command: GraphCommand,
+    },
+    /// Shortest paths
+    PathSearch {
+        #[command(subcommand)]
+        command: PathSearchCommand,
     },
 }
 
@@ -87,6 +93,13 @@ enum GraphCommand {
     /// Find a minimum spanning arborescence of a directed graph
     #[command(after_help = EXIT_CODES)]
     Arborescence(ArborescenceArgs),
+}
+
+#[derive(Subcommand)]
+enum PathSearchCommand {
+    /// Find shortest paths from a source to every node
+    #[command(after_help = EXIT_CODES)]
+    ShortestPaths(ShortestPathsArgs),
 }
 
 #[derive(Args)]
@@ -210,6 +223,20 @@ struct ArborescenceArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct ShortestPathsArgs {
+    /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The source, numbered from one as in the file
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    source: u32,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum SpanningAlgorithm {
     Kruskal,
@@ -260,6 +287,14 @@ fn main() -> ExitCode {
         } => {
             let adapter = MinimumArborescence {
                 root: NodeId::new(args.root - 1),
+            };
+            solve(&adapter, &args.instance, args.json)
+        }
+        Family::PathSearch {
+            command: PathSearchCommand::ShortestPaths(args),
+        } => {
+            let adapter = Dijkstra {
+                source: NodeId::new(args.source - 1),
             };
             solve(&adapter, &args.instance, args.json)
         }

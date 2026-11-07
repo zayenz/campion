@@ -1,6 +1,7 @@
 //! The run record and its JSON schema.
 
 use std::collections::BTreeMap;
+use std::fmt::{self, Display, Formatter};
 use std::path::Path;
 
 use campion_core::{Cost, Limits, Report, Statistics, Status};
@@ -186,6 +187,25 @@ pub enum CostValue {
     Float(f64),
     /// The infinite cost of either type.
     Infinite,
+}
+
+/// Writes the cost as the record's JSON does, with `inf` for infinity.
+///
+/// ```
+/// use campion_runner::CostValue;
+///
+/// assert_eq!(CostValue::Integer(-3).to_string(), "-3");
+/// assert_eq!(CostValue::Float(0.5).to_string(), "0.5");
+/// assert_eq!(CostValue::Infinite.to_string(), "inf");
+/// ```
+impl Display for CostValue {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Integer(cost) => cost.fmt(formatter),
+            Self::Float(cost) => cost.fmt(formatter),
+            Self::Infinite => formatter.write_str("inf"),
+        }
+    }
 }
 
 impl Serialize for CostValue {

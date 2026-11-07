@@ -1,0 +1,9 @@
+c Four nodes. Two parallel arcs join nodes 2 and 3, a zero arc returns to the first
+c node, and nothing reaches node 4.
+
+p sp 4 5
+a 1 2 2
+a 1 3 9
+a 2 3 3
+a 2 3 1
+a 3 1 0

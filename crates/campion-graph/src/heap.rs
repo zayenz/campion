@@ -39,6 +39,12 @@ impl<T> FourAryHeap<T> {
         Self { items: Vec::new() }
     }
 
+    /// Reserves room for at least `additional` more items, so that pushing them
+    /// allocates nothing.
+    pub fn reserve(&mut self, additional: usize) {
+        self.items.reserve(additional);
+    }
+
     /// Returns how many items the heap holds.
     pub(crate) fn len(&self) -> usize {
         self.items.len()

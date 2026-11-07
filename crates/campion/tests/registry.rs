@@ -4,6 +4,9 @@
 //! name a module listed there. A new algorithm therefore needs its module
 //! added to the `checked_modules!` call as well as its entry in the registry.
 //! Add any feature the module needs to the family's test dependency.
+//!
+//! A family's crate is `campion-<family>`, so its modules start with
+//! `campion_<family>::`, with each hyphen of the family as an underscore.
 
 use serde::Deserialize;
 
@@ -31,7 +34,8 @@ checked_modules!(
     campion_graph::flow,
     campion_graph::matching,
     campion_graph::scc,
-    campion_graph::spanning
+    campion_graph::spanning,
+    campion_path_search::brute_force
 );
 
 #[derive(Deserialize)]
@@ -61,7 +65,7 @@ fn problems(registry: &str) -> Vec<String> {
         source,
     } in &registry.algorithms
     {
-        let is_in_family = module.starts_with(&format!("campion_{family}::"));
+        let is_in_family = module.starts_with(&format!("campion_{}::", family.replace('-', "_")));
         if !is_in_family || !MODULES.contains(&module.as_str()) {
             problems.push(format!("{id}: {module} is not a checked module of family {family}"));
         }

@@ -132,7 +132,9 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 name = "campion"
 version = "0.0.0"
 dependencies = [
+ "campion",
  "campion-graph",
+ "campion-path-search",
  "campion-pbqp",
  "serde",
  "toml",
@@ -144,6 +146,7 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-graph",
+ "campion-path-search",
  "campion-pbqp",
  "campion-runner",
  "clap",
@@ -158,6 +161,7 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-graph",
+ "campion-path-search",
  "campion-pbqp",
  "campion-runner",
  "clap",
@@ -190,6 +194,18 @@ dependencies = [
  "campion-runner",
  "campion-testkit",
  "gecode-iris",
+ "proptest",
+]
+
+[[package]]
+name = "campion-path-search"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "campion-graph",
+ "campion-path-search",
+ "campion-runner",
+ "campion-testkit",
  "proptest",
 ]
 
