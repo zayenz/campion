@@ -9,10 +9,10 @@
 //! so it matches Rust's exactly for both cost types. On `i64` it is exact, and so is
 //! every matching that weighs nothing. On `f64` it rounds as Rust's does: a forest
 //! total is exact when the forest's weights are integers whose magnitudes sum to less
-//! than 2^53, and the flow, cut, assignment and weighted matching pages say when their
-//! values are exact and their results optimal.
+//! than 2^53, and the flow, cut, assignment, weighted matching and arborescence pages say
+//! when their values are exact and their results optimal.
 
-use campion_graph::{ArcId, EdgeId, NodeId, assignment, cut, cut_tree, flow, matching, spanning};
+use campion_graph::{ArcId, EdgeId, NodeId, arborescence, assignment, cut, cut_tree, flow, matching, spanning};
 
 impl From<campion_graph::GraphError> for ffi::GraphError {
     fn from(error: campion_graph::GraphError) -> Self {
@@ -143,6 +143,19 @@ impl From<matching::WeightError> for ffi::WeightError {
     }
 }
 
+impl From<arborescence::ArborescenceError> for ffi::ArborescenceError {
+    fn from(error: arborescence::ArborescenceError) -> Self {
+        use arborescence::ArborescenceError as Refusal;
+
+        match error {
+            Refusal::WeightCount { .. } => Self::WeightCount,
+            Refusal::InvalidWeight { .. } => Self::InvalidWeight,
+            Refusal::UnknownRoot { .. } => Self::UnknownRoot,
+            Refusal::Overflow => Self::Overflow,
+        }
+    }
+}
+
 /// Returns node ids as the `uint32_t` values C++ reads.
 fn node_ids(nodes: &[NodeId]) -> Vec<u32> {
     nodes.iter().map(|node| node.index() as u32).collect()
@@ -256,10 +269,11 @@ impl<C> From<matching::Duals<C>> for FlatDuals<C> {
 #[diplomat::attr(auto, namespace = "graph")]
 pub mod ffi {
     use campion_core::Cost;
+    use campion_graph::arborescence::ArborescenceOutcome;
     use campion_graph::assignment::AssignmentOutcome;
     use campion_graph::cut::CutOutcome;
     use campion_graph::matching::PerfectMatchingOutcome;
-    use campion_graph::{NodeId, Sides, assignment, cut, cut_tree, flow, matching, spanning};
+    use campion_graph::{NodeId, Sides, View, arborescence, assignment, cut, cut_tree, flow, matching, scc, spanning};
 
     use super::{
         FlatDuals, MatchingArrays, confirm_blossom_ids, copy_nodes, copy_weighted, edge_ids, mate_id, node_ids,
@@ -456,6 +470,44 @@ pub mod ffi {
         Infeasible,
     }
 
+    /// Why an SCC solve or `condensation` returned no result. Every digraph has
+    /// strongly connected components, so only a bug can cause this.
+    pub enum SccError {
+        /// Campion panicked, which is a bug. A workspace's results have no meaning
+        /// until its next solve.
+        Panic,
+    }
+
+    /// Why `minimum_arborescence` returned no outcome. The checks run in this order.
+    pub enum ArborescenceError {
+        /// The weight span does not have one weight per edge.
+        WeightCount,
+        /// A weight is NaN or negative infinity, on any edge.
+        InvalidWeight,
+        /// The root is not below the node count, which is every root of a digraph
+        /// with no nodes.
+        UnknownRoot,
+        /// An arc is usable when its weight is finite, it is no self-loop and it does
+        /// not enter the root. With n the node count, k 16n rounded up to a power of
+        /// two, and W the largest magnitude of a usable arc's weight, kW is not
+        /// finite. So the largest `int64_t` magnitude accepted is 2^58 - 1 on two
+        /// nodes and 2^57 - 1 on three or four, and `INT64_MIN` and `-INT64_MAX` are
+        /// refused on a usable arc, even when the arborescence would fit. Unusable
+        /// arcs are exempt, so their weights need only be valid.
+        Overflow,
+        /// Campion panicked, which is a bug.
+        Panic,
+    }
+
+    /// How a minimum arborescence ended.
+    pub enum ArborescenceStatus {
+        /// The outcome holds a minimum arborescence, up to rounding on `double`.
+        Optimal,
+        /// The root cannot reach some nodes along usable arcs, and the outcome holds
+        /// every such node.
+        Infeasible,
+    }
+
     /// An undirected multigraph, which never changes once it is built.
     ///
     /// Edge `i` joins `sources[i]` and `targets[i]`, so edge ids follow input
@@ -502,6 +554,128 @@ pub mod ffi {
         pub fn edge_count(&self) -> u32 {
             self.0.edge_count()
         }
+    }
+
+    /// The buffers of Tarjan's strongly connected components and the last result,
+    /// reused between solves. Once it has solved a digraph, a solve of a digraph with
+    /// no more nodes allocates nothing, whatever its shape. Before the first solve
+    /// every result is empty or zero.
+    #[diplomat::opaque_mut]
+    pub struct SccWorkspace {
+        solver: scc::SccWorkspace,
+        labels: Vec<u32>,
+        grouped_nodes: Vec<u32>,
+        cycle: Vec<u32>,
+    }
+
+    impl SccWorkspace {
+        pub fn create() -> Box<SccWorkspace> {
+            Box::new(SccWorkspace {
+                solver: scc::SccWorkspace::new(),
+                labels: Vec::new(),
+                grouped_nodes: Vec::new(),
+                cycle: Vec::new(),
+            })
+        }
+
+        /// Finds the strongly connected components of `graph` with Tarjan's
+        /// algorithm, and a cycle if it has one.
+        pub fn solve(&mut self, graph: &Digraph) -> Result<(), SccError> {
+            guarded(SccError::Panic, || {
+                self.solver.solve(&graph.0);
+                // Each buffer holds at most one entry per node, as a cycle repeats
+                // no node, so keeping room for that many lets a later solve of no
+                // more nodes allocate nothing.
+                let nodes = graph.0.node_count() as usize;
+                self.labels.clear();
+                self.labels.reserve(nodes);
+                let labels = self.solver.labels().iter();
+                self.labels
+                    .extend(labels.map(|label| label.expect("a solve of the whole graph labels every node")));
+                copy_nodes(&mut self.grouped_nodes, self.solver.grouped_nodes(), nodes);
+                self.cycle.clear();
+                self.cycle.reserve(nodes);
+                self.cycle
+                    .extend(self.solver.cycle().iter().map(|arc| arc.index() as u32));
+                Ok(())
+            })
+        }
+
+        /// The number of components.
+        pub fn count(&self) -> u32 {
+            self.solver.count()
+        }
+
+        /// Per node, its component. Components are numbered from zero so that no
+        /// edge runs from a higher number to a lower one.
+        pub fn labels<'a>(&'a self) -> &'a [u32] {
+            &self.labels
+        }
+
+        /// The nodes in order of their component's number.
+        pub fn grouped_nodes<'a>(&'a self) -> &'a [u32] {
+            &self.grouped_nodes
+        }
+
+        /// The forward arcs of a cycle with no repeated node and at least two edges,
+        /// in order, or nothing if the only cycles are self-loops. Arc `2e` runs along
+        /// edge `e` from its first end to its second.
+        pub fn cycle<'a>(&'a self) -> &'a [u32] {
+            &self.cycle
+        }
+
+        /// The nodes in an order that runs every edge but a self-loop forward, which
+        /// is `grouped_nodes`, or nothing if `cycle` is not empty.
+        pub fn topological_order<'a>(&'a self) -> &'a [u32] {
+            if self.cycle.is_empty() {
+                &self.grouped_nodes
+            } else {
+                &[]
+            }
+        }
+    }
+
+    /// A digraph with each strongly connected component contracted to a node.
+    #[diplomat::opaque]
+    pub struct Condensation {
+        graph: Digraph,
+        input_edges: Vec<u32>,
+        labels: Vec<u32>,
+    }
+
+    impl Condensation {
+        /// The contracted digraph. Node `c` is component `c`, so each edge runs from
+        /// a lower id to a higher one. Every edge between two components stays, so it
+        /// can have parallel edges.
+        pub fn graph<'a>(&'a self) -> &'a Digraph {
+            &self.graph
+        }
+
+        /// Per edge of `graph`, the input edge it stands for, in ascending order.
+        pub fn input_edges<'a>(&'a self) -> &'a [u32] {
+            &self.input_edges
+        }
+
+        /// Per input node, its component, as `SccWorkspace::labels` numbers them.
+        pub fn labels<'a>(&'a self) -> &'a [u32] {
+            &self.labels
+        }
+    }
+
+    /// Contracts each strongly connected component of `graph` to a node. A self-loop
+    /// and an edge inside a component leave no edge.
+    pub fn condensation(graph: &Digraph) -> Result<Box<Condensation>, SccError> {
+        guarded(SccError::Panic, || {
+            let found = scc::condensation(&graph.0, View::ALL).expect("a view of everything fits any graph");
+            let labels = found.labels.iter();
+            Ok(Box::new(Condensation {
+                graph: Digraph(found.graph),
+                input_edges: edge_ids(&found.input_edges),
+                labels: labels
+                    .map(|label| label.expect("a condensation of the whole graph labels every node"))
+                    .collect(),
+            }))
+        })
     }
 
     /// Per node, whether it is in the subtree below one edge of a cut tree.
@@ -1222,6 +1396,105 @@ pub mod ffi {
         };
     }
 
+    #[diplomat::macro_rules]
+    macro_rules! bind_arborescence {
+        ($cost:ty, $outcome:ident, $solve:ident) => {
+            /// The outcome of a minimum arborescence. After an optimal solve,
+            /// `unreachable` is empty. After an infeasible one, only `unreachable` has
+            /// meaning.
+            ///
+            /// The duals give set `i` the value `dual_values()[i]` and the parent
+            /// `dual_parents()[i]`, or -1 for none. Set `i` is node `i` alone for `i`
+            /// below the node count, and a contracted set after that, which holds the
+            /// sets that name it as their parent and comes after them.
+            ///
+            /// On `double` the search rounds as Rust's does, so the arborescence can be
+            /// slightly heavier than the lightest. It is minimum, its weight exact and
+            /// its duals a proof, when the weights are integers and 4nW, with n and W
+            /// as `ArborescenceError::Overflow` defines them, is below 2^53. The status
+            /// and `unreachable` are exact on `double` too.
+            #[diplomat::opaque]
+            pub struct $outcome {
+                status: ArborescenceStatus,
+                edges: Vec<u32>,
+                weight: $cost,
+                dual_parents: Vec<i64>,
+                dual_values: Vec<$cost>,
+                unreachable: Vec<u32>,
+            }
+
+            impl $outcome {
+                pub fn status(&self) -> ArborescenceStatus {
+                    self.status
+                }
+
+                /// The chosen edges, in ascending id order.
+                pub fn edges<'a>(&'a self) -> &'a [u32] {
+                    &self.edges
+                }
+
+                /// The total weight of `edges`, summed in ascending id order.
+                pub fn weight(&self) -> $cost {
+                    self.weight
+                }
+
+                /// Per set of the duals, the position of the contracted set that holds
+                /// it, or -1 for none.
+                pub fn dual_parents<'a>(&'a self) -> &'a [i64] {
+                    &self.dual_parents
+                }
+
+                /// Per set of the duals, its value: zero on the root, of any sign on
+                /// another single node, and never negative on a contracted set.
+                pub fn dual_values<'a>(&'a self) -> &'a [$cost] {
+                    &self.dual_values
+                }
+
+                /// Every node that the root cannot reach along usable arcs, in
+                /// ascending id order.
+                pub fn unreachable<'a>(&'a self) -> &'a [u32] {
+                    &self.unreachable
+                }
+            }
+
+            /// Finds a minimum arborescence of `graph` from `root` with Tarjan's form of
+            /// the algorithm of Chu and Liu, Edmonds and Bock. `weights` has one weight
+            /// per edge, indexed by edge id, of any sign. An infinite weight makes its
+            /// arc absent.
+            #[diplomat::attr(cpp, rename = "minimum_arborescence")]
+            pub fn $solve(graph: &Digraph, weights: &[$cost], root: u32) -> Result<Box<$outcome>, ArborescenceError> {
+                guarded(ArborescenceError::Panic, || {
+                    let instance = arborescence::Instance::new(&graph.0, weights, NodeId::new(root))?;
+                    let outcome = match arborescence::minimum_arborescence(&instance) {
+                        ArborescenceOutcome::Optimal(found) => {
+                            let sets = found.duals.sets;
+                            $outcome {
+                                status: ArborescenceStatus::Optimal,
+                                edges: edge_ids(&found.edges),
+                                weight: found.weight,
+                                dual_parents: sets
+                                    .iter()
+                                    .map(|set| set.parent.map_or(-1, |parent| parent as i64))
+                                    .collect(),
+                                dual_values: sets.iter().map(|set| set.value).collect(),
+                                unreachable: Vec::new(),
+                            }
+                        }
+                        ArborescenceOutcome::Infeasible { unreachable } => $outcome {
+                            status: ArborescenceStatus::Infeasible,
+                            edges: Vec::new(),
+                            weight: <$cost as Cost>::ZERO,
+                            dual_parents: Vec::new(),
+                            dual_values: Vec::new(),
+                            unreachable: node_ids(&unreachable),
+                        },
+                    };
+                    Ok(Box::new(outcome))
+                })
+            }
+        };
+    }
+
     bind_forest!(i64, Int64Forest, minimum_spanning_forest_int64);
     bind_forest!(f64, Float64Forest, minimum_spanning_forest_float64);
     bind_flow!(i64, Int64FlowWorkspace);
@@ -1246,6 +1519,8 @@ pub mod ffi {
         Float64PerfectMatchingOutcome,
         minimum_weight_perfect_matching_float64
     );
+    bind_arborescence!(i64, Int64ArborescenceOutcome, minimum_arborescence_int64);
+    bind_arborescence!(f64, Float64ArborescenceOutcome, minimum_arborescence_float64);
 }
 
 #[cfg(test)]

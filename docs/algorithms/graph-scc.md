@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::scc`, reached through the facade as
 `campion::graph::scc`, and its id in run records is `graph.scc`. Python reaches it as
-`campion.graph.strongly_connected_components`, `topological_order` and `condensation`.
-It has no C++ interface yet.
+`campion.graph.strongly_connected_components`, `topological_order` and `condensation`,
+and C++ as `campion::graph::SccWorkspace` and `campion::graph::condensation`.
 
 ## What it does
 
@@ -197,6 +197,58 @@ Everything that Rust refuses raises `ValueError`: an unknown node in the graph o
 that do not pair up. A node id outside 32 bits and an array that is not one-dimensional do
 too. A `Graph` raises `TypeError`. The solves release the GIL and run to completion, so
 Ctrl-C has no effect until they return. Python has no workspace.
+
+## C++
+
+`campion/graph` builds a `Digraph` from a node count and two spans of edge ends. An
+`SccWorkspace` solves it, and `condensation` contracts it. This is the instance of the
+Rust example:
+
+```cpp
+#include <campion/graph/Condensation.hpp>
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/SccWorkspace.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// Nodes 1 and 2 form a cycle, entered from node 0.
+const std::array<uint32_t, 3> sources{0, 1, 2};
+const std::array<uint32_t, 3> targets{1, 2, 1};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto workspace = graph::SccWorkspace::create();
+workspace->solve(*digraph);
+// workspace->count() is 2, workspace->labels() holds 0, 1 and 1,
+// workspace->cycle() holds arcs 2 and 4, and workspace->topological_order()
+// is empty.
+
+auto contracted = graph::condensation(*digraph).ok().value();
+// contracted->graph().edge_count() is 1, and contracted->input_edges() holds 0.
+```
+
+A workspace is an opaque handle that keeps Rust's `SccWorkspace` and its last result, so
+a caller can reuse it. Once it has solved a digraph, a solve of a digraph with no more
+nodes allocates nothing, whatever its shape, as in Rust.
+
+After a solve, the workspace's `count()`, `labels()`, `grouped_nodes()` and `cycle()` are
+Rust's, with every id as a `uint32_t`. C++ has no masks, so every node has a label.
+`cycle()` holds arc ids, where arc `2e` runs along edge `e` from its first end to its
+second, and is empty when the only cycles are self-loops. `topological_order()` is
+`grouped_nodes()` when `cycle()` is empty and empty otherwise, so on a digraph with nodes
+an empty order means a cycle. The spans stay valid until the next solve or until the
+workspace is destroyed. Before the first solve they are empty and the count is zero.
+
+`condensation` contracts the whole digraph and returns a `Condensation`. Its `graph()` is
+a `Digraph` that lives as long as the `Condensation`, and its `input_edges()` and
+`labels()` are spans of `uint32_t` ids. The results match Rust's exactly. C++ has no
+checker, so to check a result, use the Rust one.
+
+Every digraph has components, so neither call refuses anything. Each returns an error
+result only as `SccError::Panic`, when Campion panicked, which is a bug, and a workspace's
+results then have no meaning until its next solve. `Digraph::create` refuses its input
+with the `GraphError` values that [Kruskal's page](graph-kruskal.md#c) lists. The solves
+run to completion.
 
 ## Measured results
 

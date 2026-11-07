@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::arborescence`, reached through the facade
 as `campion::graph::arborescence`, and its id in run records is `graph.arborescence`.
-Python reaches it as `campion.graph.minimum_arborescence`. It has no C++ interface yet.
+Python reaches it as `campion.graph.minimum_arborescence`, and C++ as
+`campion::graph::minimum_arborescence`.
 
 ## What it does
 
@@ -258,6 +259,68 @@ are refused only on a usable arc. A node id or root outside 32 bits, a negative 
 array that is not one-dimensional raise `ValueError` too. Another dtype raises
 `TypeError`, as does a `Graph`. The solve releases the GIL and runs to completion, so
 Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion/graph` builds a `Digraph` from a node count and two spans of edge ends, and
+`minimum_arborescence` solves it from a root, given a weight per edge. This is the
+instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/Int64ArborescenceOutcome.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// Nodes 1 and 2 form a cheap cycle, which the root must break into.
+const std::array<uint32_t, 4> sources{0, 0, 1, 2};
+const std::array<uint32_t, 4> targets{1, 2, 2, 1};
+const std::array<int64_t, 4> weights{5, 7, 1, 1};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto found = graph::minimum_arborescence(*digraph, weights, 0).ok().value();
+// found->status() is ArborescenceStatus::Optimal, found->weight() is 6,
+// found->edges() holds 0 and 2, found->dual_parents() -1, 3, 3 and -1, and
+// found->dual_values() 0, 1, 1 and 4.
+```
+
+The root is a node id counting from zero, as every id in `campion::graph` does, so it is
+one less than the command line's `--root`. An `int64_t` weight span returns an
+`Int64ArborescenceOutcome`, and a `double` span a `Float64ArborescenceOutcome`, and
+nothing is converted implicitly. An infinite weight is `graph::INF` in an `int64_t` span
+and `std::numeric_limits<double>::infinity()` in a `double` span. No call keeps a span.
+Arborescence has no workspace in Rust, so C++ has none either.
+
+The outcome's `status()` is an `ArborescenceStatus`. After `Optimal`, its `edges()` and
+`weight()` are Rust's, with the edges as `uint32_t` ids, and `unreachable()` is empty.
+The duals come as two spans with an entry per set of Rust's `Duals::sets`:
+`dual_parents()` holds each set's `parent` as `int64_t`, with -1 for none, and
+`dual_values()` holds its `value`, in the weights' type. After `Infeasible`, only
+`unreachable()` has meaning: Rust's `unreachable`, as `uint32_t` ids. The spans stay
+valid while the outcome lives.
+
+The results match Rust's exactly. On `int64_t` they are exact, and on `double` they round
+as they do in Rust, so an arborescence can be slightly heavier than the lightest and its
+duals prove it minimum only as [Exactness](#exactness) says. The status and
+`unreachable()` are exact on `double` too. C++ has no checker, so to check a result, use
+the Rust one.
+
+Each refusal is an error result rather than an exception, checked in this order:
+
+- `ArborescenceError::WeightCount`: the weight span does not have one weight per edge.
+- `ArborescenceError::InvalidWeight`: a weight is NaN or negative infinity, on any edge,
+  usable or not.
+- `ArborescenceError::UnknownRoot`: the root is not below the node count, which includes
+  every root of a digraph with no nodes.
+- `ArborescenceError::Overflow`: usable weights past the [Range](#range), whose largest
+  `int64_t` magnitude is 2⁵⁸ − 1 on two nodes and 2⁵⁷ − 1 on three or four. Weights on
+  self-loops, on arcs into the root and infinite weights are exempt, so `INT64_MIN` and
+  `-INT64_MAX` are refused only on a usable arc.
+- `ArborescenceError::Panic`: Campion panicked, which is a bug.
+
+`Digraph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Measured results
 

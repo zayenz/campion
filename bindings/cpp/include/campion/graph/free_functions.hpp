@@ -10,9 +10,13 @@
 #include <optional>
 #include <cstdlib>
 #include "../diplomat_runtime.hpp"
+#include "ArborescenceError.hpp"
 #include "AssignmentError.hpp"
+#include "Condensation.hpp"
 #include "CutError.hpp"
 #include "CutTreeError.hpp"
+#include "Digraph.hpp"
+#include "Float64ArborescenceOutcome.hpp"
 #include "Float64AssignmentOutcome.hpp"
 #include "Float64CutOutcome.hpp"
 #include "Float64CutTree.hpp"
@@ -20,11 +24,13 @@
 #include "Float64PerfectMatchingOutcome.hpp"
 #include "ForestError.hpp"
 #include "Graph.hpp"
+#include "Int64ArborescenceOutcome.hpp"
 #include "Int64AssignmentOutcome.hpp"
 #include "Int64CutOutcome.hpp"
 #include "Int64CutTree.hpp"
 #include "Int64Forest.hpp"
 #include "Int64PerfectMatchingOutcome.hpp"
+#include "SccError.hpp"
 #include "WeightError.hpp"
 
 
@@ -32,11 +38,20 @@ namespace campion::graph {
 namespace capi {
     extern "C" {
 
+    typedef struct campion_graph_condensation_result {union {campion::graph::capi::Condensation* ok; campion::graph::capi::SccError err;}; bool is_ok;} campion_graph_condensation_result;
+    campion_graph_condensation_result campion_graph_condensation(const campion::graph::capi::Digraph* graph);
+
     typedef struct campion_graph_global_minimum_cut_float64_result {union {campion::graph::capi::Float64CutOutcome* ok; campion::graph::capi::CutError err;}; bool is_ok;} campion_graph_global_minimum_cut_float64_result;
     campion_graph_global_minimum_cut_float64_result campion_graph_global_minimum_cut_float64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatF64View weights);
 
     typedef struct campion_graph_global_minimum_cut_int64_result {union {campion::graph::capi::Int64CutOutcome* ok; campion::graph::capi::CutError err;}; bool is_ok;} campion_graph_global_minimum_cut_int64_result;
     campion_graph_global_minimum_cut_int64_result campion_graph_global_minimum_cut_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatI64View weights);
+
+    typedef struct campion_graph_minimum_arborescence_float64_result {union {campion::graph::capi::Float64ArborescenceOutcome* ok; campion::graph::capi::ArborescenceError err;}; bool is_ok;} campion_graph_minimum_arborescence_float64_result;
+    campion_graph_minimum_arborescence_float64_result campion_graph_minimum_arborescence_float64(const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatF64View weights, uint32_t root);
+
+    typedef struct campion_graph_minimum_arborescence_int64_result {union {campion::graph::capi::Int64ArborescenceOutcome* ok; campion::graph::capi::ArborescenceError err;}; bool is_ok;} campion_graph_minimum_arborescence_int64_result;
+    campion_graph_minimum_arborescence_int64_result campion_graph_minimum_arborescence_int64(const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatI64View weights, uint32_t root);
 
     typedef struct campion_graph_minimum_assignment_float64_result {union {campion::graph::capi::Float64AssignmentOutcome* ok; campion::graph::capi::AssignmentError err;}; bool is_ok;} campion_graph_minimum_assignment_float64_result;
     campion_graph_minimum_assignment_float64_result campion_graph_minimum_assignment_float64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatBoolView is_right, campion::diplomat::capi::DiplomatF64View costs);
@@ -68,6 +83,10 @@ namespace capi {
 
 namespace campion::graph {
 
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError> condensation(const campion::graph::Digraph& graph) {
+    auto result = campion::graph::capi::campion_graph_condensation(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Condensation>>(std::unique_ptr<campion::graph::Condensation>(campion::graph::Condensation::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError>(campion::diplomat::Err<campion::graph::SccError>(campion::graph::SccError::FromFFI(result.err)));
+}
 inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64CutOutcome>, campion::graph::CutError> global_minimum_cut(const campion::graph::Graph& graph, campion::diplomat::span<const double> weights) {
     auto result = campion::graph::capi::campion_graph_global_minimum_cut_float64(graph.AsFFI(),
         {weights.data(), weights.size()});
@@ -77,6 +96,18 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome
     auto result = campion::graph::capi::campion_graph_global_minimum_cut_int64(graph.AsFFI(),
         {weights.data(), weights.size()});
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome>, campion::graph::CutError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64CutOutcome>>(std::unique_ptr<campion::graph::Int64CutOutcome>(campion::graph::Int64CutOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64CutOutcome>, campion::graph::CutError>(campion::diplomat::Err<campion::graph::CutError>(campion::graph::CutError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64ArborescenceOutcome>, campion::graph::ArborescenceError> minimum_arborescence(const campion::graph::Digraph& graph, campion::diplomat::span<const double> weights, uint32_t root) {
+    auto result = campion::graph::capi::campion_graph_minimum_arborescence_float64(graph.AsFFI(),
+        {weights.data(), weights.size()},
+        root);
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Float64ArborescenceOutcome>, campion::graph::ArborescenceError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Float64ArborescenceOutcome>>(std::unique_ptr<campion::graph::Float64ArborescenceOutcome>(campion::graph::Float64ArborescenceOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Float64ArborescenceOutcome>, campion::graph::ArborescenceError>(campion::diplomat::Err<campion::graph::ArborescenceError>(campion::graph::ArborescenceError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64ArborescenceOutcome>, campion::graph::ArborescenceError> minimum_arborescence(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> weights, uint32_t root) {
+    auto result = campion::graph::capi::campion_graph_minimum_arborescence_int64(graph.AsFFI(),
+        {weights.data(), weights.size()},
+        root);
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64ArborescenceOutcome>, campion::graph::ArborescenceError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64ArborescenceOutcome>>(std::unique_ptr<campion::graph::Int64ArborescenceOutcome>(campion::graph::Int64ArborescenceOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64ArborescenceOutcome>, campion::graph::ArborescenceError>(campion::diplomat::Err<campion::graph::ArborescenceError>(campion::graph::ArborescenceError::FromFFI(result.err)));
 }
 inline campion::diplomat::result<std::unique_ptr<campion::graph::Float64AssignmentOutcome>, campion::graph::AssignmentError> minimum_assignment(const campion::graph::Graph& graph, campion::diplomat::span<const bool> is_right, campion::diplomat::span<const double> costs) {
     auto result = campion::graph::capi::campion_graph_minimum_assignment_float64(graph.AsFFI(),
