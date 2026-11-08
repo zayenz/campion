@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-014"
 key = "working-graph"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -27,12 +27,22 @@ This is the structure S1's reductions and S2's search share; read D4, D15, D17 a
 
 ## Done when
 
-- [ ] Merging parallel edges preserves every assignment's cost, and each merged edge reports the original edges it came from.
-- [ ] Adjacency lists each live edge once per endpoint with the right orientation, and disconnected edges disappear from it.
-- [ ] A property test applies random sequences of option removals and edge disconnections, and `undo_to(mark)` returns the graph to a state equal to a clone taken at the mark.
-- [ ] A compile-time check shows the working graph is `Send`.
+- [x] Merging parallel edges preserves every assignment's cost, and each merged edge reports the original edges it came from.
+- [x] Adjacency lists each live edge once per endpoint with the right orientation, and disconnected edges disappear from it.
+- [x] A property test applies random sequences of option removals and edge disconnections, and `undo_to(mark)` returns the graph to a state equal to a clone taken at the mark.
+- [x] A compile-time check shows the working graph is `Send`.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added the crate-private WorkingGraph in working.rs over the immutable Instance: parallel edges merged once at setup behind an Arc (single-source edges reference the instance's normalised matrix; merged ones get a summed matrix and metadata; each lists its source edges), full per-node domain bitsets, oriented adjacency through zero-sized AtFirst/AtSecond orientation types, O(1) swap-remove disconnection, and an enum trail with mark/undo_to that restores state and adjacency order exactly. Compile-time Send check; BTreeMap grouping (no HashMap order).
+
+Validation:
+
+- just check passed
+- just msrv passed
+- independent verification (Codex gpt-6.1-sol, full review) passed on snapshot Wb6c4260475e6f277

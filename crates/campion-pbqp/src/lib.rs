@@ -56,6 +56,11 @@ mod metadata;
 mod model;
 #[cfg(feature = "runner")]
 pub mod runner;
+#[allow(
+    dead_code,
+    reason = "the EPT kernel, reductions and solvers build on the working graph"
+)]
+mod working;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::Violation;
