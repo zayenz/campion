@@ -58,7 +58,7 @@ mod model;
 pub mod runner;
 #[allow(
     dead_code,
-    reason = "the EPT kernel, reductions and solvers build on the working graph"
+    reason = "reductions and solvers build on the working graph and its EPT kernel"
 )]
 mod working;
 

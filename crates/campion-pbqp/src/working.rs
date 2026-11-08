@@ -3,9 +3,16 @@
 //! [`WorkingGraph`] borrows the instance and reads its tables without copying
 //! them. At setup it merges parallel edges into one edge with the summed
 //! matrix, the only tables it creates. On top of that it keeps what search
-//! changes: live options as one bitset per node, and adjacency lists from
-//! which an edge can be disconnected in O(1). Every change goes on a trail, so
+//! changes: live options as one bitset per node, adjacency lists from which an
+//! edge can be disconnected in O(1), and the reparametrisation (Δ, the
+//! reparametrised unary costs and c₀). Every change goes on a trail, so
 //! [`WorkingGraph::undo_to`] returns the graph exactly to a [`Mark`].
+//!
+//! The EPT kernel is the only writer of costs and domains (D16). Its cost
+//! moves preserve the cost of every complete assignment within the domains:
+//! c₀ plus the reparametrised unary and edge costs equals the sum from the
+//! instance's normalised tables. Each kernel write emits a typed [`Event`] to
+//! the graph's [`Observer`] (D19).
 //!
 //! Edge matrices are read through an [`Orientation`], a zero-sized type that
 //! lets one kernel serve both endpoints of the stored matrix. Callers dispatch
@@ -28,6 +35,10 @@ use campion_core::Cost;
 use crate::bitset::Bitset;
 use crate::metadata::MatrixMetadata;
 use crate::model::{EdgeId, Instance, Matrix, MatrixId, NodeId};
+
+mod events;
+
+pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, Reason, WorkerId};
 
 // Parallel workers each own a working graph (D12).
 const _: () = {
@@ -64,6 +75,13 @@ impl Side {
         match self {
             Side::First => 0,
             Side::Second => 1,
+        }
+    }
+
+    fn other(self) -> Side {
+        match self {
+            Side::First => Side::Second,
+            Side::Second => Side::First,
         }
     }
 }
@@ -116,6 +134,52 @@ impl<C: Cost, O: Orientation> OrientedMatrix<'_, C, O> {
     }
 }
 
+/// An edge matrix seen from one endpoint after the cost moves, C(a,b) −
+/// Δ(a) − Δ(b), with that endpoint's options first.
+#[derive(Debug)]
+pub(crate) struct ReparametrisedMatrix<'g, C, O> {
+    base: OrientedMatrix<'g, C, O>,
+    own_delta: &'g [C],
+    other_delta: &'g [C],
+}
+
+impl<C: Cost, O: Orientation> ReparametrisedMatrix<'_, C, O> {
+    /// Returns the reparametrised cost of choosing `own` at this endpoint and
+    /// `other` at the other one. It is ∞ exactly where the base matrix is,
+    /// because Δ is finite.
+    ///
+    /// On i64 a finite cost is exact whenever its true value is a finite
+    /// i64, however large the two Δ entries that cancel in it; a true value
+    /// beyond that range saturates as [`Cost::minus`] does. On f64 the cost
+    /// is rounded as f64 arithmetic rounds, so it is not exact in general
+    /// (D2).
+    pub(crate) fn cost(&self, own: usize, other: usize) -> C {
+        if self.infinities(own).contains(other) {
+            return C::INFINITY;
+        }
+        let base = self.base.cost(own, other);
+        minus_sum(base, self.own_delta[own], self.other_delta[other])
+    }
+
+    /// Returns the options of the other endpoint whose cost with `own` is ∞.
+    pub(crate) fn infinities(&self, own: usize) -> &Bitset {
+        self.base.infinities(own)
+    }
+}
+
+/// Returns `cost − (a + b)` for finite `a` and `b` without saturating a
+/// partial result that the whole would bring back into range. On f64 the
+/// partial results still round.
+fn minus_sum<C: Cost>(cost: C, a: C, b: C) -> C {
+    if (a < C::ZERO) == (b < C::ZERO) {
+        // cost − a lies between cost and the result.
+        cost.minus(a).minus(b)
+    } else {
+        // a + b lies between a and b.
+        cost.minus(a.plus(b))
+    }
+}
+
 /// An entry of a node's adjacency list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Adjacent {
@@ -132,12 +196,20 @@ pub(crate) struct Mark(usize);
 /// The solver's working graph over an instance.
 ///
 /// Nodes are the instance's nodes and options keep their original indices.
-/// Only [`remove_option`](Self::remove_option) and
-/// [`disconnect`](Self::disconnect) change the graph, and both record the
-/// change on the trail. `Clone` copies the changeable state and shares the
-/// instance and the merged tables.
+/// Only the kernel operations change the graph: [`project_edge`],
+/// [`extend_edge`], [`project_unary`], [`remove_option`] and [`disconnect`].
+/// Each records its change on the trail and emits one [`Event`] to the
+/// observer `Obs`, tagged with the graph's worker. A call that changes nothing
+/// records and emits nothing. `Clone` copies the changeable state and the
+/// observer, and shares the instance and the merged tables.
+///
+/// [`project_edge`]: Self::project_edge
+/// [`extend_edge`]: Self::extend_edge
+/// [`project_unary`]: Self::project_unary
+/// [`remove_option`]: Self::remove_option
+/// [`disconnect`]: Self::disconnect
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct WorkingGraph<'a, C> {
+pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     instance: &'a Instance<C>,
     merged: Arc<MergedEdges<C>>,
     /// The live options of each node.
@@ -147,17 +219,39 @@ pub(crate) struct WorkingGraph<'a, C> {
     /// For each live edge, the position of its entry in the list of its first
     /// and of its second endpoint; `None` once disconnected.
     slots: Vec<Option<[usize; 2]>>,
-    trail: Vec<Change>,
+    /// Δ of each edge at its first and at its second endpoint, one finite
+    /// entry per option of that endpoint.
+    deltas: Vec<[Vec<C>; 2]>,
+    /// The normalised unary cost of each node and option plus the Δ entries
+    /// of every edge at that option, before subtracting `projected`. Each
+    /// value lies between its reparametrised cost and that plus c₀, so it
+    /// stays exact while they are in range.
+    unary: Vec<Vec<C>>,
+    /// The amount moved from each node's unary costs into c₀.
+    projected: Vec<C>,
+    /// c₀, in the normalised scale of the instance.
+    constant: C,
+    trail: Vec<Change<C>>,
+    worker: WorkerId,
+    observer: Obs,
 }
 
 impl<'a, C: Cost> WorkingGraph<'a, C> {
-    /// Builds the working graph of `instance`, with every option live and
-    /// every edge connected.
+    /// Builds the unobserved working graph of `instance`, with every option
+    /// live, every edge connected and no cost moved.
     pub(crate) fn new(instance: &'a Instance<C>) -> Self {
+        Self::with_observer(instance, WorkerId::default(), NoObserver)
+    }
+}
+
+impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
+    /// Builds the working graph of `instance` for `worker`, sending its
+    /// events to `observer`, with every option live, every edge connected and
+    /// no cost moved.
+    pub(crate) fn with_observer(instance: &'a Instance<C>, worker: WorkerId, observer: Obs) -> Self {
         let merged = merge_parallel_edges(instance);
-        let domains = (0..instance.node_count())
-            .map(|index| full_domain(instance.domain_size(NodeId(index))))
-            .collect();
+        let nodes = || (0..instance.node_count()).map(NodeId);
+        let domains = nodes().map(|node| full_domain(instance.domain_size(node))).collect();
         let mut adjacency = vec![Vec::new(); instance.node_count()];
         let slots = merged
             .edges
@@ -172,18 +266,36 @@ impl<'a, C: Cost> WorkingGraph<'a, C> {
                 Some(positions)
             })
             .collect();
+        let deltas = merged
+            .edges
+            .iter()
+            .map(|edge| [edge.first, edge.second].map(|node| vec![C::ZERO; instance.domain_size(node)]))
+            .collect();
+        let unary = nodes()
+            .map(|node| instance.vector(instance.node(node).costs()).to_vec())
+            .collect();
         Self {
             instance,
             merged: Arc::new(merged),
             domains,
             adjacency,
             slots,
+            deltas,
+            unary,
+            projected: vec![C::ZERO; instance.node_count()],
+            constant: C::ZERO,
             trail: Vec::new(),
+            worker,
+            observer,
         }
     }
 
     pub(crate) fn instance(&self) -> &'a Instance<C> {
         self.instance
+    }
+
+    pub(crate) fn observer(&self) -> &Obs {
+        &self.observer
     }
 
     pub(crate) fn node_count(&self) -> usize {
@@ -199,6 +311,15 @@ impl<'a, C: Cost> WorkingGraph<'a, C> {
     pub(crate) fn endpoints(&self, edge: GraphEdge) -> (NodeId, NodeId) {
         let edge = &self.merged.edges[edge.0];
         (edge.first, edge.second)
+    }
+
+    /// Returns the endpoint of `edge` on `side`.
+    pub(crate) fn endpoint(&self, edge: GraphEdge, side: Side) -> NodeId {
+        let (first, second) = self.endpoints(edge);
+        match side {
+            Side::First => first,
+            Side::Second => second,
+        }
     }
 
     /// Returns the instance edges that `edge` stands for, in id order. They
@@ -226,8 +347,20 @@ impl<'a, C: Cost> WorkingGraph<'a, C> {
         &self.domains[node.0]
     }
 
+    /// Returns c₀, the cost every assignment pays whatever it chooses, in the
+    /// normalised scale of the instance.
+    pub(crate) fn constant(&self) -> C {
+        self.constant
+    }
+
+    /// Returns the reparametrised unary cost c̃ of `option` at `node`, live or
+    /// not, in O(1).
+    pub(crate) fn unary_cost(&self, node: NodeId, option: usize) -> C {
+        self.unary[node.0][option].minus(self.projected[node.0])
+    }
+
     /// Returns the normalised matrix of `edge`, read from the endpoint that
-    /// `O` names.
+    /// `O` names, without the moved costs.
     pub(crate) fn matrix<O: Orientation>(&self, edge: GraphEdge) -> OrientedMatrix<'_, C, O> {
         let (matrix, metadata) = match self.merged.edges[edge.0].matrix {
             MatrixRef::Instance(id) => (self.instance.matrix(id), self.instance.metadata(id)),
@@ -243,23 +376,91 @@ impl<'a, C: Cost> WorkingGraph<'a, C> {
         }
     }
 
-    /// Removes `option` from the live options of `node`, and returns whether
-    /// it was live. The domain may become empty.
+    /// Returns the reparametrised matrix of `edge`, C(a,b) − Δ(a) − Δ(b),
+    /// read from the endpoint that `O` names.
+    pub(crate) fn reparametrised<O: Orientation>(&self, edge: GraphEdge) -> ReparametrisedMatrix<'_, C, O> {
+        let deltas = &self.deltas[edge.0];
+        ReparametrisedMatrix {
+            base: self.matrix(edge),
+            own_delta: &deltas[O::SIDE.index()],
+            other_delta: &deltas[O::SIDE.other().index()],
+        }
+    }
+
+    /// Moves `amount` from `edge` into the unary cost of `option` at its
+    /// `side` endpoint.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `amount` is negative or ∞, or if the move would take the Δ
+    /// entry or a finite unary cost to ∞ or to the lowest finite cost. The
+    /// graph is then unchanged.
+    pub(crate) fn project_edge(&mut self, edge: GraphEdge, side: Side, option: usize, amount: C) {
+        self.move_edge_cost(edge, side, option, Direction::Project, amount);
+    }
+
+    /// Moves `amount` from the unary cost of `option` at the `side` endpoint
+    /// of `edge` into the edge.
+    ///
+    /// # Panics
+    ///
+    /// Panics as [`project_edge`](Self::project_edge) does.
+    pub(crate) fn extend_edge(&mut self, edge: GraphEdge, side: Side, option: usize, amount: C) {
+        self.move_edge_cost(edge, side, option, Direction::Extend, amount);
+    }
+
+    /// Moves `amount` from every unary cost of `node`, live or not, into c₀.
+    /// The caller chooses an amount no larger than the least live cost.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `amount` is negative or ∞.
+    pub(crate) fn project_unary(&mut self, node: NodeId, amount: C) {
+        assert_movable(amount);
+        if amount == C::ZERO {
+            return;
+        }
+        let projected = self.projected[node.0];
+        let constant = self.constant;
+        self.projected[node.0] = projected.plus(amount);
+        self.constant = constant.plus(amount);
+        self.trail.push(Change::UnaryProjected {
+            node,
+            amount,
+            projected,
+            constant,
+        });
+        self.emit(EventKind::CostMoved(CostMove::UnaryProjected { node, amount }));
+    }
+
+    /// Removes `option` from the live options of `node` for `reason`, and
+    /// returns whether it was live. The domain may become empty.
     ///
     /// # Panics
     ///
     /// Panics if `node` has no such option.
-    pub(crate) fn remove_option(&mut self, node: NodeId, option: usize) -> bool {
+    pub(crate) fn remove_option(&mut self, node: NodeId, option: usize, reason: Reason<C>) -> bool {
         let domain = &mut self.domains[node.0];
         if !domain.contains(option) {
             return false;
         }
         domain.remove(option);
         self.trail.push(Change::OptionRemoved { node, option });
+        self.emit(EventKind::OptionRemoved {
+            node,
+            option,
+            reason,
+            constant: self.constant,
+            unary: self.unary_cost(node, option),
+        });
         true
     }
 
     /// Removes `edge` from the adjacency lists of its endpoints in O(1).
+    ///
+    /// Only the structure changes: the edge keeps its reparametrised costs,
+    /// which still count in the cost of every assignment, so a caller moves
+    /// them out first.
     ///
     /// # Panics
     ///
@@ -270,6 +471,7 @@ impl<'a, C: Cost> WorkingGraph<'a, C> {
         self.remove_entry(first, positions[Side::First.index()]);
         self.remove_entry(second, positions[Side::Second.index()]);
         self.trail.push(Change::EdgeDisconnected { edge, positions });
+        self.emit(EventKind::EdgeDisconnected { edge });
     }
 
     /// Returns the current point on the trail.
@@ -277,8 +479,21 @@ impl<'a, C: Cost> WorkingGraph<'a, C> {
         Mark(self.trail.len())
     }
 
+    /// Returns the cost moves made since `mark`, oldest first: the changes of
+    /// Δ, and of the amounts moved into c₀, that a certificate or proof of
+    /// the work since the mark needs.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `mark` is later than the current point.
+    pub(crate) fn moves_since(&self, mark: Mark) -> impl Iterator<Item = CostMove<C>> + '_ {
+        assert!(mark.0 <= self.trail.len(), "mark is later than the trail");
+        self.trail[mark.0..].iter().filter_map(Change::cost_move)
+    }
+
     /// Undoes every change made since `mark`, latest first, which restores
-    /// the graph exactly, including the order of its adjacency lists.
+    /// the graph exactly, including the order of its adjacency lists and
+    /// every moved cost. Undoing emits no events.
     ///
     /// # Panics
     ///
@@ -290,8 +505,73 @@ impl<'a, C: Cost> WorkingGraph<'a, C> {
             match self.trail.pop().expect("the trail is longer than the mark") {
                 Change::OptionRemoved { node, option } => self.domains[node.0].insert(option),
                 Change::EdgeDisconnected { edge, positions } => self.reconnect(edge, positions),
+                Change::EdgeMoved {
+                    edge,
+                    side,
+                    option,
+                    delta,
+                    unary,
+                    ..
+                } => {
+                    let node = self.endpoint(edge, side);
+                    self.deltas[edge.0][side.index()][option] = delta;
+                    self.unary[node.0][option] = unary;
+                }
+                Change::UnaryProjected {
+                    node,
+                    projected,
+                    constant,
+                    ..
+                } => {
+                    self.projected[node.0] = projected;
+                    self.constant = constant;
+                }
             }
         }
+    }
+
+    /// Moves `amount` between `edge` and the unary cost of `option` at its
+    /// `side` endpoint: [`project_edge`](Self::project_edge) and
+    /// [`extend_edge`](Self::extend_edge).
+    fn move_edge_cost(&mut self, edge: GraphEdge, side: Side, option: usize, direction: Direction, amount: C) {
+        assert_movable(amount);
+        if amount == C::ZERO {
+            return;
+        }
+        debug_assert!(self.is_live(edge), "cost moved on a disconnected edge");
+        let node = self.endpoint(edge, side);
+        let delta_entry = &mut self.deltas[edge.0][side.index()][option];
+        let unary_entry = &mut self.unary[node.0][option];
+        let (delta, unary) = (*delta_entry, *unary_entry);
+        let (delta_after, unary_after) = match direction {
+            Direction::Project => (delta.plus(amount), unary.plus(amount)),
+            Direction::Extend => (delta.minus(amount), unary.minus(amount)),
+        };
+        // The builder bounds every assignment's cost, but repeated moves can
+        // still push Δ, and the unary costs that hold it, to the end of the
+        // range, where a saturated value would silently change costs.
+        assert!(
+            stays_in_range(delta, delta_after) && stays_in_range(unary, unary_after),
+            "moving {amount:?} would take a cost to the end of its range"
+        );
+        (*delta_entry, *unary_entry) = (delta_after, unary_after);
+        self.trail.push(Change::EdgeMoved {
+            edge,
+            side,
+            option,
+            direction,
+            amount,
+            delta,
+            unary,
+        });
+        self.emit(EventKind::CostMoved(direction.cost_move(edge, side, option, amount)));
+    }
+
+    fn emit(&mut self, kind: EventKind<C>) {
+        self.observer.observe(Event {
+            worker: self.worker,
+            kind,
+        });
     }
 
     /// Swap-removes the entry at `position` from the list of `node`, and
@@ -331,9 +611,62 @@ impl<'a, C: Cost> WorkingGraph<'a, C> {
     }
 }
 
+/// Checks that `amount` can be moved: cost moves are finite and their
+/// direction is in the operation, so amounts are never negative.
+/// Returns whether a cost that was `before` can be `after` without having
+/// saturated: ∞ stays ∞, and a finite cost reaches neither ∞ nor the lowest
+/// finite cost.
+fn stays_in_range<C: Cost>(before: C, after: C) -> bool {
+    before.is_infinite() || !(after.is_infinite() || is_lowest(after))
+}
+
+/// Returns whether `cost` is the lowest finite cost, the only negative cost
+/// that doubling leaves unchanged, because sums below it saturate to it.
+fn is_lowest<C: Cost>(cost: C) -> bool {
+    cost < C::ZERO && cost.plus(cost) == cost
+}
+
+fn assert_movable<C: Cost>(amount: C) {
+    assert!(
+        !amount.is_infinite() && amount >= C::ZERO,
+        "a moved amount must be finite and non-negative"
+    );
+}
+
+/// Which way an edge cost move goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Direction {
+    /// From the edge into the unary cost.
+    Project,
+    /// From the unary cost into the edge.
+    Extend,
+}
+
+impl Direction {
+    fn cost_move<C>(self, edge: GraphEdge, side: Side, option: usize, amount: C) -> CostMove<C> {
+        match self {
+            Direction::Project => CostMove::EdgeProjected {
+                edge,
+                side,
+                option,
+                amount,
+            },
+            Direction::Extend => CostMove::EdgeExtended {
+                edge,
+                side,
+                option,
+                amount,
+            },
+        }
+    }
+}
+
 /// A reversible change, recorded on the trail.
+///
+/// Cost moves keep the values they overwrote, because subtracting the amount
+/// again is not exact in f64.
 #[derive(Debug, Clone, PartialEq)]
-enum Change {
+enum Change<C> {
     OptionRemoved {
         node: NodeId,
         option: usize,
@@ -344,6 +677,43 @@ enum Change {
         edge: GraphEdge,
         positions: [usize; 2],
     },
+    /// `delta` and `unary` are the Δ entry and the stored unary cost before
+    /// the move.
+    EdgeMoved {
+        edge: GraphEdge,
+        side: Side,
+        option: usize,
+        direction: Direction,
+        amount: C,
+        delta: C,
+        unary: C,
+    },
+    /// `projected` and `constant` are the node's projected amount and c₀
+    /// before the move.
+    UnaryProjected {
+        node: NodeId,
+        amount: C,
+        projected: C,
+        constant: C,
+    },
+}
+
+impl<C: Copy> Change<C> {
+    /// Returns the cost move this change made, if it made one.
+    fn cost_move(&self) -> Option<CostMove<C>> {
+        match *self {
+            Change::EdgeMoved {
+                edge,
+                side,
+                option,
+                direction,
+                amount,
+                ..
+            } => Some(direction.cost_move(edge, side, option, amount)),
+            Change::UnaryProjected { node, amount, .. } => Some(CostMove::UnaryProjected { node, amount }),
+            Change::OptionRemoved { .. } | Change::EdgeDisconnected { .. } => None,
+        }
+    }
 }
 
 /// The edges of the working graph and the matrices that merging created.
@@ -470,16 +840,37 @@ fn full_domain(size: usize) -> Bitset {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
 
     use campion_testkit::property_config;
     use proptest::prelude::*;
     use proptest::sample::Index;
+    use proptest::test_runner::TestCaseError;
 
     use super::*;
     use crate::model::Assignment;
 
     const INF: i64 = i64::MAX;
     const MAX_OPTIONS: usize = 4;
+
+    /// A cost type the tests build instances of from drawn i64 costs.
+    trait TestCost: Cost {
+        /// Converts a draw, where `INF` stands for ∞.
+        fn from_draw(draw: i64) -> Self;
+    }
+
+    impl TestCost for i64 {
+        fn from_draw(draw: i64) -> Self {
+            draw
+        }
+    }
+
+    /// Dyadic costs, whose sums are exact, so f64 costs compare exactly.
+    impl TestCost for f64 {
+        fn from_draw(draw: i64) -> Self {
+            if draw == INF { f64::INFINITY } else { draw as f64 / 8.0 }
+        }
+    }
 
     /// An edge to add: two node indices, possibly equal or in either order,
     /// and enough costs for the largest matrix.
@@ -489,44 +880,49 @@ mod tests {
         prop_oneof![9 => -5..=5_i64, 1 => Just(INF)]
     }
 
-    /// Instances with parallel edges given in both endpoint orders.
-    fn instances() -> impl Strategy<Value = Instance<i64>> {
+    /// Instances with unary costs and with parallel edges given in both
+    /// endpoint orders.
+    fn instances<C: TestCost>() -> impl Strategy<Value = Instance<C>> {
         (1..=5_usize)
             .prop_flat_map(|nodes| {
+                let unary = prop::collection::vec(1..=MAX_OPTIONS, nodes).prop_flat_map(|sizes| {
+                    sizes
+                        .into_iter()
+                        .map(|size| prop::collection::vec(cost(), size))
+                        .collect::<Vec<_>>()
+                });
                 let edge = (
                     0..nodes,
                     0..nodes,
                     prop::collection::vec(cost(), MAX_OPTIONS * MAX_OPTIONS),
                 );
-                (
-                    prop::collection::vec(1..=MAX_OPTIONS, nodes),
-                    prop::collection::vec(edge, 0..=8),
-                )
+                (unary, prop::collection::vec(edge, 0..=8))
             })
-            .prop_map(|(domain_sizes, edges)| build(&domain_sizes, &edges))
+            .prop_map(|(unary, edges)| build(&unary, &edges))
     }
 
-    /// Builds an instance with free options, skipping edges from a node to
-    /// itself.
-    fn build(domain_sizes: &[usize], edges: &[EdgeSpec]) -> Instance<i64> {
+    /// Builds an instance with one node per vector of unary costs, skipping
+    /// edges from a node to itself.
+    fn build<C: TestCost>(unary: &[Vec<i64>], edges: &[EdgeSpec]) -> Instance<C> {
+        let convert = |draws: &[i64]| draws.iter().map(|&draw| C::from_draw(draw)).collect::<Vec<C>>();
         let mut builder = Instance::builder();
-        let nodes: Vec<NodeId> = domain_sizes
+        let nodes: Vec<NodeId> = unary
             .iter()
-            .map(|&size| builder.add_node(vec![0; size]).unwrap())
+            .map(|costs| builder.add_node(convert(costs)).unwrap())
             .collect();
         for (from, to, costs) in edges.iter().filter(|(from, to, _)| from != to) {
-            let (rows, cols) = (domain_sizes[*from], domain_sizes[*to]);
-            let matrix = builder.add_matrix(rows, cols, costs[..rows * cols].to_vec()).unwrap();
+            let (rows, cols) = (unary[*from].len(), unary[*to].len());
+            let matrix = builder.add_matrix(rows, cols, convert(&costs[..rows * cols])).unwrap();
             builder.add_edge(nodes[*from], nodes[*to], matrix).unwrap();
         }
         builder.build().unwrap()
     }
 
-    fn graph_edges(graph: &WorkingGraph<'_, i64>) -> impl Iterator<Item = GraphEdge> {
+    fn graph_edges<C: Cost>(graph: &WorkingGraph<'_, C>) -> impl Iterator<Item = GraphEdge> {
         (0..graph.edge_count()).map(GraphEdge)
     }
 
-    fn assignments(instance: &Instance<i64>) -> Vec<Assignment> {
+    fn assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
         let mut assignments = vec![vec![]];
         for index in 0..instance.node_count() {
             let options = 0..instance.domain_size(NodeId::new(index));
@@ -539,13 +935,22 @@ mod tests {
     }
 
     /// The sum over the instance's normalised edge matrices.
-    fn instance_edge_cost(instance: &Instance<i64>, assignment: &[usize]) -> i64 {
-        instance.edges().iter().fold(0, |sum, edge| {
+    fn instance_edge_cost<C: Cost>(instance: &Instance<C>, assignment: &[usize]) -> C {
+        instance.edges().iter().fold(C::ZERO, |sum, edge| {
             let cost = instance
                 .matrix(edge.matrix())
                 .cost(assignment[edge.first().index()], assignment[edge.second().index()]);
             sum.plus(cost)
         })
+    }
+
+    /// The sum over the instance's normalised unary costs and edge matrices.
+    fn normalised_cost<C: Cost>(instance: &Instance<C>, assignment: &[usize]) -> C {
+        let unary = (0..instance.node_count()).fold(C::ZERO, |sum, index| {
+            let costs = instance.vector(instance.node(NodeId::new(index)).costs());
+            sum.plus(costs[assignment[index]])
+        });
+        unary.plus(instance_edge_cost(instance, assignment))
     }
 
     fn graph_edge_cost(graph: &WorkingGraph<'_, i64>, assignment: &[usize]) -> i64 {
@@ -558,9 +963,61 @@ mod tests {
         })
     }
 
+    /// c₀ plus the reparametrised unary costs and the reparametrised matrices
+    /// of every edge, connected or not.
+    fn reparametrised_cost<C: Cost>(graph: &WorkingGraph<'_, C>, assignment: &[usize]) -> C {
+        let unary = (0..graph.node_count()).fold(graph.constant(), |sum, index| {
+            sum.plus(graph.unary_cost(NodeId::new(index), assignment[index]))
+        });
+        graph_edges(graph).fold(unary, |sum, edge| {
+            let (first, second) = graph.endpoints(edge);
+            let cost = graph
+                .reparametrised::<AtFirst>(edge)
+                .cost(assignment[first.index()], assignment[second.index()]);
+            sum.plus(cost)
+        })
+    }
+
+    /// Checks that every assignment within the domains costs what the
+    /// instance's normalised tables say, and that both endpoints read the
+    /// same reparametrised matrices.
+    fn assert_costs_kept<C: Cost>(
+        graph: &WorkingGraph<'_, C>,
+        assignments: &[Assignment],
+    ) -> Result<(), TestCaseError> {
+        let instance = graph.instance();
+        let within_domains = |assignment: &&Assignment| {
+            assignment
+                .iter()
+                .enumerate()
+                .all(|(index, &option)| graph.domain(NodeId::new(index)).contains(option))
+        };
+        for assignment in assignments.iter().filter(within_domains) {
+            prop_assert_eq!(
+                reparametrised_cost(graph, assignment),
+                normalised_cost(instance, assignment),
+                "at {:?}",
+                assignment
+            );
+        }
+        for edge in graph_edges(graph) {
+            let (first, second) = graph.endpoints(edge);
+            let (at_first, at_second) = (
+                graph.reparametrised::<AtFirst>(edge),
+                graph.reparametrised::<AtSecond>(edge),
+            );
+            for row in 0..instance.domain_size(first) {
+                for col in 0..instance.domain_size(second) {
+                    prop_assert_eq!(at_first.cost(row, col), at_second.cost(col, row));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Checks the adjacency lists and oriented matrices against a
     /// recomputation from the live edges and the instance.
-    fn assert_adjacency_matches(graph: &WorkingGraph<'_, i64>) {
+    fn assert_adjacency_matches<C: Cost>(graph: &WorkingGraph<'_, C>) {
         let mut expected = vec![Vec::new(); graph.node_count()];
         for edge in graph_edges(graph).filter(|&edge| graph.is_live(edge)) {
             let (first, second) = graph.endpoints(edge);
@@ -583,8 +1040,8 @@ mod tests {
             assert_eq!(graph.degree(node), expected.len());
             for &entry in expected {
                 match entry.side {
-                    Side::First => assert_oriented_matrix::<AtFirst>(graph, node, entry),
-                    Side::Second => assert_oriented_matrix::<AtSecond>(graph, node, entry),
+                    Side::First => assert_oriented_matrix::<_, AtFirst>(graph, node, entry),
+                    Side::Second => assert_oriented_matrix::<_, AtSecond>(graph, node, entry),
                 }
             }
         }
@@ -592,12 +1049,12 @@ mod tests {
 
     /// Checks every entry of the matrix of `entry` read from `node` against
     /// the sum of its sources, oriented by which endpoint `node` is.
-    fn assert_oriented_matrix<O: Orientation>(graph: &WorkingGraph<'_, i64>, node: NodeId, entry: Adjacent) {
+    fn assert_oriented_matrix<C: Cost, O: Orientation>(graph: &WorkingGraph<'_, C>, node: NodeId, entry: Adjacent) {
         let instance = graph.instance();
         let matrix = graph.matrix::<O>(entry.edge);
         for own in 0..instance.domain_size(node) {
             for other in 0..instance.domain_size(entry.neighbour) {
-                let expected = graph.sources(entry.edge).iter().fold(0, |sum, &source| {
+                let expected = graph.sources(entry.edge).iter().fold(C::ZERO, |sum, &source| {
                     let edge = instance.edge(source);
                     let table = instance.matrix(edge.matrix());
                     let cost = if edge.first() == node {
@@ -615,6 +1072,12 @@ mod tests {
 
     #[derive(Debug, Clone)]
     enum Step {
+        ProjectEdge(EdgeMoveStep),
+        ExtendEdge(EdgeMoveStep),
+        ProjectUnary {
+            node: usize,
+            amount: i64,
+        },
         RemoveOption {
             node: usize,
             option: usize,
@@ -625,21 +1088,156 @@ mod tests {
         Undo,
     }
 
+    /// A cost move on the live edge at `edge` among the live edges.
+    #[derive(Debug, Clone)]
+    struct EdgeMoveStep {
+        edge: Index,
+        side: Side,
+        option: usize,
+        amount: i64,
+    }
+
     fn steps() -> impl Strategy<Value = Vec<Step>> {
+        let amount = || 0..=6_i64;
+        let edge_move = || {
+            let side = prop_oneof![Just(Side::First), Just(Side::Second)];
+            (any::<Index>(), side, 0..MAX_OPTIONS, amount()).prop_map(|(edge, side, option, amount)| EdgeMoveStep {
+                edge,
+                side,
+                option,
+                amount,
+            })
+        };
         let step = prop_oneof![
+            3 => edge_move().prop_map(Step::ProjectEdge),
+            3 => edge_move().prop_map(Step::ExtendEdge),
+            2 => (0..5_usize, amount()).prop_map(|(node, amount)| Step::ProjectUnary { node, amount }),
             3 => (0..5_usize, 0..MAX_OPTIONS).prop_map(|(node, option)| Step::RemoveOption { node, option }),
-            3 => any::<Index>().prop_map(Step::Disconnect),
+            2 => any::<Index>().prop_map(Step::Disconnect),
             2 => Just(Step::Mark),
             2 => Just(Step::Undo),
         ];
         prop::collection::vec(step, 0..40)
     }
 
+    /// A clone of the graph at a mark, and the number of cost moves made
+    /// before it.
+    struct Snapshot<'a, C> {
+        mark: Mark,
+        graph: WorkingGraph<'a, C>,
+        moves: usize,
+    }
+
+    /// Runs `steps` on the working graph of `instance`. After each step it
+    /// checks that every assignment keeps its cost, that the moves since each
+    /// mark are those made after it, and that undo returns to the graph at
+    /// the mark.
+    fn check_steps<C: TestCost>(instance: &Instance<C>, steps: Vec<Step>) -> Result<(), TestCaseError> {
+        let assignments = assignments(instance);
+        let mut graph = WorkingGraph::new(instance);
+        let start = graph.mark();
+        let mut moves = Vec::new();
+        let mut snapshots: Vec<Snapshot<'_, C>> = Vec::new();
+        for step in steps {
+            match step {
+                Step::ProjectEdge(step) => {
+                    if let Some((edge, option, amount)) = pick_edge_move(&graph, &step) {
+                        graph.project_edge(edge, step.side, option, amount);
+                        if amount != C::ZERO {
+                            moves.push(CostMove::EdgeProjected {
+                                edge,
+                                side: step.side,
+                                option,
+                                amount,
+                            });
+                        }
+                    }
+                }
+                Step::ExtendEdge(step) => {
+                    if let Some((edge, option, amount)) = pick_edge_move(&graph, &step) {
+                        graph.extend_edge(edge, step.side, option, amount);
+                        if amount != C::ZERO {
+                            moves.push(CostMove::EdgeExtended {
+                                edge,
+                                side: step.side,
+                                option,
+                                amount,
+                            });
+                        }
+                    }
+                }
+                Step::ProjectUnary { node, amount } => {
+                    let node = NodeId::new(node % instance.node_count());
+                    let amount = C::from_draw(amount);
+                    graph.project_unary(node, amount);
+                    if amount != C::ZERO {
+                        moves.push(CostMove::UnaryProjected { node, amount });
+                    }
+                }
+                Step::RemoveOption { node, option } => {
+                    let node = NodeId::new(node % instance.node_count());
+                    let option = option % instance.domain_size(node);
+                    let was_live = graph.domain(node).contains(option);
+                    prop_assert_eq!(graph.remove_option(node, option, Reason::Decision), was_live);
+                    prop_assert!(!graph.domain(node).contains(option));
+                }
+                Step::Disconnect(index) => {
+                    if let Some(edge) = pick_live_edge(&graph, index) {
+                        graph.disconnect(edge);
+                        prop_assert!(!graph.is_live(edge));
+                    }
+                }
+                Step::Mark => snapshots.push(Snapshot {
+                    mark: graph.mark(),
+                    graph: graph.clone(),
+                    moves: moves.len(),
+                }),
+                Step::Undo => {
+                    if let Some(snapshot) = snapshots.pop() {
+                        graph.undo_to(snapshot.mark);
+                        prop_assert_eq!(&graph, &snapshot.graph);
+                        moves.truncate(snapshot.moves);
+                    }
+                }
+            }
+            assert_adjacency_matches(&graph);
+            assert_costs_kept(&graph, &assignments)?;
+            prop_assert_eq!(graph.moves_since(start).collect::<Vec<_>>(), moves.clone());
+            for snapshot in &snapshots {
+                prop_assert_eq!(
+                    graph.moves_since(snapshot.mark).collect::<Vec<_>>(),
+                    &moves[snapshot.moves..]
+                );
+            }
+        }
+        while let Some(snapshot) = snapshots.pop() {
+            graph.undo_to(snapshot.mark);
+            prop_assert_eq!(&graph, &snapshot.graph);
+        }
+        graph.undo_to(start);
+        prop_assert_eq!(graph, WorkingGraph::new(instance));
+        Ok(())
+    }
+
+    fn pick_live_edge<C: Cost>(graph: &WorkingGraph<'_, C>, index: Index) -> Option<GraphEdge> {
+        let live: Vec<GraphEdge> = graph_edges(graph).filter(|&edge| graph.is_live(edge)).collect();
+        (!live.is_empty()).then(|| *index.get(&live))
+    }
+
+    /// Returns the live edge, the option at the moving endpoint and the
+    /// amount that `step` names, or `None` without live edges.
+    fn pick_edge_move<C: TestCost>(graph: &WorkingGraph<'_, C>, step: &EdgeMoveStep) -> Option<(GraphEdge, usize, C)> {
+        let edge = pick_live_edge(graph, step.edge)?;
+        let node = graph.endpoint(edge, step.side);
+        let option = step.option % graph.instance().domain_size(node);
+        Some((edge, option, C::from_draw(step.amount)))
+    }
+
     proptest! {
         #![proptest_config(property_config())]
 
         #[test]
-        fn merging_keeps_every_assignment_cost(instance in instances()) {
+        fn merging_keeps_every_assignment_cost(instance in instances::<i64>()) {
             let graph = WorkingGraph::new(&instance);
 
             for assignment in assignments(&instance) {
@@ -664,44 +1262,148 @@ mod tests {
         }
 
         #[test]
-        fn undo_returns_to_the_graph_at_the_mark(instance in instances(), steps in steps()) {
-            let mut graph = WorkingGraph::new(&instance);
-            let start = graph.mark();
-            let mut marks = Vec::new();
-            for step in steps {
-                match step {
-                    Step::RemoveOption { node, option } => {
-                        let node = NodeId::new(node % instance.node_count());
-                        let option = option % instance.domain_size(node);
-                        let was_live = graph.domain(node).contains(option);
-                        prop_assert_eq!(graph.remove_option(node, option), was_live);
-                        prop_assert!(!graph.domain(node).contains(option));
-                    }
-                    Step::Disconnect(index) => {
-                        let live: Vec<GraphEdge> = graph_edges(&graph).filter(|&edge| graph.is_live(edge)).collect();
-                        if !live.is_empty() {
-                            let edge = *index.get(&live);
-                            graph.disconnect(edge);
-                            prop_assert!(!graph.is_live(edge));
-                        }
-                    }
-                    Step::Mark => marks.push((graph.mark(), graph.clone())),
-                    Step::Undo => {
-                        if let Some((mark, snapshot)) = marks.pop() {
-                            graph.undo_to(mark);
-                            prop_assert_eq!(&graph, &snapshot);
-                        }
-                    }
-                }
-                assert_adjacency_matches(&graph);
-            }
-            while let Some((mark, snapshot)) = marks.pop() {
-                graph.undo_to(mark);
-                prop_assert_eq!(&graph, &snapshot);
-            }
-            graph.undo_to(start);
-            prop_assert_eq!(graph, WorkingGraph::new(&instance));
+        fn kernel_steps_keep_costs_and_undo_exactly_on_i64(instance in instances::<i64>(), steps in steps()) {
+            check_steps(&instance, steps)?;
         }
+
+        #[test]
+        fn kernel_steps_keep_costs_and_undo_exactly_on_dyadic_f64(instance in instances::<f64>(), steps in steps()) {
+            check_steps(&instance, steps)?;
+        }
+    }
+
+    /// Keeps every event it receives.
+    #[derive(Debug, Default)]
+    struct Recorder<C>(Vec<Event<C>>);
+
+    impl<C> Observer<C> for Recorder<C> {
+        fn observe(&mut self, event: Event<C>) {
+            self.0.push(event);
+        }
+    }
+
+    #[test]
+    fn every_kernel_write_emits_one_event_with_the_worker() {
+        let instance = build::<i64>(
+            &[vec![0, 3, INF], vec![1, 0, 2]],
+            &[(0, 1, vec![0, 1, 2, 3, INF, 5, 6, 7, 8])],
+        );
+        let (a, b, edge) = (NodeId::new(0), NodeId::new(1), GraphEdge(0));
+        let mut graph = WorkingGraph::with_observer(&instance, WorkerId(7), Recorder::default());
+
+        graph.project_edge(edge, Side::First, 0, 2);
+        graph.project_unary(a, 2);
+        graph.extend_edge(edge, Side::Second, 2, 1);
+        graph.project_edge(edge, Side::First, 1, 0);
+        graph.extend_edge(edge, Side::Second, 1, 0);
+        graph.project_unary(b, 0);
+        assert!(graph.remove_option(a, 2, Reason::InfiniteUnary));
+        assert!(graph.remove_option(b, 0, Reason::InfiniteSupport { edge }));
+        assert!(graph.remove_option(a, 1, Reason::Bound { top: 3 }));
+        assert!(graph.remove_option(b, 2, Reason::Decision));
+        assert!(!graph.remove_option(b, 2, Reason::Decision));
+        graph.disconnect(edge);
+
+        let removed = |node, option, reason, unary| EventKind::OptionRemoved {
+            node,
+            option,
+            reason,
+            constant: 2,
+            unary,
+        };
+        let expected = [
+            EventKind::CostMoved(CostMove::EdgeProjected {
+                edge,
+                side: Side::First,
+                option: 0,
+                amount: 2,
+            }),
+            EventKind::CostMoved(CostMove::UnaryProjected { node: a, amount: 2 }),
+            EventKind::CostMoved(CostMove::EdgeExtended {
+                edge,
+                side: Side::Second,
+                option: 2,
+                amount: 1,
+            }),
+            removed(a, 2, Reason::InfiniteUnary, INF),
+            removed(b, 0, Reason::InfiniteSupport { edge }, 1),
+            removed(a, 1, Reason::Bound { top: 3 }, 1),
+            removed(b, 2, Reason::Decision, 1),
+            EventKind::EdgeDisconnected { edge },
+        ]
+        .map(|kind| Event {
+            worker: WorkerId(7),
+            kind,
+        });
+        assert_eq!(graph.observer().0, expected);
+    }
+
+    #[test]
+    fn a_large_delta_that_its_partner_cancels_keeps_a_finite_edge_cost() {
+        const MOVED: i64 = 3_000_000_000_000_000_000;
+        const AB: i64 = 1_000_000_000_000_000_000;
+        let instance = build::<i64>(
+            &[vec![MOVED], vec![0], vec![0]],
+            &[(0, 1, vec![AB]), (1, 2, vec![0]), (0, 2, vec![0])],
+        );
+        let (ab, bc, ac) = (GraphEdge(0), GraphEdge(1), GraphEdge(2));
+        let mut graph = WorkingGraph::new(&instance);
+
+        // Pass MOVED around a → b → c → a three times, which leaves Δ of ab at
+        // −3·MOVED at a and +3·MOVED at b.
+        for _ in 0..3 {
+            for (edge, from, to) in [
+                (ab, Side::First, Side::Second),
+                (bc, Side::First, Side::Second),
+                (ac, Side::Second, Side::First),
+            ] {
+                graph.extend_edge(edge, from, 0, MOVED);
+                graph.project_edge(edge, to, 0, MOVED);
+            }
+        }
+
+        assert_eq!(graph.reparametrised::<AtFirst>(ab).cost(0, 0), AB);
+        assert_eq!(graph.reparametrised::<AtSecond>(ab).cost(0, 0), AB);
+        assert!(!graph.reparametrised::<AtFirst>(ab).infinities(0).contains(0));
+        assert!(!graph.reparametrised::<AtSecond>(ab).infinities(0).contains(0));
+        assert_costs_kept(&graph, &assignments(&instance)).unwrap();
+    }
+
+    #[test]
+    fn a_move_that_would_saturate_delta_is_rejected_without_changing_the_graph() {
+        const MOVED: i64 = 3_000_000_000_000_000_000;
+        let instance = build::<i64>(
+            &[vec![MOVED], vec![0], vec![0]],
+            &[(0, 1, vec![0]), (1, 2, vec![0]), (0, 2, vec![0])],
+        );
+        let (ab, bc, ac) = (GraphEdge(0), GraphEdge(1), GraphEdge(2));
+        let mut graph = WorkingGraph::new(&instance);
+        // As above, which leaves Δ of ab at −3·MOVED at a and +3·MOVED at b.
+        for _ in 0..3 {
+            for (edge, from, to) in [
+                (ab, Side::First, Side::Second),
+                (bc, Side::First, Side::Second),
+                (ac, Side::Second, Side::First),
+            ] {
+                graph.extend_edge(edge, from, 0, MOVED);
+                graph.project_edge(edge, to, 0, MOVED);
+            }
+        }
+        let snapshot = graph.clone();
+
+        // A fourth extension at a would take Δ below i64::MIN, and a fourth
+        // projection at b would take it past i64::MAX.
+        let below = catch_unwind(AssertUnwindSafe(|| graph.extend_edge(ab, Side::First, 0, MOVED)));
+        let above = catch_unwind(AssertUnwindSafe(|| graph.project_edge(ab, Side::Second, 0, MOVED)));
+
+        assert!(below.is_err() && above.is_err());
+        assert_eq!(graph, snapshot);
+        assert_costs_kept(&graph, &assignments(&instance)).unwrap();
+    }
+
+    #[test]
+    fn the_default_observer_is_zero_sized() {
+        assert_eq!(size_of::<NoObserver>(), 0);
     }
 
     #[test]
@@ -732,7 +1434,7 @@ mod tests {
 
     #[test]
     fn a_single_edge_reads_the_instance_matrix() {
-        let instance = build(&[2, 2], &[(1, 0, vec![0, 1, 2, 3])]);
+        let instance = build::<i64>(&[vec![0, 0], vec![0, 0]], &[(1, 0, vec![0, 1, 2, 3])]);
 
         let graph = WorkingGraph::new(&instance);
 
@@ -746,7 +1448,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "edge already disconnected")]
     fn disconnecting_twice_panics() {
-        let instance = build(&[2, 2], &[(0, 1, vec![0; 4])]);
+        let instance = build::<i64>(&[vec![0, 0], vec![0, 0]], &[(0, 1, vec![0; 4])]);
         let mut graph = WorkingGraph::new(&instance);
 
         graph.disconnect(GraphEdge(0));
@@ -756,10 +1458,10 @@ mod tests {
     #[test]
     #[should_panic(expected = "mark is later than the trail")]
     fn undoing_to_an_undone_mark_panics() {
-        let instance = build(&[2], &[]);
+        let instance = build::<i64>(&[vec![0, 0]], &[]);
         let mut graph = WorkingGraph::new(&instance);
         let start = graph.mark();
-        graph.remove_option(NodeId::new(0), 1);
+        graph.remove_option(NodeId::new(0), 1, Reason::Decision);
         let later = graph.mark();
 
         graph.undo_to(start);

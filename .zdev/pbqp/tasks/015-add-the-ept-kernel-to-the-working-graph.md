@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-015"
 key = "ept-kernel"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,14 +26,26 @@ Read D4, D16, D18 and D19 in `.zdev/pbqp/brief.md` and §1 and §3 of [propagati
 
 ## Done when
 
-- [ ] A property test applies random kernel operation sequences to generated i64 instances and checks that every complete assignment within the current domains keeps its normalised cost: c₀ plus reparametrised unary and edge costs equals the sum from the normalised tables.
-- [ ] The same property holds exactly on f64 instances whose costs are dyadic (`draw / 8.0`).
-- [ ] `undo_to(mark)` restores Δ, unary costs, c₀ and domains to their value at the mark, compared against a clone.
-- [ ] A test observer receives one typed event per kernel write, each removal carrying its reason, and the default observer is zero-sized (checked with `size_of`).
-- [ ] Listing Δ since a mark returns exactly the changes made after it.
-- [ ] Every event carries the worker id the kernel was created with.
+- [x] A property test applies random kernel operation sequences to generated i64 instances and checks that every complete assignment within the current domains keeps its normalised cost: c₀ plus reparametrised unary and edge costs equals the sum from the normalised tables.
+- [x] The same property holds exactly on f64 instances whose costs are dyadic (`draw / 8.0`).
+- [x] `undo_to(mark)` restores Δ, unary costs, c₀ and domains to their value at the mark, compared against a clone.
+- [x] A test observer receives one typed event per kernel write, each removal carrying its reason, and the default observer is zero-sized (checked with `size_of`).
+- [x] Listing Δ since a mark returns exactly the changes made after it.
+- [x] Every event carries the worker id the kernel was created with.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+WorkingGraph is now the EPT kernel. It keeps trailed Δ per edge endpoint, cached unary costs with a per-node projected amount, and c₀. Five kernel operations are the only mutators: project_edge, extend_edge, project_unary, remove_option and disconnect. Each records one trail entry holding the values it overwrote, so undo is exact, and emits one worker-tagged event to a statically dispatched observer; the default NoObserver is zero-sized. moves_since lists the cost moves made since a mark. Edge moves that would saturate Δ or a unary cost are rejected before any change, in every build. Exactness of reparametrised costs is guaranteed for i64; f64 results round.
+
+Validation:
+
+- just check
+- just msrv
+- zdev check pbqp --format json
+- git diff --check
+- independent verification and focused rechecks (codex gpt-6.1-sol)
