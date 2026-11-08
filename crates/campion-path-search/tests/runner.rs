@@ -1,22 +1,27 @@
-//! The adapters through `campion-runner`, on a `p sp` file with hand-computed distances.
+//! The adapters through `campion-runner`, on `p sp` files with hand-computed distances.
 //!
 //! In `tiny-sp.dimacs` the first node reaches node 2 directly, and node 3 more cheaply
 //! through node 2 and the lighter of two parallel arcs, so its distances are 0, 2, 3 and
 //! infinity, which sum to 5. From node 3, the zero arc back to the first node gives 0, 2,
-//! 0 and infinity, which sum to 2.
+//! 0 and infinity, which sum to 2. In `negative-sp.dimacs` the distances are 0, −1, 1 and
+//! infinity, which sum to 0, and `negative-cycle-sp.dimacs` has a negative cycle.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_graph::NodeId;
 use campion_graph::formats::sp;
-use campion_path_search::runner::{BruteForce, Dijkstra};
+use campion_path_search::runner::{BellmanFord, BruteForce, Dijkstra};
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
 const BYTES: &[u8] = include_bytes!("fixtures/tiny-sp.dimacs");
 
 fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs")
+    named_fixture("tiny-sp")
+}
+
+fn named_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/{name}.dimacs"))
 }
 
 fn solution(distances: [Option<i64>; 4], cost: i64) -> Option<RecordedSolution<Vec<CostValue>>> {
@@ -31,12 +36,14 @@ fn solution(distances: [Option<i64>; 4], cost: i64) -> Option<RecordedSolution<V
 }
 
 #[test]
-fn both_adapters_find_the_known_distances() {
+fn every_adapter_finds_the_known_distances() {
     let dijkstra = run(&Dijkstra::default(), &fixture(), Limits::default()).unwrap();
+    let bellman_ford = run(&BellmanFord::default(), &fixture(), Limits::default()).unwrap();
     let brute_force = run(&BruteForce::default(), &fixture(), Limits::default()).unwrap();
 
     for (record, id) in [
         (&dijkstra, "path-search.dijkstra"),
+        (&bellman_ford, "path-search.bellman_ford"),
         (&brute_force, "path-search.brute_force"),
     ] {
         assert_eq!(record.solver.id, id);
@@ -53,9 +60,10 @@ fn both_adapters_find_the_known_distances() {
 fn the_source_counts_from_one_in_the_configuration() {
     let source = NodeId::new(2);
     let dijkstra = run(&Dijkstra { source }, &fixture(), Limits::default()).unwrap();
+    let bellman_ford = run(&BellmanFord { source }, &fixture(), Limits::default()).unwrap();
     let brute_force = run(&BruteForce { source }, &fixture(), Limits::default()).unwrap();
 
-    for record in [dijkstra, brute_force] {
+    for record in [dijkstra, bellman_ford, brute_force] {
         assert_eq!(record.solver.configuration["source"], "3");
         assert_eq!(record.solution, solution([Some(0), Some(2), Some(0), None], 2));
     }
@@ -66,6 +74,37 @@ fn reading_ignores_the_format() {
     let expected = sp::read(BYTES).unwrap();
     for format in ["dimacs", "sp", "txt"] {
         assert_eq!(Dijkstra::default().read(format, BYTES).unwrap(), expected);
+        assert_eq!(BellmanFord::default().read(format, BYTES).unwrap(), expected);
         assert_eq!(BruteForce::default().read(format, BYTES).unwrap(), expected);
+    }
+}
+
+#[test]
+fn bellman_ford_and_the_oracle_take_negative_weights_that_dijkstra_refuses() {
+    let path = named_fixture("negative-sp");
+    let bellman_ford = run(&BellmanFord::default(), &path, Limits::default()).unwrap();
+    let brute_force = run(&BruteForce::default(), &path, Limits::default()).unwrap();
+
+    for record in [bellman_ford, brute_force] {
+        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(record.solution, solution([Some(0), Some(-1), Some(1), None], 0));
+    }
+    let refused = run(&Dijkstra::default(), &path, Limits::default()).unwrap_err();
+    assert!(
+        refused.to_string().ends_with("edge 2 has a negative weight"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_negative_cycle_is_infeasible() {
+    let path = named_fixture("negative-cycle-sp");
+    let bellman_ford = run(&BellmanFord::default(), &path, Limits::default()).unwrap();
+    let brute_force = run(&BruteForce::default(), &path, Limits::default()).unwrap();
+
+    for record in [bellman_ford, brute_force] {
+        assert_eq!(record.status, Status::Infeasible);
+        assert_eq!(record.solution, None);
+        assert_eq!(record.lower_bound, None);
     }
 }

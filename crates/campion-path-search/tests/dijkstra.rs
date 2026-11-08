@@ -3,9 +3,8 @@
 use campion_core::{CheckError, Cost, Solution, SolutionChecker};
 use campion_graph::{Digraph, EdgeId, Graph, NodeId};
 use campion_path_search::brute_force;
-use campion_path_search::dijkstra::{
-    DijkstraWorkspace, Instance, PathError, ShortestPaths, Violation, distance_sum, shortest_paths,
-};
+use campion_path_search::dijkstra::{DijkstraWorkspace, NegativeWeight, shortest_paths};
+use campion_path_search::single_source::{Instance, PathError, ShortestPaths, Violation, distance_sum};
 use campion_testkit::{property_config, scrambled, shuffled};
 use proptest::prelude::*;
 
@@ -79,7 +78,7 @@ fn any_case() -> impl Strategy<Value = Case> {
 /// Solves `instance`, compares the distances with the oracle, and confirms that the
 /// checks accept the result.
 fn assert_agrees_with_oracle<C: Cost>(instance: &Instance<'_, C>) -> ShortestPaths<C> {
-    let paths = shortest_paths(instance);
+    let paths = shortest_paths(instance).unwrap();
     assert_eq!(paths.distances, brute_force::shortest_distances(instance).unwrap());
     assert_eq!(instance.check_shortest_paths(&paths.distances, &paths.parents), Ok(()));
     let sum = distance_sum(&paths.distances).unwrap();
@@ -105,7 +104,7 @@ proptest! {
     #[test]
     fn integers_on_f64_give_the_results_of_i64(case in any_case()) {
         let (graph, weights) = case.digraph();
-        let exact = shortest_paths(&Instance::directed(&graph, &weights, case.source()).unwrap());
+        let exact = shortest_paths(&Instance::directed(&graph, &weights, case.source()).unwrap()).unwrap();
         let weights = as_f64(&weights);
 
         let rounded = assert_agrees_with_oracle(&Instance::directed(&graph, &weights, case.source()).unwrap());
@@ -128,16 +127,16 @@ proptest! {
         let (graph, weights) = case.digraph();
         let (permuted_graph, permuted_weights) = digraph(case.nodes, &permuted);
 
-        let paths = shortest_paths(&Instance::directed(&graph, &weights, case.source()).unwrap());
-        let permuted_paths = shortest_paths(&Instance::directed(&permuted_graph, &permuted_weights, case.source()).unwrap());
+        let paths = shortest_paths(&Instance::directed(&graph, &weights, case.source()).unwrap()).unwrap();
+        let permuted_paths = shortest_paths(&Instance::directed(&permuted_graph, &permuted_weights, case.source()).unwrap()).unwrap();
         prop_assert_eq!(&permuted_paths.distances, &paths.distances);
         prop_assert_eq!(distance_sum(&permuted_paths.distances), distance_sum(&paths.distances));
 
         let fractions: Vec<f64> = as_f64(&weights).into_iter().map(|weight| weight / 3.0).collect();
         let permuted_fractions: Vec<f64> = order.iter().map(|&position| fractions[position]).collect();
-        let rounded = shortest_paths(&Instance::directed(&graph, &fractions, case.source()).unwrap());
+        let rounded = shortest_paths(&Instance::directed(&graph, &fractions, case.source()).unwrap()).unwrap();
         let permuted_rounded =
-            shortest_paths(&Instance::directed(&permuted_graph, &permuted_fractions, case.source()).unwrap());
+            shortest_paths(&Instance::directed(&permuted_graph, &permuted_fractions, case.source()).unwrap()).unwrap();
         prop_assert_eq!(permuted_rounded.distances, rounded.distances);
     }
 
@@ -147,8 +146,8 @@ proptest! {
         for case in &cases {
             let (graph, weights) = case.digraph();
             let instance = Instance::directed(&graph, &weights, case.source()).unwrap();
-            workspace.solve(&instance);
-            let fresh = shortest_paths(&instance);
+            workspace.solve(&instance).unwrap();
+            let fresh = shortest_paths(&instance).unwrap();
             prop_assert_eq!(workspace.distances(), fresh.distances.as_slice());
             prop_assert_eq!(workspace.parents(), fresh.parents.as_slice());
         }
@@ -158,7 +157,7 @@ proptest! {
     fn changing_one_distance_is_refused(case in any_case(), salt: u64) {
         let (graph, weights) = case.digraph();
         let instance = Instance::directed(&graph, &weights, case.source()).unwrap();
-        let ShortestPaths { mut distances, parents } = shortest_paths(&instance);
+        let ShortestPaths { mut distances, parents } = shortest_paths(&instance).unwrap();
         let node = scrambled(salt, 0) as usize % distances.len();
         let choice = scrambled(salt, 1) as usize % 3;
         let changed = if distances[node] == INFINITE {
@@ -195,7 +194,7 @@ fn the_tree_of_fewest_arcs_is_refused_for_a_lighter_path() {
 fn a_lowered_cycle_of_zero_weights_is_refused() {
     let (graph, weights) = digraph(3, &[(0, 1, 5), (1, 2, 0), (2, 1, 0)]);
     let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
-    assert_eq!(shortest_paths(&instance).distances, [0, 5, 5]);
+    assert_eq!(shortest_paths(&instance).unwrap().distances, [0, 5, 5]);
 
     let found = check(&graph, &weights, &[0, 3, 3], &[None, Some(2), Some(1)]);
 
@@ -289,7 +288,7 @@ fn malformed_claims_are_refused() {
             Violation::ParentCount { nodes, parents: 2 },
         ),
         (
-            &[0, -1, 5],
+            &[0, -25, 5],
             &[None, Some(0), Some(1)],
             Violation::DistanceOutOfRange { node: one },
         ),
@@ -317,15 +316,16 @@ fn malformed_claims_are_refused() {
     }
 }
 
+/// Two nodes give k = 8, so with W = 2 the limit L is 8 in either direction.
 #[test]
-fn nan_and_negative_distances_are_out_of_range() {
+fn nan_negative_infinity_and_distances_below_the_limit_are_out_of_range() {
     let graph = Digraph::from_edges(2, &[0], &[1]).unwrap();
     let weights = [2.0];
     let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
     let parents = parents(&[None, Some(0)]);
     let node = NodeId::new(1);
 
-    for distance in [f64::NAN, -0.5, f64::NEG_INFINITY] {
+    for distance in [f64::NAN, f64::NEG_INFINITY, -8.5] {
         let found = instance.check_shortest_paths(&[0.0, distance], &parents);
         assert_eq!(found, Err(Violation::DistanceOutOfRange { node }));
     }
@@ -358,7 +358,7 @@ fn an_undirected_parent_enters_from_either_end() {
 fn the_solution_checker_recomputes_the_sum_of_the_distances() {
     let (graph, weights) = path();
     let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
-    let paths = shortest_paths(&instance);
+    let paths = shortest_paths(&instance).unwrap();
 
     assert_eq!(instance.recompute_cost(&paths), Ok(7));
     let claimed = Solution::new(paths, 8).unwrap();
@@ -417,10 +417,6 @@ fn entry_refuses_invalid_input_in_order() {
     assert_eq!(short, PathError::WeightCount { edges: 2, weights: 1 });
     let invalid = Instance::directed(&graph, &[-1.0, f64::NAN], NodeId::new(3)).unwrap_err();
     assert_eq!(invalid, PathError::InvalidWeight { edge });
-    let negative = Instance::directed(&graph, &[1, -1], NodeId::new(3)).unwrap_err();
-    assert_eq!(negative, PathError::NegativeWeight { edge });
-    let negative = Instance::directed(&graph, &[1.0, -0.5], source).unwrap_err();
-    assert_eq!(negative, PathError::NegativeWeight { edge });
     let unknown = NodeId::new(3);
     let found = Instance::directed(&graph, &[1 << 62, 1], unknown).unwrap_err();
     assert_eq!(
@@ -430,6 +426,21 @@ fn entry_refuses_invalid_input_in_order() {
             nodes: 3
         }
     );
+    let overflow = Instance::directed(&graph, &[1, -(1 << 59)], source).unwrap_err();
+    assert_eq!(overflow, PathError::Overflow);
+}
+
+#[test]
+fn dijkstra_refuses_the_first_negative_weight() {
+    let (graph, _) = path();
+    let edge = EdgeId::new(1);
+    let mut workspace = DijkstraWorkspace::new();
+
+    let negative = Instance::directed(&graph, &[1, -1], NodeId::new(0)).unwrap();
+    assert_eq!(shortest_paths(&negative), Err(NegativeWeight { edge }));
+    assert_eq!(workspace.solve(&negative), Err(NegativeWeight { edge }));
+    let negative = Instance::directed(&graph, &[1.0, -0.5], NodeId::new(0)).unwrap();
+    assert_eq!(shortest_paths(&negative), Err(NegativeWeight { edge }));
 }
 
 #[test]
@@ -457,7 +468,7 @@ fn the_range_on_i64_ends_below_a_sixteenth_of_its_infinity_with_three_nodes() {
 
     let weights = [largest, largest];
     let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
-    assert_eq!(shortest_paths(&instance).distances, [0, largest, 2 * largest]);
+    assert_eq!(shortest_paths(&instance).unwrap().distances, [0, largest, 2 * largest]);
 
     let refused = Instance::directed(&graph, &[0, 1 << 59], NodeId::new(0)).unwrap_err();
     assert_eq!(refused, PathError::Overflow);
@@ -483,7 +494,7 @@ fn a_sum_of_distances_beyond_i64_is_caught_after_the_solve() {
     let (graph, weights) = digraph(16, &chain);
     let instance = Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
 
-    let paths = shortest_paths(&instance);
+    let paths = shortest_paths(&instance).unwrap();
 
     assert_eq!(paths.distances[15], 15 * weight);
     assert_eq!(instance.check_shortest_paths(&paths.distances, &paths.parents), Ok(()));

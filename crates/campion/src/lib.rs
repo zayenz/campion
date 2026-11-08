@@ -37,13 +37,14 @@ pub use campion_graph as graph;
 ///
 /// ```
 /// use campion::graph::{Digraph, NodeId};
-/// use campion::path_search::dijkstra::{Instance, shortest_paths};
+/// use campion::path_search::dijkstra::shortest_paths;
+/// use campion::path_search::single_source::Instance;
 ///
 /// let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
 /// let weights = [2, 3];
 /// let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 ///
-/// assert_eq!(shortest_paths(&instance).distances, [0, 2, 5]);
+/// assert_eq!(shortest_paths(&instance)?.distances, [0, 2, 5]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "path-search")]

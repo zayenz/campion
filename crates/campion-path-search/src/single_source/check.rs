@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
@@ -5,7 +6,7 @@ use std::iter::zip;
 use campion_core::{Cost, SolutionChecker};
 use campion_graph::{EdgeId, NodeId};
 
-use super::{Instance, ShortestPaths, distance_sum};
+use super::{Instance, NegativeCycle, ShortestPaths, distance_sum, magnitude};
 
 /// Confirms that a result holds the shortest paths of the instance, as
 /// [`Instance::check_shortest_paths`] does, and returns its [`distance_sum`].
@@ -24,9 +25,11 @@ impl<C: Cost> Instance<'_, C> {
     /// Checks that `distances` are the shortest distances from the source and that
     /// `parents` trace shortest paths, both indexed by [`NodeId`]. The
     /// [module documentation](super#checking) gives the conditions and says why they
-    /// suffice. On `i64` this is a proof. On `f64` it proves that the distances are the
-    /// least path sums in the arithmetic of `f64`, and it proves them exact only when the
-    /// weights and the distances are integers and L + W is at most 2⁵³.
+    /// suffice, which in exact arithmetic includes that the source reaches no negative
+    /// cycle. On `i64` this is a proof. On `f64` it proves that the distances are the
+    /// least path sums in the arithmetic of `f64`, but rounding can hide a negative cycle,
+    /// as [its section](super#f64) shows. It is a proof as on `i64` only when the weights
+    /// and the distances are integers and kW is at most 2⁵³.
     pub fn check_shortest_paths(&self, distances: &[C], parents: &[Option<EdgeId>]) -> Result<(), Violation> {
         self.confirm_lengths(distances, parents)?;
         self.confirm_range(distances)?;
@@ -53,13 +56,11 @@ impl<C: Cost> Instance<'_, C> {
         Ok(())
     }
 
-    /// Confirms that every distance is infinite, or finite, not below zero and at most L,
+    /// Confirms that every distance is infinite, or finite and at most L in magnitude,
     /// which keeps the sums of the later steps clear of saturation.
     fn confirm_range(&self, distances: &[C]) -> Result<(), Violation> {
-        let is_out_of_range = |distance: &C| {
-            !distance.is_valid()
-                || *distance < C::ZERO
-                || (!distance.is_infinite() && *distance > self.distance_limit())
+        let is_out_of_range = |&distance: &C| {
+            !distance.is_valid() || (!distance.is_infinite() && magnitude(distance) > self.distance_limit())
         };
         match distances.iter().position(is_out_of_range) {
             Some(position) => Err(Violation::DistanceOutOfRange {
@@ -168,6 +169,84 @@ impl<C: Cost> Instance<'_, C> {
     }
 }
 
+impl<C: Cost> Instance<'_, C> {
+    /// Checks that `cycle` is a cycle of negative total weight that the source reaches,
+    /// which on `i64` proves that no shortest paths exist. The
+    /// [module documentation](super#checking) gives the conditions. On `f64` it proves
+    /// the total, summed from zero in cycle order, negative in the arithmetic of `f64`
+    /// only. It is a proof as on `i64` when the weights are integers and kW is at most
+    /// 2⁵³.
+    pub fn check_negative_cycle(&self, cycle: &NegativeCycle) -> Result<(), CycleViolation> {
+        let network = self.network();
+        let nodes = network.node_count();
+        if cycle.edges.is_empty() || cycle.edges.len() > nodes as usize {
+            return Err(CycleViolation::EdgeCount {
+                nodes,
+                edges: cycle.edges.len(),
+            });
+        }
+        if cycle.start.index() >= nodes as usize {
+            return Err(CycleViolation::UnknownStart { start: cycle.start });
+        }
+        self.confirm_closed_walk(cycle)?;
+        // At most n weights of magnitude at most W stay below 2nW, as the range rule
+        // says, so this sum cannot saturate.
+        let total = cycle
+            .edges
+            .iter()
+            .fold(C::ZERO, |total, edge| total.plus(self.weights()[edge.index()]));
+        if total >= C::ZERO {
+            return Err(CycleViolation::NotNegative);
+        }
+        if !self.reaches(cycle.start) {
+            return Err(CycleViolation::Unreached { start: cycle.start });
+        }
+        Ok(())
+    }
+
+    /// Confirms that the edges exist, have finite weights and form a walk from the start
+    /// back to it.
+    fn confirm_closed_walk(&self, cycle: &NegativeCycle) -> Result<(), CycleViolation> {
+        let network = self.network();
+        let mut node = cycle.start;
+        for &edge in &cycle.edges {
+            if edge.index() >= network.edges().len() {
+                return Err(CycleViolation::UnknownEdge { edge });
+            }
+            node = match network.head_leaving(edge, node) {
+                Some(head) if !self.weights()[edge.index()].is_infinite() => head,
+                _ => return Err(CycleViolation::Disconnected { edge }),
+            };
+        }
+        if node != cycle.start {
+            return Err(CycleViolation::Open { end: node });
+        }
+        Ok(())
+    }
+
+    /// Returns whether the source reaches `target` by arcs of finite weight, found by a
+    /// breadth-first search over the graph's arcs.
+    fn reaches(&self, target: NodeId) -> bool {
+        let network = self.network();
+        let mut is_reached = vec![false; network.node_count() as usize];
+        let mut queue = VecDeque::from([self.source()]);
+        is_reached[self.source().index()] = true;
+        while let Some(node) = queue.pop_front() {
+            if node == target {
+                return true;
+            }
+            for &arc in network.search_arcs(node) {
+                let head = network.head(arc);
+                if !self.weights()[arc.edge().index()].is_infinite() && !is_reached[head.index()] {
+                    is_reached[head.index()] = true;
+                    queue.push_back(head);
+                }
+            }
+        }
+        false
+    }
+}
+
 /// What the walks of [`Instance::confirm_acyclic`] know about a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mark {
@@ -184,8 +263,8 @@ pub enum Violation {
     DistanceCount { nodes: u32, distances: usize },
     /// A result needs one parent entry per node.
     ParentCount { nodes: u32, parents: usize },
-    /// This node's distance is NaN, negative infinity or below zero, or finite and above
-    /// the limit L that the [module documentation](super#range) gives.
+    /// This node's distance is NaN or negative infinity, or finite and above the limit L
+    /// in magnitude that the [module documentation](super#range) gives.
     DistanceOutOfRange { node: NodeId },
     /// The source's distance is not zero.
     SourceDistance,
@@ -260,3 +339,43 @@ impl Display for Violation {
 }
 
 impl Error for Violation {}
+
+/// The reason a claimed [`NegativeCycle`] does not hold for an [`Instance`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CycleViolation {
+    /// A cycle needs at least one edge and at most one per node.
+    EdgeCount { nodes: u32, edges: usize },
+    /// The graph has no node `start`.
+    UnknownStart { start: NodeId },
+    /// The graph has no such edge.
+    UnknownEdge { edge: EdgeId },
+    /// This edge is infinite or cannot leave the node where the cycle has reached.
+    Disconnected { edge: EdgeId },
+    /// The edges end at this node rather than at the start.
+    Open { end: NodeId },
+    /// The total weight is not below zero.
+    NotNegative,
+    /// The source cannot reach the start, so the cycle does not affect its paths.
+    Unreached { start: NodeId },
+}
+
+impl Display for CycleViolation {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EdgeCount { nodes, edges } => {
+                write!(
+                    formatter,
+                    "a cycle in a graph of {nodes} nodes cannot have {edges} edges"
+                )
+            }
+            Self::UnknownStart { start } => write!(formatter, "the graph has no node {}", start.index()),
+            Self::UnknownEdge { edge } => write!(formatter, "the graph has no edge {}", edge.index()),
+            Self::Disconnected { edge } => write!(formatter, "edge {} does not continue the cycle", edge.index()),
+            Self::Open { end } => write!(formatter, "the cycle ends at node {}, not at its start", end.index()),
+            Self::NotNegative => write!(formatter, "the cycle's weight is not negative"),
+            Self::Unreached { start } => write!(formatter, "the source cannot reach node {}", start.index()),
+        }
+    }
+}
+
+impl Error for CycleViolation {}

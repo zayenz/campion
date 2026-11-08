@@ -6,7 +6,7 @@
 //! ```
 //! use campion_graph::{Digraph, NodeId};
 //! use campion_path_search::brute_force::shortest_distances;
-//! use campion_path_search::dijkstra::Instance;
+//! use campion_path_search::single_source::Instance;
 //!
 //! let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
 //! let instance = Instance::directed(&graph, &[10, 1, 1], NodeId::new(0))?;
@@ -21,20 +21,37 @@ use std::fmt::{self, Display, Formatter};
 use campion_core::Cost;
 use campion_graph::NodeId;
 
-use crate::dijkstra::Instance;
+use crate::single_source::Instance;
 
 /// The most arcs that [`shortest_distances`] agrees to examine.
 pub const MAX_PATH_STEPS: u64 = 1 << 20;
 
 /// Finds the distance from the instance's source to every node by enumerating every
 /// simple path from the source, with the meaning of
-/// [`dijkstra::shortest_paths`](crate::dijkstra::shortest_paths): infinity for a node the
-/// source cannot reach, and an infinite weight makes its edge absent.
+/// [`single_source`](crate::single_source): infinity for a node the source cannot reach,
+/// and an infinite weight makes its edge absent.
 ///
-/// It sums each path from the source in path order, as the search does, so on `f64` the
-/// two agree exactly. It keeps the least sum per node and never prunes a path by the best
-/// sum found so far, so it shares nothing else with the search. The
-/// [range rule](crate::dijkstra#range) of the instance keeps every sum finite.
+/// It sums each path from the source in path order, as the searches do, so on `f64` its
+/// distances agree exactly with those of a search that returns shortest paths. It keeps
+/// the least sum per node
+/// and never prunes a path by the best sum found so far, so it shares nothing else with
+/// the searches. The [range rule](crate::single_source#range) of the instance keeps every
+/// sum finite.
+///
+/// An arc from the end of a path back to a node on it closes a cycle, and every simple
+/// cycle that the source reaches is closed this way. The cycle is negative when the sum
+/// along the path plus the arc's weight is below the sum of the path up to that node, and
+/// it then returns [`BruteForceError::NegativeCycle`], because no shortest paths exist.
+/// On `i64` that comparison is exact, so the error proves a negative cycle and its
+/// absence proves there is none. On `f64` it is made in the arithmetic of `f64`, as a
+/// search relaxes an arc, so neither holds exactly: rounding can make a cycle of zero or
+/// positive total weight look negative, or hide a negative one, and the cycle's own sum
+/// from zero, which [`Instance::check_negative_cycle`] takes, can disagree with the
+/// comparison. Its verdict can then differ from that of
+/// [`bellman_ford`](crate::bellman_ford), which may return
+/// [`Rounding`](crate::bellman_ford::Rounding) instead. With integer weights and kW at
+/// most 2⁵³, as [`single_source`](crate::single_source#f64) defines them, every sum is
+/// exact and it behaves as on `i64`.
 ///
 /// Each arc examined is a step. Beyond [`MAX_PATH_STEPS`] steps it returns
 /// [`BruteForceError::TooManyPathSteps`].
@@ -44,9 +61,10 @@ pub fn shortest_distances<C: Cost>(instance: &Instance<'_, C>) -> Result<Vec<C>,
     let source = instance.source();
     let nodes = network.node_count() as usize;
     let mut distances = vec![C::INFINITY; nodes];
-    let mut is_on_path = vec![false; nodes];
+    // Where each node on the current path sits in `frames`.
+    let mut path_positions: Vec<Option<usize>> = vec![None; nodes];
     distances[source.index()] = C::ZERO;
-    is_on_path[source.index()] = true;
+    path_positions[source.index()] = Some(0);
     let mut frames = vec![Frame {
         node: source,
         next_arc: 0,
@@ -55,25 +73,32 @@ pub fn shortest_distances<C: Cost>(instance: &Instance<'_, C>) -> Result<Vec<C>,
     let mut steps = 0_u64;
     while let Some(frame) = frames.last_mut() {
         let Some(&arc) = network.search_arcs(frame.node).get(frame.next_arc) else {
-            is_on_path[frame.node.index()] = false;
+            path_positions[frame.node.index()] = None;
             frames.pop();
             continue;
         };
         frame.next_arc += 1;
+        let path_sum = frame.distance;
         steps += 1;
         if steps > MAX_PATH_STEPS {
             return Err(BruteForceError::TooManyPathSteps);
         }
         let weight = weights[arc.edge().index()];
-        let head = network.head(arc);
-        if weight.is_infinite() || is_on_path[head.index()] {
+        if weight.is_infinite() {
             continue;
         }
-        let distance = frame.distance.plus(weight);
+        let head = network.head(arc);
+        let distance = path_sum.plus(weight);
+        if let Some(position) = path_positions[head.index()] {
+            if distance < frames[position].distance {
+                return Err(BruteForceError::NegativeCycle);
+            }
+            continue;
+        }
         if distance < distances[head.index()] {
             distances[head.index()] = distance;
         }
-        is_on_path[head.index()] = true;
+        path_positions[head.index()] = Some(frames.len());
         frames.push(Frame {
             node: head,
             next_arc: 0,
@@ -96,12 +121,16 @@ struct Frame<C> {
 pub enum BruteForceError {
     /// The enumeration would examine more than [`MAX_PATH_STEPS`] arcs.
     TooManyPathSteps,
+    /// The source reaches a cycle of negative total weight, so no shortest paths exist. On
+    /// `f64` that holds in its arithmetic only, as [`shortest_distances`] says.
+    NegativeCycle,
 }
 
 impl Display for BruteForceError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooManyPathSteps => write!(formatter, "the paths need more than {MAX_PATH_STEPS} steps"),
+            Self::NegativeCycle => write!(formatter, "the source reaches a negative cycle"),
         }
     }
 }

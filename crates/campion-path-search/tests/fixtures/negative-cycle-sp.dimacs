@@ -1,0 +1,8 @@
+c Four nodes. Nodes 2 and 3 form a cycle of weight -1, which the first node reaches,
+c so no shortest paths exist. Nothing reaches node 4.
+
+p sp 4 4
+a 1 2 4
+a 2 3 -3
+a 3 2 2
+a 4 1 1

@@ -159,7 +159,8 @@ pub enum Source {
     RingOfCliques(GeneratedRingOfCliques),
     /// The output of [`directed_gnm`], with every weight zero.
     DirectedGnm(GeneratedDirectedGnm),
-    /// The output of [`rooted_gnm`] with weights from [`fill_weights`].
+    /// The output of [`rooted_gnm`] with weights from [`fill_weights`], which
+    /// potentials can turn negative.
     RootedGnm(GeneratedRootedGnm),
 }
 
@@ -262,6 +263,21 @@ pub struct GeneratedRootedGnm {
     extra_edges: u32,
     min_weight: i64,
     max_weight: i64,
+    /// Potentials that shift the weights, if given.
+    #[serde(default)]
+    potentials: Option<GeneratedPotentials>,
+}
+
+/// A potential p(v) per node from [`fill_weights`], from 0 to `max`, which turns each
+/// weight w of an edge from u to v into w + p(u) − p(v). A shifted weight that overflows
+/// or lands on `i64::MAX`, which is infinity, is a generation error. That leaves the weight of every
+/// cycle unchanged, so weights that are not negative give an instance with negative
+/// weights and no negative cycle, whose shortest paths are those of the original weights.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedPotentials {
+    seed: u64,
+    max: i64,
 }
 
 impl GeneratedRootedGnm {
@@ -279,6 +295,17 @@ impl GeneratedRootedGnm {
         let mut weights = vec![0; graph.edge_count() as usize];
         fill_weights(&mut weights, self.min_weight..=self.max_weight, self.weight_seed)
             .map_err(|error| error.to_string())?;
+        if let Some(GeneratedPotentials { seed, max }) = self.potentials {
+            let mut potentials = vec![0; graph.node_count() as usize];
+            fill_weights(&mut potentials, 0..=max, seed).map_err(|error| error.to_string())?;
+            for (weight, [from, to]) in weights.iter_mut().zip(graph.edges()) {
+                *weight = weight
+                    .checked_add(potentials[from.index()])
+                    .and_then(|shifted| shifted.checked_sub(potentials[to.index()]))
+                    .filter(|&shifted| shifted != i64::MAX)
+                    .ok_or("the potentials move a weight out of the finite range of i64")?;
+            }
+        }
         Ok(sp::WeightedDigraph { graph, weights })
     }
 }
@@ -463,9 +490,11 @@ mod tests {
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{ArcId, EdgeId, Graph, UnionFind, directed_bfs, scc};
+    use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
-    use campion_path_search::dijkstra::{self, ShortestPaths};
-    use campion_path_search::runner::Dijkstra;
+    use campion_path_search::dijkstra;
+    use campion_path_search::runner::{BellmanFord, Dijkstra};
+    use campion_path_search::single_source::{self, ShortestPaths};
     use campion_pbqp::runner::BruteForce;
     use campion_runner::{Adapter, CostValue, RecordedCost, run};
 
@@ -1012,8 +1041,8 @@ mod tests {
                 panic!("{} is not generated", entry.name);
             };
             let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
-            let instance = dijkstra::Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
-            let paths = dijkstra::shortest_paths(&instance);
+            let instance = single_source::Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+            let paths = dijkstra::shortest_paths(&instance).unwrap();
             let distances: Vec<CostValue> = paths.distances.iter().map(|&distance| distance.to_value()).collect();
             assert_eq!(solution.certificate, distances, "{}", entry.name);
             assert_eq!(instance.check(&Solution::new(paths.clone(), cost).unwrap()), Ok(()));
@@ -1037,11 +1066,112 @@ mod tests {
                     oracle_checks += 1;
                 }
                 Err(TooManyPathSteps) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
             }
         }
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_bellman_ford_manifest_holds_checked_results() {
+        let name = "path-search-bellman-ford";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = BellmanFord::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+        let mut most_passes = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, as in the Dijkstra manifest test.
+            let Source::RootedGnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            let instance = single_source::Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+            assert!(
+                instance.first_negative_edge().is_some(),
+                "{} has no negative weight",
+                entry.name
+            );
+            let ShortestPathsOutcome::Optimal(paths) = bellman_ford::shortest_paths(&instance).unwrap() else {
+                panic!("{} has a negative cycle", entry.name);
+            };
+            let distances: Vec<CostValue> = paths.distances.iter().map(|&distance| distance.to_value()).collect();
+            assert_eq!(solution.certificate, distances, "{}", entry.name);
+            assert!(paths.distances.iter().any(|&distance| distance < 0), "{}", entry.name);
+            assert_eq!(instance.check(&Solution::new(paths.clone(), cost).unwrap()), Ok(()));
+            most_passes = most_passes.max(passes_in_edge_order(&graph, &weights));
+
+            match campion_path_search::brute_force::shortest_distances(&instance) {
+                Ok(oracle) => {
+                    assert_eq!(oracle, paths.distances, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyPathSteps) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        // The edge order does not follow the paths, so a solve needs several passes, and
+        // one that stopped early would fail the check above.
+        assert!(most_passes >= 8, "the instances need only {most_passes} passes");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn potentials_that_overflow_a_weight_are_a_generation_error() {
+        let generator = |weight: i64| GeneratedRootedGnm {
+            seed: 2,
+            weight_seed: 4,
+            nodes: 10,
+            extra_edges: 20,
+            min_weight: weight,
+            max_weight: weight,
+            potentials: Some(GeneratedPotentials { seed: 5, max: 2000 }),
+        };
+
+        assert!(generator(i64::MAX - 1).generate().is_err());
+        assert!(generator(i64::MIN + 1).generate().is_err());
+        assert!(generator(1000).generate().is_ok());
+    }
+
+    /// Returns how many passes over the edges in id order, each lowering distances from
+    /// node 0 in place, it takes until a pass lowers nothing, that pass included. The
+    /// graph must have no negative cycle.
+    fn passes_in_edge_order(graph: &Digraph, weights: &[i64]) -> u32 {
+        let mut distances = vec![i64::MAX; graph.node_count() as usize];
+        distances[0] = 0;
+        let mut passes = 0;
+        loop {
+            passes += 1;
+            let mut is_lowered = false;
+            for (&[from, to], &weight) in graph.edges().iter().zip(weights) {
+                let from = distances[from.index()];
+                if from != i64::MAX && from + weight < distances[to.index()] {
+                    distances[to.index()] = from + weight;
+                    is_lowered = true;
+                }
+            }
+            if !is_lowered {
+                return passes;
+            }
+        }
     }
 
     /// Returns how many arcs the parents of `node` follow back to the source.

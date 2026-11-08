@@ -3,7 +3,8 @@
 
 use campion_graph::generators::{directed_gnm, fill_weights, gnm};
 use campion_graph::{Digraph, NodeId};
-use campion_path_search::dijkstra::{DijkstraWorkspace, Instance};
+use campion_path_search::dijkstra::DijkstraWorkspace;
+use campion_path_search::single_source::Instance;
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
@@ -25,11 +26,15 @@ fn large_digraph() -> (Digraph, Vec<i64>) {
 fn a_warm_workspace_repeats_a_solve_without_allocating() {
     let (graph, weights) = large_digraph();
     let mut workspace = DijkstraWorkspace::new();
-    workspace.solve(&Instance::directed(&graph, &weights, NodeId::new(0)).unwrap());
+    workspace
+        .solve(&Instance::directed(&graph, &weights, NodeId::new(0)).unwrap())
+        .unwrap();
 
     let allocations = allocations_in(|| {
         for _ in 0..5 {
-            workspace.solve(&Instance::directed(&graph, &weights, NodeId::new(0)).unwrap());
+            workspace
+                .solve(&Instance::directed(&graph, &weights, NodeId::new(0)).unwrap())
+                .unwrap();
         }
     });
 
@@ -85,10 +90,14 @@ fn a_warm_workspace_takes_new_weights_without_allocating() {
     let (graph, few_copies) = stale_copies(false);
     let (_, many_copies) = stale_copies(true);
     let mut workspace = DijkstraWorkspace::new();
-    workspace.solve(&Instance::directed(&graph, &few_copies, NodeId::new(0)).unwrap());
+    workspace
+        .solve(&Instance::directed(&graph, &few_copies, NodeId::new(0)).unwrap())
+        .unwrap();
 
     let allocations = allocations_in(|| {
-        workspace.solve(&Instance::directed(&graph, &many_copies, NodeId::new(0)).unwrap());
+        workspace
+            .solve(&Instance::directed(&graph, &many_copies, NodeId::new(0)).unwrap())
+            .unwrap();
     });
 
     assert_eq!(allocations, 0);
@@ -101,10 +110,14 @@ fn a_warm_workspace_solves_a_smaller_instance_without_allocating() {
     let small = directed_gnm(50, 200, 2).unwrap();
     let small_weights = self::weights(small.edge_count(), 3);
     let mut workspace = DijkstraWorkspace::new();
-    workspace.solve(&Instance::directed(&graph, &weights, NodeId::new(0)).unwrap());
+    workspace
+        .solve(&Instance::directed(&graph, &weights, NodeId::new(0)).unwrap())
+        .unwrap();
 
     let allocations = allocations_in(|| {
-        workspace.solve(&Instance::directed(&small, &small_weights, NodeId::new(0)).unwrap());
+        workspace
+            .solve(&Instance::directed(&small, &small_weights, NodeId::new(0)).unwrap())
+            .unwrap();
     });
 
     assert_eq!(allocations, 0);
@@ -118,10 +131,14 @@ fn a_warm_workspace_solves_an_undirected_instance_of_no_more_arcs_without_alloca
     let undirected = gnm(2000, 4000, 4).unwrap();
     let undirected_weights = self::weights(undirected.edge_count(), 5);
     let mut workspace = DijkstraWorkspace::new();
-    workspace.solve(&Instance::directed(&graph, &weights, NodeId::new(0)).unwrap());
+    workspace
+        .solve(&Instance::directed(&graph, &weights, NodeId::new(0)).unwrap())
+        .unwrap();
 
     let allocations = allocations_in(|| {
-        workspace.solve(&Instance::undirected(&undirected, &undirected_weights, NodeId::new(0)).unwrap());
+        workspace
+            .solve(&Instance::undirected(&undirected, &undirected_weights, NodeId::new(0)).unwrap())
+            .unwrap();
     });
 
     assert_eq!(allocations, 0);

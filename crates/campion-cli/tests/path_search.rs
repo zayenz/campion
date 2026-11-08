@@ -7,13 +7,18 @@ use serde_json::{Value, json};
 
 const ERROR_EXIT: i32 = 1;
 const USAGE_EXIT: i32 = 2;
+const INFEASIBLE_EXIT: i32 = 3;
 
 fn fixture(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
 }
 
 fn tiny() -> PathBuf {
-    fixture("../campion-path-search/tests/fixtures/tiny-sp.dimacs")
+    path_search_fixture("tiny-sp")
+}
+
+fn path_search_fixture(name: &str) -> PathBuf {
+    fixture(&format!("../campion-path-search/tests/fixtures/{name}.dimacs"))
 }
 
 fn shortest_paths(instance: &Path, options: &[&str]) -> Output {
@@ -102,4 +107,51 @@ fn a_file_of_another_form_cannot_be_read() {
     let output = shortest_paths(&fixture("../campion-graph/tests/fixtures/tiny-edge.dimacs"), &[]);
 
     assert_fails_with(&output, "error: cannot read");
+}
+
+#[test]
+fn bellman_ford_takes_negative_weights() {
+    let output = shortest_paths(&path_search_fixture("negative-sp"), &["--algorithm", "bellman-ford"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 0\nassignment: 0 -1 1 inf\n"
+    );
+}
+
+#[test]
+fn bellman_ford_agrees_with_dijkstra_and_names_itself_in_the_record() {
+    let output = shortest_paths(&tiny(), &["--algorithm", "bellman-ford", "--source", "3", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "path-search.bellman_ford");
+    assert_eq!(record["solver"]["configuration"]["source"], "3");
+    assert_eq!(record["solution"]["certificate"], json!([0, 2, 0, "inf"]));
+}
+
+#[test]
+fn a_negative_cycle_is_infeasible() {
+    let output = shortest_paths(
+        &path_search_fixture("negative-cycle-sp"),
+        &["--algorithm", "bellman-ford"],
+    );
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn bellman_ford_refuses_weights_out_of_range() {
+    let cases = [
+        ("overflow-sp", "the weights could overflow the cost type"),
+        ("overflow-sum-sp", "the sum of the distances overflows i64"),
+    ];
+    for (name, reason) in cases {
+        let path = fixture(&format!("tests/fixtures/{name}.dimacs"));
+        let output = shortest_paths(&path, &["--algorithm", "bellman-ford"]);
+        assert_fails_with(&output, "error: cannot solve");
+        assert!(text(&output.stderr).trim_end().ends_with(reason), "{name}");
+    }
 }

@@ -13,7 +13,7 @@ use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
     StoerWagner, Tarjan, WeightedBlossom,
 };
-use campion_path_search::runner::Dijkstra;
+use campion_path_search::runner::{BellmanFord, Dijkstra};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -232,9 +232,19 @@ struct ShortestPathsArgs {
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     source: u32,
 
+    /// The algorithm to run. Dijkstra refuses negative weights, which Bellman-Ford takes
+    #[arg(long, value_enum, default_value_t = PathAlgorithm::Dijkstra)]
+    algorithm: PathAlgorithm,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PathAlgorithm {
+    Dijkstra,
+    BellmanFord,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -293,10 +303,11 @@ fn main() -> ExitCode {
         Family::PathSearch {
             command: PathSearchCommand::ShortestPaths(args),
         } => {
-            let adapter = Dijkstra {
-                source: NodeId::new(args.source - 1),
-            };
-            solve(&adapter, &args.instance, args.json)
+            let source = NodeId::new(args.source - 1);
+            match args.algorithm {
+                PathAlgorithm::Dijkstra => solve(&Dijkstra { source }, &args.instance, args.json),
+                PathAlgorithm::BellmanFord => solve(&BellmanFord { source }, &args.instance, args.json),
+            }
         }
     }
 }

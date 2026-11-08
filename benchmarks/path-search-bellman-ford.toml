@@ -1,0 +1,74 @@
+# Generated rooted digraphs with negative weights for Bellman-Ford's shortest paths.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the sum of the finite distances from the default source, which is a
+# summary, because the problem has no single objective. The first optimum comes from the
+# oracle, campion_path_search::brute_force. The other two are too large for it, so they are
+# the solver's own results accepted by its checker. They catch regressions, and the checker
+# proves every distance when the manifest test solves each instance again.
+#
+# Each graph is a random tree from node 0 with four extra arcs per node, or two on the
+# smallest, and weights from 0 to 1000. A potential p(v) from 0 to 2000 per node then turns
+# each weight w of an arc from u to v into w + p(u) - p(v). Many weights become negative,
+# and so do some distances, but every cycle keeps its weight, so no cycle is negative.
+# weight_seed is the seed plus two, because rooted_gnm draws from the seed and the next one,
+# and the potentials' seed is the seed plus three.
+#
+# The extra arcs come in random order, so a pass over the edges in id order carries the
+# distances only part of the way. The two larger instances need nine passes, the last one
+# lowering nothing, and the manifest test asserts that one needs at least eight.
+#
+# Each sha256 pins rooted_gnm, fill_weights, the potentials and the output of the `p sp`
+# writer. A change to any of them must update this file in the same commit, and earlier
+# results are then not comparable.
+#
+# Every instance is feasible, because the tree reaches every node from the file's first
+# node, which is the default source, and no cycle is negative. The recorded run belongs to
+# the task that promotes the path algorithms.
+
+solver = "path-search.bellman_ford"
+time_limit_seconds = 60
+
+[[instance]]
+name = "rooted-gnm-potentials-10-2.dimacs"
+sha256 = "f1832a8437c338a906101a664c05960ea356608d0b0391f01cc86ce3e0d84666"
+known = { optimum = "128" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 10
+extra_edges = 20
+min_weight = 0
+max_weight = 1000
+potentials = { seed = 5, max = 2000 }
+
+[[instance]]
+name = "rooted-gnm-potentials-2000-2.dimacs"
+sha256 = "4bde2a8ca41222eabb2c11d3119bd5676cc6f71efa5d7d2d8f5bc2b03c77c2fc"
+known = { optimum = "1999022" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 2000
+extra_edges = 8000
+min_weight = 0
+max_weight = 1000
+potentials = { seed = 5, max = 2000 }
+
+[[instance]]
+name = "rooted-gnm-potentials-20000-2.dimacs"
+sha256 = "aa0afae813b3c71c49ede90d855b2c75265ae65cbce24b2ffd086a780e18c3d8"
+known = { optimum = "26071827" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 20000
+extra_edges = 80000
+min_weight = 0
+max_weight = 1000
+potentials = { seed = 5, max = 2000 }
