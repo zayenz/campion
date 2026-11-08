@@ -120,3 +120,17 @@ height = 3
 labels = 4
 max_cost = 20
 pairwise = { truncated_linear = { truncation = 2 } }
+
+[[instance]]
+name = "isel-12-1.pbqp"
+sha256 = "01eda9e446dc5e2bbbfbeaf047b913674f250a0b8606ec375a0ada7265ccb5bf"
+known = { optimum = "145" }
+
+[instance.source.isel]
+seed = 1
+nodes = 12
+kinds = 3
+max_patterns = 3
+max_operands = 3
+convertible_percent = 50
+max_cost = 20

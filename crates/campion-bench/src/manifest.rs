@@ -61,7 +61,7 @@ use campion_graph::generators::{
 use campion_graph::{Digraph, NodeId};
 use campion_pbqp::Instance;
 use campion_pbqp::formats;
-use campion_pbqp::generators::{Grid, Pairwise, Regalloc, Uniform, grid, regalloc, uniform};
+use campion_pbqp::generators::{Grid, Isel, Pairwise, Regalloc, Uniform, grid, isel, regalloc, uniform};
 use serde::Deserialize;
 
 use crate::BenchError;
@@ -151,6 +151,8 @@ pub enum Source {
     Regalloc(GeneratedRegalloc),
     /// The output of [`grid`].
     Grid(GeneratedGrid),
+    /// The output of [`isel`].
+    Isel(GeneratedIsel),
     /// The output of [`gnm`] with weights from [`fill_weights`].
     Gnm(GeneratedGnm),
     /// The output of [`random_bipartite`], with no costs.
@@ -278,6 +280,36 @@ impl GeneratedGrid {
             pairwise,
         };
         let instance = grid(&parameters, self.seed, |draw| draw).map_err(|error| error.to_string())?;
+        Ok(pbqp_file(&instance))
+    }
+}
+
+/// The seed and parameters of an [`isel`] instance.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedIsel {
+    seed: u64,
+    nodes: usize,
+    kinds: usize,
+    max_patterns: usize,
+    max_operands: usize,
+    convertible_percent: u32,
+    max_cost: u32,
+}
+
+impl GeneratedIsel {
+    /// Generates the instance and returns its `.pbqp` file, as
+    /// [`GeneratedUniform::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let parameters = Isel {
+            nodes: self.nodes,
+            kinds: self.kinds,
+            max_patterns: self.max_patterns,
+            max_operands: self.max_operands,
+            convertible_percent: self.convertible_percent,
+            max_cost: self.max_cost,
+        };
+        let instance = isel(&parameters, self.seed, |draw| draw).map_err(|error| error.to_string())?;
         Ok(pbqp_file(&instance))
     }
 }

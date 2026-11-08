@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 31
-- Ready: 2
+- Ready: 1
 - Blocked: 13
-- Done: 16
+- Done: 17
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -20,7 +20,7 @@
 | [pbqp-009](tasks/009-let-the-pbqp-runner-adapter-read-every-supported-format.md) | Let the PBQP runner adapter read every supported format | corpus | done | — |
 | [pbqp-010](tasks/010-generate-register-allocation-like-instances.md) | Generate register-allocation-like instances | corpus | done | — |
 | [pbqp-011](tasks/011-generate-grid-mrf-instances.md) | Generate grid MRF instances | corpus | done | — |
-| [pbqp-012](tasks/012-generate-instruction-selection-like-instances.md) | Generate instruction-selection-like instances | corpus | ready | — |
+| [pbqp-012](tasks/012-generate-instruction-selection-like-instances.md) | Generate instruction-selection-like instances | corpus | done | — |
 | [pbqp-013](tasks/013-compute-metadata-for-every-interned-matrix.md) | Compute metadata for every interned matrix | core | done | — |
 | [pbqp-014](tasks/014-build-the-working-graph-and-its-trail.md) | Build the working graph and its trail | core | done | pbqp-013 |
 | [pbqp-015](tasks/015-add-the-ept-kernel-to-the-working-graph.md) | Add the EPT kernel to the working graph | core | done | pbqp-014 |

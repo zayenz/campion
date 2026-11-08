@@ -1,8 +1,8 @@
 //! Seeded instance generators, shared by tests and benchmarks.
 //!
-//! [`uniform`] draws every cost independently, [`regalloc`] builds
-//! instances shaped like PBQP register allocation, and [`grid`] builds
-//! pairwise Markov random fields on a grid.
+//! [`uniform`] draws every cost independently, [`regalloc`] and [`isel`]
+//! build instances shaped like PBQP register allocation and instruction
+//! selection, and [`grid`] builds pairwise Markov random fields on a grid.
 //!
 //! The same parameters and seed give the same instance on every platform and
 //! in every release, because the generators carry their own small random
@@ -349,6 +349,124 @@ impl Pairwise {
             Self::TruncatedLinear { truncation } => weight * a.abs_diff(b).min(truncation) as i64,
             Self::Random => random.below(max_cost + 1) as i64,
         })
+    }
+}
+
+/// The parameters of [`isel`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Isel {
+    /// The number of nodes, one per IR operation.
+    pub nodes: usize,
+    /// The number of value kinds, at least one.
+    pub kinds: usize,
+    /// The most specific patterns of a node. Each node draws from one to this.
+    pub max_patterns: usize,
+    /// The most operands of a node. Each node draws up to this many.
+    pub max_operands: usize,
+    /// The chance, in percent, that a value of one kind can be converted to
+    /// another kind.
+    pub convertible_percent: u32,
+    /// The largest pattern and conversion cost, at least one.
+    pub max_cost: u32,
+}
+
+/// Generates an instance shaped like PBQP instruction selection over a DAG.
+///
+/// Each node is an IR operation, labelled `n0, n1, ...`, whose operands are
+/// distinct earlier nodes, so the edges form a DAG over node order. Each
+/// option is a pattern that covers the operation. Option 0, labelled
+/// `generic`, accepts and produces any kind and costs more than `max_cost`.
+/// The specific patterns follow, each with a cost from zero to `max_cost`, a
+/// result kind and a kind for each operand, in producer order. The label
+/// `k1(k0,k2)` names a pattern that produces kind 1 from operands of kinds 0
+/// and 2.
+///
+/// Each producer has an edge to its consumer, whose matrix prices the
+/// producer's result kind against the operand kind the consumer expects:
+/// zero when they are equal or either pattern is generic, the conversion cost
+/// when the instance can convert one kind to the other, and infinity
+/// otherwise. Each ordered pair of different kinds is convertible, at a cost
+/// from one to `max_cost`, with `convertible_percent` chance. Choosing every
+/// generic pattern is always allowed, so every instance is feasible.
+///
+/// Each cost is `to_cost` of an integer draw, as in [`uniform`].
+pub fn isel<C: Cost>(parameters: &Isel, seed: u64, to_cost: impl Fn(i64) -> C) -> Result<Instance<C>, BuildError> {
+    let mut random = SplitMix64 { state: seed };
+    let kinds = parameters.kinds.max(1);
+    let max_cost = u64::from(parameters.max_cost.max(1));
+
+    let conversions: Vec<Option<i64>> = (0..kinds * kinds)
+        .map(|pair| {
+            let convertible = pair / kinds != pair % kinds && random.is_chosen(parameters.convertible_percent);
+            convertible.then(|| 1 + random.below(max_cost) as i64)
+        })
+        .collect();
+    let edge_cost = |result: Option<usize>, operand: Option<usize>| match (result, operand) {
+        (Some(result), Some(operand)) if result != operand => {
+            conversions[result * kinds + operand].map_or(C::INFINITY, &to_cost)
+        }
+        _ => to_cost(0),
+    };
+
+    let mut builder = Instance::builder();
+    let mut results: Vec<Vec<Option<usize>>> = Vec::with_capacity(parameters.nodes);
+    for index in 0..parameters.nodes {
+        let operand_count = random.below(parameters.max_operands.min(index) as u64 + 1);
+        let mut producers: Vec<usize> = (0..operand_count)
+            .map(|_| random.below(index as u64) as usize)
+            .collect();
+        producers.sort_unstable();
+        producers.dedup();
+
+        let generic = Pattern {
+            result: None,
+            operands: vec![None; producers.len()],
+        };
+        let mut patterns = vec![generic];
+        let mut costs = vec![to_cost((max_cost + 1 + random.below(max_cost)) as i64)];
+        for _ in 0..random.domain_size_up_to(parameters.max_patterns) {
+            patterns.push(Pattern {
+                result: Some(random.below(kinds as u64) as usize),
+                operands: producers
+                    .iter()
+                    .map(|_| Some(random.below(kinds as u64) as usize))
+                    .collect(),
+            });
+            costs.push(to_cost(random.below(max_cost + 1) as i64));
+        }
+        let node = builder.add_node(costs)?;
+        builder.label_node(node, format!("n{index}"))?;
+        builder.label_options(node, patterns.iter().map(Pattern::label).collect())?;
+
+        for (slot, &producer) in producers.iter().enumerate() {
+            let produced = &results[producer];
+            let costs = produced
+                .iter()
+                .flat_map(|&result| patterns.iter().map(move |pattern| (result, pattern.operands[slot])))
+                .map(|(result, operand)| edge_cost(result, operand))
+                .collect();
+            let matrix = builder.add_matrix(produced.len(), patterns.len(), costs)?;
+            builder.add_edge(NodeId::new(producer), node, matrix)?;
+        }
+        results.push(patterns.into_iter().map(|pattern| pattern.result).collect());
+    }
+    builder.build()
+}
+
+/// An option of [`isel`]: its result kind and the kind of each operand, where
+/// `None` is the generic pattern's any kind.
+struct Pattern {
+    result: Option<usize>,
+    operands: Vec<Option<usize>>,
+}
+
+impl Pattern {
+    fn label(&self) -> String {
+        let Some(result) = self.result else {
+            return "generic".to_owned();
+        };
+        let operands: Vec<String> = self.operands.iter().flatten().map(|kind| format!("k{kind}")).collect();
+        format!("k{result}({})", operands.join(","))
     }
 }
 
@@ -840,5 +958,140 @@ edge 2 3 inline 4 7 2 9 6 8 9 5 7
     fn no_labels_is_a_builder_error() {
         let empty = Grid { labels: 0, ..GRID };
         assert_eq!(grid(&empty, 3, |draw| draw), Err(BuildError::EmptyDomain));
+    }
+
+    const ISEL: Isel = Isel {
+        nodes: 12,
+        kinds: 3,
+        max_patterns: 3,
+        max_operands: 2,
+        convertible_percent: 50,
+        max_cost: 20,
+    };
+
+    fn isel_instances() -> Vec<Instance<i64>> {
+        (0..20).map(|seed| isel(&ISEL, seed, |draw| draw).unwrap()).collect()
+    }
+
+    /// Returns the result kind and operand kinds of a specific pattern, read
+    /// from its label, or `None` for `generic`.
+    fn pattern_kinds(label: &str) -> Option<(&str, Vec<&str>)> {
+        let (result, operands) = label.strip_suffix(')')?.split_once('(')?;
+        Some((result, operands.split(',').filter(|kind| !kind.is_empty()).collect()))
+    }
+
+    #[test]
+    fn a_seed_repeats_its_isel_instance() {
+        let draw = |draw| draw;
+        assert_eq!(isel(&ISEL, 7, draw), isel(&ISEL, 7, draw));
+        assert_ne!(isel(&ISEL, 7, draw), isel(&ISEL, 8, draw));
+    }
+
+    #[test]
+    fn a_fixed_seed_gives_a_pinned_isel_instance() {
+        let tiny = Isel {
+            nodes: 4,
+            kinds: 2,
+            max_patterns: 2,
+            max_operands: 2,
+            convertible_percent: 50,
+            max_cost: 9,
+        };
+        let mut file = Vec::new();
+        crate::formats::pbqp::write(&isel(&tiny, 1, |draw| draw).unwrap(), &mut file).unwrap();
+        let expected = "\
+pbqp 1
+cost int
+nodes 4
+matrices 0
+edges 3
+node 0 \"n0\" 13 3 \"generic\" \"k1()\"
+node 1 \"n1\" 11 4 6 \"generic\" \"k0()\" \"k0()\"
+node 2 \"n2\" 12 5 \"generic\" \"k0(k0)\"
+node 3 \"n3\" 14 2 0 \"generic\" \"k1(k0,k0)\" \"k1(k0,k1)\"
+edge 1 2 inline 0 0 0 0 0 0
+edge 0 3 inline 0 0 0 0 4 4
+edge 1 3 inline 0 0 0 0 0 inf 0 0 inf
+";
+        assert_eq!(String::from_utf8(file).unwrap(), expected);
+    }
+
+    #[test]
+    fn isel_edges_follow_a_dag_over_node_order() {
+        for instance in isel_instances() {
+            let mut pairs = std::collections::BTreeSet::new();
+            for edge in instance.edges() {
+                let (producer, consumer) = (edge.first().index(), edge.second().index());
+                assert!(producer < consumer);
+                assert!(
+                    pairs.insert((producer, consumer)),
+                    "a parallel edge {producer} {consumer}"
+                );
+            }
+            for consumer in 0..instance.node_count() {
+                let operands = pairs.iter().filter(|&&(_, other)| other == consumer).count();
+                assert!(operands <= ISEL.max_operands);
+            }
+        }
+    }
+
+    #[test]
+    fn isel_edges_price_kinds_and_forbid_incompatible_ones() {
+        let (mut conversions, mut forbidden) = (0, 0);
+        for instance in isel_instances() {
+            let mut conversion_costs = std::collections::BTreeMap::new();
+            for consumer in 0..instance.node_count() {
+                let id = NodeId::new(consumer);
+                let mut edges: Vec<_> = instance.edges().iter().filter(|edge| edge.second() == id).collect();
+                edges.sort_by_key(|edge| edge.first());
+                for (slot, edge) in edges.into_iter().enumerate() {
+                    let (rows, cols) = (labels(&instance, edge.first()), labels(&instance, id));
+                    let matrix = instance.matrix(edge.original_matrix());
+                    for (row, row_label) in rows.iter().enumerate() {
+                        for (col, col_label) in cols.iter().enumerate() {
+                            let cost = matrix.cost(row, col);
+                            let (Some((result, _)), Some((_, operands))) =
+                                (pattern_kinds(row_label), pattern_kinds(col_label))
+                            else {
+                                assert_eq!(cost, 0, "{row_label} and {col_label}");
+                                continue;
+                            };
+                            if result == operands[slot] {
+                                assert_eq!(cost, 0, "{row_label} and {col_label}");
+                                continue;
+                            }
+                            let known = conversion_costs.entry((result, operands[slot])).or_insert(cost);
+                            assert_eq!(*known, cost, "one conversion has one cost");
+                            if cost == i64::MAX {
+                                forbidden += 1;
+                            } else {
+                                assert!((1..=20).contains(&cost));
+                                conversions += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(conversions > 0 && forbidden > 0);
+    }
+
+    #[test]
+    fn choosing_every_generic_pattern_has_finite_cost() {
+        use campion_core::SolutionChecker;
+
+        for instance in isel_instances() {
+            for (index, node) in instance.nodes().iter().enumerate() {
+                let costs = instance.vector(node.original_costs());
+                assert_eq!(labels(&instance, NodeId::new(index))[0], "generic");
+                assert!(
+                    costs[1..]
+                        .iter()
+                        .all(|&cost| (0..=20).contains(&cost) && cost < costs[0])
+                );
+            }
+            let generic = vec![0; instance.node_count()];
+            assert!(instance.recompute_cost(&generic).is_ok());
+        }
     }
 }
