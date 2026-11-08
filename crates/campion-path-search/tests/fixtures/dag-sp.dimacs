@@ -1,0 +1,10 @@
+c Five nodes and no cycle. Node 3 lies between the first node and node 2 in every
+c topological order, so id order is not one. Nothing reaches node 5, which reaches the
+c first node.
+
+p sp 5 5
+a 2 4 1
+a 1 3 1
+a 3 2 -2
+a 1 2 5
+a 5 1 1

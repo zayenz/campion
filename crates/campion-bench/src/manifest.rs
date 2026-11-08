@@ -55,7 +55,8 @@ use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
 use campion_graph::formats::{asn, sp};
 use campion_graph::generators::{
-    RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, random_bipartite, ring_of_cliques, rooted_gnm,
+    RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, random_bipartite, random_dag, random_tree,
+    ring_of_cliques, rooted_gnm,
 };
 use campion_graph::{Digraph, NodeId};
 use campion_pbqp::formats;
@@ -162,6 +163,9 @@ pub enum Source {
     /// The output of [`rooted_gnm`] with weights from [`fill_weights`], which
     /// potentials can turn negative.
     RootedGnm(GeneratedRootedGnm),
+    /// A [`random_tree`] and a [`random_dag`] on the same nodes, with weights from
+    /// [`fill_weights`], relabelled and shuffled.
+    RootedDag(GeneratedRootedDag),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -308,6 +312,73 @@ impl GeneratedRootedGnm {
         }
         Ok(sp::WeightedDigraph { graph, weights })
     }
+}
+
+/// The seeds and parameters of a weighted DAG in which node 0 reaches every node.
+///
+/// The edges of a [`random_tree`] from `seed`, each from parent to child, come first, then
+/// those of a [`random_dag`] of `extra_edges` edges from `seed` plus one. Every edge then
+/// runs from a lower id to a higher one, so the generator relabels the nodes and shuffles
+/// the edges with keys from [`fill_weights`] and `shuffle_seed`: node 0 keeps its id, which
+/// keeps it the default source, and the others take the ids 1 up in order of their keys
+/// from `shuffle_seed`. The edges take the order of their keys from `shuffle_seed` plus
+/// one, each keeping its weight, which the weights' seed draws in the edges' first order.
+/// Equal keys keep their first order. Id order is then rarely a topological order, so a
+/// solve that took the nodes in id order would give wrong distances.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedRootedDag {
+    seed: u64,
+    weight_seed: u64,
+    shuffle_seed: u64,
+    nodes: u32,
+    extra_edges: u32,
+    min_weight: i64,
+    max_weight: i64,
+}
+
+impl GeneratedRootedDag {
+    /// Generates the graph and returns its `p sp` file, or the reason the parameters
+    /// give no graph.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let sp::WeightedDigraph { graph, weights } = self.weighted_digraph()?;
+        let mut file = Vec::new();
+        sp::write(&graph, &weights, &mut file).expect("there is a weight per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    fn weighted_digraph(&self) -> Result<sp::WeightedDigraph, String> {
+        let tree = random_tree(self.nodes, self.seed).map_err(|error| error.to_string())?;
+        let extra =
+            random_dag(self.nodes, self.extra_edges, self.seed.wrapping_add(1)).map_err(|error| error.to_string())?;
+        let ends: Vec<[NodeId; 2]> = tree.edges().iter().chain(extra.edges()).copied().collect();
+        let mut weights = vec![0; ends.len()];
+        fill_weights(&mut weights, self.min_weight..=self.max_weight, self.weight_seed)
+            .map_err(|error| error.to_string())?;
+
+        let mut labels = vec![0; self.nodes as usize];
+        let others = shuffled_positions(self.nodes.saturating_sub(1) as usize, self.shuffle_seed)?;
+        for (label, other) in others.into_iter().enumerate() {
+            labels[other + 1] = label as u32 + 1;
+        }
+        let order = shuffled_positions(ends.len(), self.shuffle_seed.wrapping_add(1))?;
+        let label = |node: NodeId| labels[node.index()];
+        let sources: Vec<u32> = order.iter().map(|&position| label(ends[position][0])).collect();
+        let targets: Vec<u32> = order.iter().map(|&position| label(ends[position][1])).collect();
+        let graph = Digraph::from_edges(self.nodes, &sources, &targets).map_err(|error| error.to_string())?;
+        let weights = order.iter().map(|&position| weights[position]).collect();
+        Ok(sp::WeightedDigraph { graph, weights })
+    }
+}
+
+/// Returns the positions from 0 to `len` in order of a key per position from
+/// [`fill_weights`] and `seed`, equal keys in position order.
+fn shuffled_positions(len: usize, seed: u64) -> Result<Vec<usize>, String> {
+    let mut keys = vec![0; len];
+    fill_weights(&mut keys, 0..=i64::MAX, seed).map_err(|error| error.to_string())?;
+    let mut positions: Vec<usize> = (0..len).collect();
+    positions.sort_by_key(|&position| (keys[position], position));
+    Ok(positions)
 }
 
 /// The seed and parameters of a [`random_bipartite`] graph.
@@ -492,9 +563,9 @@ mod tests {
     use campion_graph::{ArcId, EdgeId, Graph, UnionFind, directed_bfs, scc};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
-    use campion_path_search::dijkstra;
-    use campion_path_search::runner::{BellmanFord, Dijkstra};
+    use campion_path_search::runner::{BellmanFord, DagPaths, Dijkstra};
     use campion_path_search::single_source::{self, ShortestPaths};
+    use campion_path_search::{dag_paths, dijkstra};
     use campion_pbqp::runner::BruteForce;
     use campion_runner::{Adapter, CostValue, RecordedCost, run};
 
@@ -1132,6 +1203,108 @@ mod tests {
         // one that stopped early would fail the check above.
         assert!(most_passes >= 8, "the instances need only {most_passes} passes");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_dag_paths_manifest_holds_checked_results() {
+        let name = "path-search-dag-paths";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = DagPaths::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, as in the Dijkstra manifest test.
+            let Source::RootedDag(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            let instance = single_source::Instance::directed(&graph, &weights, NodeId::new(0)).unwrap();
+            let paths = dag_paths::shortest_paths(&instance).unwrap();
+            let distances: Vec<CostValue> = paths.distances.iter().map(|&distance| distance.to_value()).collect();
+            assert_eq!(solution.certificate, distances, "{}", entry.name);
+            assert_eq!(instance.check(&Solution::new(paths.clone(), cost).unwrap()), Ok(()));
+            let ShortestPathsOutcome::Optimal(bellman_ford) = bellman_ford::shortest_paths(&instance).unwrap() else {
+                panic!("{} has a negative cycle", entry.name);
+            };
+            assert_eq!(bellman_ford.distances, paths.distances, "{}", entry.name);
+            assert_ne!(
+                distances_in_id_order(&graph, &weights),
+                paths.distances,
+                "{} needs no topological order",
+                entry.name
+            );
+            let longest = dag_paths::longest_paths(&instance).unwrap();
+            assert_eq!(instance.check_longest_paths(&longest.lengths, &longest.parents), Ok(()));
+            assert!(longest.lengths.iter().all(Option::is_some), "{}", entry.name);
+
+            match campion_path_search::brute_force::shortest_distances(&instance) {
+                Ok(oracle) => {
+                    assert_eq!(oracle, paths.distances, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyPathSteps) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_rooted_dag_reaches_every_node_and_takes_no_id_order() {
+        let generator = GeneratedRootedDag {
+            seed: 2,
+            weight_seed: 4,
+            shuffle_seed: 5,
+            nodes: 30,
+            extra_edges: 40,
+            min_weight: 1,
+            max_weight: 1,
+        };
+        let sp::WeightedDigraph { graph, .. } = generator.weighted_digraph().unwrap();
+
+        assert_eq!(graph.edge_count(), 29 + 40);
+        assert!(scc::topological_order(&graph).is_ok());
+        assert!(graph.edges().iter().any(|&[from, to]| from > to));
+        assert!(directed_bfs(&graph, NodeId::new(0)).levels.iter().all(Option::is_some));
+        let too_many = GeneratedRootedDag {
+            extra_edges: 30 * 29 / 2 + 1,
+            ..generator
+        };
+        assert!(too_many.generate().is_err());
+    }
+
+    /// Returns the distances from node 0 that relaxing the arcs out of each node once, in
+    /// id order rather than a topological order, gives.
+    fn distances_in_id_order(graph: &Digraph, weights: &[i64]) -> Vec<i64> {
+        let mut distances = vec![i64::MAX; graph.node_count() as usize];
+        distances[0] = 0;
+        for node in (0..graph.node_count()).map(NodeId::new) {
+            let from = distances[node.index()];
+            if from == i64::MAX {
+                continue;
+            }
+            for &arc in graph.out_arcs(node) {
+                let head = graph.head(arc);
+                distances[head.index()] = distances[head.index()].min(from + weights[arc.edge().index()]);
+            }
+        }
+        distances
     }
 
     #[test]

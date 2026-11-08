@@ -1,0 +1,73 @@
+# Generated DAGs with negative weights for shortest paths in topological order.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the sum of the finite shortest distances from the default source,
+# which is a summary, because the problem has no single objective. A manifest measures the
+# default mode, so longest paths are left to the tests, and the manifest test checks them
+# too. The first optimum comes from the oracle, campion_path_search::brute_force. The other
+# two are too large for it, so they are the solver's own results accepted by its checker.
+# They catch regressions, and the manifest test also compares every instance with
+# Bellman-Ford.
+#
+# Each graph is a random tree from node 0, then a random DAG of 1.2 extra edges per node on
+# the smallest and four on the others, with weights from -1000 to 1000. Every edge of both
+# runs from a lower id to a higher one, so the generator relabels every node but node 0 and
+# shuffles the edges. Id order is then not a topological order, and the manifest test
+# asserts that a solve taking the nodes in id order gives other distances. weight_seed is
+# the seed plus two, because the tree and the DAG draw from the seed and the next one, and
+# the edge order draws from shuffle_seed plus one.
+#
+# Each sha256 pins random_tree, random_dag, fill_weights, the relabelling and the output of
+# the `p sp` writer. A change to any of them must update this file in the same commit, and
+# earlier results are then not comparable.
+#
+# Every instance is feasible, because the tree reaches every node from the file's first
+# node, which is the default source, and no graph has a cycle. The recorded run belongs to
+# the task that promotes the path algorithms.
+
+solver = "path-search.dag_paths"
+time_limit_seconds = 60
+
+[[instance]]
+name = "rooted-dag-10-2.dimacs"
+sha256 = "120f19bf9315b4aad6c5bdcb324ba5a87f0f698b2dc80d7ab2d65ae9a1af5439"
+known = { optimum = "-9012" }
+
+[instance.source.rooted_dag]
+seed = 2
+weight_seed = 4
+shuffle_seed = 6
+nodes = 10
+extra_edges = 12
+min_weight = -1000
+max_weight = 1000
+
+[[instance]]
+name = "rooted-dag-2000-2.dimacs"
+sha256 = "a1aaec98f40c07276917fadab861b9aacf71de1a76e95cc5be9d7b828cd6ef2b"
+known = { optimum = "-9880291" }
+
+[instance.source.rooted_dag]
+seed = 2
+weight_seed = 4
+shuffle_seed = 6
+nodes = 2000
+extra_edges = 8000
+min_weight = -1000
+max_weight = 1000
+
+[[instance]]
+name = "rooted-dag-20000-2.dimacs"
+sha256 = "a895bb9a79e041605f2fec67b86e926a81fdf5376b66f719dc6cf4813c36a499"
+known = { optimum = "-114458575" }
+
+[instance.source.rooted_dag]
+seed = 2
+weight_seed = 4
+shuffle_seed = 6
+nodes = 20000
+extra_edges = 80000
+min_weight = -1000
+max_weight = 1000

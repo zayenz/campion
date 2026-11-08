@@ -23,13 +23,19 @@
 //! negative weight for [`Dijkstra`]. [`BellmanFord`] would report
 //! [`Rounding`](crate::bellman_ford::Rounding) the same way, but only `f64` can give it.
 //!
+//! [`DagPaths`] finds longest paths instead when `longest` is set. Its certificate then
+//! holds each node's length, still with `"inf"` for a node the source cannot reach, which
+//! the library gives as `None`. No longest length is infinite, so the mark is unambiguous.
+//! Its cost is the sum of the lengths that are not `None`.
+//!
 //! These algorithms run to completion, so they ignore [`Limits`]. The outcome is optimal,
 //! with distances infinite or not, unless the source reaches a cycle of negative total
-//! weight. [`BellmanFord`] and [`BruteForce`] then report the instance infeasible, because
-//! the run record has no place for the cycle, which the library returns. The source is in
-//! the record's solver configuration, numbered from one as in the file. The run record
-//! has no place for the parents either. No adapter counts search nodes, so
-//! `statistics.nodes` is zero.
+//! weight, or, for [`DagPaths`], the graph has any cycle. [`BellmanFord`], [`BruteForce`]
+//! and [`DagPaths`] then report the instance infeasible, because the run record has no
+//! place for the cycle, which the library returns. The source is in the record's solver
+//! configuration, numbered from one as in the file, and so is the mode of [`DagPaths`],
+//! `shortest` or `longest`. The run record has no place for the parents either. No adapter
+//! counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -41,8 +47,8 @@ use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo};
 
 use crate::bellman_ford::{self, ShortestPathsOutcome};
 use crate::brute_force::{self, BruteForceError};
-use crate::dijkstra;
 use crate::single_source::{Instance, distance_sum};
+use crate::{dag_paths, dijkstra};
 
 /// Runs [`dijkstra::shortest_paths`] on `p sp` files.
 #[derive(Debug, Clone, Copy)]
@@ -121,6 +127,63 @@ impl Adapter for BellmanFord {
     }
 }
 
+/// Runs [`dag_paths::shortest_paths`] or [`dag_paths::longest_paths`] on `p sp` files.
+/// Its id is the same in both modes, and the record's solver configuration holds the mode.
+#[derive(Debug, Clone, Copy)]
+pub struct DagPaths {
+    /// The source, counting nodes from zero. The default is the file's first node.
+    pub source: NodeId,
+    /// Whether to find longest paths rather than shortest. The default is shortest.
+    pub longest: bool,
+}
+
+impl Default for DagPaths {
+    fn default() -> Self {
+        Self {
+            source: NodeId::new(0),
+            longest: false,
+        }
+    }
+}
+
+impl Adapter for DagPaths {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<CostValue>;
+
+    fn solver(&self) -> SolverInfo {
+        let mut solver = solver_info("path-search.dag_paths", self.source);
+        let mode = if self.longest { "longest" } else { "shortest" };
+        solver.configuration.insert("mode".to_owned(), mode.to_owned());
+        solver
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<CostValue>>, FamilyError> {
+        timed_report(file, self.source, |instance| {
+            if !self.longest {
+                return Ok(dag_paths::shortest_paths(instance).ok().map(|paths| paths.distances));
+            }
+            // Infinity marks a node the source cannot reach, as in a shortest-path result.
+            let lengths = dag_paths::longest_paths(instance).ok().map(|paths| {
+                paths
+                    .lengths
+                    .into_iter()
+                    .map(|length| length.unwrap_or(i64::MAX))
+                    .collect()
+            });
+            Ok(lengths)
+        })
+    }
+}
+
 /// Runs [`brute_force::shortest_distances`] on `p sp` files.
 #[derive(Debug, Clone, Copy)]
 pub struct BruteForce {
@@ -171,8 +234,9 @@ fn solver_info(id: &str, source: NodeId) -> SolverInfo {
 }
 
 /// Builds the instance and finds its distances with `distances`, which returns `None` if
-/// the source reaches a negative cycle. It reports the distances as a proven optimum
-/// whose cost is their sum, or the instance as infeasible. All of it counts towards the
+/// the source reaches a negative cycle, or for [`DagPaths`] the graph has a cycle. It
+/// reports the distances as a proven optimum whose cost is the sum of the finite ones, or
+/// the instance as infeasible. All of it counts towards the
 /// solve's time.
 fn timed_report(
     file: &sp::WeightedDigraph,

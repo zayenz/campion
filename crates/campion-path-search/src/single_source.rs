@@ -1,6 +1,7 @@
-//! The single-source shortest path problem that [`dijkstra`](crate::dijkstra) and
-//! [`bellman_ford`](crate::bellman_ford) solve: its instance, its result, its range rule
-//! and the checks that confirm a result without trusting the algorithm.
+//! The single-source path problems that [`dijkstra`](crate::dijkstra),
+//! [`bellman_ford`](crate::bellman_ford) and [`dag_paths`](crate::dag_paths) solve: their
+//! instance, their results, the range rule and the checks that confirm a result without
+//! trusting the algorithm.
 //!
 //! [`Instance::directed`] and [`Instance::undirected`] take a graph, a weight per
 //! [`EdgeId`] and a source. Any [`Cost`] type serves:
@@ -156,8 +157,44 @@
 //! the exact sum negative. It is a proof as on `i64` when the weights are integers and kW
 //! is at most 2⁵³.
 //!
+//! [`Instance::check_cycle`] confirms a [`Cycle`] by steps 1 to 3 alone, which prove that
+//! the edges of finite weight close a cycle, so the graph has no topological order.
+//!
 //! The [`SolutionChecker`](campion_core::SolutionChecker) implementation runs the check of
 //! shortest paths and recomputes [`distance_sum`] as the cost.
+//!
+//! # Longest paths
+//!
+//! [`dag_paths::longest_paths`](crate::dag_paths::longest_paths) returns [`LongestPaths`]:
+//! the greatest sum along a path from the source to each node, or `None` for a node the
+//! source cannot reach, since [`Cost`] has no negative infinity. A longest path exists
+//! wherever the source reaches no cycle of positive total weight, and in a graph with no
+//! cycle at all it is always simple.
+//!
+//! Longest paths are the shortest paths of the negated weights, and
+//! [`Instance::check_longest_paths`] reduces to the check of shortest paths that way:
+//!
+//! 1. It refuses a claimed length that is infinite, NaN or negative infinity, or finite
+//!    and above L in magnitude, as [`Violation::DistanceOutOfRange`], before it negates
+//!    anything. Every length it negates is then at most L in magnitude, so its negation is
+//!    exact and finite. This is what excludes `i64::MIN`: it has no negation in `i64`, and
+//!    [`Cost::minus`] would saturate it to `i64::MAX`, which is infinity and would read as
+//!    a node the source cannot reach.
+//! 2. It negates every finite weight and keeps every infinite one, which stays an absent
+//!    edge. Negation keeps every magnitude, so W, k and L are those of the instance and the
+//!    negated weights pass the range rule too. `i64::MIN` is never a weight to negate,
+//!    because its magnitude is infinite on `i64` and the range rule refuses it.
+//! 3. It turns `None` into infinity and every other length into its negation, and runs the
+//!    check of shortest paths on the negated instance. A [`Violation::ShorterArc`] there is
+//!    an edge that gives a longer path here, and is reported as [`Violation::LongerArc`].
+//!    Every other violation keeps its meaning, with a node's length for its distance.
+//!
+//! Negation is exact on both types, and rounding to nearest is symmetric, so on `f64` the
+//! sum of negated weights in path order is the negation of the sum of the weights. The
+//! reduction is therefore as strong as the check of shortest paths, on either type: on
+//! `i64` a passed check proves the lengths the longest and that the source reaches no
+//! positive cycle, and on `f64` it proves them the greatest path sums in the arithmetic of
+//! `f64`, as [its section](self#f64) says of shortest paths.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -257,6 +294,29 @@ impl<'a, C: Cost> Instance<'a, C> {
 
     pub(crate) fn distance_limit(&self) -> C {
         self.distance_limit
+    }
+
+    /// Returns the weights with every finite one negated and every infinite one kept,
+    /// which [`reweighted`](Self::reweighted) takes for longest paths.
+    pub(crate) fn negated_weights(&self) -> Vec<C> {
+        let negate = |&weight: &C| {
+            if weight.is_infinite() {
+                weight
+            } else {
+                C::ZERO.minus(weight)
+            }
+        };
+        self.weights.iter().map(negate).collect()
+    }
+
+    /// Returns this instance with `weights` in place of its own, which must have the same
+    /// magnitudes, as [`negated_weights`](Self::negated_weights) gives.
+    pub(crate) fn reweighted<'b>(&self, weights: &'b [C]) -> Instance<'b, C>
+    where
+        'a: 'b,
+    {
+        Instance::new(self.network, weights, self.source)
+            .expect("weights of the same magnitudes pass the checks that these passed")
     }
 }
 
@@ -369,6 +429,43 @@ pub struct ShortestPaths<C> {
     /// source. The source and the nodes it cannot reach have none.
     pub parents: Vec<Option<EdgeId>>,
 }
+
+/// The longest paths from a source to every node. On `f64` each length is the greatest
+/// sum along a path in the arithmetic of `f64`, as the
+/// [module documentation](self#longest-paths) says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LongestPaths<C> {
+    /// Each node's length, the greatest sum along a path from the source, indexed by
+    /// [`NodeId`], or `None` for a node the source cannot reach.
+    pub lengths: Vec<Option<C>>,
+    /// Each node's parent edge, indexed by [`NodeId`]: the edge by which a longest path
+    /// enters it. The source and the nodes it cannot reach have none.
+    pub parents: Vec<Option<EdgeId>>,
+}
+
+/// A cycle of edges of finite weight, which shows that the graph has no topological
+/// order. The source need not reach it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cycle {
+    /// The node where the cycle starts and ends.
+    pub start: NodeId,
+    /// The edges in cycle order, as in a [`NegativeCycle`]. A self-loop is a cycle of one
+    /// edge, and an undirected edge a cycle of two, there and back.
+    pub edges: Vec<EdgeId>,
+}
+
+impl Display for Cycle {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the graph has a cycle of {} edges through node {}",
+            self.edges.len(),
+            self.start.index()
+        )
+    }
+}
+
+impl Error for Cycle {}
 
 /// A cycle of negative total weight that the source reaches, which on `i64` proves that
 /// no shortest paths exist. On `f64` the total, summed from zero in cycle order, is

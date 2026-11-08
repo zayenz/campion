@@ -1,4 +1,5 @@
-//! Runs `campion path-search shortest-paths` on instance files.
+//! Runs `campion path-search shortest-paths` and `campion path-search dag-paths` on
+//! instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -151,6 +152,74 @@ fn bellman_ford_refuses_weights_out_of_range() {
     for (name, reason) in cases {
         let path = fixture(&format!("tests/fixtures/{name}.dimacs"));
         let output = shortest_paths(&path, &["--algorithm", "bellman-ford"]);
+        assert_fails_with(&output, "error: cannot solve");
+        assert!(text(&output.stderr).trim_end().ends_with(reason), "{name}");
+    }
+}
+
+fn dag_paths(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["path-search", "dag-paths"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn dag_paths_find_shortest_paths_by_default() {
+    let output = dag_paths(&path_search_fixture("dag-sp"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 0\nassignment: 0 -1 1 0 inf\n"
+    );
+}
+
+#[test]
+fn the_longest_option_finds_longest_paths() {
+    let output = dag_paths(&path_search_fixture("dag-sp"), &["--longest"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 12\nassignment: 0 5 1 6 inf\n"
+    );
+}
+
+#[test]
+fn dag_paths_name_their_mode_in_the_record() {
+    let output = dag_paths(
+        &path_search_fixture("dag-sp"),
+        &["--longest", "--source", "5", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "path-search.dag_paths");
+    assert_eq!(record["solver"]["configuration"]["mode"], "longest");
+    assert_eq!(record["solver"]["configuration"]["source"], "5");
+    assert_eq!(record["solution"]["certificate"], json!([1, 6, 2, 7, 0]));
+}
+
+#[test]
+fn a_cycle_is_infeasible_for_dag_paths() {
+    let output = dag_paths(&tiny(), &["--longest"]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn longest_paths_refuse_weights_out_of_range() {
+    let cases = [
+        ("overflow-sp", "the weights could overflow the cost type"),
+        ("overflow-sum-sp", "the sum of the distances overflows i64"),
+    ];
+    for (name, reason) in cases {
+        let path = fixture(&format!("tests/fixtures/{name}.dimacs"));
+        let output = dag_paths(&path, &["--longest"]);
         assert_fails_with(&output, "error: cannot solve");
         assert!(text(&output.stderr).trim_end().ends_with(reason), "{name}");
     }

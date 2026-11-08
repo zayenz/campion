@@ -6,7 +6,7 @@ use std::iter::zip;
 use campion_core::{Cost, SolutionChecker};
 use campion_graph::{EdgeId, NodeId};
 
-use super::{Instance, NegativeCycle, ShortestPaths, distance_sum, magnitude};
+use super::{Cycle, Instance, NegativeCycle, ShortestPaths, distance_sum, magnitude};
 
 /// Confirms that a result holds the shortest paths of the instance, as
 /// [`Instance::check_shortest_paths`] does, and returns its [`distance_sum`].
@@ -31,7 +31,7 @@ impl<C: Cost> Instance<'_, C> {
     /// as [its section](super#f64) shows. It is a proof as on `i64` only when the weights
     /// and the distances are integers and kW is at most 2⁵³.
     pub fn check_shortest_paths(&self, distances: &[C], parents: &[Option<EdgeId>]) -> Result<(), Violation> {
-        self.confirm_lengths(distances, parents)?;
+        self.confirm_lengths(distances.len(), parents.len())?;
         self.confirm_range(distances)?;
         self.confirm_source(distances, parents)?;
         self.confirm_feasible(distances)?;
@@ -39,19 +39,49 @@ impl<C: Cost> Instance<'_, C> {
         self.confirm_acyclic(distances, parents)
     }
 
-    fn confirm_lengths(&self, distances: &[C], parents: &[Option<EdgeId>]) -> Result<(), Violation> {
-        let nodes = self.network().node_count();
-        if distances.len() != nodes as usize {
-            return Err(Violation::DistanceCount {
-                nodes,
-                distances: distances.len(),
+    /// Checks that `lengths` are the longest path sums from the source and that `parents`
+    /// trace longest paths, both indexed by [`NodeId`], by the reduction to
+    /// [`check_shortest_paths`](Self::check_shortest_paths) on negated weights that
+    /// [the module documentation](super#longest-paths) gives. A length of `None` claims
+    /// that the source cannot reach the node. On `i64` this is a proof, which includes that
+    /// the source reaches no cycle of positive total weight. On `f64` it proves the
+    /// lengths the greatest path sums in the arithmetic of `f64`, with the limits that
+    /// [its section](super#f64) gives.
+    pub fn check_longest_paths(&self, lengths: &[Option<C>], parents: &[Option<EdgeId>]) -> Result<(), Violation> {
+        self.confirm_lengths(lengths.len(), parents.len())?;
+        let mut negated_lengths = Vec::with_capacity(lengths.len());
+        for (position, &length) in lengths.iter().enumerate() {
+            negated_lengths.push(match length {
+                None => C::INFINITY,
+                Some(length)
+                    if length.is_valid() && !length.is_infinite() && magnitude(length) <= self.distance_limit() =>
+                {
+                    C::ZERO.minus(length)
+                }
+                Some(_) => {
+                    return Err(Violation::DistanceOutOfRange {
+                        node: NodeId::new(position as u32),
+                    });
+                }
             });
         }
-        if parents.len() != nodes as usize {
-            return Err(Violation::ParentCount {
-                nodes,
-                parents: parents.len(),
-            });
+        let negated_weights = self.negated_weights();
+        let negated = self.reweighted(&negated_weights);
+        negated
+            .check_shortest_paths(&negated_lengths, parents)
+            .map_err(|violation| match violation {
+                Violation::ShorterArc { edge } => Violation::LongerArc { edge },
+                violation => violation,
+            })
+    }
+
+    fn confirm_lengths(&self, distances: usize, parents: usize) -> Result<(), Violation> {
+        let nodes = self.network().node_count();
+        if distances != nodes as usize {
+            return Err(Violation::DistanceCount { nodes, distances });
+        }
+        if parents != nodes as usize {
+            return Err(Violation::ParentCount { nodes, parents });
         }
         Ok(())
     }
@@ -177,18 +207,7 @@ impl<C: Cost> Instance<'_, C> {
     /// only. It is a proof as on `i64` when the weights are integers and kW is at most
     /// 2⁵³.
     pub fn check_negative_cycle(&self, cycle: &NegativeCycle) -> Result<(), CycleViolation> {
-        let network = self.network();
-        let nodes = network.node_count();
-        if cycle.edges.is_empty() || cycle.edges.len() > nodes as usize {
-            return Err(CycleViolation::EdgeCount {
-                nodes,
-                edges: cycle.edges.len(),
-            });
-        }
-        if cycle.start.index() >= nodes as usize {
-            return Err(CycleViolation::UnknownStart { start: cycle.start });
-        }
-        self.confirm_closed_walk(cycle)?;
+        self.confirm_cycle(cycle.start, &cycle.edges)?;
         // At most n weights of magnitude at most W stay below 2nW, as the range rule
         // says, so this sum cannot saturate.
         let total = cycle
@@ -204,12 +223,31 @@ impl<C: Cost> Instance<'_, C> {
         Ok(())
     }
 
-    /// Confirms that the edges exist, have finite weights and form a walk from the start
-    /// back to it.
-    fn confirm_closed_walk(&self, cycle: &NegativeCycle) -> Result<(), CycleViolation> {
+    /// Checks that `cycle` is a cycle of edges of finite weight, which proves that the graph
+    /// has no topological order, by steps 1 to 3 of the check of a negative cycle that
+    /// [the module documentation](super#checking) gives. Its weights and whether the source
+    /// reaches it do not matter. It uses no arithmetic, so it is a proof on either type.
+    pub fn check_cycle(&self, cycle: &Cycle) -> Result<(), CycleViolation> {
+        self.confirm_cycle(cycle.start, &cycle.edges)
+    }
+
+    /// Confirms that `edges` has at least one edge and at most n, that `start` is a node,
+    /// and that the edges exist, have finite weights and form a walk from `start` back to
+    /// it.
+    fn confirm_cycle(&self, start: NodeId, edges: &[EdgeId]) -> Result<(), CycleViolation> {
         let network = self.network();
-        let mut node = cycle.start;
-        for &edge in &cycle.edges {
+        let nodes = network.node_count();
+        if edges.is_empty() || edges.len() > nodes as usize {
+            return Err(CycleViolation::EdgeCount {
+                nodes,
+                edges: edges.len(),
+            });
+        }
+        if start.index() >= nodes as usize {
+            return Err(CycleViolation::UnknownStart { start });
+        }
+        let mut node = start;
+        for &edge in edges {
             if edge.index() >= network.edges().len() {
                 return Err(CycleViolation::UnknownEdge { edge });
             }
@@ -218,7 +256,7 @@ impl<C: Cost> Instance<'_, C> {
                 _ => return Err(CycleViolation::Disconnected { edge }),
             };
         }
-        if node != cycle.start {
+        if node != start {
             return Err(CycleViolation::Open { end: node });
         }
         Ok(())
@@ -273,6 +311,9 @@ pub enum Violation {
     /// This edge leads to a node whose distance is above the tail's distance plus the
     /// weight, so that distance is too high, or a claimed infinity is reachable.
     ShorterArc { edge: EdgeId },
+    /// This edge leads to a node whose length is below the tail's length plus the weight,
+    /// so that length is too low, or a claimed `None` is reachable.
+    LongerArc { edge: EdgeId },
     /// This node has a finite distance and no parent.
     MissingParent { node: NodeId },
     /// This node has an infinite distance and a parent.
@@ -304,6 +345,7 @@ impl Display for Violation {
             Self::SourceDistance => write!(formatter, "the source's distance is not zero"),
             Self::SourceParent => write!(formatter, "the source has a parent"),
             Self::ShorterArc { edge } => write!(formatter, "edge {} gives a shorter path", edge.index()),
+            Self::LongerArc { edge } => write!(formatter, "edge {} gives a longer path", edge.index()),
             Self::MissingParent { node } => write!(formatter, "node {} has a distance and no parent", node.index()),
             Self::UnreachedParent { node } => {
                 write!(formatter, "node {} has a parent but no distance", node.index())

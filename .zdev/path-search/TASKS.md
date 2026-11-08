@@ -3,15 +3,15 @@
 # Tasks: path-search
 
 - Total: 8
-- Ready: 3
+- Ready: 2
 - Blocked: 3
-- Done: 2
+- Done: 3
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [path-search-001](tasks/001-add-campion-path-search-with-dijkstra.md) | Add campion-path-search with Dijkstra | done | graph-010 (graph: done), graph-008 (graph: done), graph-006 (graph: done) |
 | [path-search-002](tasks/002-add-bellman-ford.md) | Add Bellman-Ford | done | path-search-001 |
-| [path-search-003](tasks/003-add-shortest-and-longest-paths-in-dags.md) | Add shortest and longest paths in DAGs | ready | path-search-002, graph-024 (graph: done) |
+| [path-search-003](tasks/003-add-shortest-and-longest-paths-in-dags.md) | Add shortest and longest paths in DAGs | done | path-search-002, graph-024 (graph: done) |
 | [path-search-004](tasks/004-add-all-pairs-shortest-paths.md) | Add all-pairs shortest paths | ready | path-search-002 |
 | [path-search-005](tasks/005-add-contraction-hierarchies.md) | Add contraction hierarchies | ready | path-search-001 |
 | [path-search-006](tasks/006-promote-path-search-to-preview.md) | Promote path search to preview | blocked | path-search-001, path-search-002, path-search-003, path-search-004, path-search-005, graph-009 (graph: done) |

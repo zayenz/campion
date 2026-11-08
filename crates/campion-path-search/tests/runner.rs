@@ -5,13 +5,17 @@
 //! infinity, which sum to 5. From node 3, the zero arc back to the first node gives 0, 2,
 //! 0 and infinity, which sum to 2. In `negative-sp.dimacs` the distances are 0, −1, 1 and
 //! infinity, which sum to 0, and `negative-cycle-sp.dimacs` has a negative cycle.
+//!
+//! `dag-sp.dimacs` has no cycle. Its shortest distances are 0, −1, 1, 0 and infinity,
+//! which sum to 0, and its longest lengths 0, 5, 1, 6 and none, which sum to 12. The
+//! other files have cycles, so they have no topological order.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_graph::NodeId;
 use campion_graph::formats::sp;
-use campion_path_search::runner::{BellmanFord, BruteForce, Dijkstra};
+use campion_path_search::runner::{BellmanFord, BruteForce, DagPaths, Dijkstra};
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
 const BYTES: &[u8] = include_bytes!("fixtures/tiny-sp.dimacs");
@@ -24,7 +28,7 @@ fn named_fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/{name}.dimacs"))
 }
 
-fn solution(distances: [Option<i64>; 4], cost: i64) -> Option<RecordedSolution<Vec<CostValue>>> {
+fn solution<const N: usize>(distances: [Option<i64>; N], cost: i64) -> Option<RecordedSolution<Vec<CostValue>>> {
     let certificate = distances
         .into_iter()
         .map(|distance| distance.map_or(CostValue::Infinite, CostValue::Integer))
@@ -106,5 +110,57 @@ fn a_negative_cycle_is_infeasible() {
         assert_eq!(record.status, Status::Infeasible);
         assert_eq!(record.solution, None);
         assert_eq!(record.lower_bound, None);
+    }
+}
+
+#[test]
+fn dag_paths_find_shortest_and_longest_paths() {
+    let path = named_fixture("dag-sp");
+    let shortest = run(&DagPaths::default(), &path, Limits::default()).unwrap();
+    let longest = DagPaths {
+        longest: true,
+        ..DagPaths::default()
+    };
+    let longest = run(&longest, &path, Limits::default()).unwrap();
+
+    assert_eq!(shortest.solver.id, "path-search.dag_paths");
+    assert_eq!(shortest.solver.configuration["mode"], "shortest");
+    assert_eq!(shortest.status, Status::Optimal);
+    assert_eq!(
+        shortest.solution,
+        solution([Some(0), Some(-1), Some(1), Some(0), None], 0)
+    );
+    assert_eq!(longest.solver.id, "path-search.dag_paths");
+    assert_eq!(longest.solver.configuration["mode"], "longest");
+    assert_eq!(longest.solver.configuration["source"], "1");
+    assert_eq!(longest.status, Status::Optimal);
+    assert_eq!(
+        longest.solution,
+        solution([Some(0), Some(5), Some(1), Some(6), None], 12)
+    );
+}
+
+#[test]
+fn dag_paths_agree_with_bellman_ford_from_another_source() {
+    let path = named_fixture("dag-sp");
+    let source = NodeId::new(4);
+    let shortest = run(&DagPaths { source, longest: false }, &path, Limits::default()).unwrap();
+    let bellman_ford = run(&BellmanFord { source }, &path, Limits::default()).unwrap();
+
+    assert_eq!(shortest.solver.configuration["source"], "5");
+    assert_eq!(shortest.solution, bellman_ford.solution);
+}
+
+#[test]
+fn a_cycle_is_infeasible_for_dag_paths() {
+    for (name, longest) in [("tiny-sp", false), ("tiny-sp", true), ("negative-cycle-sp", false)] {
+        let adapter = DagPaths {
+            longest,
+            ..DagPaths::default()
+        };
+        let record = run(&adapter, &named_fixture(name), Limits::default()).unwrap();
+
+        assert_eq!(record.status, Status::Infeasible, "{name}");
+        assert_eq!(record.solution, None);
     }
 }

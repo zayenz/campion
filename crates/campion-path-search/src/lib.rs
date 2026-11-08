@@ -5,12 +5,13 @@
 //! edge and a source, with the checks that confirm a result without trusting the search.
 //! [`dijkstra::shortest_paths`] solves it when no weight is negative, and
 //! [`bellman_ford::shortest_paths`] solves it with negative weights too, or finds a cycle
-//! of negative total weight that the source reaches:
+//! of negative total weight that the source reaches. In a graph with no cycle,
+//! [`dag_paths::shortest_paths`] and [`dag_paths::longest_paths`] take linear time:
 //!
 //! ```
 //! use campion_graph::{Digraph, NodeId};
 //! use campion_path_search::single_source::Instance;
-//! use campion_path_search::{bellman_ford, dijkstra};
+//! use campion_path_search::{bellman_ford, dag_paths, dijkstra};
 //!
 //! let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
 //! let instance = Instance::directed(&graph, &[2, 3], NodeId::new(0))?;
@@ -19,12 +20,14 @@
 //! assert_eq!(paths.distances, [0, 2, 5]);
 //! assert_eq!(instance.check_shortest_paths(&paths.distances, &paths.parents), Ok(()));
 //! assert_eq!(bellman_ford::shortest_paths(&instance)?, bellman_ford::ShortestPathsOutcome::Optimal(paths));
+//! assert_eq!(dag_paths::longest_paths(&instance)?.lengths, [Some(0), Some(2), Some(5)]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! - [`single_source`] holds the instance, the result, the range rule and the checks.
 //! - [`dijkstra`] holds Dijkstra's algorithm and its reusable workspace.
 //! - [`bellman_ford`] holds the Bellman-Ford algorithm.
+//! - [`dag_paths`] holds shortest and longest paths in topological order.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
 //!
 //! An infinite weight makes its edge absent, and a node the source cannot reach has an
@@ -35,6 +38,7 @@
 
 pub mod bellman_ford;
 pub mod brute_force;
+pub mod dag_paths;
 pub mod dijkstra;
 #[cfg(feature = "runner")]
 pub mod runner;
