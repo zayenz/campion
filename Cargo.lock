@@ -487,10 +487,66 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 [[package]]
 name = "gecode-iris"
 version = "0.1.0"
-source = "git+ssh://git@github.com/Gecode/iris.git?rev=d9e39e3#d9e39e3b8168c631c136a6515e8d345435a24ed1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "316713e6b1146bd7d2c3f86110157b25e681aa62f0efa73d2f3db3cb34f5a758"
 dependencies = [
- "iris-core",
- "iris-macros",
+ "gecode-iris-build",
+ "gecode-iris-core",
+ "gecode-iris-macros",
+]
+
+[[package]]
+name = "gecode-iris-build"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "452007b03f705415a70ef080de100bf23ddbc624b9f39e02dc9487ae114e458e"
+dependencies = [
+ "gecode-iris-core",
+ "gecode-iris-macros",
+]
+
+[[package]]
+name = "gecode-iris-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4413cb982ec39de190b7a0dcb32205253723e276c3f19f5fda88e50d11d1014"
+dependencies = [
+ "gecode-iris-sema",
+ "gecode-iris-syntax",
+ "ryu",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gecode-iris-macros"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bad6f90825b413aed953ebed5acd20fee040480c70a32e480e4bbdf6962f341e"
+dependencies = [
+ "gecode-iris-sema",
+ "gecode-iris-syntax",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "gecode-iris-sema"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0fd320a4c11c308d50ab578e71db0fa5014833709ce6500c9d0d96189a421fd"
+dependencies = [
+ "gecode-iris-syntax",
+]
+
+[[package]]
+name = "gecode-iris-syntax"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0660ff0b5dfe1caa1fd4605b61bfe9172c021e8d91f544c6cf144059b383fd68"
+dependencies = [
+ "rowan",
 ]
 
 [[package]]
@@ -540,46 +596,6 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
-]
-
-[[package]]
-name = "iris-core"
-version = "0.1.0"
-source = "git+ssh://git@github.com/Gecode/iris.git?rev=d9e39e3#d9e39e3b8168c631c136a6515e8d345435a24ed1"
-dependencies = [
- "iris-sema",
- "iris-syntax",
- "ryu",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "iris-macros"
-version = "0.1.0"
-source = "git+ssh://git@github.com/Gecode/iris.git?rev=d9e39e3#d9e39e3b8168c631c136a6515e8d345435a24ed1"
-dependencies = [
- "iris-sema",
- "iris-syntax",
- "proc-macro2",
- "quote",
- "syn 3.0.9",
-]
-
-[[package]]
-name = "iris-sema"
-version = "0.1.0"
-source = "git+ssh://git@github.com/Gecode/iris.git?rev=d9e39e3#d9e39e3b8168c631c136a6515e8d345435a24ed1"
-dependencies = [
- "iris-syntax",
-]
-
-[[package]]
-name = "iris-syntax"
-version = "0.1.0"
-source = "git+ssh://git@github.com/Gecode/iris.git?rev=d9e39e3#d9e39e3b8168c631c136a6515e8d345435a24ed1"
-dependencies = [
- "rowan",
 ]
 
 [[package]]

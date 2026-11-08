@@ -383,5 +383,3 @@ zdev areas, alongside step 4. `campion-proof` is added when a family needs it.
 
 - The skeleton's CMake project builds from source through Corrosion. The
   prebuilt `find_package(Campion)` archive is still to be built.
-- Iris must be public and released before Campion goes up, and Campion's
-  crates.io releases wait for the published Iris crates.

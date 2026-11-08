@@ -17,7 +17,7 @@ runner = ["dep:campion-runner", "formats"]
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-runner = { path = "../campion-runner", optional = true }
-gecode-iris = { git = "ssh://git@github.com/Gecode/iris.git", rev = "d9e39e3", optional = true }
+gecode-iris = { version = "0.1.0", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 

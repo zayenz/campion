@@ -44,7 +44,7 @@ Non-goals:
   before a family needs it.
 - A generic `Solver` trait. Family APIs stay concrete, as ADR 0002 decides.
 - Publishing to crates.io or PyPI, a release workflow or macOS CI. Nothing is
-  released yet, and crates.io publication waits for Iris to be published.
+  released yet.
 - Conan or pkg-config packages.
 
 ## Settled decisions
@@ -52,10 +52,9 @@ Non-goals:
 The user settled these on 2026-11-04.
 
 - **Iris.** The user makes sure Iris is public and released before Campion
-  goes up. Until then, depend on `gecode-iris` through a git dependency pinned
-  to a revision of `Gecode/iris`, and do not vendor it or add CI credentials.
-  GitHub CI cannot fetch the private repository, so it fails from the task that
-  adds Iris until Iris is public. Local `just check` remains the gate.
+  goes up. Do not vendor it or add CI credentials. Iris 0.1.0 is public and on
+  crates.io since 2026-11-08, so the family crates depend on the published
+  `gecode-iris` instead of the earlier git pin.
 - **First solver.** The thin slice uses the `pbqp` brute-force solver. It is
   also the family's oracle, so comparing the two proves nothing. Check it with
   the independent solution checker and fixtures with known optima. Every family
