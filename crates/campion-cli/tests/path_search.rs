@@ -1,5 +1,5 @@
-//! Runs `campion path-search shortest-paths` and `campion path-search dag-paths` on
-//! instance files.
+//! Runs `campion path-search shortest-paths`, `campion path-search dag-paths` and
+//! `campion path-search all-pairs` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -223,4 +223,64 @@ fn longest_paths_refuse_weights_out_of_range() {
         assert_fails_with(&output, "error: cannot solve");
         assert!(text(&output.stderr).trim_end().ends_with(reason), "{name}");
     }
+}
+
+fn all_pairs(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["path-search", "all-pairs"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn all_pairs_print_the_distance_matrix_with_either_algorithm() {
+    let expected = "status: Optimal\ncost: 1\nassignment: 0 -1 1 inf inf 0 inf inf inf -2 0 inf 1 0 2 0\n";
+    for options in [&[][..], &["--algorithm", "johnson"], &["--algorithm", "floyd-warshall"]] {
+        let output = all_pairs(&path_search_fixture("negative-sp"), options);
+
+        assert_eq!(output.status.code(), Some(0), "{options:?}");
+        assert_eq!(text(&output.stdout), expected, "{options:?}");
+    }
+}
+
+#[test]
+fn all_pairs_name_their_algorithm_in_the_record() {
+    let cases = [
+        ("johnson", "path-search.johnson"),
+        ("floyd-warshall", "path-search.floyd_warshall"),
+    ];
+    for (algorithm, id) in cases {
+        let output = all_pairs(&tiny(), &["--algorithm", algorithm, "--json"]);
+
+        assert_eq!(output.status.code(), Some(0));
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["solver"]["id"], id);
+        // Nothing reaches node 4 from the first node.
+        assert_eq!(record["solution"]["certificate"][3], "inf");
+    }
+}
+
+#[test]
+fn a_negative_cycle_is_infeasible_for_all_pairs() {
+    for algorithm in ["johnson", "floyd-warshall"] {
+        let output = all_pairs(&path_search_fixture("negative-cycle-sp"), &["--algorithm", algorithm]);
+
+        assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT), "{algorithm}");
+        assert_eq!(text(&output.stdout), "status: Infeasible\n");
+    }
+}
+
+#[test]
+fn all_pairs_refuse_weights_out_of_range() {
+    let path = fixture("tests/fixtures/overflow-sp.dimacs");
+    let output = all_pairs(&path, &[]);
+
+    assert_fails_with(&output, "error: cannot solve");
+    assert!(
+        text(&output.stderr)
+            .trim_end()
+            .ends_with("the weights could overflow the cost type")
+    );
 }

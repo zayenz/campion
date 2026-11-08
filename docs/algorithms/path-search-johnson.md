@@ -1,0 +1,133 @@
+# Johnson all-pairs shortest paths
+
+Maturity: on its way to preview. The module is `campion_path_search::johnson`, which is its
+final path, and its id in run records is `path-search.johnson`. A later task records its
+benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet. The
+facade reaches it as `campion::path_search::johnson` with the `path-search` feature. It has no
+Python or C++ interface yet.
+
+## What it does
+
+Johnson's algorithm finds the shortest paths between every pair of nodes of a graph whose
+weights may be negative, or a cycle of negative total weight as a witness. It suits sparse
+graphs. It shares the instance, the result, the range rule, the checks and the command with
+[Floyd-Warshall](path-search-floyd-warshall.md), whose page describes them:
+`johnson::shortest_paths` takes an `all_pairs::Instance` and returns an
+`all_pairs::ShortestPathsOutcome` with row-major n × n matrices of distances and parent edges,
+or a `NegativeCycle`, or an `all_pairs::AllPairsError`. A graph with no node gives empty
+matrices.
+
+1. Bellman-Ford from a virtual source with an arc of weight zero to every node gives each
+   node v a potential p(v), at most zero, or a negative cycle. Every node starts at zero
+   rather than the graph gaining a node, and the passes then run as on
+   [Bellman-Ford's page](path-search-bellman-ford.md). A cycle is checked with its start as
+   the source.
+2. Each arc from u to v of weight w gets the reweighted weight w + p(u) − p(v), which is not
+   negative. Every path from s to t changes by p(s) − p(t), the same for all of them, so the
+   shortest paths stay the same. If every potential is zero, as when no weight is negative,
+   the weights stay as they are. An undirected edge of negative weight is a negative cycle,
+   so an undirected graph never needs reweighting.
+3. [Dijkstra's algorithm](path-search-dijkstra.md) runs from each node on the reweighted
+   weights, reusing one `DijkstraWorkspace`, and its parents become that node's row.
+4. The distances come from the original weights, added along the parents from the source in
+   path order, rather than by subtracting the potentials again, and every row is checked.
+
+That takes O(nm) time for Bellman-Ford and O(n(n + m) log m) for the searches, for n nodes and
+m edges, besides the two n² matrices. On a sparse graph that is well below Floyd-Warshall's
+O(n³). The solve runs to completion, so it ignores `Limits`.
+
+## Ties and determinism
+
+On `i64` the distances, and whether there is a negative cycle, are a function of the input:
+permuting the edges leaves them unchanged. The parents follow Dijkstra's order on the
+reweighted weights, so among tied paths they can differ from Floyd-Warshall's, and the cycle
+follows Bellman-Ford's edge order. A repeated call returns the same result.
+
+## Range
+
+The all-pairs rule of [Floyd-Warshall's page](path-search-floyd-warshall.md#range) asks kW
+and k²W to stay finite, with W, k and L as defined there. Steps 1 and 4 and the check use the
+original weights, which the first part covers: the potentials stay between −L and zero,
+because Bellman-Ford stops below −L, and a sum along parents has at most n − 1 weights. A
+reweighted weight is then at most W + L ≤ kW, once rounded on `f64` too, because p(u) is at
+most zero and −p(v) at most L. The second part makes these weights pass the single-source
+rule with kW in place of W, which covers step 3.
+
+## Exactness
+
+On `i64` each step is exact: the reweighted weights are not negative, Dijkstra's parents trace
+shortest paths, every check passes, and the solve never returns `Rounding`.
+
+On `f64` the result holds what Floyd-Warshall's page says: a returned distance is the least
+sum in path order in the arithmetic of `f64`, and rounding can hide a negative cycle. A
+reweighted weight is computed as (p(u) + w) − p(v), which is at least zero exactly when
+p(u) + w, rounded, is at least p(v). That is what the quiet last pass of step 1 confirmed for
+every arc, so Dijkstra never meets a negative weight; the solve still checks and returns
+`Rounding` rather than run it on one. The parents can fail the check of step 4, and a cycle of
+step 1 can fail its own, and the solve returns `Rounding` then too. With arcs (0, 1, 0.1),
+(1, 2, 0.4) and (2, 1, −0.4), the potentials are 0, −0.4 and 0, Dijkstra reaches node 1 by the
+first arc, and the arc back from node 2 then undercuts its distance of 0.1 by rounding, so the
+check fails.
+
+With integer weights and k²W at most 2⁵³, every sum is exact, so everything said for `i64`
+holds, except for the sum of the distances, which is exact when the sum of their magnitudes is
+at most 2⁵³.
+
+## Testing
+
+Tests compare Johnson with the oracle run from every node, with Floyd-Warshall and with
+repeated Bellman-Ford on small digraphs and graphs with weights from −2 to 3, and with
+repeated Dijkstra on fractional weights that are not negative, which it must reproduce
+exactly.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- path-search all-pairs crates/campion-path-search/tests/fixtures/negative-sp.dimacs
+```
+
+```text
+status: Optimal
+cost: 1
+assignment: 0 -1 1 inf inf 0 inf inf inf -2 0 inf 1 0 2 0
+```
+
+Johnson is the default of `campion path-search all-pairs`, and `--algorithm johnson` names it.
+Floyd-Warshall's page describes the command.
+
+## Rust
+
+```rust
+use campion_graph::Digraph;
+use campion_path_search::all_pairs::{Instance, ShortestPathsOutcome};
+use campion_path_search::johnson::shortest_paths;
+
+// An arc back from node 1 to node 2 closes a cycle of weight -1.
+let graph = Digraph::from_edges(3, &[0, 0, 2, 1], &[1, 2, 1, 2])?;
+let weights = [4, 1, -2, 1];
+let instance = Instance::directed(&graph, &weights)?;
+
+let ShortestPathsOutcome::Infeasible { cycle } = shortest_paths(&instance)? else {
+    panic!("the cycle through nodes 1 and 2 is negative");
+};
+assert_eq!(instance.check_negative_cycle(&cycle), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/path-search-johnson.toml` holds three generated sparse digraphs from `rooted_gnm`
+with four extra arcs per node, or two on the smallest, with weights from 0 to 1000 shifted by
+potentials as in the Bellman-Ford manifest. Many weights are negative, so Dijkstra alone
+refuses them and Johnson must reweight, but no cycle is negative. The manifest test checks
+every result, asserts negative weights and distances, and compares the two smaller instances
+with Floyd-Warshall. Results are not committed. The task that promotes the path algorithms
+records their figures here. To run them:
+
+```sh
+just bench benchmarks/path-search-johnson.toml > target/path-search-johnson.jsonl
+```
+
+## References
+
+- D. B. Johnson, Efficient algorithms for shortest paths in sparse networks, Journal of the
+  ACM 24, 1977.

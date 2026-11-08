@@ -24,10 +24,17 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`all_pairs`] holds the problem of shortest paths between every pair of nodes, which
+//! [`floyd_warshall::shortest_paths`] solves for dense graphs and
+//! [`johnson::shortest_paths`] for sparse ones, with negative weights too.
+//!
 //! - [`single_source`] holds the instance, the result, the range rule and the checks.
 //! - [`dijkstra`] holds Dijkstra's algorithm and its reusable workspace.
 //! - [`bellman_ford`] holds the Bellman-Ford algorithm.
 //! - [`dag_paths`] holds shortest and longest paths in topological order.
+//! - [`all_pairs`] holds the all-pairs instance, its result, its range rule and its checks.
+//! - [`floyd_warshall`] holds the Floyd-Warshall algorithm.
+//! - [`johnson`] holds Johnson's algorithm.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
 //!
 //! An infinite weight makes its edge absent, and a node the source cannot reach has an
@@ -36,10 +43,13 @@
 //!
 //! [`Instance`]: single_source::Instance
 
+pub mod all_pairs;
 pub mod bellman_ford;
 pub mod brute_force;
 pub mod dag_paths;
 pub mod dijkstra;
+pub mod floyd_warshall;
+pub mod johnson;
 #[cfg(feature = "runner")]
 pub mod runner;
 pub mod single_source;

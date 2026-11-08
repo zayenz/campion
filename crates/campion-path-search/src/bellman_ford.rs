@@ -140,6 +140,55 @@ pub fn shortest_paths<C: Cost>(instance: &Instance<'_, C>) -> Result<ShortestPat
     unreachable!("pass n either lowers nothing or ends the solve with a negative cycle")
 }
 
+/// The result of [`potentials`]: feasible potentials, or a negative cycle.
+pub(crate) enum PotentialsOutcome<C> {
+    /// Each node's potential, at most zero: the least sum along a walk that ends at the
+    /// node, starting anywhere from zero. Every usable arc from u to v then has
+    /// p(v) ≤ p(u) + w in exact arithmetic, which on `f64` the caller must confirm.
+    Feasible(Vec<C>),
+    /// A cycle of negative total weight, which has passed the check of an instance whose
+    /// source is its start.
+    Infeasible { cycle: NegativeCycle },
+}
+
+/// Finds potentials for Johnson's reweighting, as Bellman-Ford from a virtual source with
+/// an arc of weight zero to every node would: every node starts at zero, which is that
+/// source's first pass, and the passes then run as in [`shortest_paths`]. The instance's
+/// source is ignored.
+///
+/// Each pass relaxes every edge in id order, as [`shortest_paths`] does. A path from the
+/// virtual source has at most n − 1 arcs of the graph after its first, so pass n lowers a
+/// distance only if a negative cycle exists, and the argument of
+/// [Negative cycles](self#negative-cycles) holds with a node that has no parent, at
+/// distance zero, in place of the source. The stop below −L and the range argument hold as
+/// there too: distances start at zero and only fall.
+///
+/// # Errors
+///
+/// [`Rounding`] if rounding on `f64` gave a cycle that fails its check. On `i64` a cycle
+/// always passes.
+pub(crate) fn potentials<C: Cost>(instance: &Instance<'_, C>) -> Result<PotentialsOutcome<C>, Rounding> {
+    let nodes = instance.network().node_count();
+    let mut search = Search::new(instance);
+    search.distances.fill(C::ZERO);
+    for pass in 1..=nodes {
+        let node = match search.relax_every_edge() {
+            Pass::Quiet => return Ok(PotentialsOutcome::Feasible(search.distances)),
+            Pass::BelowLimit(node) => node,
+            Pass::Lowered(node) if pass == nodes => node,
+            Pass::Lowered(_) => continue,
+        };
+        let cycle = search.cycle_from(node).ok_or(Rounding)?;
+        instance
+            .with_source(cycle.start)
+            .check_negative_cycle(&cycle)
+            .map_err(|_| Rounding)?;
+        return Ok(PotentialsOutcome::Infeasible { cycle });
+    }
+    // A graph with no node has no edge to relax.
+    Ok(PotentialsOutcome::Feasible(search.distances))
+}
+
 /// Rounding on `f64` gave a result that fails the instance's check: shortest paths whose
 /// parents do not trace back to the source, or a cycle whose own sum is not negative. It
 /// cannot happen on `i64`, as [the module documentation](self#rounding) explains.
@@ -245,26 +294,32 @@ impl<'i, 'a, C: Cost> Search<'i, 'a, C> {
     /// [module documentation](self#negative-cycles) shows exists and is negative on
     /// `i64`, once its check passes.
     fn infeasible_from(&self, node: NodeId) -> Result<ShortestPathsOutcome<C>, Rounding> {
+        let cycle = self.cycle_from(node).ok_or(Rounding)?;
+        self.instance.check_negative_cycle(&cycle).map_err(|_| Rounding)?;
+        Ok(ShortestPathsOutcome::Infeasible { cycle })
+    }
+
+    /// Returns the cycle that the parents of `node` run into, or `None` if they reach a
+    /// node with no parent first, which on `f64` rounding can cause.
+    fn cycle_from(&self, node: NodeId) -> Option<NegativeCycle> {
         let nodes = self.network().node_count();
         let mut start = node;
         for _ in 0..nodes {
-            start = self.parent_tail(start).ok_or(Rounding)?;
+            start = self.parent_tail(start)?;
         }
         // After n steps the walk is on the cycle, so it returns to `start`.
         let mut edges = Vec::new();
         let mut node = start;
         loop {
-            edges.push(self.parents[node.index()].ok_or(Rounding)?);
-            node = self.parent_tail(node).ok_or(Rounding)?;
+            edges.push(self.parents[node.index()]?);
+            node = self.parent_tail(node)?;
             if node == start {
                 break;
             }
         }
         // The walk followed the parents backwards.
         edges.reverse();
-        let cycle = NegativeCycle { start, edges };
-        self.instance.check_negative_cycle(&cycle).map_err(|_| Rounding)?;
-        Ok(ShortestPathsOutcome::Infeasible { cycle })
+        Some(NegativeCycle { start, edges })
     }
 
     /// Returns the node from which `node`'s parent edge enters it, or `None` if it has no

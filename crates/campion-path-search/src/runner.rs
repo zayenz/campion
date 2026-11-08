@@ -28,13 +28,22 @@
 //! the library gives as `None`. No longest length is infinite, so the mark is unambiguous.
 //! Its cost is the sum of the lengths that are not `None`.
 //!
+//! [`FloydWarshall`] and [`Johnson`] find the distances between every pair of nodes. Their
+//! certificate is the row-major n × n matrix of distances: the distance from node s to node
+//! t, counting from zero, at s · n + t, with `"inf"` where s cannot reach t. Their cost is
+//! the sum of the finite entries, so the pairs whose target the source cannot reach are left
+//! out and each node adds zero for itself. They take no source. An n × n matrix that does
+//! not fit in memory is an error, and so are weights out of the
+//! [all-pairs range](crate::all_pairs#range), which is stricter than the single-source one.
+//!
 //! These algorithms run to completion, so they ignore [`Limits`]. The outcome is optimal,
 //! with distances infinite or not, unless the source reaches a cycle of negative total
-//! weight, or, for [`DagPaths`], the graph has any cycle. [`BellmanFord`], [`BruteForce`]
-//! and [`DagPaths`] then report the instance infeasible, because the run record has no
-//! place for the cycle, which the library returns. The source is in the record's solver
-//! configuration, numbered from one as in the file, and so is the mode of [`DagPaths`],
-//! `shortest` or `longest`. The run record has no place for the parents either. No adapter
+//! weight, or, for [`DagPaths`], the graph has any cycle, or, for [`FloydWarshall`] and
+//! [`Johnson`], the graph has a negative cycle anywhere. Every adapter but [`Dijkstra`] then
+//! reports the instance infeasible, because the run record has no place for the cycle,
+//! which the library returns. The source of a single-source adapter is in the record's
+//! solver configuration, numbered from one as in the file, and so is the mode of
+//! [`DagPaths`], `shortest` or `longest`. The run record has no place for the parents either. No adapter
 //! counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
@@ -45,10 +54,11 @@ use campion_graph::NodeId;
 use campion_graph::formats::sp;
 use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo};
 
+use crate::all_pairs::{self, AllPairsError};
 use crate::bellman_ford::{self, ShortestPathsOutcome};
 use crate::brute_force::{self, BruteForceError};
 use crate::single_source::{Instance, distance_sum};
-use crate::{dag_paths, dijkstra};
+use crate::{dag_paths, dijkstra, floyd_warshall, johnson};
 
 /// Runs [`dijkstra::shortest_paths`] on `p sp` files.
 #[derive(Debug, Clone, Copy)]
@@ -225,6 +235,97 @@ impl Adapter for BruteForce {
     }
 }
 
+/// Runs [`floyd_warshall::shortest_paths`] on `p sp` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FloydWarshall;
+
+impl Adapter for FloydWarshall {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<CostValue>;
+
+    fn solver(&self) -> SolverInfo {
+        all_pairs_solver_info("path-search.floyd_warshall")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<CostValue>>, FamilyError> {
+        timed_all_pairs_report(file, floyd_warshall::shortest_paths)
+    }
+}
+
+/// Runs [`johnson::shortest_paths`] on `p sp` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Johnson;
+
+impl Adapter for Johnson {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<CostValue>;
+
+    fn solver(&self) -> SolverInfo {
+        all_pairs_solver_info("path-search.johnson")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<CostValue>>, FamilyError> {
+        timed_all_pairs_report(file, johnson::shortest_paths)
+    }
+}
+
+fn all_pairs_solver_info(id: &str) -> SolverInfo {
+    SolverInfo {
+        id: id.to_owned(),
+        configuration: BTreeMap::new(),
+        seed: None,
+    }
+}
+
+/// Builds the all-pairs instance and solves it with `solve`. It reports the distance matrix
+/// as a proven optimum whose cost is the sum of its finite entries, or the instance as
+/// infeasible. All of it counts towards the solve's time.
+fn timed_all_pairs_report(
+    file: &sp::WeightedDigraph,
+    solve: impl FnOnce(&all_pairs::Instance<'_, i64>) -> Result<all_pairs::ShortestPathsOutcome<i64>, AllPairsError>,
+) -> Result<Report<i64, Vec<CostValue>>, FamilyError> {
+    let start = Instant::now();
+    let instance = all_pairs::Instance::directed(&file.graph, &file.weights)?;
+    let outcome = match solve(&instance)? {
+        all_pairs::ShortestPathsOutcome::Optimal(paths) => optimal_distances(paths.distances)?,
+        all_pairs::ShortestPathsOutcome::Infeasible { .. } => Outcome::Infeasible,
+    };
+    Ok(Report {
+        outcome,
+        statistics: Statistics {
+            nodes: 0,
+            elapsed: start.elapsed(),
+        },
+    })
+}
+
+/// Returns `distances` as a proven optimum whose cost is the sum of the finite ones.
+fn optimal_distances(distances: Vec<i64>) -> Result<Outcome<i64, Vec<CostValue>>, FamilyError> {
+    let sum = distance_sum(&distances).ok_or("the sum of the distances overflows i64")?;
+    let certificate = distances.into_iter().map(RecordedCost::to_value).collect();
+    Ok(Outcome::Optimal(
+        Solution::new(certificate, sum).expect("distance_sum is finite"),
+    ))
+}
+
 fn solver_info(id: &str, source: NodeId) -> SolverInfo {
     SolverInfo {
         id: id.to_owned(),
@@ -246,11 +347,7 @@ fn timed_report(
     let start = Instant::now();
     let instance = Instance::directed(&file.graph, &file.weights, source)?;
     let outcome = match distances(&instance)? {
-        Some(distances) => {
-            let sum = distance_sum(&distances).ok_or("the sum of the distances overflows i64")?;
-            let certificate = distances.into_iter().map(RecordedCost::to_value).collect();
-            Outcome::Optimal(Solution::new(certificate, sum).expect("distance_sum is finite"))
-        }
+        Some(distances) => optimal_distances(distances)?,
         None => Outcome::Infeasible,
     };
     Ok(Report {

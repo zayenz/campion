@@ -1,0 +1,73 @@
+# Generated sparse digraphs with negative weights for Johnson's all-pairs shortest paths.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the sum of the finite distances over every ordered pair of nodes, a
+# node with itself at zero and a pair whose target its source cannot reach left out. It is a
+# summary, because the problem has no single objective, and the certificate is the whole
+# row-major distance matrix. The first optimum comes from the oracle,
+# campion_path_search::brute_force, run from every node. The other two are too large for
+# it, so they are the solver's own results accepted by its checker. They catch
+# regressions, and the manifest test also compares the two smaller instances with
+# Floyd-Warshall.
+#
+# Each graph is a random tree from node 0 with four extra arcs per node, or two on the
+# smallest, and weights from 0 to 1000, as in path-search-bellman-ford.toml. A potential p(v)
+# from 0 to 2000 per node then turns each weight w of an arc from u to v into
+# w + p(u) - p(v). Many weights become negative, so Dijkstra alone refuses them and Johnson
+# must reweight, but every cycle keeps its weight, so no cycle is negative. weight_seed is
+# the seed plus two, because rooted_gnm draws from the seed and the next one, and the
+# potentials' seed is the seed plus three.
+#
+# Each sha256 pins rooted_gnm, fill_weights, the potentials and the output of the `p sp`
+# writer. A change to any of them must update this file in the same commit, and earlier
+# results are then not comparable.
+#
+# Every instance is feasible, because no cycle is negative. The recorded run belongs to the
+# task that promotes the path algorithms.
+
+solver = "path-search.johnson"
+time_limit_seconds = 60
+
+[[instance]]
+name = "rooted-gnm-potentials-10-20-2.dimacs"
+sha256 = "f1832a8437c338a906101a664c05960ea356608d0b0391f01cc86ce3e0d84666"
+known = { optimum = "71066" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 10
+extra_edges = 20
+min_weight = 0
+max_weight = 1000
+potentials = { seed = 5, max = 2000 }
+
+[[instance]]
+name = "rooted-gnm-potentials-300-1200-2.dimacs"
+sha256 = "c7103189d92b7463eab6b9500a47c4a5c1a2d40d8d58c17543a34b46ea743352"
+known = { optimum = "105908689" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 300
+extra_edges = 1200
+min_weight = 0
+max_weight = 1000
+potentials = { seed = 5, max = 2000 }
+
+[[instance]]
+name = "rooted-gnm-potentials-1000-4000-2.dimacs"
+sha256 = "d267ab9c342af829cbfd007f59eded54a64f7337aa09c3f57edaebbc831211ac"
+known = { optimum = "1464986681" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 1000
+extra_edges = 4000
+min_weight = 0
+max_weight = 1000
+potentials = { seed = 5, max = 2000 }

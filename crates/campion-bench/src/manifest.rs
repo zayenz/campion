@@ -561,11 +561,12 @@ mod tests {
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{ArcId, EdgeId, Graph, UnionFind, directed_bfs, scc};
+    use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
-    use campion_path_search::runner::{BellmanFord, DagPaths, Dijkstra};
+    use campion_path_search::runner::{BellmanFord, DagPaths, Dijkstra, FloydWarshall, Johnson};
     use campion_path_search::single_source::{self, ShortestPaths};
-    use campion_path_search::{dag_paths, dijkstra};
+    use campion_path_search::{dag_paths, dijkstra, floyd_warshall, johnson};
     use campion_pbqp::runner::BruteForce;
     use campion_runner::{Adapter, CostValue, RecordedCost, run};
 
@@ -1203,6 +1204,106 @@ mod tests {
         // one that stopped early would fail the check above.
         assert!(most_passes >= 8, "the instances need only {most_passes} passes");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_floyd_warshall_manifest_holds_checked_results() {
+        assert_all_pairs_manifest(
+            "path-search-floyd-warshall",
+            &FloydWarshall,
+            floyd_warshall::shortest_paths,
+            johnson::shortest_paths,
+        );
+    }
+
+    #[test]
+    fn the_johnson_manifest_holds_checked_results() {
+        assert_all_pairs_manifest(
+            "path-search-johnson",
+            &Johnson,
+            johnson::shortest_paths,
+            floyd_warshall::shortest_paths,
+        );
+    }
+
+    type AllPairsSolver =
+        fn(&all_pairs::Instance<'_, i64>) -> Result<all_pairs::ShortestPathsOutcome<i64>, AllPairsError>;
+
+    /// Runs the manifest `name` with `adapter`, checks every result, compares it with
+    /// `other` on graphs of up to 300 nodes, where Floyd-Warshall takes well under a second
+    /// in a debug build, and with the oracle from every node where it is small enough.
+    fn assert_all_pairs_manifest<A>(name: &str, adapter: &A, solve: AllPairsSolver, other: AllPairsSolver)
+    where
+        A: Adapter<Instance = sp::WeightedDigraph, Cost = i64, Assignment = Vec<CostValue>>,
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, as in the Dijkstra manifest test.
+            let Source::RootedGnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            assert!(
+                weights.iter().any(|&weight| weight < 0),
+                "{} has no negative weight",
+                entry.name
+            );
+            let instance = all_pairs::Instance::directed(&graph, &weights).unwrap();
+            let all_pairs::ShortestPathsOutcome::Optimal(paths) = solve(&instance).unwrap() else {
+                panic!("{} has a negative cycle", entry.name);
+            };
+            let distances: Vec<CostValue> = paths.distances.iter().map(|&distance| distance.to_value()).collect();
+            assert_eq!(solution.certificate, distances, "{}", entry.name);
+            assert!(paths.distances.iter().any(|&distance| distance < 0), "{}", entry.name);
+            assert_eq!(instance.check(&Solution::new(paths.clone(), cost).unwrap()), Ok(()));
+
+            if graph.node_count() <= 300 {
+                let all_pairs::ShortestPathsOutcome::Optimal(others) = other(&instance).unwrap() else {
+                    panic!("{} has a negative cycle", entry.name);
+                };
+                assert_eq!(others.distances, paths.distances, "{}", entry.name);
+            }
+            match oracle_distances(&graph, &weights) {
+                Ok(oracle) => {
+                    assert_eq!(oracle, paths.distances, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyPathSteps) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns the oracle's distances from every node, row by row.
+    fn oracle_distances(
+        graph: &Digraph,
+        weights: &[i64],
+    ) -> Result<Vec<i64>, campion_path_search::brute_force::BruteForceError> {
+        let mut distances = Vec::new();
+        for source in (0..graph.node_count()).map(NodeId::new) {
+            let instance = single_source::Instance::directed(graph, weights, source).unwrap();
+            distances.extend(campion_path_search::brute_force::shortest_distances(&instance)?);
+        }
+        Ok(distances)
     }
 
     #[test]

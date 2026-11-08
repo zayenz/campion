@@ -239,23 +239,36 @@ impl<'a, C: Cost> Instance<'a, C> {
     }
 
     fn new(network: Network<'a>, weights: &'a [C], source: NodeId) -> Result<Self, PathError> {
-        let edges = network.edges().len();
-        if weights.len() != edges {
-            return Err(PathError::WeightCount {
-                edges,
-                weights: weights.len(),
-            });
-        }
-        let edge_at = |position: usize| EdgeId::new(position as u32);
-        if let Some(position) = weights.iter().position(|weight| !weight.is_valid()) {
-            return Err(PathError::InvalidWeight {
-                edge: edge_at(position),
-            });
-        }
+        confirm_weights(network, weights)?;
         let nodes = network.node_count();
         if source.index() >= nodes as usize {
             return Err(PathError::UnknownSource { source, nodes });
         }
+        Self::with_valid_weights(network, weights, source)
+    }
+
+    /// Prepares an instance for every source at once, as
+    /// [`all_pairs`](crate::all_pairs) needs, with the checks of [`directed`](Self::directed)
+    /// but the source's. Its source is node 0, which a graph with no node lacks, so it
+    /// serves only through [`with_source`](Self::with_source).
+    pub(crate) fn for_every_source(network: Network<'a>, weights: &'a [C]) -> Result<Self, PathError> {
+        confirm_weights(network, weights)?;
+        Self::with_valid_weights(network, weights, NodeId::new(0))
+    }
+
+    /// Returns this instance with `source` in place of its own, which must be a node.
+    pub(crate) fn with_source(&self, source: NodeId) -> Self {
+        debug_assert!(
+            source.index() < self.network.node_count() as usize,
+            "the source is a node"
+        );
+        Self { source, ..*self }
+    }
+
+    /// Builds the instance once [`confirm_weights`] has passed, applying the range rule.
+    fn with_valid_weights(network: Network<'a>, weights: &'a [C], source: NodeId) -> Result<Self, PathError> {
+        let edge_at = |position: usize| EdgeId::new(position as u32);
+        let nodes = network.node_count();
         let largest = weights
             .iter()
             .filter(|weight| !weight.is_infinite())
@@ -320,16 +333,33 @@ impl<'a, C: Cost> Instance<'a, C> {
     }
 }
 
+/// Confirms that there is one weight per edge and that every weight is valid.
+fn confirm_weights<C: Cost>(network: Network<'_>, weights: &[C]) -> Result<(), PathError> {
+    let edges = network.edges().len();
+    if weights.len() != edges {
+        return Err(PathError::WeightCount {
+            edges,
+            weights: weights.len(),
+        });
+    }
+    match weights.iter().position(|weight| !weight.is_valid()) {
+        Some(position) => Err(PathError::InvalidWeight {
+            edge: EdgeId::new(position as u32),
+        }),
+        None => Ok(()),
+    }
+}
+
 /// Returns the magnitude of a finite cost. On `i64` the magnitude of `i64::MIN` is
 /// infinity, which the range rule then refuses.
-fn magnitude<C: Cost>(cost: C) -> C {
+pub(crate) fn magnitude<C: Cost>(cost: C) -> C {
     if cost < C::ZERO { C::ZERO.minus(cost) } else { cost }
 }
 
 /// Returns L = kW / 2 for the largest finite weight magnitude W of a graph of `nodes`
 /// nodes, or `None` if kW is not finite, as [the module](self#range) defines k. Doubling
 /// is exact on both cost types until it reaches infinity.
-fn distance_limit<C: Cost>(largest: C, nodes: u32) -> Option<C> {
+pub(crate) fn distance_limit<C: Cost>(largest: C, nodes: u32) -> Option<C> {
     let doublings = (4 * u64::from(nodes)).next_power_of_two().ilog2();
     let mut limit = largest;
     for _ in 1..doublings {

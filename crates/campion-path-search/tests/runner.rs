@@ -9,13 +9,16 @@
 //! `dag-sp.dimacs` has no cycle. Its shortest distances are 0, −1, 1, 0 and infinity,
 //! which sum to 0, and its longest lengths 0, 5, 1, 6 and none, which sum to 12. The
 //! other files have cycles, so they have no topological order.
+//!
+//! Between every pair of nodes of `negative-sp.dimacs`, the distances are, row by row,
+//! 0, −1, 1, ∞; ∞, 0, ∞, ∞; ∞, −2, 0, ∞; and 1, 0, 2, 0, whose finite entries sum to 1.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_graph::NodeId;
 use campion_graph::formats::sp;
-use campion_path_search::runner::{BellmanFord, BruteForce, DagPaths, Dijkstra};
+use campion_path_search::runner::{BellmanFord, BruteForce, DagPaths, Dijkstra, FloydWarshall, Johnson};
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
 const BYTES: &[u8] = include_bytes!("fixtures/tiny-sp.dimacs");
@@ -161,6 +164,42 @@ fn a_cycle_is_infeasible_for_dag_paths() {
         let record = run(&adapter, &named_fixture(name), Limits::default()).unwrap();
 
         assert_eq!(record.status, Status::Infeasible, "{name}");
+        assert_eq!(record.solution, None);
+    }
+}
+
+#[test]
+fn all_pairs_adapters_find_the_distance_matrix() {
+    let path = named_fixture("negative-sp");
+    let floyd_warshall = run(&FloydWarshall, &path, Limits::default()).unwrap();
+    let johnson = run(&Johnson, &path, Limits::default()).unwrap();
+
+    for (record, id) in [
+        (floyd_warshall, "path-search.floyd_warshall"),
+        (johnson, "path-search.johnson"),
+    ] {
+        assert_eq!(record.solver.id, id);
+        assert!(record.solver.configuration.is_empty());
+        assert_eq!(record.status, Status::Optimal);
+        #[rustfmt::skip]
+        let expected = [
+            Some(0), Some(-1), Some(1), None,
+            None, Some(0), None, None,
+            None, Some(-2), Some(0), None,
+            Some(1), Some(0), Some(2), Some(0),
+        ];
+        assert_eq!(record.solution, solution(expected, 1), "{id}");
+    }
+}
+
+#[test]
+fn a_negative_cycle_is_infeasible_for_all_pairs() {
+    let path = named_fixture("negative-cycle-sp");
+    for record in [
+        run(&FloydWarshall, &path, Limits::default()).unwrap(),
+        run(&Johnson, &path, Limits::default()).unwrap(),
+    ] {
+        assert_eq!(record.status, Status::Infeasible);
         assert_eq!(record.solution, None);
     }
 }

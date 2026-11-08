@@ -21,7 +21,7 @@ use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
     StoerWagner, Tarjan, WeightedBlossom,
 };
-use campion_path_search::runner::{BellmanFord, DagPaths, Dijkstra};
+use campion_path_search::runner::{BellmanFord, DagPaths, Dijkstra, FloydWarshall, Johnson};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
@@ -100,6 +100,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.dijkstra" => run_entries(&Dijkstra::default(), &manifest, &cache, out),
         "path-search.bellman_ford" => run_entries(&BellmanFord::default(), &manifest, &cache, out),
         "path-search.dag_paths" => run_entries(&DagPaths::default(), &manifest, &cache, out),
+        "path-search.floyd_warshall" => run_entries(&FloydWarshall, &manifest, &cache, out),
+        "path-search.johnson" => run_entries(&Johnson, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),
