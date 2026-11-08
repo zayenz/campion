@@ -28,7 +28,7 @@ D11 in `.zdev/pbqp/brief.md` asks for grid/MRF instances. They represent the pai
 
 - [ ] The same parameters and seed give the same instance on every platform, and a fixed-seed test pins one instance per pairwise term.
 - [ ] Tests check the stated structure: the node and edge counts of the grid, edges only between 4-neighbours, and pairwise matrices that follow the chosen term.
-- [ ] A `grid` manifest source kind generates these instances through a new arm in `cache.rs`, and `benchmarks/pbqp-generated.toml` gains an entry of that kind, small enough for brute force, with a pinned sha256 and `known = {{ optimum = ... }}` from brute force; the manifest's existing test passes.
+- [ ] A `grid` manifest source kind generates these instances through a new arm in `cache.rs`, and `benchmarks/pbqp-generated.toml` gains an entry of that kind, small enough for brute force, with a pinned sha256 and `known = { optimum = ... }` from brute force; the manifest's existing test passes.
 
 ## Validation
 

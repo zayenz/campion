@@ -28,7 +28,7 @@ D11 in `.zdev/pbqp/brief.md` asks for instruction-selection-like DAGs. In PBQP i
 
 - [ ] The same parameters and seed give the same instance on every platform, and a fixed-seed test pins one instance.
 - [ ] Tests check the stated structure: edges follow a DAG over the generation order, incompatible kinds are forbidden, and the assignment of generic options has finite cost.
-- [ ] A `isel` manifest source kind generates these instances through a new arm in `cache.rs`, and `benchmarks/pbqp-generated.toml` gains an entry of that kind, small enough for brute force, with a pinned sha256 and `known = {{ optimum = ... }}` from brute force; the manifest's existing test passes.
+- [ ] A `isel` manifest source kind generates these instances through a new arm in `cache.rs`, and `benchmarks/pbqp-generated.toml` gains an entry of that kind, small enough for brute force, with a pinned sha256 and `known = { optimum = ... }` from brute force; the manifest's existing test passes.
 
 ## Validation
 

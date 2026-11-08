@@ -28,7 +28,7 @@ D11 in `.zdev/pbqp/brief.md` lists the structure: chordal interference, register
 
 - [ ] The same parameters and seed give the same instance on every platform, and a fixed-seed test pins one instance.
 - [ ] Tests check the stated structure: the graph of edges containing ∞ is chordal; every node has a finite spill option, so the instance is feasible; nodes of different register classes have different option sets; interfering nodes cannot share or alias a register; rematerialisation options cost less than spilling; and coalescing edges reward equal registers.
-- [ ] A `regalloc` manifest source kind generates these instances through a new arm in `cache.rs`, and `benchmarks/pbqp-generated.toml` gains an entry of that kind, small enough for brute force, with a pinned sha256 and `known = {{ optimum = ... }}` from brute force; the manifest's existing test passes.
+- [ ] A `regalloc` manifest source kind generates these instances through a new arm in `cache.rs`, and `benchmarks/pbqp-generated.toml` gains an entry of that kind, small enough for brute force, with a pinned sha256 and `known = { optimum = ... }` from brute force; the manifest's existing test passes.
 
 ## Validation
 
