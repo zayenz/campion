@@ -107,3 +107,16 @@ single_percent = 50
 remat_percent = 30
 coalesce_percent = 20
 max_cost = 100
+
+[[instance]]
+name = "grid-4x3-1.pbqp"
+sha256 = "ff6422a025a9431aa5e35f8368e9cbe1a014cee0a239ec6a59a1f0cd1b597fce"
+known = { optimum = "97" }
+
+[instance.source.grid]
+seed = 1
+width = 4
+height = 3
+labels = 4
+max_cost = 20
+pairwise = { truncated_linear = { truncation = 2 } }

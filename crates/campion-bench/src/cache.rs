@@ -51,6 +51,7 @@ impl Cache {
             })?,
             Source::Uniform(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::Regalloc(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::Grid(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::Gnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RandomBipartite(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RandomAssignment(generator) => materialise(generator.generate(), &entry.name, &part)?,

@@ -61,7 +61,7 @@ use campion_graph::generators::{
 use campion_graph::{Digraph, NodeId};
 use campion_pbqp::Instance;
 use campion_pbqp::formats;
-use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
+use campion_pbqp::generators::{Grid, Pairwise, Regalloc, Uniform, grid, regalloc, uniform};
 use serde::Deserialize;
 
 use crate::BenchError;
@@ -149,6 +149,8 @@ pub enum Source {
     Uniform(GeneratedUniform),
     /// The output of [`regalloc`].
     Regalloc(GeneratedRegalloc),
+    /// The output of [`grid`].
+    Grid(GeneratedGrid),
     /// The output of [`gnm`] with weights from [`fill_weights`].
     Gnm(GeneratedGnm),
     /// The output of [`random_bipartite`], with no costs.
@@ -232,6 +234,50 @@ impl GeneratedRegalloc {
             max_cost: self.max_cost,
         };
         let instance = regalloc(&parameters, self.seed, |draw| draw).map_err(|error| error.to_string())?;
+        Ok(pbqp_file(&instance))
+    }
+}
+
+/// The seed and parameters of a [`grid`] instance. The pairwise term is
+/// `pairwise = "potts"`, `pairwise = "random"` or
+/// `pairwise = { truncated_linear = { truncation = 2 } }`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGrid {
+    seed: u64,
+    width: usize,
+    height: usize,
+    labels: usize,
+    max_cost: u32,
+    pairwise: GridPairwise,
+}
+
+/// The manifest spelling of [`Pairwise`].
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum GridPairwise {
+    Potts,
+    TruncatedLinear { truncation: usize },
+    Random,
+}
+
+impl GeneratedGrid {
+    /// Generates the instance and returns its `.pbqp` file, as
+    /// [`GeneratedUniform::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let pairwise = match self.pairwise {
+            GridPairwise::Potts => Pairwise::Potts,
+            GridPairwise::TruncatedLinear { truncation } => Pairwise::TruncatedLinear { truncation },
+            GridPairwise::Random => Pairwise::Random,
+        };
+        let parameters = Grid {
+            width: self.width,
+            height: self.height,
+            labels: self.labels,
+            max_cost: self.max_cost,
+            pairwise,
+        };
+        let instance = grid(&parameters, self.seed, |draw| draw).map_err(|error| error.to_string())?;
         Ok(pbqp_file(&instance))
     }
 }

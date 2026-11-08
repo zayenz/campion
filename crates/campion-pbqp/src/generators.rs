@@ -1,7 +1,8 @@
 //! Seeded instance generators, shared by tests and benchmarks.
 //!
-//! [`uniform`] draws every cost independently, and [`regalloc`] builds
-//! instances shaped like PBQP register allocation.
+//! [`uniform`] draws every cost independently, [`regalloc`] builds
+//! instances shaped like PBQP register allocation, and [`grid`] builds
+//! pairwise Markov random fields on a grid.
 //!
 //! The same parameters and seed give the same instance on every platform and
 //! in every release, because the generators carry their own small random
@@ -254,6 +255,100 @@ impl LiveRange {
     fn option_pairs<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = (Option<usize>, Option<usize>)> + 'a {
         (0..self.options)
             .flat_map(move |row| (0..other.options).map(move |col| (self.register(row), other.register(col))))
+    }
+}
+
+/// The parameters of [`grid`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grid {
+    /// The number of columns.
+    pub width: usize,
+    /// The number of rows.
+    pub height: usize,
+    /// The number of labels, which is every node's domain size.
+    pub labels: usize,
+    /// The largest unary cost and pairwise weight, at least one.
+    pub max_cost: u32,
+    /// The cost of each pair of labels on an edge.
+    pub pairwise: Pairwise,
+}
+
+/// The pairwise term of [`grid`]. Potts and truncated linear multiply a
+/// distance between labels by a weight that each edge draws from one to
+/// `max_cost`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pairwise {
+    /// Costs the weight when the labels differ and zero when they are equal.
+    Potts,
+    /// Costs the weight times the difference of the labels, capped at
+    /// `truncation`.
+    TruncatedLinear {
+        /// The largest difference that adds to the cost.
+        truncation: usize,
+    },
+    /// Costs an independent draw from zero to `max_cost` for each pair of
+    /// labels.
+    Random,
+}
+
+/// Generates a pairwise Markov random field on a `width` × `height` grid of
+/// nodes with four neighbours each.
+///
+/// The node in row `r` and column `c` is node `r * width + c`, and every
+/// node has `labels` options with costs drawn from zero to `max_cost`. Each
+/// node has an edge to the node on its right and the node below it, in node
+/// order, whose matrix follows `pairwise`. Grids have small pathwidth, so
+/// for few labels the instances suit dynamic programming.
+///
+/// Each cost is `to_cost` of an integer draw, as in [`uniform`]. Returns
+/// [`BuildError::EmptyDomain`] if the grid has a node and `labels` is zero.
+pub fn grid<C: Cost>(parameters: &Grid, seed: u64, to_cost: impl Fn(i64) -> C) -> Result<Instance<C>, BuildError> {
+    let mut random = SplitMix64 { state: seed };
+    let Grid {
+        width,
+        height,
+        labels,
+        pairwise,
+        ..
+    } = *parameters;
+    let max_cost = u64::from(parameters.max_cost.max(1));
+
+    let mut builder = Instance::builder();
+    for _ in 0..width * height {
+        let costs = (0..labels)
+            .map(|_| to_cost(random.below(max_cost + 1) as i64))
+            .collect();
+        builder.add_node(costs)?;
+    }
+    for row in 0..height {
+        for col in 0..width {
+            let node = row * width + col;
+            let right = (col + 1 < width).then_some(node + 1);
+            let below = (row + 1 < height).then_some(node + width);
+            for neighbour in [right, below].into_iter().flatten() {
+                let costs = pairwise.costs(labels, max_cost, &mut random).map(&to_cost).collect();
+                let matrix = builder.add_matrix(labels, labels, costs)?;
+                builder.add_edge(NodeId::new(node), NodeId::new(neighbour), matrix)?;
+            }
+        }
+    }
+    builder.build()
+}
+
+impl Pairwise {
+    /// Draws the costs of one edge's `labels` × `labels` matrix, in row-major
+    /// order.
+    fn costs(self, labels: usize, max_cost: u64, random: &mut SplitMix64) -> impl Iterator<Item = i64> + '_ {
+        let weight = match self {
+            Self::Potts | Self::TruncatedLinear { .. } => 1 + random.below(max_cost) as i64,
+            Self::Random => 0,
+        };
+        let pairs = (0..labels).flat_map(move |a| (0..labels).map(move |b| (a, b)));
+        pairs.map(move |(a, b)| match self {
+            Self::Potts => weight * i64::from(a != b),
+            Self::TruncatedLinear { truncation } => weight * a.abs_diff(b).min(truncation) as i64,
+            Self::Random => random.below(max_cost + 1) as i64,
+        })
     }
 }
 
@@ -582,5 +677,168 @@ edge 1 3 inline 0 0 0 0 inf 0 0 inf 0 0 0 0
             }
         }
         assert!(coalescing > 0);
+    }
+
+    const GRID: Grid = Grid {
+        width: 5,
+        height: 4,
+        labels: 4,
+        max_cost: 30,
+        pairwise: Pairwise::Potts,
+    };
+
+    const TERMS: [Pairwise; 3] = [
+        Pairwise::Potts,
+        Pairwise::TruncatedLinear { truncation: 2 },
+        Pairwise::Random,
+    ];
+
+    fn grid_file(parameters: &Grid, seed: u64) -> String {
+        let mut file = Vec::new();
+        crate::formats::pbqp::write(&grid(parameters, seed, |draw| draw).unwrap(), &mut file).unwrap();
+        String::from_utf8(file).unwrap()
+    }
+
+    #[test]
+    fn a_seed_repeats_its_grid_instance() {
+        let draw = |draw| draw;
+        for pairwise in TERMS {
+            let parameters = Grid { pairwise, ..GRID };
+            assert_eq!(grid(&parameters, 7, draw), grid(&parameters, 7, draw));
+            assert_ne!(grid(&parameters, 7, draw), grid(&parameters, 8, draw));
+        }
+    }
+
+    #[test]
+    fn a_fixed_seed_gives_a_pinned_grid_instance_per_term() {
+        let tiny = Grid {
+            width: 2,
+            height: 2,
+            labels: 3,
+            max_cost: 9,
+            pairwise: Pairwise::Potts,
+        };
+        // The weights 5 of two Potts or truncated linear edges coincide, so
+        // the writer shares their matrix.
+        let expected = [
+            "\
+pbqp 1
+cost int
+nodes 4
+matrices 1
+edges 4
+node 0 3 1 9
+node 1 7 6 5
+node 2 2 0 2
+node 3 2 0 1
+matrix m0 3 3
+0 5 5
+5 0 5
+5 5 0
+edge 0 1 inline 0 2 2 2 0 2 2 2 0
+edge 0 2 m0
+edge 1 3 m0
+edge 2 3 inline 0 7 7 7 0 7 7 7 0
+",
+            "\
+pbqp 1
+cost int
+nodes 4
+matrices 1
+edges 4
+node 0 3 1 9
+node 1 7 6 5
+node 2 2 0 2
+node 3 2 0 1
+matrix m0 3 3
+0 5 10
+5 0 5
+10 5 0
+edge 0 1 inline 0 2 4 2 0 2 4 2 0
+edge 0 2 m0
+edge 1 3 m0
+edge 2 3 inline 0 7 14 7 0 7 14 7 0
+",
+            "\
+pbqp 1
+cost int
+nodes 4
+matrices 0
+edges 4
+node 0 3 1 9
+node 1 7 6 5
+node 2 2 0 2
+node 3 2 0 1
+edge 0 1 inline 2 1 2 8 0 7 8 7 8
+edge 0 2 inline 6 1 7 8 5 4 7 3 2
+edge 1 3 inline 9 9 7 8 9 6 3 4 6
+edge 2 3 inline 4 7 2 9 6 8 9 5 7
+",
+        ];
+        for (pairwise, expected) in TERMS.into_iter().zip(expected) {
+            assert_eq!(grid_file(&Grid { pairwise, ..tiny }, 3), expected, "{pairwise:?}");
+        }
+    }
+
+    #[test]
+    fn grid_edges_join_exactly_the_four_neighbours() {
+        for (width, height) in [(1, 1), (1, 4), (4, 1), (3, 5), (6, 6)] {
+            let instance = grid(&Grid { width, height, ..GRID }, 5, |draw| draw).unwrap();
+            assert_eq!(instance.node_count(), width * height);
+            assert_eq!(instance.edge_count(), (width - 1) * height + width * (height - 1));
+            let mut pairs = std::collections::BTreeSet::new();
+            for edge in instance.edges() {
+                let (a, b) = (edge.first().index(), edge.second().index());
+                let (row_distance, col_distance) = ((a / width).abs_diff(b / width), (a % width).abs_diff(b % width));
+                assert_eq!(row_distance + col_distance, 1, "{a} and {b} in a {width}x{height} grid");
+                assert!(pairs.insert((a.min(b), a.max(b))));
+            }
+        }
+    }
+
+    #[test]
+    fn grid_costs_stay_within_their_range() {
+        for pairwise in TERMS {
+            let instance = grid(&Grid { pairwise, ..GRID }, 5, |draw| draw).unwrap();
+            for node in instance.nodes() {
+                let costs = instance.vector(node.original_costs());
+                assert_eq!(costs.len(), 4);
+                assert!(costs.iter().all(|cost| (0..=30).contains(cost)));
+            }
+            if pairwise == Pairwise::Random {
+                for edge in instance.edges() {
+                    let costs = instance.matrix(edge.original_matrix()).costs();
+                    assert!(costs.iter().all(|cost| (0..=30).contains(cost)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn grid_matrices_follow_their_pairwise_term() {
+        let truncation = 2;
+        for pairwise in [Pairwise::Potts, Pairwise::TruncatedLinear { truncation }] {
+            let instance = grid(&Grid { pairwise, ..GRID }, 5, |draw| draw).unwrap();
+            for edge in instance.edges() {
+                let matrix = instance.matrix(edge.original_matrix());
+                let weight = matrix.cost(0, 1);
+                assert!((1..=30).contains(&weight));
+                for a in 0..4_usize {
+                    for b in 0..4 {
+                        let distance = match pairwise {
+                            Pairwise::Potts => usize::from(a != b),
+                            _ => a.abs_diff(b).min(truncation),
+                        };
+                        assert_eq!(matrix.cost(a, b), weight * distance as i64, "{pairwise:?} at {a}, {b}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_labels_is_a_builder_error() {
+        let empty = Grid { labels: 0, ..GRID };
+        assert_eq!(grid(&empty, 3, |draw| draw), Err(BuildError::EmptyDomain));
     }
 }
