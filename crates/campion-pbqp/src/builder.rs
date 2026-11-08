@@ -4,6 +4,7 @@ use std::fmt::{self, Display, Formatter};
 use campion_core::Cost;
 
 use crate::intern::Interner;
+use crate::metadata::MatrixMetadata;
 use crate::model::{Edge, EdgeId, Instance, Matrix, MatrixId, Node, NodeId, VectorId};
 
 /// The largest decimal scale of an `i64` instance, because 10 to this power
@@ -163,11 +164,13 @@ impl<C: Cost> InstanceBuilder<C> {
             edge.matrix = MatrixId(normalised_matrices[edge.original_matrix.0]);
         }
 
+        let matrices = self.matrices.into_items();
         Ok(Instance {
             nodes: self.nodes,
             edges: self.edges,
             vectors: self.vectors.into_items(),
-            matrices: self.matrices.into_items(),
+            metadata: matrices.iter().map(MatrixMetadata::of).collect(),
+            matrices,
             offset,
             digits: self.digits,
         })
@@ -456,6 +459,36 @@ mod tests {
         assert_eq!(instance.matrix(instance.edge(ab).matrix()).cost(2, 0), 0);
         assert_eq!(instance.matrix(instance.edge(ab).matrix()).cost(0, 1), 2);
         assert_offset_recovers_original_sums(&instance);
+    }
+
+    #[test]
+    fn every_original_and_normalised_matrix_has_its_metadata() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0, 0]).unwrap();
+        let b = builder.add_node(vec![0, 0, 0]).unwrap();
+        let negative = builder.add_matrix(3, 2, vec![-1, INF, 0, 2, INF, 0]).unwrap();
+        builder.add_edge(b, a, negative).unwrap();
+        let instance = builder.build().unwrap();
+
+        let edge = &instance.edges()[0];
+        assert_ne!(edge.original_matrix(), edge.matrix());
+        for id in [edge.original_matrix(), edge.matrix()] {
+            assert_eq!(instance.metadata(id), &MatrixMetadata::of(instance.matrix(id)));
+        }
+        assert_eq!(instance.metadata.len(), instance.matrices.len());
+    }
+
+    #[test]
+    fn empty_matrices_build_with_their_metadata() {
+        for (rows, cols) in [(0, 2), (2, 0), (0, 0)] {
+            let mut builder = Instance::<i64>::builder();
+            let id = builder.add_matrix(rows, cols, vec![]).unwrap();
+            let instance = builder.build().unwrap();
+
+            let metadata = instance.metadata(id);
+            assert!(metadata.is_zero && !metadata.has_infinity);
+            assert_eq!(metadata, &MatrixMetadata::of(instance.matrix(id)));
+        }
     }
 
     #[test]

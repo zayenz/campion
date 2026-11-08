@@ -43,6 +43,7 @@
 //! The `runner` feature adds the `runner` module, whose adapter runs the
 //! brute-force solver through `campion-runner`.
 
+mod bitset;
 pub mod brute_force;
 mod builder;
 mod check;
@@ -51,6 +52,7 @@ pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod intern;
+mod metadata;
 mod model;
 #[cfg(feature = "runner")]
 pub mod runner;

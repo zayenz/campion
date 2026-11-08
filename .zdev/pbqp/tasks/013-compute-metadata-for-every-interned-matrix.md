@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-013"
 key = "matrix-metadata"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -26,10 +26,20 @@ D4 in `.zdev/pbqp/brief.md` lists the metadata. Hard propagation (D16) reads the
 
 ## Done when
 
-- [ ] Each original and normalised matrix of a built instance has its metadata.
-- [ ] Unit tests check each property on hand-built matrices, including a non-square matrix, a matrix with more than 64 columns, an all-∞ row, a row-functional matrix that is not column-functional, and a matrix whose only ∞ entries lie in row or column 0 (which must not count towards the worst-row or unsafe summaries).
+- [x] Each original and normalised matrix of a built instance has its metadata.
+- [x] Unit tests check each property on hand-built matrices, including a non-square matrix, a matrix with more than 64 columns, an all-∞ row, a row-functional matrix that is not column-functional, and a matrix whose only ∞ entries lie in row or column 0 (which must not count towards the worst-row or unsafe summaries).
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added crate-private MatrixMetadata, computed once per interned original and normalised matrix: per-row and per-column ∞ bitsets over a new word-based Bitset (handles more than 64 options), zero, constant (finite and uniform), has-∞, row- and column-functional, and LLVM's worst-row/column counts and unsafe rows/columns ignoring spill row and column 0. Empty matrices, which the builder accepts, have defined metadata. D4's independent and structural-kind flags are covered by constant and the functional flags.
+
+Validation:
+
+- just check passed
+- just msrv passed
+- independent verification (Codex gpt-6.1-sol): full review found an empty-matrix panic; corrected; focused recheck passed on snapshot W3ebf535265dc5fff

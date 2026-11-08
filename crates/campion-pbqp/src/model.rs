@@ -1,5 +1,7 @@
 use campion_core::Cost;
 
+use crate::metadata::MatrixMetadata;
+
 /// Identifies a node. Node ids count up from zero in the order the builder
 /// added the nodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -173,6 +175,8 @@ pub struct Instance<C> {
     pub(crate) edges: Vec<Edge>,
     pub(crate) vectors: Vec<Vec<C>>,
     pub(crate) matrices: Vec<Matrix<C>>,
+    /// The metadata of each matrix, at the matrix's index.
+    pub(crate) metadata: Vec<MatrixMetadata>,
     pub(crate) offset: C,
     pub(crate) digits: u32,
 }
@@ -232,6 +236,12 @@ impl<C: Cost> Instance<C> {
     /// Panics if the instance has no such matrix.
     pub fn matrix(&self, id: MatrixId) -> &Matrix<C> {
         &self.matrices[id.0]
+    }
+
+    /// Returns the metadata of the matrix `id`.
+    #[allow(dead_code, reason = "the working state and its reductions read the metadata")]
+    pub(crate) fn metadata(&self, id: MatrixId) -> &MatrixMetadata {
+        &self.metadata[id.0]
     }
 
     /// Returns the number of options of `node`.
