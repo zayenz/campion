@@ -2,18 +2,41 @@
 
 # Tasks: pbqp
 
-- Total: 8
-- Ready: 0
-- Blocked: 0
+- Total: 31
+- Ready: 5
+- Blocked: 18
 - Done: 8
 
-| ID | Task | State | Blocked by |
-| --- | --- | --- | --- |
-| [pbqp-001](tasks/001-add-the-cost-and-solving-vocabulary-to-campion-core.md) | Add the cost and solving vocabulary to campion-core | done | — |
-| [pbqp-002](tasks/002-add-the-pbqp-model-and-builder-in-campion-pbqp.md) | Add the PBQP model and builder in campion-pbqp | done | pbqp-001 |
-| [pbqp-003](tasks/003-add-the-brute-force-solver-and-independent-checker.md) | Add the brute-force solver and independent checker | done | pbqp-002 |
-| [pbqp-004](tasks/004-read-and-write-the-native-pbqp-format-through-iris.md) | Read and write the native .pbqp format through Iris | done | pbqp-002 |
-| [pbqp-005](tasks/005-read-llvm-and-pbqp-papa-instances.md) | Read LLVM and pbqp-papa instances | done | pbqp-004, pbqp-003 |
-| [pbqp-006](tasks/006-read-and-write-pairwise-wcsp-files.md) | Read and write pairwise .wcsp files | done | pbqp-004, pbqp-003 |
-| [pbqp-007](tasks/007-read-and-write-pairwise-cfn-files.md) | Read and write pairwise .cfn files | done | pbqp-004, pbqp-003 |
-| [pbqp-008](tasks/008-read-pairwise-uai-files.md) | Read pairwise UAI files | done | pbqp-004, pbqp-003 |
+| ID | Task | Slice | State | Blocked by |
+| --- | --- | --- | --- | --- |
+| [pbqp-001](tasks/001-add-the-cost-and-solving-vocabulary-to-campion-core.md) | Add the cost and solving vocabulary to campion-core | — | done | — |
+| [pbqp-002](tasks/002-add-the-pbqp-model-and-builder-in-campion-pbqp.md) | Add the PBQP model and builder in campion-pbqp | — | done | pbqp-001 |
+| [pbqp-003](tasks/003-add-the-brute-force-solver-and-independent-checker.md) | Add the brute-force solver and independent checker | — | done | pbqp-002 |
+| [pbqp-004](tasks/004-read-and-write-the-native-pbqp-format-through-iris.md) | Read and write the native .pbqp format through Iris | — | done | pbqp-002 |
+| [pbqp-005](tasks/005-read-llvm-and-pbqp-papa-instances.md) | Read LLVM and pbqp-papa instances | — | done | pbqp-004, pbqp-003 |
+| [pbqp-006](tasks/006-read-and-write-pairwise-wcsp-files.md) | Read and write pairwise .wcsp files | — | done | pbqp-004, pbqp-003 |
+| [pbqp-007](tasks/007-read-and-write-pairwise-cfn-files.md) | Read and write pairwise .cfn files | — | done | pbqp-004, pbqp-003 |
+| [pbqp-008](tasks/008-read-pairwise-uai-files.md) | Read pairwise UAI files | — | done | pbqp-004, pbqp-003 |
+| [pbqp-009](tasks/009-let-the-pbqp-runner-adapter-read-every-supported-format.md) | Let the PBQP runner adapter read every supported format | corpus | ready | — |
+| [pbqp-010](tasks/010-generate-register-allocation-like-instances.md) | Generate register-allocation-like instances | corpus | ready | — |
+| [pbqp-011](tasks/011-generate-grid-mrf-instances.md) | Generate grid MRF instances | corpus | ready | — |
+| [pbqp-012](tasks/012-generate-instruction-selection-like-instances.md) | Generate instruction-selection-like instances | corpus | ready | — |
+| [pbqp-013](tasks/013-compute-metadata-for-every-interned-matrix.md) | Compute metadata for every interned matrix | core | ready | — |
+| [pbqp-014](tasks/014-build-the-working-graph-and-its-trail.md) | Build the working graph and its trail | core | blocked | pbqp-013 |
+| [pbqp-015](tasks/015-add-the-ept-kernel-to-the-working-graph.md) | Add the EPT kernel to the working graph | core | blocked | pbqp-014 |
+| [pbqp-016](tasks/016-add-r0-re-and-ri-with-backpropagation.md) | Add R0, RE and RI with backpropagation | core | blocked | pbqp-015 |
+| [pbqp-017](tasks/017-add-rii-with-a-matrix-arena.md) | Add RII with a matrix arena | core | blocked | pbqp-016 |
+| [pbqp-018](tasks/018-add-rm.md) | Add RM | core | blocked | pbqp-017 |
+| [pbqp-019](tasks/019-add-the-rn-heuristic-solver.md) | Add the RN heuristic solver | core | blocked | pbqp-018 |
+| [pbqp-020](tasks/020-run-the-heuristic-configurations-from-the-harness-and-cli.md) | Run the heuristic configurations from the harness and CLI | core | blocked | pbqp-019, pbqp-009, pbqp-010, pbqp-011 |
+| [pbqp-021](tasks/021-promote-the-rn-heuristic-to-preview.md) | Promote the RN heuristic to preview | core | blocked | pbqp-020 |
+| [pbqp-022](tasks/022-expose-the-heuristic-solver-in-python-and-c.md) | Expose the heuristic solver in Python and C++ | core | blocked | pbqp-021 |
+| [pbqp-023](tasks/023-build-the-propagation-engine-with-hard-propagation.md) | Build the propagation engine with hard propagation | exact | blocked | pbqp-019 |
+| [pbqp-024](tasks/024-add-nc-ac-and-certificates.md) | Add NC, AC* and Δ certificates | exact | blocked | pbqp-023 |
+| [pbqp-025](tasks/025-add-decisions-the-search-state-and-replay.md) | Add decisions, the search state and replay | exact | blocked | pbqp-024 |
+| [pbqp-026](tasks/026-add-dfs-branch-and-bound.md) | Add DFS branch and bound | exact | blocked | pbqp-025, pbqp-010, pbqp-011, pbqp-012 |
+| [pbqp-027](tasks/027-run-the-exact-solver-from-the-harness-and-cli.md) | Run the exact solver from the harness and CLI | exact | blocked | pbqp-026, pbqp-020 |
+| [pbqp-028](tasks/028-cross-check-the-exact-solver-against-toulbar2.md) | Cross-check the exact solver against toulbar2 | exact | blocked | pbqp-027 |
+| [pbqp-029](tasks/029-promote-the-exact-solver-to-preview.md) | Promote the exact solver to preview | exact | blocked | pbqp-028 |
+| [pbqp-030](tasks/030-expose-the-exact-solver-in-python-and-c.md) | Expose the exact solver in Python and C++ | exact | blocked | pbqp-029, pbqp-022 |
+| [pbqp-031](tasks/031-measure-rii-during-search.md) | Measure RII during search | exact | blocked | pbqp-027 |
