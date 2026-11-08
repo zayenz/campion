@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-019"
 key = "rn-heuristic"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -27,13 +27,23 @@ See RN, early and late decision in the Terms and D10 in `.zdev/pbqp/brief.md`, a
 
 ## Done when
 
-- [ ] Every solution the heuristic returns passes the checker, and its reported cost equals the checker's cost.
-- [ ] On instances that reductions solve without RN, the result is `Optimal` and matches brute force, and an instance that reductions alone prove infinite reports `Infeasible`.
-- [ ] A heuristic that reaches an infinite-cost assignment after an RN step reports `Unknown`, never an infinite-cost solution.
-- [ ] Each named configuration and the max-degree rule are selectable, and two runs with the same configuration give identical results.
-- [ ] Unit tests check the LLVM rule's choice on hand-built graphs where conservative allocatability and spill cost disagree, and where two nodes have equal spill cost and different degrees.
+- [x] Every solution the heuristic returns passes the checker, and its reported cost equals the checker's cost.
+- [x] On instances that reductions solve without RN, the result is `Optimal` and matches brute force, and an instance that reductions alone prove infinite reports `Infeasible`.
+- [x] A heuristic that reaches an infinite-cost assignment after an RN step reports `Unknown`, never an infinite-cost solution.
+- [x] Each named configuration and the max-degree rule are selectable, and two runs with the same configuration give identical results.
+- [x] Unit tests check the LLVM rule's choice on hand-built graphs where conservative allocatability and spill cost disagree, and where two nodes have equal spill cost and different degrees.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added heuristic::solve, RN with late or early decision and LLVM, ratio or max-degree node selection, run after exact reductions, with backpropagation; status is Unknown after any RN step and never reports an infinite-cost solution.
+
+Validation:
+
+- just check
+- just msrv
+- independent verification pass (codex gpt-6.1-sol, focused recheck after three corrections)

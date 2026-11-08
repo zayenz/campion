@@ -58,14 +58,14 @@ pub(crate) enum EventKind<'e, C> {
     EdgeCreated {
         edge: GraphEdge,
     },
-    /// A reduction eliminated a node. `domain` is its live options then, from
-    /// which backpropagation chooses, and the elimination names the rule, the
-    /// node, the disconnected edges and neighbours that the choice reads, and
-    /// the edges it produced. `produced` gives those edges' endpoints and
+    /// A reduction or an RN step eliminated a node. `domain` is its live
+    /// options then, from which backpropagation chooses, and the elimination
+    /// names the rule, the node, the disconnected edges and neighbours that
+    /// the choice reads, and the edges it produced. `produced` gives those edges' endpoints and
     /// normalised matrices, which name the neighbours that the produced
     /// edges join, such as the other neighbours of a node that RM merged.
     NodeEliminated {
-        elimination: Elimination,
+        elimination: &'e Elimination,
         domain: &'e Bitset,
         produced: ProducedEdges<'e, C>,
     },
@@ -181,7 +181,7 @@ impl<C: Clone + 'static> Observer<C> for Recorder<C> {
                 produced,
             } => Recorded::NodeEliminated {
                 worker,
-                elimination,
+                elimination: elimination.clone(),
                 domain: domain.clone(),
                 produced: produced
                     .iter()

@@ -8,7 +8,6 @@ use crate::model::Matrix;
 /// The summaries that follow LLVM's `MatrixMetadata` ignore row 0 and column 0,
 /// which are the spill options in register allocation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code, reason = "the working state and its reductions read the metadata")]
 pub(crate) struct MatrixMetadata {
     /// For each row, the columns whose entry is ∞.
     pub(crate) row_infinities: Vec<Bitset>,

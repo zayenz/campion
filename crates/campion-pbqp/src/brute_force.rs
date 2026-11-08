@@ -62,7 +62,7 @@ pub fn solve<C: Cost>(instance: &Instance<C>, limits: Limits) -> Result<Report<C
         if limits.is_reached_by(&statistics) {
             break false;
         }
-        let cost = total_cost(instance, &options);
+        let cost = instance.total_cost(&options);
         statistics.nodes += 1;
         if cost < best_cost {
             best_cost = cost;
@@ -111,22 +111,6 @@ fn refuse_too_many_assignments(domain_sizes: &[usize]) -> Result<(), TooManyAssi
             .ok_or(TooManyAssignments)?;
     }
     Ok(())
-}
-
-/// Returns the cost of a complete assignment, which is infinite if it makes a
-/// forbidden choice.
-///
-/// The checker recomputes this sum with its own code, on purpose. Both add in
-/// the same order, so that an `f64` cost passes its exact comparison.
-fn total_cost<C: Cost>(instance: &Instance<C>, options: &[usize]) -> C {
-    let node_total = zip(instance.nodes(), options).fold(C::ZERO, |total, (node, &option)| {
-        total.plus(instance.vector(node.original_costs())[option])
-    });
-    instance.edges().iter().fold(node_total, |total, edge| {
-        let row = options[edge.first().index()];
-        let col = options[edge.second().index()];
-        total.plus(instance.matrix(edge.original_matrix()).cost(row, col))
-    })
 }
 
 /// Moves `options` to the next assignment in lexicographic order. Returns

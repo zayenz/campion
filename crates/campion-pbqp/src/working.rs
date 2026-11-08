@@ -438,6 +438,29 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         }
     }
 
+    /// Returns the most options of the entry's node that one option of the
+    /// neighbour forbids in the normalised matrix of the entry's edge, leaving
+    /// out option 0 at both ends, live or not: LLVM's worst row or column.
+    pub(crate) fn denied_options(&self, entry: Adjacent) -> usize {
+        let metadata = self.view(entry.edge).metadata;
+        match entry.side {
+            Side::First => metadata.worst_col,
+            Side::Second => metadata.worst_row,
+        }
+    }
+
+    /// Returns the options of the entry's node, other than option 0, that
+    /// some option of the neighbour other than option 0 forbids in the
+    /// normalised matrix of the entry's edge, live or not: LLVM's unsafe rows
+    /// or columns.
+    pub(crate) fn unsafe_options(&self, entry: Adjacent) -> &Bitset {
+        let metadata = self.view(entry.edge).metadata;
+        match entry.side {
+            Side::First => &metadata.unsafe_rows,
+            Side::Second => &metadata.unsafe_cols,
+        }
+    }
+
     /// Moves `amount` from `edge` into the unary cost of `option` at its
     /// `side` endpoint.
     ///
@@ -597,20 +620,20 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             self.domains[node.0].count() > 0,
             "an eliminated node has no live options"
         );
-        self.eliminations.push(elimination);
-        self.eliminated.insert(node.0);
-        self.trail.push(Change::NodeEliminated);
-        // The event borrows the domain and the produced edges, so it cannot
-        // go through `emit`. Only reductions create edges, so produced edges
-        // are created ones.
+        // Only reductions create edges, so produced edges are created ones.
         let produced = match elimination.produced() {
             Some(edges) => &self.created[edges.first.0 - self.merged.edges.len()..][..edges.count],
             None => &[],
         };
+        self.eliminations.push(elimination);
+        self.eliminated.insert(node.0);
+        self.trail.push(Change::NodeEliminated);
+        // The event borrows the entry, the domain and the produced edges, so
+        // it cannot go through `emit`.
         self.observer.observe(Event {
             worker: self.worker,
             kind: EventKind::NodeEliminated {
-                elimination,
+                elimination: self.eliminations.last().expect("the entry was just pushed"),
                 domain: &self.domains[node.0],
                 produced: ProducedEdges(produced),
             },

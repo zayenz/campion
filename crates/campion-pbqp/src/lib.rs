@@ -30,7 +30,10 @@
 //! [`Assignment`]. It is also the family's oracle. `Instance` implements
 //! [`SolutionChecker`](campion_core::SolutionChecker), which recomputes a
 //! claimed solution from the original tables without using any solver and
-//! reports each problem as a [`Violation`]. The `generators` feature adds
+//! reports each problem as a [`Violation`]. [`heuristic::solve`] quickly finds
+//! a solution of a large instance with the RN heuristic of LLVM's PBQP
+//! register allocator, or one of its variants; it proves optimality only when
+//! the reductions alone solve the instance. The `generators` feature adds
 //! seeded instance generators.
 //!
 //! The default `formats` feature adds [`formats::pbqp`], which reads and writes
@@ -51,16 +54,17 @@ mod check;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod heuristic;
 mod intern;
 mod metadata;
 mod model;
-#[allow(dead_code, reason = "the heuristic and search solvers build on the reductions")]
+#[allow(dead_code, reason = "search will run `reduce` on its working graphs")]
 mod reduction;
 #[cfg(feature = "runner")]
 pub mod runner;
 #[allow(
     dead_code,
-    reason = "reductions and solvers build on the working graph and its EPT kernel"
+    reason = "search and proof logging build on the trail, the observer and its events"
 )]
 mod working;
 

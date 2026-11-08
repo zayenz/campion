@@ -12,15 +12,15 @@ use campion_core::Cost;
 use super::{Adjacent, GraphEdge, Observer, WorkingGraph};
 use crate::model::NodeId;
 
-/// A node that a reduction eliminated, and how.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A node that a reduction or an RN step eliminated, and how.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Elimination {
     pub(crate) node: NodeId,
     pub(crate) rule: EliminationRule,
 }
 
-/// The reduction that eliminated a node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The reduction or RN step that eliminated a node.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum EliminationRule {
     /// R0: the node had no live edges.
     DegreeZero,
@@ -46,6 +46,16 @@ pub(crate) enum EliminationRule {
     /// edge's costs at the node's determined option to the costs of the
     /// replaced edge.
     Merge { used: Adjacent, produced: CreatedEdges },
+    /// Late-decision RN: the step disconnected the node's live edges, `used`,
+    /// without moving their costs, which stay on the disconnected edges until
+    /// backpropagation chooses the node's option from them. This is not a
+    /// reduction: the graph no longer charges those costs, so it relaxes the
+    /// problem.
+    LateDecision { used: Box<[Adjacent]> },
+    /// Early-decision RN: the step removed every live option of the node but
+    /// one, then folded each live edge, `used`, into its neighbour as RI does.
+    /// This is not a reduction: it restricts the problem to the chosen option.
+    EarlyDecision { used: Box<[Adjacent]> },
 }
 
 /// The `count` consecutive edges from `first` that one elimination created.
@@ -69,13 +79,17 @@ impl Elimination {
             EliminationRule::DegreeZero => &[],
             EliminationRule::DegreeOne { used } | EliminationRule::Merge { used, .. } => slice::from_ref(used),
             EliminationRule::DegreeTwo { used, .. } => used,
+            EliminationRule::LateDecision { used } | EliminationRule::EarlyDecision { used } => used,
         }
     }
 
     /// Returns the edges that the elimination created.
     pub(crate) fn produced(&self) -> Option<CreatedEdges> {
         match self.rule {
-            EliminationRule::DegreeZero | EliminationRule::DegreeOne { .. } => None,
+            EliminationRule::DegreeZero
+            | EliminationRule::DegreeOne { .. }
+            | EliminationRule::LateDecision { .. }
+            | EliminationRule::EarlyDecision { .. } => None,
             EliminationRule::DegreeTwo { produced, .. } => Some(CreatedEdges {
                 first: produced,
                 count: 1,
@@ -95,7 +109,11 @@ impl<C: Cost, Obs: Observer<C>> WorkingGraph<'_, C, Obs> {
     /// reparametrised costs of the edges it used, given the options of their
     /// neighbours, and the lowest such option on a tie (D18). The result stays
     /// within the domains, and costs c₀ plus the cost of the other nodes'
-    /// options under the live edges, so it is optimal when they are.
+    /// options under the live edges, so it is optimal when they are. That
+    /// holds only while every elimination is a reduction: a late-decision RN
+    /// step disconnects edges without moving their costs, and for it
+    /// backpropagation is only LLVM's heuristic recovery, whose result may
+    /// cost more, even ∞.
     ///
     /// # Panics
     ///

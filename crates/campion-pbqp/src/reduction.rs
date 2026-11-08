@@ -49,99 +49,125 @@ pub(crate) struct Wipeout {
 /// Applies RE, R0, RI, RII and RM until none applies, or until a rule empties
 /// a domain.
 ///
-/// The order is fixed (D18). Every live edge and every node starts on a FIFO
-/// queue in id order. Edges go first: a queued edge that RE applies to is
-/// disconnected and its endpoints are queued. With no edge queued, the next
-/// node gets R0, RI or RII if its degree is zero, one or two, and RM if its
-/// degree is higher and a neighbour determines it. RI and RM queue the
-/// neighbour, and RII and RM each edge they created and its endpoints. When
-/// RI or RM removes options of the neighbour, they also queue its edges and
-/// its neighbours, to which RE or RM can then apply. A rule's condition is checked when its
-/// edge or node leaves the queue.
+/// Every live edge and every node starts on the queues of a [`Reducer`] in id
+/// order, which then runs to the end.
 ///
 /// On a [`Wipeout`] the graph is left partly reduced, and the caller can undo
 /// to a mark taken before.
 pub(crate) fn reduce<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>) -> Result<(), Wipeout> {
-    let mut queues = Queues {
-        edges: Worklist::full(graph.edge_count()),
-        nodes: Worklist::full(graph.node_count()),
-    };
-    loop {
-        if let Some(index) = queues.edges.pop() {
-            let edge = GraphEdge::new(index);
-            if graph.is_live(edge) && remove_independent_edge(graph, edge) {
-                queues.push_endpoints(graph, edge);
-            }
-        } else if let Some(index) = queues.nodes.pop() {
-            let node = NodeId::new(index);
-            if graph.is_eliminated(node) {
-                continue;
-            }
-            match graph.degree(node) {
-                0 => eliminate_degree_zero(graph, node)?,
-                1 => {
-                    let used = graph.adjacent(node)[0];
-                    let options = graph.domain(used.neighbour).count();
-                    eliminate_degree_one(graph, node, used)?;
-                    queues.push_folded_into(graph, used.neighbour, options);
-                }
-                2 => {
-                    let produced = eliminate_degree_two(graph, node)?;
-                    queues.push_created(graph, produced);
-                }
-                _ => {
-                    let Some(used) = determining_edge(graph, node) else {
-                        continue;
-                    };
-                    let options = graph.domain(used.neighbour).count();
-                    let produced = merge_into_neighbour(graph, node, used)?;
-                    queues.push_folded_into(graph, used.neighbour, options);
-                    for edge in produced.iter() {
-                        queues.push_created(graph, edge);
-                    }
-                }
-            }
-        } else {
-            return Ok(());
-        }
-    }
+    Reducer::new(graph).run(graph)
 }
 
-/// The edges and nodes whose rules [`reduce`] still has to check.
-struct Queues {
+/// The edges and nodes whose rules still have to be checked, on FIFO queues.
+///
+/// A caller that changes the graph between runs, as an RN step does, queues
+/// the nodes it affected, so the next run checks only those and what their
+/// rules then affect.
+pub(crate) struct Reducer {
     edges: Worklist,
     nodes: Worklist,
 }
 
-impl Queues {
+impl Reducer {
+    /// Queues every edge and every node of `graph` in id order.
+    pub(crate) fn new<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Self {
+        Self {
+            edges: Worklist::full(graph.edge_count()),
+            nodes: Worklist::full(graph.node_count()),
+        }
+    }
+
+    /// Applies RE, R0, RI, RII and RM to the queued edges and nodes until the
+    /// queues are empty, or until a rule empties a domain.
+    ///
+    /// The order is fixed (D18). Edges go first: a queued edge that RE applies
+    /// to is disconnected and its endpoints are queued. With no edge queued,
+    /// the next node gets R0, RI or RII if its degree is zero, one or two, and
+    /// RM if its degree is higher and a neighbour determines it. RI and RM
+    /// queue the neighbour, and RII and RM each edge they created and its
+    /// endpoints. When RI or RM removes options of the neighbour, they also
+    /// queue its edges and its neighbours, to which RE or RM can then apply. A
+    /// rule's condition is checked when its edge or node leaves the queue.
+    ///
+    /// On a [`Wipeout`] the graph is left partly reduced.
+    pub(crate) fn run<C: Cost, Obs: Observer<C>>(
+        &mut self,
+        graph: &mut WorkingGraph<'_, C, Obs>,
+    ) -> Result<(), Wipeout> {
+        loop {
+            if let Some(index) = self.edges.pop() {
+                let edge = GraphEdge::new(index);
+                if graph.is_live(edge) && remove_independent_edge(graph, edge) {
+                    self.push_endpoints(graph, edge);
+                }
+            } else if let Some(index) = self.nodes.pop() {
+                let node = NodeId::new(index);
+                if graph.is_eliminated(node) {
+                    continue;
+                }
+                match graph.degree(node) {
+                    0 => eliminate_degree_zero(graph, node)?,
+                    1 => {
+                        let used = graph.adjacent(node)[0];
+                        let options = graph.domain(used.neighbour).count();
+                        eliminate_degree_one(graph, node, used)?;
+                        self.push_folded_into(graph, used.neighbour, options);
+                    }
+                    2 => {
+                        let produced = eliminate_degree_two(graph, node)?;
+                        self.push_created(graph, produced);
+                    }
+                    _ => {
+                        let Some(used) = determining_edge(graph, node) else {
+                            continue;
+                        };
+                        let options = graph.domain(used.neighbour).count();
+                        let produced = merge_into_neighbour(graph, node, used)?;
+                        self.push_folded_into(graph, used.neighbour, options);
+                        for edge in produced.iter() {
+                            self.push_created(graph, edge);
+                        }
+                    }
+                }
+            } else {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Queues `node`, unless it is already queued.
+    pub(crate) fn push_node(&mut self, node: NodeId) {
+        self.nodes.push(node.index());
+    }
+
+    /// Queues `node`, into which an edge was folded. If the node has fewer
+    /// than `options` live options now, also queues its edges and neighbours,
+    /// to which RE or RM can then apply.
+    pub(crate) fn push_folded_into<C: Cost, Obs: Observer<C>>(
+        &mut self,
+        graph: &WorkingGraph<'_, C, Obs>,
+        node: NodeId,
+        options: usize,
+    ) {
+        self.push_node(node);
+        if graph.domain(node).count() < options {
+            for entry in graph.adjacent(node) {
+                self.edges.push(entry.edge.index());
+                self.push_node(entry.neighbour);
+            }
+        }
+    }
+
     fn push_endpoints<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge) {
         let (first, second) = graph.endpoints(edge);
-        self.nodes.push(first.index());
-        self.nodes.push(second.index());
+        self.push_node(first);
+        self.push_node(second);
     }
 
     /// Queues `edge`, which a rule created, and its endpoints.
     fn push_created<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge) {
         self.edges.push(edge.index());
         self.push_endpoints(graph, edge);
-    }
-
-    /// Queues `node`, into which a rule folded an edge. If the node has fewer
-    /// than `options` live options now, also queues its edges and neighbours,
-    /// to which RE or RM can then apply.
-    fn push_folded_into<C: Cost, Obs: Observer<C>>(
-        &mut self,
-        graph: &WorkingGraph<'_, C, Obs>,
-        node: NodeId,
-        options: usize,
-    ) {
-        self.nodes.push(node.index());
-        if graph.domain(node).count() < options {
-            for entry in graph.adjacent(node) {
-                self.edges.push(entry.edge.index());
-                self.nodes.push(entry.neighbour.index());
-            }
-        }
     }
 }
 
@@ -205,10 +231,7 @@ fn eliminate_degree_one<C: Cost, Obs: Observer<C>>(
     used: Adjacent,
 ) -> Result<(), Wipeout> {
     remove_infinite_unary(graph, node)?;
-    match used.side {
-        Side::First => fold_into_neighbour::<_, _, AtFirst>(graph, node, used),
-        Side::Second => fold_into_neighbour::<_, _, AtSecond>(graph, node, used),
-    }
+    fold_into_neighbour(graph, node, used);
     graph.disconnect(used.edge);
     graph.eliminate(Elimination {
         node,
@@ -220,14 +243,26 @@ fn eliminate_degree_one<C: Cost, Obs: Observer<C>>(
     Ok(())
 }
 
-/// Moves the live unary costs of `node` into `used`, its edge at side
-/// `O`, then the least cost of each live option of the neighbour over the
+/// Moves the live unary costs of `node` into `used`, a live edge of the
+/// node, then the least cost of each live option of the neighbour over the
 /// edge into the neighbour. An option of the neighbour whose costs are all ∞
-/// is removed instead.
+/// is removed instead. The live unary costs of `node` must be finite.
 ///
 /// Afterwards the live unary costs of `node` are zero, and every live option
 /// of the neighbour costs zero with some live option of `node`.
-fn fold_into_neighbour<C: Cost, Obs: Observer<C>, O: Orientation>(
+pub(crate) fn fold_into_neighbour<C: Cost, Obs: Observer<C>>(
+    graph: &mut WorkingGraph<'_, C, Obs>,
+    node: NodeId,
+    used: Adjacent,
+) {
+    match used.side {
+        Side::First => fold_oriented::<_, _, AtFirst>(graph, node, used),
+        Side::Second => fold_oriented::<_, _, AtSecond>(graph, node, used),
+    }
+}
+
+/// [`fold_into_neighbour`] for an edge read from the node's side `O`.
+fn fold_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
     graph: &mut WorkingGraph<'_, C, Obs>,
     node: NodeId,
     used: Adjacent,
@@ -381,10 +416,7 @@ fn merge_into_neighbour<C: Cost, Obs: Observer<C>>(
 ) -> Result<CreatedEdges, Wipeout> {
     remove_infinite_unary(graph, node)?;
     let target = used.neighbour;
-    match used.side {
-        Side::First => fold_into_neighbour::<_, _, AtFirst>(graph, node, used),
-        Side::Second => fold_into_neighbour::<_, _, AtSecond>(graph, node, used),
-    }
+    fold_into_neighbour(graph, node, used);
     graph.disconnect(used.edge);
     if graph.domain(target).count() == 0 {
         return Err(Wipeout { node: target });
@@ -516,7 +548,7 @@ fn replace_edges<C: Cost, Obs: Observer<C>>(
 
 /// Removes the live options of `node` whose unary cost is ∞, which no cost
 /// move may carry. Returns a [`Wipeout`] if none is left.
-fn remove_infinite_unary<C: Cost, Obs: Observer<C>>(
+pub(crate) fn remove_infinite_unary<C: Cost, Obs: Observer<C>>(
     graph: &mut WorkingGraph<'_, C, Obs>,
     node: NodeId,
 ) -> Result<(), Wipeout> {
@@ -532,7 +564,7 @@ fn remove_infinite_unary<C: Cost, Obs: Observer<C>>(
 }
 
 /// Returns the lowest of `costs`, or ∞ if there are none.
-fn lowest<C: Cost>(costs: impl Iterator<Item = C>) -> C {
+pub(crate) fn lowest<C: Cost>(costs: impl Iterator<Item = C>) -> C {
     costs.fold(C::INFINITY, |lowest, cost| if cost < lowest { cost } else { lowest })
 }
 
@@ -928,7 +960,10 @@ mod tests {
                         prop_assert_ne!(other, elimination.node);
                     }
                 }
-                EliminationRule::DegreeZero | EliminationRule::DegreeOne { .. } => {}
+                EliminationRule::DegreeZero
+                | EliminationRule::DegreeOne { .. }
+                | EliminationRule::LateDecision { .. }
+                | EliminationRule::EarlyDecision { .. } => {}
             }
         }
         Ok(())
@@ -1012,9 +1047,9 @@ mod tests {
         let expected = [degree_one(0, 1, 0), degree_one(1, 2, 1), degree_zero(2), degree_zero(3)];
         let events: Vec<_> = expected
             .iter()
-            .map(|&elimination| Recorded::NodeEliminated {
+            .map(|elimination| Recorded::NodeEliminated {
                 worker: WORKER,
-                elimination,
+                elimination: elimination.clone(),
                 domain: full_domain(2),
                 produced: Vec::new(),
             })
@@ -1225,7 +1260,7 @@ mod tests {
 
         reduce(&mut graph).unwrap();
 
-        let first = graph.eliminations()[0];
+        let first = &graph.eliminations()[0];
         assert_eq!(first.node, NodeId::new(0));
         assert!(matches!(first.rule, EliminationRule::Merge { used, .. } if used.neighbour == NodeId::new(1)));
         let mut assignment = vec![0; 4];

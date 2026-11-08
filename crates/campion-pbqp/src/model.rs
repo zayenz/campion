@@ -1,3 +1,5 @@
+use std::iter::zip;
+
 use campion_core::Cost;
 
 use crate::metadata::MatrixMetadata;
@@ -239,7 +241,6 @@ impl<C: Cost> Instance<C> {
     }
 
     /// Returns the metadata of the matrix `id`.
-    #[allow(dead_code, reason = "the working state and its reductions read the metadata")]
     pub(crate) fn metadata(&self, id: MatrixId) -> &MatrixMetadata {
         &self.metadata[id.0]
     }
@@ -268,5 +269,23 @@ impl<C: Cost> Instance<C> {
     /// times 10 to this power. It is zero unless the caller set it.
     pub fn digits(&self) -> u32 {
         self.digits
+    }
+
+    /// Returns the cost of a complete assignment over the original tables,
+    /// which is infinite if it makes a forbidden choice. Solvers report it as
+    /// their solution's cost.
+    ///
+    /// It adds the nodes' costs and then the edges' costs, each in id order.
+    /// The checker recomputes this sum with its own code, on purpose. Both add
+    /// in the same order, so that an `f64` cost passes its exact comparison.
+    pub(crate) fn total_cost(&self, options: &[usize]) -> C {
+        let node_total = zip(&self.nodes, options).fold(C::ZERO, |total, (node, &option)| {
+            total.plus(self.vector(node.original_costs())[option])
+        });
+        self.edges.iter().fold(node_total, |total, edge| {
+            let row = options[edge.first().index()];
+            let col = options[edge.second().index()];
+            total.plus(self.matrix(edge.original_matrix()).cost(row, col))
+        })
     }
 }
