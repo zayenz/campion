@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_path_search::dag_paths`, reached through the
 facade as `campion::path_search::dag_paths`, and its id in run records is
 `path-search.dag_paths`. Python reaches it as `campion.path_search.dag_shortest_paths` and
-`dag_longest_paths`. It has no C++ interface yet.
+`dag_longest_paths`, and C++ as `campion::path_search::dag_shortest_paths` and
+`dag_longest_paths`.
 
 ## What it does
 
@@ -220,6 +221,54 @@ is NaN or negative infinity, a source the graph lacks, or weights past the [Rang
 A node id outside 32 bits, a negative source and an array that is not one-dimensional do
 too. Another dtype raises `TypeError`, as does a `graph` of neither kind. The solve releases
 the GIL and runs to completion.
+
+## C++
+
+`campion::path_search::dag_shortest_paths` and `dag_longest_paths` take the `Digraph` or
+`Graph` of `campion/graph` directly, with a weight per edge and a source. This is the
+instance of the Rust example, with `double` weights:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/Float64LongestPathsOutcome.hpp>
+#include <campion/path_search/free_functions.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// Node 0 reaches node 2 directly, or through node 1. Node 3 reaches nothing.
+const std::array<uint32_t, 3> sources{1, 0, 0};
+const std::array<uint32_t, 3> targets{2, 1, 2};
+const std::array<double, 3> weights{-4.0, 3.0, 1.0};
+
+auto digraph = graph::Digraph::create(4, sources, targets).ok().value();
+auto longest = path_search::dag_longest_paths(*digraph, weights, 0).ok().value();
+// longest->status() is PathStatus::Optimal, longest->lengths() holds 0, 3, 1 and
+// negative infinity, and longest->parents() -1, 1, 2 and -1.
+```
+
+A node id counts from zero, as every id in `campion::graph` does, so the source is one less
+than the command line's `--source`. An `int64_t` weight span returns `Int64` results, and a
+`double` span `Float64` ones, and nothing is converted implicitly. An infinite weight is
+`graph::INF` in an `int64_t` span and `std::numeric_limits<double>::infinity()` in a
+`double` span. No call keeps a span.
+
+`dag_shortest_paths` returns a shortest-paths outcome, as on [Bellman-Ford's
+page](path-search-bellman-ford.md#c), and `dag_longest_paths` a longest-paths outcome, whose
+`lengths()` hold Rust's lengths and whose `parents()` are `int64_t` edge ids, with -1 for
+none. Rust's `None` for a node the source cannot reach becomes negative infinity:
+`-graph::INF` in `int64_t` and `-std::numeric_limits<double>::infinity()` in `double`, below
+every length the range allows. Either `status()` is a `PathStatus`. If the graph has a cycle
+of finite edges, it is `Cycle`, and only `cycle_start()` and `cycle_edges()` have meaning:
+Rust's cycle, as `uint32_t` ids in cycle order. A `Graph` with any edge of finite weight has
+one, there and back. The spans stay valid while the outcome lives. The results match Rust's
+exactly. These solves have no workspace in Rust, so C++ has none either, and no checker, so
+to check a result, use the Rust one.
+
+Each refusal is an error result rather than an exception, a `path_search::PathError`:
+`WeightCount`, `InvalidWeight`, `UnknownSource` and `Overflow` as on [Dijkstra's
+page](path-search-dijkstra.md#c), with negative weights allowed, and `Panic` for a bug. The
+solve runs to completion.
 
 ## Measured results
 

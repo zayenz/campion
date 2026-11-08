@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_path_search::contraction_hierarchy`, reached
 through the facade as `campion::path_search::contraction_hierarchy`, and its id in run
 records is `path-search.contraction_hierarchy`. Python reaches it as
-`campion.path_search.ContractionHierarchy`. It has no C++ interface yet.
+`campion.path_search.ContractionHierarchy`, and C++ as
+`campion::path_search::ContractionHierarchy` and `QueryWorkspace`.
 
 ## What it does
 
@@ -176,6 +177,64 @@ Everything that Rust refuses raises `ValueError`: the wrong number of weights, a
 weight, weights past the [Range](#range), a hierarchy of too many arcs, or a query node the
 graph lacks. A node id outside 32 bits and an array that is not one-dimensional do too. The
 build and each query release the GIL and run to completion.
+
+## C++
+
+`campion::path_search::ContractionHierarchy::create` builds a hierarchy from the `Digraph`
+of `campion/graph` and its weights, and a `QueryWorkspace` answers a source and a target in
+it. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/ContractionHierarchy.hpp>
+#include <campion/path_search/QueryWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// A path 0 → 1 → 2 → 3 with a heavier arc from 0 straight to 3.
+const std::array<uint32_t, 4> sources{0, 1, 2, 0};
+const std::array<uint32_t, 4> targets{1, 2, 3, 3};
+const std::array<int64_t, 4> weights{1, 1, 1, 5};
+
+auto digraph = graph::Digraph::create(4, sources, targets).ok().value();
+auto hierarchy = path_search::ContractionHierarchy::create(*digraph, weights).ok().value();
+auto workspace = path_search::QueryWorkspace::create();
+
+auto status = workspace->query(*hierarchy, 0, 3).ok().value();
+// status is QueryStatus::Reached, workspace->distance() is 3, and
+// workspace->path() holds 0, 1 and 2.
+status = workspace->query(*hierarchy, 3, 0).ok().value();
+// status is QueryStatus::Unreachable, workspace->distance() is graph::INF, and
+// workspace->path() is empty.
+```
+
+The weights must be an `int64_t` span, as in Rust, and an infinite weight is `graph::INF`.
+Node ids count from zero. The hierarchy is built once and never changes, and `node_count()`
+and `shortcut_count()` are as in Rust.
+
+`query` returns a `QueryStatus`. After `Reached`, `distance()` is the distance and `path()`
+the edges of a shortest path, as `uint32_t` ids from the source to the target. After
+`Unreachable`, `distance()` is `graph::INF` and `path()` is empty. The span stays valid until
+the next query. The workspace is Rust's `QueryWorkspace`: once it has answered a query on a
+hierarchy, a query on that hierarchy, or on one with no more nodes and no more arcs,
+allocates nothing, and a refusal keeps the previous answer. A query only reads the
+hierarchy, so several workspaces may query one hierarchy at once, from several threads. The
+results match Rust's exactly. C++ has no `check_query`, so to check a path, use the Rust
+one.
+
+Each refusal is an error result rather than an exception, a `path_search::PathError`:
+
+- `WeightCount`: the weight span does not have one weight per edge.
+- `NegativeWeight`: a weight is below zero.
+- `Overflow`: weights past the [Range](#range).
+- `TooManyArcs`: the hierarchy would need more arcs than a `uint32_t` counts.
+- `UnknownNode`: a query's source or target is not below the node count.
+- `Panic`: Campion panicked, which is a bug. A workspace's answer has no meaning until its
+  next query.
+
+`Digraph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The build and each query run to completion.
 
 ## Measured results
 

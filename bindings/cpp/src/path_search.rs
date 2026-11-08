@@ -1,0 +1,734 @@
+//! The `campion::path_search` part of the bridge.
+//!
+//! Every solve takes the opaque `Digraph` or `Graph` of `campion::graph`. Node and edge
+//! ids cross as `uint32_t` values, and a parent edge as an `int64_t` id, with -1 for
+//! none, as Python gives it. Each cost type has its own result types, and each solve is
+//! overloaded on the weight span. The contraction hierarchy takes `int64_t` weights only,
+//! as in Rust.
+//!
+//! Every result is the one Rust computes, by the same arithmetic in the same order, so it
+//! matches Rust's exactly for both cost types. On `i64` it is exact. On `f64` it rounds
+//! as Rust's does: a distance is then the least sum along a path in the arithmetic of
+//! `f64`, and the pages say when it equals the exact distance. Bellman-Ford and the
+//! all-pairs solves return a result only once it passes Rust's check in that arithmetic,
+//! and `Rounding` otherwise.
+
+use campion_core::Cost;
+use campion_graph::EdgeId;
+use campion_path_search::all_pairs::{self, AllPairsError};
+use campion_path_search::bellman_ford::{self, Rounding};
+use campion_path_search::contraction_hierarchy::{HierarchyError, UnknownNode};
+use campion_path_search::dag_paths;
+use campion_path_search::dijkstra::NegativeWeight;
+use campion_path_search::single_source::{self, Cycle, Instance, NegativeCycle};
+
+impl From<single_source::PathError> for ffi::PathError {
+    fn from(error: single_source::PathError) -> Self {
+        use single_source::PathError as Refusal;
+
+        match error {
+            Refusal::WeightCount { .. } => Self::WeightCount,
+            Refusal::InvalidWeight { .. } => Self::InvalidWeight,
+            Refusal::UnknownSource { .. } => Self::UnknownSource,
+            Refusal::Overflow => Self::Overflow,
+        }
+    }
+}
+
+impl From<NegativeWeight> for ffi::PathError {
+    fn from(_: NegativeWeight) -> Self {
+        Self::NegativeWeight
+    }
+}
+
+impl From<Rounding> for ffi::PathError {
+    fn from(_: Rounding) -> Self {
+        Self::Rounding
+    }
+}
+
+impl From<AllPairsError> for ffi::PathError {
+    fn from(error: AllPairsError) -> Self {
+        match error {
+            AllPairsError::TooLarge { .. } => Self::TooLarge,
+            AllPairsError::Rounding => Self::Rounding,
+        }
+    }
+}
+
+impl From<HierarchyError> for ffi::PathError {
+    fn from(error: HierarchyError) -> Self {
+        match error {
+            HierarchyError::Path(error) => error.into(),
+            HierarchyError::NegativeWeight(error) => error.into(),
+            HierarchyError::TooManyArcs => Self::TooManyArcs,
+        }
+    }
+}
+
+impl From<UnknownNode> for ffi::PathError {
+    fn from(_: UnknownNode) -> Self {
+        Self::UnknownNode
+    }
+}
+
+/// Returns a parent edge as the `int64_t` id C++ reads, or -1 for none.
+fn parent_id(parent: &Option<EdgeId>) -> i64 {
+    parent.map_or(-1, |edge| edge.index() as i64)
+}
+
+/// Copies `parents` into `buffer`, whose room a later copy of no more parents reuses.
+fn copy_parents(buffer: &mut Vec<i64>, parents: &[Option<EdgeId>]) {
+    buffer.clear();
+    buffer.extend(parents.iter().map(parent_id));
+}
+
+/// A cost type whose longest paths cross the bridge.
+trait LengthCost: Cost {
+    /// The length of a node that no longest path reaches, which is below every length.
+    const UNREACHED: Self;
+}
+
+impl LengthCost for i64 {
+    const UNREACHED: Self = -<i64 as Cost>::INFINITY;
+}
+
+impl LengthCost for f64 {
+    const UNREACHED: Self = f64::NEG_INFINITY;
+}
+
+/// The outcome of a solve that gives paths or a cycle: a value and a parent per node, or
+/// per pair of nodes, after `Optimal`, and the cycle after `NegativeCycle` or `Cycle`.
+struct PathsOutcome<C> {
+    status: ffi::PathStatus,
+    values: Vec<C>,
+    parents: Vec<i64>,
+    cycle_start: u32,
+    cycle_edges: Vec<u32>,
+}
+
+impl<C> PathsOutcome<C> {
+    fn optimal(values: Vec<C>, parents: &[Option<EdgeId>]) -> Self {
+        Self {
+            status: ffi::PathStatus::Optimal,
+            values,
+            parents: parents.iter().map(parent_id).collect(),
+            cycle_start: 0,
+            cycle_edges: Vec::new(),
+        }
+    }
+
+    fn with_cycle(status: ffi::PathStatus, start: campion_graph::NodeId, edges: &[EdgeId]) -> Self {
+        Self {
+            status,
+            values: Vec::new(),
+            parents: Vec::new(),
+            cycle_start: start.index() as u32,
+            cycle_edges: edges.iter().map(|edge| edge.index() as u32).collect(),
+        }
+    }
+
+    fn negative_cycle(cycle: &NegativeCycle) -> Self {
+        Self::with_cycle(ffi::PathStatus::NegativeCycle, cycle.start, &cycle.edges)
+    }
+
+    fn cycle(cycle: &Cycle) -> Self {
+        Self::with_cycle(ffi::PathStatus::Cycle, cycle.start, &cycle.edges)
+    }
+}
+
+fn solve_bellman_ford<C: Cost>(instance: &Instance<'_, C>) -> Result<PathsOutcome<C>, ffi::PathError> {
+    Ok(match bellman_ford::shortest_paths(instance)? {
+        bellman_ford::ShortestPathsOutcome::Optimal(paths) => PathsOutcome::optimal(paths.distances, &paths.parents),
+        bellman_ford::ShortestPathsOutcome::Infeasible { cycle } => PathsOutcome::negative_cycle(&cycle),
+    })
+}
+
+fn solve_dag_shortest<C: Cost>(instance: &Instance<'_, C>) -> PathsOutcome<C> {
+    match dag_paths::shortest_paths(instance) {
+        Ok(paths) => PathsOutcome::optimal(paths.distances, &paths.parents),
+        Err(cycle) => PathsOutcome::cycle(&cycle),
+    }
+}
+
+fn solve_dag_longest<C: LengthCost>(instance: &Instance<'_, C>) -> PathsOutcome<C> {
+    match dag_paths::longest_paths(instance) {
+        Ok(paths) => {
+            let lengths = paths.lengths.iter().map(|length| length.unwrap_or(C::UNREACHED));
+            PathsOutcome::optimal(lengths.collect(), &paths.parents)
+        }
+        Err(cycle) => PathsOutcome::cycle(&cycle),
+    }
+}
+
+/// An all-pairs solver of the crate, Floyd-Warshall or Johnson.
+type AllPairsSolver<C> = fn(&all_pairs::Instance<'_, C>) -> Result<all_pairs::ShortestPathsOutcome<C>, AllPairsError>;
+
+fn solve_all_pairs<C: Cost>(
+    instance: &all_pairs::Instance<'_, C>,
+    solve: AllPairsSolver<C>,
+) -> Result<PathsOutcome<C>, ffi::PathError> {
+    Ok(match solve(instance)? {
+        all_pairs::ShortestPathsOutcome::Optimal(paths) => PathsOutcome::optimal(paths.distances, &paths.parents),
+        all_pairs::ShortestPathsOutcome::Infeasible { cycle } => PathsOutcome::negative_cycle(&cycle),
+    })
+}
+
+#[diplomat::bridge]
+#[allow(
+    clippy::needless_lifetimes,
+    reason = "Diplomat requires named lifetimes on borrowed returns"
+)]
+#[diplomat::abi_rename = "campion_path_search_{0}"]
+#[diplomat::attr(auto, namespace = "path_search")]
+pub mod ffi {
+    use campion_core::Cost;
+    use campion_graph::NodeId;
+    use campion_path_search::single_source::Instance;
+    use campion_path_search::{all_pairs, contraction_hierarchy, dijkstra, floyd_warshall, johnson};
+
+    use super::{
+        PathsOutcome, copy_parents, solve_all_pairs, solve_bellman_ford, solve_dag_longest, solve_dag_shortest,
+    };
+    use crate::graph::ffi::{Digraph, Graph};
+    use crate::guarded;
+
+    /// Why a path solve, a hierarchy build or a query refused its input. A workspace
+    /// keeps its previous result, except after `Panic`.
+    pub enum PathError {
+        /// The weight span does not have one weight per edge.
+        WeightCount,
+        /// A `double` weight is NaN or negative infinity.
+        InvalidWeight,
+        /// The source is not below the node count.
+        UnknownSource,
+        /// A weight is negative, which Dijkstra's algorithm and the contraction hierarchy
+        /// refuse. On `double`, -0.0 is not negative.
+        NegativeWeight,
+        /// With n the node count, k 4n rounded up to a power of two, and W the largest
+        /// magnitude of a finite weight, kW is not finite. So the largest `int64_t`
+        /// magnitude accepted is 2^61 - 1 on one node, 2^60 - 1 on two and 2^59 - 1 on
+        /// three or four, even when every distance would fit. The all-pairs solves also
+        /// ask k²W to be finite, so on three or four nodes they accept 2^55 - 1.
+        Overflow,
+        /// The all-pairs matrices of n × n entries do not fit in memory.
+        TooLarge,
+        /// Rounding on `double` gave Bellman-Ford or an all-pairs solve a result that fails
+        /// its check. That cannot happen on `int64_t`.
+        Rounding,
+        /// The contraction hierarchy would need more than 2^32 - 1 arcs.
+        TooManyArcs,
+        /// A query's source or target is not below the hierarchy's node count.
+        UnknownNode,
+        /// Campion panicked, which is a bug. A workspace's results have no meaning until
+        /// its next solve.
+        Panic,
+    }
+
+    /// How a solve that gives paths or a cycle ended.
+    pub enum PathStatus {
+        /// The outcome holds the paths, which are shortest, or longest, up to rounding
+        /// on `double`.
+        Optimal,
+        /// The source reaches a cycle of negative total weight, or, for an all-pairs
+        /// solve, the graph has one, and the outcome holds it. Only Bellman-Ford and the
+        /// all-pairs solves end so.
+        NegativeCycle,
+        /// The edges of finite weight close a cycle, so the graph has no topological
+        /// order, and the outcome holds that cycle. Only the DAG solves end so.
+        Cycle,
+    }
+
+    /// How a query of a contraction hierarchy ended.
+    pub enum QueryStatus {
+        /// The source reaches the target, and the workspace holds a shortest path.
+        Reached,
+        /// The source cannot reach the target.
+        Unreachable,
+    }
+
+    /// A digraph preprocessed once for fast shortest-path queries between two nodes, which
+    /// never changes once it is built. Changing a weight means building it again.
+    #[diplomat::opaque]
+    pub struct ContractionHierarchy(contraction_hierarchy::ContractionHierarchy);
+
+    impl ContractionHierarchy {
+        /// Builds the hierarchy of `graph`. `weights` has one weight per edge, indexed by
+        /// edge id, none of them negative. `campion::graph::INF` makes its edge absent.
+        pub fn create(graph: &Digraph, weights: &[i64]) -> Result<Box<ContractionHierarchy>, PathError> {
+            guarded(PathError::Panic, || {
+                let hierarchy = contraction_hierarchy::ContractionHierarchy::build(&graph.0, weights)?;
+                Ok(Box::new(ContractionHierarchy(hierarchy)))
+            })
+        }
+
+        pub fn node_count(&self) -> u32 {
+            self.0.node_count()
+        }
+
+        /// How many arcs the preprocessing added to stand for paths of two arcs.
+        pub fn shortcut_count(&self) -> usize {
+            self.0.shortcut_count()
+        }
+    }
+
+    /// The buffers of a hierarchy query and its last answer, reused between queries. Once
+    /// it has answered a query on a hierarchy, a query on that hierarchy, or on one with no
+    /// more nodes and no more arcs, allocates nothing. Before the first query, `distance`
+    /// is `campion::graph::INF` and `path` is empty.
+    ///
+    /// A hierarchy never changes, so several workspaces may query one hierarchy at once.
+    #[diplomat::opaque_mut]
+    pub struct QueryWorkspace {
+        solver: contraction_hierarchy::QueryWorkspace,
+        path: Vec<u32>,
+    }
+
+    impl QueryWorkspace {
+        pub fn create() -> Box<QueryWorkspace> {
+            Box::new(QueryWorkspace {
+                solver: contraction_hierarchy::QueryWorkspace::new(),
+                path: Vec::new(),
+            })
+        }
+
+        /// Finds a shortest path from `source` to `target` in `hierarchy` by a
+        /// bidirectional search, and replaces the previous answer with it.
+        pub fn query(
+            &mut self,
+            hierarchy: &ContractionHierarchy,
+            source: u32,
+            target: u32,
+        ) -> Result<QueryStatus, PathError> {
+            guarded(PathError::Panic, || {
+                self.solver
+                    .query(&hierarchy.0, NodeId::new(source), NodeId::new(target))?;
+                // The path is simple, so it has fewer edges than the hierarchy has nodes.
+                // Keeping room for that many lets a later query on no more nodes allocate
+                // nothing.
+                self.path.clear();
+                self.path.reserve(hierarchy.0.node_count() as usize);
+                let path = self.solver.path().iter();
+                self.path.extend(path.map(|edge| edge.index() as u32));
+                Ok(match self.solver.distance() {
+                    Some(_) => QueryStatus::Reached,
+                    None => QueryStatus::Unreachable,
+                })
+            })
+        }
+
+        /// The distance of the last answer, or `campion::graph::INF` if its target is
+        /// unreachable.
+        pub fn distance(&self) -> i64 {
+            self.solver.distance().unwrap_or(<i64 as Cost>::INFINITY)
+        }
+
+        /// The edges of the last answer's path, from the source to the target: a simple
+        /// path whose weights add up to `distance`. It is empty if the target is
+        /// unreachable or is the source.
+        pub fn path<'a>(&'a self) -> &'a [u32] {
+            &self.path
+        }
+    }
+
+    #[diplomat::macro_rules]
+    macro_rules! bind_dijkstra {
+        ($cost:ty, $workspace:ident) => {
+            /// The buffers of Dijkstra's algorithm and its last result, reused between
+            /// solves. Once it has solved an instance, a solve with no more nodes and no
+            /// more arcs to search allocates nothing, whatever the weights. A directed edge
+            /// gives one arc to search and an undirected edge two. Before the first solve
+            /// every result is empty.
+            ///
+            /// On `double` each distance is the least sum along a path in the arithmetic of
+            /// `double`. It is the exact distance when the weights are integers and
+            /// (n - 1)W, with W the largest finite weight, is at most 2^53.
+            #[diplomat::opaque_mut]
+            pub struct $workspace {
+                solver: dijkstra::DijkstraWorkspace<$cost>,
+                parents: Vec<i64>,
+            }
+
+            impl $workspace {
+                pub fn create() -> Box<$workspace> {
+                    Box::new($workspace {
+                        solver: dijkstra::DijkstraWorkspace::new(),
+                        parents: Vec::new(),
+                    })
+                }
+
+                /// Finds the shortest paths from `source` to every node with Dijkstra's
+                /// algorithm, along each edge from its first end to its second. `weights`
+                /// has one weight per edge, indexed by edge id, none of them negative.
+                #[diplomat::attr(cpp, rename = "shortest_paths")]
+                pub fn shortest_paths_directed(
+                    &mut self,
+                    graph: &Digraph,
+                    weights: &[$cost],
+                    source: u32,
+                ) -> Result<(), PathError> {
+                    guarded(PathError::Panic, || {
+                        let instance = Instance::directed(&graph.0, weights, NodeId::new(source))?;
+                        self.solver.solve(&instance)?;
+                        copy_parents(&mut self.parents, self.solver.parents());
+                        Ok(())
+                    })
+                }
+
+                /// Finds the shortest paths as the directed overload does, but along each
+                /// edge either way.
+                #[diplomat::attr(cpp, rename = "shortest_paths")]
+                pub fn shortest_paths_undirected(
+                    &mut self,
+                    graph: &Graph,
+                    weights: &[$cost],
+                    source: u32,
+                ) -> Result<(), PathError> {
+                    guarded(PathError::Panic, || {
+                        let instance = Instance::undirected(&graph.0, weights, NodeId::new(source))?;
+                        self.solver.solve(&instance)?;
+                        copy_parents(&mut self.parents, self.solver.parents());
+                        Ok(())
+                    })
+                }
+
+                /// Per node, its distance from the source, or the infinite weight if the
+                /// source cannot reach it.
+                pub fn distances<'a>(&'a self) -> &'a [$cost] {
+                    self.solver.distances()
+                }
+
+                /// Per node, the edge by which a shortest path enters it, or -1 for the
+                /// source and for a node the source cannot reach.
+                pub fn parents<'a>(&'a self) -> &'a [i64] {
+                    &self.parents
+                }
+            }
+        };
+    }
+
+    #[diplomat::macro_rules]
+    macro_rules! bind_outcomes {
+        ($cost:ty, $shortest:ident, $longest:ident, $all_pairs:ident) => {
+            /// The shortest paths from a source, or a cycle. After `Optimal`,
+            /// `cycle_edges` is empty and `cycle_start` zero. After a cycle, only
+            /// `cycle_start` and `cycle_edges` have meaning.
+            #[diplomat::opaque]
+            pub struct $shortest(PathsOutcome<$cost>);
+
+            impl $shortest {
+                pub fn status(&self) -> PathStatus {
+                    self.0.status
+                }
+
+                /// Per node, its distance from the source, or the infinite weight if the
+                /// source cannot reach it.
+                pub fn distances<'a>(&'a self) -> &'a [$cost] {
+                    &self.0.values
+                }
+
+                /// Per node, the edge by which a shortest path enters it, or -1 for the
+                /// source and for a node the source cannot reach.
+                pub fn parents<'a>(&'a self) -> &'a [i64] {
+                    &self.0.parents
+                }
+
+                /// A node on the cycle.
+                pub fn cycle_start(&self) -> u32 {
+                    self.0.cycle_start
+                }
+
+                /// The edges of the cycle in order, from `cycle_start` back to it.
+                pub fn cycle_edges<'a>(&'a self) -> &'a [u32] {
+                    &self.0.cycle_edges
+                }
+            }
+
+            /// The longest paths from a source in a graph with no cycle, or a cycle, as
+            /// the shortest-paths outcome holds them.
+            #[diplomat::opaque]
+            pub struct $longest(PathsOutcome<$cost>);
+
+            impl $longest {
+                pub fn status(&self) -> PathStatus {
+                    self.0.status
+                }
+
+                /// Per node, the length of a longest path from the source, or the
+                /// negated infinite weight if the source cannot reach it:
+                /// `-campion::graph::INF` in `int64_t`, and negative infinity in `double`.
+                pub fn lengths<'a>(&'a self) -> &'a [$cost] {
+                    &self.0.values
+                }
+
+                /// Per node, the edge by which a longest path enters it, or -1 for the
+                /// source and for a node the source cannot reach.
+                pub fn parents<'a>(&'a self) -> &'a [i64] {
+                    &self.0.parents
+                }
+
+                /// A node on the cycle.
+                pub fn cycle_start(&self) -> u32 {
+                    self.0.cycle_start
+                }
+
+                /// The edges of the cycle in order, from `cycle_start` back to it.
+                pub fn cycle_edges<'a>(&'a self) -> &'a [u32] {
+                    &self.0.cycle_edges
+                }
+            }
+
+            /// The shortest paths between every pair of nodes, or a negative cycle. With n
+            /// the node count, entry `s * n + t` of `distances` and `parents` is for the
+            /// path from `s` to `t`. After `NegativeCycle`, only `cycle_start` and
+            /// `cycle_edges` have meaning.
+            #[diplomat::opaque]
+            pub struct $all_pairs(PathsOutcome<$cost>);
+
+            impl $all_pairs {
+                pub fn status(&self) -> PathStatus {
+                    self.0.status
+                }
+
+                /// The n × n distances, row by row, with the infinite weight where `s`
+                /// cannot reach `t`.
+                pub fn distances<'a>(&'a self) -> &'a [$cost] {
+                    &self.0.values
+                }
+
+                /// The n × n parents, row by row: the edge by which a shortest path from
+                /// `s` enters `t`, or -1 where `t` is `s` or `s` cannot reach it.
+                pub fn parents<'a>(&'a self) -> &'a [i64] {
+                    &self.0.parents
+                }
+
+                /// A node on the negative cycle.
+                pub fn cycle_start(&self) -> u32 {
+                    self.0.cycle_start
+                }
+
+                /// The edges of the negative cycle in order, from `cycle_start` back to it.
+                pub fn cycle_edges<'a>(&'a self) -> &'a [u32] {
+                    &self.0.cycle_edges
+                }
+            }
+        };
+    }
+
+    #[diplomat::macro_rules]
+    macro_rules! bind_bellman_ford {
+        ($cost:ty, $shortest:ident, $directed:ident, $undirected:ident) => {
+            /// Finds the shortest paths from `source` to every node with the Bellman-Ford
+            /// algorithm, along each edge from its first end to its second, or a cycle of
+            /// negative total weight that the source reaches. `weights` has one weight per
+            /// edge, indexed by edge id, of any sign.
+            #[diplomat::attr(cpp, rename = "bellman_ford")]
+            pub fn $directed(graph: &Digraph, weights: &[$cost], source: u32) -> Result<Box<$shortest>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = Instance::directed(&graph.0, weights, NodeId::new(source))?;
+                    Ok(Box::new($shortest(solve_bellman_ford(&instance)?)))
+                })
+            }
+
+            /// Finds the shortest paths as the directed overload does, but along each edge
+            /// either way, so a negative edge is a negative cycle.
+            #[diplomat::attr(cpp, rename = "bellman_ford")]
+            pub fn $undirected(graph: &Graph, weights: &[$cost], source: u32) -> Result<Box<$shortest>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = Instance::undirected(&graph.0, weights, NodeId::new(source))?;
+                    Ok(Box::new($shortest(solve_bellman_ford(&instance)?)))
+                })
+            }
+        };
+    }
+
+    #[diplomat::macro_rules]
+    macro_rules! bind_dag_paths {
+        (
+            $cost:ty,
+            $shortest:ident,
+            $longest:ident,
+            $shortest_directed:ident,
+            $shortest_undirected:ident,
+            $longest_directed:ident,
+            $longest_undirected:ident
+        ) => {
+            /// Finds the shortest paths from `source` to every node in topological order,
+            /// along each edge from its first end to its second, or a cycle of edges of
+            /// finite weight. `weights` has one weight per edge, indexed by edge id, of any
+            /// sign.
+            #[diplomat::attr(cpp, rename = "dag_shortest_paths")]
+            pub fn $shortest_directed(
+                graph: &Digraph,
+                weights: &[$cost],
+                source: u32,
+            ) -> Result<Box<$shortest>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = Instance::directed(&graph.0, weights, NodeId::new(source))?;
+                    Ok(Box::new($shortest(solve_dag_shortest(&instance))))
+                })
+            }
+
+            /// Finds the shortest paths as the directed overload does, but along each edge
+            /// either way, so only a graph whose weights are all infinite has no cycle.
+            #[diplomat::attr(cpp, rename = "dag_shortest_paths")]
+            pub fn $shortest_undirected(
+                graph: &Graph,
+                weights: &[$cost],
+                source: u32,
+            ) -> Result<Box<$shortest>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = Instance::undirected(&graph.0, weights, NodeId::new(source))?;
+                    Ok(Box::new($shortest(solve_dag_shortest(&instance))))
+                })
+            }
+
+            /// Finds the longest paths from `source` to every node in topological order, as
+            /// `dag_shortest_paths` takes its input.
+            #[diplomat::attr(cpp, rename = "dag_longest_paths")]
+            pub fn $longest_directed(
+                graph: &Digraph,
+                weights: &[$cost],
+                source: u32,
+            ) -> Result<Box<$longest>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = Instance::directed(&graph.0, weights, NodeId::new(source))?;
+                    Ok(Box::new($longest(solve_dag_longest(&instance))))
+                })
+            }
+
+            /// Finds the longest paths as the directed overload does, but along each edge
+            /// either way.
+            #[diplomat::attr(cpp, rename = "dag_longest_paths")]
+            pub fn $longest_undirected(
+                graph: &Graph,
+                weights: &[$cost],
+                source: u32,
+            ) -> Result<Box<$longest>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = Instance::undirected(&graph.0, weights, NodeId::new(source))?;
+                    Ok(Box::new($longest(solve_dag_longest(&instance))))
+                })
+            }
+        };
+    }
+
+    #[diplomat::macro_rules]
+    macro_rules! bind_all_pairs {
+        (
+            $cost:ty,
+            $all_pairs:ident,
+            $floyd_warshall_directed:ident,
+            $floyd_warshall_undirected:ident,
+            $johnson_directed:ident,
+            $johnson_undirected:ident
+        ) => {
+            /// Finds the shortest paths between every pair of nodes with the
+            /// Floyd-Warshall algorithm, along each edge from its first end to its second,
+            /// or a cycle of negative total weight. `weights` has one weight per edge,
+            /// indexed by edge id, of any sign. It suits dense graphs.
+            #[diplomat::attr(cpp, rename = "floyd_warshall")]
+            pub fn $floyd_warshall_directed(graph: &Digraph, weights: &[$cost]) -> Result<Box<$all_pairs>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = all_pairs::Instance::directed(&graph.0, weights)?;
+                    let outcome = solve_all_pairs(&instance, floyd_warshall::shortest_paths)?;
+                    Ok(Box::new($all_pairs(outcome)))
+                })
+            }
+
+            /// Finds the shortest paths as the directed overload does, but along each edge
+            /// either way, so a negative edge is a negative cycle.
+            #[diplomat::attr(cpp, rename = "floyd_warshall")]
+            pub fn $floyd_warshall_undirected(graph: &Graph, weights: &[$cost]) -> Result<Box<$all_pairs>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = all_pairs::Instance::undirected(&graph.0, weights)?;
+                    let outcome = solve_all_pairs(&instance, floyd_warshall::shortest_paths)?;
+                    Ok(Box::new($all_pairs(outcome)))
+                })
+            }
+
+            /// Finds the shortest paths between every pair of nodes with Johnson's
+            /// algorithm, as `floyd_warshall` takes its input. It suits sparse graphs.
+            #[diplomat::attr(cpp, rename = "johnson")]
+            pub fn $johnson_directed(graph: &Digraph, weights: &[$cost]) -> Result<Box<$all_pairs>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = all_pairs::Instance::directed(&graph.0, weights)?;
+                    let outcome = solve_all_pairs(&instance, johnson::shortest_paths)?;
+                    Ok(Box::new($all_pairs(outcome)))
+                })
+            }
+
+            /// Finds the shortest paths as the directed overload does, but along each edge
+            /// either way.
+            #[diplomat::attr(cpp, rename = "johnson")]
+            pub fn $johnson_undirected(graph: &Graph, weights: &[$cost]) -> Result<Box<$all_pairs>, PathError> {
+                guarded(PathError::Panic, || {
+                    let instance = all_pairs::Instance::undirected(&graph.0, weights)?;
+                    let outcome = solve_all_pairs(&instance, johnson::shortest_paths)?;
+                    Ok(Box::new($all_pairs(outcome)))
+                })
+            }
+        };
+    }
+
+    bind_dijkstra!(i64, Int64DijkstraWorkspace);
+    bind_dijkstra!(f64, Float64DijkstraWorkspace);
+    bind_outcomes!(
+        i64,
+        Int64ShortestPathsOutcome,
+        Int64LongestPathsOutcome,
+        Int64AllPairsOutcome
+    );
+    bind_outcomes!(
+        f64,
+        Float64ShortestPathsOutcome,
+        Float64LongestPathsOutcome,
+        Float64AllPairsOutcome
+    );
+    bind_bellman_ford!(
+        i64,
+        Int64ShortestPathsOutcome,
+        bellman_ford_directed_int64,
+        bellman_ford_undirected_int64
+    );
+    bind_bellman_ford!(
+        f64,
+        Float64ShortestPathsOutcome,
+        bellman_ford_directed_float64,
+        bellman_ford_undirected_float64
+    );
+    bind_dag_paths!(
+        i64,
+        Int64ShortestPathsOutcome,
+        Int64LongestPathsOutcome,
+        dag_shortest_paths_directed_int64,
+        dag_shortest_paths_undirected_int64,
+        dag_longest_paths_directed_int64,
+        dag_longest_paths_undirected_int64
+    );
+    bind_dag_paths!(
+        f64,
+        Float64ShortestPathsOutcome,
+        Float64LongestPathsOutcome,
+        dag_shortest_paths_directed_float64,
+        dag_shortest_paths_undirected_float64,
+        dag_longest_paths_directed_float64,
+        dag_longest_paths_undirected_float64
+    );
+    bind_all_pairs!(
+        i64,
+        Int64AllPairsOutcome,
+        floyd_warshall_directed_int64,
+        floyd_warshall_undirected_int64,
+        johnson_directed_int64,
+        johnson_undirected_int64
+    );
+    bind_all_pairs!(
+        f64,
+        Float64AllPairsOutcome,
+        floyd_warshall_directed_float64,
+        floyd_warshall_undirected_float64,
+        johnson_directed_float64,
+        johnson_undirected_float64
+    );
+}

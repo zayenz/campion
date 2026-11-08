@@ -3,9 +3,9 @@
 # Tasks: path-search
 
 - Total: 8
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 7
+- Done: 8
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -16,4 +16,4 @@
 | [path-search-005](tasks/005-add-contraction-hierarchies.md) | Add contraction hierarchies | done | path-search-001 |
 | [path-search-006](tasks/006-promote-path-search-to-preview.md) | Promote path search to preview | done | path-search-001, path-search-002, path-search-003, path-search-004, path-search-005, graph-009 (graph: done) |
 | [path-search-007](tasks/007-reach-path-search-from-python.md) | Reach path search from Python | done | path-search-006, graph-029 (graph: done) |
-| [path-search-008](tasks/008-reach-path-search-from-c.md) | Reach path search from C++ | ready | path-search-006, graph-030 (graph: done) |
+| [path-search-008](tasks/008-reach-path-search-from-c.md) | Reach path search from C++ | done | path-search-006, graph-030 (graph: done) |

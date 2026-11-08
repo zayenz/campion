@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_path_search::johnson`, reached through the facade
 as `campion::path_search::johnson`, and its id in run records is `path-search.johnson`.
-Python reaches it as `campion.path_search.johnson`. It has no C++ interface yet.
+Python reaches it as `campion.path_search.johnson`, and C++ as
+`campion::path_search::johnson`.
 
 ## What it does
 
@@ -141,6 +142,35 @@ results and errors are the same: an `AllPairsShortestPaths` of read-only n × n 
 `NegativeCycle`, `ValueError` for what Rust refuses and for `Rounding`, and `MemoryError`
 for `TooLarge`. The results match Rust's exactly. The solve releases the GIL and runs to
 completion.
+
+## C++
+
+`campion::path_search::johnson` takes the `Digraph` or `Graph` of `campion/graph` directly,
+with a weight per edge. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/Int64AllPairsOutcome.hpp>
+#include <campion/path_search/free_functions.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// An arc back from node 1 to node 2 closes a cycle of weight -1.
+const std::array<uint32_t, 4> sources{0, 0, 2, 1};
+const std::array<uint32_t, 4> targets{1, 2, 1, 2};
+const std::array<int64_t, 4> weights{4, 1, -2, 1};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto cycle = path_search::johnson(*digraph, weights).ok().value();
+// cycle->status() is PathStatus::NegativeCycle, cycle->cycle_start() is 1, and
+// cycle->cycle_edges() holds 3 and 2.
+```
+
+It accepts what [Floyd-Warshall](path-search-floyd-warshall.md#c) accepts, and its results
+and errors are the same: an all-pairs outcome of n × n spans or a negative cycle, and a
+`PathError` for what Rust refuses, `Rounding` and `TooLarge` included. The results match
+Rust's exactly. The solve runs to completion.
 
 ## Measured results
 

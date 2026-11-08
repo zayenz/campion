@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_path_search::bellman_ford`, reached through the
 facade as `campion::path_search::bellman_ford`, and its id in run records is
-`path-search.bellman_ford`. Python reaches it as `campion.path_search.bellman_ford`. It has
-no C++ interface yet.
+`path-search.bellman_ford`. Python reaches it as `campion.path_search.bellman_ford`, and C++
+as `campion::path_search::bellman_ford`.
 
 ## What it does
 
@@ -256,6 +256,54 @@ weights, which are allowed. Rust's `Rounding` raises `ValueError` too, so on `fl
 result that fails its check never reaches Python. Another dtype raises `TypeError`, as does
 a `graph` of neither kind. The solve releases the GIL and runs to completion, so Ctrl-C has
 no effect until it returns.
+
+## C++
+
+`campion::path_search::bellman_ford` takes the `Digraph` or `Graph` of `campion/graph`
+directly, with a weight per edge and a source. This is the instance of the Rust example, and
+then the same graph with the cycle made positive:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/Int64ShortestPathsOutcome.hpp>
+#include <campion/path_search/free_functions.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// An arc back from node 1 to node 2 closes a cycle of weight -1.
+const std::array<uint32_t, 4> sources{0, 0, 2, 1};
+const std::array<uint32_t, 4> targets{1, 2, 1, 2};
+const std::array<int64_t, 4> negative{4, 1, -2, 1};
+const std::array<int64_t, 4> positive{4, 1, -2, 3};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto cycle = path_search::bellman_ford(*digraph, negative, 0).ok().value();
+// cycle->status() is PathStatus::NegativeCycle, cycle->cycle_start() is 1, and
+// cycle->cycle_edges() holds 3 and 2.
+auto paths = path_search::bellman_ford(*digraph, positive, 0).ok().value();
+// paths->status() is PathStatus::Optimal, paths->distances() holds 0, -1 and 1, and
+// paths->parents() -1, 2 and 1.
+```
+
+A node id counts from zero, as every id in `campion::graph` does, so the source is one less
+than the command line's `--source`. An `int64_t` weight span returns `Int64` results, and a
+`double` span `Float64` ones, and nothing is converted implicitly. An infinite weight is
+`graph::INF` in an `int64_t` span and `std::numeric_limits<double>::infinity()` in a
+`double` span. No call keeps a span.
+
+The outcome's `status()` is a `PathStatus`. After `Optimal`, `distances()` and `parents()`
+are as on [Dijkstra's page](path-search-dijkstra.md#c), and `cycle_edges()` is empty. After
+`NegativeCycle`, only `cycle_start()` and `cycle_edges()` have meaning: Rust's cycle, as
+`uint32_t` ids in cycle order. The spans stay valid while the outcome lives. The results
+match Rust's exactly, and on `double` they hold only as [Exactness](#exactness) says.
+Bellman-Ford has no workspace in Rust, so C++ has none either, and no checker, so to check a
+result, use the Rust one.
+
+Each refusal is an error result rather than an exception, a `path_search::PathError`:
+`WeightCount`, `InvalidWeight`, `UnknownSource` and `Overflow` as on Dijkstra's page, with
+negative weights allowed, `Rounding` where Rust returns it, so on `double` a result that
+fails its check never reaches C++, and `Panic` for a bug. The solve runs to completion.
 
 ## Measured results
 

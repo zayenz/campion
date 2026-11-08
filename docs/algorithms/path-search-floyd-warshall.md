@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_path_search::floyd_warshall`, reached through the
 facade as `campion::path_search::floyd_warshall`, and its id in run records is
-`path-search.floyd_warshall`. Python reaches it as `campion.path_search.floyd_warshall`. It
-has no C++ interface yet.
+`path-search.floyd_warshall`. Python reaches it as `campion.path_search.floyd_warshall`, and
+C++ as `campion::path_search::floyd_warshall`.
 
 ## What it does
 
@@ -228,6 +228,56 @@ raises `MemoryError`, because the matrices are what cannot be allocated, not an 
 that is wrong. An array that is not one-dimensional raises `ValueError`, and another dtype
 `TypeError`, as does a `graph` of neither kind. The solve releases the GIL and runs to
 completion.
+
+## C++
+
+`campion::path_search::floyd_warshall` takes the `Digraph` or `Graph` of `campion/graph`
+directly, with a weight per edge. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/Int64AllPairsOutcome.hpp>
+#include <campion/path_search/free_functions.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// Node 1 is cheaper from node 0 by way of node 2, through the negative arc back.
+const std::array<uint32_t, 3> sources{0, 0, 2};
+const std::array<uint32_t, 3> targets{1, 2, 1};
+const std::array<int64_t, 3> weights{4, 1, -2};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto paths = path_search::floyd_warshall(*digraph, weights).ok().value();
+// paths->status() is PathStatus::Optimal. paths->distances() holds 0, -1, 1,
+// INF, 0, INF, INF, -2, 0, and paths->parents() -1, 2, 1, -1, -1, -1, -1, 2, -1.
+```
+
+An `int64_t` weight span returns an `Int64AllPairsOutcome`, and a `double` span a
+`Float64AllPairsOutcome`, and nothing is converted implicitly. An infinite weight is
+`graph::INF` in an `int64_t` span and `std::numeric_limits<double>::infinity()` in a
+`double` span. No call keeps a span.
+
+The outcome's `status()` is a `PathStatus`. After `Optimal`, `distances()` and `parents()`
+are Rust's row-major n × n matrices, so entry `source * n + target` is for the path from
+`source` to `target`. `distances()` has the weights' type, and `parents()` holds `int64_t`
+edge ids, with -1 for none. After `NegativeCycle`, only `cycle_start()` and `cycle_edges()`
+have meaning, as on [Bellman-Ford's page](path-search-bellman-ford.md#c). The spans stay
+valid while the outcome lives. The results match Rust's exactly, and on `double` they hold
+only as [Exactness](#exactness) says. C++ has no `path` method and no checker, so to follow
+or check a result, use the Rust ones.
+
+Each refusal is an error result rather than an exception, a `path_search::PathError`:
+
+- `WeightCount`: the weight span does not have one weight per edge.
+- `InvalidWeight`: a `double` weight is NaN or negative infinity.
+- `Overflow`: weights past the [Range](#range), whose largest `int64_t` magnitude is
+  2⁵⁵ − 1 on three nodes.
+- `TooLarge`: the matrices do not fit in memory.
+- `Rounding`: rounding on `double` gave a result that fails its check.
+- `Panic`: Campion panicked, which is a bug.
+
+The solve runs to completion.
 
 ## Measured results
 

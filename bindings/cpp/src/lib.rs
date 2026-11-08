@@ -6,6 +6,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 pub mod graph;
+pub mod path_search;
 pub mod pbqp;
 
 /// Runs `operation`, returning the error `panicked` if it panics.

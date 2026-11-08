@@ -513,7 +513,7 @@ pub mod ffi {
     /// Edge `i` joins `sources[i]` and `targets[i]`, so edge ids follow input
     /// order. Parallel edges and self-loops are kept.
     #[diplomat::opaque]
-    pub struct Graph(campion_graph::Graph);
+    pub struct Graph(pub(crate) campion_graph::Graph);
 
     impl Graph {
         pub fn create(node_count: u32, sources: &[u32], targets: &[u32]) -> Result<Box<Graph>, GraphError> {
@@ -537,7 +537,7 @@ pub mod ffi {
     /// Edge `i` runs from `sources[i]` to `targets[i]`, so edge ids follow input
     /// order. Parallel edges and self-loops are kept.
     #[diplomat::opaque]
-    pub struct Digraph(campion_graph::Digraph);
+    pub struct Digraph(pub(crate) campion_graph::Digraph);
 
     impl Digraph {
         pub fn create(node_count: u32, sources: &[u32], targets: &[u32]) -> Result<Box<Digraph>, GraphError> {

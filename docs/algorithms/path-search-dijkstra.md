@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_path_search::dijkstra`, reached through the facade
 as `campion::path_search::dijkstra`, and its id in run records is `path-search.dijkstra`.
-Python reaches it as `campion.path_search.dijkstra`. It has no C++ interface yet.
+Python reaches it as `campion.path_search.dijkstra`, and C++ as
+`campion::path_search::Int64DijkstraWorkspace` and `Float64DijkstraWorkspace`.
 
 ## What it does
 
@@ -257,6 +258,59 @@ is NaN, negative infinity or negative, a source the graph lacks, or weights past
 [Range](#range). A node id outside 32 bits, a negative source and an array that is not
 one-dimensional do too. Another dtype raises `TypeError`, as does a `graph` of neither kind.
 The solve releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion/path_search` takes the `Digraph` or `Graph` of `campion/graph` directly. An
+`Int64DijkstraWorkspace` or `Float64DijkstraWorkspace` solves from a source, given a weight
+per edge, and keeps its result. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/Int64DijkstraWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// The direct arc to node 2 is heavier than the way through node 1.
+const std::array<uint32_t, 3> sources{0, 0, 1};
+const std::array<uint32_t, 3> targets{2, 1, 2};
+const std::array<int64_t, 3> weights{10, 1, 1};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto workspace = path_search::Int64DijkstraWorkspace::create();
+if (workspace->shortest_paths(*digraph, weights, 0).is_ok()) {
+    // workspace->distances() holds 0, 1 and 2, and workspace->parents() -1, 1 and 2.
+}
+```
+
+`shortest_paths` is overloaded on a `Graph` too, which runs each edge both ways.
+A node id counts from zero, as every id in `campion::graph` does, so the source is one less
+than the command line's `--source`. An `int64_t` weight span returns `Int64` results, and a
+`double` span `Float64` ones, and nothing is converted implicitly. An infinite weight is
+`graph::INF` in an `int64_t` span and `std::numeric_limits<double>::infinity()` in a
+`double` span. No call keeps a span.
+
+`distances()` holds Rust's distances, with the infinite weight for a node the source cannot
+reach, and `parents()` its parents as `int64_t` edge ids, with -1 for none. The spans stay
+valid until the next solve. The workspace is Rust's [workspace](#the-workspace): once it has
+solved an instance, a solve with no more nodes and no more arcs to search allocates nothing,
+whatever the weights, and a refusal keeps the previous result. The results match Rust's
+exactly, and on `double` they round as [Exactness](#exactness) says. C++ has no checker, so
+to check a result, use the Rust one.
+
+Each refusal is an error result rather than an exception, a `path_search::PathError`:
+
+- `WeightCount`: the weight span does not have one weight per edge.
+- `InvalidWeight`: a `double` weight is NaN or negative infinity.
+- `UnknownSource`: the source is not below the node count.
+- `Overflow`: weights past the [Range](#range).
+- `NegativeWeight`: a weight is below zero. On `double`, -0.0 is not.
+- `Panic`: Campion panicked, which is a bug. The workspace's results have no meaning until
+  its next solve.
+
+`Digraph::create` and `Graph::create` refuse their input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Measured results
 
