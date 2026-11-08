@@ -1,8 +1,9 @@
 # Floyd-Warshall all-pairs shortest paths
 
-Maturity: preview. The module is `campion_path_search::floyd_warshall`, reached through the facade as
-`campion::path_search::floyd_warshall`, and its id in run records is `path-search.floyd_warshall`. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::floyd_warshall`, reached through the
+facade as `campion::path_search::floyd_warshall`, and its id in run records is
+`path-search.floyd_warshall`. Python reaches it as `campion.path_search.floyd_warshall`. It
+has no C++ interface yet.
 
 ## What it does
 
@@ -181,6 +182,52 @@ match shortest_paths(&instance)? {
     }
 }
 ```
+
+## Python
+
+`campion.path_search.floyd_warshall` takes a `campion.graph.Digraph` or `Graph` directly,
+with a weight per edge. This is the instance of the Rust example, with `float64` weights:
+
+```python
+from campion import graph, path_search
+
+# Node 1 is cheaper from node 0 by way of node 2, through the negative arc back.
+digraph = graph.Digraph(3, [0, 0, 2], [1, 2, 1])
+
+paths = path_search.floyd_warshall(digraph, [4.0, 1.0, -2.0])
+print(paths.distances)
+print(paths.parents)
+```
+
+```text
+[[ 0. -1.  1.]
+ [inf  0. inf]
+ [inf -2.  0.]]
+[[-1  2  1]
+ [-1 -1 -1]
+ [-1  2 -1]]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers. The dtype of the
+weights chooses the cost type, which must be `int64` or `float64` in the machine's byte
+order, and nothing is cast implicitly. A list becomes the array NumPy gives it. An infinite
+weight is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+An optimal result is an `AllPairsShortestPaths`, whose `distances` and `parents` are Rust's
+row-major matrices as read-only n × n arrays, so `distances[source, target]` is a distance.
+`distances` has the weights' dtype, and `parents` holds `int64` edge ids, with -1 for none.
+A negative cycle is a `NegativeCycle`, as on [Bellman-Ford's
+page](path-search-bellman-ford.md#python). The results match Rust's exactly, and on
+`float64` they hold only as [Exactness](#exactness) says. Python has no `path` method and no
+checker, so to follow or check a result, use the Rust ones.
+
+Everything that Rust's instance refuses raises `ValueError`: the wrong number of weights, a
+weight that is NaN or negative infinity, or weights past the [Range](#range), whose largest
+`int64` magnitude is 2⁵⁵ − 1 on three nodes. `Rounding` raises `ValueError` too. `TooLarge`
+raises `MemoryError`, because the matrices are what cannot be allocated, not an argument
+that is wrong. An array that is not one-dimensional raises `ValueError`, and another dtype
+`TypeError`, as does a `graph` of neither kind. The solve releases the GIL and runs to
+completion.
 
 ## Measured results
 

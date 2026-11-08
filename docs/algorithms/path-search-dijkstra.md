@@ -1,8 +1,8 @@
 # Dijkstra's shortest paths
 
-Maturity: preview. The module is `campion_path_search::dijkstra`, reached through the facade as
-`campion::path_search::dijkstra`, and its id in run records is `path-search.dijkstra`. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::dijkstra`, reached through the facade
+as `campion::path_search::dijkstra`, and its id in run records is `path-search.dijkstra`.
+Python reaches it as `campion.path_search.dijkstra`. It has no C++ interface yet.
 
 ## What it does
 
@@ -216,6 +216,47 @@ assert_eq!(instance.check_shortest_paths(&paths.distances, &paths.parents), Ok((
 let sum = distance_sum(&paths.distances).unwrap();
 assert_eq!(instance.check(&Solution::new(paths, sum).unwrap()), Ok(()));
 ```
+
+## Python
+
+`campion.path_search.dijkstra` takes a `campion.graph.Digraph` or `Graph` directly, with a
+weight per edge and a source. This is the instance of the Rust example:
+
+```python
+from campion import graph, path_search
+
+# The direct arc to node 2 is heavier than the way through node 1.
+digraph = graph.Digraph(3, [0, 0, 1], [2, 1, 2])
+
+paths = path_search.dijkstra(digraph, [10, 1, 1], 0)
+print(paths.distances, paths.parents)
+
+# A Graph runs each edge both ways, so node 2 reaches node 0 too.
+print(path_search.dijkstra(graph.Graph(3, [0, 0, 1], [2, 1, 2]), [10, 1, 1], 2).distances)
+```
+
+```text
+[0 1 2] [-1  1  2]
+[2 1 0]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers, and a node id counts
+from zero, so the source is one less than the command line's `--source`. The dtype of the
+weights chooses the cost type, which must be `int64` or `float64` in the machine's byte
+order, and nothing is cast implicitly. A list becomes the array NumPy gives it. An infinite
+weight is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+The result is a `ShortestPaths`, whose `distances` are a read-only array of the weights'
+dtype, with the infinite weight for a node the source cannot reach, and whose `parents` are
+a read-only `int64` array of edge ids, with -1 for none. They match Rust's exactly, and on
+`float64` they round as [Exactness](#exactness) says. Python has no workspace and no
+checker, so to check a result, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: the wrong number of weights, a weight that
+is NaN, negative infinity or negative, a source the graph lacks, or weights past the
+[Range](#range). A node id outside 32 bits, a negative source and an array that is not
+one-dimensional do too. Another dtype raises `TypeError`, as does a `graph` of neither kind.
+The solve releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

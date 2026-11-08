@@ -3,9 +3,9 @@
 # Tasks: path-search
 
 - Total: 8
-- Ready: 2
+- Ready: 1
 - Blocked: 0
-- Done: 6
+- Done: 7
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -15,5 +15,5 @@
 | [path-search-004](tasks/004-add-all-pairs-shortest-paths.md) | Add all-pairs shortest paths | done | path-search-002 |
 | [path-search-005](tasks/005-add-contraction-hierarchies.md) | Add contraction hierarchies | done | path-search-001 |
 | [path-search-006](tasks/006-promote-path-search-to-preview.md) | Promote path search to preview | done | path-search-001, path-search-002, path-search-003, path-search-004, path-search-005, graph-009 (graph: done) |
-| [path-search-007](tasks/007-reach-path-search-from-python.md) | Reach path search from Python | ready | path-search-006, graph-029 (graph: done) |
+| [path-search-007](tasks/007-reach-path-search-from-python.md) | Reach path search from Python | done | path-search-006, graph-029 (graph: done) |
 | [path-search-008](tasks/008-reach-path-search-from-c.md) | Reach path search from C++ | ready | path-search-006, graph-030 (graph: done) |

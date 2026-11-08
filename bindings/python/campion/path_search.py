@@ -1,0 +1,211 @@
+"""Shortest and longest paths on the graphs of `campion.graph`.
+
+Every solver takes a `campion.graph.Digraph`, whose edges run from source to
+target, and all but the contraction hierarchy take a `campion.graph.Graph` too,
+whose edges run both ways. Nodes and edges have the ids of the graph, counting
+from 0, so a source is one less than the command line's `--source`.
+
+Weights are an array with one weight per edge, and its dtype chooses the cost
+type, which is `int64` or `float64` in the machine's byte order. Other dtypes
+raise `TypeError`, since nothing is cast implicitly. A list becomes the array
+NumPy gives it. Results are read-only NumPy arrays, and a parent of -1 means
+none.
+
+An infinite weight makes its edge absent. It is `campion.graph.INF` in an
+`int64` array and `math.inf` in a `float64` array, and a node that the source
+cannot reach has that infinite distance. A node that no longest path reaches
+has a length of `-campion.graph.INF` or `-math.inf`.
+
+Weights may be negative, except for Dijkstra and the contraction hierarchy. An
+undirected edge of negative weight is a negative cycle, there and back. A
+negative cycle is a result rather than an error: a `NegativeCycle` whose
+`edges` run from `start` back to it.
+
+Weights are refused if sums could overflow. With W the largest magnitude of a
+finite weight and k = 4n rounded up to a power of two, kW must stay finite, and
+for all pairs k**2 W as well. So on three nodes the largest `int64` magnitude
+is 2**59 - 1, and for all pairs 2**55 - 1.
+
+With `int64` every result is exact. With `float64` each addition rounds: a
+distance is the least sum along a path in that arithmetic, rounding can hide a
+negative cycle, and a solve whose result fails its own check raises
+`ValueError` instead of returning it. Integer weights with kW at most 2**53,
+and k**2 W for all pairs, keep `float64` exact.
+
+These are preview algorithms, so their API may still change.
+"""
+
+import numpy as np
+import numpy.typing as npt
+
+from ._campion import path_search as _native
+from .graph import Digraph, Graph
+
+ShortestPaths = _native.ShortestPaths
+LongestPaths = _native.LongestPaths
+NegativeCycle = _native.NegativeCycle
+Cycle = _native.Cycle
+AllPairsShortestPaths = _native.AllPairsShortestPaths
+Route = _native.Route
+
+__all__ = [
+    "AllPairsShortestPaths",
+    "ContractionHierarchy",
+    "Cycle",
+    "LongestPaths",
+    "NegativeCycle",
+    "Route",
+    "ShortestPaths",
+    "bellman_ford",
+    "dag_longest_paths",
+    "dag_shortest_paths",
+    "dijkstra",
+    "floyd_warshall",
+    "johnson",
+]
+
+
+def _weight_array(weights: npt.ArrayLike) -> np.ndarray:
+    """Returns `weights` as a one-dimensional array whose dtype is unchanged."""
+    array = np.require(weights, requirements="A")
+    if array.ndim != 1:
+        raise ValueError(f"expected an array with 1 dimension, not {array.ndim}")
+    return array
+
+
+def dijkstra(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) -> ShortestPaths:
+    """Returns the shortest paths from `source` to every node, from preview
+    Dijkstra.
+
+    `ShortestPaths.distances` holds each node's distance, with the dtype of
+    `weights`, and `parents` the edge by which a shortest path enters each node,
+    or -1 for the source and the nodes it cannot reach. Following parents back
+    from a node traces a shortest path.
+
+    Raises `ValueError` if `weights` is not one-dimensional with one weight per
+    edge, if a weight is NaN, negative infinity or negative, if `source` is not
+    a node, or if the weights are out of range. Raises `TypeError` for any other
+    dtype or if `graph` is neither kind of graph.
+    """
+    return _native.dijkstra(graph, _weight_array(weights), source)
+
+
+def bellman_ford(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) -> ShortestPaths | NegativeCycle:
+    """Returns the shortest paths from `source` to every node, or a cycle of
+    negative total weight that `source` reaches, from preview Bellman-Ford.
+
+    `ShortestPaths` is as `dijkstra` describes. A `NegativeCycle` holds the
+    node `start` and the `edges` in cycle order: the first leaves `start` and
+    the last enters it. The cycle proves that no shortest paths exist, on
+    `float64` in the arithmetic of `float64` only.
+
+    Raises `ValueError` as `dijkstra` does, except that negative weights are
+    allowed, and if rounding on `float64` gave a result that fails its check.
+    Raises `TypeError` as `dijkstra` does.
+    """
+    return _native.bellman_ford(graph, _weight_array(weights), source)
+
+
+def dag_shortest_paths(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) -> ShortestPaths | Cycle:
+    """Returns the shortest paths from `source` to every node of a graph with no
+    cycle, in linear time, from preview DAG paths.
+
+    Weights may be negative. `ShortestPaths` is as `dijkstra` describes. If the
+    edges of finite weight have a cycle, which `source` need not reach, the
+    result is a `Cycle` with the node `start` and the `edges` in cycle order. A
+    self-loop is a cycle of one edge, and an undirected edge one of two.
+
+    Raises `ValueError` and `TypeError` as `bellman_ford` does, except that
+    rounding raises nothing.
+    """
+    return _native.dag_shortest_paths(graph, _weight_array(weights), source)
+
+
+def dag_longest_paths(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) -> LongestPaths | Cycle:
+    """Returns the longest paths from `source` to every node of a graph with no
+    cycle, in linear time, from preview DAG paths.
+
+    `LongestPaths.lengths` holds each node's length, the greatest sum along a
+    path from `source`, with the dtype of `weights`, and negative infinity
+    (`-campion.graph.INF` or `-math.inf`) for a node that `source` cannot reach.
+    `parents` holds the edge by which a longest path enters each node, or -1.
+    A cycle gives a `Cycle`, as in `dag_shortest_paths`.
+
+    Raises `ValueError` and `TypeError` as `dag_shortest_paths` does.
+    """
+    return _native.dag_longest_paths(graph, _weight_array(weights), source)
+
+
+def floyd_warshall(graph: Graph | Digraph, weights: npt.ArrayLike) -> AllPairsShortestPaths | NegativeCycle:
+    """Returns the shortest paths between every pair of nodes, or a cycle of
+    negative total weight anywhere in the graph, from preview Floyd-Warshall,
+    which suits dense graphs.
+
+    `AllPairsShortestPaths.distances` is an n by n array with the dtype of
+    `weights`, whose entry `[source, target]` is the distance from `source` to
+    `target`, infinite if `source` cannot reach it. `parents[source, target]`
+    is the edge by which a shortest path from `source` enters `target`, or -1.
+    A `NegativeCycle` is as `bellman_ford` describes.
+
+    Raises `ValueError` if `weights` is not one-dimensional with one weight per
+    edge, if a weight is NaN or negative infinity, if the weights are out of
+    range for all pairs, or if rounding on `float64` gave a result that fails
+    its check. Raises `MemoryError` if an n by n matrix cannot be allocated,
+    and `TypeError` for any other dtype or if `graph` is neither kind of graph.
+    """
+    return _native.floyd_warshall(graph, _weight_array(weights))
+
+
+def johnson(graph: Graph | Digraph, weights: npt.ArrayLike) -> AllPairsShortestPaths | NegativeCycle:
+    """Returns the shortest paths between every pair of nodes, or a cycle of
+    negative total weight, from preview Johnson, which suits sparse graphs.
+
+    It accepts the instances that `floyd_warshall` accepts, and its results and
+    errors are as there.
+    """
+    return _native.johnson(graph, _weight_array(weights))
+
+
+class ContractionHierarchy:
+    """A digraph preprocessed once for fast shortest-path queries between two
+    nodes, from preview contraction hierarchies.
+
+    The hierarchy keeps no reference to the graph or the weights, so changing
+    the weights means building a new one. It takes `int64` weights only, which
+    may not be negative. `query` returns a `Route` or `None`, and searches
+    without the GIL. Queries from several threads run one at a time.
+    """
+
+    def __init__(self, graph: Digraph, weights: npt.ArrayLike) -> None:
+        """Builds the hierarchy.
+
+        Raises `ValueError` if `weights` is not one-dimensional with one weight
+        per edge, if a weight is negative, if the weights are out of range, or
+        if the hierarchy would need more than 2**32 - 1 arcs. Raises `TypeError`
+        for any dtype but `int64`, `float64` included, or if `graph` is a
+        `Graph`.
+        """
+        self._native = _native.ContractionHierarchy(graph, _weight_array(weights))
+
+    @property
+    def node_count(self) -> int:
+        """The number of nodes of the graph."""
+        return self._native.node_count
+
+    @property
+    def shortcut_count(self) -> int:
+        """The number of arcs that the build added, each standing for a path of
+        two or more edges."""
+        return self._native.shortcut_count
+
+    def query(self, source: int, target: int) -> Route | None:
+        """Returns a shortest path from `source` to `target`, or `None` if
+        `source` cannot reach `target`.
+
+        `Route.distance` is the distance, an `int`, and `Route.edges` the edges
+        of a simple path from `source` to `target` whose weights add up to it,
+        empty when `source` is `target`.
+
+        Raises `ValueError` if either node is not a node of the graph.
+        """
+        return self._native.query(source, target)

@@ -22,7 +22,7 @@ use pyo3::types::PyBytes;
 
 const ID_RANGE: &str = "node ids and counts must fit in 32 bits";
 
-fn value_error(error: impl Display) -> PyErr {
+pub(crate) fn value_error(error: impl Display) -> PyErr {
     PyValueError::new_err(error.to_string())
 }
 
@@ -37,7 +37,7 @@ fn id_range_error(py: Python<'_>, error: PyErr) -> PyErr {
 }
 
 /// Reads one node id or count, which must be an integer that fits in 32 bits.
-fn read_u32(value: &Bound<'_, PyAny>) -> PyResult<u32> {
+pub(crate) fn read_u32(value: &Bound<'_, PyAny>) -> PyResult<u32> {
     value.extract().map_err(|error| id_range_error(value.py(), error))
 }
 
@@ -47,13 +47,13 @@ fn read_u32(value: &Bound<'_, PyAny>) -> PyResult<u32> {
 /// because PyO3 0.30 takes the format prefix `>` to mean little-endian. NumPy
 /// writes no prefix for the machine's own order, so refusing `>` is right on
 /// either kind of machine.
-fn native_buffer<T: Element>(values: &Bound<'_, PyAny>) -> Option<PyBuffer<T>> {
+pub(crate) fn native_buffer<T: Element>(values: &Bound<'_, PyAny>) -> Option<PyBuffer<T>> {
     let buffer = PyBuffer::get(values).ok()?;
     (!buffer.format().to_bytes().starts_with(b">")).then_some(buffer)
 }
 
 /// Refuses an array that is not one-dimensional, whatever its element type.
-fn check_one_dimension(values: &Bound<'_, PyAny>) -> PyResult<()> {
+pub(crate) fn check_one_dimension(values: &Bound<'_, PyAny>) -> PyResult<()> {
     let Some(dimensions) = dimensions(values) else {
         return Ok(());
     };
@@ -96,13 +96,13 @@ fn read_node_ids(values: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
 
 /// One cost per edge, a weight or a capacity. The dtype of the caller's array
 /// chooses the cost type.
-enum Costs {
+pub(crate) enum Costs {
     Int64(Vec<i64>),
     Float64(Vec<f64>),
 }
 
 /// Reads costs, whose role `name` gives in the error for another dtype.
-fn read_costs(values: &Bound<'_, PyAny>, name: &str) -> PyResult<Costs> {
+pub(crate) fn read_costs(values: &Bound<'_, PyAny>, name: &str) -> PyResult<Costs> {
     let py = values.py();
     check_one_dimension(values)?;
     if let Some(buffer) = native_buffer::<i64>(values) {
@@ -117,7 +117,7 @@ fn read_costs(values: &Bound<'_, PyAny>, name: &str) -> PyResult<Costs> {
 }
 
 /// An element of a NumPy array that this module returns.
-trait ArrayElement: Copy {
+pub(crate) trait ArrayElement: Copy {
     /// The NumPy dtype, in the machine's byte order.
     const DTYPE: &'static str;
 
@@ -149,7 +149,10 @@ impl ArrayElement for bool {
 }
 
 /// Returns `values` as a read-only NumPy array, with no Python object per element.
-fn numpy_array<'py, T: ArrayElement>(py: Python<'py>, values: impl IntoIterator<Item = T>) -> PyResult<Py<PyAny>> {
+pub(crate) fn numpy_array<'py, T: ArrayElement>(
+    py: Python<'py>,
+    values: impl IntoIterator<Item = T>,
+) -> PyResult<Py<PyAny>> {
     let mut bytes = Vec::new();
     values.into_iter().for_each(|value| value.append_bytes(&mut bytes));
     let array = py
@@ -159,11 +162,11 @@ fn numpy_array<'py, T: ArrayElement>(py: Python<'py>, values: impl IntoIterator<
 }
 
 /// Returns ids as a read-only NumPy `int64` array.
-fn id_array(py: Python<'_>, ids: impl Iterator<Item = usize>) -> PyResult<Py<PyAny>> {
+pub(crate) fn id_array(py: Python<'_>, ids: impl Iterator<Item = usize>) -> PyResult<Py<PyAny>> {
     numpy_array(py, ids.map(|id| id as i64))
 }
 
-fn edge_array(py: Python<'_>, edges: &[EdgeId]) -> PyResult<Py<PyAny>> {
+pub(crate) fn edge_array(py: Python<'_>, edges: &[EdgeId]) -> PyResult<Py<PyAny>> {
     id_array(py, edges.iter().map(|edge| edge.index()))
 }
 
@@ -183,7 +186,7 @@ fn mate_array(py: Python<'_>, mates: &[Option<ArcId>]) -> PyResult<Py<PyAny>> {
 
 /// An undirected multigraph, which never changes once it is built.
 #[pyclass(frozen, module = "campion.graph")]
-struct Graph(Arc<campion_graph::Graph>);
+pub(crate) struct Graph(pub(crate) Arc<campion_graph::Graph>);
 
 #[pymethods]
 impl Graph {
@@ -211,7 +214,7 @@ impl Graph {
 /// A directed multigraph, which never changes once it is built. Each edge runs
 /// from its source to its target.
 #[pyclass(frozen, module = "campion.graph")]
-struct Digraph(Arc<campion_graph::Digraph>);
+pub(crate) struct Digraph(pub(crate) Arc<campion_graph::Digraph>);
 
 #[pymethods]
 impl Digraph {
@@ -284,9 +287,9 @@ struct InfinitePath {
     arcs: Py<PyAny>,
 }
 
-/// Either kind of graph, which a flow accepts.
+/// Either kind of graph, for a solver that accepts both.
 #[derive(FromPyObject)]
-enum Network<'py> {
+pub(crate) enum Network<'py> {
     Directed(Bound<'py, Digraph>),
     Undirected(Bound<'py, Graph>),
 }

@@ -1,8 +1,9 @@
 # Bellman-Ford shortest paths
 
-Maturity: preview. The module is `campion_path_search::bellman_ford`, reached through the facade as
-`campion::path_search::bellman_ford`, and its id in run records is `path-search.bellman_ford`. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::bellman_ford`, reached through the
+facade as `campion::path_search::bellman_ford`, and its id in run records is
+`path-search.bellman_ford`. Python reaches it as `campion.path_search.bellman_ford`. It has
+no C++ interface yet.
 
 ## What it does
 
@@ -212,6 +213,49 @@ match shortest_paths(&instance)? {
     }
 }
 ```
+
+## Python
+
+`campion.path_search.bellman_ford` takes a `campion.graph.Digraph` or `Graph` directly, with
+a weight per edge and a source. This is the instance of the Rust example, and then the same
+graph with the cycle made positive:
+
+```python
+from campion import graph, path_search
+
+# An arc back from node 1 to node 2 closes a cycle of weight -1.
+digraph = graph.Digraph(3, [0, 0, 2, 1], [1, 2, 1, 2])
+
+found = path_search.bellman_ford(digraph, [4, 1, -2, 1], 0)
+print(type(found).__name__, found.start, found.edges)
+
+found = path_search.bellman_ford(digraph, [4, 1, -2, 3], 0)
+print(found.distances, found.parents)
+```
+
+```text
+NegativeCycle 1 [3 2]
+[ 0 -1  1] [-1  2  1]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers, and a node id counts
+from zero, so the source is one less than the command line's `--source`. The dtype of the
+weights chooses the cost type, which must be `int64` or `float64` in the machine's byte
+order, and nothing is cast implicitly. A list becomes the array NumPy gives it. An infinite
+weight is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+An optimal result is a `ShortestPaths`, as on [Dijkstra's
+page](path-search-dijkstra.md#python): read-only `distances` of the weights' dtype and
+`parents` as `int64` edge ids, with -1 for none. A negative cycle is a result too, a
+`NegativeCycle` whose `start` is an `int` and whose `edges` are a read-only `int64` array in
+cycle order, as in Rust. They match Rust's exactly, and on `float64` they hold only as
+[Exactness](#exactness) says. Python has no checker, so to check a result, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`, as on Dijkstra's page but for negative
+weights, which are allowed. Rust's `Rounding` raises `ValueError` too, so on `float64` a
+result that fails its check never reaches Python. Another dtype raises `TypeError`, as does
+a `graph` of neither kind. The solve releases the GIL and runs to completion, so Ctrl-C has
+no effect until it returns.
 
 ## Measured results
 

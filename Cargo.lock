@@ -229,6 +229,7 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-graph",
+ "campion-path-search",
  "campion-pbqp",
  "pyo3",
 ]

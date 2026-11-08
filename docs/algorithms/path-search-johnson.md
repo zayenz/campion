@@ -1,8 +1,8 @@
 # Johnson all-pairs shortest paths
 
-Maturity: preview. The module is `campion_path_search::johnson`, reached through the facade as
-`campion::path_search::johnson`, and its id in run records is `path-search.johnson`. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::johnson`, reached through the facade
+as `campion::path_search::johnson`, and its id in run records is `path-search.johnson`.
+Python reaches it as `campion.path_search.johnson`. It has no C++ interface yet.
 
 ## What it does
 
@@ -110,6 +110,37 @@ let ShortestPathsOutcome::Infeasible { cycle } = shortest_paths(&instance)? else
 };
 assert_eq!(instance.check_negative_cycle(&cycle), Ok(()));
 ```
+
+## Python
+
+`campion.path_search.johnson` takes a `campion.graph.Digraph` or `Graph` directly, with a
+weight per edge. This is the instance of the Rust example, and then the same graph with the
+cycle made positive, with `float64` weights:
+
+```python
+from campion import graph, path_search
+
+# An arc back from node 1 to node 2 closes a cycle of weight -1.
+digraph = graph.Digraph(3, [0, 0, 2, 1], [1, 2, 1, 2])
+
+cycle = path_search.johnson(digraph, [4, 1, -2, 1])
+print(cycle.start, cycle.edges)
+
+print(path_search.johnson(digraph, [4.0, 1.0, -2.0, 3.0]).distances)
+```
+
+```text
+1 [3 2]
+[[ 0. -1.  1.]
+ [inf  0.  3.]
+ [inf -2.  0.]]
+```
+
+It accepts what [Floyd-Warshall](path-search-floyd-warshall.md#python) accepts, and its
+results and errors are the same: an `AllPairsShortestPaths` of read-only n × n arrays or a
+`NegativeCycle`, `ValueError` for what Rust refuses and for `Rounding`, and `MemoryError`
+for `TooLarge`. The results match Rust's exactly. The solve releases the GIL and runs to
+completion.
 
 ## Measured results
 

@@ -1,8 +1,9 @@
 # Shortest and longest paths in DAGs
 
-Maturity: preview. The module is `campion_path_search::dag_paths`, reached through the facade as
-`campion::path_search::dag_paths`, and its id in run records is `path-search.dag_paths`. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::dag_paths`, reached through the
+facade as `campion::path_search::dag_paths`, and its id in run records is
+`path-search.dag_paths`. Python reaches it as `campion.path_search.dag_shortest_paths` and
+`dag_longest_paths`. It has no C++ interface yet.
 
 ## What it does
 
@@ -171,6 +172,54 @@ match longest_paths(&instance) {
     Err(cycle) => assert_eq!(instance.check_cycle(&cycle), Ok(())),
 }
 ```
+
+## Python
+
+`campion.path_search.dag_shortest_paths` and `dag_longest_paths` take a
+`campion.graph.Digraph` or `Graph` directly, with a weight per edge and a source. This is
+the instance of the Rust example, with `float64` weights, and then a cycle of two arcs:
+
+```python
+from campion import graph, path_search
+
+# Node 0 reaches node 2 directly, or through node 1. Node 3 reaches nothing.
+digraph = graph.Digraph(4, [1, 0, 0], [2, 1, 2])
+
+longest = path_search.dag_longest_paths(digraph, [-4.0, 3.0, 1.0], 0)
+print(longest.lengths, longest.parents)
+print(path_search.dag_shortest_paths(digraph, [-4.0, 3.0, 1.0], 0).distances)
+
+cycle = path_search.dag_shortest_paths(graph.Digraph(2, [0, 1], [1, 0]), [1, 1], 0)
+print(cycle.start, cycle.edges)
+```
+
+```text
+[  0.   3.   1. -inf] [-1  1  2 -1]
+[ 0.  3. -1. inf]
+0 [0 1]
+```
+
+The ends may be NumPy arrays of any integer dtype or lists of integers, and a node id counts
+from zero, so the source is one less than the command line's `--source`. The dtype of the
+weights chooses the cost type, which must be `int64` or `float64` in the machine's byte
+order, and nothing is cast implicitly. A list becomes the array NumPy gives it. An infinite
+weight is `graph.INF` in an `int64` array and `math.inf` in a `float64` array.
+
+A shortest-path result is a `ShortestPaths`, as on [Dijkstra's
+page](path-search-dijkstra.md#python). A longest-path result is a `LongestPaths`, whose
+`lengths` are a read-only array of the weights' dtype and whose `parents` are `int64` edge
+ids, with -1 for none. Rust's `None` for a node the source cannot reach becomes negative
+infinity: `-graph.INF` on `int64` and `-math.inf` on `float64`, below every length the range
+allows. If the graph has a cycle of finite edges, the result is a `Cycle`, whose `start` is
+an `int` and whose `edges` are a read-only `int64` array in cycle order. A `Graph` with any
+edge of finite weight has one, there and back. The results match Rust's exactly. Python has
+no checker, so to check a result, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: the wrong number of weights, a weight that
+is NaN or negative infinity, a source the graph lacks, or weights past the [Range](#range).
+A node id outside 32 bits, a negative source and an array that is not one-dimensional do
+too. Another dtype raises `TypeError`, as does a `graph` of neither kind. The solve releases
+the GIL and runs to completion.
 
 ## Measured results
 

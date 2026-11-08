@@ -1,8 +1,9 @@
 # Contraction hierarchies
 
-Maturity: preview. The module is `campion_path_search::contraction_hierarchy`, reached through the facade as
-`campion::path_search::contraction_hierarchy`, and its id in run records is `path-search.contraction_hierarchy`. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::contraction_hierarchy`, reached
+through the facade as `campion::path_search::contraction_hierarchy`, and its id in run
+records is `path-search.contraction_hierarchy`. Python reaches it as
+`campion.path_search.ContractionHierarchy`. It has no C++ interface yet.
 
 ## What it does
 
@@ -137,6 +138,44 @@ assert_eq!(workspace.path(), [EdgeId::new(0), EdgeId::new(1), EdgeId::new(2)]);
 let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 assert_eq!(check_query(&instance, NodeId::new(3), workspace.distance(), workspace.path()), Ok(()));
 ```
+
+## Python
+
+`campion.path_search.ContractionHierarchy` builds a hierarchy from a `campion.graph.Digraph`
+and its weights, and `query` answers a source and a target. This is the instance of the Rust
+example:
+
+```python
+from campion import graph, path_search
+
+# A path 0 → 1 → 2 → 3 with a heavier arc from 0 straight to 3.
+digraph = graph.Digraph(4, [0, 1, 2, 0], [1, 2, 3, 3])
+hierarchy = path_search.ContractionHierarchy(digraph, [1, 1, 1, 5])
+
+route = hierarchy.query(0, 3)
+print(route.distance, route.edges)
+print(hierarchy.query(3, 0))
+```
+
+```text
+3 [0 1 2]
+None
+```
+
+The weights must be `int64` in the machine's byte order, as in Rust, so a `float64` array
+raises `TypeError`, as does any other dtype and a `Graph`. A list becomes the array NumPy
+gives it, and an infinite weight is `graph.INF`. Node ids count from zero.
+
+`query` returns a `Route`, whose `distance` is an `int` and whose `edges` are a read-only
+`int64` array, or `None` if the source cannot reach the target. `node_count` and
+`shortcut_count` are as in Rust. The hierarchy keeps one query workspace, so queries reuse
+its buffers, and a query from another thread waits for the one in progress. The results
+match Rust's exactly. Python has no `check_query`, so to check a route, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: the wrong number of weights, a negative
+weight, weights past the [Range](#range), a hierarchy of too many arcs, or a query node the
+graph lacks. A node id outside 32 bits and an array that is not one-dimensional do too. The
+build and each query release the GIL and run to completion.
 
 ## Measured results
 

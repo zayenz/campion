@@ -18,5 +18,6 @@ doctest = false
 [dependencies]
 campion-core = { path = "../../crates/campion-core" }
 campion-graph = { path = "../../crates/campion-graph", default-features = false }
+campion-path-search = { path = "../../crates/campion-path-search" }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false }
 pyo3 = "0.30"
