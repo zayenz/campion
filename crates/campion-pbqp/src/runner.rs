@@ -21,7 +21,9 @@ use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo};
 use crate::formats::{self, FileCost};
 use crate::{Assignment, Instance, brute_force};
 
-/// Runs [`brute_force::solve`] on `.pbqp` files with cost type `C`.
+/// Runs [`brute_force::solve`] with cost type `C` on every format the crate
+/// reads: `pbqp`, `pbqpgraph`, pbqp-papa `json`, `wcsp`, `cfn` and `uai`.
+/// Each reader keeps its default digits.
 #[derive(Debug, Clone, Copy)]
 pub struct BruteForce<C>(PhantomData<C>);
 
@@ -47,6 +49,11 @@ impl<C: FileCost + RecordedCost> Adapter for BruteForce<C> {
     fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
         match format {
             "pbqp" => Ok(formats::pbqp::read(bytes)?),
+            "pbqpgraph" => Ok(formats::pbqpgraph::read(bytes)?),
+            "json" => Ok(formats::papa::read(bytes)?),
+            "wcsp" => Ok(formats::wcsp::read(bytes)?),
+            "cfn" => Ok(formats::cfn::read(bytes)?),
+            "uai" => Ok(formats::uai::read(bytes)?),
             other => Err(format!("the PBQP adapter cannot read the format '{other}'").into()),
         }
     }

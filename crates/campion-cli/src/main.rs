@@ -113,7 +113,8 @@ enum PathSearchCommand {
 
 #[derive(Args)]
 struct SolveArgs {
-    /// The `.pbqp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    /// The instance file (`.pbqp`, `.pbqpgraph`, pbqp-papa `.json`, `.wcsp`,
+    /// `.cfn` or `.uai`), which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
     /// Print the JSON run record instead of a summary

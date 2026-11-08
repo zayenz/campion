@@ -1,5 +1,6 @@
 //! The brute-force solver through `campion-runner`, on a `.pbqp` file with a
-//! hand-computed optimum and its compressed copies.
+//! hand-computed optimum, its compressed copies and a fixture of every other
+//! supported format.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -108,9 +109,31 @@ fn too_many_assignments_is_an_error_without_a_record() {
 #[test]
 fn other_formats_are_named_in_the_error() {
     let adapter = BruteForce::<i64>::default();
-    let error = adapter.read("wcsp", b"").unwrap_err();
-    assert!(error.to_string().contains("'wcsp'"), "{error}");
+    let error = adapter.read("hdf5", b"").unwrap_err();
+    assert!(error.to_string().contains("'hdf5'"), "{error}");
+}
 
-    let error = run(&adapter, &fixture("tiny.wcsp"), Limits::default()).unwrap_err();
-    assert!(matches!(error, RunError::Read { .. }), "{error:?}");
+#[test]
+fn every_format_solves_and_checks() {
+    let adapter = BruteForce::<i64>::default();
+    for (name, format) in [
+        ("tiny.pbqp", "pbqp"),
+        ("tiny.pbqpgraph", "pbqpgraph"),
+        ("tiny-papa.json", "json"),
+        ("tiny.wcsp", "wcsp"),
+        ("tiny.cfn", "cfn"),
+        ("tiny.uai", "uai"),
+    ] {
+        let record = run(&adapter, &fixture(name), Limits::default()).unwrap();
+        assert_eq!(record.instance.format, format, "{name}");
+        assert_eq!(record.status, Status::Optimal, "{name}");
+
+        let instance = adapter.read(format, &fs::read(fixture(name)).unwrap()).unwrap();
+        let solution = record.solution.unwrap();
+        let CostValue::Integer(cost) = solution.cost else {
+            panic!("{name}: {:?}", solution.cost);
+        };
+        let claimed = Solution::new(solution.certificate, cost).unwrap();
+        assert_eq!(instance.check(&claimed), Ok(()), "{name}");
+    }
 }

@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 31
-- Ready: 4
+- Ready: 3
 - Blocked: 13
-- Done: 14
+- Done: 15
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -17,7 +17,7 @@
 | [pbqp-006](tasks/006-read-and-write-pairwise-wcsp-files.md) | Read and write pairwise .wcsp files | — | done | pbqp-004, pbqp-003 |
 | [pbqp-007](tasks/007-read-and-write-pairwise-cfn-files.md) | Read and write pairwise .cfn files | — | done | pbqp-004, pbqp-003 |
 | [pbqp-008](tasks/008-read-pairwise-uai-files.md) | Read pairwise UAI files | — | done | pbqp-004, pbqp-003 |
-| [pbqp-009](tasks/009-let-the-pbqp-runner-adapter-read-every-supported-format.md) | Let the PBQP runner adapter read every supported format | corpus | ready | — |
+| [pbqp-009](tasks/009-let-the-pbqp-runner-adapter-read-every-supported-format.md) | Let the PBQP runner adapter read every supported format | corpus | done | — |
 | [pbqp-010](tasks/010-generate-register-allocation-like-instances.md) | Generate register-allocation-like instances | corpus | done | — |
 | [pbqp-011](tasks/011-generate-grid-mrf-instances.md) | Generate grid MRF instances | corpus | ready | — |
 | [pbqp-012](tasks/012-generate-instruction-selection-like-instances.md) | Generate instruction-selection-like instances | corpus | ready | — |

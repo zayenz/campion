@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-009"
 key = "runner-formats"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -26,11 +26,22 @@ blocked_by = []
 
 ## Done when
 
-- [ ] The adapter reads `pbqp`, `pbqpgraph`, `json` (pbqp-papa), `wcsp`, `cfn` and `uai` input with the matching reader.
-- [ ] A runner test solves the fixture of each format and the checker accepts each result.
-- [ ] An unsupported format is still refused with an error that names it, tested with a format that stays unsupported.
-- [ ] The adapter and CLI documentation name the supported formats.
+- [x] The adapter reads `pbqp`, `pbqpgraph`, `json` (pbqp-papa), `wcsp`, `cfn` and `uai` input with the matching reader.
+- [x] A runner test solves the fixture of each format and the checker accepts each result.
+- [x] An unsupported format is still refused with an error that names it, tested with a format that stays unsupported.
+- [x] The adapter and CLI documentation name the supported formats.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+The BruteForce runner adapter reads pbqp, pbqpgraph, json (pbqp-papa), wcsp, cfn and uai, each with its reader's default digits. A runner test solves each format's fixture and checks it with the checker. The unsupported-format test now uses hdf5, and the adapter and CLI docs list the supported formats.
+
+Validation:
+
+- just check
+- zdev check pbqp --format json
+- git diff --check
+- independent verification (codex gpt-6.1-sol)
