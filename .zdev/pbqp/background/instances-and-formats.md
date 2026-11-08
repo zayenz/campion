@@ -70,6 +70,5 @@ that could not be checked.
     test-suite and other open-source code (not SPEC, which cannot be
     redistributed);
   - Campion generators;
-  - Zirium later.
 - The licence of dumped instances follows the compiled programs. Record
   the provenance and licence for each program in the corpus manifest.

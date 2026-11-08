@@ -1,9 +1,10 @@
 # PBQP solver
 
 This brief records the plan agreed with the user on 2026-11-04 in an
-interview on branch `plan/pbqp`. It is the authoritative synthesis for the
-area. Background research, with sources, is indexed under
-[Background](#background).
+interview on branch `plan/pbqp`. It was revised on 2026-11-08 after S0, when
+S1 and S2 were planned together and S3, S4 and S6 were given basic plans.
+It is the authoritative synthesis for the area. Background research, with
+sources, is indexed under [Background](#background).
 
 ## Objective
 
@@ -19,7 +20,7 @@ unary and binary functions, and as MAP inference in a pairwise MRF.
 
 **Priority.** Both uses matter, but research comes first. The exact solver
 leads, and the heuristic serves as a component of it as well as a standalone
-mode. Compiler use, with Zirium as a consumer, follows from the same core.
+mode. Compiler use follows from the same core.
 
 Observable success:
 
@@ -65,10 +66,21 @@ Observable success:
   current lower bound, as in toulbar2.
 - **Δ (reparametrisation).** A per-edge, per-endpoint vector of cost moved
   between an edge and its endpoint's unary costs. The effective edge cost is
-  C(a,b) − Δᵢ(a) − Δⱼ(b).
+  C(a,b) − Δᵢ(a) − Δⱼ(b). Together with the per-node amounts moved into c₀,
+  Δ is a feasible point of the dual of the local-polytope LP.
 - **EPT.** An equivalence-preserving transformation: it moves cost between
   c₀, the unary costs and the edges without changing the cost of any
   complete assignment.
+- **Instance.** The immutable, checked model the builder produces
+  (`crates/campion-pbqp/src/model.rs`). It keeps the caller's tables and the
+  normalised tables.
+- **Working state.** The solver's mutable state for one search: an overlay
+  on an `Instance` that holds domains, Δ, reparametrised unary costs, c₀ and
+  graph structure. It shares the instance's tables and never copies them.
+- **EPT kernel.** The few operations that are the only writers of the
+  working state (D16).
+- **Decision.** A branching constraint, `Assign(node, option)` or
+  `Remove(node, option)`. Assumptions are decisions applied at the root.
 - **Reductions.**
   - R0: degree-0 elimination.
   - RE: removing an independent edge, one with a constant matrix after
@@ -79,8 +91,8 @@ Observable success:
 - **Early and late decision.** In early-decision RN, the RN node's option is
   chosen when it is reduced. In late-decision RN (LLVM), the node is
   disconnected and chosen during backpropagation.
-- **Decision path.** The sequence of branching decisions from the root. It
-  is the unit of work for DFS, HBFS, work stealing and determinism.
+- **Decision path.** The sequence of decisions from the root. It is the unit
+  of work for DFS, HBFS, work stealing and determinism.
 
 ## Settled decisions
 
@@ -110,7 +122,7 @@ Numeric rules:
   could reach the sentinel.
 - f64 uses IEEE infinity and compares costs exactly in S0. An f64 `Optimal`
   means best under floating-point arithmetic, and it is never certified. S2
-  sets the tolerance for comparing against bounds.
+  sets the tolerance for comparing against bounds (open question 8).
 - A reader that targets i64 scales decimal and float costs by a power of ten
   and records the digits on the instance. The default is 6 digits and the
   caller can change it. A reader that targets f64 keeps the values.
@@ -127,34 +139,52 @@ Numeric rules:
 
 ### D4. Representation
 
-- The graph is sparse, with adjacency lists, stable node and edge ids, and
-  O(1) edge disconnection.
-- Base matrices are dense, row-major, interned and immutable. Unary vectors
-  are interned as well.
-- Each edge carries trailed Δ vectors for EPTs, plus cached metadata: zero,
-  constant or independent, has-∞, and structural kind. Examples of kind are
-  "∞ on the diagonal" (interference) and functional (for RM). Metadata
-  covering LLVM's `WorstRow`/`UnsafeRows` is computed at interning time.
-- Only RI, RII and RM create new matrices.
+- The `Instance` built in S0 stays immutable: interned vectors and dense
+  row-major matrices, with the original and normalised tables. Solvers read
+  it and never change it.
+- The working state is a trailed overlay on the instance (D15, D17). It
+  holds:
+  - sparse adjacency with stable node and edge ids, and edge disconnection in
+    O(1) that can be undone in LIFO order;
+  - a Δ vector per edge endpoint;
+  - cached reparametrised unary costs, because reading them through Δ costs
+    O(degree);
+  - domains as one bitset per node;
+  - c₀.
+- Each interned matrix gets metadata when it is interned:
+  - row and column ∞ bitmasks, which hard propagation reads;
+  - zero, constant or independent;
+  - has-∞;
+  - structural kind, such as "∞ on the diagonal" (interference) or
+    functional (for RM);
+  - the information behind LLVM's `WorstRow`/`UnsafeRows`.
+- Three things create new matrices: merging parallel edges once at solver
+  setup, RII and RM. Matrices that RII and RM create live in a per-worker
+  arena that is released in LIFO order on undo.
 - Sparse and structured matrix storage may come later behind the same
   matrix interface, if benchmarks warrant it.
+
+toulbar2 stores binary functions the same way, as a base matrix minus
+trailed per-endpoint deltas (see
+[propagation-and-bounds.md](background/propagation-and-bounds.md) §3).
 
 ### D5. Pluggable architecture from the start
 
 The extension points are traits:
 
 - **Reduction rule:** R0, RE, RI, RII, RM.
-- **Propagator / bound:** EPT-based on the shared Δ state; NC, AC*, EDAC,
-  DEE, VAC and later others.
-- **Brancher:** variable and value choice.
-- **Search strategy:** DFS, LDS, HBFS.
+- **Propagator / bound:** hard ∞ propagation, NC, AC*, and later DAC, EAC,
+  DEE and VAC, all on the shared Δ state (D16).
+- **Brancher:** variable and value choice, in d-way (assignment) or binary
+  (assign/remove) mode.
+- **Search strategy:** DFS, LDS, HBFS, and later beam search (D17).
 - **Primal heuristic:** RN variants, local search, LNS.
-- **Observer:** statistics, solution and bound events, proof log.
+- **Observer:** statistics, solution and bound events, proof log (D19).
 
-Each search node runs reduce → propagate → branch. Reductions and
-propagators share one fixpoint engine over the Δ state. The RN heuristic is
-both the default ordering and a source of the initial upper bound.
-Eliminated nodes are restored by backpropagation at leaves.
+Each search node runs the propagation engine until its stopping policy says
+stop (D16), with reductions as one of its priority classes, then branches. The RN heuristic is both the
+default ordering and a source of the initial upper bound. Eliminated nodes
+are restored by backpropagation at leaves.
 
 ### D6. Dispatch: static core with a dyn escape hatch
 
@@ -168,9 +198,13 @@ Eliminated nodes are restored by backpropagation at leaves.
 
 ### D7. Incremental use in v1: assumptions and warm start
 
-- The model is a mutable graph with stable ids and a change journal.
+- Callers edit through the builder, and the solver reads an immutable
+  instance with stable ids. A change journal for reuse across edits is S7.
 - Each solve call accepts assumptions (fixing a node, forbidding options),
-  an optional warm-start solution or upper bound, and limits.
+  an optional warm-start solution or upper bound, and limits. Limits include
+  node counts and, from S4, a discrepancy limit, so LNS can call the same
+  solve (D10). The discrepancy limit is a PBQP solve option, not a change to
+  `campion_core::Limits`.
 - Solves are anytime: callbacks report every improving solution and every
   lower-bound improvement.
 - Keeping reductions and bounds valid across graph edits, through
@@ -185,6 +219,7 @@ Eliminated nodes are restored by backpropagation at leaves.
 - Readers: LLVM `.pbqpgraph`, pbqp-papa JSON, pairwise `.wcsp` and `.cfn`,
   and pairwise UAI. Writers: `.pbqp`, `.wcsp` and `.cfn`, so toulbar2 can run
   the same instances.
+- The runner adapter reads every format the crate reads, not only `.pbqp`.
 - OpenGM hdf5 is deferred to S7.
 
 The format is specified in `crates/campion-pbqp/formats/pbqp.md`.
@@ -205,34 +240,66 @@ From the first stage:
 - differential tests against toulbar2.
 
 From S2, each lower bound comes with a Δ-certificate, the final
-reparametrisation, which can be checked in polynomial time. Full VeriPB
-proof logging for reductions, EPTs and branch and bound is S6. The Observer
-interface is designed for it from the start. We found no existing certified
-WCSP solver, so this is treated as a research contribution.
+reparametrisation. It is an LP dual solution, checked in polynomial time by
+confirming that every reparametrised cost over the live options is
+non-negative. It proves that every assignment within the current domains
+costs at least c₀. Removed options are justified separately by their recorded
+prune reasons (∞, a decision, or the UB bound), which S6 turns into proof
+steps. Certificates are produced and checked for i64 only (D2). S2 attaches
+the root certificate to Rust results; the bindings report only the lower
+bound until a later task fixes the certificate's shape. Full VeriPB proof
+logging for reductions, EPTs and branch and bound is S6. The Observer
+interface is designed for it from the start (D19). We found no existing
+certified WCSP solver, so this is treated as a research contribution.
 
 ### D10. Heavy primal side
 
 The upper-bound side covers:
 
 - reduction-based heuristics with early- and late-decision RN;
-- pluggable RN node selection (LLVM's spill cost then degree, cost/degree
-  ratio, max degree);
+- pluggable RN node selection: LLVM's rule (conservatively allocatable
+  nodes first, then spill cost and degree compared
+  lexicographically), cost/degree ratio and max
+  degree. The named S1 configurations are `pbqp.rn_llvm` (late decision,
+  LLVM's rule, the baseline), `pbqp.rn_early_llvm` and `pbqp.rn_early_ratio`;
+  the selection rules double as variable orderings in search (D17);
 - RM;
-- local search (ICM/min-conflicts descent with restarts);
-- tabu search;
+- beam RN: beam search along the RN order, where width 1 is early-decision
+  RN (S4, see D17);
+- local search: ICM/min-conflicts descent with restarts, then tabu search,
+  on per-node gain vectors;
 - LNS that uses the exact core on neighbourhoods.
+
+The basic S4 plan:
+
+- Gain vectors store, per node and option, the pair (∞ count, finite sum).
+  A move updates its neighbours in O(degree·d). Moves are compared
+  lexicographically, violations first, rather than with a big-M penalty.
+- LNS follows toulbar2's UDGVNS. The neighbourhood is a tree-decomposition
+  cluster or a BFS ball, and its size k adapts. The solver fixes every node
+  outside the neighbourhood with D7 assumptions, warm-starts with the
+  incumbent and caps nodes or discrepancies. A neighbourhood that forms a
+  forest or has treewidth ≤ 2 goes straight to the RI/RII engine and is
+  solved exactly.
+- Extracting a separate sub-instance for LNS is built only if measurements
+  show assumption setup dominating.
+- Local search and LNS share the incumbent with branch and bound (D12).
+- S4 needs a min-fill elimination order or tree decomposition. Neither
+  `campion-graph` nor `campion-pbqp` has one yet.
+
+Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q4.
 
 ### D11. Corpus
 
 - Seeded, deterministic generators live in the repo:
-  - uniform random;
-  - register-allocation-like (chordal interference, register classes,
-    aliasing, spill and rematerialisation options, coalescing);
+  - uniform random (S0);
+  - register-allocation-like: chordal interference, register classes,
+    aliasing, spill and rematerialisation options, coalescing;
   - instruction-selection-like DAGs;
   - grid/MRF.
 - Small fixtures live in the repo.
 - Compiler instances are dumped from a debug LLVM build over the LLVM
-  test-suite and other open-source code. Zirium is a later source.
+  test-suite and other open-source code.
 - Large corpora live outside the main repository, as release assets or a
   data repository, with a checksummed manifest that records provenance and
   licence, and a fetch script.
@@ -240,15 +307,31 @@ The upper-bound side covers:
 
 ### D12. Parallel from the start: portfolio plus work stealing
 
-- Every open subproblem is a decision path plus its lower bound.
-- Workers own their search state and rebuild stolen nodes by recomputing
-  the path.
-- All workers share an atomic incumbent UB.
+- Every open subproblem is a decision path plus its lower bound (D17).
+- Workers own their search state and rebuild stolen nodes by replaying the
+  path.
+- All workers share an atomic incumbent UB. Its cost is an `AtomicI64`
+  updated with `fetch_min`, and the assignment sits behind a lock. f64 costs
+  are non-negative after normalisation, so their bit patterns order like
+  integers and the same scheme works on `to_bits`.
 - A portfolio races diverse configurations and seeds, and work splitting
-  runs within a configuration. Both are part of the first parallel stage.
+  runs within a configuration.
 - A deterministic mode, with fixed splitting and reproducible results and
-  statistics, is required for tests and benchmarks.
+  statistics, is required for tests and benchmarks (D18).
 - No global mutable state is allowed, and solver state is `Send`.
+
+The basic S3 plan, in order:
+
+1. A portfolio sharing the atomic incumbent.
+2. Deterministic mode, as a fixed up-front decomposition into many
+   subproblems (embarrassingly parallel search) without incumbent sharing
+   inside a task.
+3. Work stealing by path replay on the thief.
+
+Parallel HBFS follows in S5, as master and workers where the HBFS open list
+is the work pool (Beldjilali et al., CP 2022).
+
+Detail: [search-and-state.md](background/search-and-state.md) §4.
 
 ### D13. Bindings and API shape
 
@@ -279,19 +362,282 @@ have the same builder and solve semantics:
 
 Each stage ends with something measurable. The benchmark harness grows from
 S1 onwards, and the compiler-instance corpus is built in parallel with S1
-and S2. The `structure` area delivers benchmark harness v1 and the minimal
-bindings with the S0 brute-force solver; S1 extends both to its solvers.
+and S2.
+
+**S1 and S2 are designed together.** S1's working state is S2's search
+state, and S1's reductions are the operations S2 runs during search. S1
+builds the working state to D15–D19, even though S1 does not search yet.
+
+**Maturity (settled 2026-11-08).** Following the graph and path-search
+areas, new algorithms are built in ordinary modules, not under
+`experimental::`. A promotion task registers each one at preview in
+`algorithms.toml`, with recorded results, a documentation page and CLI
+access (`docs/architecture.md`, Maturity). Bindings expose an algorithm only
+after it is promoted.
 
 | Stage | Content | Exit criterion |
 | --- | --- | --- |
-| S0: model and I/O | `Cost` trait (i64, f64); graph; interning; `.pbqp` reader, writer and spec; converters (LLVM, pbqp-papa, wcsp/cfn, uai); brute-force solver; independent checker; generators; proptest setup | Round-trip and converter tests pass; the brute-force solver and checker agree on generated instances; LLVM and pbqp-papa sample files load |
-| S1: reductions and heuristics | R0, RE, RI, RII, RM; early- and late-decision RN with pluggable selection; backpropagation; benchmark harness v1; minimal Python and C++ bindings (build, solve, result) | Reductions are proven optimal against brute force; heuristic quality on dumped instances is measured against LLVM's heuristic; bindings run a solve |
-| S2: exact core | Plug-in traits (D5, D6); search-state abstraction; NC and AC* on Δ; on-the-fly reductions inside search; path-based DFS branch and bound; Δ certificate; anytime callbacks; assumptions and warm start | Optima match brute force and toulbar2 on both tracks' small and medium instances; certificates check; first gap-to-toulbar2 baseline recorded |
-| S3: parallelism | Work stealing with path recomputation; shared incumbent; portfolio; deterministic mode | Speedup curves on both tracks; deterministic mode reproduces results bit for bit |
-| S4: primal side | Local search, tabu, LNS over the exact core | Primal integral and time to best-known solution improve on both tracks |
-| S5: stronger bounds | EDAC, DEE, VAC, HBFS (including HBFS with work stealing) | Measured gap closure against toulbar2 on the pairwise track |
-| S6: proof logging | VeriPB proofs for reductions, EPTs and branch and bound | Proofs check with VeriPB on the benchmark subset; overhead measured |
-| S7: later | Listener-based incremental reuse across edits; LP/TRW-S bounds; OpenGM hdf5; sparse and structured matrices if measurements justify them | Chosen per item |
+| S0: model and I/O *(done)* | `Cost` trait (i64, f64); instance and builder; interning; `.pbqp` reader, writer and spec; converters (LLVM, pbqp-papa, wcsp/cfn, uai); brute-force solver; independent checker; uniform generator; proptest setup | Met |
+| S0b: corpus and runner | Register-allocation-like, instruction-selection-like and grid/MRF generators (D11); the runner adapter reads every supported format (D8) | Each generator gives identical instances for a seed on every platform, and its instances satisfy the generator's stated structure; the runner solves a fixture of each format |
+| S1: working state, reductions and heuristic | Working state (D4, D15): parallel-edge merge, matrix metadata and ∞ masks, adjacency with orientation, the EPT kernel, the trail with mark/undo and typed observer events (D19). R0, RE, RI, RII and RM as kernel operations; early- and late-decision RN with pluggable selection; backpropagation; benchmark harness v1; promotion to preview; minimal Python and C++ bindings (build, solve, result) | Every reduction preserves the optimum against brute force; undo restores the state exactly; heuristic quality is measured against the LLVM-style configuration on generated instances (instances dumped from LLVM follow once corpus hosting, question 5, is decided); the bindings run a solve |
+| S2: exact core | The propagation engine (D16): hard ∞ propagation, NC with UB buckets, AC* with residual supports, staged deterministic queues. On-the-fly R0, RE and RI, with RII behind a flag. Decisions and `SearchState` with batched replay (D17); DFS branch and bound with d-way and binary branching; Δ certificates (Rust results only; bindings report the lower bound); anytime callbacks; assumptions and warm start; plug-in traits (D5, D6); toulbar2 cross-check; promotion to preview | Optima match brute force and toulbar2 on both tracks' small and medium instances; certificates check; replay is deterministic and sound (D18); first gap-to-toulbar2 baseline recorded |
+| S3: parallelism | Portfolio with the shared incumbent; deterministic mode by fixed decomposition; work stealing by path replay (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit |
+| S4: primal side | Descent and tabu on gain vectors; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks |
+| S5: stronger bounds and search | FDAC; EDAC with an iteration budget; restricted DEE; VACε at the root and to a depth limit on a scaled instance; HBFS, including parallel HBFS; experimental CABS/DP search with boundary state keys (D17); component decomposition if reductions fragment the graph | Measured gap closure against toulbar2 on the pairwise track |
+| S6: proof logging | Local-polytope OPB encoding; VeriPB logging of Δ certificates, UB pruning, backtracking and RII/RM eliminations, for sequential DFS first (D19) | Proofs check with VeriPB on the benchmark subset; overhead measured |
+| S7: later | Listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
+
+### D15. Views: adapt at compile time, materialise the rest
+
+Gecode's views adapt a variable to an interface at compile time and cost
+nothing once inlined (Schulte & Tack). Rust generics monomorphise the same
+way. The cost is compile time and code size, multiplied by the two cost
+types, and `dyn` gives up the inlining. Campion uses views where they remove
+a copy from an inner loop.
+
+Build in S1/S2:
+
+- **Orientation** as a zero-sized type parameter on edge kernels, so one
+  kernel serves both endpoints of the stored matrix. toulbar2 uses the same
+  pattern.
+- **The reparametrised matrix** C(a,b) − Δᵢ(a) − Δⱼ(b) over the interned
+  base. This is the D4 representation. An entry is ∞ when the base ∞ mask
+  says so, not when a subtraction saturates.
+- **Live options** as iterators over the domain bitsets, never as
+  materialised submatrices.
+- **The working state** as an overlay on the immutable instance, which it
+  references and never copies.
+
+Materialise once instead of viewing:
+
+- merged parallel edges, at solver setup. AC* on the sum is stronger than on
+  the parts, and a summing view would double every access;
+- the ×K scaled instance that VAC needs in S5;
+- an LNS sub-instance, only if measurements show it pays (D10).
+
+Skip or defer:
+
+- offset views between original and normalised unary costs, because the
+  instance already stores both;
+- subgraph views for assumptions, because assumptions are root decisions;
+- a `GraphView` trait over which reductions are generic, and connected-
+  component views, until a second real implementation exists.
+
+Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md) §4.
+
+### D16. Propagation engine: one dual state, two kinds of propagator
+
+The named soft consistencies (NC, AC*, DAC, FDAC, EDAC, VAC, OSAC) are not
+separate bounds. Each is a stopping condition for cost moves within one
+state, a dual-feasible point (Δ, u) of the local-polytope LP. Only OSAC, the
+LP optimum, has a unique value; the others depend on the order of moves.
+Campion therefore unifies the state, not the algorithm. Every bound
+algorithm reads and writes the same Δ, unary, c₀ and domain state, and the
+certificate is that state.
+
+**Gecode's propagator model applies as it stands.** Gecode models a
+propagator as a contracting, weakly monotonic function (Schulte & Tack, CP
+2009). It does not require classical monotonicity or idempotence. So the
+order of propagation can change the result but not its correctness, and
+recomputing a node can reach an incomparable fixpoint. Running to a true
+fixpoint is also a choice, not a requirement: the engine may stop early,
+for example on a budget or before an expensive stage.
+
+The propagators come in two kinds, and both fit that model:
+
+- **Hard propagation.** Δ is always finite, so an edge's forbidden pairs are
+  the ∞ entries of its immutable base matrix. Arc consistency on them runs on
+  the ∞ bitmasks from D4. It happens to be monotone and idempotent as well,
+  so its result does not depend on order.
+- **Cost propagation.** EPT moves are block-coordinate ascent on the LP
+  dual. As a propagator for "cost < UB" they are contracting and weakly
+  monotonic: they only prune and never remove a cheaper assignment. They are
+  not monotone, so the order of execution decides the bound, not just the
+  speed.
+- **∞ is outside the LP.** No cost move can detect some infeasibilities, so
+  hard propagation is needed in its own right, not as a special case of cost
+  propagation.
+
+The engine design that follows:
+
+- **The EPT kernel is the only writer:** project an edge to a unary, extend
+  a unary into an edge, project a unary to c₀, remove an option. It is the
+  single place for trailing, events, certificates and the later VeriPB log.
+  Branching decisions and assumptions are kernel operations.
+- **Priority classes**, cheapest first: hard propagation, elimination
+  (R0, RE, RI, optional RII), NC, AC* (later DAC and EAC), DEE, and finally
+  global staged propagators (VAC), which run only when every local queue is
+  empty.
+- **Deterministic order.** Fixed priorities and FIFO queues, because order
+  affects strength (D18).
+- **Incremental wake-ups.**
+  - Each edge endpoint keeps a pending set of removed options, like an
+    advisor, so AC* repairs only the values whose support was lost.
+  - Residual supports are hints and are not trailed.
+  - NC indexes nodes in buckets by their largest unary cost, so a rise in c₀
+    or a drop in UB revisits only nodes that can now prune.
+- **Where propagation stops is a policy.** Each engine configuration states
+  when it stops: at a fixpoint of the classes it runs, or earlier.
+  - c₀ never decreases and is bounded by UB, which bounds the work on
+    integer costs.
+  - Explicit budgets bound it further. toulbar2, for example, falls back from
+    EDAC to FDAC after 10000 iterations, and VAC stops on thresholds.
+  - Stopping early is always sound, because every operation is an EPT or a
+    sound prune.
+- **UB pruning.** An option with c₀ + c̃ᵢ(a) ≥ top is removed, and a node
+  fails when c₀ ≥ top.
+- **No message passing inside search.** TRW-S, MPLP and diffusion are kept
+  out of the search loop because they create fractional Δ, spread cost so
+  zero-cost supports vanish, and need global sweeps after every decision.
+  They may later write a warm start into the same state at the root (S7).
+- **VAC keeps i64 exactness** by running on an instance scaled by K and
+  reporting ⌈c₀/K⌉ (S5).
+
+The S2 baseline is hard propagation, NC with buckets and AC* with residual
+supports, plus on-the-fly R0, RE and RI. The S5 path, in order of value per
+effort, is FDAC, EDAC with a budget, restricted DEE, VACε, then VAC-based
+branching and upper-bound heuristics.
+
+Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
+§§1–3 and §5.
+
+### D17. Search state, decisions and restoration
+
+- **Decisions are constraints.** A path holds `Assign(node, option)` and
+  `Remove(node, option)`, not branch indices. Weakly monotonic propagation
+  can reach a different state on replay, and then replaying "alternative 1"
+  could choose a different node.
+- **Paths never record eliminations.** Replay derives them again, which
+  requires a deterministic engine (D18).
+- **One open-node record serves every strategy:** a reference into a shared
+  path-prefix store, the lower bound, the depth, an auxiliary key
+  (discrepancies or rank), and an optional state snapshot. DFS, LDS,
+  restarts, HBFS, work stealing and fixed decomposition all use it. Replay
+  is the fallback, and a snapshot is a cache.
+- **`SearchState`** offers:
+  - `mark` and `undo_to` (trailing);
+  - `apply(decision)`;
+  - `replay(&[decision])`, batched into one propagation run;
+  - `Clone`, which copies only the overlay, as the snapshot primitive.
+
+  Build trailing and batched replay first. The shared path-prefix store and
+  the open-node record are built with their first consumer (work stealing in
+  S3 or HBFS in S5), not in S2. Copying and hybrids such as
+  Gecode's adaptive recomputation remain possible behind the same trait and
+  are chosen by measurement in S2 and S3. A DFS step changes O(degree·d)
+  entries, while a full copy is about 1.4 MB for n = 1000, e = 5000, d = 16.
+- **What search can ask of the state:**
+  - per-value child bounds c₀ + c̃ᵢ(a), which are free after AC*;
+  - `prefix_cost`, the exact cost of the assigned part, kept separate from
+    c₀;
+  - in S5, an optional state key and dominance test.
+- **BAB integration.**
+  - The S1 heuristic or a warm start seeds UB before search.
+  - Value order prefers the incumbent's option, then the lowest
+    reparametrised unary cost.
+  - The D10 RN selection rules become variable-ordering plug-ins.
+  - At a leaf, backpropagation runs in reverse elimination order, and the
+    checker confirms the full assignment.
+- **Beam and best-first search (CABS, A\*).**
+  - Gecode's experimental A* and CABS and the DIDP solvers keep a frontier of
+    full states with dominance keys.
+  - For PBQP, a sound key is the induced unary cost on each unassigned
+    node that borders the assigned set. For interference edges this is the
+    set of registers forbidden at that node.
+  - A key is sound only if the residual problem is a function of the key. So
+    keyed dominance requires d-way assignment branching along a fixed order,
+    because removed options would otherwise belong to the state (Gecode
+    commit `e88f66d2b3`). It also requires reductions off, or layers defined
+    by assigned original nodes.
+  - The number of states scales with pathwidth. That helps grids with few
+    labels and narrow residual graphs, but not CELAR, ProteinDesign or large
+    interference cliques.
+  - So beam search enters as beam RN in S4 and as an experimental exact
+    CABS/DP strategy in S5, not as the S2 core. S2 only has to keep d-way
+    branching and the queries above available.
+- **Location.** The search code lives in `campion-pbqp::search`, behind a
+  PBQP-local trait seam. The path store, open list, incumbent, task pool and
+  search statistics stay free of PBQP types, so moving them is mechanical.
+  A shared crate is extracted, with an ADR, only when a second family needs
+  the same engine. `docs/architecture.md` currently says Campion has no
+  shared search tree.
+
+Detail: [search-and-state.md](background/search-and-state.md).
+
+### D18. Determinism
+
+Cost propagation is order-dependent, and UB feeds pruning. Batched replay
+also propagates once after all decisions, where the original search
+propagated after each one. So replaying a path can legitimately reach a
+state incomparable with the one search reached; only correctness is
+guaranteed. Determinism therefore means that the same inputs give the same
+result, not that replay matches incremental search. From S1 on:
+
+- Propagation and reduction queues have a fixed order. Solver state uses no
+  `HashMap` iteration order and no randomly seeded hasher.
+- Random choices use a seeded generator per task or path, never per
+  thread.
+- Deterministic mode measures work in nodes, not time, and breaks incumbent
+  ties by (cost, lexicographic assignment).
+- In deterministic parallel mode, the UB a task sees is fixed when the task
+  starts (D12).
+- Tests check that replaying a path twice with the same UB gives identical
+  states, and that a replayed state is sound: it keeps every assignment
+  consistent with the path that costs less than UB, and its certificate
+  checks.
+
+### D19. Hooks that S3, S4 and S6 need from S1/S2
+
+S1 and S2 provide these so that later stages need no restructuring:
+
+- **Original identities.** Options keep their original indices. Every
+  internal edge, merged or created by RII or RM, maps to the original edges
+  and endpoints it came from.
+- **Typed events from the EPT kernel**, for the observer:
+  - cost moves (edge, endpoint, option, amount) and (node → c₀, amount);
+  - prunes (node, option, reason), where the reason is ∞ unary, ∞ support
+    (edge, partner), cost bound (c₀, c̃, UB in force), decision or
+    dominance;
+  - eliminations (kind, node, its domain then, neighbours, produced edge and
+    matrix);
+  - search events (open, branch, close, fail) carrying the path, c₀ and UB.
+
+  Events carry a worker id. The observer is statically dispatched with a
+  no-op default, so an unobserved solve pays nothing.
+- **Listable Δ changes.** The trail can list the Δ changed since a mark. A
+  per-node proof then logs only those changes.
+- **Exact arithmetic.** Checked i64 costs; certificate sums in i128.
+- **Solutions as the UB source.** In proof mode a warm start must be a
+  solution, not a bare number, and assumptions are unit constraints.
+- **Graph access for local search.** Adjacency iteration yields (neighbour,
+  edge, orientation), and oriented matrix entries are O(1).
+- **Solve inputs and shared state.**
+  - The solve call takes assumptions, a warm start, and node and discrepancy
+    limits (D7).
+  - The incumbent is a shared object even in a sequential solve.
+  - Solver state is `Send` and uses no globals.
+
+The S6 encoding is the local-polytope (tuple) encoding:
+
+- one literal per option, with exactly-one per node;
+- one literal per finite matrix entry, with marginal constraints;
+- forbidden pairs simply have no literal;
+- the objective is written from the caller's original tables.
+
+Each solver step is justified as follows:
+
+- A Δ-certificate is one `pol` linear combination that proves objective ≥ c₀.
+  Intermediate EPTs need no logging.
+- UB pruning uses `soli` and `pol`, followed by a `rup` of the negated path.
+- RI is an EPT.
+- RII and RM introduce auxiliary literals with `red`, following certified DP
+  (Demirović et al., CP 2024).
+- Backtracking uses Gocht's RUP clause per closed subtree.
+
+S6 starts with sequential DFS. No published method merges parallel VeriPB
+proofs, so that is S7 research.
+
+Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q1–Q3.
 
 ## Evaluation
 
@@ -328,24 +674,17 @@ These are assumptions about the work on `plan/structure` and
 - Question 1: PBQP lives in `campion-pbqp`, the `Cost` trait is in
   `campion-core`, generators sit behind a `generators` feature, and benchmarks
   and the CLI go in `campion-bench` and `campion-cli`.
+- Question 2: settled for now by D17. Search code starts in `campion-pbqp`
+  and moves to a shared crate only when a second family needs it.
 - Question 3: the Python module is `campion.pbqp`, and the FFI boundary fixes
-  costs to `i64` and `f64`. The names of those instantiations are still open.
+  costs to `i64` and `f64` as `Int64…` and `Float64…` types.
 - Question 5, in part: benchmark instances are listed in manifests, fetched
   into a local cache and never committed. Where the self-built compiler suite
   is hosted is still open.
 
-Questions 2 and 4 are still open.
-
-1. **Crate placement.** Does PBQP live in its own crate (for example
-   `campion-pbqp`) on top of `campion-core`, or as a module in core? The
-   generic `Cost` trait, the generators, the benchmark harness and the CLI
-   need homes as well.
-2. **Shared search infrastructure.** Do the search-state abstraction,
-   decision paths, work stealing and portfolio code belong in Campion-wide
-   (or vallmo-shared) crates rather than in PBQP? The PBQP design should
-   leave room to move them.
-3. **Bindings.** What is the Python package namespace (`campion.pbqp`?), and
-   how are the i64 and f64 instantiations named across FFI?
+1. **Crate placement.** Settled; see above.
+2. **Shared search infrastructure.** Settled for now by D17.
+3. **Bindings.** Settled; see above.
 4. **Diplomat callbacks.** Settled for Diplomat 0.17.0 and diplomat-runtime
    0.16.1 by a prototype that went through the real generator and ran as C++23
    under Apple clang (`structure-009`). The C++ dyn escape hatch can use
@@ -381,26 +720,37 @@ Questions 2 and 4 are still open.
 
 ### Solver design
 
-6. **State restoration.** The user's direction is to lean towards trailing
-   but not decide yet. Gecode's lessons on copying, trailing and
-   recomputation should drive the choice. The abstraction must admit
-   trailing, copying and hybrids, and the choice is made by measurement in
-   S2 and S3. See
-   [bounds-search-and-certification.md](background/bounds-search-and-certification.md#state-restoration).
+6. **State restoration.** The direction is set by D17: trailing plus
+   batched replay first, with `Clone` snapshots available. Whether copying
+   or a Gecode-style hybrid wins for HBFS and stealing is measured in S2 and
+   S3.
 7. **i64 details.** Settled in D2.
-8. **f64 bound tolerance.** What tolerance applies when comparing against
-   bounds? Decide this in S2. D2 settles what `Optimal` means for f64.
-9. **Hames & Scholz bounds.** Which bounds did the 2006 branch and bound
-   use? Read the paper before S2 is finalised.
-10. **HBFS with work stealing.** How do HBFS's open-node queue and work
-    stealing interact? Decide this in S5, but keep the decision-path model
-    compatible from S2.
-11. **VeriPB encoding.** How is PBQP encoded in pseudo-Boolean form (one-hot
-    options plus products for edges, or a tuple encoding)? How are
-    elimination steps justified, possibly via the CP 2024 DP certification
-    approach?
+8. **f64 bound tolerance.** Settled on 2026-11-08: an f64 solve prunes only
+   when a bound reaches UB + ε·max(1, |UB|), where ε is a solver parameter
+   with default 1e-9. Rounding in cost moves then cannot prune the optimum.
+   f64 results stay uncertified (D2).
+9. **Hames & Scholz bounds.** Still unread: the 2006 paper is behind an
+   authentication wall and the thesis was not found. Priority is low,
+   because NC plus AC* subsumes any bound built from the assigned cost plus
+   row and column minima.
+10. **HBFS with work stealing.** Settled: the HBFS open list is the work pool
+    (D12).
+11. **VeriPB details.** The encoding is chosen (D19). Still open:
+    - whether RUP alone derives the RII triangle marginals;
+    - OPB size on ProteinDesign- and CELAR-sized domains, and whether
+      pure-constraint edges should use a sparser per-edge encoding;
+    - whether VeriPB and CakePB accept the coefficient sizes we need.
 12. **toulbar2 in CI.** Can toulbar2 be installed in CI? If not, the
     differential tests run as a nightly or opt-in job.
+13. **RII during search.** Is on-the-fly RII worth its matrix creation and
+    trail cost? S2 builds it behind a flag and measures it.
+14. **Deterministic parallel mode.** Is a fixed decomposition enough, or are
+    bulk-synchronous HBFS rounds needed? Decide in S3.
+15. **Flat-cost register allocation.** Naive PBQP branch and bound was
+    hopeless on SSA register-allocation instances, where costs are flat and
+    the problem is mostly colouring (Baumstark 2019). Do ∞ propagation and
+    reductions suffice, or does S2 or S5 need symmetry handling for
+    interchangeable registers?
 
 ## Testing
 
@@ -412,6 +762,14 @@ This is the area-level testing policy. Individual tasks may narrow it.
 - **Oracles.** Every solver path is checked against brute force on
   instances small enough to enumerate (the product of domain sizes within the
   brute-force limit), and every result is checked with the independent checker.
+- **State.** Undo returns the working state exactly to its mark. Replay is
+  deterministic and sound as D18 states; it is not required to match the
+  state that incremental search reached.
+- **Certificates.** An independent check confirms that each reported lower
+  bound's Δ-certificate leaves every reparametrised cost non-negative and
+  sums to the bound.
+- **Generators.** Fixed-seed tests pin each generator's output, as the
+  uniform generator's tests do.
 - **Metamorphic tests.** The D9 transformations should preserve the optimum,
   or shift it by a known constant.
 - **Differential tests.** Comparisons against toulbar2 on fixtures run where
@@ -434,13 +792,23 @@ This is the area-level testing policy. Individual tasks may narrow it.
 
 ## Background
 
+Read only the file whose question you are working on.
+
 - [reference-implementations.md](background/reference-implementations.md):
   how LLVM, libFirm KAPS, pbqp-papa and the PBQP papers represent and solve
-  PBQP, and which details the S0 and S1 design borrows or avoids.
-- [bounds-search-and-certification.md](background/bounds-search-and-certification.md):
-  WCSP bounds and search (soft AC, DEE, VAC, HBFS, variable elimination),
-  the state-restoration literature, and the state of proof logging.
-  Informs S2, S3, S5 and S6 and open questions 6 and 11.
+  PBQP. Read it for S1 reductions, RN and backpropagation.
+- [propagation-and-bounds.md](background/propagation-and-bounds.md): what
+  the soft consistencies compute as an LP dual, how hard and cost
+  propagation map onto Gecode's engine model, the proposed propagator
+  decomposition, views, and the pairwise benchmark results. Read it for D15,
+  D16, the S2 engine and S5 bounds.
+- [search-and-state.md](background/search-and-state.md): open-node
+  representation, CABS, DIDP and Gecode's A*/CABS, PBQP as a DP, state
+  restoration, parallel search and BAB integration. Read it for D12, D17,
+  D18, S2 search, S3 and S5 search.
+- [primal-and-proofs.md](background/primal-and-proofs.md): VeriPB encoding
+  and step justification, what S1/S2 must record, and local search and LNS
+  for pairwise problems. Read it for D10, D19, S4 and S6.
 - [instances-and-formats.md](background/instances-and-formats.md): formats
   to convert, benchmark families that are pairwise, and the sourcing of
-  compiler instances. Informs S0, D8, D11 and the harness.
+  compiler instances. Read it for S0b, D8, D11 and the harness.
