@@ -131,7 +131,7 @@ pub(crate) struct OrientedMatrix<'g, C, O> {
     orientation: PhantomData<O>,
 }
 
-impl<C: Cost, O: Orientation> OrientedMatrix<'_, C, O> {
+impl<'g, C: Cost, O: Orientation> OrientedMatrix<'g, C, O> {
     /// Returns the cost of choosing `own` at this endpoint and `other` at the
     /// other one.
     pub(crate) fn cost(&self, own: usize, other: usize) -> C {
@@ -142,7 +142,7 @@ impl<C: Cost, O: Orientation> OrientedMatrix<'_, C, O> {
     }
 
     /// Returns the options of the other endpoint whose cost with `own` is ∞.
-    pub(crate) fn infinities(&self, own: usize) -> &Bitset {
+    pub(crate) fn infinities(&self, own: usize) -> &'g Bitset {
         match O::SIDE {
             Side::First => &self.metadata.row_infinities[own],
             Side::Second => &self.metadata.col_infinities[own],
@@ -203,6 +203,15 @@ pub(crate) struct Adjacent {
     pub(crate) edge: GraphEdge,
     /// The side of the node whose list holds this entry.
     pub(crate) side: Side,
+}
+
+/// A change to the domains or edges of a working graph, as
+/// [`WorkingGraph::changes_since`] lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GraphChange {
+    OptionRemoved { node: NodeId, option: usize },
+    EdgeDisconnected { edge: GraphEdge },
+    EdgeCreated { edge: GraphEdge },
 }
 
 /// A point on the trail that [`WorkingGraph::undo_to`] can return to.
@@ -595,7 +604,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.deltas.push(zero_deltas(self.instance, first, second));
         let positions = push_entries(&mut self.adjacency, first, second, edge);
         self.slots.push(Some(positions));
-        self.trail.push(Change::EdgeCreated);
+        self.trail.push(Change::EdgeCreated { edge });
         self.emit(EventKind::EdgeCreated { edge });
         edge
     }
@@ -657,6 +666,17 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.trail[mark.0..].iter().filter_map(Change::cost_move)
     }
 
+    /// Returns the changes to domains and edges made since `mark`, oldest
+    /// first, which wake propagators.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `mark` is later than the current point.
+    pub(crate) fn changes_since(&self, mark: Mark) -> impl Iterator<Item = GraphChange> + '_ {
+        assert!(mark.0 <= self.trail.len(), "mark is later than the trail");
+        self.trail[mark.0..].iter().filter_map(Change::graph_change)
+    }
+
     /// Undoes every change made since `mark`, latest first, which restores
     /// the graph exactly, including the order of its adjacency lists and
     /// every moved cost. Undoing emits no events.
@@ -671,7 +691,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             match self.trail.pop().expect("the trail is longer than the mark") {
                 Change::OptionRemoved { node, option } => self.domains[node.0].insert(option),
                 Change::EdgeDisconnected { edge, positions } => self.reconnect(edge, positions),
-                Change::EdgeCreated => self.remove_created_edge(),
+                Change::EdgeCreated { .. } => self.remove_created_edge(),
                 Change::NodeEliminated => {
                     let elimination = self.eliminations.pop().expect("each elimination is on the stack");
                     self.eliminated.remove(elimination.node.0);
@@ -940,8 +960,10 @@ enum Change<C> {
         projected: C,
         constant: C,
     },
-    /// The latest created edge was added.
-    EdgeCreated,
+    /// The latest created edge, `edge`, was added.
+    EdgeCreated {
+        edge: GraphEdge,
+    },
     /// The latest entry of the elimination stack was pushed.
     NodeEliminated,
 }
@@ -961,8 +983,18 @@ impl<C: Copy> Change<C> {
             Change::UnaryProjected { node, amount, .. } => Some(CostMove::UnaryProjected { node, amount }),
             Change::OptionRemoved { .. }
             | Change::EdgeDisconnected { .. }
-            | Change::EdgeCreated
+            | Change::EdgeCreated { .. }
             | Change::NodeEliminated => None,
+        }
+    }
+
+    /// Returns the structural change this change made, if it made one.
+    fn graph_change(&self) -> Option<GraphChange> {
+        match *self {
+            Change::OptionRemoved { node, option } => Some(GraphChange::OptionRemoved { node, option }),
+            Change::EdgeDisconnected { edge, .. } => Some(GraphChange::EdgeDisconnected { edge }),
+            Change::EdgeCreated { edge } => Some(GraphChange::EdgeCreated { edge }),
+            Change::EdgeMoved { .. } | Change::UnaryProjected { .. } | Change::NodeEliminated => None,
         }
     }
 }

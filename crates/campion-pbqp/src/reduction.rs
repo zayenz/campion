@@ -28,152 +28,22 @@
 //! The rules expect every live reparametrised unary and edge cost to be
 //! non-negative, as after normalisation, and they keep it so. The kernel
 //! panics on the negative move that a violation would cause.
-
-use std::collections::VecDeque;
+//!
+//! The elimination class of the propagation engine decides when each rule
+//! runs; see [`crate::propagation`].
 
 use campion_core::Cost;
 
 use crate::model::{Matrix, NodeId};
+use crate::propagation::Wipeout;
 use crate::working::{
     Adjacent, AtFirst, AtSecond, CreatedEdges, Elimination, EliminationRule, GraphEdge, Observer, Orientation, Reason,
     Side, WorkingGraph,
 };
 
-/// A node that a reduction left without live options, so no assignment of
-/// the graph has a finite cost.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Wipeout {
-    pub(crate) node: NodeId,
-}
-
-/// Applies RE, R0, RI, RII and RM until none applies, or until a rule empties
-/// a domain.
-///
-/// Every live edge and every node starts on the queues of a [`Reducer`] in id
-/// order, which then runs to the end.
-///
-/// On a [`Wipeout`] the graph is left partly reduced, and the caller can undo
-/// to a mark taken before.
-pub(crate) fn reduce<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>) -> Result<(), Wipeout> {
-    Reducer::new(graph).run(graph)
-}
-
-/// The edges and nodes whose rules still have to be checked, on FIFO queues.
-///
-/// A caller that changes the graph between runs, as an RN step does, queues
-/// the nodes it affected, so the next run checks only those and what their
-/// rules then affect.
-pub(crate) struct Reducer {
-    edges: Worklist,
-    nodes: Worklist,
-}
-
-impl Reducer {
-    /// Queues every edge and every node of `graph` in id order.
-    pub(crate) fn new<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Self {
-        Self {
-            edges: Worklist::full(graph.edge_count()),
-            nodes: Worklist::full(graph.node_count()),
-        }
-    }
-
-    /// Applies RE, R0, RI, RII and RM to the queued edges and nodes until the
-    /// queues are empty, or until a rule empties a domain.
-    ///
-    /// The order is fixed (D18). Edges go first: a queued edge that RE applies
-    /// to is disconnected and its endpoints are queued. With no edge queued,
-    /// the next node gets R0, RI or RII if its degree is zero, one or two, and
-    /// RM if its degree is higher and a neighbour determines it. RI and RM
-    /// queue the neighbour, and RII and RM each edge they created and its
-    /// endpoints. When RI or RM removes options of the neighbour, they also
-    /// queue its edges and its neighbours, to which RE or RM can then apply. A
-    /// rule's condition is checked when its edge or node leaves the queue.
-    ///
-    /// On a [`Wipeout`] the graph is left partly reduced.
-    pub(crate) fn run<C: Cost, Obs: Observer<C>>(
-        &mut self,
-        graph: &mut WorkingGraph<'_, C, Obs>,
-    ) -> Result<(), Wipeout> {
-        loop {
-            if let Some(index) = self.edges.pop() {
-                let edge = GraphEdge::new(index);
-                if graph.is_live(edge) && remove_independent_edge(graph, edge) {
-                    self.push_endpoints(graph, edge);
-                }
-            } else if let Some(index) = self.nodes.pop() {
-                let node = NodeId::new(index);
-                if graph.is_eliminated(node) {
-                    continue;
-                }
-                match graph.degree(node) {
-                    0 => eliminate_degree_zero(graph, node)?,
-                    1 => {
-                        let used = graph.adjacent(node)[0];
-                        let options = graph.domain(used.neighbour).count();
-                        eliminate_degree_one(graph, node, used)?;
-                        self.push_folded_into(graph, used.neighbour, options);
-                    }
-                    2 => {
-                        let produced = eliminate_degree_two(graph, node)?;
-                        self.push_created(graph, produced);
-                    }
-                    _ => {
-                        let Some(used) = determining_edge(graph, node) else {
-                            continue;
-                        };
-                        let options = graph.domain(used.neighbour).count();
-                        let produced = merge_into_neighbour(graph, node, used)?;
-                        self.push_folded_into(graph, used.neighbour, options);
-                        for edge in produced.iter() {
-                            self.push_created(graph, edge);
-                        }
-                    }
-                }
-            } else {
-                return Ok(());
-            }
-        }
-    }
-
-    /// Queues `node`, unless it is already queued.
-    pub(crate) fn push_node(&mut self, node: NodeId) {
-        self.nodes.push(node.index());
-    }
-
-    /// Queues `node`, into which an edge was folded. If the node has fewer
-    /// than `options` live options now, also queues its edges and neighbours,
-    /// to which RE or RM can then apply.
-    pub(crate) fn push_folded_into<C: Cost, Obs: Observer<C>>(
-        &mut self,
-        graph: &WorkingGraph<'_, C, Obs>,
-        node: NodeId,
-        options: usize,
-    ) {
-        self.push_node(node);
-        if graph.domain(node).count() < options {
-            for entry in graph.adjacent(node) {
-                self.edges.push(entry.edge.index());
-                self.push_node(entry.neighbour);
-            }
-        }
-    }
-
-    fn push_endpoints<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge) {
-        let (first, second) = graph.endpoints(edge);
-        self.push_node(first);
-        self.push_node(second);
-    }
-
-    /// Queues `edge`, which a rule created, and its endpoints.
-    fn push_created<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge) {
-        self.edges.push(edge.index());
-        self.push_endpoints(graph, edge);
-    }
-}
-
 /// R0: eliminates `node`, which has no live edges, after moving its least
 /// live unary cost into c₀.
-fn eliminate_degree_zero<C: Cost, Obs: Observer<C>>(
+pub(crate) fn eliminate_degree_zero<C: Cost, Obs: Observer<C>>(
     graph: &mut WorkingGraph<'_, C, Obs>,
     node: NodeId,
 ) -> Result<(), Wipeout> {
@@ -193,7 +63,10 @@ fn eliminate_degree_zero<C: Cost, Obs: Observer<C>>(
 ///
 /// Only live entries count, so the rule can apply although the matrix, and
 /// its metadata, is not constant.
-fn remove_independent_edge<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, edge: GraphEdge) -> bool {
+pub(crate) fn remove_independent_edge<C: Cost, Obs: Observer<C>>(
+    graph: &mut WorkingGraph<'_, C, Obs>,
+    edge: GraphEdge,
+) -> bool {
     let Some(cost) = live_constant(graph, edge) else {
         return false;
     };
@@ -225,7 +98,7 @@ fn live_constant<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, ed
 /// disconnects it and eliminates `node`.
 ///
 /// Returns a [`Wipeout`] if `node` or its neighbour has no live option left.
-fn eliminate_degree_one<C: Cost, Obs: Observer<C>>(
+pub(crate) fn eliminate_degree_one<C: Cost, Obs: Observer<C>>(
     graph: &mut WorkingGraph<'_, C, Obs>,
     node: NodeId,
     used: Adjacent,
@@ -301,7 +174,7 @@ fn fold_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
 /// the created edge starts without moved costs.
 ///
 /// Returns a [`Wipeout`] if `node` has no live option left.
-fn eliminate_degree_two<C: Cost, Obs: Observer<C>>(
+pub(crate) fn eliminate_degree_two<C: Cost, Obs: Observer<C>>(
     graph: &mut WorkingGraph<'_, C, Obs>,
     node: NodeId,
 ) -> Result<GraphEdge, Wipeout> {
@@ -362,7 +235,10 @@ fn degree_two_matrix<C: Cost, Obs: Observer<C>>(
 
 /// Returns the live edge of `node` whose neighbour determines it, the one to
 /// the lowest neighbour if several do. See [`is_determined_by`].
-fn determining_edge<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, node: NodeId) -> Option<Adjacent> {
+pub(crate) fn determining_edge<C: Cost, Obs: Observer<C>>(
+    graph: &WorkingGraph<'_, C, Obs>,
+    node: NodeId,
+) -> Option<Adjacent> {
     let candidates = graph.adjacent(node).iter().copied();
     candidates
         .filter(|&used| is_determined_by(graph, node, used))
@@ -409,7 +285,7 @@ fn is_determined_by<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>,
 /// `used` alone.
 ///
 /// Returns a [`Wipeout`] if `node` or the neighbour has no live option left.
-fn merge_into_neighbour<C: Cost, Obs: Observer<C>>(
+pub(crate) fn merge_into_neighbour<C: Cost, Obs: Observer<C>>(
     graph: &mut WorkingGraph<'_, C, Obs>,
     node: NodeId,
     used: Adjacent,
@@ -568,40 +444,6 @@ pub(crate) fn lowest<C: Cost>(costs: impl Iterator<Item = C>) -> C {
     costs.fold(C::INFINITY, |lowest, cost| if cost < lowest { cost } else { lowest })
 }
 
-/// A FIFO queue of indices, each queued at most once at a time.
-struct Worklist {
-    queue: VecDeque<usize>,
-    queued: Vec<bool>,
-}
-
-impl Worklist {
-    /// Returns a queue holding every index below `len` in ascending order.
-    fn full(len: usize) -> Self {
-        Self {
-            queue: (0..len).collect(),
-            queued: vec![true; len],
-        }
-    }
-
-    /// Queues `index` unless it is already queued.
-    fn push(&mut self, index: usize) {
-        // Reductions create edges, so edge indices grow.
-        if index >= self.queued.len() {
-            self.queued.resize(index + 1, false);
-        }
-        if !self.queued[index] {
-            self.queued[index] = true;
-            self.queue.push_back(index);
-        }
-    }
-
-    fn pop(&mut self) -> Option<usize> {
-        let index = self.queue.pop_front()?;
-        self.queued[index] = false;
-        Some(index)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::iter::zip;
@@ -617,10 +459,33 @@ mod tests {
     use crate::brute_force;
     use crate::generators::{Uniform, uniform};
     use crate::model::{EdgeId, Instance};
+    use crate::propagation::{Classes, Engine, Propagated, Rules, Stop};
     use crate::working::{EventKind, Recorded, Recorder, WorkerId};
 
     const INF: i64 = i64::MAX;
     const WORKER: WorkerId = WorkerId(3);
+
+    /// Hard propagation before every elimination rule.
+    const HARD_AND_ALL_RULES: Classes = Classes {
+        hard: true,
+        reductions: Some(Rules::ALL),
+    };
+
+    /// Runs a fresh engine with `classes` on `graph` until `stop`.
+    fn propagate<C: Cost, Obs: Observer<C>>(
+        graph: &mut WorkingGraph<'_, C, Obs>,
+        classes: Classes,
+        stop: Stop,
+    ) -> Result<Propagated, Wipeout> {
+        let since = graph.mark();
+        Engine::new(graph, classes).run(graph, since, stop)
+    }
+
+    /// Applies every elimination rule until none applies, as the heuristic
+    /// does between RN steps.
+    fn reduce<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>) -> Result<(), Wipeout> {
+        propagate(graph, Classes::HEURISTIC, Stop::AtFixpoint).map(|_| ())
+    }
 
     /// An edge to add: the two node indices and the matrix's costs, row by row.
     type EdgeSpec = (usize, usize, Vec<i64>);
@@ -830,17 +695,17 @@ mod tests {
         (builder.build().unwrap(), remaining)
     }
 
-    /// Checks that after reducing `instance`, c₀ plus the optimum of what
-    /// remains is its optimum, and that backpropagating an optimal assignment
-    /// of what remains gives an optimal assignment. Then checks that undo
-    /// restores the graph exactly, and that reducing again gives the same
-    /// graph.
-    fn check_reduction<C: Cost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+    /// Checks that after propagating `instance` with `classes` until `stop`,
+    /// c₀ plus the optimum of what remains is its optimum, and that
+    /// backpropagating an optimal assignment of what remains gives an optimal
+    /// assignment. Then checks that undo restores the graph exactly, and that
+    /// propagating again gives the same graph.
+    fn check_propagation<C: Cost>(instance: &Instance<C>, classes: Classes, stop: Stop) -> Result<(), TestCaseError> {
         let optimum = optimum(instance);
         let mut graph = WorkingGraph::new(instance);
         let (start, unreduced) = (graph.mark(), graph.clone());
 
-        let reduced = reduce(&mut graph);
+        let reduced = propagate(&mut graph, classes, stop);
 
         if reduced.is_err() {
             prop_assert_eq!(optimum, None);
@@ -862,9 +727,15 @@ mod tests {
         let reduced_graph = graph.clone();
         graph.undo_to(start);
         prop_assert_eq!(&graph, &unreduced);
-        prop_assert_eq!(reduce(&mut graph), reduced);
+        prop_assert_eq!(propagate(&mut graph, classes, stop), reduced);
         prop_assert_eq!(graph, reduced_graph);
         Ok(())
+    }
+
+    /// [`check_propagation`] for the heuristic's reductions, to their
+    /// fixpoint.
+    fn check_reduction<C: Cost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+        check_propagation(instance, Classes::HEURISTIC, Stop::AtFixpoint)
     }
 
     /// Checks that `instance` reduces to the empty graph unless it has no
@@ -1009,6 +880,95 @@ mod tests {
         fn reductions_keep_the_optimum_on_dyadic_f64(instance in generated(|draw| draw as f64 / 8.0)) {
             check_reduction(&instance)?;
         }
+
+        #[test]
+        fn stopping_early_or_adding_hard_propagation_keeps_the_optimum(
+            instance in generated(|draw| draw),
+            steps in 0..30_u64,
+        ) {
+            check_propagation(&instance, Classes::HEURISTIC, Stop::AfterSteps(steps))?;
+            check_propagation(&instance, HARD_AND_ALL_RULES, Stop::AfterSteps(steps))?;
+            check_propagation(&instance, HARD_AND_ALL_RULES, Stop::AtFixpoint)?;
+        }
+
+        #[test]
+        fn the_elimination_class_runs_exactly_its_rules(instance in series_parallel()) {
+            for rules in [WITHOUT_DEGREE_TWO_OR_MERGE, WITHOUT_MERGE] {
+                check_rules(&instance, rules)?;
+            }
+        }
+    }
+
+    /// The rules that search runs by default: R0, RE and RI only.
+    const WITHOUT_DEGREE_TWO_OR_MERGE: Rules = Rules {
+        degree_two: false,
+        merge: false,
+    };
+
+    const WITHOUT_MERGE: Rules = Rules {
+        degree_two: true,
+        merge: false,
+    };
+
+    /// Checks that reducing `instance` with only `rules` besides R0, RE and
+    /// RI makes no elimination of another rule and creates no edge without
+    /// RII, and that at the fixpoint no node is left for R0, RI or an enabled
+    /// RII.
+    fn check_rules(instance: &Instance<i64>, rules: Rules) -> Result<(), TestCaseError> {
+        let mut graph = WorkingGraph::new(instance);
+        let classes = Classes {
+            hard: false,
+            reductions: Some(rules),
+        };
+
+        let reduced = propagate(&mut graph, classes, Stop::AtFixpoint);
+
+        for elimination in graph.eliminations() {
+            let allowed = match elimination.rule {
+                EliminationRule::DegreeTwo { .. } => rules.degree_two,
+                EliminationRule::Merge { .. } => rules.merge,
+                _ => true,
+            };
+            prop_assert!(allowed, "{:?} ran", elimination.rule);
+        }
+        if !rules.degree_two && !rules.merge {
+            prop_assert_eq!(graph.edge_count(), WorkingGraph::new(instance).edge_count());
+        }
+        if reduced.is_ok() {
+            let least_degree = if rules.degree_two { 3 } else { 2 };
+            for node in (0..graph.node_count()).map(NodeId::new) {
+                prop_assert!(graph.is_eliminated(node) || graph.degree(node) >= least_degree);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn without_rii_a_cycle_stays_and_with_it_the_cycle_reduces() {
+        let instance = build(
+            &[vec![0, 1], vec![1, 0], vec![0, 2], vec![1, 0]],
+            &[
+                (0, 1, vec![0, 2, 1, 0]),
+                (1, 2, vec![1, 0, 0, 3]),
+                (2, 3, vec![0, 1, 2, 0]),
+                (0, 3, vec![2, 0, 0, 1]),
+            ],
+        );
+        let mut graph = WorkingGraph::new(&instance);
+        let search_default = Classes {
+            hard: false,
+            reductions: Some(WITHOUT_DEGREE_TWO_OR_MERGE),
+        };
+
+        propagate(&mut graph, search_default, Stop::AtFixpoint).unwrap();
+
+        assert_eq!(graph, WorkingGraph::new(&instance));
+        propagate(&mut graph, Classes::HEURISTIC, Stop::AtFixpoint).unwrap();
+        assert_eq!(graph.eliminations().len(), 4);
+        assert!(matches!(
+            graph.eliminations()[0].rule,
+            EliminationRule::DegreeTwo { .. }
+        ));
     }
 
     fn full_domain(size: usize) -> Bitset {
@@ -1020,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn each_elimination_emits_one_event_in_the_driver_order() {
+    fn each_elimination_emits_one_event_in_queue_order() {
         // The path 0–1–2 and the isolated node 3, with no constant matrix.
         let instance = build(
             &[vec![0, 2], vec![1, 0], vec![0, 0], vec![3, 1]],

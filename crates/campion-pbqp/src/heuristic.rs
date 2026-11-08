@@ -43,7 +43,8 @@ use std::time::Instant;
 use campion_core::{Cost, Outcome, Report, Solution, Statistics};
 
 use crate::model::{Assignment, Instance, NodeId};
-use crate::reduction::{Reducer, Wipeout, fold_into_neighbour, lowest, remove_infinite_unary};
+use crate::propagation::{Classes, Engine, Stop, Wipeout};
+use crate::reduction::{fold_into_neighbour, lowest, remove_infinite_unary};
 use crate::working::{Adjacent, Elimination, EliminationRule, Reason, WorkingGraph};
 
 pub(crate) mod selection;
@@ -168,7 +169,8 @@ fn solve_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeS
 
 /// Reduces `graph`, and takes an RN step at the node that `rule` picks among
 /// the remaining nodes whenever no reduction applies, until every node is
-/// eliminated. Counts the RN steps in `rn_steps`.
+/// eliminated. Each run of the engine starts from the changes of the RN step
+/// before it. Counts the RN steps in `rn_steps`.
 ///
 /// Returns a [`Wipeout`] if a reduction or an RN step empties a domain.
 fn eliminate_every_node<C: Cost>(
@@ -177,9 +179,10 @@ fn eliminate_every_node<C: Cost>(
     rule: &impl NodeSelection,
     rn_steps: &mut u64,
 ) -> Result<(), Wipeout> {
-    let mut reducer = Reducer::new(graph);
+    let mut engine = Engine::new(graph, Classes::HEURISTIC);
+    let mut since = graph.mark();
     loop {
-        reducer.run(graph)?;
+        engine.run(graph, since, Stop::AtFixpoint)?;
         let remaining = (0..graph.node_count())
             .map(NodeId::new)
             .filter(|&node| !graph.is_eliminated(node));
@@ -187,31 +190,31 @@ fn eliminate_every_node<C: Cost>(
             return Ok(());
         };
         *rn_steps += 1;
+        since = graph.mark();
         match timing {
-            Timing::Late => decide_late(graph, &mut reducer, node),
-            Timing::Early => decide_early(graph, &mut reducer, node)?,
+            Timing::Late => decide_late(graph, node),
+            Timing::Early => decide_early(graph, node)?,
         }
     }
 }
 
 /// Late-decision RN: disconnects the live edges of `node` without moving
-/// their costs, eliminates it, and queues its neighbours, whose degree fell.
-fn decide_late<C: Cost>(graph: &mut WorkingGraph<'_, C>, reducer: &mut Reducer, node: NodeId) {
+/// their costs and eliminates it.
+fn decide_late<C: Cost>(graph: &mut WorkingGraph<'_, C>, node: NodeId) {
     let used = adjacent_by_neighbour(graph, node);
     for entry in &used {
         graph.disconnect(entry.edge);
-        reducer.push_node(entry.neighbour);
     }
     let rule = EliminationRule::LateDecision { used };
     graph.eliminate(Elimination { node, rule });
 }
 
 /// Early-decision RN: removes every live option of `node` but the one that
-/// [`early_choice`] gives, folds each live edge into its neighbour as RI does,
-/// eliminates the node and queues the neighbours.
+/// [`early_choice`] gives, folds each live edge into its neighbour as RI does
+/// and eliminates the node.
 ///
 /// Returns a [`Wipeout`] if `node` or a neighbour has no live option left.
-fn decide_early<C: Cost>(graph: &mut WorkingGraph<'_, C>, reducer: &mut Reducer, node: NodeId) -> Result<(), Wipeout> {
+fn decide_early<C: Cost>(graph: &mut WorkingGraph<'_, C>, node: NodeId) -> Result<(), Wipeout> {
     remove_infinite_unary(graph, node)?;
     let used = adjacent_by_neighbour(graph, node);
     let chosen = early_choice(graph, node, &used);
@@ -221,14 +224,11 @@ fn decide_early<C: Cost>(graph: &mut WorkingGraph<'_, C>, reducer: &mut Reducer,
         }
     }
     for &entry in &used {
-        let neighbour = entry.neighbour;
-        let options = graph.domain(neighbour).count();
         fold_into_neighbour(graph, node, entry);
         graph.disconnect(entry.edge);
-        if graph.domain(neighbour).count() == 0 {
-            return Err(Wipeout { node: neighbour });
+        if graph.domain(entry.neighbour).count() == 0 {
+            return Err(Wipeout { node: entry.neighbour });
         }
-        reducer.push_folded_into(graph, neighbour, options);
     }
     let rule = EliminationRule::EarlyDecision { used };
     graph.eliminate(Elimination { node, rule });

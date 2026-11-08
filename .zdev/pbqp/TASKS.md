@@ -4,8 +4,8 @@
 
 - Total: 31
 - Ready: 2
-- Blocked: 10
-- Done: 19
+- Blocked: 9
+- Done: 20
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -31,8 +31,8 @@
 | [pbqp-020](tasks/020-run-the-heuristic-configurations-from-the-harness-and-cli.md) | Run the heuristic configurations from the harness and CLI | core | ready | pbqp-019, pbqp-009, pbqp-010, pbqp-011 |
 | [pbqp-021](tasks/021-promote-the-rn-heuristic-to-preview.md) | Promote the RN heuristic to preview | core | blocked | pbqp-020 |
 | [pbqp-022](tasks/022-expose-the-heuristic-solver-in-python-and-c.md) | Expose the heuristic solver in Python and C++ | core | blocked | pbqp-021 |
-| [pbqp-023](tasks/023-build-the-propagation-engine-with-hard-propagation.md) | Build the propagation engine with hard propagation | exact | ready | pbqp-019 |
-| [pbqp-024](tasks/024-add-nc-ac-and-certificates.md) | Add NC, AC* and Δ certificates | exact | blocked | pbqp-023 |
+| [pbqp-023](tasks/023-build-the-propagation-engine-with-hard-propagation.md) | Build the propagation engine with hard propagation | exact | done | pbqp-019 |
+| [pbqp-024](tasks/024-add-nc-ac-and-certificates.md) | Add NC, AC* and Δ certificates | exact | ready | pbqp-023 |
 | [pbqp-025](tasks/025-add-decisions-the-search-state-and-replay.md) | Add decisions, the search state and replay | exact | blocked | pbqp-024 |
 | [pbqp-026](tasks/026-add-dfs-branch-and-bound.md) | Add DFS branch and bound | exact | blocked | pbqp-025, pbqp-010, pbqp-011, pbqp-012 |
 | [pbqp-027](tasks/027-run-the-exact-solver-from-the-harness-and-cli.md) | Run the exact solver from the harness and CLI | exact | blocked | pbqp-026, pbqp-020 |

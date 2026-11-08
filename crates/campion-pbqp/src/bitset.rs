@@ -1,3 +1,5 @@
+use std::iter::zip;
+
 const WORD_BITS: usize = u64::BITS as usize;
 
 /// A set of indices below a length fixed at creation, one bit per index.
@@ -69,6 +71,13 @@ impl Bitset {
         }
     }
 
+    /// Returns whether every index of `self` is in `other`, which must have
+    /// the same length.
+    pub(crate) fn is_subset(&self, other: &Bitset) -> bool {
+        assert_eq!(self.len, other.len, "bitsets of different lengths");
+        zip(&self.words, &other.words).all(|(word, other)| word & !other == 0)
+    }
+
     fn position(&self, index: usize) -> (usize, u64) {
         assert!(index < self.len, "bitset index out of range");
         (index / WORD_BITS, 1 << (index % WORD_BITS))
@@ -104,6 +113,18 @@ mod tests {
 
         assert_eq!(set.count(), 2);
         assert!(set.contains(1) && set.contains(69));
+    }
+
+    #[test]
+    fn subset_holds_when_every_index_is_in_the_other() {
+        let mut set = Bitset::new(70);
+        set.insert(69);
+        let mut other = set.clone();
+        assert!(set.is_subset(&other));
+        other.remove(69);
+        other.insert(1);
+        assert!(!set.is_subset(&other));
+        assert!(Bitset::new(70).is_subset(&other));
     }
 
     #[test]

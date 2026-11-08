@@ -58,7 +58,7 @@ pub mod heuristic;
 mod intern;
 mod metadata;
 mod model;
-#[allow(dead_code, reason = "search will run `reduce` on its working graphs")]
+mod propagation;
 mod reduction;
 #[cfg(feature = "runner")]
 pub mod runner;
