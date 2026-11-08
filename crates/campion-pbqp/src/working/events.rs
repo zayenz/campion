@@ -7,7 +7,9 @@
 //! the data it does not copy cheaply, such as a domain, from the graph; an
 //! observer that keeps it copies that data.
 
-use super::{Elimination, GraphEdge, Side};
+use std::sync::Arc;
+
+use super::{CreatedEdge, Elimination, GraphEdge, Side};
 use crate::bitset::Bitset;
 use crate::model::{Matrix, NodeId};
 
@@ -59,13 +61,38 @@ pub(crate) enum EventKind<'e, C> {
     /// A reduction eliminated a node. `domain` is its live options then, from
     /// which backpropagation chooses, and the elimination names the rule, the
     /// node, the disconnected edges and neighbours that the choice reads, and
-    /// the edge it produced, if any. `produced` is that edge's normalised
-    /// matrix.
+    /// the edges it produced. `produced` gives those edges' endpoints and
+    /// normalised matrices, which name the neighbours that the produced
+    /// edges join, such as the other neighbours of a node that RM merged.
     NodeEliminated {
         elimination: Elimination,
         domain: &'e Bitset,
-        produced: Option<&'e Matrix<C>>,
+        produced: ProducedEdges<'e, C>,
     },
+}
+
+/// The edges that one elimination created, oldest first, borrowed from the
+/// graph's arena.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ProducedEdges<'e, C>(pub(super) &'e [Arc<CreatedEdge<C>>]);
+
+impl<'e, C> ProducedEdges<'e, C> {
+    pub(crate) fn iter(self) -> impl Iterator<Item = ProducedEdge<'e, C>> {
+        self.0.iter().map(|edge| ProducedEdge {
+            first: edge.first,
+            second: edge.second,
+            matrix: &edge.matrix.matrix,
+        })
+    }
+}
+
+/// An edge that an elimination created: its endpoints, the lower first, and
+/// its normalised matrix, whose rows are options of `first`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ProducedEdge<'e, C> {
+    pub(crate) first: NodeId,
+    pub(crate) second: NodeId,
+    pub(crate) matrix: &'e Matrix<C>,
 }
 
 /// An equivalence-preserving move of a finite, non-negative `amount` of cost.
@@ -117,12 +144,12 @@ pub(crate) enum Recorded<C: 'static> {
     /// An event that borrows nothing, as it was emitted.
     Kernel(Event<'static, C>),
     /// A [`EventKind::NodeEliminated`] event with its domain and produced
-    /// matrix copied.
+    /// edges copied, each as its endpoints and matrix.
     NodeEliminated {
         worker: WorkerId,
         elimination: Elimination,
         domain: Bitset,
-        produced: Option<Matrix<C>>,
+        produced: Vec<(NodeId, NodeId, Matrix<C>)>,
     },
 }
 
@@ -156,7 +183,10 @@ impl<C: Clone + 'static> Observer<C> for Recorder<C> {
                 worker,
                 elimination,
                 domain: domain.clone(),
-                produced: produced.cloned(),
+                produced: produced
+                    .iter()
+                    .map(|edge| (edge.first, edge.second, edge.matrix.clone()))
+                    .collect(),
             },
         });
     }

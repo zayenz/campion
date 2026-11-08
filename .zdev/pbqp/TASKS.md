@@ -4,8 +4,8 @@
 
 - Total: 31
 - Ready: 1
-- Blocked: 13
-- Done: 17
+- Blocked: 12
+- Done: 18
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -26,8 +26,8 @@
 | [pbqp-015](tasks/015-add-the-ept-kernel-to-the-working-graph.md) | Add the EPT kernel to the working graph | core | done | pbqp-014 |
 | [pbqp-016](tasks/016-add-r0-re-and-ri-with-backpropagation.md) | Add R0, RE and RI with backpropagation | core | done | pbqp-015 |
 | [pbqp-017](tasks/017-add-rii-with-a-matrix-arena.md) | Add RII with a matrix arena | core | done | pbqp-016 |
-| [pbqp-018](tasks/018-add-rm.md) | Add RM | core | ready | pbqp-017 |
-| [pbqp-019](tasks/019-add-the-rn-heuristic-solver.md) | Add the RN heuristic solver | core | blocked | pbqp-018 |
+| [pbqp-018](tasks/018-add-rm.md) | Add RM | core | done | pbqp-017 |
+| [pbqp-019](tasks/019-add-the-rn-heuristic-solver.md) | Add the RN heuristic solver | core | ready | pbqp-018 |
 | [pbqp-020](tasks/020-run-the-heuristic-configurations-from-the-harness-and-cli.md) | Run the heuristic configurations from the harness and CLI | core | blocked | pbqp-019, pbqp-009, pbqp-010, pbqp-011 |
 | [pbqp-021](tasks/021-promote-the-rn-heuristic-to-preview.md) | Promote the RN heuristic to preview | core | blocked | pbqp-020 |
 | [pbqp-022](tasks/022-expose-the-heuristic-solver-in-python-and-c.md) | Expose the heuristic solver in Python and C++ | core | blocked | pbqp-021 |

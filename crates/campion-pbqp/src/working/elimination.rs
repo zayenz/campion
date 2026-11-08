@@ -21,10 +21,6 @@ pub(crate) struct Elimination {
 
 /// The reduction that eliminated a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(
-    clippy::enum_variant_names,
-    reason = "each rule is named by the degree of the node it eliminates"
-)]
 pub(crate) enum EliminationRule {
     /// R0: the node had no live edges.
     DegreeZero,
@@ -41,6 +37,28 @@ pub(crate) enum EliminationRule {
         produced: GraphEdge,
         replaced: Option<GraphEdge>,
     },
+    /// RM: the neighbour across `used` determined the node's option, because
+    /// each of the neighbour's live options had at most one live option of the
+    /// node at finite cost. The rule folded `used` into the neighbour and
+    /// disconnected it. It replaced each other live edge of the node, together
+    /// with the live edge from the neighbour to the same node if there was
+    /// one, by an edge from the neighbour in `produced`, whose matrix adds the
+    /// edge's costs at the node's determined option to the costs of the
+    /// replaced edge.
+    Merge { used: Adjacent, produced: CreatedEdges },
+}
+
+/// The `count` consecutive edges from `first` that one elimination created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CreatedEdges {
+    pub(crate) first: GraphEdge,
+    pub(crate) count: usize,
+}
+
+impl CreatedEdges {
+    pub(crate) fn iter(self) -> impl Iterator<Item = GraphEdge> {
+        (self.first.0..self.first.0 + self.count).map(GraphEdge)
+    }
 }
 
 impl Elimination {
@@ -49,16 +67,20 @@ impl Elimination {
     pub(crate) fn used(&self) -> &[Adjacent] {
         match &self.rule {
             EliminationRule::DegreeZero => &[],
-            EliminationRule::DegreeOne { used } => slice::from_ref(used),
+            EliminationRule::DegreeOne { used } | EliminationRule::Merge { used, .. } => slice::from_ref(used),
             EliminationRule::DegreeTwo { used, .. } => used,
         }
     }
 
-    /// Returns the edge that the elimination created, if it created one.
-    pub(crate) fn produced(&self) -> Option<GraphEdge> {
+    /// Returns the edges that the elimination created.
+    pub(crate) fn produced(&self) -> Option<CreatedEdges> {
         match self.rule {
             EliminationRule::DegreeZero | EliminationRule::DegreeOne { .. } => None,
-            EliminationRule::DegreeTwo { produced, .. } => Some(produced),
+            EliminationRule::DegreeTwo { produced, .. } => Some(CreatedEdges {
+                first: produced,
+                count: 1,
+            }),
+            EliminationRule::Merge { produced, .. } => Some(produced),
         }
     }
 }

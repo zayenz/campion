@@ -46,8 +46,8 @@ use crate::model::{EdgeId, Instance, Matrix, MatrixId, NodeId};
 mod elimination;
 mod events;
 
-pub(crate) use elimination::{Elimination, EliminationRule};
-pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, Reason, WorkerId};
+pub(crate) use elimination::{CreatedEdges, Elimination, EliminationRule};
+pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, ProducedEdges, Reason, WorkerId};
 #[cfg(test)]
 pub(crate) use events::{Recorded, Recorder};
 
@@ -427,6 +427,17 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         }
     }
 
+    /// Returns whether the normalised matrix of the edge of `entry` is
+    /// functional from the entry's node: whether each option of the node,
+    /// live or not, has at most one option of the neighbour at finite cost.
+    pub(crate) fn is_functional(&self, entry: Adjacent) -> bool {
+        let metadata = self.view(entry.edge).metadata;
+        match entry.side {
+            Side::First => metadata.is_row_functional,
+            Side::Second => metadata.is_col_functional,
+        }
+    }
+
     /// Moves `amount` from `edge` into the unary cost of `option` at its
     /// `side` endpoint.
     ///
@@ -589,18 +600,19 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.eliminations.push(elimination);
         self.eliminated.insert(node.0);
         self.trail.push(Change::NodeEliminated);
-        // The event borrows the domain and the produced matrix, so it cannot
-        // go through `emit`. Only reductions create edges, so a produced edge
-        // is a created one.
-        let produced = elimination
-            .produced()
-            .map(|edge| &self.created[edge.0 - self.merged.edges.len()].matrix.matrix);
+        // The event borrows the domain and the produced edges, so it cannot
+        // go through `emit`. Only reductions create edges, so produced edges
+        // are created ones.
+        let produced = match elimination.produced() {
+            Some(edges) => &self.created[edges.first.0 - self.merged.edges.len()..][..edges.count],
+            None => &[],
+        };
         self.observer.observe(Event {
             worker: self.worker,
             kind: EventKind::NodeEliminated {
                 elimination,
                 domain: &self.domains[node.0],
-                produced,
+                produced: ProducedEdges(produced),
             },
         });
     }
