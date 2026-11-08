@@ -9,7 +9,7 @@
 
 use super::{Elimination, GraphEdge, Side};
 use crate::bitset::Bitset;
-use crate::model::NodeId;
+use crate::model::{Matrix, NodeId};
 
 /// Identifies the worker whose working graph emitted an event (D12).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,12 +52,19 @@ pub(crate) enum EventKind<'e, C> {
     EdgeDisconnected {
         edge: GraphEdge,
     },
+    /// A reduction created `edge`, which is live and has no cost moved.
+    EdgeCreated {
+        edge: GraphEdge,
+    },
     /// A reduction eliminated a node. `domain` is its live options then, from
     /// which backpropagation chooses, and the elimination names the rule, the
-    /// node, and the disconnected edges and neighbours that the choice reads.
+    /// node, the disconnected edges and neighbours that the choice reads, and
+    /// the edge it produced, if any. `produced` is that edge's normalised
+    /// matrix.
     NodeEliminated {
         elimination: Elimination,
         domain: &'e Bitset,
+        produced: Option<&'e Matrix<C>>,
     },
 }
 
@@ -101,24 +108,26 @@ pub(crate) enum Reason<C> {
 /// Keeps every event it receives, with the borrowed data copied.
 #[cfg(test)]
 #[derive(Debug, Default)]
-pub(crate) struct Recorder<C>(pub(crate) Vec<Recorded<C>>);
+pub(crate) struct Recorder<C: 'static>(pub(crate) Vec<Recorded<C>>);
 
 /// An event that a [`Recorder`] kept.
 #[cfg(test)]
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Recorded<C> {
+pub(crate) enum Recorded<C: 'static> {
     /// An event that borrows nothing, as it was emitted.
     Kernel(Event<'static, C>),
-    /// A [`EventKind::NodeEliminated`] event with its domain copied.
+    /// A [`EventKind::NodeEliminated`] event with its domain and produced
+    /// matrix copied.
     NodeEliminated {
         worker: WorkerId,
         elimination: Elimination,
         domain: Bitset,
+        produced: Option<Matrix<C>>,
     },
 }
 
 #[cfg(test)]
-impl<C> Observer<C> for Recorder<C> {
+impl<C: Clone + 'static> Observer<C> for Recorder<C> {
     fn observe(&mut self, event: Event<'_, C>) {
         let worker = event.worker;
         let kernel = |kind| Recorded::Kernel(Event { worker, kind });
@@ -138,10 +147,16 @@ impl<C> Observer<C> for Recorder<C> {
                 unary,
             }),
             EventKind::EdgeDisconnected { edge } => kernel(EventKind::EdgeDisconnected { edge }),
-            EventKind::NodeEliminated { elimination, domain } => Recorded::NodeEliminated {
+            EventKind::EdgeCreated { edge } => kernel(EventKind::EdgeCreated { edge }),
+            EventKind::NodeEliminated {
+                elimination,
+                domain,
+                produced,
+            } => Recorded::NodeEliminated {
                 worker,
                 elimination,
                 domain: domain.clone(),
+                produced: produced.cloned(),
             },
         });
     }

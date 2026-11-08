@@ -1,5 +1,5 @@
-//! The reductions R0, RE and RI, which shrink a working graph while keeping
-//! its optimum.
+//! The reductions R0, RE, RI and RII, which shrink a working graph while
+//! keeping its optimum.
 //!
 //! - R0 eliminates a node without live edges, moving its least unary cost
 //!   into c₀.
@@ -7,12 +7,19 @@
 //!   cost into the unary costs of its first endpoint.
 //! - RI eliminates a node with one live edge by folding the edge into the
 //!   neighbour, an EPT that needs no new matrix.
+//! - RII eliminates a node with two live edges. It replaces them, and any
+//!   live edge between the two neighbours, by one created edge between the
+//!   neighbours that adds the least cost through the node to the replaced
+//!   edge's costs.
 //!
-//! Each rule writes only through the EPT kernel of [`WorkingGraph`], so the
-//! trail can undo it and the observer sees every step. Afterwards c₀ plus the
+//! Each rule writes only through the kernel of [`WorkingGraph`], so the trail
+//! can undo it and the observer sees every step. Afterwards c₀ plus the
 //! optimum over the remaining nodes and live edges equals the optimum before,
 //! and [`WorkingGraph::backpropagate`] extends an optimal assignment of the
-//! remaining nodes into an optimal assignment of every node.
+//! remaining nodes into an optimal assignment of every node. More precisely,
+//! for every assignment of the remaining nodes, c₀ plus their reparametrised
+//! unary costs and the live reparametrised edge costs is the least normalised
+//! cost of an assignment of every node that extends it.
 //!
 //! The rules expect every live reparametrised unary and edge cost to be
 //! non-negative, as after normalisation, and they keep it so. The kernel
@@ -22,7 +29,7 @@ use std::collections::VecDeque;
 
 use campion_core::Cost;
 
-use crate::model::NodeId;
+use crate::model::{Matrix, NodeId};
 use crate::working::{
     Adjacent, AtFirst, AtSecond, Elimination, EliminationRule, GraphEdge, Observer, Orientation, Reason, Side,
     WorkingGraph,
@@ -35,14 +42,16 @@ pub(crate) struct Wipeout {
     pub(crate) node: NodeId,
 }
 
-/// Applies RE, R0 and RI until none applies, or until a rule empties a domain.
+/// Applies RE, R0, RI and RII until none applies, or until a rule empties a
+/// domain.
 ///
 /// The order is fixed (D18). Every live edge and every node starts on a FIFO
 /// queue in id order. Edges go first: a queued edge that RE applies to is
 /// disconnected and its endpoints are queued. With no edge queued, the next
-/// node gets R0 or RI if its degree is zero or one, which queues the
-/// neighbour of RI, and the neighbour's edges if it lost options. A rule's
-/// condition is checked when its edge or node leaves the queue.
+/// node gets R0, RI or RII if its degree is zero, one or two. RI queues the
+/// neighbour, and the neighbour's edges if it lost options. RII queues both
+/// neighbours and the edge it created. A rule's condition is checked when its
+/// edge or node leaves the queue.
 ///
 /// On a [`Wipeout`] the graph is left partly reduced, and the caller can undo
 /// to a mark taken before.
@@ -74,6 +83,13 @@ pub(crate) fn reduce<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, 
                             edges.push(entry.edge.index());
                         }
                     }
+                }
+                2 => {
+                    let produced = eliminate_degree_two(graph, node)?;
+                    let (first, second) = graph.endpoints(produced);
+                    nodes.push(first.index());
+                    nodes.push(second.index());
+                    edges.push(produced.index());
                 }
                 _ => {}
             }
@@ -193,6 +209,114 @@ fn fold_into_neighbour<C: Cost, Obs: Observer<C>, O: Orientation>(
     }
 }
 
+/// RII: replaces the two live edges of `node`, and the live edge between its
+/// neighbours if there is one, by a created edge between the neighbours, then
+/// eliminates `node`. Returns the created edge.
+///
+/// The created matrix is, for each pair of live neighbour options, the least
+/// cost through `node` plus the replaced edge's cost: what
+/// [`WorkingGraph::backpropagate`] later minimises. The replaced edge keeps
+/// its Δ, which the unary caches and the trail's cost moves still hold, and
+/// the created edge starts without moved costs.
+///
+/// Returns a [`Wipeout`] if `node` has no live option left.
+fn eliminate_degree_two<C: Cost, Obs: Observer<C>>(
+    graph: &mut WorkingGraph<'_, C, Obs>,
+    node: NodeId,
+) -> Result<GraphEdge, Wipeout> {
+    remove_infinite_unary(graph, node)?;
+    let mut used = [graph.adjacent(node)[0], graph.adjacent(node)[1]];
+    used.sort_by_key(|entry| entry.neighbour);
+    let [first, second] = used.map(|entry| entry.neighbour);
+    let replaced = live_edge_between(graph, first, second);
+    let matrix = degree_two_matrix(graph, node, used, replaced);
+    let consumed: Vec<GraphEdge> = used.iter().map(|entry| entry.edge).chain(replaced).collect();
+    let produced = replace_edges(graph, &consumed, first, second, matrix);
+    graph.eliminate(Elimination {
+        node,
+        rule: EliminationRule::DegreeTwo {
+            used,
+            produced,
+            replaced,
+        },
+    });
+    Ok(produced)
+}
+
+/// Returns the matrix that RII creates between the neighbours of `node`,
+/// which `used` names with the lower neighbour first, given `replaced`, the
+/// live edge between them if there is one.
+///
+/// An entry with a dead option of either neighbour is ∞. Any other entry is
+/// the least, over the live options of `node`, of its reparametrised unary
+/// cost plus the reparametrised costs of both used edges, plus the entry's
+/// reparametrised cost on `replaced`. Undo restores a dead option only after
+/// releasing the matrix, so its ∞ entries are never read for a live one.
+fn degree_two_matrix<C: Cost, Obs: Observer<C>>(
+    graph: &WorkingGraph<'_, C, Obs>,
+    node: NodeId,
+    used: [Adjacent; 2],
+    replaced: Option<GraphEdge>,
+) -> Matrix<C> {
+    let [to_first, to_second] = used;
+    let (first, second) = (to_first.neighbour, to_second.neighbour);
+    let (rows, cols) = (graph.domain(first).len(), graph.domain(second).len());
+    let mut costs = vec![C::INFINITY; rows * cols];
+    for row in graph.domain(first).iter() {
+        for col in graph.domain(second).iter() {
+            let through = lowest(graph.domain(node).iter().map(|own| {
+                graph
+                    .unary_cost(node, own)
+                    .plus(graph.reparametrised_cost(to_first, own, row))
+                    .plus(graph.reparametrised_cost(to_second, own, col))
+            }));
+            // `replaced` joins the neighbours in id order, so `first` is its
+            // first endpoint.
+            let direct = replaced.map_or(C::ZERO, |edge| graph.reparametrised::<AtFirst>(edge).cost(row, col));
+            costs[row * cols + col] = through.plus(direct);
+        }
+    }
+    Matrix::new(rows, cols, costs)
+}
+
+/// Returns the live edge between `first` and `second`, if there is one.
+fn live_edge_between<C: Cost, Obs: Observer<C>>(
+    graph: &WorkingGraph<'_, C, Obs>,
+    first: NodeId,
+    second: NodeId,
+) -> Option<GraphEdge> {
+    let (from, to) = if graph.degree(first) <= graph.degree(second) {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let entry = graph.adjacent(from).iter().find(|entry| entry.neighbour == to)?;
+    Some(entry.edge)
+}
+
+/// Disconnects the live edges `consumed` and joins `first` and `second`, in
+/// id order, by a created edge with the normalised matrix `matrix`, which
+/// carries the sources of every consumed edge. Returns the created edge.
+///
+/// The caller has folded the consumed edges' costs into `matrix`, or out of
+/// the graph, so that the cost it adds is the cost they take out.
+fn replace_edges<C: Cost, Obs: Observer<C>>(
+    graph: &mut WorkingGraph<'_, C, Obs>,
+    consumed: &[GraphEdge],
+    first: NodeId,
+    second: NodeId,
+    matrix: Matrix<C>,
+) -> GraphEdge {
+    let sources = consumed
+        .iter()
+        .flat_map(|&edge| graph.sources(edge).iter().copied())
+        .collect();
+    for &edge in consumed {
+        graph.disconnect(edge);
+    }
+    graph.create_edge(first, second, matrix, sources)
+}
+
 /// Removes the live options of `node` whose unary cost is ∞, which no cost
 /// move may carry. Returns a [`Wipeout`] if none is left.
 fn remove_infinite_unary<C: Cost, Obs: Observer<C>>(
@@ -215,8 +339,7 @@ fn lowest<C: Cost>(costs: impl Iterator<Item = C>) -> C {
     costs.fold(C::INFINITY, |lowest, cost| if cost < lowest { cost } else { lowest })
 }
 
-/// A FIFO queue of indices below a fixed length, each queued at most once at
-/// a time.
+/// A FIFO queue of indices, each queued at most once at a time.
 struct Worklist {
     queue: VecDeque<usize>,
     queued: Vec<bool>,
@@ -233,6 +356,10 @@ impl Worklist {
 
     /// Queues `index` unless it is already queued.
     fn push(&mut self, index: usize) {
+        // Reductions create edges, so edge indices grow.
+        if index >= self.queued.len() {
+            self.queued.resize(index + 1, false);
+        }
         if !self.queued[index] {
             self.queued[index] = true;
             self.queue.push_back(index);
@@ -250,7 +377,7 @@ impl Worklist {
 mod tests {
     use std::iter::zip;
 
-    use campion_core::{Limits, SolutionChecker};
+    use campion_core::{Limits, Solution, SolutionChecker};
     use campion_testkit::{property_config, proven_optimum, shuffled};
     use proptest::prelude::*;
     use proptest::sample::Index;
@@ -260,7 +387,7 @@ mod tests {
     use crate::bitset::Bitset;
     use crate::brute_force;
     use crate::generators::{Uniform, uniform};
-    use crate::model::Instance;
+    use crate::model::{EdgeId, Instance};
     use crate::working::{EventKind, Recorded, Recorder, WorkerId};
 
     const INF: i64 = i64::MAX;
@@ -287,9 +414,24 @@ mod tests {
         prop_oneof![9 => -5..=5_i64, 1 => Just(INF)]
     }
 
+    /// Builds an instance as [`build`] does, after numbering the nodes in an
+    /// order drawn from `salt`, so that ids do not follow the order in which
+    /// a generator added the nodes.
+    fn build_shuffled(unary: Vec<Vec<i64>>, edges: Vec<EdgeSpec>, salt: u64) -> Instance<i64> {
+        let ids = shuffled(unary.len(), salt);
+        let mut unary_by_id = vec![Vec::new(); unary.len()];
+        for (costs, &id) in zip(unary, &ids) {
+            unary_by_id[id] = costs;
+        }
+        let edges: Vec<EdgeSpec> = edges
+            .into_iter()
+            .map(|(from, to, costs)| (ids[from], ids[to], costs))
+            .collect();
+        build(&unary_by_id, &edges)
+    }
+
     /// Forests of up to eight nodes. Each node after the first is either a
-    /// root or the child of an earlier node, and the nodes are then numbered
-    /// in a drawn order, so that a parent's id can be above its child's.
+    /// root or the child of an earlier node.
     fn forests() -> impl Strategy<Value = Instance<i64>> {
         (1..=8_usize)
             .prop_flat_map(|nodes| {
@@ -299,17 +441,43 @@ mod tests {
                 (unary, parents, matrices, any::<u64>())
             })
             .prop_map(|(unary, parents, matrices, salt)| {
-                let ids = shuffled(unary.len(), salt);
-                let mut unary_by_id = vec![Vec::new(); unary.len()];
-                for (costs, &id) in zip(unary, &ids) {
-                    unary_by_id[id] = costs;
-                }
                 let edges: Vec<EdgeSpec> = zip(parents, matrices)
                     .enumerate()
                     .skip(1)
-                    .filter_map(|(child, (parent, costs))| Some((ids[child], ids[parent?.index(child)], costs)))
+                    .filter_map(|(child, (parent, costs))| Some((child, parent?.index(child), costs)))
                     .collect();
-                build(&unary_by_id, &edges)
+                build_shuffled(unary, edges, salt)
+            })
+    }
+
+    /// Series-parallel instances of up to eight nodes: partial 2-trees, whose
+    /// treewidth is at most two. Each node after the first joins an earlier
+    /// node, or both endpoints of an earlier edge, which builds a 2-tree, and
+    /// a drawn subset of the edges is then left out.
+    fn series_parallel() -> impl Strategy<Value = Instance<i64>> {
+        (1..=8_usize)
+            .prop_flat_map(|nodes| {
+                let unary = prop::collection::vec(prop::collection::vec(cost(), 1..=3), nodes);
+                let attachments = prop::collection::vec((any::<bool>(), any::<Index>()), nodes);
+                let edges =
+                    prop::collection::vec((prop::bool::weighted(0.8), prop::collection::vec(cost(), 9)), 2 * nodes);
+                (unary, attachments, edges, any::<u64>())
+            })
+            .prop_map(|(unary, attachments, edges, salt)| {
+                let mut pairs: Vec<(usize, usize)> = Vec::new();
+                for (node, (joins_edge, index)) in attachments.into_iter().enumerate().skip(1) {
+                    if joins_edge && !pairs.is_empty() {
+                        let (a, b) = *index.get(&pairs);
+                        pairs.extend([(node, a), (node, b)]);
+                    } else {
+                        pairs.push((node, index.index(node)));
+                    }
+                }
+                let edges: Vec<EdgeSpec> = zip(pairs, edges)
+                    .filter(|(_, (kept, _))| *kept)
+                    .map(|((from, to), (_, costs))| (from, to, costs))
+                    .collect();
+                build_shuffled(unary, edges, salt)
             })
     }
 
@@ -421,36 +589,50 @@ mod tests {
         Ok(())
     }
 
-    /// Checks that a forest reduces to the empty graph unless it has no
-    /// assignment of finite cost, that backpropagation then gives an optimal
-    /// assignment, and that the observer saw one event per elimination.
-    fn check_forest(instance: &Instance<i64>) -> Result<(), TestCaseError> {
+    /// Checks that `instance` reduces to the empty graph unless it has no
+    /// assignment of finite cost, that c₀ is then its optimum and
+    /// backpropagation gives a solution of that cost that the checker
+    /// accepts, and that the observer saw one event per elimination.
+    fn check_full_reduction(instance: &Instance<i64>) -> Result<(), TestCaseError> {
         let optimum = optimum(instance);
         let mut graph = WorkingGraph::with_observer(instance, WORKER, Recorder::default());
 
         let reduced = reduce(&mut graph);
 
         prop_assert_eq!(reduced.is_err(), optimum.is_none());
-        if reduced.is_err() {
+        let Some(optimum) = optimum else {
             return Ok(());
-        }
+        };
         prop_assert_eq!(graph.eliminations().len(), instance.node_count());
         prop_assert!(graph_edges(&graph).all(|edge| !graph.is_live(edge)));
-        prop_assert_eq!(Some(instance.offset().plus(graph.constant())), optimum);
+        prop_assert_eq!(instance.offset().plus(graph.constant()), optimum);
         let mut assignment = vec![0; instance.node_count()];
         graph.backpropagate(&mut assignment);
-        prop_assert_eq!(instance.recompute_cost(&assignment).ok(), optimum);
+        let solution = Solution::new(assignment, optimum).unwrap();
+        prop_assert_eq!(instance.check(&solution), Ok(()));
         check_elimination_events(&graph)
     }
 
     /// Checks that the recorded elimination events are the graph's
     /// eliminations in order, each with the node's domain, and that each used
-    /// edge is disconnected and joins the node to the named neighbour.
+    /// edge is disconnected and joins the node to the named neighbour. For
+    /// RII it checks that the replaced edge is disconnected, and that the
+    /// produced edge joins the neighbours, carries the sources of the edges
+    /// it replaced and has the event's matrix.
     fn check_elimination_events(graph: &WorkingGraph<'_, i64, Recorder<i64>>) -> Result<(), TestCaseError> {
         let events = elimination_events(graph.observer());
         prop_assert_eq!(events.len(), graph.eliminations().len());
-        for ((worker, elimination, domain), expected) in zip(events, graph.eliminations()) {
-            prop_assert_eq!(worker, WORKER);
+        for (event, expected) in zip(events, graph.eliminations()) {
+            let Recorded::NodeEliminated {
+                worker,
+                elimination,
+                domain,
+                produced,
+            } = event
+            else {
+                unreachable!("only elimination events are kept");
+            };
+            prop_assert_eq!(*worker, WORKER);
             prop_assert_eq!(elimination, expected);
             prop_assert_eq!(domain, graph.domain(elimination.node));
             for used in elimination.used() {
@@ -458,22 +640,47 @@ mod tests {
                 prop_assert_eq!(graph.endpoint(used.edge, used.side), elimination.node);
                 prop_assert_eq!(graph.endpoint(used.edge, used.side.other()), used.neighbour);
             }
+            match elimination.rule {
+                EliminationRule::DegreeTwo {
+                    used,
+                    produced: edge,
+                    replaced,
+                } => {
+                    let neighbours = (used[0].neighbour, used[1].neighbour);
+                    prop_assert_eq!(graph.endpoints(edge), neighbours);
+                    let mut sources: Vec<EdgeId> = used
+                        .iter()
+                        .map(|entry| entry.edge)
+                        .chain(replaced)
+                        .flat_map(|edge| graph.sources(edge).to_vec())
+                        .collect();
+                    sources.sort();
+                    prop_assert_eq!(graph.sources(edge), sources);
+                    if let Some(replaced) = replaced {
+                        prop_assert!(!graph.is_live(replaced));
+                        prop_assert_eq!(graph.endpoints(replaced), neighbours);
+                    }
+                    let matrix = produced.as_ref().expect("RII names its matrix");
+                    let stored = graph.matrix::<AtFirst>(edge);
+                    let (rows, cols) = (graph.domain(neighbours.0).len(), graph.domain(neighbours.1).len());
+                    prop_assert_eq!((matrix.rows(), matrix.cols()), (rows, cols));
+                    for row in 0..rows {
+                        for col in 0..cols {
+                            prop_assert_eq!(matrix.cost(row, col), stored.cost(row, col));
+                        }
+                    }
+                }
+                EliminationRule::DegreeZero | EliminationRule::DegreeOne { .. } => prop_assert!(produced.is_none()),
+            }
         }
         Ok(())
     }
 
-    fn elimination_events(recorder: &Recorder<i64>) -> Vec<(WorkerId, &Elimination, &Bitset)> {
+    fn elimination_events(recorder: &Recorder<i64>) -> Vec<&Recorded<i64>> {
         recorder
             .0
             .iter()
-            .filter_map(|event| match event {
-                Recorded::NodeEliminated {
-                    worker,
-                    elimination,
-                    domain,
-                } => Some((*worker, elimination, domain)),
-                Recorded::Kernel(_) => None,
-            })
+            .filter(|event| matches!(event, Recorded::NodeEliminated { .. }))
             .collect()
     }
 
@@ -482,7 +689,13 @@ mod tests {
 
         #[test]
         fn forests_reduce_to_an_optimal_assignment(instance in forests()) {
-            check_forest(&instance)?;
+            check_full_reduction(&instance)?;
+            check_reduction(&instance)?;
+        }
+
+        #[test]
+        fn series_parallel_instances_reduce_to_an_optimal_assignment(instance in series_parallel()) {
+            check_full_reduction(&instance)?;
             check_reduction(&instance)?;
         }
 
@@ -531,17 +744,21 @@ mod tests {
             rule: EliminationRule::DegreeZero,
         };
         let expected = [degree_one(0, 1, 0), degree_one(1, 2, 1), degree_zero(2), degree_zero(3)];
-        let domain = full_domain(2);
         let events: Vec<_> = expected
             .iter()
-            .map(|elimination| (WORKER, elimination, &domain))
+            .map(|&elimination| Recorded::NodeEliminated {
+                worker: WORKER,
+                elimination,
+                domain: full_domain(2),
+                produced: None,
+            })
             .collect();
-        assert_eq!(elimination_events(graph.observer()), events);
+        assert_eq!(elimination_events(graph.observer()), events.iter().collect::<Vec<_>>());
         assert_eq!(graph.eliminations(), expected);
     }
 
-    /// The triangle a–b–c, where only RE can apply, and only to ab once b
-    /// loses option 1.
+    /// The triangle a–b–c, where RE can apply only to ab once b loses
+    /// option 1. Its optimum is 1, at a = 0, b = 1 and c = 1.
     fn triangle() -> Instance<i64> {
         build(
             &[vec![0, 1], vec![0, 0], vec![2, 0]],
@@ -580,12 +797,101 @@ mod tests {
     }
 
     #[test]
-    fn re_leaves_an_edge_whose_live_entries_differ() {
-        let instance = triangle();
+    fn re_leaves_edges_whose_live_entries_differ() {
+        // The complete graph on four nodes, where every node has degree 3.
+        let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+        let edges: Vec<EdgeSpec> = pairs.iter().map(|&(a, b)| (a, b, vec![0, 1, 1, 0])).collect();
+        let instance = build(&[vec![0, 0], vec![0, 0], vec![0, 0], vec![0, 0]], &edges);
         let mut graph = WorkingGraph::new(&instance);
 
         reduce(&mut graph).unwrap();
 
         assert_eq!(graph, WorkingGraph::new(&instance));
+    }
+
+    /// Returns every entry of the matrix of `edge`, row by row.
+    fn matrix_rows(graph: &WorkingGraph<'_, i64>, edge: GraphEdge) -> Vec<Vec<i64>> {
+        let (first, second) = graph.endpoints(edge);
+        let matrix = graph.matrix::<AtFirst>(edge);
+        (0..graph.domain(first).len())
+            .map(|row| {
+                (0..graph.domain(second).len())
+                    .map(|col| matrix.cost(row, col))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn entry(neighbour: usize, edge: usize, side: Side) -> Adjacent {
+        Adjacent {
+            neighbour: NodeId::new(neighbour),
+            edge: GraphEdge::new(edge),
+            side,
+        }
+    }
+
+    #[test]
+    fn rii_joins_the_neighbours_of_a_node_on_a_cycle() {
+        // The cycle 0–1–2–3–0, whose optimum is 2, at 1, 1, 0, 0.
+        let instance = build(
+            &[vec![0, 1], vec![1, 0], vec![0, 2], vec![1, 0]],
+            &[
+                (0, 1, vec![0, 2, 1, 0]),
+                (1, 2, vec![1, 0, 0, 3]),
+                (2, 3, vec![0, 1, 2, 0]),
+                (0, 3, vec![2, 0, 0, 1]),
+            ],
+        );
+        let mut graph = WorkingGraph::new(&instance);
+
+        reduce(&mut graph).unwrap();
+
+        let produced = GraphEdge::new(4);
+        let first = Elimination {
+            node: NodeId::new(0),
+            rule: EliminationRule::DegreeTwo {
+                used: [entry(1, 0, Side::First), entry(3, 3, Side::First)],
+                produced,
+                replaced: None,
+            },
+        };
+        assert_eq!(graph.eliminations()[0], first);
+        assert_eq!(graph.endpoints(produced), (NodeId::new(1), NodeId::new(3)));
+        assert_eq!(graph.sources(produced), [EdgeId(0), EdgeId(3)]);
+        // The least of 0's unary cost and both edges for each option of 1 and 3.
+        assert_eq!(matrix_rows(&graph, produced), [[2, 0], [1, 2]]);
+        assert_eq!(graph.eliminations().len(), 4);
+        assert_eq!(instance.offset().plus(graph.constant()), 2);
+        let mut assignment = vec![0; 4];
+        graph.backpropagate(&mut assignment);
+        assert_eq!(assignment, [1, 1, 0, 0]);
+    }
+
+    #[test]
+    fn rii_adds_the_least_cost_through_a_node_to_the_edge_between_its_neighbours() {
+        let instance = triangle();
+        let mut graph = WorkingGraph::new(&instance);
+
+        reduce(&mut graph).unwrap();
+
+        let (bc, produced) = (GraphEdge::new(1), GraphEdge::new(3));
+        let first = Elimination {
+            node: NodeId::new(0),
+            rule: EliminationRule::DegreeTwo {
+                used: [entry(1, 0, Side::First), entry(2, 2, Side::First)],
+                produced,
+                replaced: Some(bc),
+            },
+        };
+        assert_eq!(graph.eliminations()[0], first);
+        assert!(!graph.is_live(bc));
+        assert_eq!(graph.endpoints(produced), (NodeId::new(1), NodeId::new(2)));
+        assert_eq!(graph.sources(produced), [EdgeId(0), EdgeId(1), EdgeId(2)]);
+        // The least cost through a, [[1, 2], [0, 1]], plus bc.
+        assert_eq!(matrix_rows(&graph, produced), [[1, 4], [2, 1]]);
+        assert_eq!(instance.offset().plus(graph.constant()), 1);
+        let mut assignment = vec![0; 3];
+        graph.backpropagate(&mut assignment);
+        assert_eq!(assignment, [0, 1, 1]);
     }
 }

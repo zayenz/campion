@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-017"
 key = "rii"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,11 +26,23 @@ RII eliminates a degree-2 node by adding a matrix to the edge between its neighb
 
 ## Done when
 
-- [ ] On generated series-parallel instances (treewidth ≤ 2), reductions alone reach the empty graph, and backpropagation gives a brute-force-optimal solution that the checker accepts.
-- [ ] On generated general instances, the optimum is preserved after RII in the same sense as the basic-reductions task.
-- [ ] Undoing to a mark taken before reduction restores the state exactly, including the arena.
+- [x] On generated series-parallel instances (treewidth ≤ 2), reductions alone reach the empty graph, and backpropagation gives a brute-force-optimal solution that the checker accepts.
+- [x] On generated general instances, the optimum is preserved after RII in the same sense as the basic-reductions task.
+- [x] Undoing to a mark taken before reduction restores the state exactly, including the arena.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+RII eliminates degree-2 nodes. It joins the two neighbours with a new edge whose matrix is the least cost through the node plus the current cost of any live edge already joining them, which it disconnects. The new kernel operation create_edge stores created edges and their metadata in a per-worker arena that undo releases in LIFO order. A created edge starts with zero Δ and maps to the sorted union of the original edges it replaces (D19). The elimination event carries the produced matrix, and a new EdgeCreated event reports each new edge. Series-parallel instances (partial 2-trees) reduce to the empty graph, and backpropagation gives a brute-force-optimal solution that the checker accepts. General instances keep their optimum, and undo restores the state exactly, including the arena.
+
+Validation:
+
+- just check
+- just msrv
+- zdev check pbqp --format json
+- git diff --check
+- independent verification (codex gpt-6.1-sol)

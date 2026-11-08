@@ -9,7 +9,7 @@ use std::slice;
 
 use campion_core::Cost;
 
-use super::{Adjacent, AtFirst, AtSecond, Observer, Side, WorkingGraph};
+use super::{Adjacent, GraphEdge, Observer, WorkingGraph};
 use crate::model::NodeId;
 
 /// A node that a reduction eliminated, and how.
@@ -21,12 +21,26 @@ pub(crate) struct Elimination {
 
 /// The reduction that eliminated a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    clippy::enum_variant_names,
+    reason = "each rule is named by the degree of the node it eliminates"
+)]
 pub(crate) enum EliminationRule {
     /// R0: the node had no live edges.
     DegreeZero,
     /// RI: the node had one live edge, `used`, which the rule folded into the
     /// neighbour and disconnected.
     DegreeOne { used: Adjacent },
+    /// RII: the node had two live edges, `used`, with the lower neighbour
+    /// first. The rule disconnected them and the live edge between the
+    /// neighbours, `replaced`, if there was one, and joined the neighbours by
+    /// `produced`, whose matrix adds the least cost through the node to the
+    /// costs of `replaced`.
+    DegreeTwo {
+        used: [Adjacent; 2],
+        produced: GraphEdge,
+        replaced: Option<GraphEdge>,
+    },
 }
 
 impl Elimination {
@@ -36,6 +50,15 @@ impl Elimination {
         match &self.rule {
             EliminationRule::DegreeZero => &[],
             EliminationRule::DegreeOne { used } => slice::from_ref(used),
+            EliminationRule::DegreeTwo { used, .. } => used,
+        }
+    }
+
+    /// Returns the edge that the elimination created, if it created one.
+    pub(crate) fn produced(&self) -> Option<GraphEdge> {
+        match self.rule {
+            EliminationRule::DegreeZero | EliminationRule::DegreeOne { .. } => None,
+            EliminationRule::DegreeTwo { produced, .. } => Some(produced),
         }
     }
 }
@@ -72,10 +95,7 @@ impl<C: Cost, Obs: Observer<C>> WorkingGraph<'_, C, Obs> {
                 .iter()
                 .fold(self.unary_cost(node, option), |sum, &used| {
                     let other = assignment[used.neighbour.index()];
-                    sum.plus(match used.side {
-                        Side::First => self.reparametrised::<AtFirst>(used.edge).cost(option, other),
-                        Side::Second => self.reparametrised::<AtSecond>(used.edge).cost(option, other),
-                    })
+                    sum.plus(self.reparametrised_cost(used, option, other))
                 })
         };
         let mut options = self.domain(node).iter();

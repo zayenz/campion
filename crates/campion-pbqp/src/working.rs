@@ -2,19 +2,24 @@
 //!
 //! [`WorkingGraph`] borrows the instance and reads its tables without copying
 //! them. At setup it merges parallel edges into one edge with the summed
-//! matrix, the only tables it creates. On top of that it keeps what search
-//! changes: live options as one bitset per node, adjacency lists from which an
-//! edge can be disconnected in O(1), and the reparametrisation (Δ, the
-//! reparametrised unary costs and c₀). Every change goes on a trail, so
-//! [`WorkingGraph::undo_to`] returns the graph exactly to a [`Mark`].
+//! matrix. On top of that it keeps what search changes: live options as one
+//! bitset per node, adjacency lists from which an edge can be disconnected in
+//! O(1), the reparametrisation (Δ, the reparametrised unary costs and c₀), and
+//! the edges that reductions create, whose matrices form a per-worker arena
+//! (D4). Every change goes on a trail, so [`WorkingGraph::undo_to`] returns the
+//! graph exactly to a [`Mark`], releasing created matrices in LIFO order.
 //! Reductions eliminate nodes onto a stack, which the trail also restores, and
 //! [`WorkingGraph::backpropagate`] reads it to complete an assignment.
 //!
-//! The EPT kernel is the only writer of costs, domains and the elimination
-//! stack (D16). Its cost moves preserve the cost of every complete assignment
-//! within the domains: c₀ plus the reparametrised unary and edge costs equals
-//! the sum from the instance's normalised tables. Each kernel write emits a
-//! typed [`Event`] to the graph's [`Observer`] (D19).
+//! The EPT kernel is the only writer of costs, domains, edges and the
+//! elimination stack (D16). Its cost moves preserve the cost of every complete
+//! assignment within the domains: c₀ plus the reparametrised unary and edge
+//! costs equals the sum from the instance's normalised tables plus the
+//! matrices of the created edges. Creating an edge is the one write that is
+//! not an EPT: it adds its matrix to every assignment's cost, so a reduction
+//! pairs it with an elimination that takes the same cost out. At most one live
+//! edge joins a pair of nodes. Each kernel write emits a typed [`Event`] to the
+//! graph's [`Observer`] (D19).
 //!
 //! Edge matrices are read through an [`Orientation`], a zero-sized type that
 //! lets one kernel serve both endpoints of the stored matrix. Callers dispatch
@@ -56,9 +61,10 @@ const _: () = {
 /// Identifies an edge of the working graph, which can stand for several edges
 /// of the instance.
 ///
-/// Edges are numbered by the first appearance of their node pair among the
-/// instance's edges, so without parallel edges an edge has the index of its
-/// instance edge.
+/// The edges built at setup are numbered by the first appearance of their node
+/// pair among the instance's edges, so without parallel edges an edge has the
+/// index of its instance edge. The edges that reductions create follow, in
+/// order of creation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct GraphEdge(usize);
 
@@ -207,23 +213,31 @@ pub(crate) struct Mark(usize);
 ///
 /// Nodes are the instance's nodes and options keep their original indices.
 /// Only the kernel operations change the graph: [`project_edge`],
-/// [`extend_edge`], [`project_unary`], [`remove_option`], [`disconnect`] and
-/// [`eliminate`].
+/// [`extend_edge`], [`project_unary`], [`remove_option`], [`disconnect`],
+/// [`create_edge`] and [`eliminate`].
 /// Each records its change on the trail and emits one [`Event`] to the
 /// observer `Obs`, tagged with the graph's worker. A call that changes nothing
 /// records and emits nothing. `Clone` copies the changeable state and the
-/// observer, and shares the instance and the merged tables.
+/// observer, and shares the instance, the merged tables and the created
+/// matrices.
 ///
 /// [`project_edge`]: Self::project_edge
 /// [`extend_edge`]: Self::extend_edge
 /// [`project_unary`]: Self::project_unary
 /// [`remove_option`]: Self::remove_option
 /// [`disconnect`]: Self::disconnect
+/// [`create_edge`]: Self::create_edge
 /// [`eliminate`]: Self::eliminate
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     instance: &'a Instance<C>,
+    /// The edges built at setup, which come first among the edge ids.
     merged: Arc<MergedEdges<C>>,
+    /// The edges that reductions created, oldest first, which follow the
+    /// setup edges among the edge ids. Their matrices are the arena that undo
+    /// releases in LIFO order (D4). Each worker owns its graph and so its
+    /// arena (D12).
+    created: Vec<Arc<CreatedEdge<C>>>,
     /// The live options of each node.
     domains: Vec<Bitset>,
     /// The live edges at each node.
@@ -273,19 +287,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             .edges
             .iter()
             .enumerate()
-            .map(|(index, edge)| {
-                let positions = edge.entries(GraphEdge(index)).map(|(node, entry)| {
-                    let list: &mut Vec<Adjacent> = &mut adjacency[node.0];
-                    list.push(entry);
-                    list.len() - 1
-                });
-                Some(positions)
-            })
+            .map(|(index, edge)| Some(push_entries(&mut adjacency, edge.first, edge.second, GraphEdge(index))))
             .collect();
         let deltas = merged
             .edges
             .iter()
-            .map(|edge| [edge.first, edge.second].map(|node| vec![C::ZERO; instance.domain_size(node)]))
+            .map(|edge| zero_deltas(instance, edge.first, edge.second))
             .collect();
         let unary = nodes()
             .map(|node| instance.vector(instance.node(node).costs()).to_vec())
@@ -293,6 +300,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         Self {
             instance,
             merged: Arc::new(merged),
+            created: Vec::new(),
             domains,
             adjacency,
             slots,
@@ -322,13 +330,13 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
 
     /// Returns the number of edges, connected or not.
     pub(crate) fn edge_count(&self) -> usize {
-        self.merged.edges.len()
+        self.merged.edges.len() + self.created.len()
     }
 
     /// Returns the first and the second endpoint of `edge`.
     pub(crate) fn endpoints(&self, edge: GraphEdge) -> (NodeId, NodeId) {
-        let edge = &self.merged.edges[edge.0];
-        (edge.first, edge.second)
+        let view = self.view(edge);
+        (view.first, view.second)
     }
 
     /// Returns the endpoint of `edge` on `side`.
@@ -340,10 +348,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         }
     }
 
-    /// Returns the instance edges that `edge` stands for, in id order. They
-    /// all have the endpoints of `edge`.
+    /// Returns the instance edges whose costs `edge` carries, in id order
+    /// (D19). The sources of a setup edge have its endpoints. An edge that a
+    /// reduction created carries the sources of the edges it replaced, whose
+    /// endpoints can differ from its own.
     pub(crate) fn sources(&self, edge: GraphEdge) -> &[EdgeId] {
-        &self.merged.edges[edge.0].sources
+        self.view(edge).sources
     }
 
     pub(crate) fn is_live(&self, edge: GraphEdge) -> bool {
@@ -389,16 +399,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Returns the normalised matrix of `edge`, read from the endpoint that
     /// `O` names, without the moved costs.
     pub(crate) fn matrix<O: Orientation>(&self, edge: GraphEdge) -> OrientedMatrix<'_, C, O> {
-        let (matrix, metadata) = match self.merged.edges[edge.0].matrix {
-            MatrixRef::Instance(id) => (self.instance.matrix(id), self.instance.metadata(id)),
-            MatrixRef::Merged(index) => {
-                let sum = &self.merged.sums[index];
-                (&sum.matrix, &sum.metadata)
-            }
-        };
+        let view = self.view(edge);
         OrientedMatrix {
-            matrix,
-            metadata,
+            matrix: view.matrix,
+            metadata: view.metadata,
             orientation: PhantomData,
         }
     }
@@ -411,6 +415,15 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             base: self.matrix(edge),
             own_delta: &deltas[O::SIDE.index()],
             other_delta: &deltas[O::SIDE.other().index()],
+        }
+    }
+
+    /// Returns the reparametrised cost of the edge of `entry` when the
+    /// entry's node chooses `own` and its neighbour `other`.
+    pub(crate) fn reparametrised_cost(&self, entry: Adjacent, own: usize, other: usize) -> C {
+        match entry.side {
+            Side::First => self.reparametrised::<AtFirst>(entry.edge).cost(own, other),
+            Side::Second => self.reparametrised::<AtSecond>(entry.edge).cost(own, other),
         }
     }
 
@@ -501,6 +514,58 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.emit(EventKind::EdgeDisconnected { edge });
     }
 
+    /// Joins `first` and `second` by a new live edge with the normalised
+    /// matrix `matrix`, no cost moved, and the instance edges `sources` whose
+    /// costs it carries. Returns the edge.
+    ///
+    /// This adds the matrix to the cost of every assignment, so the caller
+    /// takes the same cost out, as a reduction does when it eliminates a node
+    /// and replaces its edges. The matrix lives in the graph's arena until
+    /// undo releases it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `first` is not below `second`, if the matrix does not have a
+    /// row per option of `first` and a column per option of `second`, or if
+    /// either node is eliminated. Joining two nodes that a live edge already
+    /// joins is a bug, which debug builds catch.
+    pub(crate) fn create_edge(
+        &mut self,
+        first: NodeId,
+        second: NodeId,
+        matrix: Matrix<C>,
+        mut sources: Vec<EdgeId>,
+    ) -> GraphEdge {
+        assert!(first < second, "a created edge joins a node to a later one");
+        assert!(
+            matrix.rows() == self.instance.domain_size(first) && matrix.cols() == self.instance.domain_size(second),
+            "a created matrix has a row per option of the first node and a column per option of the second"
+        );
+        assert!(
+            !self.is_eliminated(first) && !self.is_eliminated(second),
+            "a created edge joins eliminated nodes"
+        );
+        debug_assert!(
+            self.adjacent(first).iter().all(|entry| entry.neighbour != second),
+            "a live edge already joins the nodes"
+        );
+        sources.sort();
+        let edge = GraphEdge(self.edge_count());
+        let metadata = MatrixMetadata::of(&matrix);
+        self.created.push(Arc::new(EdgeRecord {
+            first,
+            second,
+            matrix: OwnedMatrix { matrix, metadata },
+            sources,
+        }));
+        self.deltas.push(zero_deltas(self.instance, first, second));
+        let positions = push_entries(&mut self.adjacency, first, second, edge);
+        self.slots.push(Some(positions));
+        self.trail.push(Change::EdgeCreated);
+        self.emit(EventKind::EdgeCreated { edge });
+        edge
+    }
+
     /// Pushes `elimination` onto the elimination stack.
     ///
     /// The reduction that eliminated the node has already moved its costs
@@ -524,12 +589,18 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.eliminations.push(elimination);
         self.eliminated.insert(node.0);
         self.trail.push(Change::NodeEliminated);
-        // The event borrows the domain, so it cannot go through `emit`.
+        // The event borrows the domain and the produced matrix, so it cannot
+        // go through `emit`. Only reductions create edges, so a produced edge
+        // is a created one.
+        let produced = elimination
+            .produced()
+            .map(|edge| &self.created[edge.0 - self.merged.edges.len()].matrix.matrix);
         self.observer.observe(Event {
             worker: self.worker,
             kind: EventKind::NodeEliminated {
                 elimination,
                 domain: &self.domains[node.0],
+                produced,
             },
         });
     }
@@ -565,6 +636,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             match self.trail.pop().expect("the trail is longer than the mark") {
                 Change::OptionRemoved { node, option } => self.domains[node.0].insert(option),
                 Change::EdgeDisconnected { edge, positions } => self.reconnect(edge, positions),
+                Change::EdgeCreated => self.remove_created_edge(),
                 Change::NodeEliminated => {
                     let elimination = self.eliminations.pop().expect("each elimination is on the stack");
                     self.eliminated.remove(elimination.node.0);
@@ -631,6 +703,37 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.emit(EventKind::CostMoved(direction.cost_move(edge, side, option, amount)));
     }
 
+    /// Returns the endpoints, sources and normalised matrix of `edge`, from
+    /// the setup edges or the created ones.
+    fn view(&self, edge: GraphEdge) -> EdgeView<'_, C> {
+        let setup = self.merged.edges.len();
+        if edge.0 >= setup {
+            let record = &self.created[edge.0 - setup];
+            return EdgeView {
+                first: record.first,
+                second: record.second,
+                sources: &record.sources,
+                matrix: &record.matrix.matrix,
+                metadata: &record.matrix.metadata,
+            };
+        }
+        let record = &self.merged.edges[edge.0];
+        let (matrix, metadata) = match record.matrix {
+            MatrixRef::Instance(id) => (self.instance.matrix(id), self.instance.metadata(id)),
+            MatrixRef::Merged(index) => {
+                let sum = &self.merged.sums[index];
+                (&sum.matrix, &sum.metadata)
+            }
+        };
+        EdgeView {
+            first: record.first,
+            second: record.second,
+            sources: &record.sources,
+            matrix,
+            metadata,
+        }
+    }
+
     fn emit(&mut self, kind: EventKind<'_, C>) {
         self.observer.observe(Event {
             worker: self.worker,
@@ -652,7 +755,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// back at its position and returns the entry that took its place to the
     /// end of the list.
     fn reconnect(&mut self, edge: GraphEdge, positions: [usize; 2]) {
-        for (node, entry) in self.merged.edges[edge.0].entries(edge) {
+        let (first, second) = self.endpoints(edge);
+        for (node, entry) in entries(first, second, edge) {
             let position = positions[entry.side.index()];
             let list = &mut self.adjacency[node.0];
             list.push(entry);
@@ -666,6 +770,25 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.slots[edge.0] = Some(positions);
     }
 
+    /// Reverses [`create_edge`](Self::create_edge) for the latest created
+    /// edge, releasing its matrix. Every later change is already undone, so
+    /// the edge is live, its entries are again last in both lists, and its Δ
+    /// is zero again.
+    fn remove_created_edge(&mut self) {
+        let edge = GraphEdge(self.edge_count() - 1);
+        let record = self.created.pop().expect("each created edge is in the arena");
+        for node in [record.first, record.second] {
+            let entry = self.adjacency[node.0].pop();
+            debug_assert_eq!(entry.map(|entry| entry.edge), Some(edge), "a created edge is last");
+        }
+        self.slots.pop();
+        let deltas = self.deltas.pop();
+        debug_assert!(
+            deltas.iter().flatten().flatten().all(|&delta| delta == C::ZERO),
+            "a created edge has no moved cost"
+        );
+    }
+
     /// Records that `entry` sits at `position` in its node's list.
     fn set_slot(&mut self, entry: Adjacent, position: usize) {
         let positions = self.slots[entry.edge.0]
@@ -673,6 +796,28 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             .expect("adjacency lists hold only live edges");
         positions[entry.side.index()] = position;
     }
+}
+
+/// Appends the adjacency entries of `edge`, which joins `first` and
+/// `second`, to the lists of its endpoints, and returns their positions.
+fn push_entries(adjacency: &mut [Vec<Adjacent>], first: NodeId, second: NodeId, edge: GraphEdge) -> [usize; 2] {
+    entries(first, second, edge).map(|(node, entry)| {
+        let list = &mut adjacency[node.0];
+        list.push(entry);
+        list.len() - 1
+    })
+}
+
+/// Returns each endpoint of `edge`, which joins `first` and `second`, with
+/// its adjacency entry, the first endpoint first.
+fn entries(first: NodeId, second: NodeId, edge: GraphEdge) -> [(NodeId, Adjacent); 2] {
+    let at = |node, neighbour, side| (node, Adjacent { neighbour, edge, side });
+    [at(first, second, Side::First), at(second, first, Side::Second)]
+}
+
+/// Returns Δ of an edge joining `first` and `second` before any cost move.
+fn zero_deltas<C: Cost>(instance: &Instance<C>, first: NodeId, second: NodeId) -> [Vec<C>; 2] {
+    [first, second].map(|node| vec![C::ZERO; instance.domain_size(node)])
 }
 
 /// Checks that `amount` can be moved: cost moves are finite and their
@@ -760,6 +905,8 @@ enum Change<C> {
         projected: C,
         constant: C,
     },
+    /// The latest created edge was added.
+    EdgeCreated,
     /// The latest entry of the elimination stack was pushed.
     NodeEliminated,
 }
@@ -777,49 +924,44 @@ impl<C: Copy> Change<C> {
                 ..
             } => Some(direction.cost_move(edge, side, option, amount)),
             Change::UnaryProjected { node, amount, .. } => Some(CostMove::UnaryProjected { node, amount }),
-            Change::OptionRemoved { .. } | Change::EdgeDisconnected { .. } | Change::NodeEliminated => None,
+            Change::OptionRemoved { .. }
+            | Change::EdgeDisconnected { .. }
+            | Change::EdgeCreated
+            | Change::NodeEliminated => None,
         }
     }
 }
 
-/// The edges of the working graph and the matrices that merging created.
-/// Built once at setup and shared by every clone.
+/// The edges of the working graph built at setup and the matrices that
+/// merging created. Built once and shared by every clone.
 #[derive(Debug, PartialEq)]
 struct MergedEdges<C> {
     /// Indexed by [`GraphEdge`].
-    edges: Vec<MergedEdge>,
+    edges: Vec<EdgeRecord<MatrixRef>>,
     /// The summed matrices of edges with more than one source.
     sums: Vec<OwnedMatrix<C>>,
 }
 
+/// An edge that a reduction created, which owns its matrix.
+type CreatedEdge<C> = EdgeRecord<OwnedMatrix<C>>;
+
+/// An edge's endpoints, its matrix and the instance edges whose costs it
+/// carries, in id order.
 #[derive(Debug, PartialEq)]
-struct MergedEdge {
+struct EdgeRecord<M> {
     first: NodeId,
     second: NodeId,
-    matrix: MatrixRef,
-    /// The instance edges summed into this edge, in id order.
+    matrix: M,
     sources: Vec<EdgeId>,
 }
 
-impl MergedEdge {
-    /// Returns each endpoint with its adjacency entry for this edge, the
-    /// first endpoint first.
-    fn entries(&self, id: GraphEdge) -> [(NodeId, Adjacent); 2] {
-        let at = |node, neighbour, side| {
-            (
-                node,
-                Adjacent {
-                    neighbour,
-                    edge: id,
-                    side,
-                },
-            )
-        };
-        [
-            at(self.first, self.second, Side::First),
-            at(self.second, self.first, Side::Second),
-        ]
-    }
+/// An edge's endpoints, sources and normalised matrix, wherever it is stored.
+struct EdgeView<'g, C> {
+    first: NodeId,
+    second: NodeId,
+    sources: &'g [EdgeId],
+    matrix: &'g Matrix<C>,
+    metadata: &'g MatrixMetadata,
 }
 
 /// Where an edge's normalised matrix lives.
@@ -853,7 +995,7 @@ fn merge_parallel_edges<C: Cost>(instance: &Instance<C>) -> MergedEdges<C> {
                 sums.push(OwnedMatrix { matrix, metadata });
                 MatrixRef::Merged(sums.len() - 1)
             };
-            MergedEdge {
+            EdgeRecord {
                 first: edge.first,
                 second: edge.second,
                 matrix,
@@ -1044,12 +1186,26 @@ mod tests {
         })
     }
 
+    /// Returns each created edge of `graph` with the matrix it was created
+    /// with, given those matrices oldest first.
+    fn created_edges<'m, C: Cost>(
+        graph: &WorkingGraph<'_, C>,
+        created: &'m [Matrix<C>],
+    ) -> impl Iterator<Item = (GraphEdge, &'m Matrix<C>)> {
+        let setup = graph.edge_count() - created.len();
+        created
+            .iter()
+            .enumerate()
+            .map(move |(index, matrix)| (GraphEdge(setup + index), matrix))
+    }
+
     /// Checks that every assignment within the domains costs what the
-    /// instance's normalised tables say, and that both endpoints read the
-    /// same reparametrised matrices.
+    /// instance's normalised tables and the `created` matrices, oldest first,
+    /// say, and that both endpoints read the same reparametrised matrices.
     fn assert_costs_kept<C: Cost>(
         graph: &WorkingGraph<'_, C>,
         assignments: &[Assignment],
+        created: &[Matrix<C>],
     ) -> Result<(), TestCaseError> {
         let instance = graph.instance();
         let within_domains = |assignment: &&Assignment| {
@@ -1059,12 +1215,12 @@ mod tests {
                 .all(|(index, &option)| graph.domain(NodeId::new(index)).contains(option))
         };
         for assignment in assignments.iter().filter(within_domains) {
-            prop_assert_eq!(
-                reparametrised_cost(graph, assignment),
-                normalised_cost(instance, assignment),
-                "at {:?}",
-                assignment
-            );
+            let expected =
+                created_edges(graph, created).fold(normalised_cost(instance, assignment), |sum, (edge, matrix)| {
+                    let (first, second) = graph.endpoints(edge);
+                    sum.plus(matrix.cost(assignment[first.index()], assignment[second.index()]))
+                });
+            prop_assert_eq!(reparametrised_cost(graph, assignment), expected, "at {:?}", assignment);
         }
         for edge in graph_edges(graph) {
             let (first, second) = graph.endpoints(edge);
@@ -1082,8 +1238,9 @@ mod tests {
     }
 
     /// Checks the adjacency lists and oriented matrices against a
-    /// recomputation from the live edges and the instance.
-    fn assert_adjacency_matches<C: Cost>(graph: &WorkingGraph<'_, C>) {
+    /// recomputation from the live edges, the instance and the `created`
+    /// matrices, oldest first.
+    fn assert_adjacency_matches<C: Cost>(graph: &WorkingGraph<'_, C>, created: &[Matrix<C>]) {
         let mut expected = vec![Vec::new(); graph.node_count()];
         for edge in graph_edges(graph).filter(|&edge| graph.is_live(edge)) {
             let (first, second) = graph.endpoints(edge);
@@ -1106,30 +1263,45 @@ mod tests {
             assert_eq!(graph.degree(node), expected.len());
             for &entry in expected {
                 match entry.side {
-                    Side::First => assert_oriented_matrix::<_, AtFirst>(graph, node, entry),
-                    Side::Second => assert_oriented_matrix::<_, AtSecond>(graph, node, entry),
+                    Side::First => assert_oriented_matrix::<_, AtFirst>(graph, created, node, entry),
+                    Side::Second => assert_oriented_matrix::<_, AtSecond>(graph, created, node, entry),
                 }
             }
         }
     }
 
     /// Checks every entry of the matrix of `entry` read from `node` against
-    /// the sum of its sources, oriented by which endpoint `node` is.
-    fn assert_oriented_matrix<C: Cost, O: Orientation>(graph: &WorkingGraph<'_, C>, node: NodeId, entry: Adjacent) {
+    /// the sum of its sources, or the matrix it was created with, oriented by
+    /// which endpoint `node` is.
+    fn assert_oriented_matrix<C: Cost, O: Orientation>(
+        graph: &WorkingGraph<'_, C>,
+        created: &[Matrix<C>],
+        node: NodeId,
+        entry: Adjacent,
+    ) {
         let instance = graph.instance();
         let matrix = graph.matrix::<O>(entry.edge);
+        let created_matrix =
+            created_edges(graph, created).find_map(|(edge, matrix)| (edge == entry.edge).then_some(matrix));
         for own in 0..instance.domain_size(node) {
             for other in 0..instance.domain_size(entry.neighbour) {
-                let expected = graph.sources(entry.edge).iter().fold(C::ZERO, |sum, &source| {
-                    let edge = instance.edge(source);
-                    let table = instance.matrix(edge.matrix());
-                    let cost = if edge.first() == node {
-                        table.cost(own, other)
-                    } else {
-                        table.cost(other, own)
-                    };
-                    sum.plus(cost)
-                });
+                let (row, col) = match O::SIDE {
+                    Side::First => (own, other),
+                    Side::Second => (other, own),
+                };
+                let expected = match created_matrix {
+                    Some(created) => created.cost(row, col),
+                    None => graph.sources(entry.edge).iter().fold(C::ZERO, |sum, &source| {
+                        let edge = instance.edge(source);
+                        let table = instance.matrix(edge.matrix());
+                        let cost = if edge.first() == node {
+                            table.cost(own, other)
+                        } else {
+                            table.cost(other, own)
+                        };
+                        sum.plus(cost)
+                    }),
+                };
                 assert_eq!(matrix.cost(own, other), expected);
                 assert_eq!(matrix.infinities(own).contains(other), expected.is_infinite());
             }
@@ -1150,6 +1322,13 @@ mod tests {
         },
         /// Disconnects the live edge at this index among the live edges.
         Disconnect(Index),
+        /// Joins two nodes that no live edge joins by an edge with a matrix
+        /// from enough costs for the largest matrix.
+        CreateEdge {
+            first: usize,
+            second: usize,
+            costs: Vec<i64>,
+        },
         Mark,
         Undo,
     }
@@ -1180,29 +1359,33 @@ mod tests {
             2 => (0..5_usize, amount()).prop_map(|(node, amount)| Step::ProjectUnary { node, amount }),
             3 => (0..5_usize, 0..MAX_OPTIONS).prop_map(|(node, option)| Step::RemoveOption { node, option }),
             2 => any::<Index>().prop_map(Step::Disconnect),
+            2 => (0..5_usize, 0..5_usize, prop::collection::vec(cost(), MAX_OPTIONS * MAX_OPTIONS))
+                .prop_map(|(first, second, costs)| Step::CreateEdge { first, second, costs }),
             2 => Just(Step::Mark),
             2 => Just(Step::Undo),
         ];
         prop::collection::vec(step, 0..40)
     }
 
-    /// A clone of the graph at a mark, and the number of cost moves made
-    /// before it.
+    /// A clone of the graph at a mark, and the numbers of cost moves made and
+    /// edges created before it.
     struct Snapshot<'a, C> {
         mark: Mark,
         graph: WorkingGraph<'a, C>,
         moves: usize,
+        created: usize,
     }
 
     /// Runs `steps` on the working graph of `instance`. After each step it
-    /// checks that every assignment keeps its cost, that the moves since each
-    /// mark are those made after it, and that undo returns to the graph at
-    /// the mark.
+    /// checks that every assignment keeps its cost plus the created matrices,
+    /// that the moves since each mark are those made after it, and that undo
+    /// returns to the graph at the mark, releasing the edges created since.
     fn check_steps<C: TestCost>(instance: &Instance<C>, steps: Vec<Step>) -> Result<(), TestCaseError> {
         let assignments = assignments(instance);
         let mut graph = WorkingGraph::new(instance);
         let start = graph.mark();
         let mut moves = Vec::new();
+        let mut created: Vec<Matrix<C>> = Vec::new();
         let mut snapshots: Vec<Snapshot<'_, C>> = Vec::new();
         for step in steps {
             match step {
@@ -1253,21 +1436,39 @@ mod tests {
                         prop_assert!(!graph.is_live(edge));
                     }
                 }
+                Step::CreateEdge { first, second, costs } => {
+                    let (a, b) = (
+                        NodeId::new(first % instance.node_count()),
+                        NodeId::new(second % instance.node_count()),
+                    );
+                    let joined = graph.adjacent(a).iter().any(|entry| entry.neighbour == b);
+                    if a != b && !joined {
+                        let (first, second) = (a.min(b), a.max(b));
+                        let (rows, cols) = (instance.domain_size(first), instance.domain_size(second));
+                        let costs = costs[..rows * cols].iter().map(|&draw| C::from_draw(draw)).collect();
+                        let matrix = Matrix::new(rows, cols, costs);
+                        let edge = graph.create_edge(first, second, matrix.clone(), Vec::new());
+                        prop_assert!(graph.is_live(edge));
+                        created.push(matrix);
+                    }
+                }
                 Step::Mark => snapshots.push(Snapshot {
                     mark: graph.mark(),
                     graph: graph.clone(),
                     moves: moves.len(),
+                    created: created.len(),
                 }),
                 Step::Undo => {
                     if let Some(snapshot) = snapshots.pop() {
                         graph.undo_to(snapshot.mark);
                         prop_assert_eq!(&graph, &snapshot.graph);
                         moves.truncate(snapshot.moves);
+                        created.truncate(snapshot.created);
                     }
                 }
             }
-            assert_adjacency_matches(&graph);
-            assert_costs_kept(&graph, &assignments)?;
+            assert_adjacency_matches(&graph, &created);
+            assert_costs_kept(&graph, &assignments, &created)?;
             prop_assert_eq!(graph.moves_since(start).collect::<Vec<_>>(), moves.clone());
             for snapshot in &snapshots {
                 prop_assert_eq!(
@@ -1324,7 +1525,7 @@ mod tests {
                 let node = NodeId::new(index);
                 prop_assert_eq!(graph.domain(node).count(), instance.domain_size(node));
             }
-            assert_adjacency_matches(&graph);
+            assert_adjacency_matches(&graph, &[]);
         }
 
         #[test]
@@ -1359,6 +1560,7 @@ mod tests {
         assert!(graph.remove_option(b, 2, Reason::Decision));
         assert!(!graph.remove_option(b, 2, Reason::Decision));
         graph.disconnect(edge);
+        let created = graph.create_edge(a, b, Matrix::new(3, 3, vec![0; 9]), Vec::new());
 
         let removed = |node, option, reason, unary| EventKind::OptionRemoved {
             node,
@@ -1386,6 +1588,7 @@ mod tests {
             removed(a, 1, Reason::Bound { top: 3 }, 1),
             removed(b, 2, Reason::Decision, 1),
             EventKind::EdgeDisconnected { edge },
+            EventKind::EdgeCreated { edge: created },
         ]
         .map(|kind| {
             Recorded::Kernel(Event {
@@ -1424,7 +1627,7 @@ mod tests {
         assert_eq!(graph.reparametrised::<AtSecond>(ab).cost(0, 0), AB);
         assert!(!graph.reparametrised::<AtFirst>(ab).infinities(0).contains(0));
         assert!(!graph.reparametrised::<AtSecond>(ab).infinities(0).contains(0));
-        assert_costs_kept(&graph, &assignments(&instance)).unwrap();
+        assert_costs_kept(&graph, &assignments(&instance), &[]).unwrap();
     }
 
     #[test]
@@ -1456,7 +1659,7 @@ mod tests {
 
         assert!(below.is_err() && above.is_err());
         assert_eq!(graph, snapshot);
-        assert_costs_kept(&graph, &assignments(&instance)).unwrap();
+        assert_costs_kept(&graph, &assignments(&instance), &[]).unwrap();
     }
 
     #[test]
