@@ -7,12 +7,14 @@
 //! edge can be disconnected in O(1), and the reparametrisation (Δ, the
 //! reparametrised unary costs and c₀). Every change goes on a trail, so
 //! [`WorkingGraph::undo_to`] returns the graph exactly to a [`Mark`].
+//! Reductions eliminate nodes onto a stack, which the trail also restores, and
+//! [`WorkingGraph::backpropagate`] reads it to complete an assignment.
 //!
-//! The EPT kernel is the only writer of costs and domains (D16). Its cost
-//! moves preserve the cost of every complete assignment within the domains:
-//! c₀ plus the reparametrised unary and edge costs equals the sum from the
-//! instance's normalised tables. Each kernel write emits a typed [`Event`] to
-//! the graph's [`Observer`] (D19).
+//! The EPT kernel is the only writer of costs, domains and the elimination
+//! stack (D16). Its cost moves preserve the cost of every complete assignment
+//! within the domains: c₀ plus the reparametrised unary and edge costs equals
+//! the sum from the instance's normalised tables. Each kernel write emits a
+//! typed [`Event`] to the graph's [`Observer`] (D19).
 //!
 //! Edge matrices are read through an [`Orientation`], a zero-sized type that
 //! lets one kernel serve both endpoints of the stored matrix. Callers dispatch
@@ -36,9 +38,13 @@ use crate::bitset::Bitset;
 use crate::metadata::MatrixMetadata;
 use crate::model::{EdgeId, Instance, Matrix, MatrixId, NodeId};
 
+mod elimination;
 mod events;
 
+pub(crate) use elimination::{Elimination, EliminationRule};
 pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, Reason, WorkerId};
+#[cfg(test)]
+pub(crate) use events::{Recorded, Recorder};
 
 // Parallel workers each own a working graph (D12).
 const _: () = {
@@ -57,6 +63,10 @@ const _: () = {
 pub(crate) struct GraphEdge(usize);
 
 impl GraphEdge {
+    pub(crate) fn new(index: usize) -> Self {
+        Self(index)
+    }
+
     pub(crate) fn index(self) -> usize {
         self.0
     }
@@ -78,7 +88,7 @@ impl Side {
         }
     }
 
-    fn other(self) -> Side {
+    pub(crate) fn other(self) -> Side {
         match self {
             Side::First => Side::Second,
             Side::Second => Side::First,
@@ -197,7 +207,8 @@ pub(crate) struct Mark(usize);
 ///
 /// Nodes are the instance's nodes and options keep their original indices.
 /// Only the kernel operations change the graph: [`project_edge`],
-/// [`extend_edge`], [`project_unary`], [`remove_option`] and [`disconnect`].
+/// [`extend_edge`], [`project_unary`], [`remove_option`], [`disconnect`] and
+/// [`eliminate`].
 /// Each records its change on the trail and emits one [`Event`] to the
 /// observer `Obs`, tagged with the graph's worker. A call that changes nothing
 /// records and emits nothing. `Clone` copies the changeable state and the
@@ -208,6 +219,7 @@ pub(crate) struct Mark(usize);
 /// [`project_unary`]: Self::project_unary
 /// [`remove_option`]: Self::remove_option
 /// [`disconnect`]: Self::disconnect
+/// [`eliminate`]: Self::eliminate
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     instance: &'a Instance<C>,
@@ -231,6 +243,10 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     projected: Vec<C>,
     /// c₀, in the normalised scale of the instance.
     constant: C,
+    /// The eliminated nodes, oldest first.
+    eliminations: Vec<Elimination>,
+    /// Whether each node is on `eliminations`.
+    eliminated: Bitset,
     trail: Vec<Change<C>>,
     worker: WorkerId,
     observer: Obs,
@@ -284,6 +300,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             unary,
             projected: vec![C::ZERO; instance.node_count()],
             constant: C::ZERO,
+            eliminations: Vec::new(),
+            eliminated: Bitset::new(instance.node_count()),
             trail: Vec::new(),
             worker,
             observer,
@@ -351,6 +369,15 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// normalised scale of the instance.
     pub(crate) fn constant(&self) -> C {
         self.constant
+    }
+
+    /// Returns the eliminated nodes, oldest first.
+    pub(crate) fn eliminations(&self) -> &[Elimination] {
+        &self.eliminations
+    }
+
+    pub(crate) fn is_eliminated(&self, node: NodeId) -> bool {
+        self.eliminated.contains(node.0)
     }
 
     /// Returns the reparametrised unary cost c̃ of `option` at `node`, live or
@@ -474,6 +501,39 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.emit(EventKind::EdgeDisconnected { edge });
     }
 
+    /// Pushes `elimination` onto the elimination stack.
+    ///
+    /// The reduction that eliminated the node has already moved its costs
+    /// and disconnected its edges. [`backpropagate`](Self::backpropagate)
+    /// chooses the node's option from its domain, its unary costs and the
+    /// costs that remain on the edges it used, so callers change none of them
+    /// afterwards.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node is already eliminated, still has live edges or has
+    /// no live options.
+    pub(crate) fn eliminate(&mut self, elimination: Elimination) {
+        let node = elimination.node;
+        assert!(!self.is_eliminated(node), "node already eliminated");
+        assert_eq!(self.degree(node), 0, "an eliminated node has live edges");
+        assert!(
+            self.domains[node.0].count() > 0,
+            "an eliminated node has no live options"
+        );
+        self.eliminations.push(elimination);
+        self.eliminated.insert(node.0);
+        self.trail.push(Change::NodeEliminated);
+        // The event borrows the domain, so it cannot go through `emit`.
+        self.observer.observe(Event {
+            worker: self.worker,
+            kind: EventKind::NodeEliminated {
+                elimination,
+                domain: &self.domains[node.0],
+            },
+        });
+    }
+
     /// Returns the current point on the trail.
     pub(crate) fn mark(&self) -> Mark {
         Mark(self.trail.len())
@@ -505,6 +565,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             match self.trail.pop().expect("the trail is longer than the mark") {
                 Change::OptionRemoved { node, option } => self.domains[node.0].insert(option),
                 Change::EdgeDisconnected { edge, positions } => self.reconnect(edge, positions),
+                Change::NodeEliminated => {
+                    let elimination = self.eliminations.pop().expect("each elimination is on the stack");
+                    self.eliminated.remove(elimination.node.0);
+                }
                 Change::EdgeMoved {
                     edge,
                     side,
@@ -567,7 +631,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.emit(EventKind::CostMoved(direction.cost_move(edge, side, option, amount)));
     }
 
-    fn emit(&mut self, kind: EventKind<C>) {
+    fn emit(&mut self, kind: EventKind<'_, C>) {
         self.observer.observe(Event {
             worker: self.worker,
             kind,
@@ -696,6 +760,8 @@ enum Change<C> {
         projected: C,
         constant: C,
     },
+    /// The latest entry of the elimination stack was pushed.
+    NodeEliminated,
 }
 
 impl<C: Copy> Change<C> {
@@ -711,7 +777,7 @@ impl<C: Copy> Change<C> {
                 ..
             } => Some(direction.cost_move(edge, side, option, amount)),
             Change::UnaryProjected { node, amount, .. } => Some(CostMove::UnaryProjected { node, amount }),
-            Change::OptionRemoved { .. } | Change::EdgeDisconnected { .. } => None,
+            Change::OptionRemoved { .. } | Change::EdgeDisconnected { .. } | Change::NodeEliminated => None,
         }
     }
 }
@@ -1272,16 +1338,6 @@ mod tests {
         }
     }
 
-    /// Keeps every event it receives.
-    #[derive(Debug, Default)]
-    struct Recorder<C>(Vec<Event<C>>);
-
-    impl<C> Observer<C> for Recorder<C> {
-        fn observe(&mut self, event: Event<C>) {
-            self.0.push(event);
-        }
-    }
-
     #[test]
     fn every_kernel_write_emits_one_event_with_the_worker() {
         let instance = build::<i64>(
@@ -1331,9 +1387,11 @@ mod tests {
             removed(b, 2, Reason::Decision, 1),
             EventKind::EdgeDisconnected { edge },
         ]
-        .map(|kind| Event {
-            worker: WorkerId(7),
-            kind,
+        .map(|kind| {
+            Recorded::Kernel(Event {
+                worker: WorkerId(7),
+                kind,
+            })
         });
         assert_eq!(graph.observer().0, expected);
     }

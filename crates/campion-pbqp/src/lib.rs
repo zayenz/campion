@@ -54,6 +54,8 @@ pub mod generators;
 mod intern;
 mod metadata;
 mod model;
+#[allow(dead_code, reason = "the heuristic and search solvers build on the reductions")]
+mod reduction;
 #[cfg(feature = "runner")]
 pub mod runner;
 #[allow(

@@ -26,6 +26,21 @@ impl Bitset {
         self.words.iter().map(|word| word.count_ones() as usize).sum()
     }
 
+    /// Returns the indices in the set in ascending order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.words.iter().enumerate().flat_map(|(position, &word)| {
+            let mut rest = word;
+            std::iter::from_fn(move || {
+                if rest == 0 {
+                    return None;
+                }
+                let bit = rest.trailing_zeros() as usize;
+                rest &= rest - 1;
+                Some(position * WORD_BITS + bit)
+            })
+        })
+    }
+
     /// Returns whether `index` is in the set.
     ///
     /// # Panics
@@ -74,6 +89,7 @@ mod tests {
 
         assert_eq!(set.len(), 130);
         assert_eq!(set.count(), 3);
+        assert_eq!(set.iter().collect::<Vec<_>>(), [0, 64, 129]);
         assert!(set.contains(0) && set.contains(64) && set.contains(129));
         assert!(!set.contains(63) && !set.contains(1));
     }

@@ -4,8 +4,8 @@
 
 - Total: 31
 - Ready: 4
-- Blocked: 15
-- Done: 12
+- Blocked: 14
+- Done: 13
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -24,8 +24,8 @@
 | [pbqp-013](tasks/013-compute-metadata-for-every-interned-matrix.md) | Compute metadata for every interned matrix | core | done | — |
 | [pbqp-014](tasks/014-build-the-working-graph-and-its-trail.md) | Build the working graph and its trail | core | done | pbqp-013 |
 | [pbqp-015](tasks/015-add-the-ept-kernel-to-the-working-graph.md) | Add the EPT kernel to the working graph | core | done | pbqp-014 |
-| [pbqp-016](tasks/016-add-r0-re-and-ri-with-backpropagation.md) | Add R0, RE and RI with backpropagation | core | ready | pbqp-015 |
-| [pbqp-017](tasks/017-add-rii-with-a-matrix-arena.md) | Add RII with a matrix arena | core | blocked | pbqp-016 |
+| [pbqp-016](tasks/016-add-r0-re-and-ri-with-backpropagation.md) | Add R0, RE and RI with backpropagation | core | done | pbqp-015 |
+| [pbqp-017](tasks/017-add-rii-with-a-matrix-arena.md) | Add RII with a matrix arena | core | ready | pbqp-016 |
 | [pbqp-018](tasks/018-add-rm.md) | Add RM | core | blocked | pbqp-017 |
 | [pbqp-019](tasks/019-add-the-rn-heuristic-solver.md) | Add the RN heuristic solver | core | blocked | pbqp-018 |
 | [pbqp-020](tasks/020-run-the-heuristic-configurations-from-the-harness-and-cli.md) | Run the heuristic configurations from the harness and CLI | core | blocked | pbqp-019, pbqp-009, pbqp-010, pbqp-011 |

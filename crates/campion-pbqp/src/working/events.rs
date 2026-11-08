@@ -3,9 +3,12 @@
 //!
 //! The observer is a type parameter of the working graph, so calls to it are
 //! statically dispatched. The default, [`NoObserver`], is zero-sized and does
-//! nothing, so an unobserved solve pays nothing for events.
+//! nothing, so an unobserved solve pays nothing for events. An event borrows
+//! the data it does not copy cheaply, such as a domain, from the graph; an
+//! observer that keeps it copies that data.
 
-use super::{GraphEdge, Side};
+use super::{Elimination, GraphEdge, Side};
+use crate::bitset::Bitset;
 use crate::model::NodeId;
 
 /// Identifies the worker whose working graph emitted an event (D12).
@@ -14,7 +17,7 @@ pub(crate) struct WorkerId(pub(crate) usize);
 
 /// Receives every event of a working graph's kernel.
 pub(crate) trait Observer<C> {
-    fn observe(&mut self, event: Event<C>);
+    fn observe(&mut self, event: Event<'_, C>);
 }
 
 /// The observer of an unobserved working graph, which ignores every event.
@@ -23,18 +26,18 @@ pub(crate) struct NoObserver;
 
 impl<C> Observer<C> for NoObserver {
     #[inline]
-    fn observe(&mut self, _event: Event<C>) {}
+    fn observe(&mut self, _event: Event<'_, C>) {}
 }
 
 /// One write of the kernel, tagged with the worker that made it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Event<C> {
+pub(crate) struct Event<'e, C> {
     pub(crate) worker: WorkerId,
-    pub(crate) kind: EventKind<C>,
+    pub(crate) kind: EventKind<'e, C>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum EventKind<C> {
+pub(crate) enum EventKind<'e, C> {
     CostMoved(CostMove<C>),
     /// `option` left the live options of `node`. `constant` is c₀ and `unary`
     /// the reparametrised unary cost of the option when it was removed, which
@@ -48,6 +51,13 @@ pub(crate) enum EventKind<C> {
     },
     EdgeDisconnected {
         edge: GraphEdge,
+    },
+    /// A reduction eliminated a node. `domain` is its live options then, from
+    /// which backpropagation chooses, and the elimination names the rule, the
+    /// node, and the disconnected edges and neighbours that the choice reads.
+    NodeEliminated {
+        elimination: Elimination,
+        domain: &'e Bitset,
     },
 }
 
@@ -86,4 +96,53 @@ pub(crate) enum Reason<C> {
     Bound { top: C },
     /// A branching decision or an assumption removed it.
     Decision,
+}
+
+/// Keeps every event it receives, with the borrowed data copied.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub(crate) struct Recorder<C>(pub(crate) Vec<Recorded<C>>);
+
+/// An event that a [`Recorder`] kept.
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Recorded<C> {
+    /// An event that borrows nothing, as it was emitted.
+    Kernel(Event<'static, C>),
+    /// A [`EventKind::NodeEliminated`] event with its domain copied.
+    NodeEliminated {
+        worker: WorkerId,
+        elimination: Elimination,
+        domain: Bitset,
+    },
+}
+
+#[cfg(test)]
+impl<C> Observer<C> for Recorder<C> {
+    fn observe(&mut self, event: Event<'_, C>) {
+        let worker = event.worker;
+        let kernel = |kind| Recorded::Kernel(Event { worker, kind });
+        self.0.push(match event.kind {
+            EventKind::CostMoved(cost_move) => kernel(EventKind::CostMoved(cost_move)),
+            EventKind::OptionRemoved {
+                node,
+                option,
+                reason,
+                constant,
+                unary,
+            } => kernel(EventKind::OptionRemoved {
+                node,
+                option,
+                reason,
+                constant,
+                unary,
+            }),
+            EventKind::EdgeDisconnected { edge } => kernel(EventKind::EdgeDisconnected { edge }),
+            EventKind::NodeEliminated { elimination, domain } => Recorded::NodeEliminated {
+                worker,
+                elimination,
+                domain: domain.clone(),
+            },
+        });
+    }
 }
