@@ -59,8 +59,9 @@ use campion_graph::generators::{
     random_tree, ring_of_cliques, rooted_gnm,
 };
 use campion_graph::{Digraph, NodeId};
+use campion_pbqp::Instance;
 use campion_pbqp::formats;
-use campion_pbqp::generators::{Uniform, uniform};
+use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use serde::Deserialize;
 
 use crate::BenchError;
@@ -146,6 +147,8 @@ pub enum Source {
     Url(String),
     /// The output of [`uniform`].
     Uniform(GeneratedUniform),
+    /// The output of [`regalloc`].
+    Regalloc(GeneratedRegalloc),
     /// The output of [`gnm`] with weights from [`fill_weights`].
     Gnm(GeneratedGnm),
     /// The output of [`random_bipartite`], with no costs.
@@ -195,10 +198,48 @@ impl GeneratedUniform {
             max_magnitude: self.max_magnitude,
         };
         let instance = uniform(&parameters, self.seed, |draw| draw).map_err(|error| error.to_string())?;
-        let mut file = Vec::new();
-        formats::pbqp::write(&instance, &mut file).expect("writing to a vector cannot fail");
-        Ok(file)
+        Ok(pbqp_file(&instance))
     }
+}
+
+/// The seed and parameters of a [`regalloc`] instance.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedRegalloc {
+    seed: u64,
+    nodes: usize,
+    program_points: u32,
+    max_live_range: u32,
+    registers: usize,
+    single_percent: u32,
+    remat_percent: u32,
+    coalesce_percent: u32,
+    max_cost: u32,
+}
+
+impl GeneratedRegalloc {
+    /// Generates the instance and returns its `.pbqp` file, as
+    /// [`GeneratedUniform::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let parameters = Regalloc {
+            nodes: self.nodes,
+            program_points: self.program_points,
+            max_live_range: self.max_live_range,
+            registers: self.registers,
+            single_percent: self.single_percent,
+            remat_percent: self.remat_percent,
+            coalesce_percent: self.coalesce_percent,
+            max_cost: self.max_cost,
+        };
+        let instance = regalloc(&parameters, self.seed, |draw| draw).map_err(|error| error.to_string())?;
+        Ok(pbqp_file(&instance))
+    }
+}
+
+fn pbqp_file(instance: &Instance<i64>) -> Vec<u8> {
+    let mut file = Vec::new();
+    formats::pbqp::write(instance, &mut file).expect("writing to a vector cannot fail");
+    file
 }
 
 /// The seeds and parameters of a weighted [`gnm`] graph. The graph and its weights

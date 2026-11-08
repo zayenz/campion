@@ -1,5 +1,8 @@
 //! Seeded instance generators, shared by tests and benchmarks.
 //!
+//! [`uniform`] draws every cost independently, and [`regalloc`] builds
+//! instances shaped like PBQP register allocation.
+//!
 //! The same parameters and seed give the same instance on every platform and
 //! in every release, because the generators carry their own small random
 //! number generator rather than depend on a library's stream.
@@ -85,6 +88,173 @@ pub fn uniform<C: Cost>(
         }
     }
     builder.build()
+}
+
+/// The parameters of [`regalloc`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Regalloc {
+    /// The number of nodes, one per live range.
+    pub nodes: usize,
+    /// The length of the program, at least one. Each live range starts at a
+    /// point below this.
+    pub program_points: u32,
+    /// The longest live range, in points. Each one is at least one point long.
+    pub max_live_range: u32,
+    /// The number of double registers. Each aliases two single registers.
+    pub registers: usize,
+    /// The chance, in percent, that a node is of the single class.
+    pub single_percent: u32,
+    /// The chance, in percent, that a node can be rematerialised.
+    pub remat_percent: u32,
+    /// The chance, in percent, that two nodes of one class that do not
+    /// interfere are joined by a copy.
+    pub coalesce_percent: u32,
+    /// The largest spill cost and coalescing benefit, at least one.
+    pub max_cost: u32,
+}
+
+/// Generates an instance shaped like PBQP register allocation, as LLVM builds
+/// it.
+///
+/// Each node is a live range: an interval of program points, of the double
+/// class `d0, d1, ...` or the single class `s0, s1, ...`, where `dr` aliases
+/// `s(2r)` and `s(2r+1)`. Option 0, labelled `spill`, costs a draw from one to
+/// `max_cost`. The registers of the node's class follow at cost zero, and a node
+/// that can be rematerialised ends with a `remat` option that costs less than
+/// spilling.
+///
+/// Two nodes whose live ranges overlap interfere: their edge forbids the same
+/// or aliasing registers with infinity and costs zero elsewhere. Interval
+/// graphs are chordal, so the edges that contain infinity form a chordal graph.
+/// Two nodes of one class that do not interfere may be joined by a copy, whose
+/// edge gives equal registers a negative cost of at most `max_cost`. Spilling
+/// every node is always allowed, so every instance is feasible.
+///
+/// Each cost is `to_cost` of an integer draw, as in [`uniform`].
+pub fn regalloc<C: Cost>(
+    parameters: &Regalloc,
+    seed: u64,
+    to_cost: impl Fn(i64) -> C,
+) -> Result<Instance<C>, BuildError> {
+    let mut random = SplitMix64 { state: seed };
+    let max_cost = u64::from(parameters.max_cost.max(1));
+
+    let mut builder = Instance::builder();
+    let mut live_ranges = Vec::with_capacity(parameters.nodes);
+    for index in 0..parameters.nodes {
+        let class = if random.is_chosen(parameters.single_percent) {
+            RegisterClass::Single
+        } else {
+            RegisterClass::Double
+        };
+        let start = random.below(u64::from(parameters.program_points.max(1)));
+        let end = start + 1 + random.below(u64::from(parameters.max_live_range.max(1)));
+        let spill = 1 + random.below(max_cost);
+        let registers = class.registers(parameters.registers);
+
+        let mut costs = vec![to_cost(spill as i64)];
+        costs.resize(1 + registers, to_cost(0));
+        let mut labels = vec!["spill".to_owned()];
+        labels.extend((0..registers).map(|register| class.label(register)));
+        if random.is_chosen(parameters.remat_percent) {
+            costs.push(to_cost(random.below(spill) as i64));
+            labels.push("remat".to_owned());
+        }
+        let options = costs.len();
+        let node = builder.add_node(costs)?;
+        builder.label_node(node, format!("v{index}"))?;
+        builder.label_options(node, labels)?;
+        live_ranges.push(LiveRange {
+            start,
+            end,
+            class,
+            registers,
+            options,
+        });
+    }
+
+    for (first, a) in live_ranges.iter().enumerate() {
+        for (second, b) in live_ranges.iter().enumerate().skip(first + 1) {
+            let costs = if a.start < b.end && b.start < a.end {
+                a.option_pairs(b)
+                    .map(|pair| match pair {
+                        (Some(x), Some(y)) if a.class.aliases(x, b.class, y) => C::INFINITY,
+                        _ => to_cost(0),
+                    })
+                    .collect()
+            } else if a.class == b.class && random.is_chosen(parameters.coalesce_percent) {
+                let benefit = to_cost(-1 - random.below(max_cost) as i64);
+                a.option_pairs(b)
+                    .map(|pair| match pair {
+                        (Some(x), Some(y)) if x == y => benefit,
+                        _ => to_cost(0),
+                    })
+                    .collect()
+            } else {
+                continue;
+            };
+            let matrix = builder.add_matrix(a.options, b.options, costs)?;
+            builder.add_edge(NodeId::new(first), NodeId::new(second), matrix)?;
+        }
+    }
+    builder.build()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RegisterClass {
+    Double,
+    Single,
+}
+
+impl RegisterClass {
+    fn registers(self, doubles: usize) -> usize {
+        match self {
+            Self::Double => doubles,
+            Self::Single => 2 * doubles,
+        }
+    }
+
+    fn label(self, register: usize) -> String {
+        match self {
+            Self::Double => format!("d{register}"),
+            Self::Single => format!("s{register}"),
+        }
+    }
+
+    /// Returns the single registers that `register` occupies, as a range.
+    fn singles(self, register: usize) -> std::ops::Range<usize> {
+        match self {
+            Self::Double => 2 * register..2 * register + 2,
+            Self::Single => register..register + 1,
+        }
+    }
+
+    fn aliases(self, register: usize, other: Self, other_register: usize) -> bool {
+        let (mine, theirs) = (self.singles(register), other.singles(other_register));
+        mine.start < theirs.end && theirs.start < mine.end
+    }
+}
+
+struct LiveRange {
+    start: u64,
+    end: u64,
+    class: RegisterClass,
+    registers: usize,
+    options: usize,
+}
+
+impl LiveRange {
+    /// Returns the register of `option`, or `None` for `spill` and `remat`.
+    fn register(&self, option: usize) -> Option<usize> {
+        (1..=self.registers).contains(&option).then(|| option - 1)
+    }
+
+    /// Returns the registers of each pair of options of `self` and `other`, in
+    /// row-major order.
+    fn option_pairs<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = (Option<usize>, Option<usize>)> + 'a {
+        (0..self.options)
+            .flat_map(move |row| (0..other.options).map(move |col| (self.register(row), other.register(col))))
+    }
 }
 
 /// The SplitMix64 generator of Steele, Lea and Flood (OOPSLA 2014).
@@ -192,5 +362,225 @@ mod tests {
             ..SMALL
         };
         assert_eq!(uniform(&empty, 3, |draw| draw), Err(BuildError::EmptyDomain));
+    }
+
+    const REGALLOC: Regalloc = Regalloc {
+        nodes: 12,
+        program_points: 20,
+        max_live_range: 6,
+        registers: 2,
+        single_percent: 50,
+        remat_percent: 30,
+        coalesce_percent: 30,
+        max_cost: 50,
+    };
+
+    fn regalloc_instances() -> Vec<Instance<i64>> {
+        (0..20)
+            .map(|seed| regalloc(&REGALLOC, seed, |draw| draw).unwrap())
+            .collect()
+    }
+
+    fn labels(instance: &Instance<i64>, node: NodeId) -> &[String] {
+        instance.node(node).option_labels().unwrap()
+    }
+
+    /// Returns the single registers that an option occupies, read from its
+    /// label, or `None` for `spill` and `remat`.
+    fn singles(label: &str) -> Option<std::ops::Range<usize>> {
+        let register: usize = label[1..].parse().ok()?;
+        match &label[..1] {
+            "d" => Some(2 * register..2 * register + 2),
+            "s" => Some(register..register + 1),
+            _ => None,
+        }
+    }
+
+    fn is_forbidding(instance: &Instance<i64>, edge: &crate::model::Edge) -> bool {
+        instance.matrix(edge.original_matrix()).costs().contains(&i64::MAX)
+    }
+
+    /// Checks chordality by maximum cardinality search: the graph is chordal
+    /// exactly when the earlier-visited neighbours of each node, other than
+    /// the latest of them, are all adjacent to that latest one.
+    fn is_chordal(adjacent: &[Vec<bool>]) -> bool {
+        let count = adjacent.len();
+        let mut weight = vec![0; count];
+        let mut order = Vec::with_capacity(count);
+        for _ in 0..count {
+            let next = (0..count)
+                .filter(|node| !order.contains(node))
+                .max_by_key(|&node| weight[node])
+                .unwrap();
+            order.push(next);
+            for node in 0..count {
+                weight[node] += usize::from(adjacent[next][node]);
+            }
+        }
+        order.iter().enumerate().all(|(position, &node)| {
+            let earlier: Vec<usize> = order[..position]
+                .iter()
+                .copied()
+                .filter(|&other| adjacent[node][other])
+                .collect();
+            earlier
+                .split_last()
+                .is_none_or(|(&latest, others)| others.iter().all(|&other| adjacent[latest][other]))
+        })
+    }
+
+    #[test]
+    fn a_seed_repeats_its_regalloc_instance() {
+        let draw = |draw| draw;
+        assert_eq!(regalloc(&REGALLOC, 7, draw), regalloc(&REGALLOC, 7, draw));
+        assert_ne!(regalloc(&REGALLOC, 7, draw), regalloc(&REGALLOC, 8, draw));
+    }
+
+    #[test]
+    fn a_fixed_seed_gives_a_pinned_regalloc_instance() {
+        let tiny = Regalloc {
+            nodes: 4,
+            program_points: 6,
+            max_live_range: 3,
+            registers: 1,
+            single_percent: 50,
+            remat_percent: 50,
+            coalesce_percent: 100,
+            max_cost: 9,
+        };
+        let mut file = Vec::new();
+        crate::formats::pbqp::write(&regalloc(&tiny, 3, |draw| draw).unwrap(), &mut file).unwrap();
+        let expected = "\
+pbqp 1
+cost int
+nodes 4
+matrices 0
+edges 3
+node 0 \"v0\" 6 0 \"spill\" \"d0\"
+node 1 \"v1\" 6 0 0 0 \"spill\" \"s0\" \"s1\" \"remat\"
+node 2 \"v2\" 5 0 0 \"spill\" \"s0\" \"s1\"
+node 3 \"v3\" 5 0 1 \"spill\" \"d0\" \"remat\"
+edge 0 3 inline 0 0 0 0 inf 0
+edge 1 2 inline 0 0 0 0 -5 0 0 0 -5 0 0 0
+edge 1 3 inline 0 0 0 0 inf 0 0 inf 0 0 0 0
+";
+        assert_eq!(String::from_utf8(file).unwrap(), expected);
+    }
+
+    #[test]
+    fn forbidding_edges_form_a_chordal_graph() {
+        let square = [[0, 1], [1, 2], [2, 3], [3, 0]];
+        let mut adjacent = vec![vec![false; 4]; 4];
+        for [a, b] in square {
+            (adjacent[a][b], adjacent[b][a]) = (true, true);
+        }
+        assert!(!is_chordal(&adjacent), "the check must reject a chordless cycle");
+
+        let mut forbidding = 0;
+        for instance in regalloc_instances() {
+            let mut adjacent = vec![vec![false; instance.node_count()]; instance.node_count()];
+            for edge in instance.edges().iter().filter(|edge| is_forbidding(&instance, edge)) {
+                let (a, b) = (edge.first().index(), edge.second().index());
+                (adjacent[a][b], adjacent[b][a]) = (true, true);
+                forbidding += 1;
+            }
+            assert!(is_chordal(&adjacent));
+        }
+        assert!(forbidding > 100);
+    }
+
+    #[test]
+    fn spilling_every_node_is_allowed() {
+        for instance in regalloc_instances() {
+            for (index, node) in instance.nodes().iter().enumerate() {
+                assert_eq!(labels(&instance, NodeId::new(index))[0], "spill");
+                assert!(instance.vector(node.original_costs())[0] > 0);
+            }
+            for edge in instance.edges() {
+                let matrix = instance.matrix(edge.original_matrix());
+                assert!((0..matrix.rows()).all(|row| matrix.cost(row, 0) != i64::MAX));
+                assert!((0..matrix.cols()).all(|col| matrix.cost(0, col) != i64::MAX));
+            }
+        }
+    }
+
+    #[test]
+    fn register_classes_have_different_options() {
+        let mut options_of_class = std::collections::BTreeMap::new();
+        for instance in regalloc_instances() {
+            for index in 0..instance.node_count() {
+                let registers: Vec<String> = labels(&instance, NodeId::new(index))
+                    .iter()
+                    .filter(|label| singles(label).is_some())
+                    .cloned()
+                    .collect();
+                let class = &registers[0][..1];
+                let known = options_of_class
+                    .entry(class.to_owned())
+                    .or_insert_with(|| registers.clone());
+                assert_eq!(*known, registers);
+            }
+        }
+        assert_eq!(options_of_class["d"], ["d0", "d1"]);
+        assert_eq!(options_of_class["s"], ["s0", "s1", "s2", "s3"]);
+    }
+
+    #[test]
+    fn interfering_nodes_cannot_share_or_alias_a_register() {
+        let mut aliasing_classes = 0;
+        for instance in regalloc_instances() {
+            for edge in instance.edges().iter().filter(|edge| is_forbidding(&instance, edge)) {
+                let (rows, cols) = (labels(&instance, edge.first()), labels(&instance, edge.second()));
+                aliasing_classes += usize::from(rows[1][..1] != cols[1][..1]);
+                let matrix = instance.matrix(edge.original_matrix());
+                for (row, row_label) in rows.iter().enumerate() {
+                    for (col, col_label) in cols.iter().enumerate() {
+                        let overlap = match (singles(row_label), singles(col_label)) {
+                            (Some(a), Some(b)) => a.start < b.end && b.start < a.end,
+                            _ => false,
+                        };
+                        let expected = if overlap { i64::MAX } else { 0 };
+                        assert_eq!(matrix.cost(row, col), expected, "{row_label} and {col_label}");
+                    }
+                }
+            }
+        }
+        assert!(aliasing_classes > 0);
+    }
+
+    #[test]
+    fn rematerialisation_costs_less_than_spilling() {
+        let mut remat_options = 0;
+        for instance in regalloc_instances() {
+            for (index, node) in instance.nodes().iter().enumerate() {
+                let costs = instance.vector(node.original_costs());
+                if labels(&instance, NodeId::new(index)).last().unwrap() == "remat" {
+                    assert!(*costs.last().unwrap() < costs[0]);
+                    remat_options += 1;
+                }
+            }
+        }
+        assert!(remat_options > 0);
+    }
+
+    #[test]
+    fn coalescing_edges_reward_equal_registers() {
+        let mut coalescing = 0;
+        for instance in regalloc_instances() {
+            for edge in instance.edges().iter().filter(|edge| !is_forbidding(&instance, edge)) {
+                let (rows, cols) = (labels(&instance, edge.first()), labels(&instance, edge.second()));
+                let matrix = instance.matrix(edge.original_matrix());
+                let benefit = matrix.cost(1, 1);
+                assert!(benefit < 0);
+                for (row, row_label) in rows.iter().enumerate() {
+                    for (col, col_label) in cols.iter().enumerate() {
+                        let equal = row_label == col_label && singles(row_label).is_some();
+                        assert_eq!(matrix.cost(row, col), if equal { benefit } else { 0 });
+                    }
+                }
+                coalescing += 1;
+            }
+        }
+        assert!(coalescing > 0);
     }
 }

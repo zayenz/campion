@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-010"
 key = "regalloc-generator"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -26,11 +26,22 @@ D11 in `.zdev/pbqp/brief.md` lists the structure: chordal interference, register
 
 ## Done when
 
-- [ ] The same parameters and seed give the same instance on every platform, and a fixed-seed test pins one instance.
-- [ ] Tests check the stated structure: the graph of edges containing ∞ is chordal; every node has a finite spill option, so the instance is feasible; nodes of different register classes have different option sets; interfering nodes cannot share or alias a register; rematerialisation options cost less than spilling; and coalescing edges reward equal registers.
-- [ ] A `regalloc` manifest source kind generates these instances through a new arm in `cache.rs`, and `benchmarks/pbqp-generated.toml` gains an entry of that kind, small enough for brute force, with a pinned sha256 and `known = { optimum = ... }` from brute force; the manifest's existing test passes.
+- [x] The same parameters and seed give the same instance on every platform, and a fixed-seed test pins one instance.
+- [x] Tests check the stated structure: the graph of edges containing ∞ is chordal; every node has a finite spill option, so the instance is feasible; nodes of different register classes have different option sets; interfering nodes cannot share or alias a register; rematerialisation options cost less than spilling; and coalescing edges reward equal registers.
+- [x] A `regalloc` manifest source kind generates these instances through a new arm in `cache.rs`, and `benchmarks/pbqp-generated.toml` gains an entry of that kind, small enough for brute force, with a pinned sha256 and `known = { optimum = ... }` from brute force; the manifest's existing test passes.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added a seeded regalloc generator (interval live ranges, double and single register classes with aliasing, spill as option 0, cheaper remat options, ∞ interference on shared or aliasing registers, negative coalescing on equal registers), a regalloc manifest source with its cache.rs arm, and a 10-node entry in benchmarks/pbqp-generated.toml with known optimum 2.
+
+Validation:
+
+- just check passed
+- just msrv passed
+- campion-bench regenerated sha256 09ab8521… and brute force proved optimum 2
+- independent verification (Codex gpt-6.1-sol, full review) passed; snapshot W657c8da8afadbd98 equal

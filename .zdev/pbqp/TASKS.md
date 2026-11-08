@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 31
-- Ready: 5
+- Ready: 4
 - Blocked: 18
-- Done: 8
+- Done: 9
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -18,7 +18,7 @@
 | [pbqp-007](tasks/007-read-and-write-pairwise-cfn-files.md) | Read and write pairwise .cfn files | — | done | pbqp-004, pbqp-003 |
 | [pbqp-008](tasks/008-read-pairwise-uai-files.md) | Read pairwise UAI files | — | done | pbqp-004, pbqp-003 |
 | [pbqp-009](tasks/009-let-the-pbqp-runner-adapter-read-every-supported-format.md) | Let the PBQP runner adapter read every supported format | corpus | ready | — |
-| [pbqp-010](tasks/010-generate-register-allocation-like-instances.md) | Generate register-allocation-like instances | corpus | ready | — |
+| [pbqp-010](tasks/010-generate-register-allocation-like-instances.md) | Generate register-allocation-like instances | corpus | done | — |
 | [pbqp-011](tasks/011-generate-grid-mrf-instances.md) | Generate grid MRF instances | corpus | ready | — |
 | [pbqp-012](tasks/012-generate-instruction-selection-like-instances.md) | Generate instruction-selection-like instances | corpus | ready | — |
 | [pbqp-013](tasks/013-compute-metadata-for-every-interned-matrix.md) | Compute metadata for every interned matrix | core | ready | — |

@@ -91,3 +91,19 @@ max_options = 4
 edge_percent = 30
 forbidden_percent = 2
 max_magnitude = 100
+
+[[instance]]
+name = "regalloc-10-1.pbqp"
+sha256 = "09ab8521e47b155a801d4084c39388c4094048f800bac7aad241edd1c1197eea"
+known = { optimum = "2" }
+
+[instance.source.regalloc]
+seed = 1
+nodes = 10
+program_points = 16
+max_live_range = 6
+registers = 2
+single_percent = 50
+remat_percent = 30
+coalesce_percent = 20
+max_cost = 100
