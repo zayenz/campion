@@ -35,7 +35,13 @@ checked_modules!(
     campion_graph::matching,
     campion_graph::scc,
     campion_graph::spanning,
-    campion_path_search::brute_force
+    campion_path_search::bellman_ford,
+    campion_path_search::brute_force,
+    campion_path_search::contraction_hierarchy,
+    campion_path_search::dag_paths,
+    campion_path_search::dijkstra,
+    campion_path_search::floyd_warshall,
+    campion_path_search::johnson
 );
 
 #[derive(Deserialize)]

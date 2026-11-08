@@ -1,9 +1,7 @@
 # Johnson all-pairs shortest paths
 
-Maturity: on its way to preview. The module is `campion_path_search::johnson`, which is its
-final path, and its id in run records is `path-search.johnson`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet. The
-facade reaches it as `campion::path_search::johnson` with the `path-search` feature. It has no
+Maturity: preview. The module is `campion_path_search::johnson`, reached through the facade as
+`campion::path_search::johnson`, and its id in run records is `path-search.johnson`. It has no
 Python or C++ interface yet.
 
 ## What it does
@@ -113,19 +111,34 @@ let ShortestPathsOutcome::Infeasible { cycle } = shortest_paths(&instance)? else
 assert_eq!(instance.check_negative_cycle(&cycle), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
+
+These figures come from `benchmarks/path-search-johnson.toml`, which has a 60-second time
+limit. They were measured at commit `e1adbaf5` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
+
+```sh
+just bench benchmarks/path-search-johnson.toml > target/path-search-johnson.jsonl
+```
+
+| Instance | Nodes | Arcs | All-pairs sum | Microseconds |
+|---|---:|---:|---:|---:|
+| `rooted-gnm-potentials-10-20-2.dimacs` | 10 | 29 | 71066 | 58.875 |
+| `rooted-gnm-potentials-300-1200-2.dimacs` | 300 | 1,499 | 105908689 | 16,618.083 |
+| `rooted-gnm-potentials-1000-4000-2.dimacs` | 1,000 | 4,999 | 1464986681 | 214,488.084 |
+
+All three runs finished with an optimal outcome and no contradiction. The first entry's
+optimum comes from the oracle. The other two are too large for it, so their optima are the
+solver's own results, accepted by its checker.
 
 `benchmarks/path-search-johnson.toml` holds three generated sparse digraphs from `rooted_gnm`
 with four extra arcs per node, or two on the smallest, with weights from 0 to 1000 shifted by
 potentials as in the Bellman-Ford manifest. Many weights are negative, so Dijkstra alone
 refuses them and Johnson must reweight, but no cycle is negative. The manifest test checks
 every result, asserts negative weights and distances, and compares the two smaller instances
-with Floyd-Warshall. Results are not committed. The task that promotes the path algorithms
-records their figures here. To run them:
-
-```sh
-just bench benchmarks/path-search-johnson.toml > target/path-search-johnson.jsonl
-```
+with Floyd-Warshall.
 
 ## References
 

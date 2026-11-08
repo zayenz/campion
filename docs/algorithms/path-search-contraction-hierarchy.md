@@ -1,10 +1,8 @@
 # Contraction hierarchies
 
-Maturity: on its way to preview. The module is `campion_path_search::contraction_hierarchy`,
-which is its final path, and its id in run records is `path-search.contraction_hierarchy`. A
-later task records its benchmark results and adds its registry entry, so `algorithms.toml`
-does not list it yet. The facade reaches it as `campion::path_search::contraction_hierarchy`
-with the `path-search` feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::contraction_hierarchy`, reached through the facade as
+`campion::path_search::contraction_hierarchy`, and its id in run records is `path-search.contraction_hierarchy`. It has no
+Python or C++ interface yet.
 
 ## What it does
 
@@ -140,7 +138,27 @@ let instance = Instance::directed(&graph, &weights, NodeId::new(0))?;
 assert_eq!(check_query(&instance, NodeId::new(3), workspace.distance(), workspace.path()), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
+
+These figures come from `benchmarks/path-search-contraction-hierarchy.toml`, which has a
+60-second time limit. They were measured at commit `e1adbaf5` on an Apple M1 Max with 10
+logical cores and 64 GiB of memory, running macOS. The time includes the build of the
+hierarchy and is from one run of each instance. To reproduce them, run this from a clean
+checkout. The output is evidence, so it is not committed.
+
+```sh
+just bench benchmarks/path-search-contraction-hierarchy.toml > target/path-search-contraction-hierarchy.jsonl
+```
+
+| Instance | Nodes | Arcs | Distance | Microseconds |
+|---|---:|---:|---:|---:|
+| `grid-digraph-4x4-1.dimacs` | 16 | 48 | 1690 | 76.834 |
+| `grid-digraph-30x30-1.dimacs` | 900 | 3,480 | 14041 | 69,377.791 |
+| `grid-digraph-100x100-1.dimacs` | 10,000 | 39,600 | 45862 | 2,152,981.750 |
+
+All three runs finished with an optimal outcome and no contradiction. The first entry's
+optimum comes from the oracle. The other two are too large for it, so their optima are the
+solver's own results, accepted by its checker.
 
 `benchmarks/path-search-contraction-hierarchy.toml` holds three generated grids of 4 × 4,
 30 × 30 and 100 × 100 nodes whose arcs run both ways, with weights from 1 to 1000. Each run
@@ -148,12 +166,7 @@ queries from the first node to the last, and its elapsed time includes the build
 test checks every result with `check_query` and compares it with the brute-force oracle where
 the oracle fits. Where it does not, the test asserts that the path has more edges than the
 fewest possible, which a search counting arcs would miss. It also asserts that the two smaller
-hierarchies have shortcuts. Results are not committed. The task that promotes the path algorithms
-records their figures here. To run them:
-
-```sh
-just bench benchmarks/path-search-contraction-hierarchy.toml > target/path-search-contraction-hierarchy.jsonl
-```
+hierarchies have shortcuts.
 
 The divan microbenchmark in `crates/campion-path-search/benches/contraction_hierarchy.rs`
 times the same 1,000 seeded pairs on a 317 × 317 grid, 100,489 nodes with arcs both ways and
@@ -166,16 +179,15 @@ cargo bench -p campion-path-search
 
 | Measurement | Samples | Median | Mean |
 | --- | --- | --- | --- |
-| Query through the hierarchy | 1,000 | 237.9 µs | 222.7 µs |
-| Query by Dijkstra stopped at the target | 1,000 | 7.82 ms | 7.847 ms |
-| Build of the hierarchy | 5 | 38.51 s | 38.52 s |
+| Query through the hierarchy | 1,000 | 246.2 µs | 228.3 µs |
+| Query by Dijkstra stopped at the target | 1,000 | 7.874 ms | 7.906 ms |
+| Build of the hierarchy | 5 | 38.56 s | 38.58 s |
 
 Each query sample is one pair, so every pair is timed once. A query through the hierarchy is
-about 33 times faster than Dijkstra's algorithm stopped at the target, so the build pays for
+about 32 times faster than Dijkstra's algorithm stopped at the target, so the build pays for
 itself after roughly 5,100 queries. These figures come from one run of
-`cargo bench -p campion-path-search` on an Apple M1 Max with 64 GB of memory, macOS, rustc
-1.98.1, in the bench profile, on this change applied to commit `e0f708c`. They are a guide,
-not a recorded result; the promoting task measures again.
+`cargo bench -p campion-path-search` at commit `e1adbaf5` on the same machine, with rustc
+1.98.1, in the bench profile.
 
 ## References
 

@@ -1,10 +1,8 @@
 # Dijkstra's shortest paths
 
-Maturity: on its way to preview. The module is `campion_path_search::dijkstra`, which is its
-final path, and its id in run records is `path-search.dijkstra`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::path_search::dijkstra` with the `path-search` feature. It
-has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::dijkstra`, reached through the facade as
+`campion::path_search::dijkstra`, and its id in run records is `path-search.dijkstra`. It has no
+Python or C++ interface yet.
 
 ## What it does
 
@@ -197,8 +195,7 @@ search nodes. The run record has no place for the parents, which the library ret
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with its
-`path-search` feature.
+The crate is not published yet, so depend on it by path, or on the facade.
 
 ```rust
 use campion_core::{Solution, SolutionChecker};
@@ -220,18 +217,32 @@ let sum = distance_sum(&paths.distances).unwrap();
 assert_eq!(instance.check(&Solution::new(paths, sum).unwrap()), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
+
+These figures come from `benchmarks/path-search-dijkstra.toml`, which has a 60-second time
+limit. They were measured at commit `e1adbaf5` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
+
+```sh
+just bench benchmarks/path-search-dijkstra.toml > target/path-search-dijkstra.jsonl
+```
+
+| Instance | Nodes | Arcs | Distance sum | Microseconds |
+|---|---:|---:|---:|---:|
+| `rooted-gnm-10-1.dimacs` | 10 | 29 | 3395 | 2.958 |
+| `rooted-gnm-2000-1.dimacs` | 2,000 | 9,999 | 2255727 | 365.041 |
+| `rooted-gnm-20000-1.dimacs` | 20,000 | 99,999 | 30376278 | 4,561.917 |
+
+All three runs finished with an optimal outcome and no contradiction. The first entry's
+optimum comes from the oracle. The other two are too large for it, so their optima are the
+solver's own results, accepted by its checker.
 
 `benchmarks/path-search-dijkstra.toml` holds three generated digraphs from `rooted_gnm`, a
 random tree from node 0 with extra random arcs, with weights from 0 to 1000. The manifest
 test asserts that each has a shortest path through an extra arc and one of more arcs than
 the fewest, so neither a search along the tree nor one by the number of arcs would pass it.
-Results are not committed. The task that promotes the path algorithms records their
-figures here. To run them:
-
-```sh
-just bench benchmarks/path-search-dijkstra.toml > target/path-search-dijkstra.jsonl
-```
 
 ## References
 

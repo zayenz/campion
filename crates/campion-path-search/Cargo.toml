@@ -7,7 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "Shortest paths on Campion graphs"
 readme = "../../README.md"
-publish = false
 
 [features]
 runner = ["dep:campion-runner", "campion-graph/formats"]

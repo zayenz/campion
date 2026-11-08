@@ -1,7 +1,6 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
-//! `pbqp` and `graph` are default features. `path-search` is off by default until its
-//! algorithms have recorded results.
+//! `pbqp`, `graph` and `path-search` are default features.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///

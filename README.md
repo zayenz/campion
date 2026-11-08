@@ -28,8 +28,14 @@ minimum cut, the [Gusfield cut tree](docs/algorithms/graph-cut-tree.md),
 [minimum-cost assignment](docs/algorithms/graph-assignment.md),
 [Edmonds'](docs/algorithms/graph-edmonds.md) maximum matching,
 [weighted matching](docs/algorithms/graph-weighted-blossom.md) on general graphs,
-[strongly connected components](docs/algorithms/graph-scc.md) and the
-[minimum arborescence](docs/algorithms/graph-arborescence.md).
+[strongly connected components](docs/algorithms/graph-scc.md), the
+[minimum arborescence](docs/algorithms/graph-arborescence.md), and the shortest
+paths of [Dijkstra](docs/algorithms/path-search-dijkstra.md),
+[Bellman-Ford](docs/algorithms/path-search-bellman-ford.md),
+[DAG paths](docs/algorithms/path-search-dag-paths.md),
+[Floyd-Warshall](docs/algorithms/path-search-floyd-warshall.md),
+[Johnson](docs/algorithms/path-search-johnson.md) and
+[contraction hierarchies](docs/algorithms/path-search-contraction-hierarchy.md).
 
 ## Layout
 

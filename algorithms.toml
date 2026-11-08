@@ -102,6 +102,48 @@ maturity = "preview"
 source = "Tarjan, Finding optimum branchings, 1977; arc recovery from Camerini, Fratta and Maffioli, A note on finding optimum branchings, 1979"
 
 [[algorithm]]
+id = "path-search.dijkstra"
+family = "path-search"
+module = "campion_path_search::dijkstra"
+maturity = "preview"
+source = "Dijkstra, A note on two problems in connexion with graphs, 1959"
+
+[[algorithm]]
+id = "path-search.bellman_ford"
+family = "path-search"
+module = "campion_path_search::bellman_ford"
+maturity = "preview"
+source = "Bellman, On a routing problem, 1958; Ford, Network flow theory, 1956"
+
+[[algorithm]]
+id = "path-search.dag_paths"
+family = "path-search"
+module = "campion_path_search::dag_paths"
+maturity = "preview"
+source = "Shortest and longest paths by relaxation in topological order, as in Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms"
+
+[[algorithm]]
+id = "path-search.floyd_warshall"
+family = "path-search"
+module = "campion_path_search::floyd_warshall"
+maturity = "preview"
+source = "Floyd, Algorithm 97: Shortest path, 1962; Warshall, A theorem on Boolean matrices, 1962"
+
+[[algorithm]]
+id = "path-search.johnson"
+family = "path-search"
+module = "campion_path_search::johnson"
+maturity = "preview"
+source = "Johnson, Efficient algorithms for shortest paths in sparse networks, 1977"
+
+[[algorithm]]
+id = "path-search.contraction_hierarchy"
+family = "path-search"
+module = "campion_path_search::contraction_hierarchy"
+maturity = "preview"
+source = "Geisberger, Sanders, Schultes and Delling, Contraction hierarchies: faster and simpler hierarchical routing in road networks, 2008"
+
+[[algorithm]]
 id = "graph.brute_force"
 family = "graph"
 module = "campion_graph::brute_force"

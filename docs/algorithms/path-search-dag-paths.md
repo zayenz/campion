@@ -1,10 +1,8 @@
 # Shortest and longest paths in DAGs
 
-Maturity: on its way to preview. The module is `campion_path_search::dag_paths`, which is
-its final path, and its id in run records is `path-search.dag_paths`. A later task records
-its benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::path_search::dag_paths` with the `path-search` feature. It
-has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::dag_paths`, reached through the facade as
+`campion::path_search::dag_paths`, and its id in run records is `path-search.dag_paths`. It has no
+Python or C++ interface yet.
 
 ## What it does
 
@@ -153,8 +151,7 @@ error and exit with code 1.
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with its
-`path-search` feature.
+The crate is not published yet, so depend on it by path, or on the facade.
 
 ```rust
 use campion_graph::{Digraph, NodeId};
@@ -175,20 +172,34 @@ match longest_paths(&instance) {
 }
 ```
 
-## Benchmarks
+## Measured results
+
+These figures come from `benchmarks/path-search-dag-paths.toml`, which has a 60-second time
+limit. They were measured at commit `e1adbaf5` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
+
+```sh
+just bench benchmarks/path-search-dag-paths.toml > target/path-search-dag-paths.jsonl
+```
+
+| Instance | Nodes | Arcs | Distance sum | Microseconds |
+|---|---:|---:|---:|---:|
+| `rooted-dag-10-2.dimacs` | 10 | 21 | -9012 | 32.083 |
+| `rooted-dag-2000-2.dimacs` | 2,000 | 9,999 | -9880291 | 321.500 |
+| `rooted-dag-20000-2.dimacs` | 20,000 | 99,999 | -114458575 | 3,376.666 |
+
+All three runs finished with an optimal outcome and no contradiction. The first entry's
+optimum comes from the oracle. The other two are too large for it, so their optima are the
+solver's own results, accepted by its checker.
 
 `benchmarks/path-search-dag-paths.toml` holds three generated DAGs of 10, 2,000 and 20,000
 nodes: a random tree from node 0 and a random DAG of extra edges, with weights from −1000 to
 1000. Every node but node 0 is relabelled and the edges are shuffled, so id order is not a
 topological order. The manifest measures shortest paths, the default mode. Its test compares
 every instance with Bellman-Ford, the smallest with the oracle, checks longest paths too, and
-asserts that a solve taking the nodes in id order gives other distances. Results are not
-committed. The task that promotes the path algorithms records their figures here. To run
-them:
-
-```sh
-just bench benchmarks/path-search-dag-paths.toml > target/path-search-dag-paths.jsonl
-```
+asserts that a solve taking the nodes in id order gives other distances.
 
 ## References
 

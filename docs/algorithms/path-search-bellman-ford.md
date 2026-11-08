@@ -1,10 +1,8 @@
 # Bellman-Ford shortest paths
 
-Maturity: on its way to preview. The module is `campion_path_search::bellman_ford`, which is
-its final path, and its id in run records is `path-search.bellman_ford`. A later task records
-its benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::path_search::bellman_ford` with the `path-search`
-feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_path_search::bellman_ford`, reached through the facade as
+`campion::path_search::bellman_ford`, and its id in run records is `path-search.bellman_ford`. It has no
+Python or C++ interface yet.
 
 ## What it does
 
@@ -193,8 +191,7 @@ source beyond the file print an error and exit with code 1.
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with its
-`path-search` feature.
+The crate is not published yet, so depend on it by path, or on the facade.
 
 ```rust
 use campion_graph::{Digraph, NodeId};
@@ -216,7 +213,27 @@ match shortest_paths(&instance)? {
 }
 ```
 
-## Benchmarks
+## Measured results
+
+These figures come from `benchmarks/path-search-bellman-ford.toml`, which has a 60-second
+time limit. They were measured at commit `e1adbaf5` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS. The time is that of the solve alone, from one run of
+each instance. To reproduce them, run this from a clean checkout. The output is evidence, so
+it is not committed.
+
+```sh
+just bench benchmarks/path-search-bellman-ford.toml > target/path-search-bellman-ford.jsonl
+```
+
+| Instance | Nodes | Arcs | Distance sum | Microseconds |
+|---|---:|---:|---:|---:|
+| `rooted-gnm-potentials-10-2.dimacs` | 10 | 29 | 128 | 3.083 |
+| `rooted-gnm-potentials-2000-2.dimacs` | 2,000 | 9,999 | 1999022 | 454.709 |
+| `rooted-gnm-potentials-20000-2.dimacs` | 20,000 | 99,999 | 26071827 | 4,767.625 |
+
+All three runs finished with an optimal outcome and no contradiction. The first entry's
+optimum comes from the oracle. The other two are too large for it, so their optima are the
+solver's own results, accepted by its checker.
 
 `benchmarks/path-search-bellman-ford.toml` holds three generated digraphs from `rooted_gnm`,
 a random tree from node 0 with extra random arcs, with weights from 0 to 1000. A potential
@@ -225,12 +242,7 @@ which makes many weights and some distances negative and leaves every cycle's we
 unchanged, so no cycle is negative. The extra arcs come in random order, so a pass in edge
 order carries the distances only part of the way: the two larger instances need nine passes.
 The manifest test asserts negative weights and distances, and that one instance needs at
-least eight passes. Results are not committed. The task that promotes the path algorithms
-records their figures here. To run them:
-
-```sh
-just bench benchmarks/path-search-bellman-ford.toml > target/path-search-bellman-ford.jsonl
-```
+least eight passes.
 
 ## References
 

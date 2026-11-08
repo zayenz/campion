@@ -9,7 +9,7 @@ description = "Combinatorial algorithms and solvers"
 readme = "../../README.md"
 
 [features]
-default = ["graph", "pbqp"]
+default = ["graph", "path-search", "pbqp"]
 graph = ["dep:campion-graph"]
 path-search = ["dep:campion-path-search", "graph"]
 pbqp = ["dep:campion-pbqp"]
@@ -20,8 +20,6 @@ campion-path-search = { path = "../campion-path-search", optional = true }
 campion-pbqp = { path = "../campion-pbqp", optional = true }
 
 [dev-dependencies]
-# Turns on `path-search` for every test run, so that `just rust` covers it.
-campion = { path = ".", features = ["path-search"] }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
 campion-pbqp = { path = "../campion-pbqp", default-features = false }

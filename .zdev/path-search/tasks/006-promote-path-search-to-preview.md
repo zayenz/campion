@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-006"
 key = "promote-paths"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,11 +21,26 @@ Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `graph
 
 ## Done when
 
-- [ ] A clean run of every path manifest gives lines with `dirty` false and no contradiction.
-- [ ] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] `campion-path-search` is enabled in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and the documentation pages state the measured figures.
+- [x] A clean run of every path manifest gives lines with `dirty` false and no contradiction.
+- [x] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] `campion-path-search` is enabled in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and the documentation pages state the measured figures.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check path-search`.
+
+## Result
+
+Promoted the six path solvers to preview, with registry entries, registry module checks, path-search as a facade default, publish = false removed, and measured results from clean runs at e1adbaf on every page.
+
+Validation:
+
+- six path manifests run from the clean tree at e1adbaf: 18 lines, dirty false, no contradiction (output in target/, not committed)
+- cargo bench -p campion-path-search run from the clean tree
+- just rust passed
+- just check passed
+- just msrv passed
+- zdev check path-search passed
+- git diff --check passed
+- independent verification: full review passed
