@@ -6,7 +6,9 @@
 //! compute in fixed-width integers and use no hashing.
 //!
 //! Every graph here is simple, with no self-loops and no parallel edges, except
-//! [`cycle`] of one or two nodes and [`rooted_gnm`], which can have parallel edges. A
+//! [`cycle`] of one or two nodes and [`rooted_gnm`], which can have parallel edges.
+//! [`grid_network`] and [`grid_digraph`] have antiparallel arcs, an arc each way between
+//! two nodes, but no parallel ones. A
 //! request that no graph can satisfy is a
 //! [`GeneratorError`]. Zero nodes give an empty graph.
 //!
@@ -89,6 +91,31 @@ pub fn grid(rows: u32, columns: u32) -> Result<Graph, GeneratorError> {
         }
     }
     Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a grid whose edges run both ways, the road-like shape on which each
+/// direction of a street can have its own weight.
+///
+/// The nodes are numbered row by row, as in [`grid`]. For each edge of [`grid`], in its
+/// order, the arc from its first end to its second comes first and the arc back next.
+/// So edge `2e` runs as edge `e` of the grid and edge `2e + 1` the other way. A grid
+/// with no rows or no columns has no nodes.
+///
+/// Returns the errors of [`grid`], with twice its edges counted against the limit.
+pub fn grid_digraph(rows: u32, columns: u32) -> Result<Digraph, GeneratorError> {
+    let (wide_rows, wide_columns) = (u64::from(rows), u64::from(columns));
+    let requested = wide_rows * wide_columns;
+    u32::try_from(requested).map_err(|_| GeneratorError::TooManyNodes { requested })?;
+    let grid_edges = wide_rows * wide_columns.saturating_sub(1) + wide_columns * wide_rows.saturating_sub(1);
+    check_edge_count(2 * grid_edges, EDGE_LIMIT)?;
+
+    let grid = grid(rows, columns)?;
+    let ends = grid
+        .edges()
+        .iter()
+        .flat_map(|&[first, second]| [[first, second], [second, first]])
+        .collect();
+    Ok(Digraph::from_ends(grid.node_count(), ends))
 }
 
 /// Generates a directed grid between two terminals, the shape that makes a maximum

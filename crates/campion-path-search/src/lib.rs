@@ -28,6 +28,10 @@
 //! [`floyd_warshall::shortest_paths`] solves for dense graphs and
 //! [`johnson::shortest_paths`] for sparse ones, with negative weights too.
 //!
+//! [`contraction_hierarchy`] preprocesses a [`Digraph`](campion_graph::Digraph) once and
+//! then answers repeated queries between two nodes much faster than Dijkstra's algorithm,
+//! with the same distances and a path of original edges.
+//!
 //! - [`single_source`] holds the instance, the result, the range rule and the checks.
 //! - [`dijkstra`] holds Dijkstra's algorithm and its reusable workspace.
 //! - [`bellman_ford`] holds the Bellman-Ford algorithm.
@@ -35,6 +39,8 @@
 //! - [`all_pairs`] holds the all-pairs instance, its result, its range rule and its checks.
 //! - [`floyd_warshall`] holds the Floyd-Warshall algorithm.
 //! - [`johnson`] holds Johnson's algorithm.
+//! - [`contraction_hierarchy`] holds contraction hierarchies, their query workspace and
+//!   the check of a query.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
 //!
 //! An infinite weight makes its edge absent, and a node the source cannot reach has an
@@ -46,6 +52,7 @@
 pub mod all_pairs;
 pub mod bellman_ford;
 pub mod brute_force;
+pub mod contraction_hierarchy;
 pub mod dag_paths;
 pub mod dijkstra;
 pub mod floyd_warshall;

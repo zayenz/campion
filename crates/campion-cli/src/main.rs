@@ -13,7 +13,7 @@ use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
     StoerWagner, Tarjan, WeightedBlossom,
 };
-use campion_path_search::runner::{BellmanFord, DagPaths, Dijkstra, FloydWarshall, Johnson};
+use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
 use campion_pbqp::runner::BruteForce;
 use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -106,6 +106,9 @@ enum PathSearchCommand {
     /// Find shortest paths between every pair of nodes
     #[command(after_help = EXIT_CODES)]
     AllPairs(AllPairsArgs),
+    /// Find a shortest path between two nodes through a contraction hierarchy
+    #[command(after_help = EXIT_CODES)]
+    Hierarchy(HierarchyArgs),
 }
 
 #[derive(Args)]
@@ -279,6 +282,24 @@ struct AllPairsArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct HierarchyArgs {
+    /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The source, numbered from one as in the file
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    source: u32,
+
+    /// The target, numbered from one as in the file. The default is the last node
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    target: Option<u32>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum AllPairsAlgorithm {
     Johnson,
@@ -368,6 +389,15 @@ fn main() -> ExitCode {
             AllPairsAlgorithm::Johnson => solve(&Johnson, &args.instance, args.json),
             AllPairsAlgorithm::FloydWarshall => solve(&FloydWarshall, &args.instance, args.json),
         },
+        Family::PathSearch {
+            command: PathSearchCommand::Hierarchy(args),
+        } => {
+            let adapter = ContractionHierarchy {
+                source: NodeId::new(args.source - 1),
+                target: args.target.map(|target| NodeId::new(target - 1)),
+            };
+            solve(&adapter, &args.instance, args.json)
+        }
     }
 }
 

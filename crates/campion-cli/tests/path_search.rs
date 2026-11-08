@@ -1,5 +1,5 @@
-//! Runs `campion path-search shortest-paths`, `campion path-search dag-paths` and
-//! `campion path-search all-pairs` on instance files.
+//! Runs `campion path-search shortest-paths`, `campion path-search dag-paths`,
+//! `campion path-search all-pairs` and `campion path-search hierarchy` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -283,4 +283,71 @@ fn all_pairs_refuse_weights_out_of_range() {
             .trim_end()
             .ends_with("the weights could overflow the cost type")
     );
+}
+
+fn hierarchy(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["path-search", "hierarchy"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_hierarchy_finds_the_last_node_unreachable_by_default() {
+    let output = hierarchy(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn the_hierarchy_prints_the_distance_and_the_edges_of_the_path() {
+    let output = hierarchy(&tiny(), &["--target", "3"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 0 3\n");
+}
+
+#[test]
+fn the_hierarchy_names_its_source_and_target_in_the_record() {
+    let output = hierarchy(&tiny(), &["--source", "2", "--target", "1", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "path-search.contraction_hierarchy");
+    assert_eq!(record["solver"]["configuration"]["source"], "2");
+    assert_eq!(record["solver"]["configuration"]["target"], "1");
+    assert_eq!(record["solution"]["cost"], 1);
+    assert_eq!(record["solution"]["certificate"], json!([3, 4]));
+}
+
+#[test]
+fn a_hierarchy_target_of_zero_is_a_usage_error() {
+    assert_eq!(hierarchy(&tiny(), &["--target", "0"]).status.code(), Some(USAGE_EXIT));
+}
+
+#[test]
+fn a_hierarchy_target_beyond_the_file_a_negative_weight_and_overflow_cannot_be_solved() {
+    let cases = [
+        (tiny(), "--target", "9", "the graph has 4 nodes and no node 8"),
+        (
+            path_search_fixture("negative-sp"),
+            "--source",
+            "1",
+            "edge 2 has a negative weight",
+        ),
+        (
+            fixture("tests/fixtures/overflow-sp.dimacs"),
+            "--source",
+            "1",
+            "the weights could overflow the cost type",
+        ),
+    ];
+    for (instance, option, value, reason) in cases {
+        let output = hierarchy(&instance, &[option, value]);
+        assert_fails_with(&output, "error: cannot solve");
+        assert!(text(&output.stderr).trim_end().ends_with(reason), "{reason}");
+    }
 }

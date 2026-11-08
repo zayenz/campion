@@ -36,6 +36,16 @@
 //! not fit in memory is an error, and so are weights out of the
 //! [all-pairs range](crate::all_pairs#range), which is stricter than the single-source one.
 //!
+//! [`ContractionHierarchy`] finds one shortest path, from a source to a target, through a
+//! [contraction hierarchy](crate::contraction_hierarchy). Its certificate is the path's
+//! edge ids, counting from zero in file order, from the source to the target, and its cost
+//! is the one distance. An unreachable target makes the instance infeasible, so a manifest
+//! keeps its targets reachable. Its source and target are in the record's solver
+//! configuration, numbered from one, with `last` for the default target, the file's last
+//! node. A source or target the file does not have, a negative weight and weights out of
+//! range are errors. Its elapsed time includes preprocessing, which dominates it, so it
+//! does not measure a query.
+//!
 //! These algorithms run to completion, so they ignore [`Limits`]. The outcome is optimal,
 //! with distances infinite or not, unless the source reaches a cycle of negative total
 //! weight, or, for [`DagPaths`], the graph has any cycle, or, for [`FloydWarshall`] and
@@ -57,6 +67,7 @@ use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo};
 use crate::all_pairs::{self, AllPairsError};
 use crate::bellman_ford::{self, ShortestPathsOutcome};
 use crate::brute_force::{self, BruteForceError};
+use crate::contraction_hierarchy::{self, QueryWorkspace};
 use crate::single_source::{Instance, distance_sum};
 use crate::{dag_paths, dijkstra, floyd_warshall, johnson};
 
@@ -284,6 +295,70 @@ impl Adapter for Johnson {
 
     fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<CostValue>>, FamilyError> {
         timed_all_pairs_report(file, johnson::shortest_paths)
+    }
+}
+
+/// Runs a query of [`contraction_hierarchy`] on `p sp` files, after building the hierarchy.
+#[derive(Debug, Clone, Copy)]
+pub struct ContractionHierarchy {
+    /// The source, counting nodes from zero. The default is the file's first node.
+    pub source: NodeId,
+    /// The target, counting nodes from zero, or `None` for the file's last node, which is
+    /// the default.
+    pub target: Option<NodeId>,
+}
+
+impl Default for ContractionHierarchy {
+    fn default() -> Self {
+        Self {
+            source: NodeId::new(0),
+            target: None,
+        }
+    }
+}
+
+impl Adapter for ContractionHierarchy {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        let mut solver = solver_info("path-search.contraction_hierarchy", self.source);
+        let target = self
+            .target
+            .map_or_else(|| "last".to_owned(), |target| (target.index() + 1).to_string());
+        solver.configuration.insert("target".to_owned(), target);
+        solver
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let hierarchy = contraction_hierarchy::ContractionHierarchy::build(&file.graph, &file.weights)?;
+        let last = NodeId::new(file.graph.node_count().saturating_sub(1));
+        let mut workspace = QueryWorkspace::new();
+        workspace.query(&hierarchy, self.source, self.target.unwrap_or(last))?;
+        let outcome = match workspace.distance() {
+            Some(distance) => {
+                let path = workspace.path().iter().map(|edge| edge.index()).collect();
+                Outcome::Optimal(Solution::new(path, distance).expect("a distance is finite"))
+            }
+            None => Outcome::Infeasible,
+        };
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
     }
 }
 

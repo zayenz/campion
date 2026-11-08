@@ -45,6 +45,38 @@ impl<T> FourAryHeap<T> {
         self.items.reserve(additional);
     }
 
+    /// Returns the least item without removing it, or `None` if the heap is empty,
+    /// in O(1) time.
+    ///
+    /// ```
+    /// use campion_graph::FourAryHeap;
+    ///
+    /// let mut heap = FourAryHeap::new();
+    /// assert_eq!(heap.peek(), None);
+    /// heap.push(2);
+    /// heap.push(1);
+    /// assert_eq!(heap.peek(), Some(&1));
+    /// assert_eq!(heap.pop(), Some(1));
+    /// ```
+    pub fn peek(&self) -> Option<&T> {
+        self.items.first()
+    }
+
+    /// Removes every item and keeps the room reserved for them, so that a reused heap
+    /// allocates nothing.
+    ///
+    /// ```
+    /// use campion_graph::FourAryHeap;
+    ///
+    /// let mut heap = FourAryHeap::new();
+    /// heap.push(1);
+    /// heap.clear();
+    /// assert_eq!(heap.pop(), None);
+    /// ```
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
     /// Returns how many items the heap holds.
     pub(crate) fn len(&self) -> usize {
         self.items.len()

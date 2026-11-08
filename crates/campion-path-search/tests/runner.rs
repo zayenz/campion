@@ -12,13 +12,18 @@
 //!
 //! Between every pair of nodes of `negative-sp.dimacs`, the distances are, row by row,
 //! 0, −1, 1, ∞; ∞, 0, ∞, ∞; ∞, −2, 0, ∞; and 1, 0, 2, 0, whose finite entries sum to 1.
+//!
+//! In `tiny-sp.dimacs` the shortest path from the first node to node 3 takes edges 0 and
+//! 3, counting from zero, at distance 3, and node 4 is unreachable.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_graph::NodeId;
 use campion_graph::formats::sp;
-use campion_path_search::runner::{BellmanFord, BruteForce, DagPaths, Dijkstra, FloydWarshall, Johnson};
+use campion_path_search::runner::{
+    BellmanFord, BruteForce, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson,
+};
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
 const BYTES: &[u8] = include_bytes!("fixtures/tiny-sp.dimacs");
@@ -202,4 +207,61 @@ fn a_negative_cycle_is_infeasible_for_all_pairs() {
         assert_eq!(record.status, Status::Infeasible);
         assert_eq!(record.solution, None);
     }
+}
+
+#[test]
+fn the_hierarchy_finds_a_path_to_a_given_target() {
+    let adapter = ContractionHierarchy {
+        target: Some(NodeId::new(2)),
+        ..ContractionHierarchy::default()
+    };
+
+    let record = run(&adapter, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "path-search.contraction_hierarchy");
+    assert_eq!(record.solver.configuration["source"], "1");
+    assert_eq!(record.solver.configuration["target"], "3");
+    assert_eq!(record.costs.digits, 0);
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(3),
+            certificate: vec![0, 3],
+        })
+    );
+}
+
+#[test]
+fn an_unreachable_default_target_is_infeasible_for_the_hierarchy() {
+    let record = run(&ContractionHierarchy::default(), &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["source"], "1");
+    assert_eq!(record.solver.configuration["target"], "last");
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn the_hierarchy_refuses_a_negative_weight_and_an_unknown_target() {
+    let negative = run(
+        &ContractionHierarchy::default(),
+        &named_fixture("negative-sp"),
+        Limits::default(),
+    )
+    .unwrap_err();
+    assert!(
+        negative.to_string().ends_with("edge 2 has a negative weight"),
+        "{negative}"
+    );
+
+    let adapter = ContractionHierarchy {
+        target: Some(NodeId::new(8)),
+        ..ContractionHierarchy::default()
+    };
+    let unknown = run(&adapter, &fixture(), Limits::default()).unwrap_err();
+    assert!(
+        unknown.to_string().ends_with("the graph has 4 nodes and no node 8"),
+        "{unknown}"
+    );
 }

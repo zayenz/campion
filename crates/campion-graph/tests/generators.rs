@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use campion_graph::generators::{
-    GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, grid_network, path,
-    random_bipartite, random_dag, random_tree, ring_of_cliques, rooted_gnm, star,
+    GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, grid_digraph,
+    grid_network, path, random_bipartite, random_dag, random_tree, ring_of_cliques, rooted_gnm, star,
 };
 use campion_graph::{Digraph, Graph, NodeId, components, directed_bfs, two_colour};
 use campion_testkit::property_config;
@@ -427,6 +427,55 @@ fn a_rooted_gnm_handles_no_nodes_and_refuses_too_many_extra_edges() {
     assert_eq!(rooted_gnm(1, 0, 1).unwrap().edge_count(), 0);
     assert!(matches!(rooted_gnm(0, 1, 1), Err(GeneratorError::TooManyEdges { .. })));
     assert!(matches!(rooted_gnm(3, 7, 1), Err(GeneratorError::TooManyEdges { .. })));
+}
+
+#[test]
+fn a_grid_digraph_runs_each_grid_edge_forward_then_back() {
+    let digraph = grid_digraph(2, 3).unwrap();
+
+    assert_eq!(digraph.node_count(), 6);
+    assert_eq!(
+        pairs_of_digraph(&digraph),
+        [
+            (0, 1),
+            (1, 0),
+            (0, 3),
+            (3, 0),
+            (1, 2),
+            (2, 1),
+            (1, 4),
+            (4, 1),
+            (2, 5),
+            (5, 2),
+            (3, 4),
+            (4, 3),
+            (4, 5),
+            (5, 4),
+        ]
+    );
+}
+
+#[test]
+fn a_grid_digraph_with_no_cells_is_empty_and_counts_both_directions() {
+    let empty = Digraph::from_edges(0, &[], &[]).unwrap();
+    for (rows, columns) in [(0, 0), (0, u32::MAX), (u32::MAX, 0)] {
+        assert_eq!(grid_digraph(rows, columns).unwrap(), empty);
+    }
+    assert_eq!(grid_digraph(1, 1).unwrap().edge_count(), 0);
+    assert_eq!(
+        grid_digraph(u32::MAX, u32::MAX),
+        Err(GeneratorError::TooManyNodes {
+            requested: u64::from(u32::MAX) * u64::from(u32::MAX)
+        })
+    );
+    // One row of 2^30 + 1 nodes has 2^30 grid edges, within the limit, but twice as many arcs.
+    assert_eq!(
+        grid_digraph(1, (1 << 30) + 1),
+        Err(GeneratorError::TooManyEdges {
+            requested: 1 << 31,
+            limit: EDGE_LIMIT
+        })
+    );
 }
 
 #[test]

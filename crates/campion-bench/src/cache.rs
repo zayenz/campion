@@ -58,6 +58,7 @@ impl Cache {
             Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RootedDag(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::GridDigraph(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

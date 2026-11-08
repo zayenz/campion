@@ -42,8 +42,8 @@
 //! - `known` is optional, and [`Known`] defines it.
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
-//! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`
-//! or DIMACS `p max`. A change to either must update the manifests and their known
+//! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
+//! DIMACS `p max` or DIMACS `p sp`. A change to either must update the manifests and their known
 //! values in the same commit, and makes earlier results incomparable.
 
 use std::fs;
@@ -55,8 +55,8 @@ use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
 use campion_graph::formats::{asn, sp};
 use campion_graph::generators::{
-    RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, random_bipartite, random_dag, random_tree,
-    ring_of_cliques, rooted_gnm,
+    RandomBipartite, directed_gnm, fill_weights, gnm, grid_digraph, grid_network, random_bipartite, random_dag,
+    random_tree, ring_of_cliques, rooted_gnm,
 };
 use campion_graph::{Digraph, NodeId};
 use campion_pbqp::formats;
@@ -166,6 +166,8 @@ pub enum Source {
     /// A [`random_tree`] and a [`random_dag`] on the same nodes, with weights from
     /// [`fill_weights`], relabelled and shuffled.
     RootedDag(GeneratedRootedDag),
+    /// The output of [`grid_digraph`] with weights from [`fill_weights`].
+    GridDigraph(GeneratedGridDigraph),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -488,6 +490,36 @@ impl GeneratedGridNetwork {
     }
 }
 
+/// The seed and parameters of a [`grid_digraph`] with weights. Its shape has no
+/// randomness, so the seed is the weights' alone.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGridDigraph {
+    seed: u64,
+    rows: u32,
+    columns: u32,
+    min_weight: i64,
+    max_weight: i64,
+}
+
+impl GeneratedGridDigraph {
+    /// Generates the graph and returns its `p sp` file, or the reason the parameters give
+    /// no graph.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let sp::WeightedDigraph { graph, weights } = self.weighted_digraph()?;
+        let mut file = Vec::new();
+        sp::write(&graph, &weights, &mut file).expect("there is a weight per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    fn weighted_digraph(&self) -> Result<sp::WeightedDigraph, String> {
+        let graph = grid_digraph(self.rows, self.columns).map_err(|error| error.to_string())?;
+        let mut weights = vec![0; graph.edge_count() as usize];
+        fill_weights(&mut weights, self.min_weight..=self.max_weight, self.seed).map_err(|error| error.to_string())?;
+        Ok(sp::WeightedDigraph { graph, weights })
+    }
+}
+
 /// The seeds and parameters of a [`ring_of_cliques`] with weights. The graph, the
 /// cliques' weights and the bridges' weights have a seed each, because they would
 /// otherwise share one random stream.
@@ -564,7 +596,8 @@ mod tests {
     use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
-    use campion_path_search::runner::{BellmanFord, DagPaths, Dijkstra, FloydWarshall, Johnson};
+    use campion_path_search::contraction_hierarchy::{self, ContractionHierarchy as Hierarchy};
+    use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
     use campion_path_search::single_source::{self, ShortestPaths};
     use campion_path_search::{dag_paths, dijkstra, floyd_warshall, johnson};
     use campion_pbqp::runner::BruteForce;
@@ -1143,6 +1176,81 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_contraction_hierarchy_manifest_holds_checked_results() {
+        let name = "path-search-contraction-hierarchy";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = ContractionHierarchy::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+        let mut shortcut_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            let Source::GridDigraph(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            let source = NodeId::new(0);
+            let target = NodeId::new(graph.node_count() - 1);
+            let instance = single_source::Instance::directed(&graph, &weights, source).unwrap();
+            let edges: Vec<EdgeId> = solution
+                .certificate
+                .iter()
+                .map(|&edge| EdgeId::new(edge as u32))
+                .collect();
+            assert_eq!(
+                contraction_hierarchy::check_query(&instance, target, Some(cost), &edges),
+                Ok(()),
+                "{}",
+                entry.name
+            );
+
+            // A query on a hierarchy without shortcuts would be a plain search. Building the
+            // largest hierarchy a second time would double the test's time in a debug build.
+            if graph.node_count() <= 1000 {
+                let hierarchy = Hierarchy::build(&graph, &weights).unwrap();
+                assert!(hierarchy.shortcut_count() > 0, "{} has no shortcuts", entry.name);
+                shortcut_checks += 1;
+            }
+
+            match campion_path_search::brute_force::shortest_distances(&instance) {
+                Ok(oracle) => {
+                    assert_eq!(oracle[target.index()], cost, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyPathSteps) => {
+                    // A search that counts arcs rather than adding weights would miss a path
+                    // of more arcs than the fewest.
+                    let level = directed_bfs(&graph, source).levels[target.index()].unwrap();
+                    assert!(
+                        edges.len() > level as usize,
+                        "{} needs no path of more arcs",
+                        entry.name
+                    );
+                    search_checks += 1;
+                }
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        assert!(shortcut_checks > 1);
         fs::remove_dir_all(directory).unwrap();
     }
 
