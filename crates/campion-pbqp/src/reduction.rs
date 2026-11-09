@@ -792,6 +792,7 @@ mod tests {
         for (event, expected) in zip(events, graph.eliminations()) {
             let Recorded::NodeEliminated {
                 worker,
+                is_recomputation,
                 elimination,
                 domain,
                 produced,
@@ -800,6 +801,7 @@ mod tests {
                 unreachable!("only elimination events are kept");
             };
             prop_assert_eq!(*worker, WORKER);
+            prop_assert!(!is_recomputation);
             prop_assert_eq!(elimination, expected);
             prop_assert_eq!(domain, graph.domain(elimination.node));
             let edges: Vec<GraphEdge> = elimination
@@ -1028,6 +1030,7 @@ mod tests {
             .iter()
             .map(|elimination| Recorded::NodeEliminated {
                 worker: WORKER,
+                is_recomputation: false,
                 elimination: elimination.clone(),
                 domain: full_domain(2),
                 produced: Vec::new(),
@@ -1056,7 +1059,7 @@ mod tests {
         let ab = GraphEdge::new(0);
         assert!(!instance.metadata(instance.edges()[0].matrix()).is_constant);
         let mut graph = WorkingGraph::with_observer(&instance, WORKER, Recorder::default());
-        graph.remove_option(NodeId::new(1), 1, Reason::Decision);
+        graph.remove_option(NodeId::new(1), 1, Reason::ANY_DECISION);
 
         reduce(&mut graph).unwrap();
 
@@ -1234,7 +1237,7 @@ mod tests {
         let instance = determined_clique(vec![0, 1, INF, 0]);
         let mut graph = WorkingGraph::new(&instance);
         assert!(!graph.is_functional(entry(0, 0, Side::Second)));
-        graph.remove_option(NodeId::new(0), 0, Reason::Decision);
+        graph.remove_option(NodeId::new(0), 0, Reason::ANY_DECISION);
         let start = graph.mark();
 
         reduce(&mut graph).unwrap();

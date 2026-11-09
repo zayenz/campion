@@ -58,7 +58,9 @@ use buckets::Buckets;
 use feed::ChangeFeed;
 
 pub(crate) use elimination::{CreatedEdges, Elimination, EliminationRule};
-pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, ProducedEdges, Reason, WorkerId};
+pub(crate) use events::{
+    CostMove, DecisionId, Event, EventKind, NoObserver, Observer, ProducedEdges, Reason, WorkerId,
+};
 #[cfg(test)]
 pub(crate) use events::{Recorded, Recorder};
 pub(crate) use feed::{EdgeGeneration, GraphChange, HistoryToken};
@@ -234,12 +236,13 @@ pub(crate) struct Mark(usize);
 /// the bucket index of unary projection, which [`project_edge`] and
 /// [`refile`] change on the trail without an event, because the index
 /// describes costs rather than changing them. `Clone`
-/// copies the changeable state, the change feed and the observer, and shares
-/// the instance, the merged tables and the created matrices. A clone keeps the
-/// history token and edge generations of its original, so an engine stays
-/// with the graph it was built on.
+/// copies the changeable state, the change feed, the session settings and the
+/// observer, and shares the instance, the merged tables and the created
+/// matrices. A clone keeps the history token and edge generations of its
+/// original, so an engine stays with the graph it was built on.
 ///
-/// Equality compares graph state, not history: it ignores the change feed.
+/// Equality compares graph state, not history: it ignores the change feed and
+/// whether events are marked as recomputation.
 ///
 /// [`project_edge`]: Self::project_edge
 /// [`extend_edge`]: Self::extend_edge
@@ -296,6 +299,10 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     /// What the engine learns from the graph; not part of its state.
     feed: ChangeFeed,
     worker: WorkerId,
+    /// Whether the kernel's writes recompute a state that search reached
+    /// before, which every event carries. A session setting, like the
+    /// worker: neither trailed nor part of the graph's state.
+    is_recomputing: bool,
     observer: Obs,
 }
 
@@ -321,6 +328,7 @@ impl<C: PartialEq, Obs: PartialEq> PartialEq for WorkingGraph<'_, C, Obs> {
             trail,
             feed: _,
             worker,
+            is_recomputing: _,
             observer,
         } = self;
         *instance == other.instance
@@ -392,6 +400,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             trail: Vec::new(),
             feed: ChangeFeed::default(),
             worker,
+            is_recomputing: false,
             observer,
         }
     }
@@ -402,6 +411,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
 
     pub(crate) fn observer(&self) -> &Obs {
         &self.observer
+    }
+
+    /// Marks the events of the kernel's later writes as recomputation, or
+    /// stops doing so.
+    pub(crate) fn set_recomputing(&mut self, is_recomputing: bool) {
+        self.is_recomputing = is_recomputing;
     }
 
     pub(crate) fn node_count(&self) -> usize {
@@ -719,6 +734,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         // it cannot go through `emit`.
         self.observer.observe(Event {
             worker: self.worker,
+            is_recomputation: self.is_recomputing,
             kind: EventKind::NodeEliminated {
                 elimination: self.eliminations.last().expect("the entry was just pushed"),
                 domain: &self.domains[node.0],
@@ -929,6 +945,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     fn emit(&mut self, kind: EventKind<'_, C>) {
         self.observer.observe(Event {
             worker: self.worker,
+            is_recomputation: self.is_recomputing,
             kind,
         });
     }
@@ -1775,7 +1792,7 @@ mod tests {
                     let node = NodeId::new(node % instance.node_count());
                     let option = option % instance.domain_size(node);
                     let was_live = graph.domain(node).contains(option);
-                    prop_assert_eq!(graph.remove_option(node, option, Reason::Decision), was_live);
+                    prop_assert_eq!(graph.remove_option(node, option, Reason::ANY_DECISION), was_live);
                     prop_assert!(!graph.domain(node).contains(option));
                     if was_live {
                         pending.push(GraphChange::OptionRemoved { node, option });
@@ -1946,8 +1963,8 @@ mod tests {
         assert!(graph.remove_option(a, 2, Reason::InfiniteUnary));
         assert!(graph.remove_option(b, 0, Reason::InfiniteSupport { edge }));
         assert!(graph.remove_option(a, 1, Reason::Bound { top: 3 }));
-        assert!(graph.remove_option(b, 2, Reason::Decision));
-        assert!(!graph.remove_option(b, 2, Reason::Decision));
+        assert!(graph.remove_option(b, 2, Reason::ANY_DECISION));
+        assert!(!graph.remove_option(b, 2, Reason::ANY_DECISION));
         graph.disconnect(edge);
         let created = graph.create_edge(a, b, Matrix::new(3, 3, vec![0; 9]), Vec::new());
 
@@ -1975,13 +1992,14 @@ mod tests {
             removed(a, 2, Reason::InfiniteUnary, INF),
             removed(b, 0, Reason::InfiniteSupport { edge }, 1),
             removed(a, 1, Reason::Bound { top: 3 }, 1),
-            removed(b, 2, Reason::Decision, 1),
+            removed(b, 2, Reason::ANY_DECISION, 1),
             EventKind::EdgeDisconnected { edge },
             EventKind::EdgeCreated { edge: created },
         ]
         .map(|kind| {
             Recorded::Kernel(Event {
                 worker: WorkerId(7),
+                is_recomputation: false,
                 kind,
             })
         });
@@ -2000,8 +2018,8 @@ mod tests {
         graph.project_edge(edge, Side::First, 0, 2);
         graph.project_unary(a, 1);
         graph.refile(a);
-        graph.remove_option(a, 2, Reason::Decision);
-        graph.remove_option(a, 2, Reason::Decision);
+        graph.remove_option(a, 2, Reason::ANY_DECISION);
+        graph.remove_option(a, 2, Reason::ANY_DECISION);
         let middle = graph.mark();
         graph.extend_edge(edge, Side::Second, 1, 1);
         graph.disconnect(edge);
@@ -2037,21 +2055,21 @@ mod tests {
         let instance = build::<i64>(&[vec![0; 4], vec![0; 4]], &[]);
         let (a, b) = (NodeId::new(0), NodeId::new(1));
         let mut graph = WorkingGraph::new(&instance);
-        graph.remove_option(a, 0, Reason::Decision);
+        graph.remove_option(a, 0, Reason::ANY_DECISION);
         let start = graph.mark();
-        graph.remove_option(a, 1, Reason::Decision);
+        graph.remove_option(a, 1, Reason::ANY_DECISION);
         graph.mark_changes_delivered();
         let (delivered, history) = (graph.mark(), graph.history());
 
         // Undoing only pending changes keeps the history.
-        graph.remove_option(a, 2, Reason::Decision);
+        graph.remove_option(a, 2, Reason::ANY_DECISION);
         graph.undo_to(delivered);
         assert_eq!(graph.history(), history);
 
         // A different suffix of the same length after undoing a delivered
         // change does not.
         graph.undo_to(start);
-        graph.remove_option(b, 1, Reason::Decision);
+        graph.remove_option(b, 1, Reason::ANY_DECISION);
         assert_eq!(graph.mark(), delivered);
         assert_ne!(graph.history(), history);
         assert_eq!(
@@ -2183,7 +2201,7 @@ mod tests {
         let instance = build::<i64>(&[vec![0, 0]], &[]);
         let mut graph = WorkingGraph::new(&instance);
         let start = graph.mark();
-        graph.remove_option(NodeId::new(0), 1, Reason::Decision);
+        graph.remove_option(NodeId::new(0), 1, Reason::ANY_DECISION);
         let later = graph.mark();
 
         graph.undo_to(start);

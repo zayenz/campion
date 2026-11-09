@@ -1,0 +1,424 @@
+//! The search state that exact search strategies explore (D17).
+//!
+//! A [`SearchState`] owns a working graph, its propagation engine and the
+//! graph's private trail. Strategies change it only through its interface:
+//! they [`apply`](SearchState::apply) [`Decision`]s, run
+//! [`propagate`](SearchState::propagate), take [`Checkpoint`]s and
+//! [`undo_to`](SearchState::undo_to) them, and
+//! [`replay`](SearchState::replay) saved paths. They never hold raw trail
+//! marks.
+//!
+//! **Status.** Propagation ends [`Outcome::Stable`], [`Outcome::Failed`] or
+//! [`Outcome::Partial`] (state-restoration.md §5.1).
+//!
+//! - Decisions can be applied and propagation run while the state is stable,
+//!   or has decisions that no run has propagated yet. A failed state has
+//!   nothing left to propagate, and a partial one has dropped unfinished
+//!   work, so both refuse.
+//! - Only a stable or failed state can be checkpointed. A checkpoint taken
+//!   before decisions are propagated would lose them on undo, because the
+//!   run that took them in is undone too.
+//! - After a partial result, the state permits only [`undo_to`] a valid
+//!   earlier checkpoint. A state that propagated partially before any
+//!   checkpoint can only be dropped.
+//!
+//! **Checkpoints** belong to one state and name a point of its current
+//! history. Undoing to a checkpoint drops every later one, and replay drops
+//! those above the ancestor it starts from. A dropped checkpoint never becomes
+//! valid again, even when another history reaches the same trail length, and
+//! one state rejects another's checkpoints. The graph's history token does
+//! not serve here: it changes on every undo after a propagation, while a
+//! checkpoint stays valid for each return to it.
+//!
+//! **Cutoff.** Propagation prunes against an upper bound in the normalised
+//! scale, ∞ without an incumbent, through [`PruningTop`] with the configured
+//! f64 tolerance. The state remembers the cutoff, the tightest upper bound it
+//! has pruned with since the root, and each checkpoint remembers its own. A
+//! state pruned under a bound is sound under every tighter one, so
+//! propagation accepts a tighter bound and rejects a looser one, which replay
+//! serves by starting from an ancestor that the looser bound fits. Upper
+//! bounds are compared exactly. Assumptions are fixed for the state's
+//! lifetime; other assumptions need another state.
+//!
+//! [`undo_to`]: SearchState::undo_to
+
+mod decision;
+mod replay;
+
+use std::sync::Arc;
+
+pub(crate) use decision::Decision;
+
+use crate::model::{Instance, NodeId};
+use crate::propagation::{Classes, DEFAULT_EPSILON, Engine, Propagated, PruningTop, Stop};
+use crate::working::{DecisionId, Mark, NoObserver, Observer, WorkerId, WorkingGraph};
+
+// Parallel workers each own a search state (D12).
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<SearchState<'static, i64>>();
+    assert_send::<SearchState<'static, f64>>();
+};
+
+/// How a search state propagates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Settings {
+    /// The propagator classes that run.
+    pub(crate) classes: Classes,
+    /// The tolerance of f64 pruning against the upper bound.
+    pub(crate) epsilon: f64,
+}
+
+impl Settings {
+    /// Settings that run `classes` with the default f64 tolerance.
+    pub(crate) fn new(classes: Classes) -> Self {
+        Self {
+            classes,
+            epsilon: DEFAULT_EPSILON,
+        }
+    }
+}
+
+/// How propagation of a search state ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    /// Propagation reached its fixpoint.
+    Stable,
+    /// No assignment within the state costs less than the upper bound.
+    Failed,
+    /// A limit stopped propagation, which left sound but unfinished work.
+    Partial,
+}
+
+/// Why a search state refused an operation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum StateError<C> {
+    /// The state propagated partially, so only undo to an earlier checkpoint
+    /// is allowed.
+    Partial,
+    /// The state failed, so it takes no decisions and has nothing to
+    /// propagate.
+    Failed,
+    /// The state has decisions that no run has propagated yet.
+    Unpropagated,
+    /// The checkpoint belongs to another state, or undo or replay dropped it.
+    StaleCheckpoint,
+    /// The upper bound is above `in_force`, the cutoff that the state has
+    /// already pruned with.
+    RelaxedCutoff { in_force: C },
+    /// The decision targets a node that a reduction eliminated.
+    Eliminated { node: NodeId },
+}
+
+/// A point in the history of one search state, to which it can undo.
+#[derive(Debug, Clone)]
+pub(crate) struct Checkpoint {
+    owner: Arc<Owner>,
+    serial: u64,
+}
+
+/// The identity of a search state, which its checkpoints share.
+#[derive(Debug)]
+struct Owner;
+
+/// The status of a search state, which decides what it allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    /// Decisions were applied since the last run, and one of them may have
+    /// emptied a domain.
+    Pending {
+        has_empty_domain: bool,
+    },
+    Stable,
+    Failed,
+    Partial,
+}
+
+impl From<Outcome> for Status {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Stable => Status::Stable,
+            Outcome::Failed => Status::Failed,
+            Outcome::Partial => Status::Partial,
+        }
+    }
+}
+
+/// What a search state needs to undo to a checkpoint and resume from it.
+#[derive(Debug, Clone, Copy)]
+struct Record<C> {
+    serial: u64,
+    mark: Mark,
+    /// How many decisions, assumptions included, the state held.
+    decision_count: usize,
+    /// Whether the state was failed rather than stable.
+    is_failed: bool,
+    cutoff: C,
+}
+
+/// The working graph, engine and decisions of one search, with checkpoints
+/// into its history (D17, state-restoration.md §5.4).
+pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
+    graph: WorkingGraph<'a, C, Obs>,
+    engine: Engine<C>,
+    settings: Settings,
+    /// The start of the trail, from which replay rebuilds when no checkpoint
+    /// fits.
+    root: Mark,
+    /// The assumptions, then the decisions of the path.
+    decisions: Vec<Decision>,
+    assumption_count: usize,
+    status: Status,
+    /// The tightest upper bound that propagation has pruned with since the
+    /// root.
+    cutoff: C,
+    /// The valid checkpoints, oldest and so lowest serial first.
+    checkpoints: Vec<Record<C>>,
+    owner: Arc<Owner>,
+    next_serial: u64,
+    next_decision: u64,
+}
+
+impl<'a, C: PruningTop> SearchState<'a, C> {
+    /// Returns the unobserved search state of `instance` under `assumptions`,
+    /// which no run has propagated yet.
+    pub(crate) fn new(instance: &'a Instance<C>, settings: Settings, assumptions: &[Decision]) -> Self {
+        Self::with_observer(instance, settings, WorkerId::default(), NoObserver, assumptions)
+    }
+}
+
+impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
+    /// Returns the search state of `instance` under `assumptions` for
+    /// `worker`, whose graph sends its events to `observer`. No run has
+    /// propagated it yet.
+    pub(crate) fn with_observer(
+        instance: &'a Instance<C>,
+        settings: Settings,
+        worker: WorkerId,
+        observer: Obs,
+        assumptions: &[Decision],
+    ) -> Self {
+        let mut graph = WorkingGraph::with_observer(instance, worker, observer);
+        let root = graph.mark();
+        let engine = Engine::new(&mut graph, settings.classes);
+        let mut state = Self {
+            graph,
+            engine,
+            settings,
+            root,
+            decisions: Vec::new(),
+            assumption_count: assumptions.len(),
+            status: Status::Pending {
+                has_empty_domain: false,
+            },
+            cutoff: C::INFINITY,
+            checkpoints: Vec::new(),
+            owner: Arc::new(Owner),
+            next_serial: 0,
+            next_decision: 0,
+        };
+        // Replay's rebuild from the root repeats this order.
+        for &assumption in assumptions {
+            state.impose(assumption);
+        }
+        state
+    }
+
+    pub(crate) fn graph(&self) -> &WorkingGraph<'a, C, Obs> {
+        &self.graph
+    }
+
+    pub(crate) fn assumptions(&self) -> &[Decision] {
+        &self.decisions[..self.assumption_count]
+    }
+
+    /// Returns the decisions applied after the assumptions, oldest first.
+    pub(crate) fn path(&self) -> &[Decision] {
+        &self.decisions[self.assumption_count..]
+    }
+
+    /// Applies `decision`, and returns the id that each option it removed
+    /// carries as its reason. The next [`propagate`](Self::propagate) takes
+    /// it in, and fails if it emptied the node's domain.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node has no option with the decision's index.
+    pub(crate) fn apply(&mut self, decision: Decision) -> Result<DecisionId, StateError<C>> {
+        self.check_open()?;
+        let node = decision.node();
+        if self.graph.is_eliminated(node) {
+            return Err(StateError::Eliminated { node });
+        }
+        Ok(self.impose(decision))
+    }
+
+    /// Propagates until `stop` says to stop, pruning against `upper_bound`,
+    /// in the normalised scale, which becomes the cutoff if it is tighter.
+    ///
+    /// Refuses an upper bound above the cutoff, leaving the state unchanged.
+    pub(crate) fn propagate(&mut self, upper_bound: C, stop: Stop) -> Result<Outcome, StateError<C>> {
+        self.check_open()?;
+        if upper_bound > self.cutoff {
+            return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
+        }
+        Ok(self.run(upper_bound, stop))
+    }
+
+    /// Returns a checkpoint of the current point, which a stable or failed
+    /// state can take.
+    pub(crate) fn checkpoint(&mut self) -> Result<Checkpoint, StateError<C>> {
+        let is_failed = match self.status {
+            Status::Stable => false,
+            Status::Failed => true,
+            Status::Pending { .. } => return Err(StateError::Unpropagated),
+            Status::Partial => return Err(StateError::Partial),
+        };
+        let serial = self.next_serial;
+        self.next_serial += 1;
+        self.checkpoints.push(Record {
+            serial,
+            mark: self.graph.mark(),
+            decision_count: self.decisions.len(),
+            is_failed,
+            cutoff: self.cutoff,
+        });
+        Ok(Checkpoint {
+            owner: Arc::clone(&self.owner),
+            serial,
+        })
+    }
+
+    /// Returns the state exactly to `checkpoint`: its graph, decisions,
+    /// status and cutoff. Every later checkpoint becomes stale; `checkpoint`
+    /// stays valid.
+    pub(crate) fn undo_to(&mut self, checkpoint: &Checkpoint) -> Result<(), StateError<C>> {
+        let is_own = Arc::ptr_eq(&checkpoint.owner, &self.owner);
+        let index = self
+            .checkpoints
+            .binary_search_by_key(&checkpoint.serial, |record| record.serial)
+            .ok()
+            .filter(|_| is_own)
+            .ok_or(StateError::StaleCheckpoint)?;
+        self.restore(index);
+        Ok(())
+    }
+
+    /// Returns c₀ + c̃(a), the lower bound of the child that assigns `option`
+    /// to `node`, in the normalised scale.
+    pub(crate) fn child_bound(&self, node: NodeId, option: usize) -> C {
+        debug_assert!(
+            !self.graph.is_eliminated(node) && self.graph.domain(node).contains(option),
+            "a child bound is of a live option of a node that is not eliminated"
+        );
+        self.graph.constant().plus(self.graph.unary_cost(node, option))
+    }
+
+    /// Returns the exact cost of the explicitly assigned part, in the
+    /// normalised scale: the unary costs of the nodes that `Assign` decisions
+    /// and assumptions fix, in node order, then the costs of the instance
+    /// edges between two of them, in edge order. It is ∞ if two decisions
+    /// assign one node different options.
+    ///
+    /// It is computed from the instance's tables, never from c₀, which also
+    /// bounds the unassigned part.
+    pub(crate) fn prefix_cost(&self) -> C {
+        let instance = self.graph.instance();
+        let Some(assigned) = assigned_options(&self.decisions, instance.node_count()) else {
+            return C::INFINITY;
+        };
+        let nodes = assigned.iter().enumerate().filter_map(|(node, &option)| {
+            let costs = instance.vector(instance.node(NodeId::new(node)).costs());
+            option.map(|option| costs[option])
+        });
+        let edges = instance.edges().iter().filter_map(|edge| {
+            let row = assigned[edge.first().index()]?;
+            let col = assigned[edge.second().index()]?;
+            Some(instance.matrix(edge.matrix()).cost(row, col))
+        });
+        nodes.chain(edges).fold(C::ZERO, C::plus)
+    }
+
+    /// Returns an error unless the state takes decisions and propagation.
+    fn check_open(&self) -> Result<(), StateError<C>> {
+        match self.status {
+            Status::Pending { .. } | Status::Stable => Ok(()),
+            Status::Failed => Err(StateError::Failed),
+            Status::Partial => Err(StateError::Partial),
+        }
+    }
+
+    /// Imposes `decision` on the graph under a fresh id, adds it to the
+    /// decisions and returns the id.
+    fn impose(&mut self, decision: Decision) -> DecisionId {
+        let id = DecisionId::new(self.next_decision);
+        self.next_decision += 1;
+        let empties = decision.impose(&mut self.graph, id);
+        let had_empty_domain = matches!(self.status, Status::Pending { has_empty_domain: true });
+        self.decisions.push(decision);
+        self.status = Status::Pending {
+            has_empty_domain: had_empty_domain || empties,
+        };
+        id
+    }
+
+    /// Propagates until `stop` says to stop, pruning against `upper_bound`,
+    /// which is at most the cutoff, and sets the status from the result.
+    fn run(&mut self, upper_bound: C, stop: Stop) -> Outcome {
+        let outcome = match self.status {
+            // The engine may not notice a domain that a decision emptied.
+            Status::Pending { has_empty_domain: true } => Outcome::Failed,
+            _ => self.run_engine(upper_bound, stop),
+        };
+        self.status = outcome.into();
+        outcome
+    }
+
+    /// Runs the engine as [`run`](Self::run) does, and tightens the cutoff to
+    /// `upper_bound`.
+    fn run_engine(&mut self, upper_bound: C, stop: Stop) -> Outcome {
+        if upper_bound < self.cutoff {
+            self.cutoff = upper_bound;
+        }
+        let top = C::pruning_top(upper_bound, self.settings.epsilon);
+        match self.engine.run(&mut self.graph, stop, top) {
+            Err(_) => Outcome::Failed,
+            // With every node eliminated, propagation cannot wipe out.
+            Ok(_) if self.graph.constant() >= top => Outcome::Failed,
+            Ok(Propagated::Fixpoint) => Outcome::Stable,
+            Ok(Propagated::Stopped) => Outcome::Partial,
+        }
+    }
+
+    /// Undoes to the checkpoint record at `index`, and drops every later one.
+    fn restore(&mut self, index: usize) {
+        self.checkpoints.truncate(index + 1);
+        let record = self.checkpoints[index];
+        self.graph.undo_to(record.mark);
+        self.decisions.truncate(record.decision_count);
+        self.status = if record.is_failed {
+            Status::Failed
+        } else {
+            Status::Stable
+        };
+        self.cutoff = record.cutoff;
+    }
+}
+
+/// Returns the option that the `Assign` decisions among `decisions` give each
+/// of `node_count` nodes, or `None` if two give one node different options.
+fn assigned_options(decisions: &[Decision], node_count: usize) -> Option<Vec<Option<usize>>> {
+    let mut assigned = vec![None; node_count];
+    for &decision in decisions {
+        if let Decision::Assign { node, option } = decision {
+            match assigned[node.index()] {
+                Some(earlier) if earlier != option => return None,
+                _ => assigned[node.index()] = Some(option),
+            }
+        }
+    }
+    Some(assigned)
+}
+
+#[cfg(test)]
+mod tests;

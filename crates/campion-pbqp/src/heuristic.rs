@@ -45,7 +45,7 @@ use campion_core::{Cost, Outcome, Report, Solution, Statistics};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{Classes, Engine, Stop, Wipeout};
 use crate::reduction::{fold_into_neighbour, lowest, remove_infinite_unary};
-use crate::working::{Adjacent, Elimination, EliminationRule, Reason, WorkingGraph};
+use crate::working::{Adjacent, DecisionId, Elimination, EliminationRule, Reason, WorkingGraph};
 
 pub(crate) mod selection;
 
@@ -191,7 +191,7 @@ fn eliminate_every_node<C: Cost>(
         *rn_steps += 1;
         match timing {
             Timing::Late => decide_late(graph, node),
-            Timing::Early => decide_early(graph, node)?,
+            Timing::Early => decide_early(graph, node, DecisionId::new(*rn_steps))?,
         }
     }
 }
@@ -208,17 +208,17 @@ fn decide_late<C: Cost>(graph: &mut WorkingGraph<'_, C>, node: NodeId) {
 }
 
 /// Early-decision RN: removes every live option of `node` but the one that
-/// [`early_choice`] gives, folds each live edge into its neighbour as RI does
-/// and eliminates the node.
+/// [`early_choice`] gives, as the decision `id`, folds each live edge into its
+/// neighbour as RI does and eliminates the node.
 ///
 /// Returns a [`Wipeout`] if `node` or a neighbour has no live option left.
-fn decide_early<C: Cost>(graph: &mut WorkingGraph<'_, C>, node: NodeId) -> Result<(), Wipeout> {
+fn decide_early<C: Cost>(graph: &mut WorkingGraph<'_, C>, node: NodeId, id: DecisionId) -> Result<(), Wipeout> {
     remove_infinite_unary(graph, node)?;
     let used = adjacent_by_neighbour(graph, node);
     let chosen = early_choice(graph, node, &used);
     for option in 0..graph.domain(node).len() {
         if option != chosen {
-            graph.remove_option(node, option, Reason::Decision);
+            graph.remove_option(node, option, Reason::Decision { id });
         }
     }
     for &entry in &used {

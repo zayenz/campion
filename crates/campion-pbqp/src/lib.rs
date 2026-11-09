@@ -64,6 +64,10 @@ mod propagation;
 mod reduction;
 #[cfg(feature = "runner")]
 pub mod runner;
+#[allow(dead_code, reason = "DFS branch and bound (pbqp-026) is its first consumer")]
+mod search;
+#[cfg(test)]
+mod testing;
 #[allow(
     dead_code,
     reason = "search and proof logging build on the trail, the observer and its events"

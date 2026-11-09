@@ -58,14 +58,9 @@ use unary_projection::UnaryProjection;
 
 /// The default tolerance of f64 pruning against the upper bound (brief, open
 /// question 8).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "search will take the tolerance as a parameter")
-)]
 pub(crate) const DEFAULT_EPSILON: f64 = 1e-9;
 
 /// The `top` that a run of the [`Engine`] prunes against, for a cost type.
-#[cfg_attr(not(test), expect(dead_code, reason = "search will prune against its incumbent"))]
 pub(crate) trait PruningTop: Cost {
     /// Returns the `top` for the incumbent cost `upper_bound`, both in the
     /// normalised scale. On i64 it is the upper bound itself. On f64 it is
@@ -128,7 +123,10 @@ pub(crate) enum Stop {
     AtFixpoint,
     /// After this many steps, or at the fixpoint if that comes first. A step
     /// runs one propagator, so the budget counts work, not time (D18).
-    #[cfg_attr(not(test), expect(dead_code, reason = "search will bound propagation by a budget"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "search strategies will bound propagation by a budget")
+    )]
     AfterSteps(u64),
 }
 
@@ -225,6 +223,15 @@ impl<C: Cost> Engine<C> {
         self.clear();
         self.trusted = (result == Ok(Propagated::Fixpoint)).then(|| graph.history());
         result
+    }
+
+    /// Has the next run check every residual support it revises before
+    /// trusting it, as after an undo. Its result then depends only on the
+    /// graph and its arguments even on f64, where rounding can leave a
+    /// support that a trusting run skips a hair above zero, so that a
+    /// checking run moves that hair.
+    pub(crate) fn distrust_supports(&mut self) {
+        self.trusted = None;
     }
 
     fn propagate<Obs: Observer<C>>(
@@ -408,8 +415,8 @@ mod tests {
     use super::*;
     use crate::bitset::Bitset;
     use crate::certificate::Rejection;
-    use crate::generators::{Uniform, uniform};
     use crate::model::{Assignment, Instance, Matrix};
+    use crate::testing::{Priced, finite_assignments, generated, is_within_domains};
     use crate::working::{AtFirst, AtSecond, EventKind, Orientation, Reason, Recorded, Recorder, WorkerId};
 
     const INF: i64 = i64::MAX;
@@ -479,24 +486,6 @@ mod tests {
         },
     ];
 
-    /// Instances from [`uniform`] with many ∞ costs, small enough for brute
-    /// force, with each draw converted by `to_cost`. They have no parallel
-    /// edges.
-    fn generated<C: Cost>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
-        (1..=6_usize, 1..=4_usize, 0..=100_u32, 0..=40_u32, any::<u64>()).prop_map(
-            move |(nodes, max_options, edge_percent, forbidden_percent, seed)| {
-                let parameters = Uniform {
-                    nodes,
-                    max_options,
-                    edge_percent,
-                    forbidden_percent,
-                    max_magnitude: 5,
-                };
-                uniform(&parameters, seed, to_cost).unwrap()
-            },
-        )
-    }
-
     /// A drawn node and option, for a decision that removes the option.
     type Draw = (Index, Index);
 
@@ -515,7 +504,7 @@ mod tests {
             && graph.domain(node).count() > 1
             && is_allowed(node, option);
         is_decidable.then(|| {
-            graph.remove_option(node, option, Reason::Decision);
+            graph.remove_option(node, option, Reason::ANY_DECISION);
             (node, option)
         })
     }
@@ -586,52 +575,11 @@ mod tests {
         Ok(())
     }
 
-    /// An assignment of finite cost, with that cost in the normalised scale.
-    #[derive(Debug, Clone)]
-    struct Priced<C> {
-        assignment: Assignment,
-        cost: C,
-    }
-
-    /// Returns every assignment of `instance` whose cost is finite.
-    fn finite_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Priced<C>> {
-        let mut assignments = vec![Vec::new()];
-        for node in 0..instance.node_count() {
-            let options = instance.domain_size(NodeId::new(node));
-            assignments = assignments
-                .into_iter()
-                .flat_map(|prefix| {
-                    (0..options).map(move |option| {
-                        let mut assignment = prefix.clone();
-                        assignment.push(option);
-                        assignment
-                    })
-                })
-                .collect();
-        }
-        assignments
-            .into_iter()
-            .map(|assignment| Priced {
-                cost: instance.total_cost(&assignment).minus(instance.offset()),
-                assignment,
-            })
-            .filter(|priced| !priced.cost.is_infinite())
-            .collect()
-    }
-
     /// Returns the tops to prune against: ∞, and one above the optimum, if
     /// there is one, below which only the optimal assignments lie.
     fn tops(finite: &[Priced<i64>]) -> Vec<i64> {
         let optimum = finite.iter().map(|priced| priced.cost).min();
         [INF].into_iter().chain(optimum.map(|cost| cost + 1)).collect()
-    }
-
-    /// Returns whether every option of `assignment` is live in `graph`.
-    fn is_within_domains<C: Cost>(graph: &WorkingGraph<'_, C>, assignment: &[usize]) -> bool {
-        assignment
-            .iter()
-            .enumerate()
-            .all(|(node, &option)| graph.domain(NodeId::new(node)).contains(option))
     }
 
     /// Checks that every assignment in `finite` that costs less than `top`
@@ -793,7 +741,7 @@ mod tests {
         let mut engine = Engine::new(&mut graph, HARD);
         assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
 
-        graph.remove_option(node, 0, Reason::Decision);
+        graph.remove_option(node, 0, Reason::ANY_DECISION);
 
         assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Err(Wipeout { node }));
     }
@@ -817,7 +765,7 @@ mod tests {
         let mut engine = Engine::new(&mut graph, PROJECTIONS);
         let start = graph.mark();
         let mut repeat = |graph: &mut WorkingGraph<'_, i64>| {
-            graph.remove_option(a, 2, Reason::Decision);
+            graph.remove_option(a, 2, Reason::ANY_DECISION);
             crate::reduction::eliminate_degree_two(graph, x).unwrap();
             engine.run(graph, Stop::AtFixpoint, INF)
         };
@@ -849,7 +797,7 @@ mod tests {
         builder.add_edge(b, x, bx).unwrap();
         let instance = builder.build().unwrap();
         let decide_and_reduce = |graph: &mut WorkingGraph<'_, i64>, engine: &mut Engine<i64>| {
-            graph.remove_option(a, 2, Reason::Decision);
+            graph.remove_option(a, 2, Reason::ANY_DECISION);
             let created = crate::reduction::eliminate_degree_two(graph, x).unwrap();
             (created, engine.run(graph, Stop::AtFixpoint, INF))
         };
@@ -890,9 +838,9 @@ mod tests {
         // Removes option 0 of b, the residue of option 0 of a, and `padding`
         // options of c, which no edge joins.
         let decide = |graph: &mut WorkingGraph<'_, i64>, padding: usize| {
-            graph.remove_option(b, 0, Reason::Decision);
+            graph.remove_option(b, 0, Reason::ANY_DECISION);
             for option in 0..padding {
-                graph.remove_option(c, option, Reason::Decision);
+                graph.remove_option(c, option, Reason::ANY_DECISION);
             }
         };
         let (mut graph, mut engine) = propagated();
@@ -908,7 +856,7 @@ mod tests {
         decide(&mut graph, 0);
         let mut padding = 0;
         while graph.mark() < second_fixpoint {
-            graph.remove_option(c, padding, Reason::Decision);
+            graph.remove_option(c, padding, Reason::ANY_DECISION);
             padding += 1;
         }
         assert_eq!(graph.mark(), second_fixpoint);

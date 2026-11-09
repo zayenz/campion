@@ -35,6 +35,10 @@ impl<C> Observer<C> for NoObserver {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Event<'e, C> {
     pub(crate) worker: WorkerId,
+    /// Whether the write recomputes a state that search reached before, as
+    /// replaying a path does, so that statistics and proofs do not count it
+    /// as new exploration (state-restoration.md §5.4).
+    pub(crate) is_recomputation: bool,
     pub(crate) kind: EventKind<'e, C>,
 }
 
@@ -128,8 +132,27 @@ pub(crate) enum Reason<C> {
     /// c₀ plus the option's reparametrised unary cost reached `top`, the
     /// upper bound in force.
     Bound { top: C },
-    /// A branching decision or an assumption removed it.
-    Decision,
+    /// A branching decision or an assumption removed it. Every option that
+    /// one decision removes directly carries its id.
+    Decision { id: DecisionId },
+}
+
+/// Names one decision that search applied, so that the removals it made
+/// directly can be told apart from those of other decisions (D17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct DecisionId(u64);
+
+impl DecisionId {
+    pub(crate) fn new(id: u64) -> Self {
+        Self(id)
+    }
+}
+
+#[cfg(test)]
+impl<C> Reason<C> {
+    /// The reason of a removal by a test's decision, whose id does not
+    /// matter.
+    pub(crate) const ANY_DECISION: Self = Self::Decision { id: DecisionId(0) };
 }
 
 /// Keeps every event it receives, with the borrowed data copied.
@@ -147,6 +170,7 @@ pub(crate) enum Recorded<C: 'static> {
     /// edges copied, each as its endpoints and matrix.
     NodeEliminated {
         worker: WorkerId,
+        is_recomputation: bool,
         elimination: Elimination,
         domain: Bitset,
         produced: Vec<(NodeId, NodeId, Matrix<C>)>,
@@ -156,8 +180,18 @@ pub(crate) enum Recorded<C: 'static> {
 #[cfg(test)]
 impl<C: Clone + 'static> Observer<C> for Recorder<C> {
     fn observe(&mut self, event: Event<'_, C>) {
-        let worker = event.worker;
-        let kernel = |kind| Recorded::Kernel(Event { worker, kind });
+        let Event {
+            worker,
+            is_recomputation,
+            ..
+        } = event;
+        let kernel = |kind| {
+            Recorded::Kernel(Event {
+                worker,
+                is_recomputation,
+                kind,
+            })
+        };
         self.0.push(match event.kind {
             EventKind::CostMoved(cost_move) => kernel(EventKind::CostMoved(cost_move)),
             EventKind::OptionRemoved {
@@ -181,6 +215,7 @@ impl<C: Clone + 'static> Observer<C> for Recorder<C> {
                 produced,
             } => Recorded::NodeEliminated {
                 worker,
+                is_recomputation,
                 elimination: elimination.clone(),
                 domain: domain.clone(),
                 produced: produced
