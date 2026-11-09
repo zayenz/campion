@@ -188,7 +188,7 @@ pub(crate) fn eliminate_degree_two<C: Cost, Obs: Observer<C>>(
     let replaced = live_edge_between(graph, first, second);
     let matrix = degree_two_matrix(graph, node, used, replaced);
     let consumed: Vec<GraphEdge> = used.iter().map(|entry| entry.edge).chain(replaced).collect();
-    let produced = replace_edges(graph, &consumed, first, second, matrix);
+    let produced = replace_edges(graph, &consumed, first, second, matrix, node);
     graph.eliminate(Elimination {
         node,
         rule: EliminationRule::DegreeTwo {
@@ -312,7 +312,7 @@ pub(crate) fn merge_into_neighbour<C: Cost, Obs: Observer<C>>(
         let replaced = live_edge_between(graph, target, other);
         let matrix = merged_matrix(graph, target, &determined, entry, replaced);
         let consumed: Vec<GraphEdge> = [entry.edge].into_iter().chain(replaced).collect();
-        replace_edges(graph, &consumed, target.min(other), target.max(other), matrix);
+        replace_edges(graph, &consumed, target.min(other), target.max(other), matrix, node);
     }
     graph.eliminate(Elimination {
         node,
@@ -404,7 +404,8 @@ fn live_edge_between<C: Cost, Obs: Observer<C>>(
 
 /// Disconnects the live edges `consumed` and joins `first` and `second`, in
 /// id order, by a created edge with the normalised matrix `matrix`, which
-/// carries the sources of every consumed edge. Returns the created edge.
+/// carries the sources of every consumed edge and is derived from the node
+/// `eliminated`. Returns the created edge.
 ///
 /// The caller has folded the consumed edges' costs into `matrix`, or out of
 /// the graph, so that the cost it adds is the cost they take out.
@@ -414,6 +415,7 @@ fn replace_edges<C: Cost, Obs: Observer<C>>(
     first: NodeId,
     second: NodeId,
     matrix: Matrix<C>,
+    eliminated: NodeId,
 ) -> GraphEdge {
     let sources = consumed
         .iter()
@@ -422,7 +424,7 @@ fn replace_edges<C: Cost, Obs: Observer<C>>(
     for &edge in consumed {
         graph.disconnect(edge);
     }
-    graph.create_edge(first, second, matrix, sources)
+    graph.create_edge(first, second, matrix, sources, eliminated)
 }
 
 /// Removes the live options of `node` whose unary cost is ∞, which no cost

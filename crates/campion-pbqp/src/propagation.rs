@@ -457,7 +457,9 @@ mod tests {
     use crate::certificate::Rejection;
     use crate::model::{Assignment, Instance, Matrix};
     use crate::testing::{Priced, finite_assignments, generated, is_within_domains};
-    use crate::working::{AtFirst, AtSecond, EventKind, Orientation, Reason, Recorded, Recorder, WorkerId};
+    use crate::working::{
+        AtFirst, AtSecond, EdgeEvidence, EventKind, Explanation, Orientation, Reason, Recorded, Recorder, WorkerId,
+    };
 
     const INF: i64 = i64::MAX;
 
@@ -844,7 +846,7 @@ mod tests {
         let mut graph = WorkingGraph::new(&instance);
         let mut engine = Engine::new(&mut graph, PROJECTIONS);
         let start = graph.mark();
-        let unrelated = graph.create_edge(a, b, Matrix::new(3, 2, vec![5, 0, 0, 5, 2, 2]), Vec::new());
+        let unrelated = graph.create_edge(a, b, Matrix::new(3, 2, vec![5, 0, 0, 5, 2, 2]), Vec::new(), x);
         assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
         graph.undo_to(start);
 
@@ -855,6 +857,75 @@ mod tests {
         let mut reference_engine = Engine::new(&mut reference, PROJECTIONS);
         assert_eq!(result, decide_and_reduce(&mut reference, &mut reference_engine).1);
         assert_eq!(graph, reference);
+    }
+
+    /// RII on X, whose options 0 and 1 copy those of A and B, creates an edge
+    /// that allows only equal options of A and B, since option 2 of X is
+    /// removed first. Removing option 0 of B then leaves option 0 of A
+    /// without support across that edge. The kept explanation of that
+    /// removal must read the derived matrix and X's domain at elimination
+    /// after undo, after an unrelated edge reuses the index, and after the
+    /// graph is dropped.
+    #[test]
+    fn a_kept_explanation_outlives_undo_id_reuse_and_the_graph() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0_i64; 2]).unwrap();
+        let b = builder.add_node(vec![0_i64; 2]).unwrap();
+        let x = builder.add_node(vec![0_i64; 3]).unwrap();
+        let ax = builder.add_matrix(2, 3, vec![0, INF, 0, INF, 0, INF]).unwrap();
+        let bx = builder.add_matrix(2, 3, vec![0, INF, INF, INF, 0, 0]).unwrap();
+        builder.add_edge(a, x, ax).unwrap();
+        builder.add_edge(b, x, bx).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::with_observer(&instance, WorkerId::default(), Recorder::default());
+        let mut engine = Engine::new(&mut graph, HARD);
+        let start = graph.mark();
+        graph.remove_option(x, 2, Reason::ANY_DECISION);
+        let created = crate::reduction::eliminate_degree_two(&mut graph, x).unwrap();
+        graph.remove_option(b, 0, Reason::ANY_DECISION);
+        assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
+        let (inference, kept) = graph
+            .observer()
+            .0
+            .iter()
+            .find_map(|recorded| match recorded {
+                Recorded::Kernel(event) => match &event.kind {
+                    EventKind::OptionRemoved {
+                        node,
+                        option: 0,
+                        inference,
+                        explanation,
+                        ..
+                    } if *node == a => Some((*inference, explanation.clone())),
+                    _ => None,
+                },
+                Recorded::NodeEliminated { .. } => None,
+            })
+            .unwrap();
+
+        graph.undo_to(start);
+        let unrelated = Matrix::new(2, 2, vec![5, 0, 0, 5]);
+        let reused = graph.create_edge(a, b, unrelated.clone(), Vec::new(), x);
+        graph.remove_option(b, 1, Reason::ANY_DECISION);
+        drop(graph);
+
+        assert_eq!(reused, created);
+        let Explanation::InfiniteSupport(support) = kept else {
+            panic!("A loses option 0 for lack of support, not {kept:?}");
+        };
+        assert_eq!(support.partner, b);
+        assert_eq!(support.antecedents().collect::<Vec<_>>(), [0]);
+        let EdgeEvidence::Created(edge) = &support.edge else {
+            panic!("the support runs across the created edge");
+        };
+        assert_eq!(edge.endpoints(), (a, b));
+        assert_eq!(edge.matrix(), &Matrix::new(2, 2, vec![0, INF, INF, 0]));
+        assert_ne!(edge.matrix(), &unrelated);
+        let origin = edge.origin();
+        assert_eq!(origin.node, x);
+        assert_eq!(origin.domain.iter().collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(support.derived_at(), Some(origin.derived_at));
+        assert!(origin.derived_at <= inference);
     }
 
     /// Residues that edge projection found in a history that undo took back
@@ -927,31 +998,38 @@ mod tests {
         let mut run = |graph: &mut WorkingGraph<'_, i64, Recorder<i64>>, top| {
             assert_eq!(engine.run(graph, Stop::AtFixpoint, top), Ok(Propagated::Fixpoint));
         };
-        let removals = |graph: &WorkingGraph<'_, i64, Recorder<i64>>| -> Vec<(NodeId, usize, Reason<i64>)> {
-            let events = graph.observer().0.iter();
-            events
-                .filter_map(|recorded| match recorded {
-                    Recorded::Kernel(event) => match event.kind {
-                        EventKind::OptionRemoved {
-                            node, option, reason, ..
-                        } => Some((node, option, reason)),
-                        _ => None,
-                    },
-                    Recorded::NodeEliminated { .. } => None,
-                })
-                .collect()
-        };
+        let removals =
+            |graph: &WorkingGraph<'_, i64, Recorder<i64>>| -> Vec<(NodeId, usize, Explanation<'static, i64>)> {
+                let events = graph.observer().0.iter();
+                events
+                    .filter_map(|recorded| match recorded {
+                        Recorded::Kernel(event) => match &event.kind {
+                            EventKind::OptionRemoved {
+                                node,
+                                option,
+                                explanation,
+                                ..
+                            } => Some((*node, *option, explanation.clone())),
+                            _ => None,
+                        },
+                        Recorded::NodeEliminated { .. } => None,
+                    })
+                    .collect()
+            };
 
         run(&mut graph, INF);
         assert_eq!(graph.constant(), 3);
         assert_eq!(removals(&graph), []);
         run(&mut graph, 9);
-        assert_eq!(removals(&graph), [(a, 2, Reason::Bound { top: 9 })]);
+        assert_eq!(removals(&graph), [(a, 2, Explanation::Bound { top: 9 })]);
         run(&mut graph, 8);
 
         assert_eq!(
             removals(&graph),
-            [(a, 2, Reason::Bound { top: 9 }), (a, 1, Reason::Bound { top: 8 })]
+            [
+                (a, 2, Explanation::Bound { top: 9 }),
+                (a, 1, Explanation::Bound { top: 8 })
+            ]
         );
         assert!(graph.domain(b).count() == 2);
     }
@@ -1036,7 +1114,13 @@ mod tests {
                 if let Some((first, second)) = unjoined {
                     let instance = graph.instance();
                     let (rows, cols) = (instance.domain_size(first), instance.domain_size(second));
-                    graph.create_edge(first, second, Matrix::new(rows, cols, vec![1; rows * cols]), Vec::new());
+                    graph.create_edge(
+                        first,
+                        second,
+                        Matrix::new(rows, cols, vec![1; rows * cols]),
+                        Vec::new(),
+                        first,
+                    );
                 }
             }
             Ending::DegreeTwo => {

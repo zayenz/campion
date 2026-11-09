@@ -10,7 +10,7 @@ use crate::generators::{Uniform, uniform};
 use crate::model::Assignment;
 use crate::propagation::Rules;
 use crate::testing::{Priced, finite_assignments, generated, is_within_domains};
-use crate::working::{AtFirst, Elimination, EventKind, GraphEdge, Reason, Recorded, Recorder};
+use crate::working::{AtFirst, EdgeEvidence, Elimination, EventKind, Explanation, GraphEdge, Recorded, Recorder};
 
 const INF: i64 = i64::MAX;
 
@@ -416,15 +416,18 @@ fn prefix_cost_is_the_assigned_part_and_not_c0() {
     assert_eq!(contradictory.prefix_cost(), INF);
 }
 
-/// Returns the removals that `recorder` saw, with their reasons.
-fn removals(recorder: &[Recorded<i64>]) -> Vec<(NodeId, usize, Reason<i64>)> {
+/// Returns the removals that `recorder` saw, with their explanations.
+fn removals(recorder: &[Recorded<i64>]) -> Vec<(NodeId, usize, Explanation<'static, i64>)> {
     recorder
         .iter()
         .filter_map(|recorded| match recorded {
-            Recorded::Kernel(event) => match event.kind {
+            Recorded::Kernel(event) => match &event.kind {
                 EventKind::OptionRemoved {
-                    node, option, reason, ..
-                } => Some((node, option, reason)),
+                    node,
+                    option,
+                    explanation,
+                    ..
+                } => Some((*node, *option, explanation.clone())),
                 _ => None,
             },
             Recorded::NodeEliminated { .. } => None,
@@ -458,7 +461,7 @@ fn removals_made_by_one_decision_share_its_id() {
     assert_eq!(state.propagate(3, Stop::AtFixpoint), Ok(Outcome::Stable));
 
     let events = &state.graph().observer().0;
-    let by = |id| Reason::Decision { id };
+    let by = |id| Explanation::Decision { id };
     assert_ne!(assigned, removed);
     assert_eq!(
         removals(&events[..decided]),
@@ -469,7 +472,7 @@ fn removals_made_by_one_decision_share_its_id() {
             (b, 0, by(removed))
         ]
     );
-    assert_eq!(removals(&events[decided..]), [(b, 2, Reason::Bound { top: 3 })]);
+    assert_eq!(removals(&events[decided..]), [(b, 2, Explanation::Bound { top: 3 })]);
 }
 
 #[test]
@@ -497,9 +500,129 @@ fn events_emitted_during_replay_are_marked_as_recomputation() {
     let events = &state.graph().observer().0;
     assert!(!events[..explored].iter().any(is_recomputation));
     assert!(events[explored..replayed].iter().all(is_recomputation));
-    assert!(removals(&events[explored..replayed]).contains(&(a(), 0, Reason::Decision { id: DecisionId::new(2) })));
+    assert!(removals(&events[explored..replayed]).contains(&(
+        a(),
+        0,
+        Explanation::Assumption { id: DecisionId::new(2) }
+    )));
     assert!(replayed < events.len());
     assert!(!events[replayed..].iter().any(is_recomputation));
+}
+
+#[test]
+fn explanations_name_antecedents_order_and_scope() {
+    // Option 0 of Y costs ∞ only with option 0 of X, and option 2 of Z costs
+    // more than the upper bound.
+    let instance = build(
+        &[vec![0; 3], vec![0; 2], vec![0, 0, 5]],
+        &[(0, 1, 3, 2, vec![INF, 0, 0, 0, 0, 0])],
+    );
+    let (y, z) = (NodeId::new(1), NodeId::new(2));
+    let mut state = SearchState::with_observer(
+        &instance,
+        Settings::new(NO_REDUCTIONS),
+        WorkerId::default(),
+        Recorder::default(),
+        &[Decision::Assign { node: x(), option: 0 }],
+    );
+
+    assert_eq!(state.propagate(3, Stop::AtFixpoint), Ok(Outcome::Stable));
+
+    let removals: Vec<_> = state
+        .graph()
+        .observer()
+        .0
+        .iter()
+        .filter_map(|recorded| match recorded {
+            Recorded::Kernel(event) => match &event.kind {
+                EventKind::OptionRemoved {
+                    node,
+                    option,
+                    inference,
+                    explanation,
+                    ..
+                } => Some(((*node, *option), *inference, explanation.clone())),
+                _ => None,
+            },
+            Recorded::NodeEliminated { .. } => None,
+        })
+        .collect();
+    let find = |literal| removals.iter().find(|(removed, ..)| *removed == literal).unwrap();
+    let assumed = [find((x(), 1)), find((x(), 2))];
+    for (_, _, explanation) in assumed {
+        assert!(matches!(explanation, Explanation::Assumption { .. }));
+        assert!(explanation.scope().is_assumed);
+    }
+    let (_, inference, explanation) = find((y, 0));
+    let Explanation::InfiniteSupport(support) = explanation else {
+        panic!("Y loses option 0 for lack of support, not {explanation:?}");
+    };
+    assert_eq!(support.partner, x());
+    assert_eq!(support.edge, EdgeEvidence::Setup(GraphEdge::new(0)));
+    assert_eq!(support.antecedents().collect::<Vec<_>>(), [1, 2]);
+    assert!(assumed.iter().all(|(_, antecedent, _)| antecedent < inference));
+    assert_eq!(explanation.scope().cutoff, INF);
+    assert!(!explanation.scope().is_assumed);
+    let (_, _, bound) = find((z, 2));
+    assert_eq!(*bound, Explanation::Bound { top: 3 });
+    assert_eq!(bound.scope().cutoff, 3);
+}
+
+#[test]
+fn decision_levels_open_only_at_decisions() {
+    let instance = build(&[vec![0; 3], vec![0; 3], vec![0, 0, 5]], &[]);
+    let b = NodeId::new(1);
+    let assumption = Decision::Remove { node: x(), option: 0 };
+    let first = Decision::Remove { node: a(), option: 0 };
+    let second = Decision::Remove { node: b, option: 1 };
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[assumption]);
+    let start = state.level();
+    assert_eq!(start.depth, 0);
+
+    // Propagation and checkpoints open no level, not even under a tighter
+    // bound.
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    let loose = state.checkpoint().unwrap();
+    state.propagate(4, Stop::AtFixpoint).unwrap();
+    let tight = state.checkpoint().unwrap();
+    assert_eq!([state.level(), loose.level(), tight.level()], [start; 3]);
+
+    // Each decision opens one, and undo returns to the checkpoint's.
+    let ids = [state.apply(first).unwrap()];
+    state.propagate(4, Stop::AtFixpoint).unwrap();
+    let decided = state.checkpoint().unwrap();
+    let ids = [ids[0], state.apply(second).unwrap()];
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(decided.level(), DecisionLevel { depth: 1, ..start });
+    assert_eq!(state.level(), DecisionLevel { depth: 2, ..start });
+    state.propagate(4, Stop::AtFixpoint).unwrap();
+    state.undo_to(&decided).unwrap();
+    assert_eq!(state.level(), decided.level());
+    state.undo_to(&tight).unwrap();
+    assert_eq!(state.level(), start);
+
+    // A fork starts a new history, in which its path is level 0.
+    state.apply(first).unwrap();
+    state.propagate(4, Stop::AtFixpoint).unwrap();
+    let mut fork = state.fork(WorkerId(1), NoObserver).unwrap();
+    assert_eq!(fork.level().depth, 0);
+    assert_ne!(fork.level().history, start.history);
+    assert_eq!(fork.checkpoint().unwrap().level(), fork.level());
+    fork.apply(second).unwrap();
+    assert_eq!(fork.level().depth, 1);
+
+    // Replay starts a new history at level 0, even with no decision left to
+    // impose, and a checkpoint it keeps still undoes to its own level.
+    let kept = state.checkpoint().unwrap();
+    for path in [&[first, second][..], &[first]] {
+        let before = state.level();
+        state.replay(path, 4, Stop::AtFixpoint).unwrap();
+        assert_eq!(state.level().depth, 0);
+        assert_ne!(state.level().history, before.history);
+        assert_ne!(state.level().history, kept.level().history);
+        state.undo_to(&kept).unwrap();
+        assert_eq!(state.level(), DecisionLevel { depth: 1, ..start });
+    }
 }
 
 #[test]

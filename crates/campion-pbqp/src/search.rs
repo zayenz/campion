@@ -52,6 +52,28 @@
 //! and a bound above the cutoff in force at the fork. A fork of a failed state
 //! stays failed.
 //!
+//! **Decision levels.** A [`DecisionLevel`] is a local history and a depth in
+//! it. Only a branching decision opens a level: each successful
+//! [`apply`](SearchState::apply) adds one to the depth. The assumptions lie at
+//! depth 0 of a new state's first history. Propagation and checkpoints never
+//! change the level, and a checkpoint records the level it was taken at, so
+//! snapshot and materialisation points are not levels. Undo returns to the
+//! checkpoint's level. A fork starts a new local history at depth 0, so the
+//! path it inherits is its level 0. Batched [`replay`](SearchState::replay)
+//! cannot recover the levels of the search it repeats, so it also starts a
+//! new local history at depth 0 and claims no levels; a checkpoint it keeps
+//! still undoes to its own level. Levels compare only within one state, as
+//! checkpoints do (state-restoration.md §5.6).
+//!
+//! **Conflict analysis.** Every removal carries an
+//! [`Explanation`](crate::working::Explanation) of what it rests on, ordered
+//! by its [`InferenceId`](crate::working::InferenceId), and the guard of its
+//! step: the cutoff it was derived under and whether it rests on the
+//! assumptions. Learning is later research (D17). A future full-path nogood
+//! holds only under the state's assumptions and at cutoffs at or below the
+//! one it was derived under, so it must carry both as guards (D12,
+//! state-restoration.md §5.6).
+//!
 //! [`undo_to`]: SearchState::undo_to
 
 mod decision;
@@ -67,7 +89,7 @@ pub(crate) use incumbent::{AtomicCost, Incumbent};
 
 use crate::model::{Instance, NodeId};
 use crate::propagation::{Classes, DEFAULT_EPSILON, Engine, Propagated, PruningTop, Stop};
-use crate::working::{DecisionId, Mark, NoObserver, Observer, WorkerId, WorkingGraph};
+use crate::working::{DecisionId, Mark, NoObserver, Observer, Reason, WorkerId, WorkingGraph};
 
 // Parallel workers each own a search state (D12).
 const _: () = {
@@ -134,7 +156,34 @@ pub(crate) enum StateError<C> {
 pub(crate) struct Checkpoint {
     owner: Arc<Owner>,
     serial: u64,
+    level: DecisionLevel,
 }
+
+impl Checkpoint {
+    /// Returns the decision level that the state was at when it took the
+    /// checkpoint, and returns to on undo.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "a levelled implication log is its first consumer")
+    )]
+    pub(crate) fn level(&self) -> DecisionLevel {
+        self.level
+    }
+}
+
+/// The decision level of a search state: how many branching decisions it has
+/// applied in its current local history (see the module documentation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DecisionLevel {
+    pub(crate) history: LocalHistory,
+    pub(crate) depth: usize,
+}
+
+/// Names one local history of a search state: its start, a fork, or a
+/// replay. Each state numbers its own, continuing its parent's numbering
+/// after a fork, so sibling forks can share numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LocalHistory(u64);
 
 /// The identity of a search state, which its checkpoints share.
 #[derive(Debug)]
@@ -188,6 +237,7 @@ struct Record<C> {
     /// Whether the state was failed rather than stable.
     is_failed: bool,
     cutoff: C,
+    level: DecisionLevel,
 }
 
 /// The working graph, engine and decisions of one search, with checkpoints
@@ -209,6 +259,8 @@ pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
     owner: Arc<Owner>,
     next_serial: u64,
     next_decision: u64,
+    level: DecisionLevel,
+    next_history: u64,
 }
 
 impl<'a, C: PruningTop> SearchState<'a, C> {
@@ -255,6 +307,11 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             owner: Arc::new(Owner),
             next_serial: 0,
             next_decision: 0,
+            level: DecisionLevel {
+                history: LocalHistory(0),
+                depth: 0,
+            },
+            next_history: 1,
         };
         // Replay's rebuild from the root repeats this order.
         for &assumption in assumptions {
@@ -283,9 +340,18 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         &self.decisions[self.assumption_count..]
     }
 
-    /// Applies `decision`, and returns the id that each option it removed
-    /// carries as its reason. The next [`propagate`](Self::propagate) takes
-    /// it in, and fails if it emptied the node's domain.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "a levelled implication log is its first consumer")
+    )]
+    pub(crate) fn level(&self) -> DecisionLevel {
+        self.level
+    }
+
+    /// Applies `decision`, which opens the next decision level, and returns
+    /// the id that each option it removed carries as its reason. The next
+    /// [`propagate`](Self::propagate) takes it in, and fails if it emptied
+    /// the node's domain.
     ///
     /// # Panics
     ///
@@ -296,7 +362,9 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         if self.graph.is_eliminated(node) {
             return Err(StateError::Eliminated { node });
         }
-        Ok(self.impose(decision))
+        let id = self.impose(decision);
+        self.level.depth += 1;
+        Ok(id)
     }
 
     /// Propagates until `stop` says to stop, pruning against `upper_bound`,
@@ -312,7 +380,8 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     }
 
     /// Returns a checkpoint of the current point, which a stable or failed
-    /// state can take.
+    /// state can take. The checkpoint records the decision level and opens
+    /// none.
     pub(crate) fn checkpoint(&mut self) -> Result<Checkpoint, StateError<C>> {
         self.check_settled()?;
         let is_failed = self.status == Status::Failed;
@@ -324,10 +393,12 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             decision_count: self.decisions.len(),
             is_failed,
             cutoff: self.cutoff,
+            level: self.level,
         });
         Ok(Checkpoint {
             owner: Arc::clone(&self.owner),
             serial,
+            level: self.level,
         })
     }
 
@@ -336,7 +407,8 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// failed state can fork.
     ///
     /// The fork has the state's graph, path, status and cutoff, an engine of
-    /// its own with empty queues, and no checkpoints. Neither state's later
+    /// its own with empty queues, and no checkpoints. It starts a new local
+    /// history at decision level 0. Neither state's later
     /// changes, undo or drop reach the other. Session services are rebound,
     /// never copied: the incumbent and statistics join the arguments when
     /// search adds them.
@@ -373,12 +445,17 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             next_serial: 0,
             // Decision ids stay unique along the fork's path.
             next_decision: self.next_decision,
+            level: DecisionLevel {
+                history: LocalHistory(self.next_history),
+                depth: 0,
+            },
+            next_history: self.next_history + 1,
         })
     }
 
     /// Returns the state exactly to `checkpoint`: its graph, decisions,
-    /// status and cutoff. Every later checkpoint becomes stale; `checkpoint`
-    /// stays valid.
+    /// status, cutoff and decision level. Every later checkpoint becomes
+    /// stale; `checkpoint` stays valid.
     pub(crate) fn undo_to(&mut self, checkpoint: &Checkpoint) -> Result<(), StateError<C>> {
         let is_own = Arc::ptr_eq(&checkpoint.owner, &self.owner);
         let index = self
@@ -449,12 +526,18 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         }
     }
 
-    /// Imposes `decision` on the graph under a fresh id, adds it to the
-    /// decisions and returns the id.
+    /// Imposes `decision` on the graph under a fresh id, as an assumption if
+    /// the state holds fewer decisions than it has assumptions, adds it to
+    /// the decisions and returns the id.
     fn impose(&mut self, decision: Decision) -> DecisionId {
         let id = DecisionId::new(self.next_decision);
         self.next_decision += 1;
-        let empties = decision.impose(&mut self.graph, id);
+        let reason = if self.decisions.len() < self.assumption_count {
+            Reason::Assumption { id }
+        } else {
+            Reason::Decision { id }
+        };
+        let empties = decision.impose(&mut self.graph, reason);
         let had_empty_domain = matches!(self.status, Status::Pending { has_empty_domain: true });
         self.decisions.push(decision);
         self.status = Status::Pending {
@@ -503,6 +586,16 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             Status::Stable
         };
         self.cutoff = record.cutoff;
+        self.level = record.level;
+    }
+
+    /// Starts a new local history at decision level 0.
+    fn start_local_history(&mut self) {
+        self.level = DecisionLevel {
+            history: LocalHistory(self.next_history),
+            depth: 0,
+        };
+        self.next_history += 1;
     }
 }
 

@@ -3,7 +3,7 @@
 use campion_core::Cost;
 
 use crate::model::NodeId;
-use crate::working::{DecisionId, Observer, Reason, WorkingGraph};
+use crate::working::{Observer, Reason, WorkingGraph};
 
 /// A constraint on one node's option, which search applies as a branching
 /// decision or an assumption.
@@ -37,7 +37,7 @@ impl Decision {
     }
 
     /// Removes every live option of the decision's node that the decision
-    /// does not permit, each with the reason of decision `id`, and returns
+    /// does not permit, each for `reason`, and returns
     /// whether the node has no live option left. Imposing a decision twice
     /// removes nothing the second time.
     ///
@@ -47,14 +47,14 @@ impl Decision {
     pub(super) fn impose<C: Cost, Obs: Observer<C>>(
         self,
         graph: &mut WorkingGraph<'_, C, Obs>,
-        id: DecisionId,
+        reason: Reason<C>,
     ) -> bool {
         let (Decision::Assign { node, option } | Decision::Remove { node, option }) = self;
         let options = graph.domain(node).len();
         assert!(option < options, "{node:?} has no option {option}");
         for other in 0..options {
             if !self.permits(other) {
-                graph.remove_option(node, other, Reason::Decision { id });
+                graph.remove_option(node, other, reason);
             }
         }
         graph.domain(node).count() == 0

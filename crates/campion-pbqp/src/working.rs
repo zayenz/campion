@@ -30,6 +30,17 @@
 //! edge joins a pair of nodes. Each kernel write emits a typed [`Event`] to the
 //! graph's [`Observer`] (D19).
 //!
+//! Every removal of an option gets the next [`InferenceId`], which undo never
+//! hands out again, and its event carries an [`Explanation`] of what it rests
+//! on (D17, state-restoration.md §5.6). The kernel builds explanations only
+//! for an active observer. An explanation borrows its evidence from the graph,
+//! and an observer that keeps it takes owned handles to the evidence. Evidence
+//! outlives the graph state: setup edge indices are never reused, and each
+//! created edge's record is immutable and keeps its matrix and its
+//! [`Origin`], the eliminated node and that node's domain, so a kept
+//! explanation still reads them after undo, after the edge's index is reused
+//! and after the graph is dropped.
+//!
 //! Edge matrices are read through an [`Orientation`], a zero-sized type that
 //! lets one kernel serve both endpoints of the stored matrix. Callers dispatch
 //! once on an adjacency entry's [`Side`]:
@@ -41,6 +52,7 @@
 //! }
 //! ```
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::iter::zip;
 use std::marker::PhantomData;
@@ -57,17 +69,17 @@ use crate::model::{EdgeId, Instance, Matrix, MatrixId, NodeId};
 mod buckets;
 mod elimination;
 mod events;
+mod explanation;
 mod feed;
 
 use buckets::Buckets;
 use feed::ChangeFeed;
 
 pub(crate) use elimination::{CreatedEdges, Elimination, EliminationRule};
-pub(crate) use events::{
-    CostMove, DecisionId, Event, EventKind, NoObserver, Observer, ProducedEdges, Reason, WorkerId,
-};
+pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, ProducedEdges, WorkerId};
 #[cfg(test)]
 pub(crate) use events::{Recorded, Recorder};
+pub(crate) use explanation::{DecisionId, EdgeEvidence, Explanation, InferenceId, Reason, Support};
 pub(crate) use feed::{EdgeGeneration, GraphChange, HistoryToken};
 
 // Parallel workers each own a working graph (D12).
@@ -246,8 +258,8 @@ pub(crate) struct Mark(usize);
 /// graph without history, for another worker and observer. The test-only
 /// `Clone` is an exact copy, history and observer included.
 ///
-/// Equality compares graph state, not history: it ignores the change feed and
-/// whether events are marked as recomputation.
+/// Equality compares graph state, not history: it ignores the change feed,
+/// the next inference id and whether events are marked as recomputation.
 ///
 /// [`project_edge`]: Self::project_edge
 /// [`extend_edge`]: Self::extend_edge
@@ -305,6 +317,9 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     trail: Vec<Change<C>>,
     /// What the engine learns from the graph; not part of its state.
     feed: ChangeFeed,
+    /// The id of the next removal. History, like the feed: undo does not
+    /// take it back, so no id is handed out twice.
+    next_inference: InferenceId,
     worker: WorkerId,
     /// Whether the kernel's writes recompute a state that search reached
     /// before, which every event carries. A session setting, like the
@@ -334,6 +349,7 @@ impl<C: PartialEq, Obs: PartialEq> PartialEq for WorkingGraph<'_, C, Obs> {
             eliminated,
             trail,
             feed: _,
+            next_inference: _,
             worker,
             is_recomputing: _,
             observer,
@@ -406,6 +422,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             eliminated: Bitset::new(instance.node_count()),
             trail: Vec::new(),
             feed: ChangeFeed::default(),
+            next_inference: InferenceId::FIRST,
             worker,
             is_recomputing: false,
             observer,
@@ -422,8 +439,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// mean the same in both graphs until either changes. It shares the
     /// instance, the merged tables and the immutable created-edge records.
     /// Its trail starts empty, so it cannot undo past the fork, and its change
-    /// feed has no pending changes and a history of its own. Forking emits no
-    /// events.
+    /// feed has no pending changes and a history of its own. It continues the
+    /// graph's inference ids. Forking emits no events.
     pub(crate) fn fork<Fob: Observer<C>>(&self, worker: WorkerId, observer: Fob) -> WorkingGraph<'a, C, Fob> {
         // Destructured in full, so that a new field cannot be left out.
         let Self {
@@ -444,6 +461,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             eliminated,
             trail: _,
             feed,
+            next_inference,
             worker: _,
             is_recomputing: _,
             observer: _,
@@ -466,6 +484,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             eliminated: eliminated.clone(),
             trail: Vec::new(),
             feed: feed.fork(),
+            next_inference: *next_inference,
             worker,
             is_recomputing: false,
             observer,
@@ -670,7 +689,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     }
 
     /// Removes `option` from the live options of `node` for `reason`, and
-    /// returns whether it was live. The domain may become empty.
+    /// returns whether it was live. The domain may become empty. The removal
+    /// gets the next [`InferenceId`], and its event explains `reason`.
     ///
     /// # Panics
     ///
@@ -684,12 +704,30 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.feed
             .record(self.trail.len(), GraphChange::OptionRemoved { node, option });
         self.trail.push(Change::OptionRemoved { node, option });
-        self.emit(EventKind::OptionRemoved {
-            node,
-            option,
-            reason,
-            constant: self.constant,
-            unary: self.unary_cost(node, option),
+        let inference = self.next_inference;
+        self.next_inference = inference.next();
+        if !self.observer.is_active() {
+            return true;
+        }
+        let (constant, unary) = (self.constant, self.unary_cost(node, option));
+        // The explanation borrows the edge tables, so the event cannot go
+        // through `emit`.
+        let tables = EdgeTables {
+            instance: self.instance,
+            merged: &self.merged,
+            created: &self.created,
+        };
+        self.observer.observe(Event {
+            worker: self.worker,
+            is_recomputation: self.is_recomputing,
+            kind: EventKind::OptionRemoved {
+                node,
+                option,
+                inference,
+                explanation: tables.explanation(node, option, reason),
+                constant,
+                unary,
+            },
         });
         true
     }
@@ -719,9 +757,11 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// costs it carries. Returns the edge.
     ///
     /// This adds the matrix to the cost of every assignment, so the caller
-    /// takes the same cost out, as a reduction does when it eliminates a node
-    /// and replaces its edges. The matrix lives in the graph's arena until
-    /// undo releases it.
+    /// takes the same cost out, as a reduction does when it eliminates the
+    /// node `eliminated` and replaces its edges. The edge's [`Origin`] records
+    /// that node, its live options now, which are those it is eliminated with,
+    /// and the next inference id. The matrix lives in the graph's arena until
+    /// undo releases it, and as long as an explanation keeps it.
     ///
     /// # Panics
     ///
@@ -735,6 +775,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         second: NodeId,
         matrix: Matrix<C>,
         mut sources: Vec<EdgeId>,
+        eliminated: NodeId,
     ) -> GraphEdge {
         assert!(first < second, "a created edge joins a node to a later one");
         assert!(
@@ -752,11 +793,18 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         sources.sort();
         let edge = GraphEdge(self.edge_count());
         let metadata = MatrixMetadata::of(&matrix);
-        self.created.push(Arc::new(EdgeRecord {
-            first,
-            second,
-            matrix: OwnedMatrix { matrix, metadata },
-            sources,
+        self.created.push(Arc::new(CreatedEdge {
+            edge: EdgeRecord {
+                first,
+                second,
+                matrix: OwnedMatrix { matrix, metadata },
+                sources,
+            },
+            origin: Origin {
+                node: eliminated,
+                domain: self.domains[eliminated.0].clone(),
+                derived_at: self.next_inference,
+            },
         }));
         let span = push_zero_deltas(&mut self.deltas, self.instance, first, second);
         self.delta_spans.push(span);
@@ -981,32 +1029,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Returns the endpoints, sources and normalised matrix of `edge`, from
     /// the setup edges or the created ones.
     fn view(&self, edge: GraphEdge) -> EdgeView<'_, C> {
-        let setup = self.merged.edges.len();
-        if edge.0 >= setup {
-            let record = &self.created[edge.0 - setup];
-            return EdgeView {
-                first: record.first,
-                second: record.second,
-                sources: &record.sources,
-                matrix: &record.matrix.matrix,
-                metadata: &record.matrix.metadata,
-            };
-        }
-        let record = &self.merged.edges[edge.0];
-        let (matrix, metadata) = match record.matrix {
-            MatrixRef::Instance(id) => (self.instance.matrix(id), self.instance.metadata(id)),
-            MatrixRef::Merged(index) => {
-                let sum = &self.merged.sums[index];
-                (&sum.matrix, &sum.metadata)
-            }
+        let tables = EdgeTables {
+            instance: self.instance,
+            merged: &self.merged,
+            created: &self.created,
         };
-        EdgeView {
-            first: record.first,
-            second: record.second,
-            sources: &record.sources,
-            matrix,
-            metadata,
-        }
+        tables.view(edge)
     }
 
     fn emit(&mut self, kind: EventKind<'_, C>) {
@@ -1052,9 +1080,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// is zero again.
     fn remove_created_edge(&mut self) {
         let edge = GraphEdge(self.edge_count() - 1);
-        let record = self.created.pop().expect("each created edge is in the arena");
+        let created = self.created.pop().expect("each created edge is in the arena");
         self.feed.remove_created_edge();
-        for node in [record.first, record.second] {
+        let (first, second) = created.endpoints();
+        for node in [first, second] {
             let entry = self.adjacency[node.0].pop();
             debug_assert_eq!(entry.map(|entry| entry.edge), Some(edge), "a created edge is last");
         }
@@ -1344,8 +1373,140 @@ struct MergedEdges<C> {
     sums: Vec<OwnedMatrix<C>>,
 }
 
-/// An edge that a reduction created, which owns its matrix.
-type CreatedEdge<C> = EdgeRecord<OwnedMatrix<C>>;
+/// An edge that a reduction created: its record, which owns its matrix, and
+/// its origin. Immutable, and shared by every graph and explanation that
+/// holds it, so it lives as long as the longest of them.
+#[derive(Debug, PartialEq)]
+pub(crate) struct CreatedEdge<C> {
+    edge: EdgeRecord<OwnedMatrix<C>>,
+    origin: Origin,
+}
+
+impl<C> CreatedEdge<C> {
+    /// Returns the first and the second endpoint.
+    pub(crate) fn endpoints(&self) -> (NodeId, NodeId) {
+        (self.edge.first, self.edge.second)
+    }
+
+    /// Returns the normalised matrix, whose rows are options of the first
+    /// endpoint.
+    pub(crate) fn matrix(&self) -> &Matrix<C> {
+        &self.edge.matrix.matrix
+    }
+
+    pub(crate) fn origin(&self) -> &Origin {
+        &self.origin
+    }
+}
+
+/// Where a created edge came from.
+///
+/// The edge's matrix stores ∞ at every option of an endpoint that was dead
+/// when it was derived, so the edge rests on every removal before
+/// `derived_at`.
+#[derive(Debug, Clone)]
+pub(crate) struct Origin {
+    /// The node whose elimination the edge replaced.
+    pub(crate) node: NodeId,
+    /// The live options of that node when the edge was derived, which are
+    /// those it was eliminated with.
+    pub(crate) domain: Bitset,
+    /// The id of the first removal after the edge was derived.
+    pub(crate) derived_at: InferenceId,
+}
+
+/// Compares what the edge was derived from, not when: `derived_at` depends
+/// on the history, which graph equality ignores.
+impl PartialEq for Origin {
+    fn eq(&self, other: &Self) -> bool {
+        self.node == other.node && self.domain == other.domain
+    }
+}
+
+/// The edge tables of a graph, borrowed apart from its other fields, so that
+/// a removal's evidence can be read from them while the observer is borrowed
+/// mutably.
+#[derive(Clone, Copy)]
+struct EdgeTables<'g, C> {
+    instance: &'g Instance<C>,
+    merged: &'g MergedEdges<C>,
+    created: &'g [Arc<CreatedEdge<C>>],
+}
+
+impl<'g, C: Cost> EdgeTables<'g, C> {
+    /// Returns the endpoints, sources and normalised matrix of `edge`, from
+    /// the setup edges or the created ones.
+    fn view(self, edge: GraphEdge) -> EdgeView<'g, C> {
+        if let Some(created) = self.created_index(edge) {
+            let record = &self.created[created].edge;
+            return EdgeView {
+                first: record.first,
+                second: record.second,
+                sources: &record.sources,
+                matrix: &record.matrix.matrix,
+                metadata: &record.matrix.metadata,
+            };
+        }
+        let record = &self.merged.edges[edge.0];
+        let (matrix, metadata) = match record.matrix {
+            MatrixRef::Instance(id) => (self.instance.matrix(id), self.instance.metadata(id)),
+            MatrixRef::Merged(index) => {
+                let sum = &self.merged.sums[index];
+                (&sum.matrix, &sum.metadata)
+            }
+        };
+        EdgeView {
+            first: record.first,
+            second: record.second,
+            sources: &record.sources,
+            matrix,
+            metadata,
+        }
+    }
+
+    /// Returns the explanation of removing `option` of `node` for `reason`,
+    /// with its evidence borrowed from the tables.
+    fn explanation(self, node: NodeId, option: usize, reason: Reason<C>) -> Explanation<'g, C> {
+        match reason {
+            Reason::InfiniteUnary => Explanation::InfiniteUnary,
+            Reason::InfiniteSupport { edge } => Explanation::InfiniteSupport(self.support(node, option, edge)),
+            Reason::Bound { top } => Explanation::Bound { top },
+            Reason::Decision { id } => Explanation::Decision { id },
+            Reason::Assumption { id } => Explanation::Assumption { id },
+        }
+    }
+
+    /// Returns why `option` of `node` has no support across `edge`: the
+    /// other endpoint, lasting evidence of the edge, and the ∞ row or column
+    /// of the option.
+    fn support(self, node: NodeId, option: usize, edge: GraphEdge) -> Support<'g, C> {
+        let view = self.view(edge);
+        debug_assert!(
+            node == view.first || node == view.second,
+            "a support's node is an endpoint"
+        );
+        let (partner, infinite) = if node == view.first {
+            (view.second, &view.metadata.row_infinities[option])
+        } else {
+            (view.first, &view.metadata.col_infinities[option])
+        };
+        let evidence = match self.created_index(edge) {
+            Some(created) => EdgeEvidence::Created(Cow::Borrowed(&self.created[created])),
+            None => EdgeEvidence::Setup(edge),
+        };
+        Support {
+            partner,
+            edge: evidence,
+            infinite: Cow::Borrowed(infinite),
+        }
+    }
+
+    /// Returns the position of `edge` among the created edges, or `None` for
+    /// a setup edge.
+    fn created_index(self, edge: GraphEdge) -> Option<usize> {
+        edge.0.checked_sub(self.merged.edges.len())
+    }
+}
 
 /// An edge's endpoints, its matrix and the instance edges whose costs it
 /// carries, in id order.
@@ -1884,7 +2045,7 @@ mod tests {
                         let (rows, cols) = (instance.domain_size(first), instance.domain_size(second));
                         let costs = costs[..rows * cols].iter().map(|&draw| C::from_draw(draw)).collect();
                         let matrix = Matrix::new(rows, cols, costs);
-                        let edge = graph.create_edge(first, second, matrix.clone(), Vec::new());
+                        let edge = graph.create_edge(first, second, matrix.clone(), Vec::new(), first);
                         prop_assert!(graph.is_live(edge));
                         created.push(matrix);
                         pending.push(GraphChange::EdgeCreated { edge });
@@ -2028,17 +2189,37 @@ mod tests {
         graph.extend_edge(edge, Side::Second, 1, 0);
         graph.project_unary(b, 0);
         assert!(graph.remove_option(a, 2, Reason::InfiniteUnary));
-        assert!(graph.remove_option(b, 0, Reason::InfiniteSupport { edge }));
+        assert!(graph.remove_option(b, 1, Reason::InfiniteSupport { edge }));
         assert!(graph.remove_option(a, 1, Reason::Bound { top: 3 }));
         assert!(graph.remove_option(b, 2, Reason::ANY_DECISION));
         assert!(!graph.remove_option(b, 2, Reason::ANY_DECISION));
         graph.disconnect(edge);
-        let created = graph.create_edge(a, b, Matrix::new(3, 3, vec![0; 9]), Vec::new());
+        let created = graph.create_edge(a, b, Matrix::new(3, 3, vec![0; 9]), Vec::new(), a);
 
-        let removed = |node, option, reason, unary| EventKind::OptionRemoved {
+        // Option 1 of b costs ∞ only with option 1 of a.
+        let mut infinite = Bitset::new(3);
+        infinite.insert(1);
+        let support = Support {
+            partner: a,
+            edge: EdgeEvidence::Setup(edge),
+            infinite: Cow::Owned(infinite),
+        };
+        assert_eq!(support.antecedents().collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(support.derived_at(), None);
+        let bound = Explanation::Bound { top: 3 };
+        assert_eq!(
+            bound.scope(),
+            explanation::Scope {
+                cutoff: 3,
+                is_assumed: false
+            }
+        );
+        let mut inferences = std::iter::successors(Some(InferenceId::FIRST), |id| Some(id.next()));
+        let mut removed = |node, option, explanation, unary| EventKind::OptionRemoved {
             node,
             option,
-            reason,
+            inference: inferences.next().unwrap(),
+            explanation,
             constant: 2,
             unary,
         };
@@ -2056,10 +2237,10 @@ mod tests {
                 option: 2,
                 amount: 1,
             }),
-            removed(a, 2, Reason::InfiniteUnary, INF),
-            removed(b, 0, Reason::InfiniteSupport { edge }, 1),
-            removed(a, 1, Reason::Bound { top: 3 }, 1),
-            removed(b, 2, Reason::ANY_DECISION, 1),
+            removed(a, 2, Explanation::InfiniteUnary, INF),
+            removed(b, 1, Explanation::InfiniteSupport(support), 0),
+            removed(a, 1, bound, 1),
+            removed(b, 2, Explanation::Decision { id: DecisionId::new(0) }, 1),
             EventKind::EdgeDisconnected { edge },
             EventKind::EdgeCreated { edge: created },
         ]
@@ -2090,7 +2271,7 @@ mod tests {
         let middle = graph.mark();
         graph.extend_edge(edge, Side::Second, 1, 1);
         graph.disconnect(edge);
-        let created = graph.create_edge(a, b, Matrix::new(3, 3, vec![0; 9]), Vec::new());
+        let created = graph.create_edge(a, b, Matrix::new(3, 3, vec![0; 9]), Vec::new(), a);
 
         let projected = GraphChange::EdgeProjected {
             edge,

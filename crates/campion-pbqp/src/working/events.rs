@@ -2,14 +2,16 @@
 //! emits, and the observer that receives them (D19).
 //!
 //! The observer is a type parameter of the working graph, so calls to it are
-//! statically dispatched. The default, [`NoObserver`], is zero-sized and does
-//! nothing, so an unobserved solve pays nothing for events. An event borrows
-//! the data it does not copy cheaply, such as a domain, from the graph; an
-//! observer that keeps it copies that data.
+//! statically dispatched. The default, [`NoObserver`], is zero-sized, does
+//! nothing and is not [active](Observer::is_active), so an unobserved solve
+//! pays nothing for events or their explanations. An event borrows the data
+//! it does not copy cheaply, such as a domain or a removal's evidence, from
+//! the graph; an observer that keeps it copies that data, or takes an owned
+//! handle to it with [`Explanation::into_owned`].
 
 use std::sync::Arc;
 
-use super::{CreatedEdge, Elimination, GraphEdge, Side};
+use super::{CreatedEdge, Elimination, Explanation, GraphEdge, InferenceId, Side};
 use crate::bitset::Bitset;
 use crate::model::{Matrix, NodeId};
 
@@ -20,6 +22,12 @@ pub(crate) struct WorkerId(pub(crate) usize);
 /// Receives every event of a working graph's kernel.
 pub(crate) trait Observer<C> {
     fn observe(&mut self, event: Event<'_, C>);
+
+    /// Returns whether the observer reads events. The kernel builds an
+    /// event's explanation only for an active observer.
+    fn is_active(&self) -> bool {
+        true
+    }
 }
 
 /// The observer of an unobserved working graph, which ignores every event.
@@ -29,10 +37,15 @@ pub(crate) struct NoObserver;
 impl<C> Observer<C> for NoObserver {
     #[inline]
     fn observe(&mut self, _event: Event<'_, C>) {}
+
+    #[inline]
+    fn is_active(&self) -> bool {
+        false
+    }
 }
 
 /// One write of the kernel, tagged with the worker that made it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Event<'e, C> {
     pub(crate) worker: WorkerId,
     /// Whether the write recomputes a state that search reached before, as
@@ -42,16 +55,18 @@ pub(crate) struct Event<'e, C> {
     pub(crate) kind: EventKind<'e, C>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum EventKind<'e, C> {
     CostMoved(CostMove<C>),
-    /// `option` left the live options of `node`. `constant` is c₀ and `unary`
+    /// `option` left the live options of `node` as the removal `inference`,
+    /// for the reason that `explanation` gives. `constant` is c₀ and `unary`
     /// the reparametrised unary cost of the option when it was removed, which
-    /// together with a [`Reason::Bound`] justify a prune by cost.
+    /// together with an [`Explanation::Bound`] justify a prune by cost.
     OptionRemoved {
         node: NodeId,
         option: usize,
-        reason: Reason<C>,
+        inference: InferenceId,
+        explanation: Explanation<'e, C>,
         constant: C,
         unary: C,
     },
@@ -82,10 +97,13 @@ pub(crate) struct ProducedEdges<'e, C>(pub(super) &'e [Arc<CreatedEdge<C>>]);
 
 impl<'e, C> ProducedEdges<'e, C> {
     pub(crate) fn iter(self) -> impl Iterator<Item = ProducedEdge<'e, C>> {
-        self.0.iter().map(|edge| ProducedEdge {
-            first: edge.first,
-            second: edge.second,
-            matrix: &edge.matrix.matrix,
+        self.0.iter().map(|edge| {
+            let (first, second) = edge.endpoints();
+            ProducedEdge {
+                first,
+                second,
+                matrix: edge.matrix(),
+            }
         })
     }
 }
@@ -122,39 +140,6 @@ pub(crate) enum CostMove<C> {
     UnaryProjected { node: NodeId, amount: C },
 }
 
-/// Why an option was removed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Reason<C> {
-    /// The option's unary cost is ∞.
-    InfiniteUnary,
-    /// Every live option at the other endpoint of `edge` costs ∞ with it.
-    InfiniteSupport { edge: GraphEdge },
-    /// c₀ plus the option's reparametrised unary cost reached `top`, the
-    /// upper bound in force.
-    Bound { top: C },
-    /// A branching decision or an assumption removed it. Every option that
-    /// one decision removes directly carries its id.
-    Decision { id: DecisionId },
-}
-
-/// Names one decision that search applied, so that the removals it made
-/// directly can be told apart from those of other decisions (D17).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct DecisionId(u64);
-
-impl DecisionId {
-    pub(crate) fn new(id: u64) -> Self {
-        Self(id)
-    }
-}
-
-#[cfg(test)]
-impl<C> Reason<C> {
-    /// The reason of a removal by a test's decision, whose id does not
-    /// matter.
-    pub(crate) const ANY_DECISION: Self = Self::Decision { id: DecisionId(0) };
-}
-
 /// Keeps every event it receives, with the borrowed data copied.
 #[cfg(test)]
 #[derive(Debug, Default)]
@@ -164,7 +149,8 @@ pub(crate) struct Recorder<C: 'static>(pub(crate) Vec<Recorded<C>>);
 #[cfg(test)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Recorded<C: 'static> {
-    /// An event that borrows nothing, as it was emitted.
+    /// An event that borrows nothing, or only a removal's explanation, which
+    /// it owns.
     Kernel(Event<'static, C>),
     /// A [`EventKind::NodeEliminated`] event with its domain and produced
     /// edges copied, each as its endpoints and matrix.
@@ -197,13 +183,15 @@ impl<C: Clone + 'static> Observer<C> for Recorder<C> {
             EventKind::OptionRemoved {
                 node,
                 option,
-                reason,
+                inference,
+                explanation,
                 constant,
                 unary,
             } => kernel(EventKind::OptionRemoved {
                 node,
                 option,
-                reason,
+                inference,
+                explanation: explanation.into_owned(),
                 constant,
                 unary,
             }),

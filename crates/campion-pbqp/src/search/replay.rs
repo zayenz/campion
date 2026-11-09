@@ -23,7 +23,11 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
     /// reach a state that differs from the one incremental search reached.
     /// The same graph at the ancestor, path and upper bound always give the
     /// same result, whatever ran before, even on f64. The
-    /// replayed state is a new local history: replay creates no checkpoints.
+    /// replayed state is a new local history: replay creates no checkpoints,
+    /// and the state is at decision level 0 of a new local history, even when
+    /// no decision remained, because a batch cannot recover the levels of the
+    /// search it repeats. A checkpoint that replay keeps still undoes to its
+    /// own level.
     ///
     /// Every event that replay makes the graph emit is marked as
     /// recomputation.
@@ -44,6 +48,7 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
         for &decision in &target[start..] {
             self.impose(decision);
         }
+        self.start_local_history();
         // Whether the engine trusts its supports depends on what ran before.
         self.engine.distrust_supports();
         let outcome = self.run(upper_bound, stop);
