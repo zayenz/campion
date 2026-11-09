@@ -65,6 +65,24 @@
 //! still undoes to its own level. Levels compare only within one state, as
 //! checkpoints do (state-restoration.md §5.6).
 //!
+//! **Root reset.** [`drop_root_history`](SearchState::drop_root_history)
+//! drops the trail of a stable state at its root, which DFS does right after
+//! root propagation, so that search never carries a history it will not undo
+//! (state-restoration.md §5.3). The graph's state is unchanged, and the
+//! observer has already received every event up to it. The state gets a new
+//! history token, keeps its engine's trust in its residual supports, drops its
+//! checkpoints and starts a new local history. The point of the reset becomes
+//! its root, as for a fork: replay cannot leave the decisions held there,
+//! decide a node eliminated there or relax the cutoff in force there. A state
+//! that never drops its history keeps every other semantics here unchanged.
+//!
+//! **Move journal.** With [`Settings::move_journal`], the state lists the Δ
+//! and unary → c₀ moves since each checkpoint
+//! ([`moves_since`](SearchState::moves_since)), the moves a per-node proof
+//! logs (D19). The journal is separate from the trail and the change feed,
+//! undo takes moves back with the trail, and a root reset returns the moves
+//! up to it. Without the setting no journal is kept.
+//!
 //! **Conflict analysis.** Every removal carries an
 //! [`Explanation`](crate::working::Explanation) of what it rests on, ordered
 //! by its [`InferenceId`](crate::working::InferenceId), and the guard of its
@@ -89,7 +107,7 @@ pub(crate) use incumbent::{AtomicCost, Incumbent};
 
 use crate::model::{Instance, NodeId};
 use crate::propagation::{Classes, DEFAULT_EPSILON, Engine, Propagated, PruningTop, Stop};
-use crate::working::{DecisionId, Mark, NoObserver, Observer, Reason, WorkerId, WorkingGraph};
+use crate::working::{CostMove, DecisionId, Mark, NoObserver, Observer, Reason, WorkerId, WorkingGraph};
 
 // Parallel workers each own a search state (D12).
 const _: () = {
@@ -105,14 +123,19 @@ pub(crate) struct Settings {
     pub(crate) classes: Classes,
     /// The tolerance of f64 pruning against the upper bound.
     pub(crate) epsilon: f64,
+    /// Whether the state keeps a move journal (see the module
+    /// documentation).
+    pub(crate) move_journal: bool,
 }
 
 impl Settings {
-    /// Settings that run `classes` with the default f64 tolerance.
+    /// Settings that run `classes` with the default f64 tolerance and no
+    /// move journal.
     pub(crate) fn new(classes: Classes) -> Self {
         Self {
             classes,
             epsilon: DEFAULT_EPSILON,
+            move_journal: false,
         }
     }
 }
@@ -147,8 +170,19 @@ pub(crate) enum StateError<C> {
     /// The decision targets a node that a reduction eliminated.
     Eliminated { node: NodeId },
     /// The path leaves the decisions that the state held at its root, which
-    /// a fork cannot undo past.
+    /// a fork or a root reset cannot undo past.
     OutsideRoot,
+    /// The state holds decisions beyond those at its root.
+    NotAtRoot,
+    /// The state keeps no move journal.
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "only SearchState::moves_since returns it until S6; rustc 1.88 counts that use and newer rustc does not, so `expect` fails on one of them"
+        )
+    )]
+    NoMoveJournal,
 }
 
 /// A point in the history of one search state, to which it can undo.
@@ -213,7 +247,8 @@ impl From<Outcome> for Status {
 }
 
 /// The point that replay rebuilds from when no checkpoint fits: the start of
-/// a new state's trail, before its assumptions, or the point a fork was taken.
+/// a new state's trail, before its assumptions, the point a fork was taken, or
+/// the point where the state dropped its root history.
 #[derive(Debug, Clone, Copy)]
 struct Root<C> {
     mark: Mark,
@@ -222,7 +257,7 @@ struct Root<C> {
     /// How many nodes were eliminated, which stay eliminated above the root.
     elimination_count: usize,
     /// Pending only at a new state's start, since a fork needs a stable or
-    /// failed state.
+    /// failed state and a root reset a stable one.
     status: Status,
     cutoff: C,
 }
@@ -275,6 +310,11 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// Returns the search state of `instance` under `assumptions` for
     /// `worker`, whose graph sends its events to `observer`. No run has
     /// propagated it yet.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the instance is too large for the trail, as
+    /// [`WorkingGraph::with_observer`] does.
     pub(crate) fn with_observer(
         instance: &'a Instance<C>,
         settings: Settings,
@@ -283,6 +323,9 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         assumptions: &[Decision],
     ) -> Self {
         let mut graph = WorkingGraph::with_observer(instance, worker, observer);
+        if settings.move_journal {
+            graph.enable_move_journal();
+        }
         let status = Status::Pending {
             has_empty_domain: false,
         };
@@ -457,15 +500,54 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// status, cutoff and decision level. Every later checkpoint becomes
     /// stale; `checkpoint` stays valid.
     pub(crate) fn undo_to(&mut self, checkpoint: &Checkpoint) -> Result<(), StateError<C>> {
-        let is_own = Arc::ptr_eq(&checkpoint.owner, &self.owner);
-        let index = self
-            .checkpoints
-            .binary_search_by_key(&checkpoint.serial, |record| record.serial)
-            .ok()
-            .filter(|_| is_own)
-            .ok_or(StateError::StaleCheckpoint)?;
+        let index = self.record_index(checkpoint)?;
         self.restore(index);
         Ok(())
+    }
+
+    /// Returns the Δ and unary → c₀ moves made since `checkpoint`, oldest
+    /// first, from the move journal (D19).
+    #[cfg_attr(not(test), expect(dead_code, reason = "a proof logger (S6) is its first consumer"))]
+    pub(crate) fn moves_since(&self, checkpoint: &Checkpoint) -> Result<&[CostMove<C>], StateError<C>> {
+        let index = self.record_index(checkpoint)?;
+        self.graph
+            .moves_since(self.checkpoints[index].mark)
+            .ok_or(StateError::NoMoveJournal)
+    }
+
+    /// Drops the undo history of a stable state at its root, and returns the
+    /// moves that the move journal listed up to it, if it is enabled (see
+    /// the module documentation). The graph's state, decisions, status and
+    /// cutoff are unchanged. The state gets a new history token, every
+    /// checkpoint becomes stale, the reset point becomes the root, and a new
+    /// local history starts at decision level 0.
+    ///
+    /// Refuses unless the state is stable and holds only the decisions it
+    /// held at its root: its assumptions, or the path a fork inherited.
+    pub(crate) fn drop_root_history(&mut self) -> Result<Option<Vec<CostMove<C>>>, StateError<C>> {
+        match self.status {
+            Status::Stable => {}
+            Status::Failed => return Err(StateError::Failed),
+            Status::Pending { .. } => return Err(StateError::Unpropagated),
+            Status::Partial => return Err(StateError::Partial),
+        }
+        if self.decisions.len() != self.root.decision_count.max(self.assumption_count) {
+            return Err(StateError::NotAtRoot);
+        }
+        // A stable run delivered every change, so the graph can drop them.
+        let before = self.graph.history();
+        let moves = self.graph.drop_history();
+        self.engine.carry_trust(before, self.graph.history());
+        self.checkpoints.clear();
+        self.root = Root {
+            mark: self.graph.mark(),
+            decision_count: self.decisions.len(),
+            elimination_count: self.graph.eliminations().len(),
+            status: Status::Stable,
+            cutoff: self.cutoff,
+        };
+        self.start_local_history();
+        Ok(moves)
     }
 
     /// Returns c₀ + c̃(a), the lower bound of the child that assigns `option`
@@ -505,6 +587,17 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             Some(instance.matrix(edge.matrix()).cost(row, col))
         });
         nodes.chain(edges).fold(C::ZERO, C::plus)
+    }
+
+    /// Returns where the record of `checkpoint` lies among the valid
+    /// checkpoints, or an error if it belongs to another state or is stale.
+    fn record_index(&self, checkpoint: &Checkpoint) -> Result<usize, StateError<C>> {
+        let is_own = Arc::ptr_eq(&checkpoint.owner, &self.owner);
+        self.checkpoints
+            .binary_search_by_key(&checkpoint.serial, |record| record.serial)
+            .ok()
+            .filter(|_| is_own)
+            .ok_or(StateError::StaleCheckpoint)
     }
 
     /// Returns an error unless propagation left the state stable or failed,

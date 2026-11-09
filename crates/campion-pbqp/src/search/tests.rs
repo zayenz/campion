@@ -10,7 +10,9 @@ use crate::generators::{Uniform, uniform};
 use crate::model::Assignment;
 use crate::propagation::Rules;
 use crate::testing::{Priced, finite_assignments, generated, is_within_domains};
-use crate::working::{AtFirst, EdgeEvidence, Elimination, EventKind, Explanation, GraphEdge, Recorded, Recorder};
+use crate::working::{
+    AtFirst, EdgeEvidence, Elimination, Event, EventKind, Explanation, GraphEdge, Recorded, Recorder,
+};
 
 const INF: i64 = i64::MAX;
 
@@ -263,13 +265,18 @@ fn replay_retreats_to_the_root_when_no_checkpoint_fits() {
 /// RE removes them and RII then eliminates X, a node of the remaining
 /// triangle, with a created edge.
 fn k4() -> Instance<i64> {
+    k4_with_x_costs([0, 1])
+}
+
+/// [`k4`] with `x_costs` as the unary costs of X.
+fn k4_with_x_costs(x_costs: [i64; 2]) -> Instance<i64> {
     let swap = vec![0, 2, 1, 0];
     let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
     let edges: Vec<_> = pairs
         .iter()
         .map(|&(first, second)| (first, second, 2, 2, swap.clone()))
         .collect();
-    build(&[vec![0, 1], vec![1, 0], vec![0, 0], vec![2, 0]], &edges)
+    build(&[x_costs.to_vec(), vec![1, 0], vec![0, 0], vec![2, 0]], &edges)
 }
 
 /// The decision on D of [`k4`] that makes RII create an edge.
@@ -1504,4 +1511,118 @@ proptest! {
             }
         }
     }
+}
+
+/// Returns the cost moves among `events`, oldest first.
+fn cost_moves(events: &[Recorded<i64>]) -> Vec<CostMove<i64>> {
+    events
+        .iter()
+        .filter_map(|recorded| match recorded {
+            Recorded::Kernel(Event {
+                kind: EventKind::CostMoved(cost_move),
+                ..
+            }) => Some(*cost_move),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn dropping_the_root_history_keeps_the_root_baseline_and_rejects_old_handles() {
+    // X costs 1 more than in k4, which root propagation moves into c₀.
+    let instance = k4_with_x_costs([1, 2]);
+    let settings = Settings {
+        move_journal: true,
+        ..Settings::new(ALL_RULES)
+    };
+    let mut state = SearchState::with_observer(&instance, settings, WorkerId(3), Recorder::default(), &[]);
+    let mut kept = SearchState::new(&instance, Settings::new(ALL_RULES), &[]);
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    kept.propagate(INF, Stop::AtFixpoint).unwrap();
+    let root = state.checkpoint().unwrap();
+    let (certificate, constant, history) = (
+        state.graph().certificate(),
+        state.graph().constant(),
+        state.graph().history(),
+    );
+    let at_root = Observed::of(state.graph());
+
+    let moves = state.drop_root_history().unwrap().unwrap();
+
+    let events = state.graph().observer().0.clone();
+    assert!(!moves.is_empty());
+    assert_eq!(moves, cost_moves(&events));
+    let dropped = Recorded::Kernel(Event {
+        worker: WorkerId(3),
+        is_recomputation: false,
+        kind: EventKind::HistoryDropped { constant },
+    });
+    assert_eq!(events.last(), Some(&dropped));
+    assert_eq!(state.undo_to(&root), Err(StateError::StaleCheckpoint));
+    assert_eq!(state.moves_since(&root), Err(StateError::StaleCheckpoint));
+    assert_eq!(Observed::of(state.graph()), at_root);
+    assert_eq!(state.graph().certificate(), certificate);
+    assert_ne!(state.graph().history(), history);
+    let mut empty = WorkingGraph::new(&instance);
+    empty.drop_history();
+    assert_eq!(state.graph().mark(), empty.mark(), "the trail is empty");
+
+    // Propagation, move listing and undo work above the new root.
+    let recorded = events.len();
+    let reset = state.checkpoint().unwrap();
+    state.apply(fixing()).unwrap();
+    kept.apply(fixing()).unwrap();
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    kept.propagate(INF, Stop::AtFixpoint).unwrap();
+    assert!(state.graph().is_eliminated(x()));
+    assert!(state.graph().edge_count() > empty.edge_count(), "RII created an edge");
+    assert_eq!(Observed::of(state.graph()), Observed::of(kept.graph()));
+    let listed = cost_moves(&state.graph().observer().0[recorded..]);
+    assert!(!listed.is_empty());
+    assert_eq!(state.moves_since(&reset), Ok(listed.as_slice()));
+    assert_eq!(state.undo_to(&reset), Ok(()));
+    assert_eq!(Observed::of(state.graph()), at_root);
+    assert_eq!(state.moves_since(&reset), Ok(&[][..]));
+
+    // Replay rebuilds from the new root.
+    state.apply(fixing()).unwrap();
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    assert_eq!(state.replay(&[fixing()], INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    let finite = finite_assignments(&instance);
+    check_completions_independently(&state, &finite).unwrap();
+    check_sound(&state, Outcome::Stable, &finite, INF).unwrap();
+}
+
+#[test]
+fn only_a_stable_state_at_its_root_drops_its_history() {
+    let instance = chain();
+    let settings = Settings::new(NO_REDUCTIONS);
+    let removal = Decision::Remove { node: x(), option: 0 };
+    let mut state = SearchState::new(&instance, settings, &[]);
+    assert_eq!(state.drop_root_history(), Err(StateError::Unpropagated));
+    assert_eq!(state.propagate(INF, Stop::AfterSteps(1)), Ok(Outcome::Partial));
+    assert_eq!(state.drop_root_history(), Err(StateError::Partial));
+
+    let mut state = SearchState::new(&instance, settings, &[]);
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    let root = state.checkpoint().unwrap();
+    state.apply(removal).unwrap();
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    assert_eq!(state.drop_root_history(), Err(StateError::NotAtRoot));
+    state.undo_to(&root).unwrap();
+    let constant = state.graph().constant();
+    assert_eq!(state.propagate(constant, Stop::AtFixpoint), Ok(Outcome::Failed));
+    assert_eq!(state.drop_root_history(), Err(StateError::Failed));
+}
+
+#[test]
+fn without_a_move_journal_no_moves_are_listed() {
+    let instance = chain();
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    let root = state.checkpoint().unwrap();
+
+    assert_eq!(state.moves_since(&root), Err(StateError::NoMoveJournal));
+    assert_eq!(state.graph().moves_since(state.graph().mark()), None);
+    assert_eq!(state.drop_root_history(), Ok(None));
 }

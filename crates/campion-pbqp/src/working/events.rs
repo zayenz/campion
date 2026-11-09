@@ -88,6 +88,12 @@ pub(crate) enum EventKind<'e, C> {
         domain: &'e Bitset,
         produced: ProducedEdges<'e, C>,
     },
+    /// Not a write: the graph dropped its undo history, at c₀ = `constant`.
+    /// Every earlier event is the baseline that later moves, and the moves
+    /// that the move journal lists from now on, build on.
+    HistoryDropped {
+        constant: C,
+    },
 }
 
 /// The edges that one elimination created, oldest first, borrowed from the
@@ -197,6 +203,7 @@ impl<C: Clone + 'static> Observer<C> for Recorder<C> {
             }),
             EventKind::EdgeDisconnected { edge } => kernel(EventKind::EdgeDisconnected { edge }),
             EventKind::EdgeCreated { edge } => kernel(EventKind::EdgeCreated { edge }),
+            EventKind::HistoryDropped { constant } => kernel(EventKind::HistoryDropped { constant }),
             EventKind::NodeEliminated {
                 elimination,
                 domain,

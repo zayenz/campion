@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 37
-- Ready: 2
+- Ready: 1
 - Blocked: 0
-- Done: 35
+- Done: 36
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -45,4 +45,4 @@
 | [pbqp-034](tasks/034-add-the-shared-incumbent.md) | Add the shared incumbent | exact | done | — |
 | [pbqp-035](tasks/035-fork-the-search-state-into-an-independent-state.md) | Fork the search state into an independent state | exact | done | pbqp-025 |
 | [pbqp-036](tasks/036-add-scoped-reasons-for-conflict-analysis-readiness.md) | Add scoped reasons for conflict-analysis readiness | exact | done | pbqp-025 |
-| [pbqp-037](tasks/037-pack-the-trail-and-drop-the-root-history.md) | Pack the trail and drop the root history | exact | ready | pbqp-035, pbqp-036 |
+| [pbqp-037](tasks/037-pack-the-trail-and-drop-the-root-history.md) | Pack the trail and drop the root history | exact | done | pbqp-035, pbqp-036 |

@@ -7,7 +7,8 @@
 //! drops the pending changes it undoes, and when it also undoes changes that
 //! were already delivered, it starts a new history: the [`HistoryToken`]
 //! changes, which tells the engine that its cached data may describe a graph
-//! that no longer exists. Equal trail lengths never establish continuity.
+//! that no longer exists. Dropping the graph's history also starts a new one.
+//! Equal trail lengths never establish continuity.
 //!
 //! The feed also gives each created edge an [`EdgeGeneration`] that undo never
 //! hands out again, so the engine can tell a created edge from an earlier one
@@ -49,7 +50,8 @@ pub(crate) enum GraphChange {
 }
 
 /// Names the history of a working graph since its changes were last
-/// delivered. It changes whenever undo takes back a delivered change.
+/// delivered. It changes whenever undo takes back a delivered change and
+/// whenever the graph drops its history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct HistoryToken(u64);
 
@@ -130,6 +132,22 @@ impl ChangeFeed {
             generations: self.generations.clone(),
             latest_generation: self.latest_generation,
         }
+    }
+
+    /// Starts a new history after the graph dropped its trail, which is
+    /// empty again. The created edges keep their generations, since they stay.
+    ///
+    /// # Panics
+    ///
+    /// Panics if changes are pending, since the engine would never learn
+    /// them.
+    pub(super) fn drop_history(&mut self) {
+        assert!(
+            self.pending.is_empty(),
+            "history dropped before its changes were delivered"
+        );
+        self.history += 1;
+        self.delivered = 0;
     }
 
     pub(super) fn history(&self) -> HistoryToken {

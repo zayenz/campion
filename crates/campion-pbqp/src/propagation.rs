@@ -265,6 +265,14 @@ impl<C: Cost> Engine<C> {
         result
     }
 
+    /// Carries the engine's trust in its residual supports from the graph's
+    /// history `before` to `after`, the token of the same graph state after
+    /// the graph dropped its history. As for a fork, the state is unchanged,
+    /// so the supports stay as valid as they were.
+    pub(crate) fn carry_trust(&mut self, before: HistoryToken, after: HistoryToken) {
+        self.trusted = (self.trusted == Some(before)).then_some(after);
+    }
+
     /// Has the next run check every residual support it revises before
     /// trusting it, as after an undo. Its result then depends only on the
     /// graph and its arguments even on f64, where rounding can leave a

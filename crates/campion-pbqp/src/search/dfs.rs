@@ -271,9 +271,16 @@ impl<C: ExactCost, S: NodeSelection, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> 
         // gives the strongest root bound and certificate.
         let root = self.propagate(Stop::AtFixpoint);
         let certificate = C::root_certificate(self.state.graph());
-        // pbqp-037 drops the root history here, before the root checkpoint.
         match root {
-            Outcome::Stable => self.expand(),
+            Outcome::Stable => {
+                // The certificate holds the root baseline, and search never
+                // undoes past the root, so its history goes before the root
+                // checkpoint.
+                self.state
+                    .drop_root_history()
+                    .expect("a stable root holds only its assumptions");
+                self.expand();
+            }
             Outcome::Failed => self.emit_fail(),
             Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
         }
