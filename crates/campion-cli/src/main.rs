@@ -14,7 +14,7 @@ use campion_graph::runner::{
     StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
-use campion_pbqp::runner::BruteForce;
+use campion_pbqp::runner::{BruteForce, Heuristic};
 use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -116,6 +116,11 @@ struct SolveArgs {
     /// The instance file (`.pbqp`, `.pbqpgraph`, pbqp-papa `.json`, `.wcsp`,
     /// `.cfn` or `.uai`), which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
+
+    /// The algorithm to run. Brute force proves optimality, and the RN
+    /// heuristics find a solution fast without proving it optimal
+    #[arg(long, value_enum, default_value_t = PbqpAlgorithm::BruteForce)]
+    algorithm: PbqpAlgorithm,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]
@@ -302,6 +307,14 @@ struct HierarchyArgs {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum PbqpAlgorithm {
+    BruteForce,
+    RnLlvm,
+    RnEarlyLlvm,
+    RnEarlyRatio,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum AllPairsAlgorithm {
     Johnson,
     FloydWarshall,
@@ -324,7 +337,12 @@ fn main() -> ExitCode {
     match Cli::parse().family {
         Family::Pbqp {
             command: PbqpCommand::Solve(args),
-        } => solve(&BruteForce::<i64>::default(), &args.instance, args.json),
+        } => match args.algorithm {
+            PbqpAlgorithm::BruteForce => solve(&BruteForce::<i64>::default(), &args.instance, args.json),
+            PbqpAlgorithm::RnLlvm => solve(&Heuristic::<i64>::RN_LLVM, &args.instance, args.json),
+            PbqpAlgorithm::RnEarlyLlvm => solve(&Heuristic::<i64>::RN_EARLY_LLVM, &args.instance, args.json),
+            PbqpAlgorithm::RnEarlyRatio => solve(&Heuristic::<i64>::RN_EARLY_RATIO, &args.instance, args.json),
+        },
         Family::Graph {
             command: GraphCommand::SpanningForest(args),
         } => match args.algorithm {

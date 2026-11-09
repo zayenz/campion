@@ -19,6 +19,7 @@ use campion_core::{Limits, Report};
 use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo};
 
 use crate::formats::{self, FileCost};
+use crate::heuristic::{self, Config};
 use crate::{Assignment, Instance, brute_force};
 
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
@@ -47,15 +48,7 @@ impl<C: FileCost + RecordedCost> Adapter for BruteForce<C> {
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
-        match format {
-            "pbqp" => Ok(formats::pbqp::read(bytes)?),
-            "pbqpgraph" => Ok(formats::pbqpgraph::read(bytes)?),
-            "json" => Ok(formats::papa::read(bytes)?),
-            "wcsp" => Ok(formats::wcsp::read(bytes)?),
-            "cfn" => Ok(formats::cfn::read(bytes)?),
-            "uai" => Ok(formats::uai::read(bytes)?),
-            other => Err(format!("the PBQP adapter cannot read the format '{other}'").into()),
-        }
+        read(format, bytes)
     }
 
     fn digits(&self, instance: &Instance<C>) -> u32 {
@@ -64,5 +57,74 @@ impl<C: FileCost + RecordedCost> Adapter for BruteForce<C> {
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(brute_force::solve(instance, limits)?)
+    }
+}
+
+/// Runs [`heuristic::solve`] with cost type `C` under one of the named
+/// configurations, on the formats that [`BruteForce`] reads. The heuristic
+/// takes no limits, so a run ignores them.
+#[derive(Debug, Clone, Copy)]
+pub struct Heuristic<C> {
+    config: Config,
+    cost: PhantomData<C>,
+}
+
+impl<C> Heuristic<C> {
+    /// [`Config::RN_LLVM`], `pbqp.rn_llvm`.
+    pub const RN_LLVM: Self = Self::named(Config::RN_LLVM);
+    /// [`Config::RN_EARLY_LLVM`], `pbqp.rn_early_llvm`.
+    pub const RN_EARLY_LLVM: Self = Self::named(Config::RN_EARLY_LLVM);
+    /// [`Config::RN_EARLY_RATIO`], `pbqp.rn_early_ratio`.
+    pub const RN_EARLY_RATIO: Self = Self::named(Config::RN_EARLY_RATIO);
+
+    const fn named(config: Config) -> Self {
+        Self {
+            config,
+            cost: PhantomData,
+        }
+    }
+}
+
+impl<C: FileCost + RecordedCost> Adapter for Heuristic<C> {
+    type Instance = Instance<C>;
+    type Cost = C;
+    type Assignment = Assignment;
+
+    fn solver(&self) -> SolverInfo {
+        let id = self
+            .config
+            .id()
+            .expect("a heuristic adapter holds a named configuration");
+        SolverInfo {
+            id: id.to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
+        read(format, bytes)
+    }
+
+    fn digits(&self, instance: &Instance<C>) -> u32 {
+        instance.digits()
+    }
+
+    fn solve(&self, instance: &Instance<C>, _limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        Ok(heuristic::solve(instance, self.config))
+    }
+}
+
+/// Reads an instance in any format the crate reads, each reader keeping its
+/// default digits.
+fn read<C: FileCost>(format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
+    match format {
+        "pbqp" => Ok(formats::pbqp::read(bytes)?),
+        "pbqpgraph" => Ok(formats::pbqpgraph::read(bytes)?),
+        "json" => Ok(formats::papa::read(bytes)?),
+        "wcsp" => Ok(formats::wcsp::read(bytes)?),
+        "cfn" => Ok(formats::cfn::read(bytes)?),
+        "uai" => Ok(formats::uai::read(bytes)?),
+        other => Err(format!("the PBQP adapter cannot read the format '{other}'").into()),
     }
 }

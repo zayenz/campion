@@ -8,8 +8,8 @@
 # and check later solvers, but they do not validate brute force.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer.
-# A change to either must update this file in the same commit, and earlier
-# results are then not comparable.
+# A change to either must update this file and the pbqp-rn-*.toml manifests
+# in the same commit, and earlier results are then not comparable.
 
 solver = "pbqp.brute_force"
 time_limit_seconds = 60

@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-020"
 key = "heuristic-harness"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,10 +27,18 @@ Add runner adapters beside `BruteForce` in `crates/campion-pbqp/src/runner.rs`, 
 
 ## Done when
 
-- [ ] `pbqp.rn_llvm`, `pbqp.rn_early_llvm` and `pbqp.rn_early_ratio` are accepted by `campion-bench` and by `campion pbqp solve --algorithm`, and a CLI test runs one.
-- [ ] One manifest per id lists the same register-allocation-like, uniform and grid instances, small enough that brute force gives `known` optima for most, and each runs without contradiction.
+- [x] `pbqp.rn_llvm`, `pbqp.rn_early_llvm` and `pbqp.rn_early_ratio` are accepted by `campion-bench` and by `campion pbqp solve --algorithm`, and a CLI test runs one.
+- [x] One manifest per id lists the same register-allocation-like, uniform and grid instances, small enough that brute force gives `known` optima for most, and each runs without contradiction.
 
 ## Validation
 
 - Run `just check`.
 - Run each new manifest with `campion-bench`.
+
+## Result
+
+Expose the RN_LLVM, RN_EARLY_LLVM and RN_EARLY_RATIO heuristic configurations through campion-bench and the CLI --algorithm option (default brute-force), with three generated-instance manifests carrying 15 known optima.
+
+Validation:
+
+- just check passed; campion-bench ran each new manifest (17 records, no contradiction, no cost below a known optimum); independent Codex verifier PASS.

@@ -54,6 +54,18 @@ fn json_option_prints_the_run_record() {
 }
 
 #[test]
+fn algorithm_option_runs_a_heuristic_configuration() {
+    let output = solve(&tiny(), &["--algorithm", "rn-early-ratio", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "pbqp.rn_early_ratio");
+    // The reductions alone solve a tree, so the heuristic proves its optimum.
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
+}
+
+#[test]
 fn infeasible_instance_has_its_own_exit_code() {
     let path = fixture("tests/fixtures/infeasible.pbqp");
 
