@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use campion_core::{Cost, Limits, Report};
+use campion_pbqp::heuristic::{self, Config};
 use campion_pbqp::{Assignment, Instance, brute_force};
 
 impl From<campion_pbqp::BuildError> for ffi::BuildError {
@@ -35,7 +36,8 @@ impl From<&campion_core::Statistics> for ffi::Statistics {
     }
 }
 
-/// Runs the solver `config` names for at most `time_limit` seconds.
+/// Runs the solver `config` names for at most `time_limit` seconds. The
+/// heuristic takes no limits, so a valid `time_limit` has no effect on it.
 fn run_solver<C: Cost>(
     instance: &Instance<C>,
     config: ffi::Config,
@@ -53,6 +55,9 @@ fn run_solver<C: Cost>(
         ffi::Config::BruteForce => {
             brute_force::solve(instance, limits).map_err(|_| ffi::SolveError::TooManyAssignments)
         }
+        ffi::Config::RnLlvm => Ok(heuristic::solve(instance, Config::RN_LLVM)),
+        ffi::Config::RnEarlyLlvm => Ok(heuristic::solve(instance, Config::RN_EARLY_LLVM)),
+        ffi::Config::RnEarlyRatio => Ok(heuristic::solve(instance, Config::RN_EARLY_RATIO)),
     }
 }
 
@@ -152,9 +157,26 @@ pub mod ffi {
     /// `solve(graph, config, time_limit)` takes a limit in seconds, or
     /// `std::nullopt` for none. Reaching the limit gives a result with the
     /// status `Feasible` or `Unknown`.
+    ///
+    /// The RN heuristic configurations take no limits and ignore a valid one.
+    /// Their result is `Optimal` only if the reductions alone solve the graph.
+    /// After a heuristic decision it is `Feasible` without a lower bound, or
+    /// `Unknown` if the decisions reach an infinite cost, and the statistics
+    /// count those decisions as nodes.
+    ///
+    /// Every solver is a preview algorithm whose API may change.
     pub enum Config {
-        /// The brute-force solver, a preview algorithm whose API may change.
+        /// The brute-force solver, which enumerates every assignment.
         BruteForce,
+        /// The RN heuristic with late decisions and LLVM's rule,
+        /// `pbqp.rn_llvm`.
+        RnLlvm,
+        /// The RN heuristic with early decisions and LLVM's rule,
+        /// `pbqp.rn_early_llvm`.
+        RnEarlyLlvm,
+        /// The RN heuristic with early decisions and the ratio rule,
+        /// `pbqp.rn_early_ratio`.
+        RnEarlyRatio,
     }
 
     /// The effort a solve spent: search nodes, and elapsed time in seconds.

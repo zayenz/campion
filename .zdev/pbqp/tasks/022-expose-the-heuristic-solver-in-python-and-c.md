@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-022"
 key = "heuristic-bindings"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,11 +26,19 @@ D13 in `.zdev/pbqp/brief.md` sets the binding shape. Python's `solve` takes `con
 
 ## Done when
 
-- [ ] Python `solve(graph, config=...)` accepts the three configurations for int64 and float64 graphs and returns the status, assignment, cost and statistics.
-- [ ] The C++ API offers the same configurations, and a ctest exercises one.
-- [ ] The `.pyi` stubs and the generated C++ headers match the extension.
+- [x] Python `solve(graph, config=...)` accepts the three configurations for int64 and float64 graphs and returns the status, assignment, cost and statistics.
+- [x] The C++ API offers the same configurations, and a ctest exercises one.
+- [x] The `.pyi` stubs and the generated C++ headers match the extension.
 
 ## Validation
 
 - Run `just check`.
 - Run `just ffi-check`.
+
+## Result
+
+Expose rn_llvm, rn_early_llvm and rn_early_ratio through Python solve(config=...) for int64 and float64 graphs and as C++ Config variants, reusing the existing result conversion; stubs and generated headers updated.
+
+Validation:
+
+- just check (Rust, 491 Python tests, 6 ctests), just ffi-check and git diff --check passed; independent Codex verifier PASS.

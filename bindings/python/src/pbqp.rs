@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use campion_core::{Cost, Limits, Report};
 use campion_pbqp::brute_force::{self, TooManyAssignments};
+use campion_pbqp::heuristic::{self, Config};
 use campion_pbqp::{Assignment, Instance, InstanceBuilder, Node, NodeId};
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
@@ -87,6 +88,16 @@ fn limits(time_limit: Option<f64>) -> PyResult<Limits> {
         time,
         ..Limits::default()
     })
+}
+
+/// Returns the heuristic configuration that `config` names.
+fn heuristic_config(config: &str) -> PyResult<Config> {
+    match config {
+        "rn_llvm" => Ok(Config::RN_LLVM),
+        "rn_early_llvm" => Ok(Config::RN_EARLY_LLVM),
+        "rn_early_ratio" => Ok(Config::RN_EARLY_RATIO),
+        _ => Err(PyValueError::new_err(format!("unknown config: {config:?}"))),
+    }
 }
 
 /// How a solve ended.
@@ -206,6 +217,16 @@ macro_rules! bind_cost_type {
                     .detach(|| brute_force::solve(&self.0, limits))
                     .map_err(too_many_assignments)?;
                 Ok(report.into())
+            }
+
+            /// Runs the heuristic configuration `config` names without the
+            /// GIL. The heuristic takes no limits, so a valid `time_limit` has
+            /// no effect.
+            #[pyo3(signature = (config, time_limit=None))]
+            fn solve_heuristic(&self, py: Python<'_>, config: &str, time_limit: Option<f64>) -> PyResult<$result> {
+                let config = heuristic_config(config)?;
+                limits(time_limit)?;
+                Ok(py.detach(|| heuristic::solve(&self.0, config)).into())
             }
         }
 

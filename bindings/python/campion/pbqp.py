@@ -13,7 +13,8 @@ An infinite cost forbids a choice. In an `int64` array it is `INF`, and in a
 `float64` array it is `math.inf`. `INF` inside a `float64` array is an ordinary
 large number.
 
-The brute-force solver is a preview algorithm, so its API may still change.
+The brute-force solver and the RN heuristic configurations are preview
+algorithms, so their API may still change.
 """
 
 from typing import Any, Literal, TypeAlias, overload
@@ -42,6 +43,7 @@ OptionLabelCountError = _native.OptionLabelCountError
 CostRangeError = _native.CostRangeError
 TooManyAssignmentsError = _native.TooManyAssignmentsError
 
+Config: TypeAlias = Literal["brute_force", "rn_llvm", "rn_early_llvm", "rn_early_ratio"]
 CostArray: TypeAlias = npt.NDArray[np.int64] | npt.NDArray[np.float64]
 Graph: TypeAlias = Int64Graph | Float64Graph
 Result: TypeAlias = Int64Result | Float64Result
@@ -51,6 +53,7 @@ _NativeBuilder: TypeAlias = _native.Int64GraphBuilder | _native.Float64GraphBuil
 __all__ = [
     "INF",
     "BuildError",
+    "Config",
     "CostArray",
     "CostRangeError",
     "EmptyDomainError",
@@ -149,40 +152,47 @@ class GraphBuilder:
 def solve(
     graph: Int64Graph,
     *,
-    config: Literal["brute_force"] = "brute_force",
+    config: Config = "brute_force",
     time_limit: float | None = None,
 ) -> Int64Result: ...
 @overload
 def solve(
     graph: Float64Graph,
     *,
-    config: Literal["brute_force"] = "brute_force",
+    config: Config = "brute_force",
     time_limit: float | None = None,
 ) -> Float64Result: ...
 def solve(
     graph: Graph,
     *,
-    config: Literal["brute_force"] = "brute_force",
+    config: Config = "brute_force",
     time_limit: float | None = None,
 ) -> Result:
-    """Solves `graph` with the preview brute-force solver.
+    """Solves `graph` with the preview solver that `config` names.
 
-    Reaching `time_limit`, in seconds, is a result and not an exception: the
-    status is `Status.Feasible` with the best assignment so far, or
-    `Status.Unknown` with none. An `Optimal` result has a lower bound equal to
-    its cost, and an `Infeasible` one has `None` for the assignment, cost and
-    lower bound.
+    `"brute_force"` enumerates every assignment. Reaching `time_limit`, in
+    seconds, is a result and not an exception: the status is
+    `Status.Feasible` with the best assignment so far, or `Status.Unknown`
+    with none. A solve can take minutes and Ctrl-C has no effect until it
+    returns, so set `time_limit` for a large graph.
 
-    For `float64` graphs `Status.Optimal` means best under floating-point
+    `"rn_llvm"`, `"rn_early_llvm"` and `"rn_early_ratio"` run the RN heuristic
+    configurations of the same names in the registry, such as
+    `pbqp.rn_llvm`. The result is `Status.Optimal` only if the reductions
+    alone solve the graph. After a heuristic decision it is `Status.Feasible`
+    without a lower bound, or `Status.Unknown` if the decisions reach an
+    infinite cost. `statistics.nodes` counts those decisions. The heuristic
+    takes no limits, so `time_limit` has no effect on it.
+
+    An `Optimal` result has a lower bound equal to its cost, and an
+    `Infeasible` one has `None` for the assignment, cost and lower bound. For
+    `float64` graphs `Status.Optimal` means best under floating-point
     arithmetic, and it is never certified.
 
-    A solve can take minutes and Ctrl-C has no effect until it returns, so set
-    `time_limit` for a large graph.
-
-    Raises `TooManyAssignmentsError` without searching if the graph has more
-    than 2^30 assignments, and `ValueError` for an unknown `config` or a
-    negative, NaN or infinite `time_limit`.
+    Brute force raises `TooManyAssignmentsError` without searching if the
+    graph has more than 2^30 assignments. Every config raises `ValueError`
+    for an unknown `config` or a negative, NaN or infinite `time_limit`.
     """
-    if config != "brute_force":
-        raise ValueError(f"unknown config: {config!r}")
-    return graph.solve_brute_force(time_limit)
+    if config == "brute_force":
+        return graph.solve_brute_force(time_limit)
+    return graph.solve_heuristic(config, time_limit)

@@ -16,6 +16,9 @@ namespace campion::pbqp {
 namespace capi {
     enum Config {
       Config_BruteForce = 0,
+      Config_RnLlvm = 1,
+      Config_RnEarlyLlvm = 2,
+      Config_RnEarlyRatio = 3,
     };
 
     typedef struct Config_option {union { Config ok; }; bool is_ok; } Config_option;
@@ -29,14 +32,37 @@ namespace campion::pbqp {
  * `solve(graph, config, time_limit)` takes a limit in seconds, or
  * `std::nullopt` for none. Reaching the limit gives a result with the
  * status `Feasible` or `Unknown`.
+ *
+ * The RN heuristic configurations take no limits and ignore a valid one.
+ * Their result is `Optimal` only if the reductions alone solve the graph.
+ * After a heuristic decision it is `Feasible` without a lower bound, or
+ * `Unknown` if the decisions reach an infinite cost, and the statistics
+ * count those decisions as nodes.
+ *
+ * Every solver is a preview algorithm whose API may change.
  */
 class Config {
 public:
     enum Value {
         /**
-         * The brute-force solver, a preview algorithm whose API may change.
+         * The brute-force solver, which enumerates every assignment.
          */
         BruteForce = 0,
+        /**
+         * The RN heuristic with late decisions and LLVM's rule,
+         * `pbqp.rn_llvm`.
+         */
+        RnLlvm = 1,
+        /**
+         * The RN heuristic with early decisions and LLVM's rule,
+         * `pbqp.rn_early_llvm`.
+         */
+        RnEarlyLlvm = 2,
+        /**
+         * The RN heuristic with early decisions and the ratio rule,
+         * `pbqp.rn_early_ratio`.
+         */
+        RnEarlyRatio = 3,
     };
 
     Config(): value(Value::BruteForce) {}

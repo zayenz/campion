@@ -118,6 +118,19 @@ template <typename Cost> void solves_the_cli_fixture(Cost expected_cost) {
     expect(result->statistics().elapsed >= 0.0);
 }
 
+void heuristic_solves_the_cli_fixture() {
+    const auto graph = read_graph<double>(CAMPION_TINY_FIXTURE);
+
+    const auto result = value_of(pbqp::solve(*graph, Config::RnEarlyRatio, std::nullopt));
+
+    // The fixture is a tree, which the reductions solve without a heuristic decision.
+    expect(result->status() == Status::Optimal);
+    expect(result->cost() == 1.75);
+    expect(has_assignment(*result, {1, 1}));
+    expect(result->lower_bound() == result->cost());
+    expect(result->statistics().nodes == 0);
+}
+
 template <typename Cost> void forbidden_cost_excludes_an_option_pair() {
     auto builder = CostType<Cost>::Builder::create();
     const std::array<Cost, 2> first_costs{0, 10};
@@ -272,6 +285,7 @@ int main() try {
     solves_the_cli_fixture<int64_t>(1'750'000);
     // Every cost in the fixture is a multiple of 0.25, so the sum is exact.
     solves_the_cli_fixture<double>(1.75);
+    heuristic_solves_the_cli_fixture();
 
     forbidden_cost_excludes_an_option_pair<int64_t>();
     forbidden_cost_excludes_an_option_pair<double>();

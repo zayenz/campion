@@ -27,6 +27,9 @@ inline campion::pbqp::capi::Config campion::pbqp::Config::AsFFI() const {
 inline campion::pbqp::Config campion::pbqp::Config::FromFFI(campion::pbqp::capi::Config c_enum) {
     switch (c_enum) {
         case campion::pbqp::capi::Config_BruteForce:
+        case campion::pbqp::capi::Config_RnLlvm:
+        case campion::pbqp::capi::Config_RnEarlyLlvm:
+        case campion::pbqp::capi::Config_RnEarlyRatio:
             return static_cast<campion::pbqp::Config::Value>(c_enum);
         default:
             std::abort();

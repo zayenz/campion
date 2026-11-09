@@ -66,6 +66,24 @@ def test_solves_the_cli_fixture(cost_of: Any, dtype: Any, graph_type: Any, expec
     assert result.statistics.elapsed >= 0
 
 
+@pytest.mark.parametrize("config", ["rn_llvm", "rn_early_llvm", "rn_early_ratio"])
+@pytest.mark.parametrize(
+    ("cost_of", "dtype", "expected_cost"),
+    [(lambda token: int(Decimal(token) * 10**6), np.int64, 1_750_000), (float, np.float64, 1.75)],
+)
+def test_heuristic_configs_solve_the_cli_fixture(config: Any, cost_of: Any, dtype: Any, expected_cost: Any):
+    graph = read_graph(TINY_FIXTURE, cost_of, dtype)
+
+    result = pbqp.solve(graph, config=config)
+
+    # The fixture is a tree, which the reductions solve without a heuristic decision.
+    assert result.status == pbqp.Status.Optimal
+    assert result.cost == expected_cost
+    assert result.assignment == [1, 1]
+    assert result.lower_bound == result.cost
+    assert result.statistics.nodes == 0
+
+
 def test_inf_is_the_int64_sentinel():
     assert pbqp.INF == campion.pbqp.INF == np.iinfo(np.int64).max
 
@@ -182,9 +200,10 @@ def test_reaching_the_time_limit_is_a_result():
     assert result.assignment is None
 
 
-def test_negative_time_limit_is_refused():
+@pytest.mark.parametrize("config", ["brute_force", "rn_llvm"])
+def test_negative_time_limit_is_refused(config: Any):
     with pytest.raises(ValueError):
-        pbqp.solve(float_builder().build(), time_limit=-1.0)
+        pbqp.solve(float_builder().build(), config=config, time_limit=-1.0)
 
 
 def test_unknown_config_is_refused():
