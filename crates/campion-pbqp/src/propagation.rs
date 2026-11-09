@@ -114,6 +114,19 @@ impl Classes {
         unary_projection: false,
         edge_projection: false,
     };
+
+    /// Exact search's classes: hard propagation, R0, RE and RI, and both
+    /// projections. RII and RM stay off, so the working graph keeps its
+    /// Δ-certificate.
+    pub(crate) const SEARCH: Self = Self {
+        hard: true,
+        reductions: Some(Rules {
+            degree_two: false,
+            merge: false,
+        }),
+        unary_projection: true,
+        edge_projection: true,
+    };
 }
 
 /// When a run of the [`Engine`] stops.

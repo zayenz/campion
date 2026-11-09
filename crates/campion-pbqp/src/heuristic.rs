@@ -65,6 +65,9 @@ pub enum Timing {
 /// The rule that picks the node of an RN step. Option 0 of a node is its
 /// spill option, as in register allocation, and the spill cost is its unary
 /// cost, after the reductions' cost moves.
+///
+/// The same rules order the variables of exact search, where they pick the
+/// node to branch on ([`exact::Config`](crate::exact::Config)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Selection {
     /// LLVM's rule: a conservatively allocatable node if there is one, one

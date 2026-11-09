@@ -1,0 +1,334 @@
+//! Exact solving by depth-first branch and bound (D5, D7, D17).
+//!
+//! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
+//! searches. Each search node propagates hard ∞ constraints, the reductions
+//! R0, RE and RI and AC*, then branches on the node that a [`Selection`]
+//! rule picks, either on each option ([`Branching::DWay`]) or on assigning
+//! and then removing one option ([`Branching::Binary`]). Values come in
+//! order: the incumbent's option first, then the lowest child bound. At a
+//! leaf, backpropagation completes the assignment and the checker prices it.
+//!
+//! The result holds the core [`Report`] and, for i64, the [`Certificate`] of
+//! the root's lower bound, which [`Certificate::check`] confirms from the
+//! instance alone:
+//!
+//! ```
+//! use campion_core::Status;
+//! use campion_pbqp::Instance;
+//! use campion_pbqp::exact::{self, Config, Inputs};
+//!
+//! // A triangle that wants three different options but has only two.
+//! let mut builder = Instance::<i64>::builder();
+//! let nodes = [
+//!     builder.add_node(vec![0, 1])?,
+//!     builder.add_node(vec![1, 0])?,
+//!     builder.add_node(vec![0, 2])?,
+//! ];
+//! let differ = builder.add_matrix(2, 2, vec![3, 0, 0, 3])?;
+//! for (first, second) in [(0, 1), (1, 2), (0, 2)] {
+//!     builder.add_edge(nodes[first], nodes[second], differ)?;
+//! }
+//! let instance = builder.build()?;
+//!
+//! let solved = exact::solve(&instance, Config::DFS_BAB, &Inputs::default()).unwrap();
+//! assert_eq!(solved.report.outcome.status(), Status::Optimal);
+//! assert_eq!(solved.report.outcome.solution().unwrap().cost(), 3);
+//! let certificate = solved.certificate.unwrap();
+//! assert!(certificate.check(&instance).is_ok());
+//! assert!(certificate.bound() + instance.offset() <= 3);
+//! assert_eq!(Config::DFS_BAB.id(), Some("pbqp.dfs_bab"));
+//! # Ok::<(), campion_pbqp::BuildError>(())
+//! ```
+//!
+//! **The incumbent.** A solve shares its best solution through an incumbent,
+//! even when it runs alone (D12). The search offers each solution it finds,
+//! priced by the checker, and prunes only with the bound it reads back, so
+//! an exhausted search proves the incumbent optimal. The reported solution is
+//! always the incumbent's.
+//!
+//! **Scales.** Costs and lower bounds in the result are in the caller's
+//! original scale. Pruning, c₀ and [`Certificate::bound`] use the normalised
+//! scale, which [`Instance::offset`] takes back to the caller's.
+//!
+//! **Certificates.** Only i64 solves carry one (D2). It is `None` for f64,
+//! when a limit stops the search before the root propagates, and once RII or
+//! RM created an edge, which the default search does not run. It covers the
+//! live options under the assumptions.
+//!
+//! **f64 results are not exact** (D2). An f64 solve computes in the
+//! normalised scale, and its `Optimal`, its pruning and its lower bounds hold
+//! under that floating-point arithmetic. When costs span more than f64
+//! precision, normalisation and cost moves can round away the difference
+//! between assignments. With −1e16 beside unit costs, for example, an f64
+//! `Optimal` solution or lower bound can be wrong by more than ε in the
+//! caller's scale. Solve with i64 when the result must be exact.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::time::Instant;
+
+use campion_core::{Cost, Limits, Report, SolutionChecker};
+
+pub use crate::certificate::{Certificate, Rejection};
+use crate::check::Violation;
+use crate::heuristic::selection::{LlvmRule, MaxDegreeRule, RatioRule};
+use crate::heuristic::{self, Selection};
+use crate::model::{Assignment, Instance};
+use crate::propagation::{Classes, Stop};
+pub use crate::search::Decision;
+use crate::search::dfs::{self, Budget, IncumbentView, Setup};
+use crate::search::events::SearchObserver;
+use crate::search::{Incumbent, Settings};
+use crate::working::NoObserver;
+
+/// A cost type that exact search supports: `i64`, which is exact and
+/// certified, and `f64`, which is neither (D2).
+///
+/// An f64 result is optimal under floating-point arithmetic in the
+/// normalised scale, and can be wrong in the caller's scale when costs span
+/// more than f64 precision; see the [module documentation](self).
+///
+/// The trait is sealed; other crates cannot implement it.
+pub trait ExactCost: Cost + sealed::Sealed {}
+
+impl ExactCost for i64 {}
+impl ExactCost for f64 {}
+
+#[expect(
+    private_bounds,
+    private_interfaces,
+    reason = "other crates cannot name the sealed trait, so its crate-private bounds and signature expose nothing"
+)]
+mod sealed {
+    use crate::certificate::Certificate;
+    use crate::propagation::PruningTop;
+    use crate::search::AtomicCost;
+    use crate::working::WorkingGraph;
+
+    /// What exact search needs of a cost type beyond [`Cost`](campion_core::Cost).
+    pub trait Sealed: PruningTop + AtomicCost {
+        /// Returns the certificate of the graph's c₀, for a certified cost
+        /// type.
+        fn root_certificate<Obs>(graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate>;
+    }
+
+    impl Sealed for i64 {
+        fn root_certificate<Obs>(graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate> {
+            graph.certificate()
+        }
+    }
+
+    impl Sealed for f64 {
+        fn root_certificate<Obs>(_graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate> {
+            None
+        }
+    }
+}
+
+/// How the search branches on a node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Branching {
+    /// One branch per live option, each assigning it.
+    DWay,
+    /// Two branches on the first option in value order: assign it, then
+    /// remove it.
+    Binary,
+}
+
+/// A configuration of [`solve`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Config {
+    /// How the search branches on the node it picks.
+    pub branching: Branching,
+    /// The rule that picks the node to branch on, the variable ordering.
+    pub order: Selection,
+    /// The RN configuration that seeds the upper bound, if any. A warm start
+    /// replaces it.
+    pub seed: Option<heuristic::Config>,
+}
+
+impl Config {
+    /// Binary branching on LLVM's rule, seeded by `pbqp.rn_llvm`:
+    /// `pbqp.dfs_bab`.
+    pub const DFS_BAB: Self = Self {
+        branching: Branching::Binary,
+        order: Selection::Llvm,
+        seed: Some(heuristic::Config::RN_LLVM),
+    };
+
+    /// Returns the registry id of a named configuration, or `None` for any
+    /// other combination.
+    pub fn id(self) -> Option<&'static str> {
+        match self {
+            Self::DFS_BAB => Some("pbqp.dfs_bab"),
+            _ => None,
+        }
+    }
+}
+
+/// What a caller gives one solve besides the instance (D7).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Inputs {
+    /// Decisions that hold for the whole solve. The result is the optimum
+    /// among the assignments that satisfy them.
+    pub assumptions: Vec<Decision>,
+    /// A solution that seeds the upper bound in place of the heuristic. It
+    /// must satisfy the assumptions, and is never reported as an improving
+    /// solution.
+    pub warm_start: Option<Assignment>,
+    /// The time and search nodes the solve may use.
+    pub limits: Limits,
+}
+
+/// The result of [`solve`]: the core report and, for i64, the certificate of
+/// the root's lower bound.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Solved<C> {
+    pub report: Report<C, Assignment>,
+    pub certificate: Option<Certificate>,
+}
+
+/// Why [`solve`] refused its inputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SolveError {
+    /// The assumption names a node or option that the instance lacks.
+    InvalidAssumption(Decision),
+    /// The checker rejects the warm start.
+    InvalidWarmStart(Violation),
+    /// The warm start breaks this assumption.
+    WarmStartOutsideAssumption(Decision),
+}
+
+impl Display for SolveError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidAssumption(decision) => {
+                write!(formatter, "the instance has no node and option for {decision:?}")
+            }
+            Self::InvalidWarmStart(violation) => write!(formatter, "the warm start is not a solution: {violation}"),
+            Self::WarmStartOutsideAssumption(decision) => {
+                write!(formatter, "the warm start breaks the assumption {decision:?}")
+            }
+        }
+    }
+}
+
+impl Error for SolveError {}
+
+/// Solves `instance` exactly under `config` and `inputs`.
+///
+/// - An exhausted search reports [`Optimal`](campion_core::Outcome::Optimal),
+///   or [`Infeasible`](campion_core::Outcome::Infeasible) if no assignment
+///   that satisfies the assumptions has a finite cost.
+/// - A search that a limit stopped reports
+///   [`Feasible`](campion_core::Outcome::Feasible) or
+///   [`Unknown`](campion_core::Outcome::Unknown), with a lower bound once the
+///   root has propagated.
+///
+/// For f64 these claims hold under floating-point arithmetic, not exactly;
+/// see the [module documentation](self).
+///
+/// The statistics count the search nodes that propagated, the root included,
+/// and the time since the call, which includes the seed.
+pub fn solve<C: ExactCost>(instance: &Instance<C>, config: Config, inputs: &Inputs) -> Result<Solved<C>, SolveError> {
+    let incumbent = Incumbent::new();
+    solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut NoObserver)
+}
+
+/// [`solve`] with the incumbent shared with other workers, `stop` as the
+/// stopping policy below the root, and search events sent to `observer`.
+pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>>(
+    instance: &Instance<C>,
+    config: Config,
+    stop: Stop,
+    inputs: &Inputs,
+    incumbent: &Incumbent<C, usize>,
+    observer: &mut O,
+) -> Result<Solved<C>, SolveError> {
+    let budget = Budget {
+        limits: inputs.limits,
+        start: Instant::now(),
+    };
+    validate(instance, inputs)?;
+    let mut view = IncumbentView::new(instance, incumbent);
+    seed_upper_bound(instance, config, inputs, &mut view, observer);
+    let setup = Setup {
+        branching: config.branching,
+        settings: Settings::new(Classes::SEARCH),
+        stop,
+    };
+    let assumptions = &inputs.assumptions;
+    // Static dispatch on the ordering (D6).
+    Ok(match config.order {
+        Selection::Llvm => dfs::run(instance, setup, &LlvmRule, assumptions, budget, &mut view, observer),
+        Selection::Ratio => dfs::run(instance, setup, &RatioRule, assumptions, budget, &mut view, observer),
+        Selection::MaxDegree => dfs::run(
+            instance,
+            setup,
+            &MaxDegreeRule,
+            assumptions,
+            budget,
+            &mut view,
+            observer,
+        ),
+    })
+}
+
+/// Offers the warm start to the incumbent, or else the solution of the
+/// configured RN seed if it satisfies the assumptions.
+fn seed_upper_bound<C: ExactCost>(
+    instance: &Instance<C>,
+    config: Config,
+    inputs: &Inputs,
+    view: &mut IncumbentView<'_, C>,
+    observer: &mut impl SearchObserver<C>,
+) {
+    if let Some(warm_start) = &inputs.warm_start {
+        view.offer_warm_start(warm_start);
+        return;
+    }
+    let Some(seed) = config.seed else {
+        return;
+    };
+    // RN ignores assumptions, so its solution may break them.
+    let report = heuristic::solve(instance, seed);
+    if let Some(solution) = report.outcome.solution()
+        && satisfies(solution.assignment(), &inputs.assumptions)
+    {
+        view.offer(solution.assignment(), observer);
+    }
+}
+
+/// Checks that every assumption names a node and option of `instance`, and
+/// that the warm start, if any, is a solution that satisfies them.
+fn validate<C: Cost>(instance: &Instance<C>, inputs: &Inputs) -> Result<(), SolveError> {
+    for &assumption in &inputs.assumptions {
+        let (Decision::Assign { node, option } | Decision::Remove { node, option }) = assumption;
+        if node.index() >= instance.node_count() || option >= instance.domain_size(node) {
+            return Err(SolveError::InvalidAssumption(assumption));
+        }
+    }
+    if let Some(warm_start) = &inputs.warm_start {
+        instance
+            .recompute_cost(warm_start)
+            .map_err(SolveError::InvalidWarmStart)?;
+        if let Some(&broken) = inputs
+            .assumptions
+            .iter()
+            .find(|assumption| !assumption.permits(warm_start[assumption.node().index()]))
+        {
+            return Err(SolveError::WarmStartOutsideAssumption(broken));
+        }
+    }
+    Ok(())
+}
+
+/// Returns whether `assignment` satisfies every one of `assumptions`.
+fn satisfies(assignment: &[usize], assumptions: &[Decision]) -> bool {
+    assumptions
+        .iter()
+        .all(|assumption| assumption.permits(assignment[assumption.node().index()]))
+}
+
+#[cfg(test)]
+mod tests;

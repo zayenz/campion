@@ -1,5 +1,5 @@
-//! The rules that choose the node of an RN step, which search can also use as
-//! variable orderings (D10, D17).
+//! The rules that choose the node of an RN step, which exact search also uses
+//! as variable orderings (D10, D17).
 //!
 //! A rule reads the working graph and picks one of the candidates it is given.
 //! It never depends on the order of the candidates: ties go to the lowest id

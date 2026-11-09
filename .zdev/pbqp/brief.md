@@ -126,6 +126,12 @@ Numeric rules:
 - A reader that targets i64 scales decimal and float costs by a power of ten
   and records the digits on the instance. The default is 6 digits and the
   caller can change it. A reader that targets f64 keeps the values.
+- An f64 solve computes in the normalised scale. Its `Optimal`, its pruning
+  and its lower bounds hold under that arithmetic. When costs span more than
+  f64 precision, normalisation and cost moves can round away distinctions
+  between assignments. For example, with −1e16 beside unit costs, an f64
+  `Optimal` or lower bound can then be wrong by more than ε in the caller's
+  scale. Callers who need exact results use i64 (clarified on 2026-11-09).
 
 ### D3. ∞ and negative costs
 

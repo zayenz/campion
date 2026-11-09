@@ -4,8 +4,8 @@
 
 - Total: 37
 - Ready: 2
-- Blocked: 6
-- Done: 29
+- Blocked: 5
+- Done: 30
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -34,8 +34,8 @@
 | [pbqp-023](tasks/023-build-the-propagation-engine-with-hard-propagation.md) | Build the propagation engine with hard propagation | exact | done | pbqp-019 |
 | [pbqp-024](tasks/024-add-nc-ac-and-certificates.md) | Add NC, AC* and Δ certificates | exact | done | pbqp-023 |
 | [pbqp-025](tasks/025-add-decisions-the-search-state-and-replay.md) | Add decisions, the search state and replay | exact | done | pbqp-024, pbqp-032, pbqp-033 |
-| [pbqp-026](tasks/026-add-dfs-branch-and-bound.md) | Add DFS branch and bound | exact | ready | pbqp-025, pbqp-010, pbqp-011, pbqp-012, pbqp-034 |
-| [pbqp-027](tasks/027-run-the-exact-solver-from-the-harness-and-cli.md) | Run the exact solver from the harness and CLI | exact | blocked | pbqp-026, pbqp-020 |
+| [pbqp-026](tasks/026-add-dfs-branch-and-bound.md) | Add DFS branch and bound | exact | done | pbqp-025, pbqp-010, pbqp-011, pbqp-012, pbqp-034 |
+| [pbqp-027](tasks/027-run-the-exact-solver-from-the-harness-and-cli.md) | Run the exact solver from the harness and CLI | exact | ready | pbqp-026, pbqp-020 |
 | [pbqp-028](tasks/028-cross-check-the-exact-solver-against-toulbar2.md) | Cross-check the exact solver against toulbar2 | exact | blocked | pbqp-027 |
 | [pbqp-029](tasks/029-promote-the-exact-solver-to-preview.md) | Promote the exact solver to preview | exact | blocked | pbqp-028 |
 | [pbqp-030](tasks/030-expose-the-exact-solver-in-python-and-c.md) | Expose the exact solver in Python and C++ | exact | blocked | pbqp-029, pbqp-022 |

@@ -55,12 +55,15 @@
 //! [`undo_to`]: SearchState::undo_to
 
 mod decision;
+pub(crate) mod dfs;
+pub(crate) mod events;
 mod incumbent;
 mod replay;
 
 use std::sync::Arc;
 
-pub(crate) use decision::Decision;
+pub use decision::Decision;
+pub(crate) use incumbent::{AtomicCost, Incumbent};
 
 use crate::model::{Instance, NodeId};
 use crate::propagation::{Classes, DEFAULT_EPSILON, Engine, Propagated, PruningTop, Stop};
@@ -264,6 +267,13 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         &self.graph
     }
 
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "only replay uses it until S3; rustc 1.88 counts that use and newer rustc does not, so `expect` fails on one of them"
+        )
+    )]
     pub(crate) fn assumptions(&self) -> &[Decision] {
         &self.decisions[..self.assumption_count]
     }
@@ -330,6 +340,10 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// changes, undo or drop reach the other. Session services are rebound,
     /// never copied: the incumbent and statistics join the arguments when
     /// search adds them.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "frontier search and work stealing (S3) are its first consumers")
+    )]
     pub(crate) fn fork<Fob: Observer<C>>(
         &self,
         worker: WorkerId,
@@ -395,6 +409,10 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     ///
     /// It is computed from the instance's tables, never from c₀, which also
     /// bounds the unassigned part.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "frontier search and work stealing (S3) are its first consumers")
+    )]
     pub(crate) fn prefix_cost(&self) -> C {
         let instance = self.graph.instance();
         let Some(assigned) = assigned_options(&self.decisions, instance.node_count()) else {

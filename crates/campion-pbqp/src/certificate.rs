@@ -14,6 +14,8 @@
 //! overflow. Certificates are i64 only (D2).
 
 use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 
 use campion_core::Cost;
 
@@ -21,9 +23,12 @@ use crate::bitset::Bitset;
 use crate::model::{Instance, NodeId};
 
 /// A claimed lower bound and the reparametrisation that proves it over the
-/// live options.
+/// live options (D9).
+///
+/// [`check`](Self::check) confirms it from the instance alone, so it needs no
+/// trust in the solver that produced it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Certificate {
+pub struct Certificate {
     /// The lower bound in the normalised scale; add the instance's offset for
     /// the caller's scale.
     pub(crate) bound: i64,
@@ -47,7 +52,7 @@ pub(crate) struct CertifiedEdge {
 
 /// Why a certificate does not prove its bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Rejection {
+pub enum Rejection {
     /// It does not match the instance's nodes, options or node pairs.
     Shape,
     /// The amounts moved into the bound do not sum to it.
@@ -65,12 +70,19 @@ pub(crate) enum Rejection {
 }
 
 impl Certificate {
+    /// Returns the lower bound that the certificate claims, in the normalised
+    /// scale: add [`Instance::offset`] for the caller's scale. It bounds every
+    /// assignment within the live options.
+    pub fn bound(&self) -> i64 {
+        self.bound
+    }
+
     /// Checks that the certificate proves its bound for `instance`: that it
     /// matches the instance, that its amounts sum to the bound, and that every
     /// reparametrised unary cost of a live option and every reparametrised
     /// cost of a pair of live options is non-negative. ∞ costs count as
     /// non-negative.
-    pub(crate) fn check(&self, instance: &Instance<i64>) -> Result<(), Rejection> {
+    pub fn check(&self, instance: &Instance<i64>) -> Result<(), Rejection> {
         let matrices = summed_matrices(instance);
         let deltas = self.deltas_by_pair(instance, &matrices)?;
         if self.projected.iter().map(|&amount| i128::from(amount)).sum::<i128>() != i128::from(self.bound) {
@@ -170,6 +182,33 @@ impl Certificate {
         Ok(())
     }
 }
+
+impl Display for Rejection {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shape => write!(formatter, "the certificate does not match the instance"),
+            Self::Bound => write!(formatter, "the certificate's amounts do not sum to its bound"),
+            Self::NegativeUnary { node, option } => write!(
+                formatter,
+                "option {option} of node {} has a negative reparametrised cost",
+                node.index()
+            ),
+            Self::NegativeEdge {
+                first,
+                second,
+                first_option,
+                second_option,
+            } => write!(
+                formatter,
+                "options {first_option} of node {} and {second_option} of node {} have a negative reparametrised cost",
+                first.index(),
+                second.index()
+            ),
+        }
+    }
+}
+
+impl Error for Rejection {}
 
 /// Two nodes, the lower first.
 type Pair = (NodeId, NodeId);

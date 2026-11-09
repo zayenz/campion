@@ -33,8 +33,10 @@
 //! reports each problem as a [`Violation`]. [`heuristic::solve`] quickly finds
 //! a solution of a large instance with the RN heuristic of LLVM's PBQP
 //! register allocator, or one of its variants; it proves optimality only when
-//! the reductions alone solve the instance. The `generators` feature adds
-//! seeded instance generators.
+//! the reductions alone solve the instance. [`exact::solve`] proves an optimum
+//! by depth-first branch and bound, seeded by the heuristic, and attaches a
+//! checkable certificate of its root lower bound to i64 results. The
+//! `generators` feature adds seeded instance generators.
 //!
 //! The default `formats` feature adds [`formats::pbqp`], which reads and writes
 //! the native `.pbqp` text format, readers for the compiler instances of
@@ -49,9 +51,9 @@
 mod bitset;
 pub mod brute_force;
 mod builder;
-#[allow(dead_code, reason = "search attaches certificates to its lower bounds")]
 mod certificate;
 mod check;
+pub mod exact;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]
@@ -64,7 +66,6 @@ mod propagation;
 mod reduction;
 #[cfg(feature = "runner")]
 pub mod runner;
-#[allow(dead_code, reason = "DFS branch and bound (pbqp-026) is its first consumer")]
 mod search;
 #[cfg(test)]
 mod testing;

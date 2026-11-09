@@ -14,19 +14,8 @@ use crate::working::{AtFirst, Elimination, EventKind, GraphEdge, Reason, Recorde
 
 const INF: i64 = i64::MAX;
 
-/// R0, RE and RI alone, the rules search runs by default.
-const SEARCH_RULES: Rules = Rules {
-    degree_two: false,
-    merge: false,
-};
-
 /// Hard propagation, R0, RE and RI, and both projections.
-const BASELINE: Classes = Classes {
-    hard: true,
-    reductions: Some(SEARCH_RULES),
-    unary_projection: true,
-    edge_projection: true,
-};
+const BASELINE: Classes = Classes::SEARCH;
 
 /// The baseline with RII and RM, whose created edges leave no certificate.
 const ALL_RULES: Classes = Classes {

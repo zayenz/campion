@@ -1,0 +1,174 @@
+//! The events of exact search, and the observer that receives them (D19).
+//!
+//! Search events are separate from the kernel's [`Event`](crate::working::Event)s,
+//! so an observer of the search, such as a callback adapter, does not receive
+//! the kernel's traffic of every EPT. A proof logger can implement both
+//! observer traits. The observer is a type parameter of the search, so calls to
+//! it are statically dispatched, and [`NoObserver`] makes an unobserved solve
+//! pay nothing.
+//!
+//! **Scales.** Path events ([`Open`](SearchEventKind::Open),
+//! [`Branch`](SearchEventKind::Branch), [`Fail`](SearchEventKind::Fail) and
+//! [`Close`](SearchEventKind::Close)) carry c₀ and the upper bound in the
+//! normalised scale, like kernel events. [`Solution`](SearchEventKind::Solution)
+//! and [`LowerBound`](SearchEventKind::LowerBound) carry costs in the caller's
+//! scale, like the result.
+
+use super::Decision;
+use crate::working::{NoObserver, WorkerId};
+
+/// Receives every event of a search.
+pub(crate) trait SearchObserver<C> {
+    fn observe(&mut self, event: SearchEvent<'_, C>);
+}
+
+impl<C> SearchObserver<C> for NoObserver {
+    #[inline]
+    fn observe(&mut self, _event: SearchEvent<'_, C>) {}
+}
+
+/// One event of a search, tagged with the worker that made it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SearchEvent<'e, C> {
+    pub(crate) worker: WorkerId,
+    pub(crate) kind: SearchEventKind<'e, C>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum SearchEventKind<'e, C> {
+    /// The search node at `path` propagated to a stable state and will
+    /// branch. `constant` is its c₀ and `upper_bound` the bound it pruned
+    /// with, both normalised.
+    Open {
+        path: &'e [Decision],
+        constant: C,
+        upper_bound: C,
+    },
+    /// The search applies `decision` below the node at `path`. `constant` is
+    /// the node's c₀ and `upper_bound` the cutoff in force, both normalised.
+    Branch {
+        path: &'e [Decision],
+        decision: Decision,
+        constant: C,
+        upper_bound: C,
+    },
+    /// Propagation at `path` proved that nothing there costs less than
+    /// `upper_bound`. `constant` is c₀ then, both normalised.
+    Fail {
+        path: &'e [Decision],
+        constant: C,
+        upper_bound: C,
+    },
+    /// Every branch of the node at `path` is closed. `constant` is the c₀
+    /// the node opened with and `upper_bound` the cutoff in force, both
+    /// normalised.
+    Close {
+        path: &'e [Decision],
+        constant: C,
+        upper_bound: C,
+    },
+    /// The search found a solution that improved on every solution it
+    /// reported before, and the incumbent accepted it. `cost` is in the
+    /// caller's scale.
+    Solution { cost: C, assignment: &'e [usize] },
+    /// The optimum is at least `bound`, in the caller's scale, which is
+    /// higher than every bound reported before.
+    LowerBound { bound: C },
+}
+
+/// Keeps every search event it receives, with the borrowed data copied.
+#[cfg(test)]
+#[derive(Debug)]
+pub(crate) struct SearchRecorder<C>(pub(crate) Vec<RecordedSearch<C>>);
+
+#[cfg(test)]
+impl<C> Default for SearchRecorder<C> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+/// A search event that a [`SearchRecorder`] kept.
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum RecordedSearch<C> {
+    Open {
+        path: Vec<Decision>,
+        constant: C,
+        upper_bound: C,
+    },
+    Branch {
+        path: Vec<Decision>,
+        decision: Decision,
+        constant: C,
+        upper_bound: C,
+    },
+    Fail {
+        path: Vec<Decision>,
+        constant: C,
+        upper_bound: C,
+    },
+    Close {
+        path: Vec<Decision>,
+        constant: C,
+        upper_bound: C,
+    },
+    Solution {
+        cost: C,
+        assignment: Vec<usize>,
+    },
+    LowerBound {
+        bound: C,
+    },
+}
+
+#[cfg(test)]
+impl<C: Copy> SearchObserver<C> for SearchRecorder<C> {
+    fn observe(&mut self, event: SearchEvent<'_, C>) {
+        self.0.push(match event.kind {
+            SearchEventKind::Open {
+                path,
+                constant,
+                upper_bound,
+            } => RecordedSearch::Open {
+                path: path.to_vec(),
+                constant,
+                upper_bound,
+            },
+            SearchEventKind::Branch {
+                path,
+                decision,
+                constant,
+                upper_bound,
+            } => RecordedSearch::Branch {
+                path: path.to_vec(),
+                decision,
+                constant,
+                upper_bound,
+            },
+            SearchEventKind::Fail {
+                path,
+                constant,
+                upper_bound,
+            } => RecordedSearch::Fail {
+                path: path.to_vec(),
+                constant,
+                upper_bound,
+            },
+            SearchEventKind::Close {
+                path,
+                constant,
+                upper_bound,
+            } => RecordedSearch::Close {
+                path: path.to_vec(),
+                constant,
+                upper_bound,
+            },
+            SearchEventKind::Solution { cost, assignment } => RecordedSearch::Solution {
+                cost,
+                assignment: assignment.to_vec(),
+            },
+            SearchEventKind::LowerBound { bound } => RecordedSearch::LowerBound { bound },
+        });
+    }
+}

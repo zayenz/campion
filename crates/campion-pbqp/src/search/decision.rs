@@ -12,7 +12,7 @@ use crate::working::{DecisionId, Observer, Reason, WorkingGraph};
 /// reach a different state from the one that search reached, where "the
 /// first alternative" could mean another node or option.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Decision {
+pub enum Decision {
     /// The node takes `option`.
     Assign { node: NodeId, option: usize },
     /// The node does not take `option`.

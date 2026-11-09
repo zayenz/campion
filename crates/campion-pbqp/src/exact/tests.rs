@@ -1,0 +1,712 @@
+use std::time::Duration;
+
+use campion_core::{Outcome, Status};
+use campion_testkit::{assert_claims_hold, lowest_accepted_cost, property_config, proven_optimum};
+use proptest::prelude::*;
+use proptest::sample::Index;
+use proptest::test_runner::TestCaseError;
+
+use super::*;
+use crate::brute_force;
+use crate::generators::{Grid, Isel, Pairwise, Regalloc, grid, isel, regalloc};
+use crate::model::NodeId;
+use crate::search::events::{RecordedSearch, SearchEvent, SearchEventKind, SearchRecorder};
+use crate::testing::{finite_assignments, generated};
+
+const INF: i64 = i64::MAX;
+
+const fn unseeded(branching: Branching, order: Selection) -> Config {
+    Config {
+        branching,
+        order,
+        seed: None,
+    }
+}
+
+/// Both branching modes under every ordering without a seed, so that the
+/// search does the work, and the named configuration.
+const CONFIGS: [Config; 7] = [
+    unseeded(Branching::Binary, Selection::Llvm),
+    unseeded(Branching::Binary, Selection::Ratio),
+    unseeded(Branching::Binary, Selection::MaxDegree),
+    unseeded(Branching::DWay, Selection::Llvm),
+    unseeded(Branching::DWay, Selection::Ratio),
+    unseeded(Branching::DWay, Selection::MaxDegree),
+    Config::DFS_BAB,
+];
+
+/// One unseeded configuration of each branching mode.
+const UNSEEDED: [Config; 2] = [CONFIGS[0], CONFIGS[4]];
+
+/// Instances of every generator, small enough for brute force.
+fn instances<C: Cost + 'static>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
+    let regalloc = (
+        (2..=6_usize, 3..=10_u32, 1..=5_u32, 1..=2_usize),
+        (0..=100_u32, 0..=100_u32, 0..=100_u32, 1..=9_u32, any::<u64>()),
+    )
+        .prop_map(
+            move |(
+                (nodes, program_points, max_live_range, registers),
+                (single_percent, remat_percent, coalesce_percent, max_cost, seed),
+            )| {
+                let parameters = Regalloc {
+                    nodes,
+                    program_points,
+                    max_live_range,
+                    registers,
+                    single_percent,
+                    remat_percent,
+                    coalesce_percent,
+                    max_cost,
+                };
+                regalloc(&parameters, seed, to_cost).unwrap()
+            },
+        );
+    let pairwise = prop_oneof![
+        Just(Pairwise::Potts),
+        (1..=2_usize).prop_map(|truncation| Pairwise::TruncatedLinear { truncation }),
+        Just(Pairwise::Random),
+    ];
+    let grid = (1..=3_usize, 1..=3_usize, 1..=3_usize, 1..=9_u32, pairwise, any::<u64>()).prop_map(
+        move |(width, height, labels, max_cost, pairwise, seed)| {
+            let parameters = Grid {
+                width,
+                height,
+                labels,
+                max_cost,
+                pairwise,
+            };
+            grid(&parameters, seed, to_cost).unwrap()
+        },
+    );
+    let isel = (
+        2..=6_usize,
+        1..=3_usize,
+        1..=3_usize,
+        0..=2_usize,
+        0..=100_u32,
+        1..=9_u32,
+        any::<u64>(),
+    )
+        .prop_map(
+            move |(nodes, kinds, max_patterns, max_operands, convertible_percent, max_cost, seed)| {
+                let parameters = Isel {
+                    nodes,
+                    kinds,
+                    max_patterns,
+                    max_operands,
+                    convertible_percent,
+                    max_cost,
+                };
+                isel(&parameters, seed, to_cost).unwrap()
+            },
+        );
+    prop_oneof![generated(to_cost), regalloc, grid, isel]
+}
+
+fn optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
+    let report = brute_force::solve(instance, Limits::default()).unwrap();
+    proven_optimum(instance, &report.outcome)
+}
+
+/// The lexicographically least optimal assignment of `instance`, if it is
+/// feasible.
+fn least_optimal(instance: &Instance<i64>) -> Option<Assignment> {
+    let finite = finite_assignments(instance);
+    let lowest = finite.iter().map(|priced| priced.cost).min()?;
+    // `finite_assignments` lists assignments in lexicographic order.
+    finite
+        .into_iter()
+        .find(|priced| priced.cost == lowest)
+        .map(|priced| priced.assignment)
+}
+
+fn solve_default<C: ExactCost>(instance: &Instance<C>, config: Config) -> Solved<C> {
+    solve(instance, config, &Inputs::default()).unwrap()
+}
+
+/// Solves with a fresh incumbent and returns the result with every search
+/// event.
+fn solve_recorded<C: ExactCost>(
+    instance: &Instance<C>,
+    config: Config,
+    stop: Stop,
+    inputs: &Inputs,
+) -> (Solved<C>, Vec<RecordedSearch<C>>) {
+    let incumbent = Incumbent::new();
+    let mut recorder = SearchRecorder::default();
+    let solved = solve_shared(instance, config, stop, inputs, &incumbent, &mut recorder).unwrap();
+    (solved, recorder.0)
+}
+
+fn lower_bounds<C: Copy>(events: &[RecordedSearch<C>]) -> Vec<C> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            RecordedSearch::LowerBound { bound } => Some(*bound),
+            _ => None,
+        })
+        .collect()
+}
+
+fn solutions<C: Copy>(events: &[RecordedSearch<C>]) -> Vec<(C, Assignment)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            RecordedSearch::Solution { cost, assignment } => Some((*cost, assignment.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Returns the c₀ and cutoff that a path event carries, or `None` for
+/// another event.
+fn path_costs<C: Copy>(event: &RecordedSearch<C>) -> Option<(C, C)> {
+    match event {
+        RecordedSearch::Open {
+            constant, upper_bound, ..
+        }
+        | RecordedSearch::Branch {
+            constant, upper_bound, ..
+        }
+        | RecordedSearch::Fail {
+            constant, upper_bound, ..
+        }
+        | RecordedSearch::Close {
+            constant, upper_bound, ..
+        } => Some((*constant, *upper_bound)),
+        RecordedSearch::Solution { .. } | RecordedSearch::LowerBound { .. } => None,
+    }
+}
+
+/// Checks that each branch and close carries the c₀ of the node that opened
+/// at its path, and that the cutoffs of path events never rise.
+fn check_path_costs(events: &[RecordedSearch<i64>]) -> Result<(), TestCaseError> {
+    let mut opened: Vec<(&[Decision], i64)> = Vec::new();
+    let mut cutoff = INF;
+    for event in events {
+        let Some((constant, upper_bound)) = path_costs(event) else {
+            continue;
+        };
+        prop_assert!(upper_bound <= cutoff, "the cutoff rose in {event:?}");
+        cutoff = upper_bound;
+        match event {
+            RecordedSearch::Open { path, .. } => {
+                opened.retain(|(open, _)| open.len() < path.len());
+                opened.push((path, constant));
+            }
+            RecordedSearch::Branch { path, .. } | RecordedSearch::Close { path, .. } => {
+                let open = opened.iter().rev().find(|(open, _)| open == path);
+                prop_assert_eq!(open.map(|&(_, constant)| constant), Some(constant), "{:?}", event);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn branch_count<C>(events: &[RecordedSearch<C>]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, RecordedSearch::Branch { .. }))
+        .count()
+}
+
+/// Checks that every configuration proves the brute-force optimum, and that
+/// a second run repeats the result and node count (D18).
+fn check_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+    let expected = optimum(instance);
+    for config in CONFIGS {
+        let solved = solve_default(instance, config);
+        prop_assert_eq!(proven_optimum(instance, &solved.report.outcome), expected);
+        let again = solve_default(instance, config);
+        prop_assert_eq!(&again.report.outcome, &solved.report.outcome);
+        prop_assert_eq!(again.report.statistics.nodes, solved.report.statistics.nodes);
+    }
+    Ok(())
+}
+
+/// Checks that a limited solve claims nothing that brute force contradicts:
+/// it proves only the optimum, and any lower bound is at most the optimum.
+fn check_partial_claims(
+    instance: &Instance<i64>,
+    outcome: &Outcome<i64, Assignment>,
+    optimum: Option<i64>,
+) -> Result<(), TestCaseError> {
+    assert_claims_hold(instance, outcome, optimum);
+    match outcome {
+        Outcome::Infeasible => prop_assert_eq!(optimum, None),
+        Outcome::Optimal(_) => {}
+        Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+            if let (Some(bound), Some(optimum)) = (lower_bound, optimum) {
+                prop_assert!(*bound <= optimum, "lower bound {bound} above the optimum {optimum}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks the search events of an unlimited solve: one branch per search node
+/// below the root, path events whose c₀ and cutoff agree, improving solutions
+/// of strictly decreasing cost that the checker prices as reported, and lower
+/// bounds that never decrease and stay at most the optimum, ending at it.
+fn check_events(instance: &Instance<i64>, config: Config) -> Result<(), TestCaseError> {
+    let optimum = optimum(instance);
+    let (solved, events) = solve_recorded(instance, config, Stop::AtFixpoint, &Inputs::default());
+    let report = &solved.report;
+    prop_assert_eq!(branch_count(&events) as u64, report.statistics.nodes - 1);
+    check_path_costs(&events)?;
+
+    let solutions = solutions(&events);
+    prop_assert!(solutions.windows(2).all(|pair| pair[1].0 < pair[0].0));
+    for (cost, assignment) in &solutions {
+        prop_assert_eq!(instance.recompute_cost(assignment), Ok(*cost));
+    }
+    if let (Some((last, _)), Some(solution)) = (solutions.last(), report.outcome.solution()) {
+        prop_assert_eq!(*last, solution.cost());
+    }
+
+    let bounds = lower_bounds(&events);
+    prop_assert!(bounds.windows(2).all(|pair| pair[0] < pair[1]));
+    if let Some(optimum) = optimum {
+        prop_assert!(bounds.iter().all(|&bound| bound <= optimum));
+        prop_assert_eq!(bounds.last(), Some(&optimum));
+    }
+    Ok(())
+}
+
+/// The complete graph on four nodes with three options, whose edges forbid
+/// equal options: it has no proper three-colouring, and no reduction applies.
+fn three_colouring_k4() -> Instance<i64> {
+    let differ = vec![INF, 0, 0, 0, INF, 0, 0, 0, INF];
+    complete_graph(&vec![vec![0, 0, 0]; 4], &differ)
+}
+
+/// The complete graph on four nodes with three options, whose edges cost 4
+/// for equal options, with unary costs that leave the optimum to search.
+fn soft_k4() -> Instance<i64> {
+    let differ = vec![4, 0, 1, 0, 4, 0, 1, 0, 4];
+    let unary = [vec![0, 2, 1], vec![1, 0, 2], vec![2, 1, 0], vec![0, 1, 1]];
+    complete_graph(&unary, &differ)
+}
+
+fn complete_graph(unary: &[Vec<i64>], matrix: &[i64]) -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let nodes: Vec<NodeId> = unary
+        .iter()
+        .map(|costs| builder.add_node(costs.clone()).unwrap())
+        .collect();
+    let options = unary[0].len();
+    let matrix = builder.add_matrix(options, options, matrix.to_vec()).unwrap();
+    for first in 0..nodes.len() {
+        for second in first + 1..nodes.len() {
+            builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
+        }
+    }
+    builder.build().unwrap()
+}
+
+/// Draws an assumption on a node and option of the instance.
+fn assumption(instance: &Instance<i64>, (node, option, assign): (Index, Index, bool)) -> Decision {
+    let node = NodeId::new(node.index(instance.node_count()));
+    let option = option.index(instance.domain_size(node));
+    if assign {
+        Decision::Assign { node, option }
+    } else {
+        Decision::Remove { node, option }
+    }
+}
+
+/// When an [`Injector`] offers its solution.
+#[derive(Debug, Clone, Copy)]
+enum Trigger {
+    /// At the first branch, before any leaf.
+    FirstBranch,
+    /// At the first improving solution that the search reports.
+    FirstSolution,
+}
+
+/// Records the search events and, at its trigger, offers a solution to the
+/// shared incumbent from outside the search, as another worker would.
+struct Injector<'i> {
+    incumbent: &'i Incumbent<i64, usize>,
+    trigger: Trigger,
+    solution: Assignment,
+    cost: i64,
+    recorder: SearchRecorder<i64>,
+    /// How many events came before the offer, once it is made.
+    offered_after: Option<usize>,
+}
+
+impl SearchObserver<i64> for Injector<'_> {
+    fn observe(&mut self, event: SearchEvent<'_, i64>) {
+        let fires = self.offered_after.is_none()
+            && matches!(
+                (self.trigger, event.kind),
+                (Trigger::FirstBranch, SearchEventKind::Branch { .. })
+                    | (Trigger::FirstSolution, SearchEventKind::Solution { .. })
+            );
+        self.recorder.observe(event);
+        if fires {
+            self.offered_after = Some(self.recorder.0.len());
+            self.incumbent.offer(self.cost, &self.solution);
+        }
+    }
+}
+
+/// Solves under `inputs` with an injector that offers the least optimal
+/// solution at `trigger`, and checks that the search adopts it: the result is
+/// optimal and is the incumbent's solution, which is the injected one, every
+/// path event after the offer carries its bound, and every lower bound is at
+/// most the optimum. Returns the events and, if the offer was made, how many
+/// came before it.
+fn check_external_offer(
+    instance: &Instance<i64>,
+    config: Config,
+    trigger: Trigger,
+    inputs: &Inputs,
+) -> Result<(Vec<RecordedSearch<i64>>, Option<usize>), TestCaseError> {
+    let solution = least_optimal(instance).expect("the instance is feasible");
+    let cost = instance.recompute_cost(&solution).unwrap();
+    let incumbent = Incumbent::new();
+    let mut injector = Injector {
+        incumbent: &incumbent,
+        trigger,
+        solution: solution.clone(),
+        cost,
+        recorder: SearchRecorder::default(),
+        offered_after: None,
+    };
+    let solved = solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut injector).unwrap();
+    let Outcome::Optimal(reported) = &solved.report.outcome else {
+        return Err(TestCaseError::fail(format!("{:?}", solved.report.outcome)));
+    };
+    prop_assert_eq!(reported.cost(), cost);
+    prop_assert!(instance.check(reported).is_ok());
+    let best = incumbent.best().unwrap();
+    prop_assert_eq!(reported.assignment(), &best.assignment);
+    let events = injector.recorder.0;
+    prop_assert!(lower_bounds(&events).iter().all(|&bound| bound <= cost));
+    let Some(offered_after) = injector.offered_after else {
+        return Ok((events, None));
+    };
+    prop_assert_eq!(reported.assignment(), &solution);
+    let adopted_bound = cost - instance.offset();
+    for event in &events[offered_after..] {
+        if let Some((_, upper_bound)) = path_costs(event) {
+            prop_assert_eq!(upper_bound, adopted_bound, "{:?}", event);
+        }
+    }
+    Ok((events, Some(offered_after)))
+}
+
+/// Returns whether a search node opened after the first `offered_after`
+/// events.
+fn opened_after(events: &[RecordedSearch<i64>], offered_after: usize) -> bool {
+    events[offered_after..]
+        .iter()
+        .any(|event| matches!(event, RecordedSearch::Open { .. }))
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn optimum_matches_brute_force_on_every_generator_i64(instance in instances(|draw| draw)) {
+        check_optimum(&instance)?;
+    }
+
+    #[test]
+    fn optimum_matches_brute_force_on_every_generator_dyadic_f64(
+        instance in instances(|draw| draw as f64 / 8.0),
+    ) {
+        check_optimum(&instance)?;
+    }
+
+    #[test]
+    fn node_limits_give_a_sound_partial_result(instance in instances(|draw| draw)) {
+        let optimum = optimum(&instance);
+        for config in [CONFIGS[3], Config::DFS_BAB] {
+            let nodes = solve_default(&instance, config).report.statistics.nodes;
+            let mut limits = vec![1, nodes / 2, nodes.saturating_sub(1)];
+            limits.retain(|&limit| (1..nodes).contains(&limit));
+            limits.dedup();
+            for limit in limits {
+                let inputs = Inputs {
+                    limits: Limits { nodes: Some(limit), ..Limits::default() },
+                    ..Inputs::default()
+                };
+                let report = solve(&instance, config, &inputs).unwrap().report;
+                prop_assert!(matches!(report.outcome.status(), Status::Feasible | Status::Unknown));
+                prop_assert_eq!(report.statistics.nodes, limit);
+                prop_assert!(report.outcome.lower_bound().is_some());
+                check_partial_claims(&instance, &report.outcome, optimum)?;
+            }
+        }
+    }
+
+    #[test]
+    fn assumptions_restrict_the_solution(
+        instance in generated(|draw| draw),
+        draws in proptest::collection::vec(any::<(Index, Index, bool)>(), 1..=3),
+    ) {
+        let assumptions: Vec<Decision> = draws.into_iter().map(|draw| assumption(&instance, draw)).collect();
+        let allowed: Vec<Assignment> = finite_assignments(&instance)
+            .into_iter()
+            .map(|priced| priced.assignment)
+            .filter(|assignment| satisfies(assignment, &assumptions))
+            .collect();
+        let expected = lowest_accepted_cost(&instance, &allowed);
+        let inputs = Inputs { assumptions: assumptions.clone(), ..Inputs::default() };
+        // The named configuration seeds with RN, which ignores assumptions.
+        for config in [Config::DFS_BAB, CONFIGS[4]] {
+            let outcome = solve(&instance, config, &inputs).unwrap().report.outcome;
+            prop_assert_eq!(proven_optimum(&instance, &outcome), expected);
+            if let Some(solution) = outcome.solution() {
+                prop_assert!(satisfies(solution.assignment(), &assumptions));
+            }
+        }
+    }
+
+    #[test]
+    fn an_optimal_warm_start_finishes_optimal_without_improving_solutions(instance in instances(|draw| draw)) {
+        let Some(warm_start) = least_optimal(&instance) else {
+            return Ok(());
+        };
+        let inputs = Inputs { warm_start: Some(warm_start.clone()), ..Inputs::default() };
+        for config in [Config::DFS_BAB, CONFIGS[4]] {
+            let (solved, events) = solve_recorded(&instance, config, Stop::AtFixpoint, &inputs);
+            let Outcome::Optimal(solution) = &solved.report.outcome else {
+                return Err(TestCaseError::fail(format!("{:?}", solved.report.outcome)));
+            };
+            prop_assert_eq!(solution.assignment(), &warm_start);
+            prop_assert!(solutions(&events).is_empty());
+        }
+    }
+
+    #[test]
+    fn observer_sees_branches_improving_solutions_and_rising_bounds(instance in instances(|draw| draw)) {
+        for config in UNSEEDED {
+            check_events(&instance, config)?;
+        }
+    }
+
+    #[test]
+    fn root_certificate_checks(instance in instances(|draw| draw)) {
+        let finite = finite_assignments(&instance);
+        for config in [Config::DFS_BAB, CONFIGS[4]] {
+            let certificate = solve_default(&instance, config).certificate;
+            let certificate = certificate.expect("an i64 solve without RII or RM has a certificate");
+            prop_assert_eq!(certificate.check(&instance), Ok(()));
+            // A seeded root prunes options under the seed's bound, so the
+            // certificate covers only the options that stay live. Without a
+            // seed it bounds every finite assignment, and so the optimum.
+            let is_live = |assignment: &Assignment| {
+                let mut options = assignment.iter().enumerate();
+                options.all(|(node, &option)| certificate.domains[node].contains(option))
+            };
+            let covered = finite
+                .iter()
+                .filter(|priced| config.seed.is_none() || is_live(&priced.assignment));
+            for priced in covered {
+                prop_assert!(certificate.bound() <= priced.cost);
+            }
+        }
+    }
+
+    #[test]
+    fn an_external_offer_during_the_solve_is_adopted(instance in instances(|draw| draw)) {
+        if optimum(&instance).is_none() {
+            return Ok(());
+        }
+        for config in UNSEEDED {
+            for trigger in [Trigger::FirstBranch, Trigger::FirstSolution] {
+                check_external_offer(&instance, config, trigger, &Inputs::default())?;
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_budget_keeps_claims_sound(instance in instances(|draw| draw), steps in 1..=4_u64) {
+        let optimum = optimum(&instance);
+        for config in [CONFIGS[0], CONFIGS[4], Config::DFS_BAB] {
+            let (solved, _) = solve_recorded(&instance, config, Stop::AfterSteps(steps), &Inputs::default());
+            let outcome = &solved.report.outcome;
+            check_partial_claims(&instance, outcome, optimum)?;
+            // Without limits the root propagates, and an abandoned region
+            // keeps a finite bound.
+            if matches!(outcome.status(), Status::Feasible | Status::Unknown) {
+                prop_assert!(outcome.lower_bound().is_some());
+            }
+        }
+    }
+}
+
+#[test]
+fn three_colouring_k4_is_infeasible() {
+    let instance = three_colouring_k4();
+    for config in CONFIGS {
+        let solved = solve_default(&instance, config);
+        assert_eq!(solved.report.outcome, Outcome::Infeasible);
+    }
+}
+
+#[test]
+fn branching_modes_and_orderings_agree() {
+    for instance in [soft_k4(), three_colouring_k4()] {
+        let expected = optimum(&instance);
+        for config in CONFIGS {
+            let report = solve_default(&instance, config).report;
+            assert!(report.statistics.nodes > 1, "{config:?} did not branch");
+            assert_eq!(proven_optimum(&instance, &report.outcome), expected);
+        }
+    }
+}
+
+#[test]
+fn observer_sees_a_solution_and_a_branch_on_a_fixed_instance() {
+    let instance = soft_k4();
+    for config in UNSEEDED {
+        let (_, events) = solve_recorded(&instance, config, Stop::AtFixpoint, &Inputs::default());
+        assert!(branch_count(&events) > 0);
+        assert!(!solutions(&events).is_empty());
+        assert!(lower_bounds(&events).len() > 1, "the bound never rose: {events:?}");
+        check_events(&instance, config).unwrap();
+    }
+}
+
+#[test]
+fn an_external_offer_is_adopted_on_a_fixed_instance() {
+    let instance = soft_k4();
+    for config in UNSEEDED {
+        for trigger in [Trigger::FirstBranch, Trigger::FirstSolution] {
+            let (events, offered_after) = check_external_offer(&instance, config, trigger, &Inputs::default()).unwrap();
+            let offered_after = offered_after.expect("the trigger fired");
+            assert!(
+                opened_after(&events, offered_after),
+                "{config:?} at {trigger:?} opened nothing after the offer"
+            );
+        }
+    }
+}
+
+/// The search first adopts a worse warm start, and then an external offer of
+/// the optimum at a later epoch.
+#[test]
+fn a_better_offer_after_an_adopted_one_is_adopted() {
+    let instance = soft_k4();
+    let optimum = optimum(&instance).unwrap();
+    let worst = finite_assignments(&instance)
+        .into_iter()
+        .max_by_key(|priced| priced.cost)
+        .unwrap();
+    assert!(worst.cost > optimum);
+    let inputs = Inputs {
+        warm_start: Some(worst.assignment),
+        ..Inputs::default()
+    };
+    for config in UNSEEDED {
+        let (events, offered_after) = check_external_offer(&instance, config, Trigger::FirstBranch, &inputs).unwrap();
+        let offered_after = offered_after.expect("the search branched");
+        let before: Vec<i64> = events[..offered_after]
+            .iter()
+            .filter_map(path_costs)
+            .map(|(_, upper_bound)| upper_bound)
+            .collect();
+        assert!(
+            !before.is_empty() && before.iter().all(|&bound| bound == worst.cost - instance.offset()),
+            "{config:?} did not adopt the warm start before the offer: {events:?}"
+        );
+        assert!(
+            opened_after(&events, offered_after),
+            "{config:?} opened nothing after the offer"
+        );
+    }
+}
+
+#[test]
+fn a_zero_time_limit_stops_before_the_root() {
+    let instance = soft_k4();
+    let inputs = Inputs {
+        limits: Limits {
+            time: Some(Duration::ZERO),
+            ..Limits::default()
+        },
+        ..Inputs::default()
+    };
+    let seeded = solve(&instance, Config::DFS_BAB, &inputs).unwrap();
+    assert!(matches!(
+        seeded.report.outcome,
+        Outcome::Feasible { lower_bound: None, .. }
+    ));
+    assert_eq!(seeded.certificate, None);
+    assert_eq!(seeded.report.statistics.nodes, 0);
+
+    let unseeded = solve(&instance, CONFIGS[0], &inputs).unwrap();
+    assert_eq!(unseeded.report.outcome, Outcome::Unknown { lower_bound: None });
+    assert_eq!(unseeded.certificate, None);
+}
+
+#[test]
+fn invalid_inputs_are_refused() {
+    let instance = soft_k4();
+    let solve_with = |inputs: Inputs| solve(&instance, Config::DFS_BAB, &inputs).err();
+
+    let missing_node = Decision::Assign {
+        node: NodeId::new(4),
+        option: 0,
+    };
+    let missing_option = Decision::Remove {
+        node: NodeId::new(0),
+        option: 3,
+    };
+    for assumption in [missing_node, missing_option] {
+        let inputs = Inputs {
+            assumptions: vec![assumption],
+            ..Inputs::default()
+        };
+        assert_eq!(solve_with(inputs), Some(SolveError::InvalidAssumption(assumption)));
+    }
+
+    let short = Inputs {
+        warm_start: Some(vec![0, 1, 2]),
+        ..Inputs::default()
+    };
+    assert_eq!(
+        solve_with(short),
+        Some(SolveError::InvalidWarmStart(Violation::WrongLength {
+            expected: 4,
+            found: 3
+        }))
+    );
+
+    let colouring = three_colouring_k4();
+    let forbidden = Inputs {
+        warm_start: Some(vec![0, 0, 1, 2]),
+        ..Inputs::default()
+    };
+    assert!(matches!(
+        solve(&colouring, Config::DFS_BAB, &forbidden),
+        Err(SolveError::InvalidWarmStart(Violation::ForbiddenPair { .. }))
+    ));
+
+    let fixing = Decision::Assign {
+        node: NodeId::new(0),
+        option: 1,
+    };
+    let outside = Inputs {
+        assumptions: vec![fixing],
+        warm_start: Some(vec![0, 1, 2, 0]),
+        ..Inputs::default()
+    };
+    assert_eq!(
+        solve_with(outside),
+        Some(SolveError::WarmStartOutsideAssumption(fixing))
+    );
+}
+
+#[test]
+fn the_named_configuration_has_a_registry_id() {
+    assert_eq!(Config::DFS_BAB.id(), Some("pbqp.dfs_bab"));
+    assert_eq!(CONFIGS[0].id(), None);
+}

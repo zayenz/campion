@@ -5,6 +5,10 @@ use super::{Decision, Outcome, SearchState, StateError, Status};
 use crate::propagation::{Engine, PruningTop, Stop};
 use crate::working::Observer;
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "frontier search and work stealing (S3) are its first consumers")
+)]
 impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
     /// Rebuilds the state of `path` under the state's assumptions, pruning
     /// against `upper_bound`, and propagates it once until `stop` says to
