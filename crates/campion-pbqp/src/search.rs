@@ -55,6 +55,7 @@
 //! [`undo_to`]: SearchState::undo_to
 
 mod decision;
+mod incumbent;
 mod replay;
 
 use std::sync::Arc;
