@@ -1,0 +1,127 @@
+# PBQP depth-first branch and bound
+
+Maturity: preview. The module is `campion_pbqp::exact`, reached through the
+facade as `campion::pbqp::exact`, and its id in run records is `pbqp.dfs_bab`,
+the configuration `exact::Config::DFS_BAB`.
+
+## What it does
+
+`exact::solve` seeds an upper bound with the RN heuristic `pbqp.rn_llvm`, or
+with a warm start the caller gives. It then searches depth first. At each
+search node it propagates infinite costs, the reductions R0, RE and RI, and
+soft arc consistency (AC*), which raises the lower bound. It prunes a node
+whose lower bound reaches the upper bound. Otherwise it picks a node by LLVM's
+rule and branches in two: assign the first option in value order, then remove
+it. The incumbent's option comes first, then the option with the lowest bound.
+
+A finished search proves its answer: the outcome is optimal, or infeasible.
+If `Limits` stop it early, the outcome is feasible with the best solution so
+far, or unknown if it has none. Once propagation at the root has finished, an
+`i64` result also carries a certificate of the root's lower bound, which
+`Certificate::check` confirms from the instance alone; a limit that stops the
+solve before then leaves it without one. The search is deterministic: without
+a time limit, a run gives the same result every time. A time limit can stop it
+at a different node on each run, and so with a different partial result.
+
+`Inputs` takes assumptions, decisions that hold for the whole solve, and a warm
+start. An `f64` solve is optimal under floating-point arithmetic and is never
+certified; solve with `i64` when the result must be exact.
+
+## When to use it
+
+Use it when the optimum is needed and the instance is too large for the
+brute-force solver. Use the RN heuristic when a good solution is enough, or
+when the search would take too long. The search time grows quickly on
+instances whose AC* bound is weak; see the instances excluded below.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- pbqp solve --algorithm dfs-bab crates/campion-pbqp/tests/fixtures/tiny.pbqp
+```
+
+```text
+status: Optimal
+cost: 1.750000
+assignment: 1 1
+```
+
+The command sets no time limit, so it runs until the search finishes. The
+bindings do not expose this solver yet.
+
+## Measured results
+
+These figures come from `benchmarks/pbqp-dfs-bab.toml`, 19 generated
+instances, and `benchmarks/pbqp-public.toml`, 5 public instances from toulbar2
+and pbqp-papa. Both have a 60-second time limit. They were measured at commit
+`b1aac862` on an Apple M1 Max with 10 logical cores and 64 GiB of memory,
+running macOS. To reproduce them, run each manifest from a clean checkout. The
+output is evidence, so it is not committed.
+
+```sh
+just bench benchmarks/pbqp-dfs-bab.toml > target/pbqp-dfs-bab.jsonl
+just bench benchmarks/pbqp-public.toml > target/pbqp-public.jsonl
+```
+
+| Instance | Optimum | Search nodes | Seconds |
+|---|---:|---:|---:|
+| `regalloc-10-1` | 2 | 239 | 0.0006 |
+| `regalloc-10-2` | -102 | 17 | 0.0002 |
+| `regalloc-10-3` | -49 | 150 | 0.0005 |
+| `regalloc-10-4` | 8 | 146 | 0.0007 |
+| `regalloc-12-1` | -159 | 121 | 0.0005 |
+| `regalloc-12-2` | 21 | 317 | 0.0012 |
+| `uniform-12-1` | -267 | 1 | 0.0001 |
+| `uniform-12-2` | -1023 | 1 | 0.0001 |
+| `uniform-16-1` | -789 | 21 | 0.0003 |
+| `uniform-16-2` | -1644 | 27 | 0.0003 |
+| `uniform-20-1` | -1337 | 40 | 0.0005 |
+| `uniform-20-2` | -1732 | 9 | 0.0003 |
+| `grid-4x3-1` | 97 | 11 | 0.0002 |
+| `grid-4x3-2` | 87 | 35 | 0.0003 |
+| `grid-4x4-1` | 126 | 9 | 0.0002 |
+| `isel-12-1` | 145 | 9 | 0.0001 |
+| `isel-12-2` | 136 | 11 | 0.0001 |
+| `isel-16-1` | 179 | 41 | 0.0003 |
+| `isel-16-2` | 193 | 89 | 0.0005 |
+| `CELAR6-SUB0` | 159 | 5,739 | 0.470 |
+| `CELAR7-SUB0` | 10310 | 10,291 | 0.921 |
+| `warehouse` | 328 | 7 | 0.0002 |
+| `smallLibfirmGraph` | 0 | 1 | 0.0003 |
+| `problematic` | 0 | 1 | 0.0003 |
+
+All 24 runs proved the known optimum, with a lower bound equal to the cost,
+and no line reports a contradiction. The generated optima come from the
+brute-force solver, and the public ones are those that both this solver and
+toulbar2 proved. `uniform-20-1`, which takes the brute-force solver 3 seconds,
+takes this solver under a millisecond.
+
+## Gap to toulbar2
+
+`just crosscheck-toulbar2` solves the same 24 instances with toulbar2 and
+compares the optima, which agree on all of them. It needs the `toulbar2`
+dependency group. These are its solve times at commit `b1aac862`, on the
+machine above, with a 60-second limit:
+
+| Instance | campion | toulbar2 | Optimum |
+|---|---:|---:|---:|
+| The 19 generated instances | 0.001 s or less each | 0.001 s or less each | |
+| `CELAR6-SUB0` | 0.474 s | 0.022 s | 159 |
+| `CELAR7-SUB0` | 0.939 s | 0.024 s | 10310 |
+| `warehouse` | under 0.001 s | under 0.001 s | 328 |
+| `smallLibfirmGraph` | under 0.001 s | 0.001 s | 0 |
+| `problematic` | under 0.001 s | 0.001 s | 0 |
+
+On the two CELAR subproblems this solver is about 20 and 40 times slower than
+toulbar2. Three instances from the same sources are left out of the manifest
+because this solver does not prove them within 60 seconds, measured at
+`b1aac862`:
+
+| Instance | toulbar2 | Optimum | campion at 60 s |
+|---|---:|---:|---|
+| `CELAR6-SUB1` | 3.4 s | 2669 | not proved |
+| `cap131` | under 4 s | 7934385 | best cost 8538108 |
+| `example` | under 4 s | 27 | not proved |
+
+toulbar2 enforces EDAC by default, a stronger soft consistency than AC*, so
+its bounds prune more. Closing this gap is later work.

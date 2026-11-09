@@ -39,6 +39,13 @@ maturity = "preview"
 source = "The RN heuristic of Scholz and Eckstein, 2002, with an early decision and the spill-cost-to-degree selection rule, written for Campion"
 
 [[algorithm]]
+id = "pbqp.dfs_bab"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "preview"
+source = "Depth-first branch and bound with soft arc consistency (AC*) as in toulbar2: Larrosa and Schiex, Solving weighted CSP by maintaining arc consistency, 2004; seeded by the RN heuristic and using its reductions, written for Campion"
+
+[[algorithm]]
 id = "graph.kruskal"
 family = "graph"
 module = "campion_graph::spanning"

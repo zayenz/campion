@@ -62,7 +62,7 @@ enum Family {
 
 #[derive(Subcommand)]
 enum PbqpCommand {
-    /// Solve an instance by trying every assignment
+    /// Solve an instance with the chosen algorithm
     #[command(after_help = EXIT_CODES)]
     Solve(SolveArgs),
     /// Write an instance in another format, so that other solvers can read it
