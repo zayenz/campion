@@ -226,6 +226,10 @@ experimental slot (S4 or S5), not the S2 core.
 
 ## 3. State restoration for PBQP
 
+> Superseded on 2026-11-09 by [state-restoration.md](state-restoration.md),
+> which measured these options and settled D17. Its recommended abstraction
+> replaces the one below; this section is kept for its sources.
+
 **Lessons.**
 
 - Copying makes several live nodes cheap, which concurrent, parallel and

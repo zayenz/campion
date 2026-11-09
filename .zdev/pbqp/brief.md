@@ -514,18 +514,42 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
   (discrepancies or rank), and an optional state snapshot. DFS, LDS,
   restarts, HBFS, work stealing and fixed decomposition all use it. Replay
   is the fallback, and a snapshot is a cache.
-- **`SearchState`** offers:
-  - `mark` and `undo_to` (trailing);
-  - `apply(decision)`;
-  - `replay(&[decision])`, batched into one propagation run;
-  - `Clone`, which copies only the overlay, as the snapshot primitive.
+- **Restoration** (settled 2026-11-09 after a measured study,
+  [state-restoration.md](background/state-restoration.md)). DFS restores by
+  trailing. Copying plus recomputation as in Gecode was rejected on our
+  cases: undo is 1.5–5.8 % of DFS time, batched replay re-runs expensive AC*
+  and reductions, and trailing has the lowest peak memory. Frontier
+  strategies use path replay, complete forks or both, chosen per strategy.
+  The contracts in §5 of that file are part of this decision.
+- **`SearchState`** is an owned value holding the graph, the engine and a
+  private trail. It offers:
+  - `apply(decision)` and `propagate`, which ends stable, failed or partial;
+  - checkpoints scoped to the state's history token, and `undo_to`;
+    strategies never hold raw trail marks;
+  - `replay(&[decision])`, batched into one propagation run; when a decision
+    targets an eliminated node, replay retreats to an ancestor where every
+    target is live and never skips the decision;
+  - `fork()`, a complete, independent state without history, as the
+    snapshot primitive. It owns every mutable field, keeps frozen
+    reconstruction data, shares immutable matrices through `Arc`, starts with
+    fresh engine queues and residues copied as hints, and rebinds session
+    services (observer, worker id, statistics, incumbent). The derived
+    `Clone` is not the snapshot primitive.
+- **Engine coupling.** The engine reads a forward change feed that undo does
+  not write, trusts cached data only under the state's history token, and
+  resets created-edge records by identity. AC* residues stay validated
+  hints.
+- **Storage.** Δ and unary costs live in flat arrays. The trail is packed
+  and restores i64 and f64 exactly; root history is dropped at the search
+  root. Listable moves (D19) come from a separate optional journal.
+- **Conflict-analysis readiness.** Decision ids, typed reasons that can name
+  several antecedents, decision-level checkpoints and evidence lifetime are
+  settled now (state-restoration.md §5.6). Learning itself is later
+  research.
 
-  Build trailing and batched replay first. The shared path-prefix store and
-  the open-node record are built with their first consumer (work stealing in
-  S3 or HBFS in S5), not in S2. Copying and hybrids such as
-  Gecode's adaptive recomputation remain possible behind the same trait and
-  are chosen by measurement in S2 and S3. A DFS step changes O(degree·d)
-  entries, while a full copy is about 1.4 MB for n = 1000, e = 5000, d = 16.
+  The shared path-prefix store and the open-node record are built with their
+  first consumer (work stealing in S3 or HBFS in S5), not in S2. An open
+  node's bound is valid only under its path, assumptions and cutoff.
 - **What search can ask of the state:**
   - per-value child bounds c₀ + c̃ᵢ(a), which are free after AC*;
   - `prefix_cost`, the exact cost of the assigned part, kept separate from
@@ -604,8 +628,9 @@ S1 and S2 provide these so that later stages need no restructuring:
 
   Events carry a worker id. The observer is statically dispatched with a
   no-op default, so an unobserved solve pays nothing.
-- **Listable Δ changes.** The trail can list the Δ changed since a mark. A
-  per-node proof then logs only those changes.
+- **Listable Δ changes.** An optional move journal, separate from the undo
+  trail and the engine's change feed, lists the Δ and unary → c₀ moves since
+  a checkpoint. A per-node proof then logs only those changes.
 - **Exact arithmetic.** Checked i64 costs; certificate sums in i128.
 - **Solutions as the UB source.** In proof mode a warm start must be a
   solution, not a bare number, and assumptions are unit constraints.
@@ -720,14 +745,10 @@ These are assumptions about the work on `plan/structure` and
 
 ### Solver design
 
-6. **State restoration.** Reopened on 2026-11-09, to be settled before
-   pbqp-025 builds `SearchState`. D17 chose trailing plus batched replay
-   first, with `Clone` snapshots available, but gives little reasoning for
-   it. Weigh it against copying plus recomputation as in Gecode (not pure
-   copying, which is often worse), and record the decision and its reasons.
-   The engine keeps no state that depends on how the graph is restored, and
-   the bucket index lives in the graph, so either choice fits the S2
-   propagation code.
+6. **State restoration.** Settled on 2026-11-09 in D17, after the study in
+   [state-restoration.md](background/state-restoration.md). Rerun its
+   comparison when EDAC or VAC lands, on real corpora, and before the
+   frontier work.
 7. **i64 details.** Settled in D2.
 8. **f64 bound tolerance.** Settled on 2026-11-08: an f64 solve prunes only
    when a bound reaches UB + ε·max(1, |UB|), where ε is a solver parameter
@@ -809,7 +830,12 @@ Read only the file whose question you are working on.
 - [search-and-state.md](background/search-and-state.md): open-node
   representation, CABS, DIDP and Gecode's A*/CABS, PBQP as a DP, state
   restoration, parallel search and BAB integration. Read it for D12, D17,
-  D18, S2 search, S3 and S5 search.
+  D18, S2 search, S3 and S5 search. Its §3 on restoration is superseded by
+  state-restoration.md.
+- [state-restoration.md](background/state-restoration.md): the measured
+  study of trailing against copying plus recomputation, and the contracts
+  for `SearchState`, fork, replay, the change feed and the trail. Read it
+  for D17 and any task that touches restoration.
 - [primal-and-proofs.md](background/primal-and-proofs.md): VeriPB encoding
   and step justification, what S1/S2 must record, and local search and LNS
   for pairwise problems. Read it for D10, D19, S4 and S6.

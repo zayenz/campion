@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "high"
 slice = "exact"
-blocked_by = ["pbqp-025", "pbqp-010", "pbqp-011", "pbqp-012"]
+blocked_by = ["pbqp-025", "pbqp-010", "pbqp-011", "pbqp-012", "pbqp-034"]
 +++
 # Add DFS branch and bound
 
