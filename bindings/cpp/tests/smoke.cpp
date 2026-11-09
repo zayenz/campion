@@ -18,6 +18,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Only this test's build has this function: see `panic_injection` in src/lib.rs.
@@ -129,6 +130,57 @@ void heuristic_solves_the_cli_fixture() {
     expect(has_assignment(*result, {1, 1}));
     expect(result->lower_bound() == result->cost());
     expect(result->statistics().nodes == 0);
+}
+
+template <typename Cost> void exact_solve_reports_progress_and_the_lower_bound(Cost expected_cost) {
+    const auto graph = read_graph<Cost>(CAMPION_TINY_FIXTURE);
+    std::vector<std::pair<Cost, std::vector<uint64_t>>> solutions;
+    std::vector<Cost> bounds;
+
+    const auto result = value_of(pbqp::solve_exact(
+        *graph, 60.0, {}, std::nullopt,
+        [&](Cost cost, campion::diplomat::span<const uint64_t> assignment) {
+            solutions.emplace_back(cost, std::vector<uint64_t>(assignment.begin(), assignment.end()));
+        },
+        [&](Cost bound) { bounds.push_back(bound); }));
+
+    expect(result->status() == Status::Optimal);
+    expect(result->cost() == expected_cost);
+    expect(result->lower_bound() == result->cost());
+    expect(!solutions.empty() && solutions.back() == std::pair{expected_cost, std::vector<uint64_t>{1, 1}});
+    expect(!bounds.empty() && bounds.back() <= expected_cost);
+    expect(value_of(pbqp::solve(*graph, Config::DfsBab, std::nullopt))->cost() == expected_cost);
+}
+
+void exact_solve_takes_assumptions_and_a_warm_start() {
+    const auto graph = read_graph<double>(CAMPION_TINY_FIXTURE);
+    const auto ignore_bound = [](double) {};
+    size_t solutions = 0;
+    const auto count_solution = [&](double, campion::diplomat::span<const uint64_t>) { ++solutions; };
+    const std::array assumptions{
+        pbqp::Assumption{.kind = pbqp::AssumptionKind::Assign, .node = 0, .option = 0},
+        pbqp::Assumption{.kind = pbqp::AssumptionKind::Remove, .node = 1, .option = 0},
+    };
+    const std::array<size_t, 2> optimum{1, 1};
+
+    const auto assumed =
+        value_of(pbqp::solve_exact(*graph, std::nullopt, assumptions, std::nullopt, count_solution, ignore_bound));
+    solutions = 0;
+    const auto warm = value_of(pbqp::solve_exact(*graph, std::nullopt, {}, optimum, count_solution, ignore_bound));
+
+    expect(has_assignment(*assumed, {0, 1}));
+    expect(has_assignment(*warm, {1, 1}));
+    // A warm start is never reported as an improving solution.
+    expect(solutions == 0);
+
+    const std::array missing{pbqp::Assumption{.kind = pbqp::AssumptionKind::Assign, .node = 2, .option = 0}};
+    const std::array<size_t, 1> short_start{1};
+    expect(pbqp::solve_exact(*graph, std::nullopt, missing, std::nullopt, count_solution, ignore_bound).err() ==
+           SolveError::InvalidAssumption);
+    expect(pbqp::solve_exact(*graph, std::nullopt, {}, short_start, count_solution, ignore_bound).err() ==
+           SolveError::InvalidWarmStart);
+    expect(pbqp::solve_exact(*graph, std::nullopt, assumptions, optimum, count_solution, ignore_bound).err() ==
+           SolveError::WarmStartOutsideAssumption);
 }
 
 template <typename Cost> void forbidden_cost_excludes_an_option_pair() {
@@ -286,6 +338,9 @@ int main() try {
     // Every cost in the fixture is a multiple of 0.25, so the sum is exact.
     solves_the_cli_fixture<double>(1.75);
     heuristic_solves_the_cli_fixture();
+    exact_solve_reports_progress_and_the_lower_bound<int64_t>(1'750'000);
+    exact_solve_reports_progress_and_the_lower_bound<double>(1.75);
+    exact_solve_takes_assumptions_and_a_warm_start();
 
     forbidden_cost_excludes_an_option_pair<int64_t>();
     forbidden_cost_excludes_an_option_pair<double>();

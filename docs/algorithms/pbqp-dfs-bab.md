@@ -24,8 +24,10 @@ a time limit, a run gives the same result every time. A time limit can stop it
 at a different node on each run, and so with a different partial result.
 
 `Inputs` takes assumptions, decisions that hold for the whole solve, and a warm
-start. An `f64` solve is optimal under floating-point arithmetic and is never
-certified; solve with `i64` when the result must be exact.
+start. `exact::solve_observed` also reports each improving solution and each
+rise of the lower bound to an `exact::Observer`, which can stop the solve. An
+`f64` solve is optimal under floating-point arithmetic and is never certified;
+solve with `i64` when the result must be exact.
 
 ## When to use it
 
@@ -46,8 +48,22 @@ cost: 1.750000
 assignment: 1 1
 ```
 
-The command sets no time limit, so it runs until the search finishes. The
-bindings do not expose this solver yet.
+The command sets no time limit, so it runs until the search finishes.
+
+## Bindings
+
+Python runs it with `campion.pbqp.solve(graph, config="dfs_bab", ...)`, which
+takes `time_limit`, `assumptions` of `Assign` and `Remove`, `warm_start`, and
+the callbacks `on_solution(cost, assignment)` and `on_bound(bound)`. The solve
+releases the GIL and takes it back for each callback, and an exception in a
+callback stops the solve and propagates from `solve`.
+
+C++ runs it with `pbqp::solve(graph, Config::DfsBab, time_limit)`, or with
+`pbqp::solve_exact(graph, time_limit, assumptions, warm_start, on_solution,
+on_bound)`, whose callbacks are closures that run on the calling thread. An
+exception that leaves a C++ closure aborts the program.
+
+Both report the lower bound in the result, but not the certificate.
 
 ## Measured results
 

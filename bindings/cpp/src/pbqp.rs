@@ -1,10 +1,12 @@
 //! The `campion::pbqp` part of the bridge.
 
+use std::ops::ControlFlow;
 use std::time::Duration;
 
-use campion_core::{Cost, Limits, Report};
+use campion_core::{Limits, Report};
+use campion_pbqp::exact::{self, Decision, ExactCost, Inputs};
 use campion_pbqp::heuristic::{self, Config};
-use campion_pbqp::{Assignment, Instance, brute_force};
+use campion_pbqp::{Assignment, Instance, NodeId, brute_force};
 
 impl From<campion_pbqp::BuildError> for ffi::BuildError {
     fn from(error: campion_pbqp::BuildError) -> Self {
@@ -36,21 +38,47 @@ impl From<&campion_core::Statistics> for ffi::Statistics {
     }
 }
 
-/// Runs the solver `config` names for at most `time_limit` seconds. The
-/// heuristic takes no limits, so a valid `time_limit` has no effect on it.
-fn run_solver<C: Cost>(
-    instance: &Instance<C>,
-    config: ffi::Config,
-    time_limit: Option<f64>,
-) -> Result<Report<C, Assignment>, ffi::SolveError> {
+impl From<exact::SolveError> for ffi::SolveError {
+    fn from(error: exact::SolveError) -> Self {
+        match error {
+            exact::SolveError::InvalidAssumption(_) => Self::InvalidAssumption,
+            exact::SolveError::InvalidWarmStart(_) => Self::InvalidWarmStart,
+            exact::SolveError::WarmStartOutsideAssumption(_) => Self::WarmStartOutsideAssumption,
+        }
+    }
+}
+
+impl From<&ffi::Assumption> for Decision {
+    fn from(assumption: &ffi::Assumption) -> Self {
+        let node = NodeId::new(assumption.node);
+        let option = assumption.option;
+        match assumption.kind {
+            ffi::AssumptionKind::Assign => Decision::Assign { node, option },
+            ffi::AssumptionKind::Remove => Decision::Remove { node, option },
+        }
+    }
+}
+
+/// Returns the limits of a solve with at most `time_limit` seconds.
+fn limits(time_limit: Option<f64>) -> Result<Limits, ffi::SolveError> {
     let time = time_limit
         .map(Duration::try_from_secs_f64)
         .transpose()
         .map_err(|_| ffi::SolveError::InvalidTimeLimit)?;
-    let limits = Limits {
+    Ok(Limits {
         time,
         ..Limits::default()
-    };
+    })
+}
+
+/// Runs the solver `config` names for at most `time_limit` seconds. The
+/// heuristic takes no limits, so a valid `time_limit` has no effect on it.
+fn run_solver<C: ExactCost>(
+    instance: &Instance<C>,
+    config: ffi::Config,
+    time_limit: Option<f64>,
+) -> Result<Report<C, Assignment>, ffi::SolveError> {
+    let limits = limits(time_limit)?;
     match config {
         ffi::Config::BruteForce => {
             brute_force::solve(instance, limits).map_err(|_| ffi::SolveError::TooManyAssignments)
@@ -58,7 +86,46 @@ fn run_solver<C: Cost>(
         ffi::Config::RnLlvm => Ok(heuristic::solve(instance, Config::RN_LLVM)),
         ffi::Config::RnEarlyLlvm => Ok(heuristic::solve(instance, Config::RN_EARLY_LLVM)),
         ffi::Config::RnEarlyRatio => Ok(heuristic::solve(instance, Config::RN_EARLY_RATIO)),
+        ffi::Config::DfsBab => {
+            let inputs = Inputs {
+                limits,
+                ..Inputs::default()
+            };
+            Ok(exact::solve(instance, exact::Config::DFS_BAB, &inputs)?.report)
+        }
     }
+}
+
+/// The C++ closures of an exact solve. Diplomat cannot pass `size_t` spans to
+/// a closure, so each assignment goes out as `uint64_t`.
+struct Closures<S, B> {
+    on_solution: S,
+    on_bound: B,
+}
+
+impl<C, S: FnMut(C, &[u64]), B: FnMut(C)> exact::Observer<C> for Closures<S, B> {
+    fn on_solution(&mut self, cost: C, assignment: &[usize]) -> ControlFlow<()> {
+        let assignment: Vec<u64> = assignment.iter().map(|&option| option as u64).collect();
+        (self.on_solution)(cost, &assignment);
+        ControlFlow::Continue(())
+    }
+
+    fn on_bound(&mut self, bound: C) -> ControlFlow<()> {
+        (self.on_bound)(bound);
+        ControlFlow::Continue(())
+    }
+}
+
+/// Runs `pbqp.dfs_bab` under the inputs, reporting its progress to the
+/// closures.
+fn run_exact<C: ExactCost>(
+    instance: &Instance<C>,
+    inputs: &Inputs,
+    on_solution: impl FnMut(C, &[u64]),
+    on_bound: impl FnMut(C),
+) -> Result<Report<C, Assignment>, ffi::SolveError> {
+    let mut closures = Closures { on_solution, on_bound };
+    Ok(exact::solve_observed(instance, exact::Config::DFS_BAB, inputs, &mut closures)?.report)
 }
 
 /// Copies a label from C++, whose strings can hold any bytes.
@@ -82,7 +149,9 @@ pub mod ffi {
     use campion_pbqp::{Assignment, Instance, InstanceBuilder, NodeId};
     use diplomat_runtime::{DiplomatStr, DiplomatStrSlice};
 
-    use super::{owned_label, run_solver};
+    use campion_pbqp::exact::Inputs;
+
+    use super::{limits, owned_label, run_exact, run_solver};
     use crate::guarded;
 
     /// How a solve ended.
@@ -148,6 +217,13 @@ pub mod ffi {
         TooManyAssignments,
         /// The time limit is negative, not a number, or too large.
         InvalidTimeLimit,
+        /// An assumption names a node or option that the graph lacks.
+        InvalidAssumption,
+        /// The warm start does not give every node one of its options, or
+        /// has an infinite cost.
+        InvalidWarmStart,
+        /// The warm start breaks an assumption.
+        WarmStartOutsideAssumption,
         /// Campion panicked, which is a bug. Discard this graph.
         Panic,
     }
@@ -155,14 +231,18 @@ pub mod ffi {
     /// The solver `solve` runs.
     ///
     /// `solve(graph, config, time_limit)` takes a limit in seconds, or
-    /// `std::nullopt` for none. Reaching the limit gives a result with the
-    /// status `Feasible` or `Unknown`.
+    /// `std::nullopt` for none. A limit that interrupts the search gives a
+    /// result with the status `Feasible` or `Unknown`; a search that finished
+    /// keeps its proof.
     ///
     /// The RN heuristic configurations take no limits and ignore a valid one.
     /// Their result is `Optimal` only if the reductions alone solve the graph.
     /// After a heuristic decision it is `Feasible` without a lower bound, or
     /// `Unknown` if the decisions reach an infinite cost, and the statistics
     /// count those decisions as nodes.
+    ///
+    /// `DfsBab` runs without assumptions, warm start or callbacks; use
+    /// `solve_exact` for those.
     ///
     /// Every solver is a preview algorithm whose API may change.
     pub enum Config {
@@ -177,6 +257,24 @@ pub mod ffi {
         /// The RN heuristic with early decisions and the ratio rule,
         /// `pbqp.rn_early_ratio`.
         RnEarlyRatio,
+        /// Exact depth-first branch and bound, `pbqp.dfs_bab`.
+        DfsBab,
+    }
+
+    /// Whether an assumption fixes its node's option or forbids it.
+    pub enum AssumptionKind {
+        /// The node takes the option.
+        Assign,
+        /// The node does not take the option.
+        Remove,
+    }
+
+    /// A constraint that holds for a whole exact solve.
+    #[diplomat::attr(auto, abi_compatible)]
+    pub struct Assumption {
+        pub kind: AssumptionKind,
+        pub node: usize,
+        pub option: usize,
     }
 
     /// The effort a solve spent: search nodes, and elapsed time in seconds.
@@ -187,7 +285,7 @@ pub mod ffi {
 
     #[diplomat::macro_rules]
     macro_rules! bind_cost_type {
-        ($cost:ty, $builder:ident, $graph:ident, $result:ident, $solve:ident) => {
+        ($cost:ty, $builder:ident, $graph:ident, $result:ident, $solve:ident, $solve_exact:ident) => {
             /// Collects the nodes and edges of a graph.
             #[diplomat::opaque_mut]
             pub struct $builder(InstanceBuilder<$cost>);
@@ -294,9 +392,55 @@ pub mod ffi {
                     Ok(Box::new($result(run_solver(&graph.0, config, time_limit)?)))
                 })
             }
+
+            /// Solves `graph` with `DfsBab` for at most `time_limit` seconds,
+            /// under `assumptions` and seeded by `warm_start` if it is given.
+            ///
+            /// `on_solution(cost, assignment)` runs for each solution cheaper
+            /// than every one before, but never for the warm start, and
+            /// `on_bound(bound)` each time the lower bound rises. Both run on
+            /// the calling thread during this call. An exception that leaves
+            /// either one aborts the program.
+            #[diplomat::attr(cpp, rename = "solve_exact")]
+            pub fn $solve_exact(
+                graph: &$graph,
+                time_limit: Option<f64>,
+                assumptions: &[Assumption],
+                warm_start: Option<&[usize]>,
+                on_solution: impl FnMut($cost, &[u64]),
+                on_bound: impl FnMut($cost),
+            ) -> Result<Box<$result>, SolveError> {
+                guarded(SolveError::Panic, || {
+                    let inputs = Inputs {
+                        assumptions: assumptions.iter().map(Into::into).collect(),
+                        warm_start: warm_start.map(<[usize]>::to_vec),
+                        limits: limits(time_limit)?,
+                    };
+                    Ok(Box::new($result(run_exact(
+                        &graph.0,
+                        &inputs,
+                        on_solution,
+                        on_bound,
+                    )?)))
+                })
+            }
         };
     }
 
-    bind_cost_type!(i64, Int64GraphBuilder, Int64Graph, Int64Result, solve_int64);
-    bind_cost_type!(f64, Float64GraphBuilder, Float64Graph, Float64Result, solve_float64);
+    bind_cost_type!(
+        i64,
+        Int64GraphBuilder,
+        Int64Graph,
+        Int64Result,
+        solve_int64,
+        solve_exact_int64
+    );
+    bind_cost_type!(
+        f64,
+        Float64GraphBuilder,
+        Float64Graph,
+        Float64Result,
+        solve_float64,
+        solve_exact_float64
+    );
 }

@@ -20,6 +20,12 @@ use crate::working::{NoObserver, WorkerId};
 /// Receives every event of a search.
 pub(crate) trait SearchObserver<C> {
     fn observe(&mut self, event: SearchEvent<'_, C>);
+
+    /// Returns whether the search must stop, as if a limit were reached.
+    /// The search asks before each search node.
+    fn is_stop_requested(&self) -> bool {
+        false
+    }
 }
 
 impl<C> SearchObserver<C> for NoObserver {

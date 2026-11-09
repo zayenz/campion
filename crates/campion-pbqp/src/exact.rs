@@ -46,6 +46,9 @@
 //! an exhausted search proves the incumbent optimal. The reported solution is
 //! always the incumbent's.
 //!
+//! **Progress.** [`solve_observed`] reports each improving solution and each
+//! rise of the lower bound to an [`Observer`], which can also stop the solve.
+//!
 //! **Scales.** Costs and lower bounds in the result are in the caller's
 //! original scale. Pruning, c₀ and [`Certificate::bound`] use the normalised
 //! scale, which [`Instance::offset`] takes back to the caller's.
@@ -65,6 +68,7 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::ops::ControlFlow;
 use std::time::Instant;
 
 use campion_core::{Cost, Limits, Report, SolutionChecker};
@@ -77,7 +81,7 @@ use crate::model::{Assignment, Instance};
 use crate::propagation::{Classes, Stop};
 pub use crate::search::Decision;
 use crate::search::dfs::{self, Budget, IncumbentView, Setup};
-use crate::search::events::SearchObserver;
+use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
 use crate::search::{Incumbent, Settings};
 use crate::working::NoObserver;
 
@@ -215,6 +219,35 @@ impl Display for SolveError {
 
 impl Error for SolveError {}
 
+/// Receives the progress of an anytime solve (D7): each improving solution
+/// and each rise of the lower bound, in the caller's scale.
+///
+/// A method that returns [`ControlFlow::Break`] stops the solve before its
+/// next search node, as a reached limit would, and the observer receives
+/// nothing more. A search with no node left has finished, so it still ends
+/// with its proof. Both methods continue by default.
+///
+/// [`solve_observed`] takes the observer as a type parameter, so its calls
+/// are statically dispatched, and a `&mut dyn Observer<C>` serves callers
+/// that pick the observer at run time, such as the bindings (D6).
+pub trait Observer<C> {
+    /// The solve found a solution cheaper than every one it reported before.
+    /// A warm start is never reported.
+    fn on_solution(&mut self, cost: C, assignment: &[usize]) -> ControlFlow<()> {
+        let _ = (cost, assignment);
+        ControlFlow::Continue(())
+    }
+
+    /// The optimum is at least `bound`, which is higher than every bound
+    /// reported before. The search compares bounds before converting them
+    /// to the instance's scale, so for f64 two reported bounds can be equal
+    /// after rounding.
+    fn on_bound(&mut self, bound: C) -> ControlFlow<()> {
+        let _ = bound;
+        ControlFlow::Continue(())
+    }
+}
+
 /// Solves `instance` exactly under `config` and `inputs`.
 ///
 /// - An exhausted search reports [`Optimal`](campion_core::Outcome::Optimal),
@@ -233,6 +266,54 @@ impl Error for SolveError {}
 pub fn solve<C: ExactCost>(instance: &Instance<C>, config: Config, inputs: &Inputs) -> Result<Solved<C>, SolveError> {
     let incumbent = Incumbent::new();
     solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut NoObserver)
+}
+
+/// [`solve`] that reports its progress to `observer`, which can also stop it.
+///
+/// A solve that the observer stopped ends like one that a limit stopped:
+/// [`Feasible`](campion_core::Outcome::Feasible) or
+/// [`Unknown`](campion_core::Outcome::Unknown), unless the search had
+/// already finished.
+pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    config: Config,
+    inputs: &Inputs,
+    observer: &mut O,
+) -> Result<Solved<C>, SolveError> {
+    let incumbent = Incumbent::new();
+    let mut adapter = ObserverAdapter {
+        observer,
+        is_stopped: false,
+    };
+    solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut adapter)
+}
+
+/// Passes the solution and lower-bound events of a search to an [`Observer`],
+/// and remembers whether it asked to stop.
+struct ObserverAdapter<'o, O: ?Sized> {
+    observer: &'o mut O,
+    is_stopped: bool,
+}
+
+impl<C, O: Observer<C> + ?Sized> SearchObserver<C> for ObserverAdapter<'_, O> {
+    fn observe(&mut self, event: SearchEvent<'_, C>) {
+        if self.is_stopped {
+            return;
+        }
+        let flow = match event.kind {
+            SearchEventKind::Solution { cost, assignment } => self.observer.on_solution(cost, assignment),
+            SearchEventKind::LowerBound { bound } => self.observer.on_bound(bound),
+            SearchEventKind::Open { .. }
+            | SearchEventKind::Branch { .. }
+            | SearchEventKind::Fail { .. }
+            | SearchEventKind::Close { .. } => return,
+        };
+        self.is_stopped |= flow.is_break();
+    }
+
+    fn is_stop_requested(&self) -> bool {
+        self.is_stopped
+    }
 }
 
 /// [`solve`] with the incumbent shared with other workers, `stop` as the

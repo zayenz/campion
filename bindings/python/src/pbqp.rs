@@ -1,10 +1,12 @@
 //! The `campion._campion.pbqp` module, which `campion.pbqp` wraps.
 
 use std::mem;
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use campion_core::{Cost, Limits, Report};
 use campion_pbqp::brute_force::{self, TooManyAssignments};
+use campion_pbqp::exact::{self, Decision, Inputs};
 use campion_pbqp::heuristic::{self, Config};
 use campion_pbqp::{Assignment, Instance, InstanceBuilder, Node, NodeId};
 use pyo3::create_exception;
@@ -98,6 +100,121 @@ fn heuristic_config(config: &str) -> PyResult<Config> {
         "rn_early_ratio" => Ok(Config::RN_EARLY_RATIO),
         _ => Err(PyValueError::new_err(format!("unknown config: {config:?}"))),
     }
+}
+
+/// Returns the exact configuration that `config` names.
+fn exact_config(config: &str) -> PyResult<exact::Config> {
+    match config {
+        "dfs_bab" => Ok(exact::Config::DFS_BAB),
+        _ => Err(PyValueError::new_err(format!("unknown config: {config:?}"))),
+    }
+}
+
+/// An assumption of an exact solve: `node` takes `option`.
+#[pyclass(eq, frozen, get_all, from_py_object, module = "campion.pbqp")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Assign {
+    node: usize,
+    option: usize,
+}
+
+#[pymethods]
+impl Assign {
+    #[new]
+    fn new(node: usize, option: usize) -> Self {
+        Self { node, option }
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Assign(node={}, option={})", self.node, self.option)
+    }
+}
+
+/// An assumption of an exact solve: `node` does not take `option`.
+#[pyclass(eq, frozen, get_all, from_py_object, module = "campion.pbqp")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Remove {
+    node: usize,
+    option: usize,
+}
+
+#[pymethods]
+impl Remove {
+    #[new]
+    fn new(node: usize, option: usize) -> Self {
+        Self { node, option }
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Remove(node={}, option={})", self.node, self.option)
+    }
+}
+
+/// An `Assign` or a `Remove` from Python.
+#[derive(FromPyObject)]
+enum Assumption {
+    Assign(Assign),
+    Remove(Remove),
+}
+
+impl From<Assumption> for Decision {
+    fn from(assumption: Assumption) -> Self {
+        match assumption {
+            Assumption::Assign(Assign { node, option }) => Decision::Assign {
+                node: NodeId::new(node),
+                option,
+            },
+            Assumption::Remove(Remove { node, option }) => Decision::Remove {
+                node: NodeId::new(node),
+                option,
+            },
+        }
+    }
+}
+
+/// Calls Python's `on_solution` and `on_bound` from a solve that runs without
+/// the GIL, taking the GIL for each call (D6). The first exception stops the
+/// solve and is kept for the caller to raise.
+struct Callbacks {
+    on_solution: Option<Py<PyAny>>,
+    on_bound: Option<Py<PyAny>>,
+    error: Option<PyErr>,
+}
+
+impl Callbacks {
+    /// Continues the solve after a call that returned, or keeps the
+    /// exception of one that raised and stops the solve.
+    fn continue_unless_raised(&mut self, called: PyResult<Py<PyAny>>) -> ControlFlow<()> {
+        match called {
+            Ok(_) => ControlFlow::Continue(()),
+            Err(raised) => {
+                self.error = Some(raised);
+                ControlFlow::Break(())
+            }
+        }
+    }
+}
+
+impl<C: for<'py> IntoPyObject<'py>> exact::Observer<C> for Callbacks {
+    fn on_solution(&mut self, cost: C, assignment: &[usize]) -> ControlFlow<()> {
+        let Some(callback) = &self.on_solution else {
+            return ControlFlow::Continue(());
+        };
+        let called = Python::attach(|py| callback.call1(py, (cost, assignment)));
+        self.continue_unless_raised(called)
+    }
+
+    fn on_bound(&mut self, bound: C) -> ControlFlow<()> {
+        let Some(callback) = &self.on_bound else {
+            return ControlFlow::Continue(());
+        };
+        let called = Python::attach(|py| callback.call1(py, (bound,)));
+        self.continue_unless_raised(called)
+    }
+}
+
+fn exact_solve_error(error: exact::SolveError) -> PyErr {
+    PyValueError::new_err(error.to_string())
 }
 
 /// How a solve ended.
@@ -228,6 +345,39 @@ macro_rules! bind_cost_type {
                 limits(time_limit)?;
                 Ok(py.detach(|| heuristic::solve(&self.0, config)).into())
             }
+
+            /// Runs the exact configuration `config` names without the GIL,
+            /// which each callback takes back for its call. An exception in
+            /// a callback stops the solve and is raised here.
+            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None))]
+            #[expect(clippy::too_many_arguments, reason = "the arguments are the keyword arguments of `solve`")]
+            fn solve_exact(
+                &self,
+                py: Python<'_>,
+                config: &str,
+                time_limit: Option<f64>,
+                assumptions: Vec<Assumption>,
+                warm_start: Option<Assignment>,
+                on_solution: Option<Py<PyAny>>,
+                on_bound: Option<Py<PyAny>>,
+            ) -> PyResult<$result> {
+                let config = exact_config(config)?;
+                let inputs = Inputs {
+                    assumptions: assumptions.into_iter().map(Decision::from).collect(),
+                    warm_start,
+                    limits: limits(time_limit)?,
+                };
+                let mut callbacks = Callbacks {
+                    on_solution,
+                    on_bound,
+                    error: None,
+                };
+                let solved = py.detach(|| exact::solve_observed(&self.0, config, &inputs, &mut callbacks));
+                if let Some(error) = callbacks.error {
+                    return Err(error);
+                }
+                Ok(solved.map_err(exact_solve_error)?.report.into())
+            }
         }
 
         /// What a solve found.
@@ -266,8 +416,8 @@ pub mod pbqp {
 
     #[pymodule_export]
     use super::{
-        BuildError, CostRangeError, EmptyDomainError, Float64Graph, Float64GraphBuilder, Float64Result, Int64Graph,
-        Int64GraphBuilder, Int64Result, InvalidCostError, MatrixShapeError, OptionLabelCountError, SelfEdgeError,
-        Statistics, Status, TooManyAssignmentsError, UnknownNodeError,
+        Assign, BuildError, CostRangeError, EmptyDomainError, Float64Graph, Float64GraphBuilder, Float64Result,
+        Int64Graph, Int64GraphBuilder, Int64Result, InvalidCostError, MatrixShapeError, OptionLabelCountError, Remove,
+        SelfEdgeError, Statistics, Status, TooManyAssignmentsError, UnknownNodeError,
     };
 }

@@ -17,7 +17,10 @@ namespace capi {
     enum SolveError {
       SolveError_TooManyAssignments = 0,
       SolveError_InvalidTimeLimit = 1,
-      SolveError_Panic = 2,
+      SolveError_InvalidAssumption = 2,
+      SolveError_InvalidWarmStart = 3,
+      SolveError_WarmStartOutsideAssumption = 4,
+      SolveError_Panic = 5,
     };
 
     typedef struct SolveError_option {union { SolveError ok; }; bool is_ok; } SolveError_option;
@@ -43,9 +46,22 @@ public:
          */
         InvalidTimeLimit = 1,
         /**
+         * An assumption names a node or option that the graph lacks.
+         */
+        InvalidAssumption = 2,
+        /**
+         * The warm start does not give every node one of its options, or
+         * has an infinite cost.
+         */
+        InvalidWarmStart = 3,
+        /**
+         * The warm start breaks an assumption.
+         */
+        WarmStartOutsideAssumption = 4,
+        /**
          * Campion panicked, which is a bug. Discard this graph.
          */
-        Panic = 2,
+        Panic = 5,
     };
 
     SolveError(): value(Value::TooManyAssignments) {}

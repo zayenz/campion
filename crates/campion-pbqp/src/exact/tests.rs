@@ -1,3 +1,4 @@
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use campion_core::{Outcome, Status};
@@ -622,6 +623,63 @@ fn a_better_offer_after_an_adopted_one_is_adopted() {
             "{config:?} opened nothing after the offer"
         );
     }
+}
+
+/// Keeps the progress that a public observer receives, and stops at the
+/// first solution if asked to.
+#[derive(Default)]
+struct Progress {
+    solutions: Vec<(i64, Assignment)>,
+    bounds: Vec<i64>,
+    stops_at_solution: bool,
+}
+
+impl Observer<i64> for Progress {
+    fn on_solution(&mut self, cost: i64, assignment: &[usize]) -> ControlFlow<()> {
+        self.solutions.push((cost, assignment.to_vec()));
+        if self.stops_at_solution {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+
+    fn on_bound(&mut self, bound: i64) -> ControlFlow<()> {
+        self.bounds.push(bound);
+        ControlFlow::Continue(())
+    }
+}
+
+#[test]
+fn a_public_observer_sees_the_solutions_and_bounds_of_the_search() {
+    let instance = soft_k4();
+    for config in UNSEEDED {
+        let (expected, events) = solve_recorded(&instance, config, Stop::AtFixpoint, &Inputs::default());
+        let mut progress = Progress::default();
+        let solved = solve_observed(&instance, config, &Inputs::default(), &mut progress).unwrap();
+        assert_eq!(solved.report.outcome, expected.report.outcome);
+        assert_eq!(progress.solutions, solutions(&events));
+        assert_eq!(progress.bounds, lower_bounds(&events));
+    }
+}
+
+#[test]
+fn a_public_observer_stops_the_search() {
+    let instance = soft_k4();
+    let (_, events) = solve_recorded(&instance, UNSEEDED[0], Stop::AtFixpoint, &Inputs::default());
+    let first_solution = events
+        .iter()
+        .position(|event| matches!(event, RecordedSearch::Solution { .. }))
+        .unwrap();
+    let mut progress = Progress {
+        stops_at_solution: true,
+        ..Progress::default()
+    };
+    let solved = solve_observed(&instance, UNSEEDED[0], &Inputs::default(), &mut progress).unwrap();
+    assert!(matches!(solved.report.outcome, Outcome::Feasible { .. }));
+    assert_eq!(progress.solutions, solutions(&events[..=first_solution]));
+    // Nothing comes after the stop.
+    assert_eq!(progress.bounds, lower_bounds(&events[..first_solution]));
 }
 
 #[test]

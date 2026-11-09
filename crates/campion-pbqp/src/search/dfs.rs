@@ -218,9 +218,10 @@ struct Dfs<'s, 'a, C, S, O> {
 /// How exploration ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum End {
-    /// A limit stopped the search before the root propagated.
+    /// A limit or the observer stopped the search before the root
+    /// propagated.
     BeforeRoot,
-    /// A limit stopped the search with regions still open.
+    /// A limit or the observer stopped the search with regions still open.
     Stopped,
     /// Every region is closed or abandoned.
     Exhausted,
@@ -260,10 +261,10 @@ impl<C: Cost> Frame<C> {
 
 impl<C: ExactCost, S: NodeSelection, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> {
     /// Propagates the root, then explores until every region is closed or
-    /// abandoned or a limit stops the search. Returns how it ended and the
+    /// abandoned or a limit or the observer stops the search. Returns how it ended and the
     /// root certificate.
     fn explore(&mut self) -> (End, Option<Certificate>) {
-        if self.is_limit_reached() {
+        if self.must_stop() {
             return (End::BeforeRoot, None);
         }
         // The root always reaches its fixpoint, so it can be checkpointed and
@@ -280,7 +281,7 @@ impl<C: ExactCost, S: NodeSelection, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> 
         while self.close_exhausted_frames() {
             // Checked before a branch leaves its frame, so that a stopped
             // search keeps it in the frontier.
-            if self.is_limit_reached() {
+            if self.must_stop() {
                 return (End::Stopped, certificate);
             }
             self.explore_next_branch();
@@ -491,8 +492,10 @@ impl<C: ExactCost, S: NodeSelection, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> 
         }
     }
 
-    fn is_limit_reached(&self) -> bool {
-        self.budget.limits.is_reached_by(&self.statistics())
+    /// Returns whether a limit is reached or the observer asks the search to
+    /// stop.
+    fn must_stop(&self) -> bool {
+        self.budget.limits.is_reached_by(&self.statistics()) || self.observer.is_stop_requested()
     }
 
     /// Returns the report of a search that ended with `end`. Its solution is

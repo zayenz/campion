@@ -84,6 +84,86 @@ def test_heuristic_configs_solve_the_cli_fixture(config: Any, cost_of: Any, dtyp
     assert result.statistics.nodes == 0
 
 
+@pytest.mark.parametrize(
+    ("cost_of", "dtype", "expected_cost"),
+    [(lambda token: int(Decimal(token) * 10**6), np.int64, 1_750_000), (float, np.float64, 1.75)],
+)
+def test_exact_solve_reports_progress_and_the_lower_bound(cost_of: Any, dtype: Any, expected_cost: Any):
+    graph = read_graph(TINY_FIXTURE, cost_of, dtype)
+    solutions = []
+    bounds = []
+
+    result = pbqp.solve(
+        graph,
+        config="dfs_bab",
+        time_limit=60.0,
+        on_solution=lambda cost, assignment: solutions.append((cost, assignment)),
+        on_bound=bounds.append,
+    )
+
+    assert result.status == pbqp.Status.Optimal
+    assert result.cost == expected_cost
+    assert result.lower_bound == result.cost
+    assert solutions[-1] == (result.cost, result.assignment)
+    assert bounds
+    assert all(bound <= result.cost for bound in bounds)
+
+
+def test_exact_solve_takes_assumptions_and_a_warm_start():
+    graph = read_graph(TINY_FIXTURE, float, np.float64)
+    solutions = []
+
+    assumed = pbqp.solve(graph, config="dfs_bab", assumptions=[pbqp.Assign(0, 0), pbqp.Remove(1, 0)])
+    warm = pbqp.solve(
+        graph, config="dfs_bab", warm_start=[1, 1], on_solution=lambda *solution: solutions.append(solution)
+    )
+
+    assert assumed.assignment == [0, 1]
+    assert warm.assignment == [1, 1]
+    # A warm start is never reported as an improving solution.
+    assert solutions == []
+
+
+@pytest.mark.parametrize("raising", ["solution", "bound"])
+def test_exception_in_a_callback_stops_the_solve_and_propagates(raising: str):
+    class CallbackError(Exception):
+        pass
+
+    calls = []
+
+    def record(kind: str) -> None:
+        calls.append(kind)
+        if kind == raising:
+            raise CallbackError(kind)
+
+    with pytest.raises(CallbackError, match=raising):
+        pbqp.solve(
+            read_graph(TINY_FIXTURE, float, np.float64),
+            config="dfs_bab",
+            on_solution=lambda _cost, _assignment: record("solution"),
+            on_bound=lambda _bound: record("bound"),
+        )
+
+    # Nothing is called after the exception.
+    assert calls.count(raising) == 1
+    assert calls[-1] == raising
+
+
+@pytest.mark.parametrize(
+    ("assumptions", "warm_start"),
+    [([pbqp.Assign(2, 0)], None), ([pbqp.Remove(0, 2)], None), ([], [0]), ([pbqp.Assign(0, 1)], [0, 0])],
+)
+def test_exact_solve_refuses_invalid_inputs(assumptions: list[pbqp.Assumption], warm_start: list[int] | None):
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), config="dfs_bab", assumptions=assumptions, warm_start=warm_start)
+
+
+@pytest.mark.parametrize("config", ["brute_force", "rn_llvm"])
+def test_only_the_exact_solver_takes_incremental_arguments(config: Any):
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), config=config, warm_start=[0, 0])
+
+
 def test_inf_is_the_int64_sentinel():
     assert pbqp.INF == campion.pbqp.INF == np.iinfo(np.int64).max
 
@@ -200,7 +280,7 @@ def test_reaching_the_time_limit_is_a_result():
     assert result.assignment is None
 
 
-@pytest.mark.parametrize("config", ["brute_force", "rn_llvm"])
+@pytest.mark.parametrize("config", ["brute_force", "rn_llvm", "dfs_bab"])
 def test_negative_time_limit_is_refused(config: Any):
     with pytest.raises(ValueError):
         pbqp.solve(float_builder().build(), config=config, time_limit=-1.0)

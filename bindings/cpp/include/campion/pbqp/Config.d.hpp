@@ -19,6 +19,7 @@ namespace capi {
       Config_RnLlvm = 1,
       Config_RnEarlyLlvm = 2,
       Config_RnEarlyRatio = 3,
+      Config_DfsBab = 4,
     };
 
     typedef struct Config_option {union { Config ok; }; bool is_ok; } Config_option;
@@ -30,14 +31,18 @@ namespace campion::pbqp {
  * The solver `solve` runs.
  *
  * `solve(graph, config, time_limit)` takes a limit in seconds, or
- * `std::nullopt` for none. Reaching the limit gives a result with the
- * status `Feasible` or `Unknown`.
+ * `std::nullopt` for none. A limit that interrupts the search gives a
+ * result with the status `Feasible` or `Unknown`; a search that finished
+ * keeps its proof.
  *
  * The RN heuristic configurations take no limits and ignore a valid one.
  * Their result is `Optimal` only if the reductions alone solve the graph.
  * After a heuristic decision it is `Feasible` without a lower bound, or
  * `Unknown` if the decisions reach an infinite cost, and the statistics
  * count those decisions as nodes.
+ *
+ * `DfsBab` runs without assumptions, warm start or callbacks; use
+ * `solve_exact` for those.
  *
  * Every solver is a preview algorithm whose API may change.
  */
@@ -63,6 +68,10 @@ public:
          * `pbqp.rn_early_ratio`.
          */
         RnEarlyRatio = 3,
+        /**
+         * Exact depth-first branch and bound, `pbqp.dfs_bab`.
+         */
+        DfsBab = 4,
     };
 
     Config(): value(Value::BruteForce) {}

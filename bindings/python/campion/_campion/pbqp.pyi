@@ -1,3 +1,4 @@
+from collections.abc import Callable, Sequence
 from typing import ClassVar, Final, Never, final
 
 INF: Final[int]
@@ -29,6 +30,22 @@ class Statistics:
     def elapsed(self) -> float: ...
 
 @final
+class Assign:
+    def __init__(self, node: int, option: int) -> None: ...
+    @property
+    def node(self) -> int: ...
+    @property
+    def option(self) -> int: ...
+
+@final
+class Remove:
+    def __init__(self, node: int, option: int) -> None: ...
+    @property
+    def node(self) -> int: ...
+    @property
+    def option(self) -> int: ...
+
+@final
 class Int64GraphBuilder:
     def __init__(self) -> None: ...
     def add_node(self, costs: list[int]) -> int: ...
@@ -46,6 +63,15 @@ class Int64Graph:
     def option_labels(self) -> list[list[str] | None]: ...
     def solve_brute_force(self, time_limit: float | None = None) -> Int64Result: ...
     def solve_heuristic(self, config: str, time_limit: float | None = None) -> Int64Result: ...
+    def solve_exact(
+        self,
+        config: str,
+        time_limit: float | None = None,
+        assumptions: Sequence[Assign | Remove] = ...,
+        warm_start: Sequence[int] | None = None,
+        on_solution: Callable[[int, list[int]], object] | None = None,
+        on_bound: Callable[[int], object] | None = None,
+    ) -> Int64Result: ...
 
 @final
 class Int64Result:
@@ -79,6 +105,15 @@ class Float64Graph:
     def option_labels(self) -> list[list[str] | None]: ...
     def solve_brute_force(self, time_limit: float | None = None) -> Float64Result: ...
     def solve_heuristic(self, config: str, time_limit: float | None = None) -> Float64Result: ...
+    def solve_exact(
+        self,
+        config: str,
+        time_limit: float | None = None,
+        assumptions: Sequence[Assign | Remove] = ...,
+        warm_start: Sequence[int] | None = None,
+        on_solution: Callable[[float, list[int]], object] | None = None,
+        on_bound: Callable[[float], object] | None = None,
+    ) -> Float64Result: ...
 
 @final
 class Float64Result:
