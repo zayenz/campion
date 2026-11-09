@@ -314,8 +314,36 @@ Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q4.
   updated with `fetch_min`, and the assignment sits behind a lock. f64 costs
   are non-negative after normalisation, so their bit patterns order like
   integers and the same scheme works on `to_bits`.
-- A portfolio races diverse configurations and seeds, and work splitting
-  runs within a configuration.
+- The incumbent is versioned. Each accepted change increments an epoch, so
+  workers adopt a new incumbent at their next safe point by comparing epochs,
+  and shared items can name the epoch they depend on. Its assignment can be
+  read cheaply, without copying, for solution-guided value ordering and as
+  the LNS source.
+- **Offer before you prune.** A worker prunes only with bounds read from the
+  incumbent, and offers each solution it finds before using that solution's
+  cost as a bound. An exhausted search then proves the incumbent optimal. An
+  offer's cost comes from evaluating the assignment against the original
+  instance, never from the search's running c₀.
+- Optimality and infeasibility are conclusions from coverage, never a
+  worker's label. The basis is either a complete search exhausted under
+  incumbent bounds, or an explicit, checked combination of covered
+  subproblems and lower bounds. Detecting termination in the work pool is a
+  proof step, and its tests use adversarial interleavings.
+- Shared items state their authority: certified, guarded or advisory. Only
+  certified items, or guarded items whose guard still holds, prune or count
+  towards closure. The guards are D17's cutoff and assumption scopes, so a
+  removal derived under UB u holds at every cutoff ≤ u. Advisory items steer
+  ordering only.
+- A portfolio is an ordered list of worker values, truncated by the thread
+  count. Each value names its strategy and options, its phase eligibility and
+  the smallest thread count that includes it. The list is a value in the D6
+  registry with a text form, so experiments need no rebuild and no enum per
+  experiment. Diversity comes mainly from restart policy and value choice,
+  especially solution-guided values, rather than from seeds alone.
+- Workers are long-lived. They keep their search state and learned
+  statistics when allocation moves compute between them, they can be parked
+  without being destroyed, and they take in shared items at safe boundaries
+  without discarding that state. Work splitting runs within a configuration.
 - A deterministic mode, with fixed splitting and reproducible results and
   statistics, is required for tests and benchmarks (D18).
 - No global mutable state is allowed, and solver state is `Send`.
@@ -639,7 +667,8 @@ S1 and S2 provide these so that later stages need no restructuring:
 - **Solve inputs and shared state.**
   - The solve call takes assumptions, a warm start, and node and discrepancy
     limits (D7).
-  - The incumbent is a shared object even in a sequential solve.
+  - The incumbent is a shared, versioned object even in a sequential solve,
+    and search prunes only with bounds read from it (D12).
   - Solver state is `Send` and uses no globals.
 
 The S6 encoding is the local-polytope (tuple) encoding:
@@ -776,6 +805,13 @@ These are assumptions about the work on `plan/structure` and
     the problem is mostly colouring (Baumstark 2019). Do ∞ propagation and
     reductions suffice, or does S2 or S5 need symmetry handling for
     interchangeable registers?
+16. **Shared removals in a live state.** A live `SearchState` already
+    accepts a tighter cutoff, but its assumptions are fixed for its lifetime.
+    How does it take in a guarded root removal learned by another worker
+    without discarding its search: as a restriction applied at a checkpoint or
+    replay boundary, or by forking? Gecode lost the benefit of sharing by
+    rebuilding engines ([portfolio lessons](background/portfolio-lessons.md)
+    §2). Decide in S3 with the first sharing worker.
 
 ## Testing
 
@@ -836,6 +872,10 @@ Read only the file whose question you are working on.
   study of trailing against copying plus recomputation, and the contracts
   for `SearchState`, fork, replay, the change feed and the trail. Read it
   for D17 and any task that touches restoration.
+- [portfolio-lessons.md](background/portfolio-lessons.md): what Gecode's
+  portfolio work found about sharing, proofs from coverage, worker lists and
+  long-lived workers, including its false-optimality defects. Read it for
+  D12, the incumbent, DFS pruning and S3.
 - [primal-and-proofs.md](background/primal-and-proofs.md): VeriPB encoding
   and step justification, what S1/S2 must record, and local search and LNS
   for pairwise problems. Read it for D10, D19, S4 and S6.
