@@ -40,6 +40,18 @@
 //! bounds are compared exactly. Assumptions are fixed for the state's
 //! lifetime; other assumptions need another state.
 //!
+//! **Fork.** [`fork`](SearchState::fork) returns a complete, independent state
+//! without history, the snapshot primitive of frontier search and work
+//! stealing (state-restoration.md §5.4). Like a checkpoint, it needs a stable
+//! or failed state. The fork keeps the path, the status and the cutoff, gets
+//! its own graph and engine, and is bound explicitly to its worker and
+//! observer. It has no checkpoints, and rejects its parent's as theirs reject
+//! its own. Its trail starts at the fork, which becomes the root that its
+//! replay rebuilds from: a fork cannot undo past it, so replay refuses a path
+//! that leaves the inherited one, a decision on a node eliminated at the fork,
+//! and a bound above the cutoff in force at the fork. A fork of a failed state
+//! stays failed.
+//!
 //! [`undo_to`]: SearchState::undo_to
 
 mod decision;
@@ -108,6 +120,9 @@ pub(crate) enum StateError<C> {
     RelaxedCutoff { in_force: C },
     /// The decision targets a node that a reduction eliminated.
     Eliminated { node: NodeId },
+    /// The path leaves the decisions that the state held at its root, which
+    /// a fork cannot undo past.
+    OutsideRoot,
 }
 
 /// A point in the history of one search state, to which it can undo.
@@ -144,6 +159,21 @@ impl From<Outcome> for Status {
     }
 }
 
+/// The point that replay rebuilds from when no checkpoint fits: the start of
+/// a new state's trail, before its assumptions, or the point a fork was taken.
+#[derive(Debug, Clone, Copy)]
+struct Root<C> {
+    mark: Mark,
+    /// How many decisions, assumptions included, the state held.
+    decision_count: usize,
+    /// How many nodes were eliminated, which stay eliminated above the root.
+    elimination_count: usize,
+    /// Pending only at a new state's start, since a fork needs a stable or
+    /// failed state.
+    status: Status,
+    cutoff: C,
+}
+
 /// What a search state needs to undo to a checkpoint and resume from it.
 #[derive(Debug, Clone, Copy)]
 struct Record<C> {
@@ -162,9 +192,7 @@ pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
     graph: WorkingGraph<'a, C, Obs>,
     engine: Engine<C>,
     settings: Settings,
-    /// The start of the trail, from which replay rebuilds when no checkpoint
-    /// fits.
-    root: Mark,
+    root: Root<C>,
     /// The assumptions, then the decisions of the path.
     decisions: Vec<Decision>,
     assumption_count: usize,
@@ -199,7 +227,16 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         assumptions: &[Decision],
     ) -> Self {
         let mut graph = WorkingGraph::with_observer(instance, worker, observer);
-        let root = graph.mark();
+        let status = Status::Pending {
+            has_empty_domain: false,
+        };
+        let root = Root {
+            mark: graph.mark(),
+            decision_count: 0,
+            elimination_count: 0,
+            status,
+            cutoff: C::INFINITY,
+        };
         let engine = Engine::new(&mut graph, settings.classes);
         let mut state = Self {
             graph,
@@ -208,9 +245,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             root,
             decisions: Vec::new(),
             assumption_count: assumptions.len(),
-            status: Status::Pending {
-                has_empty_domain: false,
-            },
+            status,
             cutoff: C::INFINITY,
             checkpoints: Vec::new(),
             owner: Arc::new(Owner),
@@ -268,12 +303,8 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// Returns a checkpoint of the current point, which a stable or failed
     /// state can take.
     pub(crate) fn checkpoint(&mut self) -> Result<Checkpoint, StateError<C>> {
-        let is_failed = match self.status {
-            Status::Stable => false,
-            Status::Failed => true,
-            Status::Pending { .. } => return Err(StateError::Unpropagated),
-            Status::Partial => return Err(StateError::Partial),
-        };
+        self.check_settled()?;
+        let is_failed = self.status == Status::Failed;
         let serial = self.next_serial;
         self.next_serial += 1;
         self.checkpoints.push(Record {
@@ -286,6 +317,47 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         Ok(Checkpoint {
             owner: Arc::clone(&self.owner),
             serial,
+        })
+    }
+
+    /// Returns a complete, independent copy of the state without history, for
+    /// `worker`, whose graph sends its events to `observer`. A stable or
+    /// failed state can fork.
+    ///
+    /// The fork has the state's graph, path, status and cutoff, an engine of
+    /// its own with empty queues, and no checkpoints. Neither state's later
+    /// changes, undo or drop reach the other. Session services are rebound,
+    /// never copied: the incumbent and statistics join the arguments when
+    /// search adds them.
+    pub(crate) fn fork<Fob: Observer<C>>(
+        &self,
+        worker: WorkerId,
+        observer: Fob,
+    ) -> Result<SearchState<'a, C, Fob>, StateError<C>> {
+        self.check_settled()?;
+        let graph = self.graph.fork(worker, observer);
+        let engine = self.engine.fork(&self.graph, &graph);
+        let root = Root {
+            mark: graph.mark(),
+            decision_count: self.decisions.len(),
+            elimination_count: graph.eliminations().len(),
+            status: self.status,
+            cutoff: self.cutoff,
+        };
+        Ok(SearchState {
+            graph,
+            engine,
+            settings: self.settings,
+            root,
+            decisions: self.decisions.clone(),
+            assumption_count: self.assumption_count,
+            status: self.status,
+            cutoff: self.cutoff,
+            checkpoints: Vec::new(),
+            owner: Arc::new(Owner),
+            next_serial: 0,
+            // Decision ids stay unique along the fork's path.
+            next_decision: self.next_decision,
         })
     }
 
@@ -337,6 +409,16 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             Some(instance.matrix(edge.matrix()).cost(row, col))
         });
         nodes.chain(edges).fold(C::ZERO, C::plus)
+    }
+
+    /// Returns an error unless propagation left the state stable or failed,
+    /// which checkpoints and forks need.
+    fn check_settled(&self) -> Result<(), StateError<C>> {
+        match self.status {
+            Status::Stable | Status::Failed => Ok(()),
+            Status::Pending { .. } => Err(StateError::Unpropagated),
+            Status::Partial => Err(StateError::Partial),
+        }
     }
 
     /// Returns an error unless the state takes decisions and propagation.

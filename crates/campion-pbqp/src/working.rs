@@ -5,11 +5,16 @@
 //! matrix. On top of that it keeps what search changes: live options as one
 //! bitset per node, adjacency lists from which an edge can be disconnected in
 //! O(1), the reparametrisation (Δ, the reparametrised unary costs and c₀), and
-//! the edges that reductions create, whose matrices form a per-worker arena
-//! (D4). Every change goes on a trail, so [`WorkingGraph::undo_to`] returns the
-//! graph exactly to a [`Mark`], releasing created matrices in LIFO order.
-//! Reductions eliminate nodes onto a stack, which the trail also restores, and
-//! [`WorkingGraph::backpropagate`] reads it to complete an assignment.
+//! the edges that reductions create (D4). Every change goes on a trail, so
+//! [`WorkingGraph::undo_to`] returns the graph exactly to a [`Mark`], releasing
+//! created edges in LIFO order. Reductions eliminate nodes onto a stack, which
+//! the trail also restores, and [`WorkingGraph::backpropagate`] reads it to
+//! complete an assignment.
+//!
+//! [`WorkingGraph::fork`] copies the graph without its history for another
+//! worker (D17). The fork owns every changeable field and its own handles to
+//! the created edges, whose immutable records it shares, so neither graph's
+//! changes, undo or drop reach the other.
 //!
 //! The propagation engine does not read the trail. It learns what changed
 //! from a forward change feed, which undo does not write, and trusts what it
@@ -235,11 +240,11 @@ pub(crate) struct Mark(usize);
 /// goes on the change feed, which undo does not write. The graph also keeps
 /// the bucket index of unary projection, which [`project_edge`] and
 /// [`refile`] change on the trail without an event, because the index
-/// describes costs rather than changing them. `Clone`
-/// copies the changeable state, the change feed, the session settings and the
-/// observer, and shares the instance, the merged tables and the created
-/// matrices. A clone keeps the history token and edge generations of its
-/// original, so an engine stays with the graph it was built on.
+/// describes costs rather than changing them.
+///
+/// [`fork`](Self::fork) is the snapshot primitive: it returns an independent
+/// graph without history, for another worker and observer. The test-only
+/// `Clone` is an exact copy, history and observer included.
 ///
 /// Equality compares graph state, not history: it ignores the change feed and
 /// whether events are marked as recomputation.
@@ -252,15 +257,17 @@ pub(crate) struct Mark(usize);
 /// [`create_edge`]: Self::create_edge
 /// [`eliminate`]: Self::eliminate
 /// [`refile`]: Self::refile
-#[derive(Debug, Clone)]
+#[derive(Debug)]
+#[cfg_attr(test, derive(Clone))]
 pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     instance: &'a Instance<C>,
     /// The edges built at setup, which come first among the edge ids.
     merged: Arc<MergedEdges<C>>,
     /// The edges that reductions created, oldest first, which follow the
-    /// setup edges among the edge ids. Their matrices are the arena that undo
-    /// releases in LIFO order (D4). Each worker owns its graph and so its
-    /// arena (D12).
+    /// setup edges among the edge ids. This list is the graph's own handles
+    /// to the created edges, which undo releases in LIFO order (D4). The
+    /// records themselves are immutable and shared with forks, so each lives
+    /// as long as some graph holds it.
     created: Vec<Arc<CreatedEdge<C>>>,
     /// The live options of each node.
     domains: Vec<Bitset>,
@@ -399,6 +406,66 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             eliminated: Bitset::new(instance.node_count()),
             trail: Vec::new(),
             feed: ChangeFeed::default(),
+            worker,
+            is_recomputing: false,
+            observer,
+        }
+    }
+
+    /// Returns an independent copy of the graph without history, for
+    /// `worker`, which sends its events to `observer` (state-restoration.md
+    /// §5.4).
+    ///
+    /// The fork owns copies of everything that changes, including the
+    /// elimination stack, the Δ of disconnected edges that backpropagation
+    /// reads, and a list of handles to the created edges, so that edge ids
+    /// mean the same in both graphs until either changes. It shares the
+    /// instance, the merged tables and the immutable created-edge records.
+    /// Its trail starts empty, so it cannot undo past the fork, and its change
+    /// feed has no pending changes and a history of its own. Forking emits no
+    /// events.
+    pub(crate) fn fork<Fob: Observer<C>>(&self, worker: WorkerId, observer: Fob) -> WorkingGraph<'a, C, Fob> {
+        // Destructured in full, so that a new field cannot be left out.
+        let Self {
+            instance,
+            merged,
+            created,
+            domains,
+            adjacency,
+            slots,
+            deltas,
+            delta_spans,
+            unary,
+            unary_starts,
+            projected,
+            constant,
+            buckets,
+            eliminations,
+            eliminated,
+            trail: _,
+            feed,
+            worker: _,
+            is_recomputing: _,
+            observer: _,
+        } = self;
+        WorkingGraph {
+            instance,
+            merged: Arc::clone(merged),
+            created: created.clone(),
+            domains: domains.clone(),
+            adjacency: adjacency.clone(),
+            slots: slots.clone(),
+            deltas: deltas.clone(),
+            delta_spans: delta_spans.clone(),
+            unary: unary.clone(),
+            unary_starts: unary_starts.clone(),
+            projected: projected.clone(),
+            constant: *constant,
+            buckets: buckets.clone(),
+            eliminations: eliminations.clone(),
+            eliminated: eliminated.clone(),
+            trail: Vec::new(),
+            feed: feed.fork(),
             worker,
             is_recomputing: false,
             observer,

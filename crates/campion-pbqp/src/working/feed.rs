@@ -117,6 +117,21 @@ impl ChangeFeed {
         }
     }
 
+    /// Returns the feed of a fork of the graph, whose trail starts empty: no
+    /// pending changes and a history of its own. The fork keeps the
+    /// generations, so that each inherited created edge matches the endpoint
+    /// records its engine copies, and a later creation never reuses a
+    /// generation that a copied record of a released edge still holds.
+    pub(super) fn fork(&self) -> Self {
+        Self {
+            pending: Vec::new(),
+            delivered: 0,
+            history: 0,
+            generations: self.generations.clone(),
+            latest_generation: self.latest_generation,
+        }
+    }
+
     pub(super) fn history(&self) -> HistoryToken {
         HistoryToken(self.history)
     }

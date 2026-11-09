@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 37
-- Ready: 3
+- Ready: 2
 - Blocked: 7
-- Done: 27
+- Done: 28
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -43,6 +43,6 @@
 | [pbqp-032](tasks/032-separate-the-engine-s-change-feed-from-the-trail.md) | Separate the engine's change feed from the trail | exact | done | — |
 | [pbqp-033](tasks/033-store-and-unary-costs-in-flat-arrays.md) | Store Δ and unary costs in flat arrays | exact | done | — |
 | [pbqp-034](tasks/034-add-the-shared-incumbent.md) | Add the shared incumbent | exact | ready | — |
-| [pbqp-035](tasks/035-fork-the-search-state-into-an-independent-state.md) | Fork the search state into an independent state | exact | ready | pbqp-025 |
+| [pbqp-035](tasks/035-fork-the-search-state-into-an-independent-state.md) | Fork the search state into an independent state | exact | done | pbqp-025 |
 | [pbqp-036](tasks/036-add-scoped-reasons-for-conflict-analysis-readiness.md) | Add scoped reasons for conflict-analysis readiness | exact | ready | pbqp-025 |
 | [pbqp-037](tasks/037-pack-the-trail-and-drop-the-root-history.md) | Pack the trail and drop the root history | exact | blocked | pbqp-035, pbqp-036 |

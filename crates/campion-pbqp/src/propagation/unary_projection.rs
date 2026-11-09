@@ -22,7 +22,7 @@ use crate::reduction::{at_least_zero, lowest};
 use crate::working::{GraphChange, Observer, Reason, WorkingGraph};
 
 /// The unary projection class.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct UnaryProjection<C> {
     /// Nodes whose propagator is to run.
     nodes: Worklist,

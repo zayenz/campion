@@ -1,15 +1,16 @@
-use campion_core::Cost;
+use campion_core::{Cost, SolutionChecker};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 use proptest::sample::Index;
 use proptest::test_runner::TestCaseError;
 
 use super::*;
+use crate::bitset::Bitset;
 use crate::generators::{Uniform, uniform};
 use crate::model::Assignment;
 use crate::propagation::Rules;
 use crate::testing::{Priced, finite_assignments, generated, is_within_domains};
-use crate::working::{EventKind, Reason, Recorded, Recorder};
+use crate::working::{AtFirst, Elimination, EventKind, GraphEdge, Reason, Recorded, Recorder};
 
 const INF: i64 = i64::MAX;
 
@@ -62,23 +63,36 @@ fn explored_path<C: PruningTop>(instance: &Instance<C>, settings: Settings, draw
     if state.propagate(C::INFINITY, Stop::AtFixpoint) != Ok(Outcome::Stable) {
         return Vec::new();
     }
-    for &(node, option, assign) in draws {
-        let graph = state.graph();
-        let open: Vec<NodeId> = (0..graph.node_count())
-            .map(NodeId::new)
-            .filter(|&node| !graph.is_eliminated(node) && graph.domain(node).count() > 1)
-            .collect();
-        if open.is_empty() {
+    for &draw in draws {
+        let Some(applied) = apply_draw(&mut state, draw) else {
             break;
-        }
-        let node = *node.get(&open);
-        let options: Vec<usize> = graph.domain(node).iter().collect();
-        state.apply(decision(node, *option.get(&options), assign)).unwrap();
+        };
+        applied.unwrap();
         if state.propagate(C::INFINITY, Stop::AtFixpoint) != Ok(Outcome::Stable) {
             break;
         }
     }
     state.path().to_vec()
+}
+
+/// Applies the decision that `draw` picks on `state`, on a node that is not
+/// eliminated and has more than one live option, at one of its live options.
+/// Returns `None` if no node can be picked.
+fn apply_draw<C: PruningTop, Obs: Observer<C>>(
+    state: &mut SearchState<'_, C, Obs>,
+    (node, option, assign): Draw,
+) -> Option<Result<DecisionId, StateError<C>>> {
+    let graph = state.graph();
+    let open: Vec<NodeId> = (0..graph.node_count())
+        .map(NodeId::new)
+        .filter(|&node| !graph.is_eliminated(node) && graph.domain(node).count() > 1)
+        .collect();
+    if open.is_empty() {
+        return None;
+    }
+    let node = *node.get(&open);
+    let options: Vec<usize> = graph.domain(node).iter().collect();
+    Some(state.apply(decision(node, *option.get(&options), assign)))
 }
 
 /// Returns ∞, then the optimum of `finite` and one above it, if there is an
@@ -256,23 +270,32 @@ fn replay_retreats_to_the_root_when_no_checkpoint_fits() {
     check_completions(&state, &path).unwrap();
 }
 
-/// K4, where fixing D leaves each of its edges constant, so that RE removes
-/// them and RII then eliminates a node of the remaining triangle with a
-/// created edge.
-#[test]
-fn replay_retreats_past_an_elimination_that_created_an_edge() {
+/// K4, where fixing D with [`fixing`] leaves each of its edges constant, so that
+/// RE removes them and RII then eliminates X, a node of the remaining
+/// triangle, with a created edge.
+fn k4() -> Instance<i64> {
     let swap = vec![0, 2, 1, 0];
     let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
     let edges: Vec<_> = pairs
         .iter()
         .map(|&(first, second)| (first, second, 2, 2, swap.clone()))
         .collect();
-    let instance = build(&[vec![0, 1], vec![1, 0], vec![0, 0], vec![2, 0]], &edges);
-    let settings = Settings::new(ALL_RULES);
-    let fixing = Decision::Assign {
+    build(&[vec![0, 1], vec![1, 0], vec![0, 0], vec![2, 0]], &edges)
+}
+
+/// The decision on D of [`k4`] that makes RII create an edge.
+fn fixing() -> Decision {
+    Decision::Assign {
         node: NodeId::new(3),
         option: 0,
-    };
+    }
+}
+
+#[test]
+fn replay_retreats_past_an_elimination_that_created_an_edge() {
+    let instance = k4();
+    let settings = Settings::new(ALL_RULES);
+    let fixing = fixing();
     let path = [fixing, Decision::Assign { node: x(), option: 1 }];
     let mut state = SearchState::new(&instance, settings, &[]);
     assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
@@ -548,6 +571,57 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
     proptest::collection::vec(step, 0..16)
 }
 
+/// What a [`Step`] did.
+#[derive(Debug, PartialEq)]
+enum Taken {
+    Applied(DecisionId),
+    Propagated(Outcome),
+    Checkpointed,
+    Undone,
+    /// No node or checkpoint was left to pick.
+    Skipped,
+}
+
+/// Takes `step` on `state`, picking upper bounds from `bounds` and
+/// checkpoints from `checkpoints`, to which it adds the checkpoints it takes.
+fn take_step<C: PruningTop, Obs: Observer<C>>(
+    state: &mut SearchState<'_, C, Obs>,
+    step: &Step,
+    bounds: &[C],
+    checkpoints: &mut Vec<Checkpoint>,
+) -> Result<Taken, StateError<C>> {
+    match *step {
+        Step::Apply((node, option, assign)) => {
+            let graph = state.graph();
+            let open: Vec<NodeId> = (0..graph.node_count())
+                .map(NodeId::new)
+                .filter(|&node| !graph.is_eliminated(node))
+                .collect();
+            if open.is_empty() {
+                return Ok(Taken::Skipped);
+            }
+            let node = *node.get(&open);
+            let option = option.index(graph.domain(node).len());
+            state.apply(decision(node, option, assign)).map(Taken::Applied)
+        }
+        Step::Propagate { bound, budget } => {
+            let stop = budget.map_or(Stop::AtFixpoint, Stop::AfterSteps);
+            state.propagate(*bound.get(bounds), stop).map(Taken::Propagated)
+        }
+        Step::Checkpoint => {
+            let checkpoint = state.checkpoint()?;
+            checkpoints.push(checkpoint);
+            Ok(Taken::Checkpointed)
+        }
+        Step::Undo(index) => {
+            if checkpoints.is_empty() {
+                return Ok(Taken::Skipped);
+            }
+            state.undo_to(index.get(checkpoints)).map(|()| Taken::Undone)
+        }
+    }
+}
+
 /// Walks `steps` from a checkpoint of the root propagated under the first of
 /// `bounds`, ignoring refused steps, then checks that undo to that checkpoint
 /// restores the graph, the path, the status and the cutoff.
@@ -564,27 +638,7 @@ fn check_undo_restores<C: PruningTop>(
     let propagated = state.graph().clone();
     let mut checkpoints = vec![root.clone()];
     for step in steps {
-        match *step {
-            Step::Apply((node, option, assign)) => {
-                let graph = state.graph();
-                let open: Vec<NodeId> = (0..graph.node_count())
-                    .map(NodeId::new)
-                    .filter(|&node| !graph.is_eliminated(node))
-                    .collect();
-                if let Some(&node) = (!open.is_empty()).then(|| node.get(&open)) {
-                    let option = option.index(instance.domain_size(node));
-                    let _ = state.apply(decision(node, option, assign));
-                }
-            }
-            Step::Propagate { bound, budget } => {
-                let stop = budget.map_or(Stop::AtFixpoint, Stop::AfterSteps);
-                let _ = state.propagate(*bound.get(bounds), stop);
-            }
-            Step::Checkpoint => checkpoints.extend(state.checkpoint()),
-            Step::Undo(index) => {
-                let _ = state.undo_to(index.get(&checkpoints));
-            }
-        }
+        let _ = take_step(&mut state, step, bounds, &mut checkpoints);
     }
 
     prop_assert_eq!(state.undo_to(&root), Ok(()));
@@ -891,5 +945,451 @@ proptest! {
         steps in steps(),
     ) {
         check_undo_restores(&instance, &f64_bounds(&instance), &steps)?;
+    }
+}
+
+/// What a graph shows through its queries, which compares the graphs of
+/// states whose histories, workers and observers differ.
+#[derive(Debug, PartialEq)]
+struct Observed<C> {
+    nodes: Vec<ObservedNode<C>>,
+    constant: C,
+    eliminations: Vec<Elimination>,
+    edges: Vec<ObservedEdge<C>>,
+    completions: Vec<Assignment>,
+}
+
+#[derive(Debug, PartialEq)]
+struct ObservedNode<C> {
+    domain: Bitset,
+    is_eliminated: bool,
+    /// The reparametrised unary cost of every option, live or not.
+    unary: Vec<C>,
+}
+
+#[derive(Debug, PartialEq)]
+struct ObservedEdge<C> {
+    is_live: bool,
+    endpoints: (NodeId, NodeId),
+    /// The reparametrised costs, row by row.
+    costs: Vec<C>,
+}
+
+impl<C: Cost> Observed<C> {
+    fn of<Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Self {
+        let nodes = (0..graph.node_count())
+            .map(NodeId::new)
+            .map(|node| ObservedNode {
+                domain: graph.domain(node).clone(),
+                is_eliminated: graph.is_eliminated(node),
+                unary: (0..graph.domain(node).len())
+                    .map(|option| graph.unary_cost(node, option))
+                    .collect(),
+            })
+            .collect();
+        let edges = (0..graph.edge_count())
+            .map(GraphEdge::new)
+            .map(|edge| {
+                let (first, second) = graph.endpoints(edge);
+                let matrix = graph.reparametrised::<AtFirst>(edge);
+                let cols = graph.domain(second).len();
+                ObservedEdge {
+                    is_live: graph.is_live(edge),
+                    endpoints: (first, second),
+                    costs: (0..graph.domain(first).len())
+                        .flat_map(|row| (0..cols).map(move |col| (row, col)))
+                        .map(|(row, col)| matrix.cost(row, col))
+                        .collect(),
+                }
+            })
+            .collect();
+        Self {
+            nodes,
+            constant: graph.constant(),
+            eliminations: graph.eliminations().to_vec(),
+            edges,
+            completions: completions(graph),
+        }
+    }
+}
+
+/// Checks that every completion of the graph of `state` lies within its
+/// domains, satisfies its assumptions and path, and has the cost that
+/// `finite` gives it according to the independent checker.
+fn check_completions_independently<Obs: Observer<i64>>(
+    state: &SearchState<'_, i64, Obs>,
+    finite: &[Priced<i64>],
+) -> Result<(), TestCaseError> {
+    let instance = state.graph().instance();
+    let decisions: Vec<Decision> = state.assumptions().iter().chain(state.path()).copied().collect();
+    for assignment in completions(state.graph()) {
+        prop_assert!(is_within_domains(state.graph(), &assignment));
+        prop_assert!(
+            satisfies(&assignment, &decisions),
+            "{:?} breaks {:?}",
+            assignment,
+            decisions
+        );
+        let price = finite
+            .iter()
+            .find(|priced| priced.assignment == assignment)
+            .map(|priced| priced.cost.plus(instance.offset()));
+        prop_assert_eq!(instance.recompute_cost(&assignment).ok(), price);
+    }
+    Ok(())
+}
+
+fn worker(recorded: &Recorded<i64>) -> WorkerId {
+    match recorded {
+        Recorded::Kernel(event) => event.worker,
+        Recorded::NodeEliminated { worker, .. } => *worker,
+    }
+}
+
+#[test]
+fn a_fork_keeps_created_edges_after_its_parent_undoes_and_drops() {
+    let instance = k4();
+    let finite = finite_assignments(&instance);
+    let setup_edges = WorkingGraph::new(&instance).edge_count();
+    let mut parent = SearchState::new(&instance, Settings::new(ALL_RULES), &[]);
+    parent.propagate(INF, Stop::AtFixpoint).unwrap();
+    let root = parent.checkpoint().unwrap();
+    parent.apply(fixing()).unwrap();
+    assert_eq!(parent.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+
+    let mut fork = parent.fork(WorkerId(1), NoObserver).unwrap();
+
+    assert!(fork.graph().edge_count() > setup_edges);
+    assert!(fork.graph().is_eliminated(x()));
+    let observed = Observed::of(fork.graph());
+    parent.undo_to(&root).unwrap();
+    parent.apply(Decision::Assign { node: x(), option: 0 }).unwrap();
+    parent.propagate(INF, Stop::AtFixpoint).unwrap();
+    drop(parent);
+    assert_eq!(Observed::of(fork.graph()), observed);
+    check_completions_independently(&fork, &finite).unwrap();
+    let best = finite
+        .iter()
+        .filter(|priced| satisfies(&priced.assignment, fork.path()))
+        .map(|priced| priced.cost)
+        .min()
+        .unwrap();
+    for upper_bound in [best + 1, best] {
+        let outcome = fork.propagate(upper_bound, Stop::AtFixpoint).unwrap();
+        check_sound(&fork, outcome, &finite, upper_bound).unwrap();
+    }
+}
+
+#[test]
+fn a_fork_has_no_history_and_rebinds_its_worker_and_observer() {
+    let instance = chain();
+    let settings = Settings::new(NO_REDUCTIONS);
+    let mut parent = SearchState::with_observer(&instance, settings, WorkerId(1), Recorder::default(), &[]);
+    parent.propagate(INF, Stop::AtFixpoint).unwrap();
+    parent.apply(Decision::Remove { node: x(), option: 0 }).unwrap();
+    parent.propagate(INF, Stop::AtFixpoint).unwrap();
+    assert!(!parent.graph().observer().0.is_empty());
+
+    let mut fork = parent.fork(WorkerId(2), Recorder::default()).unwrap();
+
+    assert!(fork.graph().observer().0.is_empty());
+    assert_eq!(fork.graph().pending_changes().count(), 0);
+    assert_eq!(fork.graph().mark(), WorkingGraph::new(&instance).mark());
+    assert_eq!(fork.path(), parent.path());
+    let at_fork = Observed::of(fork.graph());
+    let fork_point = fork.checkpoint().unwrap();
+    let parent_events = parent.graph().observer().0.len();
+    fork.apply(Decision::Remove { node: a(), option: 0 }).unwrap();
+    fork.propagate(INF, Stop::AtFixpoint).unwrap();
+    let fork_events = &fork.graph().observer().0;
+    assert!(!fork_events.is_empty());
+    assert!(
+        fork_events
+            .iter()
+            .all(|recorded| worker(recorded) == WorkerId(2) && !is_recomputation(recorded))
+    );
+    assert_eq!(parent.graph().observer().0.len(), parent_events);
+    let fork_events = fork_events.len();
+    parent.apply(Decision::Remove { node: a(), option: 1 }).unwrap();
+    parent.propagate(INF, Stop::AtFixpoint).unwrap();
+    let parent_events = &parent.graph().observer().0[parent_events..];
+    assert!(!parent_events.is_empty());
+    assert!(parent_events.iter().all(|recorded| worker(recorded) == WorkerId(1)));
+    assert_eq!(fork.graph().observer().0.len(), fork_events);
+    assert_eq!(fork.undo_to(&fork_point), Ok(()));
+    assert_eq!(Observed::of(fork.graph()), at_fork);
+}
+
+#[test]
+fn fork_refuses_a_partial_or_unpropagated_state() {
+    let instance = chain();
+    let removal = Decision::Remove { node: x(), option: 0 };
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    assert_eq!(
+        state.fork(WorkerId(1), NoObserver).err(),
+        Some(StateError::Unpropagated)
+    );
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    let stable = state.checkpoint().unwrap();
+    state.apply(removal).unwrap();
+    assert_eq!(state.propagate(INF, Stop::AfterSteps(1)), Ok(Outcome::Partial));
+
+    assert_eq!(state.fork(WorkerId(1), NoObserver).err(), Some(StateError::Partial));
+
+    state.undo_to(&stable).unwrap();
+    state.apply(Decision::Assign { node: x(), option: 0 }).unwrap();
+    state.apply(removal).unwrap();
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Failed));
+    let mut failed = state.fork(WorkerId(1), NoObserver).unwrap();
+    assert_eq!(failed.apply(removal), Err(StateError::Failed));
+    assert_eq!(failed.propagate(INF, Stop::AtFixpoint), Err(StateError::Failed));
+    assert_eq!(failed.replay(&[], INF, Stop::AtFixpoint), Err(StateError::Failed));
+}
+
+#[test]
+fn checkpoints_of_the_parent_are_stale_on_the_fork() {
+    let instance = chain();
+    let mut parent = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    parent.propagate(INF, Stop::AtFixpoint).unwrap();
+    let parent_checkpoint = parent.checkpoint().unwrap();
+    let mut fork = parent.fork(WorkerId(1), NoObserver).unwrap();
+    let mut sibling = parent.fork(WorkerId(2), NoObserver).unwrap();
+
+    assert_eq!(fork.undo_to(&parent_checkpoint), Err(StateError::StaleCheckpoint));
+    let fork_checkpoint = fork.checkpoint().unwrap();
+    assert_eq!(parent.undo_to(&fork_checkpoint), Err(StateError::StaleCheckpoint));
+    assert_eq!(sibling.undo_to(&fork_checkpoint), Err(StateError::StaleCheckpoint));
+    assert_eq!(parent.undo_to(&parent_checkpoint), Ok(()));
+}
+
+#[test]
+fn replay_on_a_fork_rebuilds_from_the_fork_point() {
+    let instance = chain();
+    let removal = Decision::Remove { node: x(), option: 0 };
+    let cutoff = 100;
+    let mut parent = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    parent.propagate(cutoff, Stop::AtFixpoint).unwrap();
+    parent.apply(removal).unwrap();
+    assert_eq!(parent.propagate(cutoff, Stop::AtFixpoint), Ok(Outcome::Stable));
+    let mut fork = parent.fork(WorkerId(1), NoObserver).unwrap();
+    let extension = [removal, Decision::Remove { node: a(), option: 0 }];
+
+    let outcome = fork.replay(&extension, cutoff, Stop::AtFixpoint).unwrap();
+
+    assert_eq!(fork.path(), extension);
+    let finite = finite_assignments(&instance);
+    check_sound(&fork, outcome, &finite, cutoff).unwrap();
+    check_completions_independently(&fork, &finite).unwrap();
+    let replayed = Observed::of(fork.graph());
+    let diverging = [Decision::Remove { node: x(), option: 1 }];
+    assert_eq!(
+        fork.replay(&diverging, cutoff, Stop::AtFixpoint),
+        Err(StateError::OutsideRoot)
+    );
+    assert_eq!(fork.replay(&[], cutoff, Stop::AtFixpoint), Err(StateError::OutsideRoot));
+    assert_eq!(
+        fork.replay(&extension, INF, Stop::AtFixpoint),
+        Err(StateError::RelaxedCutoff { in_force: cutoff })
+    );
+    assert_eq!(Observed::of(fork.graph()), replayed);
+    assert_eq!(fork.path(), extension);
+    assert_eq!(fork.replay(&[removal], cutoff, Stop::AtFixpoint), Ok(Outcome::Stable));
+    assert_eq!(fork.path(), [removal]);
+}
+
+#[test]
+fn replay_on_a_fork_refuses_a_decision_on_a_node_eliminated_at_the_fork() {
+    let instance = k4();
+    let mut parent = SearchState::new(&instance, Settings::new(ALL_RULES), &[]);
+    parent.propagate(INF, Stop::AtFixpoint).unwrap();
+    parent.apply(fixing()).unwrap();
+    parent.propagate(INF, Stop::AtFixpoint).unwrap();
+    let mut fork = parent.fork(WorkerId(1), NoObserver).unwrap();
+    let observed = Observed::of(fork.graph());
+    let path = [fixing(), Decision::Assign { node: x(), option: 1 }];
+
+    let refused = fork.replay(&path, INF, Stop::AtFixpoint);
+
+    assert_eq!(refused, Err(StateError::Eliminated { node: x() }));
+    assert_eq!(Observed::of(fork.graph()), observed);
+    assert_eq!(parent.replay(&path, INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+}
+
+/// Returns `path` with its last decision negated, if it has one.
+fn sibling(path: &[Decision]) -> Vec<Decision> {
+    let mut sibling = path.to_vec();
+    if let Some(last) = sibling.last_mut() {
+        *last = match *last {
+            Decision::Assign { node, option } => Decision::Remove { node, option },
+            Decision::Remove { node, option } => Decision::Assign { node, option },
+        };
+    }
+    sibling
+}
+
+/// Walks `before` on a state from a checkpoint of its root, forks it, and
+/// walks `after` on both, checking that each step gives the same result and
+/// leaves the same graph.
+fn check_fork_behaves_as_its_parent<C: PruningTop>(
+    instance: &Instance<C>,
+    bounds: &[C],
+    before: &[Step],
+    after: &[Step],
+) -> Result<(), TestCaseError> {
+    let mut parent = SearchState::new(instance, Settings::new(ALL_RULES), &[]);
+    parent.propagate(bounds[0], Stop::AtFixpoint).unwrap();
+    let mut checkpoints: Vec<Checkpoint> = parent.checkpoint().into_iter().collect();
+    for step in before {
+        let _ = take_step(&mut parent, step, bounds, &mut checkpoints);
+    }
+    let Ok(mut fork) = parent.fork(WorkerId(1), NoObserver) else {
+        return Ok(());
+    };
+    prop_assert_eq!(Observed::of(fork.graph()), Observed::of(parent.graph()));
+    let (mut parent_checkpoints, mut fork_checkpoints) = (Vec::new(), Vec::new());
+    for step in after {
+        let by_parent = take_step(&mut parent, step, bounds, &mut parent_checkpoints);
+        let by_fork = take_step(&mut fork, step, bounds, &mut fork_checkpoints);
+        prop_assert_eq!(by_fork, by_parent);
+        prop_assert_eq!(Observed::of(fork.graph()), Observed::of(parent.graph()));
+    }
+    Ok(())
+}
+
+/// Propagates `state` at its root under ∞, checkpoints the root if it is
+/// stable, and replays `path`, an explored path, from it. Returns the outcome
+/// of the replay and the checkpoint, which replay keeps, or `None` if the
+/// root failed.
+fn replayed_from_root(state: &mut SearchState<'_, i64>, path: &[Decision]) -> Option<(Outcome, Checkpoint)> {
+    if state.propagate(INF, Stop::AtFixpoint) != Ok(Outcome::Stable) {
+        return None;
+    }
+    let root = state.checkpoint().unwrap();
+    let outcome = state.replay(path, INF, Stop::AtFixpoint).unwrap();
+    Some((outcome, root))
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn a_fork_is_unaffected_by_its_parent_and_siblings(
+        instance in instances(|draw| draw),
+        draws in draws(),
+    ) {
+        let finite = finite_assignments(&instance);
+        for classes in CONFIGURATIONS {
+            let settings = Settings::new(classes);
+            let path = explored_path(&instance, settings, &draws);
+            let mut parent = SearchState::new(&instance, settings, &[]);
+            let Some((outcome, root)) = replayed_from_root(&mut parent, &path) else {
+                continue;
+            };
+            let fork = parent.fork(WorkerId(1), NoObserver).unwrap();
+            let mut sibling_fork = parent.fork(WorkerId(2), NoObserver).unwrap();
+            let observed = Observed::of(fork.graph());
+
+            parent.undo_to(&root).unwrap();
+            parent.replay(&sibling(&path), INF, Stop::AtFixpoint).unwrap();
+            for &draw in &draws {
+                let _ = apply_draw(&mut sibling_fork, draw);
+                let _ = sibling_fork.propagate(INF, Stop::AtFixpoint);
+            }
+            drop(parent);
+            drop(sibling_fork);
+
+            prop_assert_eq!(Observed::of(fork.graph()), observed);
+            check_completions_independently(&fork, &finite)?;
+            check_sound(&fork, outcome, &finite, INF)?;
+            check_certificate(fork.graph(), &finite)?;
+        }
+    }
+
+    #[test]
+    fn a_fork_behaves_as_its_parent_under_the_same_steps_on_i64(
+        instance in instances(|draw| draw),
+        before in steps(),
+        after in steps(),
+    ) {
+        let bounds = upper_bounds(&finite_assignments(&instance));
+        check_fork_behaves_as_its_parent(&instance, &bounds, &before, &after)?;
+    }
+
+    #[test]
+    fn a_fork_behaves_as_its_parent_under_the_same_steps_on_f64(
+        instance in instances(|draw| draw as f64 / 3.0),
+        before in steps(),
+        after in steps(),
+    ) {
+        check_fork_behaves_as_its_parent(&instance, &f64_bounds(&instance), &before, &after)?;
+    }
+
+    #[test]
+    fn certificates_extract_equivalently_after_fork_and_after_undo(
+        instance in instances(|draw| draw),
+        draws in draws(),
+        draw in any::<Draw>(),
+    ) {
+        let finite = finite_assignments(&instance);
+        let setup_edges = WorkingGraph::new(&instance).edge_count();
+        for classes in CONFIGURATIONS {
+            let settings = Settings::new(classes);
+            let path = explored_path(&instance, settings, &draws);
+            let mut parent = SearchState::new(&instance, settings, &[]);
+            let Some((Outcome::Stable, root)) = replayed_from_root(&mut parent, &path) else {
+                continue;
+            };
+            let mut fork = parent.fork(WorkerId(1), NoObserver).unwrap();
+            let certificate = parent.graph().certificate();
+
+            prop_assert_eq!(fork.graph().certificate(), certificate.clone());
+            prop_assert_eq!(
+                certificate.is_none(),
+                fork.graph().edge_count() > setup_edges
+            );
+            check_certificate(fork.graph(), &finite)?;
+            let fork_point = fork.checkpoint().unwrap();
+            if apply_draw(&mut fork, draw).is_some() {
+                let _ = fork.propagate(INF, Stop::AtFixpoint);
+            }
+            fork.undo_to(&fork_point).unwrap();
+            prop_assert_eq!(fork.graph().certificate(), certificate.clone());
+            check_certificate(fork.graph(), &finite)?;
+            parent.undo_to(&root).unwrap();
+            drop(parent);
+            prop_assert_eq!(fork.graph().certificate(), certificate);
+            check_certificate(fork.graph(), &finite)?;
+        }
+    }
+
+    #[test]
+    fn a_replayed_fork_keeps_every_assignment_consistent_with_its_path_below_the_cutoff(
+        instance in instances(|draw| draw),
+        draws in draws(),
+        forked_at in any::<Index>(),
+    ) {
+        let finite = finite_assignments(&instance);
+        for classes in CONFIGURATIONS {
+            let settings = Settings::new(classes);
+            let path = explored_path(&instance, settings, &draws);
+            let prefix = &path[..forked_at.index(path.len() + 1)];
+            let mut parent = SearchState::new(&instance, settings, &[]);
+            let forked = parent.replay(prefix, INF, Stop::AtFixpoint).unwrap();
+            for upper_bound in upper_bounds(&finite) {
+                let mut fork = parent.fork(WorkerId(1), NoObserver).unwrap();
+
+                match fork.replay(&path, upper_bound, Stop::AtFixpoint) {
+                    Ok(outcome) => {
+                        check_sound(&fork, outcome, &finite, upper_bound)?;
+                        if outcome == Outcome::Stable {
+                            check_completions(&fork, &path)?;
+                        }
+                    }
+                    Err(StateError::Eliminated { node }) => prop_assert!(parent.graph().is_eliminated(node)),
+                    Err(StateError::Failed) => prop_assert_eq!(forked, Outcome::Failed),
+                    Err(refused) => prop_assert!(false, "replay refused with {:?}", refused),
+                }
+            }
+        }
     }
 }

@@ -34,7 +34,7 @@ impl Rules {
 
 /// The elimination class: the edges and nodes whose rules still have to be
 /// checked, on FIFO queues.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Reductions {
     rules: Rules,
     edges: Worklist,

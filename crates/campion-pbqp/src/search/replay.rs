@@ -23,11 +23,18 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
     ///
     /// Every event that replay makes the graph emit is marked as
     /// recomputation.
+    ///
+    /// On a fork, whose root is the point it was taken, the path must extend
+    /// the inherited path without deciding a node eliminated then, and the
+    /// upper bound must be at most the cutoff in force then. A fork of a
+    /// failed state replays nothing. A refused replay leaves the state
+    /// unchanged.
     pub(crate) fn replay(&mut self, path: &[Decision], upper_bound: C, stop: Stop) -> Result<Outcome, StateError<C>> {
         if self.status == Status::Partial {
             return Err(StateError::Partial);
         }
         let target: Vec<Decision> = self.assumptions().iter().chain(path).copied().collect();
+        self.check_within_root(&target, upper_bound)?;
         self.graph.set_recomputing(true);
         let start = self.retreat(&target, upper_bound);
         for &decision in &target[start..] {
@@ -69,18 +76,49 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
             self.checkpoints.pop();
         }
         self.rebuild_from_root();
-        0
+        self.root.decision_count
     }
 
-    /// Returns the state to its root as construction left it, before the
-    /// assumptions, with a new engine and no cutoff or decisions.
-    fn rebuild_from_root(&mut self) {
-        self.graph.undo_to(self.root);
-        self.engine = Engine::new(&mut self.graph, self.settings.classes);
-        self.decisions.clear();
-        self.status = Status::Pending {
-            has_empty_domain: false,
+    /// Returns an error unless the root can serve `target`, assumptions first,
+    /// under `upper_bound`: the root is not failed, its cutoff is at or above
+    /// the bound, `target` starts with the decisions it holds, and no later
+    /// decision targets a node eliminated there. Every checkpoint lies above
+    /// the root, so none can serve what the root cannot. A new state's root
+    /// always can.
+    fn check_within_root(&self, target: &[Decision], upper_bound: C) -> Result<(), StateError<C>> {
+        let root = self.root;
+        if root.status == Status::Failed {
+            return Err(StateError::Failed);
+        }
+        if upper_bound > root.cutoff {
+            return Err(StateError::RelaxedCutoff { in_force: root.cutoff });
+        }
+        let Some(remaining) = target.strip_prefix(&self.decisions[..root.decision_count]) else {
+            return Err(StateError::OutsideRoot);
         };
-        self.cutoff = C::INFINITY;
+        let eliminated_at_root = &self.graph.eliminations()[..root.elimination_count];
+        let eliminated_target = remaining
+            .iter()
+            .map(|decision| decision.node())
+            .find(|&node| eliminated_at_root.iter().any(|elimination| elimination.node == node));
+        match eliminated_target {
+            Some(node) => Err(StateError::Eliminated { node }),
+            None => Ok(()),
+        }
+    }
+
+    /// Returns the state to its root, with the decisions, status and cutoff it
+    /// had there. A new state's root is the point before its assumptions,
+    /// where it gets a new engine as at construction. A fork keeps its engine,
+    /// whose queues are empty.
+    fn rebuild_from_root(&mut self) {
+        let root = self.root;
+        self.graph.undo_to(root.mark);
+        if let Status::Pending { .. } = root.status {
+            self.engine = Engine::new(&mut self.graph, self.settings.classes);
+        }
+        self.decisions.truncate(root.decision_count);
+        self.status = root.status;
+        self.cutoff = root.cutoff;
     }
 }

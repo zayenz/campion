@@ -36,7 +36,7 @@ use crate::working::{
 };
 
 /// The edge projection class.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct EdgeProjection {
     /// Edge endpoints whose options are to be revised, numbered by
     /// [`endpoint_index`].

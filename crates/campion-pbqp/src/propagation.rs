@@ -196,6 +196,33 @@ impl<C: Cost> Engine<C> {
         engine
     }
 
+    /// Returns an engine for `graph`, a fork of `parent`, the graph this
+    /// engine propagates.
+    ///
+    /// The fork's engine owns copies of the classes with every queue empty, so
+    /// that its first run starts from the changes made after the fork. It keeps
+    /// edge projection's residual supports and endpoint records as hints, and
+    /// trusts them exactly when this engine trusts them for `parent`, whose
+    /// state `graph` copies. With that, the fork propagates as its parent
+    /// would, even on f64 (D18). [`Engine::new`] would instead rerun every
+    /// propagator in id order.
+    pub(crate) fn fork<Obs: Observer<C>, Fob: Observer<C>>(
+        &self,
+        parent: &WorkingGraph<'_, C, Obs>,
+        graph: &WorkingGraph<'_, C, Fob>,
+    ) -> Self {
+        let mut engine = Self {
+            hard: self.hard.clone(),
+            reductions: self.reductions.clone(),
+            unary_projection: self.unary_projection.clone(),
+            edge_projection: self.edge_projection.clone(),
+            trusted: (self.trusted == Some(parent.history())).then(|| graph.history()),
+        };
+        // The parent's queues are full if no run has started since `new`.
+        engine.clear();
+        engine
+    }
+
     /// Propagates on `graph` until `stop` says to stop or a domain empties,
     /// pruning against `top`.
     ///
@@ -346,7 +373,7 @@ trait PropagatorClass<C: Cost> {
 }
 
 /// A FIFO queue of indices, each queued at most once at a time.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct Worklist {
     queue: VecDeque<usize>,
     queued: Vec<bool>,

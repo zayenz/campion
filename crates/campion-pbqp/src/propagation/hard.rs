@@ -18,7 +18,7 @@ use crate::reduction::remove_infinite_unary;
 use crate::working::{AtFirst, AtSecond, GraphChange, GraphEdge, Observer, Orientation, Reason, Side, WorkingGraph};
 
 /// The hard propagation class.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct HardPropagation {
     /// Nodes whose options with an ∞ unary cost are still to be removed, or
     /// whose domain is still to be checked for a wipeout.
