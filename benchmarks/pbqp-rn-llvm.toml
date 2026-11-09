@@ -11,7 +11,7 @@
 # have no known value.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the four generated
+# as in pbqp-generated.toml. A change to either must update the five generated
 # manifests in the same commit.
 
 solver = "pbqp.rn_llvm"

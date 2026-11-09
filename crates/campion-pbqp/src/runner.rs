@@ -18,6 +18,7 @@ use std::marker::PhantomData;
 use campion_core::{Limits, Report};
 use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo};
 
+use crate::exact::{self, ExactCost, Inputs};
 use crate::formats::{self, FileCost};
 use crate::heuristic::{self, Config};
 use crate::{Assignment, Instance, brute_force};
@@ -112,6 +113,54 @@ impl<C: FileCost + RecordedCost> Adapter for Heuristic<C> {
 
     fn solve(&self, instance: &Instance<C>, _limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(heuristic::solve(instance, self.config))
+    }
+}
+
+/// Runs [`exact::solve`] with cost type `C` under a named configuration, on
+/// the formats that [`BruteForce`] reads. A run passes its limits to the
+/// search and gives no assumptions or warm start.
+#[derive(Debug, Clone, Copy)]
+pub struct Exact<C> {
+    config: exact::Config,
+    cost: PhantomData<C>,
+}
+
+impl<C> Exact<C> {
+    /// [`exact::Config::DFS_BAB`], `pbqp.dfs_bab`.
+    pub const DFS_BAB: Self = Self {
+        config: exact::Config::DFS_BAB,
+        cost: PhantomData,
+    };
+}
+
+impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
+    type Instance = Instance<C>;
+    type Cost = C;
+    type Assignment = Assignment;
+
+    fn solver(&self) -> SolverInfo {
+        let id = self.config.id().expect("an exact adapter holds a named configuration");
+        SolverInfo {
+            id: id.to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
+        read(format, bytes)
+    }
+
+    fn digits(&self, instance: &Instance<C>) -> u32 {
+        instance.digits()
+    }
+
+    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        let inputs = Inputs {
+            limits,
+            ..Inputs::default()
+        };
+        Ok(exact::solve(instance, self.config, &inputs)?.report)
     }
 }
 

@@ -66,6 +66,17 @@ fn algorithm_option_runs_a_heuristic_configuration() {
 }
 
 #[test]
+fn algorithm_option_runs_the_exact_solver() {
+    let output = solve(&tiny(), &["--algorithm", "dfs-bab", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
+}
+
+#[test]
 fn infeasible_instance_has_its_own_exit_code() {
     let path = fixture("tests/fixtures/infeasible.pbqp");
 

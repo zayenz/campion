@@ -22,7 +22,7 @@ use campion_graph::runner::{
     StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
-use campion_pbqp::runner::{BruteForce, Heuristic};
+use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
 
@@ -88,6 +88,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.rn_llvm" => run_entries(&Heuristic::<i64>::RN_LLVM, &manifest, &cache, out),
         "pbqp.rn_early_llvm" => run_entries(&Heuristic::<i64>::RN_EARLY_LLVM, &manifest, &cache, out),
         "pbqp.rn_early_ratio" => run_entries(&Heuristic::<i64>::RN_EARLY_RATIO, &manifest, &cache, out),
+        "pbqp.dfs_bab" => run_entries(&Exact::<i64>::DFS_BAB, &manifest, &cache, out),
         "graph.kruskal" => run_entries(&Kruskal, &manifest, &cache, out),
         "graph.filter_kruskal" => run_entries(&FilterKruskal, &manifest, &cache, out),
         "graph.prim" => run_entries(&Prim, &manifest, &cache, out),
