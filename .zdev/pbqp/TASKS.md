@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 37
-- Ready: 3
+- Ready: 2
 - Blocked: 10
-- Done: 24
+- Done: 25
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -40,7 +40,7 @@
 | [pbqp-029](tasks/029-promote-the-exact-solver-to-preview.md) | Promote the exact solver to preview | exact | blocked | pbqp-028 |
 | [pbqp-030](tasks/030-expose-the-exact-solver-in-python-and-c.md) | Expose the exact solver in Python and C++ | exact | blocked | pbqp-029, pbqp-022 |
 | [pbqp-031](tasks/031-measure-rii-during-search.md) | Measure RII during search | exact | blocked | pbqp-027 |
-| [pbqp-032](tasks/032-separate-the-engine-s-change-feed-from-the-trail.md) | Separate the engine's change feed from the trail | exact | ready | — |
+| [pbqp-032](tasks/032-separate-the-engine-s-change-feed-from-the-trail.md) | Separate the engine's change feed from the trail | exact | done | — |
 | [pbqp-033](tasks/033-store-and-unary-costs-in-flat-arrays.md) | Store Δ and unary costs in flat arrays | exact | ready | — |
 | [pbqp-034](tasks/034-add-the-shared-incumbent.md) | Add the shared incumbent | exact | ready | — |
 | [pbqp-035](tasks/035-fork-the-search-state-into-an-independent-state.md) | Fork the search state into an independent state | exact | blocked | pbqp-025 |

@@ -29,10 +29,10 @@
 //! a requirement: a run that stops earlier leaves a sound, if weaker, state.
 //!
 //! Every write goes through the kernel of [`WorkingGraph`], and the engine
-//! learns about changes by reading them back from the trail. A class handles
-//! the consequences of its own writes itself and is told only of the others'
-//! writes and of the caller's, as Gecode does not notify a propagator of its
-//! own changes.
+//! learns about changes from the graph's forward change feed, which undo does
+//! not write (D17). A class handles the consequences of its own writes itself
+//! and is told only of the others' writes and of the caller's, as Gecode does
+//! not notify a propagator of its own changes.
 //!
 //! Each run prunes against `top`, the upper bound in the normalised scale, or
 //! ∞ without an incumbent: unary projection removes an option when c₀ plus its
@@ -49,7 +49,7 @@ use std::collections::VecDeque;
 use campion_core::Cost;
 
 use crate::model::NodeId;
-use crate::working::{GraphChange, GraphEdge, Mark, Observer, Side, WorkingGraph};
+use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
 use edge_projection::EdgeProjection;
 use hard::HardPropagation;
 use reductions::Reductions;
@@ -149,21 +149,26 @@ pub(crate) enum Propagated {
 /// fixpoint. The engine is not trailed, and the caller may undo the graph
 /// between runs.
 ///
-/// Between runs it keeps only edge projection's residual supports, which are
-/// hints, and the point on the trail where its last run reached a fixpoint.
-/// A run that starts anywhere else follows an undo, an early stop or writes
-/// it was not told of, so edge projection checks every support it revises
-/// before trusting it. With
-/// that rule the hints never change a result: the same graph and the same
-/// arguments give the same state, whatever ran before (D18).
+/// Each run starts from the graph's pending changes: the caller's writes since
+/// the last run, such as several decisions, less any that undo took back.
+/// One graph has one engine reading its change feed at a time.
+///
+/// Between runs it keeps only edge projection's residual supports and
+/// endpoint records, and the graph's history token when its last run reached
+/// a fixpoint. A run under any other token follows an undo of delivered
+/// changes or an early stop, so edge projection checks every support it
+/// revises before trusting it. With that rule the hints never change a
+/// result: the same graph and the same arguments give the same state,
+/// whatever ran before (D18).
 pub(crate) struct Engine<C> {
     // The classes in priority order, cheapest first.
     hard: Option<HardPropagation>,
     reductions: Option<Reductions>,
     unary_projection: Option<UnaryProjection<C>>,
     edge_projection: Option<EdgeProjection>,
-    /// Where the last run ended, if it reached a fixpoint.
-    fixpoint: Option<Mark>,
+    /// The graph's history token when the last run ended, if it reached a
+    /// fixpoint, under which the residual supports are trusted.
+    trusted: Option<HistoryToken>,
 }
 
 /// Names a class, to tell it apart from the others when changes are passed
@@ -177,58 +182,58 @@ enum Class {
 }
 
 impl<C: Cost> Engine<C> {
-    /// Creates an engine for `classes`, with every propagator of each class
-    /// queued in id order, so that its first run propagates the whole graph.
-    /// Later runs start only from the changes their caller names.
-    pub(crate) fn new<Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, classes: Classes) -> Self {
-        Self {
+    /// Creates an engine for `graph` and `classes`, with every propagator of
+    /// each class queued in id order, so that its first run propagates the
+    /// whole graph. That covers the graph's pending changes, which it marks
+    /// delivered. Later runs start from the changes made after.
+    pub(crate) fn new<Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, classes: Classes) -> Self {
+        let engine = Self {
             hard: classes.hard.then(|| HardPropagation::new(graph)),
             reductions: classes.reductions.map(|rules| Reductions::new(graph, rules)),
             unary_projection: classes.unary_projection.then(|| UnaryProjection::new(graph)),
             edge_projection: classes.edge_projection.then(|| EdgeProjection::new(graph)),
-            fixpoint: None,
-        }
+            trusted: None,
+        };
+        graph.mark_changes_delivered();
+        engine
     }
 
     /// Propagates on `graph` until `stop` says to stop or a domain empties,
     /// pruning against `top`.
     ///
-    /// The run first wakes each class on the changes made since `since`,
-    /// which is normally a mark the caller took before its own writes, such
-    /// as an RN step or a decision. Then each step runs the next propagator of
-    /// the first class with queued work, and wakes the other classes on what
-    /// it changed.
+    /// The run first wakes each class on the graph's pending changes, such as
+    /// an RN step or decisions. Then each step runs the next propagator of the
+    /// first class with queued work, and wakes the other classes on what it
+    /// changed.
     ///
-    /// On a [`Wipeout`] the graph is left partly propagated, and the caller
-    /// can undo to a mark taken before. If propagation eliminated every node,
-    /// it cannot wipe out, and the caller compares c₀ with the upper bound.
+    /// On a [`Wipeout`] the graph is left partly propagated, with the changes
+    /// of the failing step still pending, and the caller can undo to a mark
+    /// taken before. If propagation eliminated every node, it cannot wipe out,
+    /// and the caller compares c₀ with the upper bound.
     pub(crate) fn run<Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
-        since: Mark,
         stop: Stop,
         top: C,
     ) -> Result<Propagated, Wipeout> {
-        if let Some(edge_projection) = &mut self.edge_projection {
-            edge_projection.start_run(graph, since);
-            if self.fixpoint != Some(since) {
-                edge_projection.distrust_supports();
-            }
+        if let Some(edge_projection) = &mut self.edge_projection
+            && self.trusted != Some(graph.history())
+        {
+            edge_projection.distrust_supports();
         }
-        let result = self.propagate(graph, since, stop, top);
+        let result = self.propagate(graph, stop, top);
         self.clear();
-        self.fixpoint = (result == Ok(Propagated::Fixpoint)).then(|| graph.mark());
+        self.trusted = (result == Ok(Propagated::Fixpoint)).then(|| graph.history());
         result
     }
 
     fn propagate<Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
-        since: Mark,
         stop: Stop,
         top: C,
     ) -> Result<Propagated, Wipeout> {
-        self.notify(graph, since, None);
+        self.deliver(graph, None);
         let mut steps = 0;
         loop {
             if let Stop::AfterSteps(budget) = stop
@@ -236,12 +241,11 @@ impl<C: Cost> Engine<C> {
             {
                 return Ok(Propagated::Stopped);
             }
-            let before = graph.mark();
             let Some(ran) = self.step(graph, top)? else {
                 return Ok(Propagated::Fixpoint);
             };
             steps += 1;
-            self.notify(graph, before, Some(ran));
+            self.deliver(graph, Some(ran));
         }
     }
 
@@ -275,10 +279,10 @@ impl<C: Cost> Engine<C> {
         Ok(None)
     }
 
-    /// Wakes every class but `ran`, the class that made them, on the changes
-    /// made since `since`, oldest first.
-    fn notify<Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, since: Mark, ran: Option<Class>) {
-        for change in graph.changes_since(since) {
+    /// Wakes every class but `ran`, the class that made them, on the graph's
+    /// pending changes, oldest first, and marks them delivered.
+    fn deliver<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, ran: Option<Class>) {
+        for change in graph.pending_changes() {
             if let Some(hard) = &mut self.hard
                 && ran != Some(Class::Hard)
             {
@@ -300,6 +304,7 @@ impl<C: Cost> Engine<C> {
                 edge_projection.notify(graph, change);
             }
         }
+        graph.mark_changes_delivered();
     }
 
     fn clear(&mut self) {
@@ -404,7 +409,7 @@ mod tests {
     use crate::bitset::Bitset;
     use crate::certificate::Rejection;
     use crate::generators::{Uniform, uniform};
-    use crate::model::{Assignment, Instance};
+    use crate::model::{Assignment, Instance, Matrix};
     use crate::working::{AtFirst, AtSecond, EventKind, Orientation, Reason, Recorded, Recorder, WorkerId};
 
     const INF: i64 = i64::MAX;
@@ -785,20 +790,12 @@ mod tests {
         let node = builder.add_node(vec![0_i64]).unwrap();
         let instance = builder.build().unwrap();
         let mut graph = WorkingGraph::new(&instance);
-        let mut engine = Engine::new(&graph, HARD);
-        let start = graph.mark();
-        assert_eq!(
-            engine.run(&mut graph, start, Stop::AtFixpoint, INF),
-            Ok(Propagated::Fixpoint)
-        );
+        let mut engine = Engine::new(&mut graph, HARD);
+        assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
 
-        let before = graph.mark();
         graph.remove_option(node, 0, Reason::Decision);
 
-        assert_eq!(
-            engine.run(&mut graph, before, Stop::AtFixpoint, INF),
-            Err(Wipeout { node })
-        );
+        assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Err(Wipeout { node }));
     }
 
     /// After an undo, edge projection still holds the endpoints of the edge
@@ -817,12 +814,12 @@ mod tests {
         builder.add_edge(b, x, bx).unwrap();
         let instance = builder.build().unwrap();
         let mut graph = WorkingGraph::new(&instance);
-        let mut engine = Engine::new(&graph, PROJECTIONS);
+        let mut engine = Engine::new(&mut graph, PROJECTIONS);
         let start = graph.mark();
         let mut repeat = |graph: &mut WorkingGraph<'_, i64>| {
             graph.remove_option(a, 2, Reason::Decision);
             crate::reduction::eliminate_degree_two(graph, x).unwrap();
-            engine.run(graph, start, Stop::AtFixpoint, INF)
+            engine.run(graph, Stop::AtFixpoint, INF)
         };
 
         let first = repeat(&mut graph);
@@ -833,6 +830,96 @@ mod tests {
         assert_eq!(first, Ok(Propagated::Fixpoint));
         assert_eq!(second, first);
         assert_eq!(graph, propagated);
+    }
+
+    /// After an undo, edge projection still holds the endpoints of an
+    /// unrelated edge that was created at index 2 and has as many options at
+    /// each end as the edge that RII then creates there. The removal before
+    /// that creation reaches the new edge, and must not queue the stale
+    /// endpoints before the creation is passed on.
+    #[test]
+    fn a_created_edge_id_reused_by_an_unrelated_edge_gets_fresh_endpoint_records() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0_i64; 3]).unwrap();
+        let b = builder.add_node(vec![0_i64; 2]).unwrap();
+        let x = builder.add_node(vec![0_i64; 2]).unwrap();
+        let ax = builder.add_matrix(3, 2, vec![1, 4, 3, 2, 0, 0]).unwrap();
+        let bx = builder.add_matrix(2, 2, vec![0, INF, INF, 0]).unwrap();
+        builder.add_edge(a, x, ax).unwrap();
+        builder.add_edge(b, x, bx).unwrap();
+        let instance = builder.build().unwrap();
+        let decide_and_reduce = |graph: &mut WorkingGraph<'_, i64>, engine: &mut Engine<i64>| {
+            graph.remove_option(a, 2, Reason::Decision);
+            let created = crate::reduction::eliminate_degree_two(graph, x).unwrap();
+            (created, engine.run(graph, Stop::AtFixpoint, INF))
+        };
+        let mut graph = WorkingGraph::new(&instance);
+        let mut engine = Engine::new(&mut graph, PROJECTIONS);
+        let start = graph.mark();
+        let unrelated = graph.create_edge(a, b, Matrix::new(3, 2, vec![5, 0, 0, 5, 2, 2]), Vec::new());
+        assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
+        graph.undo_to(start);
+
+        let (created, result) = decide_and_reduce(&mut graph, &mut engine);
+
+        assert_eq!(created, unrelated);
+        let mut reference = WorkingGraph::new(&instance);
+        let mut reference_engine = Engine::new(&mut reference, PROJECTIONS);
+        assert_eq!(result, decide_and_reduce(&mut reference, &mut reference_engine).1);
+        assert_eq!(graph, reference);
+    }
+
+    /// Residues that edge projection found in a history that undo took back
+    /// must not be trusted, even when the new history reaches the trail
+    /// length at which the engine last reached a fixpoint.
+    #[test]
+    fn a_same_length_suffix_after_undo_past_the_fixpoint_is_not_trusted() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0_i64; 2]).unwrap();
+        let b = builder.add_node(vec![0_i64; 3]).unwrap();
+        let c = builder.add_node(vec![0_i64; 8]).unwrap();
+        let ab = builder.add_matrix(2, 3, vec![0, 1, 5, 5, 0, 0]).unwrap();
+        builder.add_edge(a, b, ab).unwrap();
+        let instance = builder.build().unwrap();
+        let propagated = || {
+            let mut graph = WorkingGraph::new(&instance);
+            let mut engine = Engine::new(&mut graph, PROJECTIONS);
+            assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
+            (graph, engine)
+        };
+        // Removes option 0 of b, the residue of option 0 of a, and `padding`
+        // options of c, which no edge joins.
+        let decide = |graph: &mut WorkingGraph<'_, i64>, padding: usize| {
+            graph.remove_option(b, 0, Reason::Decision);
+            for option in 0..padding {
+                graph.remove_option(c, option, Reason::Decision);
+            }
+        };
+        let (mut graph, mut engine) = propagated();
+        let first_fixpoint = graph.mark();
+        // Option 0 of a moves its residue to option 1 of b, projecting 1.
+        decide(&mut graph, 0);
+        assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
+        let second_fixpoint = graph.mark();
+        graph.undo_to(first_fixpoint);
+
+        // Option 1 of b costs 1 with option 0 of a again, but stays its
+        // residue, and is not among the removed options.
+        decide(&mut graph, 0);
+        let mut padding = 0;
+        while graph.mark() < second_fixpoint {
+            graph.remove_option(c, padding, Reason::Decision);
+            padding += 1;
+        }
+        assert_eq!(graph.mark(), second_fixpoint);
+        let result = engine.run(&mut graph, Stop::AtFixpoint, INF);
+
+        assert_eq!(result, Ok(Propagated::Fixpoint));
+        check_projected(&graph, PROJECTIONS, INF).unwrap();
+        let (mut reference, mut reference_engine) = propagated();
+        decide(&mut reference, padding);
+        assert_eq!(reference_engine.run(&mut reference, Stop::AtFixpoint, INF), result);
+        assert_eq!(graph, reference);
     }
 
     #[test]
@@ -848,14 +935,9 @@ mod tests {
             unary_projection: true,
             edge_projection: false,
         };
-        let mut engine = Engine::new(&graph, unary_projection);
-        let mut since = graph.mark();
+        let mut engine = Engine::new(&mut graph, unary_projection);
         let mut run = |graph: &mut WorkingGraph<'_, i64, Recorder<i64>>, top| {
-            assert_eq!(
-                engine.run(graph, since, Stop::AtFixpoint, top),
-                Ok(Propagated::Fixpoint)
-            );
-            since = graph.mark();
+            assert_eq!(engine.run(graph, Stop::AtFixpoint, top), Ok(Propagated::Fixpoint));
         };
         let removals = |graph: &WorkingGraph<'_, i64, Recorder<i64>>| -> Vec<(NodeId, usize, Reason<i64>)> {
             let events = graph.observer().0.iter();
@@ -895,16 +977,14 @@ mod tests {
         builder.add_edge(a, NodeId::new(1), matrix).unwrap();
         let instance = builder.build().unwrap();
         let mut graph = WorkingGraph::new(&instance);
-        let mut engine = Engine::new(&graph, PROJECTIONS);
-        let start = graph.mark();
-        engine.run(&mut graph, start, Stop::AtFixpoint, INF).unwrap();
+        let mut engine = Engine::new(&mut graph, PROJECTIONS);
+        engine.run(&mut graph, Stop::AtFixpoint, INF).unwrap();
         let edge = GraphEdge::new(0);
-        let before = graph.mark();
 
         // Raises row 0 to [3, 4], which leaves option 0 of a without a
         // support, and option 0 of the other node without its residue.
         graph.extend_edge(edge, Side::First, 0, 3);
-        engine.run(&mut graph, before, Stop::AtFixpoint, INF).unwrap();
+        engine.run(&mut graph, Stop::AtFixpoint, INF).unwrap();
 
         check_projected(&graph, PROJECTIONS, INF).unwrap();
         assert_eq!(graph.certificate().unwrap().check(&instance), Ok(()));
@@ -921,10 +1001,9 @@ mod tests {
         builder.add_edge(b, a, ba).unwrap();
         let instance = builder.build().unwrap();
         let mut graph = WorkingGraph::new(&instance);
-        let start = graph.mark();
 
-        Engine::new(&graph, PROJECTIONS)
-            .run(&mut graph, start, Stop::AtFixpoint, INF)
+        Engine::new(&mut graph, PROJECTIONS)
+            .run(&mut graph, Stop::AtFixpoint, INF)
             .unwrap();
 
         // The summed matrix is [[2, 2], [3, 5]], whose row minima are 2 and 3.
@@ -934,25 +1013,124 @@ mod tests {
         assert_eq!(certificate.check(&instance), Ok(()));
     }
 
+    /// What a history that undo abandons ends with after its decisions.
+    #[derive(Debug, Clone, Copy)]
+    enum Ending {
+        Nothing,
+        /// An edge between the first two nodes that no live edge joins.
+        CreatedEdge,
+        /// RII at the first node of degree two.
+        DegreeTwo,
+    }
+
+    fn endings() -> impl Strategy<Value = Ending> {
+        prop_oneof![
+            Just(Ending::Nothing),
+            Just(Ending::CreatedEdge),
+            Just(Ending::DegreeTwo)
+        ]
+    }
+
+    /// Applies `ending` to `graph`, if a node allows it.
+    fn end_history(graph: &mut WorkingGraph<'_, i64>, ending: Ending) {
+        let live = (0..graph.node_count())
+            .map(NodeId::new)
+            .filter(|&node| !graph.is_eliminated(node));
+        match ending {
+            Ending::Nothing => {}
+            Ending::CreatedEdge => {
+                let unjoined = live
+                    .clone()
+                    .flat_map(|first| live.clone().map(move |second| (first, second)))
+                    .find(|&(first, second)| {
+                        first < second && graph.adjacent(first).iter().all(|entry| entry.neighbour != second)
+                    });
+                if let Some((first, second)) = unjoined {
+                    let instance = graph.instance();
+                    let (rows, cols) = (instance.domain_size(first), instance.domain_size(second));
+                    graph.create_edge(first, second, Matrix::new(rows, cols, vec![1; rows * cols]), Vec::new());
+                }
+            }
+            Ending::DegreeTwo => {
+                if let Some(node) = live.clone().find(|&node| graph.degree(node) == 2) {
+                    // A wipeout is undone with the rest of the history.
+                    let _ = crate::reduction::eliminate_degree_two(graph, node);
+                }
+            }
+        }
+    }
+
     proptest! {
         #![proptest_config(property_config())]
 
         #[test]
+        fn a_run_after_undo_with_pending_changes_matches_one_that_never_made_them(
+            instance in generated(|draw| draw),
+            steps in 0..20_u64,
+            draws in prop::collection::vec(any::<Draw>(), 0..4),
+            kept in any::<Index>(),
+            ending in endings(),
+        ) {
+            let kept = kept.index(draws.len() + 1);
+            for classes in CONFIGURATIONS {
+                for stop in [Stop::AtFixpoint, Stop::AfterSteps(steps)] {
+                    for top in tops(&finite_assignments(&instance)) {
+                        let [mut abandoning, mut reference] = [(); 2].map(|()| {
+                            let mut graph = WorkingGraph::new(&instance);
+                            let mut engine = Engine::new(&mut graph, classes);
+                            let result = engine.run(&mut graph, Stop::AtFixpoint, top);
+                            (graph, engine, result)
+                        });
+                        if abandoning.2.is_err() {
+                            continue;
+                        }
+                        let (graph, engine, _) = &mut abandoning;
+                        for &draw in &draws[..kept] {
+                            decide(graph, draw);
+                        }
+                        let mark = graph.mark();
+                        for &draw in &draws[kept..] {
+                            decide(graph, draw);
+                        }
+                        end_history(graph, ending);
+                        graph.undo_to(mark);
+                        let restored = graph.clone();
+                        let result = engine.run(graph, stop, top);
+
+                        let (expected_graph, expected_engine, _) = &mut reference;
+                        for &draw in &draws[..kept] {
+                            decide(expected_graph, draw);
+                        }
+                        prop_assert_eq!(result, expected_engine.run(expected_graph, stop, top));
+                        prop_assert_eq!(&*graph, &*expected_graph);
+                        if classes == HARD && stop == Stop::AtFixpoint {
+                            let mut fresh = restored;
+                            let fresh_result = Engine::new(&mut fresh, HARD).run(&mut fresh, stop, top);
+                            prop_assert_eq!(fresh_result.is_ok(), result.is_ok());
+                            if result.is_ok() {
+                                prop_assert_eq!(domains(&fresh), domains(graph));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        #[test]
         fn hard_propagation_is_the_arc_consistency_closure(instance in generated(|draw| draw), draw in any::<Draw>()) {
             let mut graph = WorkingGraph::new(&instance);
-            let mut engine = Engine::new(&graph, HARD);
-            let start = graph.mark();
+            let mut engine = Engine::new(&mut graph, HARD);
 
-            let result = engine.run(&mut graph, start, Stop::AtFixpoint, INF);
+            let result = engine.run(&mut graph, Stop::AtFixpoint, INF);
 
             check_closure(&graph, result, &naive_closure(&instance, domains(&WorkingGraph::new(&instance))))?;
             if result.is_err() {
                 return Ok(());
             }
-            let before = (graph.mark(), domains(&graph));
+            let before = domains(&graph);
             if let Some((node, option)) = decide(&mut graph, draw) {
-                let result = engine.run(&mut graph, before.0, Stop::AtFixpoint, INF);
-                let mut decided = before.1;
+                let result = engine.run(&mut graph, Stop::AtFixpoint, INF);
+                let mut decided = before;
                 decided[node.index()].remove(option);
                 check_closure(&graph, result, &naive_closure(&instance, decided))?;
             }
@@ -969,18 +1147,16 @@ mod tests {
                 for stop in [Stop::AtFixpoint, Stop::AfterSteps(steps)] {
                     for top in tops(&finite) {
                         let mut graph = WorkingGraph::new(&instance);
-                        let mut engine = Engine::new(&graph, classes);
-                        let start = graph.mark();
+                        let mut engine = Engine::new(&mut graph, classes);
 
-                        let result = engine.run(&mut graph, start, stop, top);
+                        let result = engine.run(&mut graph, stop, top);
 
                         check_soundness(&graph, result, &finite, top)?;
                         if result.is_err() {
                             continue;
                         }
-                        let before = graph.mark();
                         if let Some((node, option)) = decide(&mut graph, draw) {
-                            let result = engine.run(&mut graph, before, stop, top);
+                            let result = engine.run(&mut graph, stop, top);
                             let mut kept = finite.clone();
                             kept.retain(|priced| priced.assignment[node.index()] != option);
                             check_soundness(&graph, result, &kept, top)?;
@@ -1000,9 +1176,8 @@ mod tests {
                 for stop in [Stop::AtFixpoint, Stop::AfterSteps(steps)] {
                     for top in tops(&finite_assignments(&instance)) {
                         let mut runs = [WorkingGraph::new(&instance), WorkingGraph::new(&instance)].map(|mut graph| {
-                            let mut engine = Engine::new(&graph, classes);
-                            let start = graph.mark();
-                            let result = engine.run(&mut graph, start, stop, top);
+                            let mut engine = Engine::new(&mut graph, classes);
+                            let result = engine.run(&mut graph, stop, top);
                             (graph, engine, result)
                         });
                         prop_assert_eq!(&runs[0].0, &runs[1].0);
@@ -1015,11 +1190,11 @@ mod tests {
                         if decide(graph, draw).is_none() {
                             continue;
                         }
-                        let decided = engine.run(graph, before, stop, top);
+                        let decided = engine.run(graph, stop, top);
                         let propagated = graph.clone();
                         graph.undo_to(before);
                         decide(graph, draw);
-                        prop_assert_eq!(engine.run(graph, before, stop, top), decided);
+                        prop_assert_eq!(engine.run(graph, stop, top), decided);
                         prop_assert_eq!(&*graph, &propagated);
                     }
                 }
@@ -1036,19 +1211,17 @@ mod tests {
             for classes in CERTIFIED {
                 for top in tops(&finite) {
                     let mut graph = WorkingGraph::new(&instance);
-                    let mut engine = Engine::new(&graph, classes);
-                    let start = graph.mark();
+                    let mut engine = Engine::new(&mut graph, classes);
 
-                    let result = engine.run(&mut graph, start, Stop::AtFixpoint, top);
+                    let result = engine.run(&mut graph, Stop::AtFixpoint, top);
 
                     check_soundness(&graph, result, &finite, top)?;
                     if result.is_err() {
                         continue;
                     }
                     check_bound(&graph, classes, &finite, top, pick)?;
-                    let before = graph.mark();
                     if let Some((node, option)) = decide(&mut graph, draw) {
-                        let result = engine.run(&mut graph, before, Stop::AtFixpoint, top);
+                        let result = engine.run(&mut graph, Stop::AtFixpoint, top);
                         let mut kept = finite.clone();
                         kept.retain(|priced| priced.assignment[node.index()] != option);
                         check_soundness(&graph, result, &kept, top)?;
@@ -1071,14 +1244,12 @@ mod tests {
             for classes in CERTIFIED {
                 for top in tops(&finite).into_iter().filter(|&top| top != INF) {
                     let mut graph = WorkingGraph::new(&instance);
-                    let mut engine = Engine::new(&graph, classes);
-                    let start = graph.mark();
-                    if engine.run(&mut graph, start, Stop::AfterSteps(steps), top).is_err() {
+                    let mut engine = Engine::new(&mut graph, classes);
+                    if engine.run(&mut graph, Stop::AfterSteps(steps), top).is_err() {
                         continue;
                     }
-                    let stopped = graph.mark();
 
-                    if engine.run(&mut graph, stopped, Stop::AtFixpoint, top).is_ok() {
+                    if engine.run(&mut graph, Stop::AtFixpoint, top).is_ok() {
                         check_pruned(&graph, top)?;
                     }
                 }
@@ -1103,17 +1274,15 @@ mod tests {
             let upper_bound = optimum.next_up().minus(instance.offset());
             let top = f64::pruning_top(upper_bound, DEFAULT_EPSILON);
             let mut graph = WorkingGraph::new(&instance);
-            let mut engine = Engine::new(&graph, CERTIFIED[1]);
-            let start = graph.mark();
+            let mut engine = Engine::new(&mut graph, CERTIFIED[1]);
 
-            let result = engine.run(&mut graph, start, Stop::AtFixpoint, top);
+            let result = engine.run(&mut graph, Stop::AtFixpoint, top);
 
             prop_assert!(result.is_ok());
             prop_assert!(optimal.iter().all(|assignment| is_within_domains(&graph, assignment)));
-            let before = graph.mark();
             let kept = &optimal[0];
             if decide_where(&mut graph, draw, |node, option| kept[node.index()] != option).is_some() {
-                let result = engine.run(&mut graph, before, Stop::AtFixpoint, top);
+                let result = engine.run(&mut graph, Stop::AtFixpoint, top);
                 prop_assert!(result.is_ok());
                 prop_assert!(is_within_domains(&graph, kept));
             }

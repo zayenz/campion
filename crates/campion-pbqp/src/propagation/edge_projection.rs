@@ -14,11 +14,16 @@
 //! costs an extension raised, since its last revision. A revision then looks
 //! again only at the options whose residue is pending. The residues are
 //! hints and are not trailed (D16): after an undo they may be wrong, so the
-//! engine has the class check every residue it revises before trusting it
-//! again. Only a removal or an extension can take away a support, and both
-//! make the residue pending, so a revision from the pending set changes the
-//! graph exactly as a revision of every option would, and the hints never
-//! change a result.
+//! engine trusts them only under the graph's history token of its last
+//! fixpoint, and otherwise has the class check every residue it revises
+//! before trusting it again. Only a removal or an extension can take away a
+//! support, and both make the residue pending, so a revision from the pending
+//! set changes the graph exactly as a revision of every option would, and the
+//! hints never change a result.
+//!
+//! Undo can release a created edge and a later reduction can create another
+//! at its index, so each endpoint record belongs to the edge generation it was
+//! set up for (D17).
 
 use campion_core::Cost;
 
@@ -27,7 +32,7 @@ use crate::bitset::Bitset;
 use crate::model::NodeId;
 use crate::reduction::at_least_zero;
 use crate::working::{
-    AtFirst, AtSecond, GraphChange, GraphEdge, Mark, Observer, Orientation, Reason, Side, WorkingGraph,
+    AtFirst, AtSecond, EdgeGeneration, GraphChange, GraphEdge, Observer, Orientation, Reason, Side, WorkingGraph,
 };
 
 /// The edge projection class.
@@ -41,12 +46,6 @@ pub(super) struct EdgeProjection {
     /// The current era of residues; an endpoint verified in an earlier era
     /// checks its residues before trusting them.
     era: u64,
-    /// How many of the lowest edge indices have endpoints set up for the
-    /// edge that holds the index now. Created edges take increasing indices,
-    /// so the endpoints at or above this count belong to an edge whose
-    /// creation the class has not been told of yet, or to one that undo
-    /// released.
-    set_up: usize,
 }
 
 /// What edge projection keeps for one endpoint of an edge.
@@ -61,6 +60,8 @@ struct Endpoint {
     /// The era in which every residue of a live option was last checked, or
     /// zero if never.
     verified: u64,
+    /// The generation of the edge this endpoint was set up for.
+    generation: EdgeGeneration,
 }
 
 impl Endpoint {
@@ -72,6 +73,7 @@ impl Endpoint {
             pending: Bitset::new(graph.domain(partner).len()),
             residues: vec![0; graph.domain(node).len()],
             verified: 0,
+            generation: graph.edge_generation(edge),
         }
     }
 }
@@ -84,24 +86,11 @@ impl EdgeProjection {
             queue: Worklist::default(),
             endpoints: Vec::new(),
             era: 1,
-            set_up: 0,
         };
         for index in 0..graph.edge_count() {
             class.reset(graph, GraphEdge::new(index));
         }
         class
-    }
-
-    /// Prepares a run that starts at `since`. The edges that existed then
-    /// are set up, because the class was told of each creation before it;
-    /// any later edge is set up when its creation is passed on, even if undo
-    /// left the state of an older edge at its index.
-    pub(super) fn start_run<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, since: Mark) {
-        let created = graph
-            .changes_since(since)
-            .filter(|change| matches!(change, GraphChange::EdgeCreated { .. }))
-            .count();
-        self.set_up = graph.edge_count() - created;
     }
 
     /// Starts a new era, after which every endpoint checks its residues
@@ -119,10 +108,10 @@ impl EdgeProjection {
         }
     }
 
-    /// Sets up both endpoints of `edge`, which is new or reuses the index of
-    /// an edge that undo released, and queues them if the edge is live.
+    /// Sets up both endpoints of `edge` for its generation, which replaces
+    /// the records of an edge that undo released at its index, and queues
+    /// them if the edge is live.
     fn reset<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge) {
-        self.set_up = self.set_up.max(edge.index() + 1);
         for side in [Side::First, Side::Second] {
             let index = endpoint_index(edge, side);
             let endpoint = Endpoint::new(graph, edge, side);
@@ -144,20 +133,34 @@ impl EdgeProjection {
     }
 
     /// Marks `option` of the other node as pending at the endpoint numbered
-    /// `index`, and queues it, if the endpoint is set up.
+    /// `index`, and queues it, if the endpoint is set up for its edge.
     ///
     /// The engine passes on changes oldest first but against the graph after
-    /// all of them, so a removal can reach an edge created after it. That
-    /// edge's creation, passed on later, sets up its endpoints and queues a
-    /// revision of every option, so the mark is skipped. Acting on it would
+    /// all of them, so a removal can reach an edge created after it, whose
+    /// index may still hold the records of an edge that undo released. The
+    /// new edge's creation, passed on later, sets up its endpoints and queues
+    /// a revision of every option, so the mark is skipped. Acting on it would
     /// queue the endpoint early, and after an undo the queue order, and with
     /// it the result, would depend on what ran before (D18).
-    fn mark_pending(&mut self, index: usize, option: usize) {
-        let (edge, _) = endpoint_at(index);
-        if edge.index() < self.set_up {
+    fn mark_pending<C: Cost, Obs: Observer<C>>(
+        &mut self,
+        graph: &WorkingGraph<'_, C, Obs>,
+        index: usize,
+        option: usize,
+    ) {
+        if self.is_set_up(graph, index) {
             self.endpoints[index].pending.insert(option);
             self.queue.push(index);
         }
+    }
+
+    /// Returns whether the endpoint numbered `index` is set up for the edge
+    /// that holds its edge index now.
+    fn is_set_up<C: Cost, Obs: Observer<C>>(&self, graph: &WorkingGraph<'_, C, Obs>, index: usize) -> bool {
+        let (edge, _) = endpoint_at(index);
+        self.endpoints
+            .get(index)
+            .is_some_and(|endpoint| endpoint.generation == graph.edge_generation(edge))
     }
 
     /// Revises the endpoint numbered `index` if its edge is live: every
@@ -191,7 +194,7 @@ impl EdgeProjection {
         }
         for option in removed {
             for entry in graph.adjacent(node) {
-                self.mark_pending(endpoint_index(entry.edge, entry.side.other()), option);
+                self.mark_pending(graph, endpoint_index(entry.edge, entry.side.other()), option);
             }
         }
         Ok(())
@@ -207,13 +210,17 @@ impl<C: Cost> PropagatorClass<C> for EdgeProjection {
         match change {
             GraphChange::OptionRemoved { node, option } => {
                 for entry in graph.adjacent(node) {
-                    self.mark_pending(endpoint_index(entry.edge, entry.side.other()), option);
+                    self.mark_pending(graph, endpoint_index(entry.edge, entry.side.other()), option);
                 }
             }
             GraphChange::EdgeExtended { edge, side, option } => {
                 if graph.is_live(edge) {
-                    self.mark_pending(endpoint_index(edge, side.other()), option);
                     let index = endpoint_index(edge, side);
+                    debug_assert!(
+                        self.is_set_up(graph, index),
+                        "an edge's creation is passed on before its extensions"
+                    );
+                    self.mark_pending(graph, endpoint_index(edge, side.other()), option);
                     self.endpoints[index].verified = 0;
                     self.queue.push(index);
                 }

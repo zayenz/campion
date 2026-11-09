@@ -170,7 +170,7 @@ fn solve_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeS
 /// Reduces `graph`, and takes an RN step at the node that `rule` picks among
 /// the remaining nodes whenever no reduction applies, until every node is
 /// eliminated. Each run of the engine starts from the changes of the RN step
-/// before it. Counts the RN steps in `rn_steps`.
+/// before it, which the graph's change feed holds. Counts the RN steps in `rn_steps`.
 ///
 /// Returns a [`Wipeout`] if a reduction or an RN step empties a domain.
 fn eliminate_every_node<C: Cost>(
@@ -180,9 +180,8 @@ fn eliminate_every_node<C: Cost>(
     rn_steps: &mut u64,
 ) -> Result<(), Wipeout> {
     let mut engine = Engine::new(graph, Classes::HEURISTIC);
-    let mut since = graph.mark();
     loop {
-        engine.run(graph, since, Stop::AtFixpoint, C::INFINITY)?;
+        engine.run(graph, Stop::AtFixpoint, C::INFINITY)?;
         let remaining = (0..graph.node_count())
             .map(NodeId::new)
             .filter(|&node| !graph.is_eliminated(node));
@@ -190,7 +189,6 @@ fn eliminate_every_node<C: Cost>(
             return Ok(());
         };
         *rn_steps += 1;
-        since = graph.mark();
         match timing {
             Timing::Late => decide_late(graph, node),
             Timing::Early => decide_early(graph, node)?,

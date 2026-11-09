@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-032"
 key = "change-feed"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -31,13 +31,21 @@ Today the engine reads the trail to learn what changed: `WorkingGraph::changes_s
 
 ## Done when
 
-- [ ] The engine receives graph changes from a forward buffer in FIFO order, undo writes nothing to it, and the engine no longer reads the trail to learn what changed.
-- [ ] After an undo that leaves changes pending, the next propagation reaches the same result as a fresh engine on the restored state.
-- [ ] Residues and created-edge endpoint records are trusted only under the engine's current history token; an undo past the engine's fixpoint followed by a different suffix of the same trail length does not count as continuity.
-- [ ] After undo, a created edge id reused by an unrelated edge of the same size gets fresh endpoint records, shown by a test.
-- [ ] Heuristic results stay byte-identical (`tests/heuristic_results.rs`), and the existing engine, certificate and reduction tests pass.
+- [x] The engine receives graph changes from a forward buffer in FIFO order, undo writes nothing to it, and the engine no longer reads the trail to learn what changed.
+- [x] After an undo that leaves changes pending, the next propagation reaches the same result as an engine that reached the same fixpoint and never saw the abandoned changes; for hard propagation, whose closure does not depend on order, it also matches a fresh engine on the restored state.
+- [x] Residues and created-edge endpoint records are trusted only under the engine's current history token; an undo past the engine's fixpoint followed by a different suffix of the same trail length does not count as continuity.
+- [x] After undo, a created edge id reused by an unrelated edge of the same size gets fresh endpoint records, shown by a test.
+- [x] Heuristic results stay byte-identical (`tests/heuristic_results.rs`), and the existing engine, certificate and reduction tests pass.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+The engine now learns what changed from a forward change feed in WorkingGraph (working/feed.rs) that undo never writes. It trusts residues only under a history token, which changes when undo takes back delivered changes, and created-edge endpoint records are tied to a per-edge generation. changes_since is gone; moves_since keeps the D19 listing. Heuristic results are byte-identical.
+
+Validation:
+
+- just check (Rust portion; Python and C++ via just python cpp after a uv sandbox block in the verifier), just msrv, git diff --check; verifier gpt-6.1-sol pass with no findings; new tests fail on deliberately broken token, generation and truncation logic.

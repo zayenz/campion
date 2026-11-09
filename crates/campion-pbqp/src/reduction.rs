@@ -493,8 +493,7 @@ mod tests {
         classes: Classes,
         stop: Stop,
     ) -> Result<Propagated, Wipeout> {
-        let since = graph.mark();
-        Engine::new(graph, classes).run(graph, since, stop, C::INFINITY)
+        Engine::new(graph, classes).run(graph, stop, C::INFINITY)
     }
 
     /// Applies every elimination rule until none applies, as the heuristic

@@ -11,6 +11,10 @@
 //! Reductions eliminate nodes onto a stack, which the trail also restores, and
 //! [`WorkingGraph::backpropagate`] reads it to complete an assignment.
 //!
+//! The propagation engine does not read the trail. It learns what changed
+//! from a forward change feed, which undo does not write, and trusts what it
+//! cached only under the graph's history token (D17).
+//!
 //! The EPT kernel is the only writer of costs, domains, edges and the
 //! elimination stack (D16). Its cost moves preserve the cost of every complete
 //! assignment within the domains: c₀ plus the reparametrised unary and edge
@@ -47,13 +51,16 @@ use crate::model::{EdgeId, Instance, Matrix, MatrixId, NodeId};
 mod buckets;
 mod elimination;
 mod events;
+mod feed;
 
 use buckets::Buckets;
+use feed::ChangeFeed;
 
 pub(crate) use elimination::{CreatedEdges, Elimination, EliminationRule};
 pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, ProducedEdges, Reason, WorkerId};
 #[cfg(test)]
 pub(crate) use events::{Recorded, Recorder};
+pub(crate) use feed::{EdgeGeneration, GraphChange, HistoryToken};
 
 // Parallel workers each own a working graph (D12).
 const _: () = {
@@ -209,36 +216,6 @@ pub(crate) struct Adjacent {
     pub(crate) side: Side,
 }
 
-/// A change to the domains, edges or edge costs of a working graph, as
-/// [`WorkingGraph::changes_since`] lists it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GraphChange {
-    OptionRemoved {
-        node: NodeId,
-        option: usize,
-    },
-    EdgeDisconnected {
-        edge: GraphEdge,
-    },
-    EdgeCreated {
-        edge: GraphEdge,
-    },
-    /// Cost moved from `edge` into the unary cost of `option` at its `side`
-    /// endpoint, which lowered the edge's costs with that option.
-    EdgeProjected {
-        edge: GraphEdge,
-        side: Side,
-        option: usize,
-    },
-    /// Cost moved from the unary cost of `option` at the `side` endpoint of
-    /// `edge` into the edge, which raised the edge's costs with that option.
-    EdgeExtended {
-        edge: GraphEdge,
-        side: Side,
-        option: usize,
-    },
-}
-
 /// A point on the trail that [`WorkingGraph::undo_to`] can return to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Mark(usize);
@@ -251,11 +228,17 @@ pub(crate) struct Mark(usize);
 /// [`create_edge`] and [`eliminate`].
 /// Each records its change on the trail and emits one [`Event`] to the
 /// observer `Obs`, tagged with the graph's worker. A call that changes nothing
-/// records and emits nothing. The graph also keeps the bucket index of unary projection, which
-/// [`project_edge`] and [`refile`] change on the trail without an event,
-/// because the index describes costs rather than changing them. `Clone`
-/// copies the changeable state and the observer, and shares the instance, the
-/// merged tables and the created matrices.
+/// records and emits nothing. Each change to domains, edges or edge costs also
+/// goes on the change feed, which undo does not write. The graph also keeps
+/// the bucket index of unary projection, which [`project_edge`] and
+/// [`refile`] change on the trail without an event, because the index
+/// describes costs rather than changing them. `Clone`
+/// copies the changeable state, the change feed and the observer, and shares
+/// the instance, the merged tables and the created matrices. A clone keeps the
+/// history token and edge generations of its original, so an engine stays
+/// with the graph it was built on.
+///
+/// Equality compares graph state, not history: it ignores the change feed.
 ///
 /// [`project_edge`]: Self::project_edge
 /// [`extend_edge`]: Self::extend_edge
@@ -265,7 +248,7 @@ pub(crate) struct Mark(usize);
 /// [`create_edge`]: Self::create_edge
 /// [`eliminate`]: Self::eliminate
 /// [`refile`]: Self::refile
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     instance: &'a Instance<C>,
     /// The edges built at setup, which come first among the edge ids.
@@ -302,8 +285,51 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     /// Whether each node is on `eliminations`.
     eliminated: Bitset,
     trail: Vec<Change<C>>,
+    /// What the engine learns from the graph; not part of its state.
+    feed: ChangeFeed,
     worker: WorkerId,
     observer: Obs,
+}
+
+impl<C: PartialEq, Obs: PartialEq> PartialEq for WorkingGraph<'_, C, Obs> {
+    fn eq(&self, other: &Self) -> bool {
+        // Destructured in full, so that a new field cannot be left out.
+        let Self {
+            instance,
+            merged,
+            created,
+            domains,
+            adjacency,
+            slots,
+            deltas,
+            unary,
+            projected,
+            constant,
+            buckets,
+            eliminations,
+            eliminated,
+            trail,
+            feed: _,
+            worker,
+            observer,
+        } = self;
+        *instance == other.instance
+            && *merged == other.merged
+            && *created == other.created
+            && *domains == other.domains
+            && *adjacency == other.adjacency
+            && *slots == other.slots
+            && *deltas == other.deltas
+            && *unary == other.unary
+            && *projected == other.projected
+            && *constant == other.constant
+            && *buckets == other.buckets
+            && *eliminations == other.eliminations
+            && *eliminated == other.eliminated
+            && *trail == other.trail
+            && *worker == other.worker
+            && *observer == other.observer
+    }
 }
 
 impl<'a, C: Cost> WorkingGraph<'a, C> {
@@ -353,6 +379,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             eliminations: Vec::new(),
             eliminated: Bitset::new(instance.node_count()),
             trail: Vec::new(),
+            feed: ChangeFeed::default(),
             worker,
             observer,
         }
@@ -561,6 +588,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             return false;
         }
         domain.remove(option);
+        self.feed
+            .record(self.trail.len(), GraphChange::OptionRemoved { node, option });
         self.trail.push(Change::OptionRemoved { node, option });
         self.emit(EventKind::OptionRemoved {
             node,
@@ -586,6 +615,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         let (first, second) = self.endpoints(edge);
         self.remove_entry(first, positions[Side::First.index()]);
         self.remove_entry(second, positions[Side::Second.index()]);
+        self.feed
+            .record(self.trail.len(), GraphChange::EdgeDisconnected { edge });
         self.trail.push(Change::EdgeDisconnected { edge, positions });
         self.emit(EventKind::EdgeDisconnected { edge });
     }
@@ -637,6 +668,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.deltas.push(zero_deltas(self.instance, first, second));
         let positions = push_entries(&mut self.adjacency, first, second, edge);
         self.slots.push(Some(positions));
+        self.feed.add_created_edge();
+        self.feed.record(self.trail.len(), GraphChange::EdgeCreated { edge });
         self.trail.push(Change::EdgeCreated { edge });
         self.emit(EventKind::EdgeCreated { edge });
         edge
@@ -703,7 +736,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
 
     /// Returns the cost moves made since `mark`, oldest first: the changes of
     /// Δ, and of the amounts moved into c₀, that a certificate or proof of
-    /// the work since the mark needs.
+    /// the work since the mark needs (D19). It reads the trail until a move
+    /// journal separate from it replaces this listing.
     ///
     /// # Panics
     ///
@@ -713,20 +747,41 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.trail[mark.0..].iter().filter_map(Change::cost_move)
     }
 
-    /// Returns the changes to domains and edges made since `mark`, oldest
-    /// first, which wake propagators.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `mark` is later than the current point.
-    pub(crate) fn changes_since(&self, mark: Mark) -> impl Iterator<Item = GraphChange> + '_ {
-        assert!(mark.0 <= self.trail.len(), "mark is later than the trail");
-        self.trail[mark.0..].iter().filter_map(Change::graph_change)
+    /// Returns the changes to domains, edges and edge costs that the change
+    /// feed has not delivered yet, oldest first. They include the writes of
+    /// the caller since the feed last delivered, and leave out the writes
+    /// that undo took back.
+    pub(crate) fn pending_changes(&self) -> impl Iterator<Item = GraphChange> + '_ {
+        self.feed.pending()
+    }
+
+    /// Marks every pending change as delivered, which drops them.
+    pub(crate) fn mark_changes_delivered(&mut self) {
+        self.feed.mark_delivered(self.trail.len());
+    }
+
+    /// Returns the token of the graph's history since its changes were last
+    /// delivered, which changes whenever undo takes back a delivered change.
+    /// Equal tokens show that the graph went on from its state at the last
+    /// delivery through changes that are delivered or pending.
+    pub(crate) fn history(&self) -> HistoryToken {
+        self.feed.history()
+    }
+
+    /// Returns the generation of `edge`, which tells it apart from every
+    /// other edge that has held its index.
+    pub(crate) fn edge_generation(&self, edge: GraphEdge) -> EdgeGeneration {
+        match edge.0.checked_sub(self.merged.edges.len()) {
+            Some(created) => self.feed.created_edge_generation(created),
+            None => EdgeGeneration::SETUP,
+        }
     }
 
     /// Undoes every change made since `mark`, latest first, which restores
     /// the graph exactly, including the order of its adjacency lists and
-    /// every moved cost. Undoing emits no events.
+    /// every moved cost. Undoing emits no events and writes nothing to the
+    /// change feed: it drops the pending changes it takes back, and if it
+    /// takes back a delivered change, it changes the history token.
     ///
     /// # Panics
     ///
@@ -734,6 +789,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// after it were already undone.
     pub(crate) fn undo_to(&mut self, mark: Mark) {
         assert!(mark.0 <= self.trail.len(), "mark is later than the trail");
+        self.feed.undo_to(mark.0);
         while self.trail.len() > mark.0 {
             match self.trail.pop().expect("the trail is longer than the mark") {
                 Change::OptionRemoved { node, option } => self.domains[node.0].insert(option),
@@ -794,6 +850,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             "moving {amount:?} would take a cost to the end of its range"
         );
         (*delta_entry, *unary_entry) = (delta_after, unary_after);
+        self.feed
+            .record(self.trail.len(), direction.graph_change(edge, side, option));
         self.trail.push(Change::EdgeMoved {
             edge,
             side,
@@ -896,6 +954,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     fn remove_created_edge(&mut self) {
         let edge = GraphEdge(self.edge_count() - 1);
         let record = self.created.pop().expect("each created edge is in the arena");
+        self.feed.remove_created_edge();
         for node in [record.first, record.second] {
             let entry = self.adjacency[node.0].pop();
             debug_assert_eq!(entry.map(|entry| entry.edge), Some(edge), "a created edge is last");
@@ -1000,6 +1059,13 @@ enum Direction {
 }
 
 impl Direction {
+    fn graph_change(self, edge: GraphEdge, side: Side, option: usize) -> GraphChange {
+        match self {
+            Direction::Project => GraphChange::EdgeProjected { edge, side, option },
+            Direction::Extend => GraphChange::EdgeExtended { edge, side, option },
+        }
+    }
+
     fn cost_move<C>(self, edge: GraphEdge, side: Side, option: usize, amount: C) -> CostMove<C> {
         match self {
             Direction::Project => CostMove::EdgeProjected {
@@ -1084,31 +1150,6 @@ impl<C: Copy> Change<C> {
             | Change::EdgeCreated { .. }
             | Change::NodeEliminated
             | Change::Refiled { .. } => None,
-        }
-    }
-
-    /// Returns the change to domains, edges or edge costs this change made,
-    /// if it made one.
-    fn graph_change(&self) -> Option<GraphChange> {
-        match *self {
-            Change::OptionRemoved { node, option } => Some(GraphChange::OptionRemoved { node, option }),
-            Change::EdgeDisconnected { edge, .. } => Some(GraphChange::EdgeDisconnected { edge }),
-            Change::EdgeCreated { edge } => Some(GraphChange::EdgeCreated { edge }),
-            Change::EdgeMoved {
-                edge,
-                side,
-                option,
-                direction: Direction::Project,
-                ..
-            } => Some(GraphChange::EdgeProjected { edge, side, option }),
-            Change::EdgeMoved {
-                edge,
-                side,
-                option,
-                direction: Direction::Extend,
-                ..
-            } => Some(GraphChange::EdgeExtended { edge, side, option }),
-            Change::UnaryProjected { .. } | Change::NodeEliminated | Change::Refiled { .. } => None,
         }
     }
 }
@@ -1521,6 +1562,8 @@ mod tests {
         },
         Mark,
         Undo,
+        /// Marks the pending changes delivered, as the engine does.
+        Deliver,
     }
 
     /// A cost move on the live edge at `edge` among the live edges.
@@ -1554,23 +1597,29 @@ mod tests {
                 .prop_map(|(first, second, costs)| Step::CreateEdge { first, second, costs }),
             2 => Just(Step::Mark),
             2 => Just(Step::Undo),
+            1 => Just(Step::Deliver),
         ];
         prop::collection::vec(step, 0..40)
     }
 
     /// A clone of the graph at a mark, and the numbers of cost moves made and
-    /// edges created before it.
+    /// edges created before it, and of the changes pending now that were
+    /// made before it.
     struct Snapshot<'a, C> {
         mark: Mark,
         graph: WorkingGraph<'a, C>,
         moves: usize,
         created: usize,
+        pending: usize,
     }
 
     /// Runs `steps` on the working graph of `instance`. After each step it
     /// checks that every assignment keeps its cost plus the created matrices,
-    /// that the moves since each mark are those made after it, and that undo
-    /// returns to the graph at the mark, releasing the edges created since.
+    /// that the moves since each mark are those made after it, that undo
+    /// returns to the graph at the mark, releasing the edges created since,
+    /// and that the change feed holds the undelivered changes in order. Undo
+    /// writes nothing to the feed, and changes the history token exactly when
+    /// it takes back a delivered change.
     fn check_steps<C: TestCost>(instance: &Instance<C>, steps: Vec<Step>) -> Result<(), TestCaseError> {
         let assignments = assignments(instance);
         let mut graph = WorkingGraph::new(instance);
@@ -1578,6 +1627,8 @@ mod tests {
         let mut moves = Vec::new();
         let mut created: Vec<Matrix<C>> = Vec::new();
         let mut snapshots: Vec<Snapshot<'_, C>> = Vec::new();
+        let mut pending = Vec::new();
+        let mut delivered = start;
         for step in steps {
             match step {
                 Step::ProjectEdge(step) => {
@@ -1589,6 +1640,11 @@ mod tests {
                                 side: step.side,
                                 option,
                                 amount,
+                            });
+                            pending.push(GraphChange::EdgeProjected {
+                                edge,
+                                side: step.side,
+                                option,
                             });
                         }
                     }
@@ -1602,6 +1658,11 @@ mod tests {
                                 side: step.side,
                                 option,
                                 amount,
+                            });
+                            pending.push(GraphChange::EdgeExtended {
+                                edge,
+                                side: step.side,
+                                option,
                             });
                         }
                     }
@@ -1620,12 +1681,16 @@ mod tests {
                     let was_live = graph.domain(node).contains(option);
                     prop_assert_eq!(graph.remove_option(node, option, Reason::Decision), was_live);
                     prop_assert!(!graph.domain(node).contains(option));
+                    if was_live {
+                        pending.push(GraphChange::OptionRemoved { node, option });
+                    }
                 }
                 Step::Refile { node } => graph.refile(NodeId::new(node % instance.node_count())),
                 Step::Disconnect(index) => {
                     if let Some(edge) = pick_live_edge(&graph, index) {
                         graph.disconnect(edge);
                         prop_assert!(!graph.is_live(edge));
+                        pending.push(GraphChange::EdgeDisconnected { edge });
                     }
                 }
                 Step::CreateEdge { first, second, costs } => {
@@ -1642,6 +1707,7 @@ mod tests {
                         let edge = graph.create_edge(first, second, matrix.clone(), Vec::new());
                         prop_assert!(graph.is_live(edge));
                         created.push(matrix);
+                        pending.push(GraphChange::EdgeCreated { edge });
                     }
                 }
                 Step::Mark => snapshots.push(Snapshot {
@@ -1649,16 +1715,40 @@ mod tests {
                     graph: graph.clone(),
                     moves: moves.len(),
                     created: created.len(),
+                    pending: pending.len(),
                 }),
                 Step::Undo => {
                     if let Some(snapshot) = snapshots.pop() {
+                        let history = graph.history();
                         graph.undo_to(snapshot.mark);
                         prop_assert_eq!(&graph, &snapshot.graph);
                         moves.truncate(snapshot.moves);
                         created.truncate(snapshot.created);
+                        let takes_back_delivered = snapshot.mark < delivered;
+                        prop_assert_eq!(graph.history() == history, !takes_back_delivered);
+                        if takes_back_delivered {
+                            pending.clear();
+                            delivered = snapshot.mark;
+                        } else {
+                            pending.truncate(snapshot.pending);
+                        }
+                        for snapshot in &mut snapshots {
+                            snapshot.pending = snapshot.pending.min(pending.len());
+                        }
+                    }
+                }
+                Step::Deliver => {
+                    let history = graph.history();
+                    graph.mark_changes_delivered();
+                    prop_assert_eq!(graph.history(), history);
+                    pending.clear();
+                    delivered = graph.mark();
+                    for snapshot in &mut snapshots {
+                        snapshot.pending = 0;
                     }
                 }
             }
+            prop_assert_eq!(graph.pending_changes().collect::<Vec<_>>(), pending.clone());
             assert_adjacency_matches(&graph, &created);
             assert_costs_kept(&graph, &assignments, &created)?;
             assert_buckets_reach_every_largest_cost(&graph)?;
@@ -1800,6 +1890,78 @@ mod tests {
             })
         });
         assert_eq!(graph.observer().0, expected);
+    }
+
+    #[test]
+    fn the_change_feed_lists_kernel_writes_in_order_and_undo_only_truncates_it() {
+        let instance = build::<i64>(
+            &[vec![0, 3, 1], vec![1, 0, 2]],
+            &[(0, 1, vec![0, 1, 2, 3, 4, 5, 6, 7, 8])],
+        );
+        let (a, b, edge) = (NodeId::new(0), NodeId::new(1), GraphEdge(0));
+        let mut graph = WorkingGraph::new(&instance);
+
+        graph.project_edge(edge, Side::First, 0, 2);
+        graph.project_unary(a, 1);
+        graph.refile(a);
+        graph.remove_option(a, 2, Reason::Decision);
+        graph.remove_option(a, 2, Reason::Decision);
+        let middle = graph.mark();
+        graph.extend_edge(edge, Side::Second, 1, 1);
+        graph.disconnect(edge);
+        let created = graph.create_edge(a, b, Matrix::new(3, 3, vec![0; 9]), Vec::new());
+
+        let projected = GraphChange::EdgeProjected {
+            edge,
+            side: Side::First,
+            option: 0,
+        };
+        let removed = GraphChange::OptionRemoved { node: a, option: 2 };
+        let expected = [
+            projected,
+            removed,
+            GraphChange::EdgeExtended {
+                edge,
+                side: Side::Second,
+                option: 1,
+            },
+            GraphChange::EdgeDisconnected { edge },
+            GraphChange::EdgeCreated { edge: created },
+        ];
+        assert_eq!(graph.pending_changes().collect::<Vec<_>>(), expected);
+        graph.undo_to(middle);
+        assert_eq!(graph.pending_changes().collect::<Vec<_>>(), [projected, removed]);
+        graph.mark_changes_delivered();
+        graph.undo_to(WorkingGraph::new(&instance).mark());
+        assert_eq!(graph.pending_changes().count(), 0);
+    }
+
+    #[test]
+    fn a_same_length_history_after_undoing_delivered_changes_has_a_new_token() {
+        let instance = build::<i64>(&[vec![0; 4], vec![0; 4]], &[]);
+        let (a, b) = (NodeId::new(0), NodeId::new(1));
+        let mut graph = WorkingGraph::new(&instance);
+        graph.remove_option(a, 0, Reason::Decision);
+        let start = graph.mark();
+        graph.remove_option(a, 1, Reason::Decision);
+        graph.mark_changes_delivered();
+        let (delivered, history) = (graph.mark(), graph.history());
+
+        // Undoing only pending changes keeps the history.
+        graph.remove_option(a, 2, Reason::Decision);
+        graph.undo_to(delivered);
+        assert_eq!(graph.history(), history);
+
+        // A different suffix of the same length after undoing a delivered
+        // change does not.
+        graph.undo_to(start);
+        graph.remove_option(b, 1, Reason::Decision);
+        assert_eq!(graph.mark(), delivered);
+        assert_ne!(graph.history(), history);
+        assert_eq!(
+            graph.pending_changes().collect::<Vec<_>>(),
+            [GraphChange::OptionRemoved { node: b, option: 1 }]
+        );
     }
 
     #[test]
