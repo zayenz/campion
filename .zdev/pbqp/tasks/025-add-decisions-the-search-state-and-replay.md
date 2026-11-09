@@ -5,7 +5,7 @@ key = "search-state"
 area = "pbqp"
 status = "open"
 complexity = "advanced"
-afk = true
+afk = false
 priority = "high"
 slice = "exact"
 blocked_by = ["pbqp-024"]
@@ -17,6 +17,8 @@ blocked_by = ["pbqp-024"]
 Decisions, a `SearchState` with `mark`, `undo_to`, `apply`, batched `replay` and `Clone`, and a shared incumbent exist for search strategies to use.
 
 ## Context
+
+Before starting: brief open question 6 reopened state restoration on 2026-11-09. Settle it with the user, trailing against copying plus recomputation, and update D17 before building `SearchState`.
 
 Read D17 and D18 in `.zdev/pbqp/brief.md` and §1 and §3 of [search and state](../background/search-and-state.md). Decisions are constraints, `Assign(node, option)` and `Remove(node, option)`, never branch indices; assumptions are decisions applied at the root, and a decision's removals carry the decision reason. Paths never record eliminations. Replay applies all decisions and then runs propagation once, so it may legitimately reach a state incomparable with the one incremental search reached; only determinism and soundness are required. The incumbent is a shared object (an atomic cost with `fetch_min` and a locked assignment, D12) even in a sequential solve.
 

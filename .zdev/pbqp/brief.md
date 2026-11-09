@@ -720,10 +720,14 @@ These are assumptions about the work on `plan/structure` and
 
 ### Solver design
 
-6. **State restoration.** The direction is set by D17: trailing plus
-   batched replay first, with `Clone` snapshots available. Whether copying
-   or a Gecode-style hybrid wins for HBFS and stealing is measured in S2 and
-   S3.
+6. **State restoration.** Reopened on 2026-11-09, to be settled before
+   pbqp-025 builds `SearchState`. D17 chose trailing plus batched replay
+   first, with `Clone` snapshots available, but gives little reasoning for
+   it. Weigh it against copying plus recomputation as in Gecode (not pure
+   copying, which is often worse), and record the decision and its reasons.
+   The engine keeps no state that depends on how the graph is restored, and
+   the bucket index lives in the graph, so either choice fits the S2
+   propagation code.
 7. **i64 details.** Settled in D2.
 8. **f64 bound tolerance.** Settled on 2026-11-08: an f64 solve prunes only
    when a bound reaches UB + ε·max(1, |UB|), where ε is a solver parameter
