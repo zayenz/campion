@@ -26,6 +26,7 @@ macro_rules! checked_modules {
 
 checked_modules!(
     campion_pbqp::brute_force,
+    campion_pbqp::heuristic,
     campion_graph::arborescence,
     campion_graph::assignment,
     campion_graph::brute_force,

@@ -18,6 +18,27 @@ maturity = "preview"
 source = "Exhaustive enumeration of all assignments, written for Campion from the problem definition"
 
 [[algorithm]]
+id = "pbqp.rn_llvm"
+family = "pbqp"
+module = "campion_pbqp::heuristic"
+maturity = "preview"
+source = "Scholz and Eckstein, Register allocation for irregular architectures, 2002; heuristic and selection rule as in LLVM's PBQP register allocator"
+
+[[algorithm]]
+id = "pbqp.rn_early_llvm"
+family = "pbqp"
+module = "campion_pbqp::heuristic"
+maturity = "preview"
+source = "The RN heuristic of Scholz and Eckstein, 2002, with an early decision and LLVM's selection rule, written for Campion"
+
+[[algorithm]]
+id = "pbqp.rn_early_ratio"
+family = "pbqp"
+module = "campion_pbqp::heuristic"
+maturity = "preview"
+source = "The RN heuristic of Scholz and Eckstein, 2002, with an early decision and the spill-cost-to-degree selection rule, written for Campion"
+
+[[algorithm]]
 id = "graph.kruskal"
 family = "graph"
 module = "campion_graph::spanning"

@@ -4,8 +4,8 @@
 
 - Total: 31
 - Ready: 2
-- Blocked: 7
-- Done: 22
+- Blocked: 6
+- Done: 23
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -29,8 +29,8 @@
 | [pbqp-018](tasks/018-add-rm.md) | Add RM | core | done | pbqp-017 |
 | [pbqp-019](tasks/019-add-the-rn-heuristic-solver.md) | Add the RN heuristic solver | core | done | pbqp-018 |
 | [pbqp-020](tasks/020-run-the-heuristic-configurations-from-the-harness-and-cli.md) | Run the heuristic configurations from the harness and CLI | core | done | pbqp-019, pbqp-009, pbqp-010, pbqp-011 |
-| [pbqp-021](tasks/021-promote-the-rn-heuristic-to-preview.md) | Promote the RN heuristic to preview | core | ready | pbqp-020 |
-| [pbqp-022](tasks/022-expose-the-heuristic-solver-in-python-and-c.md) | Expose the heuristic solver in Python and C++ | core | blocked | pbqp-021 |
+| [pbqp-021](tasks/021-promote-the-rn-heuristic-to-preview.md) | Promote the RN heuristic to preview | core | done | pbqp-020 |
+| [pbqp-022](tasks/022-expose-the-heuristic-solver-in-python-and-c.md) | Expose the heuristic solver in Python and C++ | core | ready | pbqp-021 |
 | [pbqp-023](tasks/023-build-the-propagation-engine-with-hard-propagation.md) | Build the propagation engine with hard propagation | exact | done | pbqp-019 |
 | [pbqp-024](tasks/024-add-nc-ac-and-certificates.md) | Add NC, AC* and Δ certificates | exact | done | pbqp-023 |
 | [pbqp-025](tasks/025-add-decisions-the-search-state-and-replay.md) | Add decisions, the search state and replay | exact | ready | pbqp-024 |
