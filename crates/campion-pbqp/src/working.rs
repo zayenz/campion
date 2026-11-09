@@ -39,6 +39,7 @@
 use std::collections::BTreeMap;
 use std::iter::zip;
 use std::marker::PhantomData;
+use std::ops::Range;
 use std::sync::Arc;
 
 use campion_core::Cost;
@@ -265,14 +266,21 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     /// For each live edge, the position of its entry in the list of its first
     /// and of its second endpoint; `None` once disconnected.
     slots: Vec<Option<[usize; 2]>>,
-    /// Δ of each edge at its first and at its second endpoint, one finite
-    /// entry per option of that endpoint.
-    deltas: Vec<[Vec<C>; 2]>,
+    /// Δ of every edge at its first and at its second endpoint, one finite
+    /// entry per option of that endpoint, in one array so that a copy of the
+    /// graph is cheap (D17). `delta_spans` locates each edge's entries.
+    deltas: Vec<C>,
+    /// Where the entries of each edge lie in `deltas`.
+    delta_spans: Vec<DeltaSpan>,
     /// The normalised unary cost of each node and option plus the Δ entries
     /// of every edge at that option, before subtracting `projected`. Each
     /// value lies between its reparametrised cost and that plus c₀, so it
-    /// stays exact while they are in range.
-    unary: Vec<Vec<C>>,
+    /// stays exact while they are in range. One array, like `deltas`; node
+    /// `n` holds the entries from `unary_starts[n]` up to `unary_starts[n + 1]`.
+    unary: Vec<C>,
+    /// Where each node's entries start in `unary`, followed by its length.
+    /// Fixed at setup.
+    unary_starts: Vec<usize>,
     /// The amount moved from each node's unary costs into c₀.
     projected: Vec<C>,
     /// c₀, in the normalised scale of the instance.
@@ -302,7 +310,9 @@ impl<C: PartialEq, Obs: PartialEq> PartialEq for WorkingGraph<'_, C, Obs> {
             adjacency,
             slots,
             deltas,
+            delta_spans,
             unary,
+            unary_starts,
             projected,
             constant,
             buckets,
@@ -320,7 +330,9 @@ impl<C: PartialEq, Obs: PartialEq> PartialEq for WorkingGraph<'_, C, Obs> {
             && *adjacency == other.adjacency
             && *slots == other.slots
             && *deltas == other.deltas
+            && *delta_spans == other.delta_spans
             && *unary == other.unary
+            && *unary_starts == other.unary_starts
             && *projected == other.projected
             && *constant == other.constant
             && *buckets == other.buckets
@@ -355,15 +367,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             .enumerate()
             .map(|(index, edge)| Some(push_entries(&mut adjacency, edge.first, edge.second, GraphEdge(index))))
             .collect();
-        let deltas = merged
-            .edges
-            .iter()
-            .map(|edge| zero_deltas(instance, edge.first, edge.second))
-            .collect();
-        let unary: Vec<Vec<C>> = nodes()
-            .map(|node| instance.vector(instance.node(node).costs()).to_vec())
-            .collect();
-        let buckets = Buckets::new(instance, unary.iter().map(|costs| highest(costs.iter().copied())));
+        let (deltas, delta_spans) = zero_deltas(instance, &merged.edges);
+        let (unary, unary_starts) = flat_unary_costs(instance);
+        let buckets = Buckets::new(
+            instance,
+            nodes().map(|node| highest(instance.vector(instance.node(node).costs()).iter().copied())),
+        );
         Self {
             instance,
             merged: Arc::new(merged),
@@ -372,7 +381,9 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             adjacency,
             slots,
             deltas,
+            delta_spans,
             unary,
+            unary_starts,
             projected: vec![C::ZERO; instance.node_count()],
             constant: C::ZERO,
             buckets,
@@ -462,7 +473,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Returns the reparametrised unary cost c̃ of `option` at `node`, live or
     /// not, in O(1).
     pub(crate) fn unary_cost(&self, node: NodeId, option: usize) -> C {
-        self.unary[node.0][option].minus(self.projected[node.0])
+        self.unary[self.unary_index(node, option)].minus(self.projected[node.0])
     }
 
     /// Returns the normalised matrix of `edge`, read from the endpoint that
@@ -479,11 +490,11 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Returns the reparametrised matrix of `edge`, C(a,b) − Δ(a) − Δ(b),
     /// read from the endpoint that `O` names.
     pub(crate) fn reparametrised<O: Orientation>(&self, edge: GraphEdge) -> ReparametrisedMatrix<'_, C, O> {
-        let deltas = &self.deltas[edge.0];
+        let span = self.delta_spans[edge.0];
         ReparametrisedMatrix {
             base: self.matrix(edge),
-            own_delta: &deltas[O::SIDE.index()],
-            other_delta: &deltas[O::SIDE.other().index()],
+            own_delta: &self.deltas[span.side(O::SIDE)],
+            other_delta: &self.deltas[span.side(O::SIDE.other())],
         }
     }
 
@@ -665,7 +676,8 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             matrix: OwnedMatrix { matrix, metadata },
             sources,
         }));
-        self.deltas.push(zero_deltas(self.instance, first, second));
+        let span = push_zero_deltas(&mut self.deltas, self.instance, first, second);
+        self.delta_spans.push(span);
         let positions = push_entries(&mut self.adjacency, first, second, edge);
         self.slots.push(Some(positions));
         self.feed.add_created_edge();
@@ -807,9 +819,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
                     unary,
                     ..
                 } => {
-                    let node = self.endpoint(edge, side);
-                    self.deltas[edge.0][side.index()][option] = delta;
-                    self.unary[node.0][option] = unary;
+                    let delta_index = self.delta_index(edge, side, option);
+                    let unary_index = self.unary_index(self.endpoint(edge, side), option);
+                    self.deltas[delta_index] = delta;
+                    self.unary[unary_index] = unary;
                 }
                 Change::UnaryProjected {
                     node,
@@ -835,8 +848,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         }
         debug_assert!(self.is_live(edge), "cost moved on a disconnected edge");
         let node = self.endpoint(edge, side);
-        let delta_entry = &mut self.deltas[edge.0][side.index()][option];
-        let unary_entry = &mut self.unary[node.0][option];
+        let delta_index = self.delta_index(edge, side, option);
+        let unary_index = self.unary_index(node, option);
+        let delta_entry = &mut self.deltas[delta_index];
+        let unary_entry = &mut self.unary[unary_index];
         let (delta, unary) = (*delta_entry, *unary_entry);
         let (delta_after, unary_after) = match direction {
             Direction::Project => (delta.plus(amount), unary.plus(amount)),
@@ -960,11 +975,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             debug_assert_eq!(entry.map(|entry| entry.edge), Some(edge), "a created edge is last");
         }
         self.slots.pop();
-        let deltas = self.deltas.pop();
+        let span = self.delta_spans.pop().expect("each edge has Δ");
         debug_assert!(
-            deltas.iter().flatten().flatten().all(|&delta| delta == C::ZERO),
+            self.deltas[span.first..].iter().all(|&delta| delta == C::ZERO),
             "a created edge has no moved cost"
         );
+        self.deltas.truncate(span.first);
     }
 
     /// Records that `entry` sits at `position` in its node's list.
@@ -973,6 +989,24 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             .as_mut()
             .expect("adjacency lists hold only live edges");
         positions[entry.side.index()] = position;
+    }
+}
+
+impl<C, Obs> WorkingGraph<'_, C, Obs> {
+    /// Returns Δ of `edge` at its `side` endpoint, one entry per option.
+    fn delta(&self, edge: GraphEdge, side: Side) -> &[C] {
+        &self.deltas[self.delta_spans[edge.0].side(side)]
+    }
+
+    /// Returns where Δ of `edge` at its `side` endpoint for `option` lies in
+    /// `deltas`.
+    fn delta_index(&self, edge: GraphEdge, side: Side, option: usize) -> usize {
+        self.delta_spans[edge.0].side(side).start + option
+    }
+
+    /// Returns where the unary entry of `option` at `node` lies in `unary`.
+    fn unary_index(&self, node: NodeId, option: usize) -> usize {
+        self.unary_starts[node.0] + option
     }
 }
 
@@ -989,11 +1023,11 @@ impl<Obs> WorkingGraph<'_, i64, Obs> {
         if !self.created.is_empty() {
             return None;
         }
-        let edges = zip(&self.merged.edges, &self.deltas)
-            .map(|(edge, deltas)| CertifiedEdge {
-                first: edge.first,
-                second: edge.second,
-                deltas: deltas.clone(),
+        let edges = zip(&self.merged.edges, (0..).map(GraphEdge))
+            .map(|(merged, edge)| CertifiedEdge {
+                first: merged.first,
+                second: merged.second,
+                deltas: [Side::First, Side::Second].map(|side| self.delta(edge, side).to_vec()),
             })
             .collect();
         Some(Certificate {
@@ -1022,9 +1056,71 @@ fn entries(first: NodeId, second: NodeId, edge: GraphEdge) -> [(NodeId, Adjacent
     [at(first, second, Side::First), at(second, first, Side::Second)]
 }
 
-/// Returns Δ of an edge joining `first` and `second` before any cost move.
-fn zero_deltas<C: Cost>(instance: &Instance<C>, first: NodeId, second: NodeId) -> [Vec<C>; 2] {
-    [first, second].map(|node| vec![C::ZERO; instance.domain_size(node)])
+/// Where the Δ entries of one edge lie in the flat Δ array: those at its
+/// first endpoint from `first`, then those at its second from `second` up to
+/// `end`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DeltaSpan {
+    first: usize,
+    second: usize,
+    end: usize,
+}
+
+impl DeltaSpan {
+    /// Returns where the entries at the `side` endpoint lie.
+    fn side(self, side: Side) -> Range<usize> {
+        match side {
+            Side::First => self.first..self.second,
+            Side::Second => self.second..self.end,
+        }
+    }
+}
+
+/// Returns the flat Δ array of `edges` before any cost move, with where each
+/// edge's entries lie.
+///
+/// The Δ array gets its exact capacity: growing it by doubling placed it worse
+/// in memory and measurably slowed propagation on the regalloc generator.
+fn zero_deltas<C: Cost, M>(instance: &Instance<C>, edges: &[EdgeRecord<M>]) -> (Vec<C>, Vec<DeltaSpan>) {
+    let count = edges
+        .iter()
+        .map(|edge| instance.domain_size(edge.first) + instance.domain_size(edge.second))
+        .sum();
+    let mut deltas = Vec::with_capacity(count);
+    let spans = edges
+        .iter()
+        .map(|edge| push_zero_deltas(&mut deltas, instance, edge.first, edge.second))
+        .collect();
+    (deltas, spans)
+}
+
+/// Returns the normalised unary costs of every node of `instance` in one
+/// array, with where each node's entries start followed by the array's
+/// length.
+fn flat_unary_costs<C: Cost>(instance: &Instance<C>) -> (Vec<C>, Vec<usize>) {
+    let nodes = || (0..instance.node_count()).map(NodeId);
+    let mut costs = Vec::with_capacity(nodes().map(|node| instance.domain_size(node)).sum());
+    let mut starts = Vec::with_capacity(instance.node_count() + 1);
+    starts.push(0);
+    for node in nodes() {
+        costs.extend_from_slice(instance.vector(instance.node(node).costs()));
+        starts.push(costs.len());
+    }
+    (costs, starts)
+}
+
+/// Appends Δ of an edge joining `first` and `second` before any cost move to
+/// `deltas`, and returns where it lies.
+fn push_zero_deltas<C: Cost>(deltas: &mut Vec<C>, instance: &Instance<C>, first: NodeId, second: NodeId) -> DeltaSpan {
+    let start = deltas.len();
+    let second_start = start + instance.domain_size(first);
+    let end = second_start + instance.domain_size(second);
+    deltas.resize(end, C::ZERO);
+    DeltaSpan {
+        first: start,
+        second: second_start,
+        end,
+    }
 }
 
 /// Checks that `amount` can be moved: cost moves are finite and their
