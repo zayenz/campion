@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-024"
 key = "cost-propagation"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,12 +26,22 @@ Read D9, D16 and open question 8 in `.zdev/pbqp/brief.md`, and §1–§3 of [pro
 
 ## Done when
 
-- [ ] On generated instances, c₀ after propagation never exceeds the brute-force optimum, and with UB above the optimum no option of an optimal solution is removed.
-- [ ] The independent check accepts every certificate the engine produces and rejects one with an entry perturbed to make a cost negative.
-- [ ] An f64 test on instances with costs `draw / 10.0` and UB just above the optimum shows that rounding does not prune the optimum with the default ε.
-- [ ] Propagation results are identical across two runs on the same input.
+- [x] On generated instances, c₀ after propagation never exceeds the brute-force optimum, and with UB above the optimum no option of an optimal solution is removed.
+- [x] The independent check accepts every certificate the engine produces and rejects one with an entry perturbed to make a cost negative.
+- [x] An f64 test on instances with costs `draw / 10.0` and UB just above the optimum shows that rounding does not prune the optimum with the default ε.
+- [x] Propagation results are identical across two runs on the same input.
 
 ## Validation
 
 - Run `just check`.
 - Run `just msrv`.
+
+## Result
+
+Added unary projection (NC* with UB pruning and a trailed bucket index) and edge projection (AC* with per-endpoint pending sets and untrailed residual supports) as engine classes, the f64 ε pruning top, and an i64 Δ-certificate with an independent i128 check. Classes are named for what their propagators do; NC and AC* name the fixpoints in the docs.
+
+Validation:
+
+- just check
+- just msrv
+- independent verification pass (codex gpt-6.1-sol, third focused recheck after user-authorized corrections)

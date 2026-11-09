@@ -6,7 +6,16 @@
 //! 1. hard propagation, arc consistency on the ∞ entries of the edge
 //!    matrices, in [`hard`];
 //! 2. elimination, the reductions R0, RE and RI, with RII and RM as the
-//!    [`Rules`] allow, in [`reductions`].
+//!    [`Rules`] allow, in [`reductions`];
+//! 3. unary projection, which moves each node's least unary cost into c₀
+//!    and prunes against the upper bound, in [`unary_projection`];
+//! 4. edge projection, which moves edge costs into the unary costs, in
+//!    [`edge_projection`].
+//!
+//! Classes are named for what their propagators do. The two projections
+//! together enforce what the soft-constraint literature calls AC*, and unary
+//! projection alone enforces NC*, the NC with an upper bound of Larrosa &
+//! Schiex 2004 (Definition 17), which the brief calls NC.
 //!
 //! Each step runs one propagator of the first class with queued work, so a
 //! later class runs only when every earlier queue is empty. A global staged
@@ -24,22 +33,65 @@
 //! the consequences of its own writes itself and is told only of the others'
 //! writes and of the caller's, as Gecode does not notify a propagator of its
 //! own changes.
+//!
+//! Each run prunes against `top`, the upper bound in the normalised scale, or
+//! ∞ without an incumbent: unary projection removes an option when c₀ plus its
+//! reparametrised unary cost reaches `top`. Search derives `top` from its
+//! incumbent with [`PruningTop`].
 
+mod edge_projection;
 mod hard;
 mod reductions;
+mod unary_projection;
 
 use std::collections::VecDeque;
 
 use campion_core::Cost;
 
 use crate::model::NodeId;
-use crate::working::{GraphChange, Mark, Observer, WorkingGraph};
+use crate::working::{GraphChange, GraphEdge, Mark, Observer, Side, WorkingGraph};
+use edge_projection::EdgeProjection;
 use hard::HardPropagation;
 use reductions::Reductions;
 pub(crate) use reductions::Rules;
+use unary_projection::UnaryProjection;
+
+/// The default tolerance of f64 pruning against the upper bound (brief, open
+/// question 8).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "search will take the tolerance as a parameter")
+)]
+pub(crate) const DEFAULT_EPSILON: f64 = 1e-9;
+
+/// The `top` that a run of the [`Engine`] prunes against, for a cost type.
+#[cfg_attr(not(test), expect(dead_code, reason = "search will prune against its incumbent"))]
+pub(crate) trait PruningTop: Cost {
+    /// Returns the `top` for the incumbent cost `upper_bound`, both in the
+    /// normalised scale. On i64 it is the upper bound itself. On f64 it is
+    /// UB + ε·max(1, |UB|), so that the rounding of cost moves cannot prune an
+    /// optimum; ∞ stays ∞.
+    fn pruning_top(upper_bound: Self, epsilon: f64) -> Self;
+}
+
+impl PruningTop for i64 {
+    fn pruning_top(upper_bound: Self, _epsilon: f64) -> Self {
+        upper_bound
+    }
+}
+
+impl PruningTop for f64 {
+    fn pruning_top(upper_bound: Self, epsilon: f64) -> Self {
+        if upper_bound.is_infinite() {
+            // ε·∞ would be NaN for ε = 0.
+            return upper_bound;
+        }
+        upper_bound + epsilon * upper_bound.abs().max(1.0)
+    }
+}
 
 /// A node that propagation left without live options, so no assignment of
-/// the graph has a finite cost.
+/// the graph has a finite cost below the upper bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Wipeout {
     pub(crate) node: NodeId,
@@ -52,6 +104,11 @@ pub(crate) struct Classes {
     pub(crate) hard: bool,
     /// The elimination rules that run, if the elimination class runs.
     pub(crate) reductions: Option<Rules>,
+    /// Whether unary projection runs.
+    pub(crate) unary_projection: bool,
+    /// Whether edge projection runs. Without unary projection it moves costs
+    /// into the unary costs but never raises c₀.
+    pub(crate) edge_projection: bool,
 }
 
 impl Classes {
@@ -59,6 +116,8 @@ impl Classes {
     pub(crate) const HEURISTIC: Self = Self {
         hard: false,
         reductions: Some(Rules::ALL),
+        unary_projection: false,
+        edge_projection: false,
     };
 }
 
@@ -84,16 +143,27 @@ pub(crate) enum Propagated {
 
 /// Runs the enabled propagator classes on a working graph in priority order.
 ///
-/// The engine holds no state of the graph between runs: its queues are empty
-/// whenever [`run`](Engine::run) returns, however the run ended, and it keeps
-/// no position on the trail, which each run takes from its caller. It is
-/// therefore not trailed, and the caller may undo the graph between runs.
-/// Work still queued when a run stops early or wipes out is dropped, which
-/// leaves a sound state that may be weaker than the fixpoint.
-pub(crate) struct Engine {
+/// The engine's queues are empty whenever [`run`](Engine::run) returns,
+/// however the run ended. Work still queued when a run stops early or wipes
+/// out is dropped, which leaves a sound state that may be weaker than the
+/// fixpoint. The engine is not trailed, and the caller may undo the graph
+/// between runs.
+///
+/// Between runs it keeps only edge projection's residual supports, which are
+/// hints, and the point on the trail where its last run reached a fixpoint.
+/// A run that starts anywhere else follows an undo, an early stop or writes
+/// it was not told of, so edge projection checks every support it revises
+/// before trusting it. With
+/// that rule the hints never change a result: the same graph and the same
+/// arguments give the same state, whatever ran before (D18).
+pub(crate) struct Engine<C> {
     // The classes in priority order, cheapest first.
     hard: Option<HardPropagation>,
     reductions: Option<Reductions>,
+    unary_projection: Option<UnaryProjection<C>>,
+    edge_projection: Option<EdgeProjection>,
+    /// Where the last run ended, if it reached a fixpoint.
+    fixpoint: Option<Mark>,
 }
 
 /// Names a class, to tell it apart from the others when changes are passed
@@ -102,20 +172,26 @@ pub(crate) struct Engine {
 enum Class {
     Hard,
     Reductions,
+    UnaryProjection,
+    EdgeProjection,
 }
 
-impl Engine {
+impl<C: Cost> Engine<C> {
     /// Creates an engine for `classes`, with every propagator of each class
     /// queued in id order, so that its first run propagates the whole graph.
     /// Later runs start only from the changes their caller names.
-    pub(crate) fn new<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, classes: Classes) -> Self {
+    pub(crate) fn new<Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, classes: Classes) -> Self {
         Self {
             hard: classes.hard.then(|| HardPropagation::new(graph)),
             reductions: classes.reductions.map(|rules| Reductions::new(graph, rules)),
+            unary_projection: classes.unary_projection.then(|| UnaryProjection::new(graph)),
+            edge_projection: classes.edge_projection.then(|| EdgeProjection::new(graph)),
+            fixpoint: None,
         }
     }
 
-    /// Propagates on `graph` until `stop` says to stop or a domain empties.
+    /// Propagates on `graph` until `stop` says to stop or a domain empties,
+    /// pruning against `top`.
     ///
     /// The run first wakes each class on the changes made since `since`,
     /// which is normally a mark the caller took before its own writes, such
@@ -124,23 +200,33 @@ impl Engine {
     /// it changed.
     ///
     /// On a [`Wipeout`] the graph is left partly propagated, and the caller
-    /// can undo to a mark taken before.
-    pub(crate) fn run<C: Cost, Obs: Observer<C>>(
+    /// can undo to a mark taken before. If propagation eliminated every node,
+    /// it cannot wipe out, and the caller compares c₀ with the upper bound.
+    pub(crate) fn run<Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
         since: Mark,
         stop: Stop,
+        top: C,
     ) -> Result<Propagated, Wipeout> {
-        let result = self.propagate(graph, since, stop);
+        if let Some(edge_projection) = &mut self.edge_projection {
+            edge_projection.start_run(graph, since);
+            if self.fixpoint != Some(since) {
+                edge_projection.distrust_supports();
+            }
+        }
+        let result = self.propagate(graph, since, stop, top);
         self.clear();
+        self.fixpoint = (result == Ok(Propagated::Fixpoint)).then(|| graph.mark());
         result
     }
 
-    fn propagate<C: Cost, Obs: Observer<C>>(
+    fn propagate<Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
         since: Mark,
         stop: Stop,
+        top: C,
     ) -> Result<Propagated, Wipeout> {
         self.notify(graph, since, None);
         let mut steps = 0;
@@ -151,7 +237,7 @@ impl Engine {
                 return Ok(Propagated::Stopped);
             }
             let before = graph.mark();
-            let Some(ran) = self.step(graph)? else {
+            let Some(ran) = self.step(graph, top)? else {
                 return Ok(Propagated::Fixpoint);
             };
             steps += 1;
@@ -161,26 +247,37 @@ impl Engine {
 
     /// Runs the next propagator of the first class with queued work, and
     /// returns that class, or `None` if no class has queued work.
-    fn step<C: Cost, Obs: Observer<C>>(
+    fn step<Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
+        top: C,
     ) -> Result<Option<Class>, Wipeout> {
         if let Some(hard) = &mut self.hard
-            && hard.step(graph)?
+            && hard.step(graph, top)?
         {
             return Ok(Some(Class::Hard));
         }
         if let Some(reductions) = &mut self.reductions
-            && reductions.step(graph)?
+            && reductions.step(graph, top)?
         {
             return Ok(Some(Class::Reductions));
+        }
+        if let Some(unary_projection) = &mut self.unary_projection
+            && unary_projection.step(graph, top)?
+        {
+            return Ok(Some(Class::UnaryProjection));
+        }
+        if let Some(edge_projection) = &mut self.edge_projection
+            && edge_projection.step(graph, top)?
+        {
+            return Ok(Some(Class::EdgeProjection));
         }
         Ok(None)
     }
 
     /// Wakes every class but `ran`, the class that made them, on the changes
     /// made since `since`, oldest first.
-    fn notify<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, since: Mark, ran: Option<Class>) {
+    fn notify<Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, since: Mark, ran: Option<Class>) {
         for change in graph.changes_since(since) {
             if let Some(hard) = &mut self.hard
                 && ran != Some(Class::Hard)
@@ -192,6 +289,16 @@ impl Engine {
             {
                 reductions.notify(graph, change);
             }
+            if let Some(unary_projection) = &mut self.unary_projection
+                && ran != Some(Class::UnaryProjection)
+            {
+                unary_projection.notify(graph, change);
+            }
+            if let Some(edge_projection) = &mut self.edge_projection
+                && ran != Some(Class::EdgeProjection)
+            {
+                edge_projection.notify(graph, change);
+            }
         }
     }
 
@@ -202,22 +309,28 @@ impl Engine {
         if let Some(reductions) = &mut self.reductions {
             reductions.clear();
         }
+        if let Some(unary_projection) = &mut self.unary_projection {
+            unary_projection.clear();
+        }
+        if let Some(edge_projection) = &mut self.edge_projection {
+            edge_projection.clear();
+        }
     }
 }
 
 /// A class of propagators that share a priority and queue their own work.
-trait PropagatorClass {
+///
+/// Each class also has a `clear` method, which drops all its queued work.
+trait PropagatorClass<C: Cost> {
     /// Queues the propagators that `change`, made outside the class, can
     /// wake. The graph is read after the change, and possibly after later
     /// ones.
-    fn notify<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, change: GraphChange);
+    fn notify<Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, change: GraphChange);
 
-    /// Runs the next queued propagator, which queues whatever its own writes
-    /// can wake in this class. Returns whether anything was queued.
-    fn step<C: Cost, Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>) -> Result<bool, Wipeout>;
-
-    /// Drops all queued work.
-    fn clear(&mut self);
+    /// Runs the next queued propagator, pruning against `top`, which queues
+    /// whatever its own writes can wake in this class. Returns whether
+    /// anything was queued.
+    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, top: C) -> Result<bool, Wipeout>;
 }
 
 /// A FIFO queue of indices, each queued at most once at a time.
@@ -261,6 +374,25 @@ impl Worklist {
     }
 }
 
+/// Returns the worklist index of the `side` endpoint of `edge`.
+fn endpoint_index(edge: GraphEdge, side: Side) -> usize {
+    let offset = match side {
+        Side::First => 0,
+        Side::Second => 1,
+    };
+    2 * edge.index() + offset
+}
+
+/// Returns the edge and side of the endpoint with worklist index `index`.
+fn endpoint_at(index: usize) -> (GraphEdge, Side) {
+    let side = if index.is_multiple_of(2) {
+        Side::First
+    } else {
+        Side::Second
+    };
+    (GraphEdge::new(index / 2), side)
+}
+
 #[cfg(test)]
 mod tests {
     use campion_testkit::property_config;
@@ -270,37 +402,84 @@ mod tests {
 
     use super::*;
     use crate::bitset::Bitset;
+    use crate::certificate::Rejection;
     use crate::generators::{Uniform, uniform};
-    use crate::model::Instance;
-    use crate::working::Reason;
+    use crate::model::{Assignment, Instance};
+    use crate::working::{AtFirst, AtSecond, EventKind, Orientation, Reason, Recorded, Recorder, WorkerId};
+
+    const INF: i64 = i64::MAX;
 
     const HARD: Classes = Classes {
         hard: true,
         reductions: None,
+        unary_projection: false,
+        edge_projection: false,
     };
 
-    /// Hard propagation and each set of elimination rules that search or the
-    /// heuristic runs.
-    const CONFIGURATIONS: [Classes; 3] = [
+    /// Both projections alone, so that every edge stays.
+    const PROJECTIONS: Classes = Classes {
+        hard: false,
+        reductions: None,
+        unary_projection: true,
+        edge_projection: true,
+    };
+
+    /// R0, RE and RI alone, the rules search runs by default.
+    const SEARCH_RULES: Rules = Rules {
+        degree_two: false,
+        merge: false,
+    };
+
+    /// The configurations whose fixpoints come with a certificate: unary
+    /// projection, alone or with edge projection,
+    /// after hard propagation and R0, RE and RI.
+    const CERTIFIED: [Classes; 2] = [
+        Classes {
+            hard: true,
+            reductions: Some(SEARCH_RULES),
+            unary_projection: true,
+            edge_projection: false,
+        },
+        Classes {
+            hard: true,
+            reductions: Some(SEARCH_RULES),
+            unary_projection: true,
+            edge_projection: true,
+        },
+    ];
+
+    /// Hard propagation, each set of elimination rules that search or the
+    /// heuristic runs, and the projections over them.
+    const CONFIGURATIONS: [Classes; 6] = [
         HARD,
         Classes {
             hard: true,
-            reductions: Some(Rules {
-                degree_two: false,
-                merge: false,
-            }),
+            reductions: Some(SEARCH_RULES),
+            unary_projection: false,
+            edge_projection: false,
         },
         Classes {
             hard: true,
             reductions: Some(Rules::ALL),
+            unary_projection: false,
+            edge_projection: false,
+        },
+        CERTIFIED[0],
+        CERTIFIED[1],
+        Classes {
+            hard: true,
+            reductions: Some(Rules::ALL),
+            unary_projection: true,
+            edge_projection: true,
         },
     ];
 
     /// Instances from [`uniform`] with many ∞ costs, small enough for brute
-    /// force. They have no parallel edges.
-    fn generated() -> impl Strategy<Value = Instance<i64>> {
+    /// force, with each draw converted by `to_cost`. They have no parallel
+    /// edges.
+    fn generated<C: Cost>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
         (1..=6_usize, 1..=4_usize, 0..=100_u32, 0..=40_u32, any::<u64>()).prop_map(
-            |(nodes, max_options, edge_percent, forbidden_percent, seed)| {
+            move |(nodes, max_options, edge_percent, forbidden_percent, seed)| {
                 let parameters = Uniform {
                     nodes,
                     max_options,
@@ -308,7 +487,7 @@ mod tests {
                     forbidden_percent,
                     max_magnitude: 5,
                 };
-                uniform(&parameters, seed, |draw| draw).unwrap()
+                uniform(&parameters, seed, to_cost).unwrap()
             },
         )
     }
@@ -317,17 +496,27 @@ mod tests {
     type Draw = (Index, Index);
 
     /// Removes the option that `draw` picks, as a decision, if its node is
-    /// not eliminated and has another live option. Returns the node and
-    /// option it removed.
-    fn decide(graph: &mut WorkingGraph<'_, i64>, (node, option): Draw) -> Option<(NodeId, usize)> {
+    /// not eliminated and has another live option, and `is_allowed` accepts
+    /// the node and option. Returns the node and option it removed.
+    fn decide_where<C: Cost>(
+        graph: &mut WorkingGraph<'_, C>,
+        (node, option): Draw,
+        is_allowed: impl Fn(NodeId, usize) -> bool,
+    ) -> Option<(NodeId, usize)> {
         let node = NodeId::new(node.index(graph.node_count()));
         let option = option.index(graph.domain(node).len());
-        let is_decidable =
-            !graph.is_eliminated(node) && graph.domain(node).contains(option) && graph.domain(node).count() > 1;
+        let is_decidable = !graph.is_eliminated(node)
+            && graph.domain(node).contains(option)
+            && graph.domain(node).count() > 1
+            && is_allowed(node, option);
         is_decidable.then(|| {
             graph.remove_option(node, option, Reason::Decision);
             (node, option)
         })
+    }
+
+    fn decide(graph: &mut WorkingGraph<'_, i64>, draw: Draw) -> Option<(NodeId, usize)> {
+        decide_where(graph, draw, |_, _| true)
     }
 
     /// Returns the arc-consistency closure of the ∞ costs of `instance`
@@ -337,7 +526,7 @@ mod tests {
     fn naive_closure(instance: &Instance<i64>, mut domains: Vec<Bitset>) -> Vec<Bitset> {
         let is_infinite_unary = |node: usize, option| {
             let node = instance.node(NodeId::new(node));
-            instance.vector(node.costs())[option] == i64::MAX
+            instance.vector(node.costs())[option] == INF
         };
         let mut changed = true;
         while changed {
@@ -354,13 +543,13 @@ mod tests {
                 let matrix = instance.matrix(edge.matrix());
                 let (first, second) = (edge.first().index(), edge.second().index());
                 for row in domains[first].clone().iter() {
-                    if domains[second].iter().all(|col| matrix.cost(row, col) == i64::MAX) {
+                    if domains[second].iter().all(|col| matrix.cost(row, col) == INF) {
                         domains[first].remove(row);
                         changed = true;
                     }
                 }
                 for col in domains[second].clone().iter() {
-                    if domains[first].iter().all(|row| matrix.cost(row, col) == i64::MAX) {
+                    if domains[first].iter().all(|row| matrix.cost(row, col) == INF) {
                         domains[second].remove(col);
                         changed = true;
                     }
@@ -392,8 +581,15 @@ mod tests {
         Ok(())
     }
 
+    /// An assignment of finite cost, with that cost in the normalised scale.
+    #[derive(Debug, Clone)]
+    struct Priced<C> {
+        assignment: Assignment,
+        cost: C,
+    }
+
     /// Returns every assignment of `instance` whose cost is finite.
-    fn finite_assignments(instance: &Instance<i64>) -> Vec<Vec<usize>> {
+    fn finite_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Priced<C>> {
         let mut assignments = vec![Vec::new()];
         for node in 0..instance.node_count() {
             let options = instance.domain_size(NodeId::new(node));
@@ -408,24 +604,179 @@ mod tests {
                 })
                 .collect();
         }
-        assignments.retain(|assignment| !instance.total_cost(assignment).is_infinite());
         assignments
+            .into_iter()
+            .map(|assignment| Priced {
+                cost: instance.total_cost(&assignment).minus(instance.offset()),
+                assignment,
+            })
+            .filter(|priced| !priced.cost.is_infinite())
+            .collect()
     }
 
-    /// Checks that every assignment in `finite` keeps all its options live,
-    /// and that `result` wipes out only if there is none.
-    fn check_soundness(
-        graph: &WorkingGraph<'_, i64>,
+    /// Returns the tops to prune against: ∞, and one above the optimum, if
+    /// there is one, below which only the optimal assignments lie.
+    fn tops(finite: &[Priced<i64>]) -> Vec<i64> {
+        let optimum = finite.iter().map(|priced| priced.cost).min();
+        [INF].into_iter().chain(optimum.map(|cost| cost + 1)).collect()
+    }
+
+    /// Returns whether every option of `assignment` is live in `graph`.
+    fn is_within_domains<C: Cost>(graph: &WorkingGraph<'_, C>, assignment: &[usize]) -> bool {
+        assignment
+            .iter()
+            .enumerate()
+            .all(|(node, &option)| graph.domain(NodeId::new(node)).contains(option))
+    }
+
+    /// Checks that every assignment in `finite` that costs less than `top`
+    /// keeps all its options live, and that `result` wipes out only if there
+    /// is none.
+    fn check_soundness<C: Cost>(
+        graph: &WorkingGraph<'_, C>,
         result: Result<Propagated, Wipeout>,
-        finite: &[Vec<usize>],
+        finite: &[Priced<C>],
+        top: C,
     ) -> Result<(), TestCaseError> {
-        prop_assert!(result.is_ok() || finite.is_empty());
-        for assignment in finite {
-            for (node, &option) in assignment.iter().enumerate() {
-                prop_assert!(graph.domain(NodeId::new(node)).contains(option));
+        let mut kept = finite.iter().filter(|priced| priced.cost < top);
+        prop_assert!(result.is_ok() || kept.clone().next().is_none());
+        prop_assert!(kept.all(|priced| is_within_domains(graph, &priced.assignment)));
+        Ok(())
+    }
+
+    /// Checks, after a run of `classes` to a fixpoint that pruned against
+    /// `top`, that c₀ is at most the cost of every assignment in `finite`
+    /// within the domains, that the projections of `classes` reached their fixpoint, and that
+    /// the independent check accepts the graph's certificate and rejects it
+    /// with an entry perturbed at the nodes or edge that `pick` draws.
+    fn check_bound(
+        graph: &WorkingGraph<'_, i64>,
+        classes: Classes,
+        finite: &[Priced<i64>],
+        top: i64,
+        pick: Index,
+    ) -> Result<(), TestCaseError> {
+        let within = finite
+            .iter()
+            .filter(|priced| is_within_domains(graph, &priced.assignment));
+        prop_assert!(within.clone().all(|priced| graph.constant() <= priced.cost));
+        check_projected(graph, classes, top)?;
+        let instance = graph.instance();
+        let certificate = graph.certificate().expect("R0, RE and RI create no edges");
+        prop_assert_eq!(certificate.bound, graph.constant());
+        prop_assert_eq!(certificate.check(instance), Ok(()));
+        check_rejections(graph, &certificate, pick)
+    }
+
+    /// Checks that perturbing one entry of `certificate`, the graph's, so
+    /// that a cost over live options turns negative makes the check reject
+    /// it: a Δ entry of an edge, and a node's projected amount with the
+    /// bound.
+    fn check_rejections(
+        graph: &WorkingGraph<'_, i64>,
+        certificate: &crate::certificate::Certificate,
+        pick: Index,
+    ) -> Result<(), TestCaseError> {
+        const LARGE: i64 = 1 << 40;
+        let instance = graph.instance();
+        // Live option pairs at finite cost, each as the edge and its first
+        // endpoint's option.
+        let finite_pairs: Vec<(usize, usize)> = certificate
+            .edges
+            .iter()
+            .enumerate()
+            .flat_map(|(index, edge)| {
+                let matrix = graph.matrix::<AtFirst>(GraphEdge::new(index));
+                let rows = graph.domain(edge.first).iter();
+                rows.filter(move |&row| graph.domain(edge.second).iter().any(|col| matrix.cost(row, col) != INF))
+                    .map(move |row| (index, row))
+            })
+            .collect();
+        if !finite_pairs.is_empty() {
+            let (index, row) = *pick.get(&finite_pairs);
+            let mut perturbed = certificate.clone();
+            perturbed.edges[index].deltas[0][row] += LARGE;
+            let edge = &certificate.edges[index];
+            let rejected = matches!(
+                perturbed.check(instance),
+                Err(Rejection::NegativeEdge { first, second, first_option, .. })
+                    if (first, second, first_option) == (edge.first, edge.second, row)
+            );
+            prop_assert!(rejected);
+        }
+        let node = NodeId::new(pick.index(graph.node_count()));
+        let mut perturbed = certificate.clone();
+        perturbed.projected[node.index()] += LARGE;
+        perturbed.bound += LARGE;
+        let rejected =
+            matches!(perturbed.check(instance), Err(Rejection::NegativeUnary { node: at, .. }) if at == node);
+        prop_assert!(rejected);
+        Ok(())
+    }
+
+    /// Checks the fixpoint condition of the projections that `classes`
+    /// enforce, pruning against `top`: each node that is not eliminated has a
+    /// live option of zero reparametrised unary cost and none that reaches
+    /// `top` from c₀, and with edge projection each live option at either end of a live
+    /// edge costs zero with some live option at the other end.
+    fn check_projected(graph: &WorkingGraph<'_, i64>, classes: Classes, top: i64) -> Result<(), TestCaseError> {
+        check_pruned(graph, top)?;
+        for node in (0..graph.node_count()).map(NodeId::new) {
+            if !graph.is_eliminated(node) {
+                let least = graph
+                    .domain(node)
+                    .iter()
+                    .map(|option| graph.unary_cost(node, option))
+                    .min();
+                prop_assert_eq!(least, Some(0), "at {:?}", node);
+            }
+        }
+        if classes.edge_projection {
+            for edge in (0..graph.edge_count()).map(GraphEdge::new) {
+                if graph.is_live(edge) {
+                    check_supports::<AtFirst>(graph, edge)?;
+                    check_supports::<AtSecond>(graph, edge)?;
+                }
             }
         }
         Ok(())
+    }
+
+    /// Checks that no live option of a node that is not eliminated reaches
+    /// `top` from c₀.
+    fn check_pruned(graph: &WorkingGraph<'_, i64>, top: i64) -> Result<(), TestCaseError> {
+        for node in (0..graph.node_count()).map(NodeId::new) {
+            if !graph.is_eliminated(node) {
+                let reaches = |option| graph.constant().plus(graph.unary_cost(node, option)) >= top;
+                prop_assert!(!graph.domain(node).iter().any(reaches), "at {:?}", node);
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks that each live option at the endpoint `O` of `edge` costs zero
+    /// with some live option at the other end.
+    fn check_supports<O: Orientation>(graph: &WorkingGraph<'_, i64>, edge: GraphEdge) -> Result<(), TestCaseError> {
+        let matrix = graph.reparametrised::<O>(edge);
+        let partner = graph.domain(graph.endpoint(edge, O::SIDE.other()));
+        for own in graph.domain(graph.endpoint(edge, O::SIDE)).iter() {
+            prop_assert!(
+                partner.iter().any(|other| matrix.cost(own, other) == 0),
+                "{:?} at {}",
+                edge,
+                own
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_infinite_upper_bound_stays_the_pruning_top_for_any_tolerance() {
+        for epsilon in [0.0, DEFAULT_EPSILON] {
+            assert_eq!(f64::pruning_top(f64::INFINITY, epsilon), f64::INFINITY);
+        }
+        assert_eq!(f64::pruning_top(10.0, 0.5), 15.0);
+        assert_eq!(f64::pruning_top(0.25, 0.5), 0.75);
     }
 
     #[test]
@@ -437,26 +788,162 @@ mod tests {
         let mut engine = Engine::new(&graph, HARD);
         let start = graph.mark();
         assert_eq!(
-            engine.run(&mut graph, start, Stop::AtFixpoint),
+            engine.run(&mut graph, start, Stop::AtFixpoint, INF),
             Ok(Propagated::Fixpoint)
         );
 
         let before = graph.mark();
         graph.remove_option(node, 0, Reason::Decision);
 
-        assert_eq!(engine.run(&mut graph, before, Stop::AtFixpoint), Err(Wipeout { node }));
+        assert_eq!(
+            engine.run(&mut graph, before, Stop::AtFixpoint, INF),
+            Err(Wipeout { node })
+        );
+    }
+
+    /// After an undo, edge projection still holds the endpoints of the edge
+    /// that RII created at index 2. Repeating the same writes must give the
+    /// same state, so those stale endpoints must not be queued before the new
+    /// edge's creation is passed on.
+    #[test]
+    fn a_repeated_run_after_undo_gives_the_same_state() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0_i64; 3]).unwrap();
+        let b = builder.add_node(vec![0_i64; 2]).unwrap();
+        let x = builder.add_node(vec![0_i64; 2]).unwrap();
+        let ax = builder.add_matrix(3, 2, vec![1, 4, 3, 2, 0, 0]).unwrap();
+        let bx = builder.add_matrix(2, 2, vec![0, INF, INF, 0]).unwrap();
+        builder.add_edge(a, x, ax).unwrap();
+        builder.add_edge(b, x, bx).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::new(&instance);
+        let mut engine = Engine::new(&graph, PROJECTIONS);
+        let start = graph.mark();
+        let mut repeat = |graph: &mut WorkingGraph<'_, i64>| {
+            graph.remove_option(a, 2, Reason::Decision);
+            crate::reduction::eliminate_degree_two(graph, x).unwrap();
+            engine.run(graph, start, Stop::AtFixpoint, INF)
+        };
+
+        let first = repeat(&mut graph);
+        let propagated = graph.clone();
+        graph.undo_to(start);
+        let second = repeat(&mut graph);
+
+        assert_eq!(first, Ok(Propagated::Fixpoint));
+        assert_eq!(second, first);
+        assert_eq!(graph, propagated);
+    }
+
+    #[test]
+    fn a_lower_top_prunes_by_the_bound_without_other_changes() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0_i64, 5, 10]).unwrap();
+        let b = builder.add_node(vec![3, 4]).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::with_observer(&instance, WorkerId::default(), Recorder::default());
+        let unary_projection = Classes {
+            hard: false,
+            reductions: None,
+            unary_projection: true,
+            edge_projection: false,
+        };
+        let mut engine = Engine::new(&graph, unary_projection);
+        let mut since = graph.mark();
+        let mut run = |graph: &mut WorkingGraph<'_, i64, Recorder<i64>>, top| {
+            assert_eq!(
+                engine.run(graph, since, Stop::AtFixpoint, top),
+                Ok(Propagated::Fixpoint)
+            );
+            since = graph.mark();
+        };
+        let removals = |graph: &WorkingGraph<'_, i64, Recorder<i64>>| -> Vec<(NodeId, usize, Reason<i64>)> {
+            let events = graph.observer().0.iter();
+            events
+                .filter_map(|recorded| match recorded {
+                    Recorded::Kernel(event) => match event.kind {
+                        EventKind::OptionRemoved {
+                            node, option, reason, ..
+                        } => Some((node, option, reason)),
+                        _ => None,
+                    },
+                    Recorded::NodeEliminated { .. } => None,
+                })
+                .collect()
+        };
+
+        run(&mut graph, INF);
+        assert_eq!(graph.constant(), 3);
+        assert_eq!(removals(&graph), []);
+        run(&mut graph, 9);
+        assert_eq!(removals(&graph), [(a, 2, Reason::Bound { top: 9 })]);
+        run(&mut graph, 8);
+
+        assert_eq!(
+            removals(&graph),
+            [(a, 2, Reason::Bound { top: 9 }), (a, 1, Reason::Bound { top: 8 })]
+        );
+        assert!(graph.domain(b).count() == 2);
+    }
+
+    #[test]
+    fn ac_repairs_the_supports_that_an_extension_between_runs_took() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![3_i64, 0]).unwrap();
+        builder.add_node(vec![0, 0]).unwrap();
+        let matrix = builder.add_matrix(2, 2, vec![0, 1, 1, 0]).unwrap();
+        builder.add_edge(a, NodeId::new(1), matrix).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::new(&instance);
+        let mut engine = Engine::new(&graph, PROJECTIONS);
+        let start = graph.mark();
+        engine.run(&mut graph, start, Stop::AtFixpoint, INF).unwrap();
+        let edge = GraphEdge::new(0);
+        let before = graph.mark();
+
+        // Raises row 0 to [3, 4], which leaves option 0 of a without a
+        // support, and option 0 of the other node without its residue.
+        graph.extend_edge(edge, Side::First, 0, 3);
+        engine.run(&mut graph, before, Stop::AtFixpoint, INF).unwrap();
+
+        check_projected(&graph, PROJECTIONS, INF).unwrap();
+        assert_eq!(graph.certificate().unwrap().check(&instance), Ok(()));
+    }
+
+    #[test]
+    fn the_certificate_of_parallel_edges_sums_their_matrices() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0_i64, 0]).unwrap();
+        let b = builder.add_node(vec![0, 0]).unwrap();
+        let ab = builder.add_matrix(2, 2, vec![1, 2, 3, 4]).unwrap();
+        let ba = builder.add_matrix(2, 2, vec![1, 0, 0, 1]).unwrap();
+        builder.add_edge(a, b, ab).unwrap();
+        builder.add_edge(b, a, ba).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::new(&instance);
+        let start = graph.mark();
+
+        Engine::new(&graph, PROJECTIONS)
+            .run(&mut graph, start, Stop::AtFixpoint, INF)
+            .unwrap();
+
+        // The summed matrix is [[2, 2], [3, 5]], whose row minima are 2 and 3.
+        assert_eq!(graph.constant(), 2);
+        let certificate = graph.certificate().unwrap();
+        assert_eq!(certificate.edges.len(), 1);
+        assert_eq!(certificate.check(&instance), Ok(()));
     }
 
     proptest! {
         #![proptest_config(property_config())]
 
         #[test]
-        fn hard_propagation_is_the_arc_consistency_closure(instance in generated(), draw in any::<Draw>()) {
+        fn hard_propagation_is_the_arc_consistency_closure(instance in generated(|draw| draw), draw in any::<Draw>()) {
             let mut graph = WorkingGraph::new(&instance);
             let mut engine = Engine::new(&graph, HARD);
             let start = graph.mark();
 
-            let result = engine.run(&mut graph, start, Stop::AtFixpoint);
+            let result = engine.run(&mut graph, start, Stop::AtFixpoint, INF);
 
             check_closure(&graph, result, &naive_closure(&instance, domains(&WorkingGraph::new(&instance))))?;
             if result.is_err() {
@@ -464,7 +951,7 @@ mod tests {
             }
             let before = (graph.mark(), domains(&graph));
             if let Some((node, option)) = decide(&mut graph, draw) {
-                let result = engine.run(&mut graph, before.0, Stop::AtFixpoint);
+                let result = engine.run(&mut graph, before.0, Stop::AtFixpoint, INF);
                 let mut decided = before.1;
                 decided[node.index()].remove(option);
                 check_closure(&graph, result, &naive_closure(&instance, decided))?;
@@ -472,30 +959,32 @@ mod tests {
         }
 
         #[test]
-        fn propagation_keeps_every_finite_assignment(
-            instance in generated(),
+        fn propagation_keeps_every_assignment_below_top(
+            instance in generated(|draw| draw),
             steps in 0..20_u64,
             draw in any::<Draw>(),
         ) {
             let finite = finite_assignments(&instance);
             for classes in CONFIGURATIONS {
                 for stop in [Stop::AtFixpoint, Stop::AfterSteps(steps)] {
-                    let mut graph = WorkingGraph::new(&instance);
-                    let mut engine = Engine::new(&graph, classes);
-                    let start = graph.mark();
+                    for top in tops(&finite) {
+                        let mut graph = WorkingGraph::new(&instance);
+                        let mut engine = Engine::new(&graph, classes);
+                        let start = graph.mark();
 
-                    let result = engine.run(&mut graph, start, stop);
+                        let result = engine.run(&mut graph, start, stop, top);
 
-                    check_soundness(&graph, result, &finite)?;
-                    if result.is_err() {
-                        continue;
-                    }
-                    let before = graph.mark();
-                    if let Some((node, option)) = decide(&mut graph, draw) {
-                        let result = engine.run(&mut graph, before, stop);
-                        let mut kept = finite.clone();
-                        kept.retain(|assignment| assignment[node.index()] != option);
-                        check_soundness(&graph, result, &kept)?;
+                        check_soundness(&graph, result, &finite, top)?;
+                        if result.is_err() {
+                            continue;
+                        }
+                        let before = graph.mark();
+                        if let Some((node, option)) = decide(&mut graph, draw) {
+                            let result = engine.run(&mut graph, before, stop, top);
+                            let mut kept = finite.clone();
+                            kept.retain(|priced| priced.assignment[node.index()] != option);
+                            check_soundness(&graph, result, &kept, top)?;
+                        }
                     }
                 }
             }
@@ -503,35 +992,130 @@ mod tests {
 
         #[test]
         fn runs_are_deterministic_and_repeat_after_undo(
-            instance in generated(),
+            instance in generated(|draw| draw),
             steps in 0..20_u64,
             draw in any::<Draw>(),
         ) {
             for classes in CONFIGURATIONS {
                 for stop in [Stop::AtFixpoint, Stop::AfterSteps(steps)] {
-                    let mut runs = [WorkingGraph::new(&instance), WorkingGraph::new(&instance)].map(|mut graph| {
-                        let mut engine = Engine::new(&graph, classes);
-                        let start = graph.mark();
-                        let result = engine.run(&mut graph, start, stop);
-                        (graph, engine, result)
-                    });
-                    prop_assert_eq!(&runs[0].0, &runs[1].0);
-                    prop_assert_eq!(runs[0].2, runs[1].2);
-                    let (graph, engine, result) = &mut runs[0];
+                    for top in tops(&finite_assignments(&instance)) {
+                        let mut runs = [WorkingGraph::new(&instance), WorkingGraph::new(&instance)].map(|mut graph| {
+                            let mut engine = Engine::new(&graph, classes);
+                            let start = graph.mark();
+                            let result = engine.run(&mut graph, start, stop, top);
+                            (graph, engine, result)
+                        });
+                        prop_assert_eq!(&runs[0].0, &runs[1].0);
+                        prop_assert_eq!(runs[0].2, runs[1].2);
+                        let (graph, engine, result) = &mut runs[0];
+                        if result.is_err() {
+                            continue;
+                        }
+                        let before = graph.mark();
+                        if decide(graph, draw).is_none() {
+                            continue;
+                        }
+                        let decided = engine.run(graph, before, stop, top);
+                        let propagated = graph.clone();
+                        graph.undo_to(before);
+                        decide(graph, draw);
+                        prop_assert_eq!(engine.run(graph, before, stop, top), decided);
+                        prop_assert_eq!(&*graph, &propagated);
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn certificates_prove_a_bound_that_keeps_every_optimum(
+            instance in generated(|draw| draw),
+            draw in any::<Draw>(),
+            pick in any::<Index>(),
+        ) {
+            let finite = finite_assignments(&instance);
+            for classes in CERTIFIED {
+                for top in tops(&finite) {
+                    let mut graph = WorkingGraph::new(&instance);
+                    let mut engine = Engine::new(&graph, classes);
+                    let start = graph.mark();
+
+                    let result = engine.run(&mut graph, start, Stop::AtFixpoint, top);
+
+                    check_soundness(&graph, result, &finite, top)?;
                     if result.is_err() {
                         continue;
                     }
+                    check_bound(&graph, classes, &finite, top, pick)?;
                     let before = graph.mark();
-                    if decide(graph, draw).is_none() {
+                    if let Some((node, option)) = decide(&mut graph, draw) {
+                        let result = engine.run(&mut graph, before, Stop::AtFixpoint, top);
+                        let mut kept = finite.clone();
+                        kept.retain(|priced| priced.assignment[node.index()] != option);
+                        check_soundness(&graph, result, &kept, top)?;
+                        if result.is_ok() {
+                            check_bound(&graph, classes, &kept, top, pick)?;
+                        }
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn a_run_to_the_fixpoint_prunes_every_option_reaching_a_finite_top_after_a_stopped_run(
+            instance in generated(|draw| draw),
+            steps in 0..20_u64,
+        ) {
+            // A stopped run drops the work it queued, which the next run does
+            // not redo, but a finite top makes every run read the buckets.
+            let finite = finite_assignments(&instance);
+            for classes in CERTIFIED {
+                for top in tops(&finite).into_iter().filter(|&top| top != INF) {
+                    let mut graph = WorkingGraph::new(&instance);
+                    let mut engine = Engine::new(&graph, classes);
+                    let start = graph.mark();
+                    if engine.run(&mut graph, start, Stop::AfterSteps(steps), top).is_err() {
                         continue;
                     }
-                    let decided = engine.run(graph, before, stop);
-                    let propagated = graph.clone();
-                    graph.undo_to(before);
-                    decide(graph, draw);
-                    prop_assert_eq!(engine.run(graph, before, stop), decided);
-                    prop_assert_eq!(&*graph, &propagated);
+                    let stopped = graph.mark();
+
+                    if engine.run(&mut graph, stopped, Stop::AtFixpoint, top).is_ok() {
+                        check_pruned(&graph, top)?;
+                    }
                 }
+            }
+        }
+
+        #[test]
+        fn f64_rounding_prunes_no_optimum_with_the_default_tolerance(
+            instance in generated(|draw| draw as f64 / 10.0),
+            draw in any::<Draw>(),
+        ) {
+            // In the caller's scale, as the solver's incumbent costs are.
+            let costs: Vec<(Assignment, f64)> = finite_assignments(&instance)
+                .into_iter()
+                .map(|priced| (priced.assignment.clone(), instance.total_cost(&priced.assignment)))
+                .collect();
+            let Some(optimum) = costs.iter().map(|&(_, cost)| cost).reduce(f64::min) else {
+                return Ok(());
+            };
+            let optimal: Vec<Assignment> =
+                costs.into_iter().filter(|&(_, cost)| cost == optimum).map(|(assignment, _)| assignment).collect();
+            let upper_bound = optimum.next_up().minus(instance.offset());
+            let top = f64::pruning_top(upper_bound, DEFAULT_EPSILON);
+            let mut graph = WorkingGraph::new(&instance);
+            let mut engine = Engine::new(&graph, CERTIFIED[1]);
+            let start = graph.mark();
+
+            let result = engine.run(&mut graph, start, Stop::AtFixpoint, top);
+
+            prop_assert!(result.is_ok());
+            prop_assert!(optimal.iter().all(|assignment| is_within_domains(&graph, assignment)));
+            let before = graph.mark();
+            let kept = &optimal[0];
+            if decide_where(&mut graph, draw, |node, option| kept[node.index()] != option).is_some() {
+                let result = engine.run(&mut graph, before, Stop::AtFixpoint, top);
+                prop_assert!(result.is_ok());
+                prop_assert!(is_within_domains(&graph, kept));
             }
         }
     }

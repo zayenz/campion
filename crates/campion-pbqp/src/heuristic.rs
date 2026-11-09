@@ -182,7 +182,7 @@ fn eliminate_every_node<C: Cost>(
     let mut engine = Engine::new(graph, Classes::HEURISTIC);
     let mut since = graph.mark();
     loop {
-        engine.run(graph, since, Stop::AtFixpoint)?;
+        engine.run(graph, since, Stop::AtFixpoint, C::INFINITY)?;
         let remaining = (0..graph.node_count())
             .map(NodeId::new)
             .filter(|&node| !graph.is_eliminated(node));

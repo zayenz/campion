@@ -132,22 +132,38 @@ impl Reductions {
         self.edges.push(edge.index());
         self.push_endpoints(graph, edge);
     }
+
+    /// Drops all queued work.
+    pub(super) fn clear(&mut self) {
+        self.edges.clear();
+        self.nodes.clear();
+    }
 }
 
-impl PropagatorClass for Reductions {
+impl<C: Cost> PropagatorClass<C> for Reductions {
     /// Queues what another class or the caller changed: a node that lost
     /// options with its neighbourhood, the endpoints of a disconnected edge,
-    /// and a created edge with its endpoints. Eliminated nodes may be queued;
-    /// a step skips them.
+    /// a created edge with its endpoints, and a live edge whose costs moved,
+    /// which RE may now remove. Eliminated nodes may be queued; a step skips
+    /// them.
     ///
     /// The rules keep their explicit pushes rather than reading their own
     /// changes back, because the order of those pushes decides the
     /// heuristic's results.
-    fn notify<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, change: GraphChange) {
+    ///
+    /// Edge projection can leave an edge constant by moving its costs into the unary
+    /// costs, as after a decision. A disconnected edge is not queued, so the
+    /// folds of an RN step wake nothing.
+    fn notify<Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, change: GraphChange) {
         match change {
             GraphChange::OptionRemoved { node, .. } => self.push_neighbourhood(graph, node),
             GraphChange::EdgeDisconnected { edge } => self.push_endpoints(graph, edge),
             GraphChange::EdgeCreated { edge } => self.push_created(graph, edge),
+            GraphChange::EdgeProjected { edge, .. } | GraphChange::EdgeExtended { edge, .. } => {
+                if graph.is_live(edge) {
+                    self.edges.push(edge.index());
+                }
+            }
         }
     }
 
@@ -155,7 +171,7 @@ impl PropagatorClass for Reductions {
     /// disconnected and its endpoints are queued. With no edge queued, the
     /// next node gets [`reduce_node`](Reductions::reduce_node). A rule's
     /// condition is checked when its edge or node leaves the queue.
-    fn step<C: Cost, Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>) -> Result<bool, Wipeout> {
+    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, _top: C) -> Result<bool, Wipeout> {
         if let Some(index) = self.edges.pop() {
             let edge = GraphEdge::new(index);
             if graph.is_live(edge) && remove_independent_edge(graph, edge) {
@@ -167,10 +183,5 @@ impl PropagatorClass for Reductions {
             return Ok(false);
         }
         Ok(true)
-    }
-
-    fn clear(&mut self) {
-        self.edges.clear();
-        self.nodes.clear();
     }
 }

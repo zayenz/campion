@@ -27,7 +27,9 @@
 //!
 //! The rules expect every live reparametrised unary and edge cost to be
 //! non-negative, as after normalisation, and they keep it so. The kernel
-//! panics on the negative move that a violation would cause.
+//! panics on the negative move that a violation would cause. On f64, cost
+//! moves can leave a cost a rounding error below zero, so the rules move
+//! [`at_least_zero`] of the amounts they read.
 //!
 //! The elimination class of the propagation engine decides when each rule
 //! runs; see [`crate::propagation`].
@@ -49,7 +51,7 @@ pub(crate) fn eliminate_degree_zero<C: Cost, Obs: Observer<C>>(
 ) -> Result<(), Wipeout> {
     remove_infinite_unary(graph, node)?;
     let least = lowest(graph.domain(node).iter().map(|option| graph.unary_cost(node, option)));
-    graph.project_unary(node, least);
+    graph.project_unary(node, at_least_zero(least));
     graph.eliminate(Elimination {
         node,
         rule: EliminationRule::DegreeZero,
@@ -71,6 +73,7 @@ pub(crate) fn remove_independent_edge<C: Cost, Obs: Observer<C>>(
         return false;
     };
     let (first, _) = graph.endpoints(edge);
+    let cost = at_least_zero(cost);
     for option in 0..graph.domain(first).len() {
         if graph.domain(first).contains(option) {
             graph.project_edge(edge, Side::First, option, cost);
@@ -143,7 +146,7 @@ fn fold_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
     let (edge, neighbour) = (used.edge, used.neighbour);
     for own in 0..graph.domain(node).len() {
         if graph.domain(node).contains(own) {
-            let cost = graph.unary_cost(node, own);
+            let cost = at_least_zero(graph.unary_cost(node, own));
             graph.extend_edge(edge, O::SIDE, own, cost);
         }
     }
@@ -158,7 +161,7 @@ fn fold_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
         if least.is_infinite() {
             graph.remove_option(neighbour, other, Reason::InfiniteSupport { edge });
         } else {
-            graph.project_edge(edge, O::SIDE.other(), other, least);
+            graph.project_edge(edge, O::SIDE.other(), other, at_least_zero(least));
         }
     }
 }
@@ -439,6 +442,17 @@ pub(crate) fn remove_infinite_unary<C: Cost, Obs: Observer<C>>(
     Ok(())
 }
 
+/// Returns `cost`, or zero if it is negative.
+///
+/// A cost move must not carry a negative amount. On f64, earlier moves can
+/// leave a reparametrised cost a rounding error below zero, so an amount read
+/// from those costs goes through here. A negative i64 amount would be a bug;
+/// this hides it from the kernel, but a certificate check still finds the
+/// negative cost.
+pub(crate) fn at_least_zero<C: Cost>(cost: C) -> C {
+    if cost < C::ZERO { C::ZERO } else { cost }
+}
+
 /// Returns the lowest of `costs`, or ∞ if there are none.
 pub(crate) fn lowest<C: Cost>(costs: impl Iterator<Item = C>) -> C {
     costs.fold(C::INFINITY, |lowest, cost| if cost < lowest { cost } else { lowest })
@@ -469,6 +483,8 @@ mod tests {
     const HARD_AND_ALL_RULES: Classes = Classes {
         hard: true,
         reductions: Some(Rules::ALL),
+        unary_projection: false,
+        edge_projection: false,
     };
 
     /// Runs a fresh engine with `classes` on `graph` until `stop`.
@@ -478,7 +494,7 @@ mod tests {
         stop: Stop,
     ) -> Result<Propagated, Wipeout> {
         let since = graph.mark();
-        Engine::new(graph, classes).run(graph, since, stop)
+        Engine::new(graph, classes).run(graph, since, stop, C::INFINITY)
     }
 
     /// Applies every elimination rule until none applies, as the heuristic
@@ -919,6 +935,8 @@ mod tests {
         let classes = Classes {
             hard: false,
             reductions: Some(rules),
+            unary_projection: false,
+            edge_projection: false,
         };
 
         let reduced = propagate(&mut graph, classes, Stop::AtFixpoint);
@@ -958,6 +976,8 @@ mod tests {
         let search_default = Classes {
             hard: false,
             reductions: Some(WITHOUT_DEGREE_TWO_OR_MERGE),
+            unary_projection: false,
+            edge_projection: false,
         };
 
         propagate(&mut graph, search_default, Stop::AtFixpoint).unwrap();

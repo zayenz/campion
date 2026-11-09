@@ -49,6 +49,8 @@
 mod bitset;
 pub mod brute_force;
 mod builder;
+#[allow(dead_code, reason = "search attaches certificates to its lower bounds")]
+mod certificate;
 mod check;
 #[cfg(feature = "formats")]
 pub mod formats;

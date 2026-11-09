@@ -40,11 +40,15 @@ use std::sync::Arc;
 use campion_core::Cost;
 
 use crate::bitset::Bitset;
+use crate::certificate::{Certificate, CertifiedEdge};
 use crate::metadata::MatrixMetadata;
 use crate::model::{EdgeId, Instance, Matrix, MatrixId, NodeId};
 
+mod buckets;
 mod elimination;
 mod events;
+
+use buckets::Buckets;
 
 pub(crate) use elimination::{CreatedEdges, Elimination, EliminationRule};
 pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, ProducedEdges, Reason, WorkerId};
@@ -205,13 +209,34 @@ pub(crate) struct Adjacent {
     pub(crate) side: Side,
 }
 
-/// A change to the domains or edges of a working graph, as
+/// A change to the domains, edges or edge costs of a working graph, as
 /// [`WorkingGraph::changes_since`] lists it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GraphChange {
-    OptionRemoved { node: NodeId, option: usize },
-    EdgeDisconnected { edge: GraphEdge },
-    EdgeCreated { edge: GraphEdge },
+    OptionRemoved {
+        node: NodeId,
+        option: usize,
+    },
+    EdgeDisconnected {
+        edge: GraphEdge,
+    },
+    EdgeCreated {
+        edge: GraphEdge,
+    },
+    /// Cost moved from `edge` into the unary cost of `option` at its `side`
+    /// endpoint, which lowered the edge's costs with that option.
+    EdgeProjected {
+        edge: GraphEdge,
+        side: Side,
+        option: usize,
+    },
+    /// Cost moved from the unary cost of `option` at the `side` endpoint of
+    /// `edge` into the edge, which raised the edge's costs with that option.
+    EdgeExtended {
+        edge: GraphEdge,
+        side: Side,
+        option: usize,
+    },
 }
 
 /// A point on the trail that [`WorkingGraph::undo_to`] can return to.
@@ -226,9 +251,11 @@ pub(crate) struct Mark(usize);
 /// [`create_edge`] and [`eliminate`].
 /// Each records its change on the trail and emits one [`Event`] to the
 /// observer `Obs`, tagged with the graph's worker. A call that changes nothing
-/// records and emits nothing. `Clone` copies the changeable state and the
-/// observer, and shares the instance, the merged tables and the created
-/// matrices.
+/// records and emits nothing. The graph also keeps the bucket index of unary projection, which
+/// [`project_edge`] and [`refile`] change on the trail without an event,
+/// because the index describes costs rather than changing them. `Clone`
+/// copies the changeable state and the observer, and shares the instance, the
+/// merged tables and the created matrices.
 ///
 /// [`project_edge`]: Self::project_edge
 /// [`extend_edge`]: Self::extend_edge
@@ -237,6 +264,7 @@ pub(crate) struct Mark(usize);
 /// [`disconnect`]: Self::disconnect
 /// [`create_edge`]: Self::create_edge
 /// [`eliminate`]: Self::eliminate
+/// [`refile`]: Self::refile
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     instance: &'a Instance<C>,
@@ -266,6 +294,9 @@ pub(crate) struct WorkingGraph<'a, C, Obs = NoObserver> {
     projected: Vec<C>,
     /// c₀, in the normalised scale of the instance.
     constant: C,
+    /// Each node filed at or above the bucket of its largest live
+    /// reparametrised unary cost.
+    buckets: Buckets<C>,
     /// The eliminated nodes, oldest first.
     eliminations: Vec<Elimination>,
     /// Whether each node is on `eliminations`.
@@ -303,9 +334,10 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             .iter()
             .map(|edge| zero_deltas(instance, edge.first, edge.second))
             .collect();
-        let unary = nodes()
+        let unary: Vec<Vec<C>> = nodes()
             .map(|node| instance.vector(instance.node(node).costs()).to_vec())
             .collect();
+        let buckets = Buckets::new(instance, unary.iter().map(|costs| highest(costs.iter().copied())));
         Self {
             instance,
             merged: Arc::new(merged),
@@ -317,6 +349,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             unary,
             projected: vec![C::ZERO; instance.node_count()],
             constant: C::ZERO,
+            buckets,
             eliminations: Vec::new(),
             eliminated: Bitset::new(instance.node_count()),
             trail: Vec::new(),
@@ -649,6 +682,20 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         });
     }
 
+    /// Files `node` in the bucket of its largest live reparametrised unary
+    /// cost, which may be lower than its bucket now. Undo restores the bucket.
+    pub(crate) fn refile(&mut self, node: NodeId) {
+        let largest = highest(self.domains[node.0].iter().map(|option| self.unary_cost(node, option)));
+        self.file(node, self.buckets.bucket_holding(largest));
+    }
+
+    /// Returns every node that may have a live option whose reparametrised
+    /// unary cost reaches `gap`, and perhaps others, in a set indexed by
+    /// node id. Eliminated nodes may be among them.
+    pub(crate) fn nodes_reaching(&self, gap: C) -> Bitset {
+        self.buckets.reaching(gap)
+    }
+
     /// Returns the current point on the trail.
     pub(crate) fn mark(&self) -> Mark {
         Mark(self.trail.len())
@@ -717,6 +764,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
                     self.projected[node.0] = projected;
                     self.constant = constant;
                 }
+                Change::Refiled { node, previous } => self.buckets.file(node, previous),
             }
         }
     }
@@ -755,7 +803,23 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             delta,
             unary,
         });
+        // A projection raises a unary cost, which the node's bucket must hold.
+        if direction == Direction::Project && self.domains[node.0].contains(option) {
+            let bucket = self.buckets.bucket_holding(self.unary_cost(node, option));
+            if bucket > self.buckets.bucket(node) {
+                self.file(node, bucket);
+            }
+        }
         self.emit(EventKind::CostMoved(direction.cost_move(edge, side, option, amount)));
+    }
+
+    /// Moves `node` into `bucket` on the trail.
+    fn file(&mut self, node: NodeId, bucket: usize) {
+        let previous = self.buckets.bucket(node);
+        if bucket != previous {
+            self.buckets.file(node, bucket);
+            self.trail.push(Change::Refiled { node, previous });
+        }
     }
 
     /// Returns the endpoints, sources and normalised matrix of `edge`, from
@@ -850,6 +914,35 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
             .as_mut()
             .expect("adjacency lists hold only live edges");
         positions[entry.side.index()] = position;
+    }
+}
+
+impl<Obs> WorkingGraph<'_, i64, Obs> {
+    /// Returns the Δ-certificate of c₀ over the live options: Δ of every
+    /// setup edge, connected or not, the amount moved from each node into c₀,
+    /// and the domains (D9).
+    ///
+    /// It proves c₀ when every reparametrised cost over the live options is
+    /// non-negative, which the propagators keep. Returns `None` once a
+    /// reduction has created an edge, because a created matrix adds cost to
+    /// every assignment and so is not a reparametrisation of the instance.
+    pub(crate) fn certificate(&self) -> Option<Certificate> {
+        if !self.created.is_empty() {
+            return None;
+        }
+        let edges = zip(&self.merged.edges, &self.deltas)
+            .map(|(edge, deltas)| CertifiedEdge {
+                first: edge.first,
+                second: edge.second,
+                deltas: deltas.clone(),
+            })
+            .collect();
+        Some(Certificate {
+            bound: self.constant,
+            domains: self.domains.clone(),
+            projected: self.projected.clone(),
+            edges,
+        })
     }
 }
 
@@ -966,6 +1059,11 @@ enum Change<C> {
     },
     /// The latest entry of the elimination stack was pushed.
     NodeEliminated,
+    /// `node` moved from the bucket `previous` of the bucket index.
+    Refiled {
+        node: NodeId,
+        previous: usize,
+    },
 }
 
 impl<C: Copy> Change<C> {
@@ -984,17 +1082,33 @@ impl<C: Copy> Change<C> {
             Change::OptionRemoved { .. }
             | Change::EdgeDisconnected { .. }
             | Change::EdgeCreated { .. }
-            | Change::NodeEliminated => None,
+            | Change::NodeEliminated
+            | Change::Refiled { .. } => None,
         }
     }
 
-    /// Returns the structural change this change made, if it made one.
+    /// Returns the change to domains, edges or edge costs this change made,
+    /// if it made one.
     fn graph_change(&self) -> Option<GraphChange> {
         match *self {
             Change::OptionRemoved { node, option } => Some(GraphChange::OptionRemoved { node, option }),
             Change::EdgeDisconnected { edge, .. } => Some(GraphChange::EdgeDisconnected { edge }),
             Change::EdgeCreated { edge } => Some(GraphChange::EdgeCreated { edge }),
-            Change::EdgeMoved { .. } | Change::UnaryProjected { .. } | Change::NodeEliminated => None,
+            Change::EdgeMoved {
+                edge,
+                side,
+                option,
+                direction: Direction::Project,
+                ..
+            } => Some(GraphChange::EdgeProjected { edge, side, option }),
+            Change::EdgeMoved {
+                edge,
+                side,
+                option,
+                direction: Direction::Extend,
+                ..
+            } => Some(GraphChange::EdgeExtended { edge, side, option }),
+            Change::UnaryProjected { .. } | Change::NodeEliminated | Change::Refiled { .. } => None,
         }
     }
 }
@@ -1102,6 +1216,12 @@ fn sum_of_matrices<C: Cost>(instance: &Instance<C>, sources: &[EdgeId]) -> Matri
         }
     }
     Matrix::new(first.rows(), first.cols(), costs)
+}
+
+/// Returns the highest of `costs`, or zero if there are none or all are
+/// negative.
+fn highest<C: Cost>(costs: impl Iterator<Item = C>) -> C {
+    costs.fold(C::ZERO, |highest, cost| if cost > highest { cost } else { highest })
 }
 
 fn full_domain(size: usize) -> Bitset {
@@ -1387,6 +1507,9 @@ mod tests {
             node: usize,
             option: usize,
         },
+        Refile {
+            node: usize,
+        },
         /// Disconnects the live edge at this index among the live edges.
         Disconnect(Index),
         /// Joins two nodes that no live edge joins by an edge with a matrix
@@ -1425,6 +1548,7 @@ mod tests {
             3 => edge_move().prop_map(Step::ExtendEdge),
             2 => (0..5_usize, amount()).prop_map(|(node, amount)| Step::ProjectUnary { node, amount }),
             3 => (0..5_usize, 0..MAX_OPTIONS).prop_map(|(node, option)| Step::RemoveOption { node, option }),
+            1 => (0..5_usize).prop_map(|node| Step::Refile { node }),
             2 => any::<Index>().prop_map(Step::Disconnect),
             2 => (0..5_usize, 0..5_usize, prop::collection::vec(cost(), MAX_OPTIONS * MAX_OPTIONS))
                 .prop_map(|(first, second, costs)| Step::CreateEdge { first, second, costs }),
@@ -1497,6 +1621,7 @@ mod tests {
                     prop_assert_eq!(graph.remove_option(node, option, Reason::Decision), was_live);
                     prop_assert!(!graph.domain(node).contains(option));
                 }
+                Step::Refile { node } => graph.refile(NodeId::new(node % instance.node_count())),
                 Step::Disconnect(index) => {
                     if let Some(edge) = pick_live_edge(&graph, index) {
                         graph.disconnect(edge);
@@ -1536,6 +1661,7 @@ mod tests {
             }
             assert_adjacency_matches(&graph, &created);
             assert_costs_kept(&graph, &assignments, &created)?;
+            assert_buckets_reach_every_largest_cost(&graph)?;
             prop_assert_eq!(graph.moves_since(start).collect::<Vec<_>>(), moves.clone());
             for snapshot in &snapshots {
                 prop_assert_eq!(
@@ -1550,6 +1676,16 @@ mod tests {
         }
         graph.undo_to(start);
         prop_assert_eq!(graph, WorkingGraph::new(instance));
+        Ok(())
+    }
+
+    /// Checks that the bucket index names each node among the nodes that
+    /// reach its largest live reparametrised unary cost.
+    fn assert_buckets_reach_every_largest_cost<C: Cost>(graph: &WorkingGraph<'_, C>) -> Result<(), TestCaseError> {
+        for node in (0..graph.node_count()).map(NodeId::new) {
+            let largest = highest(graph.domain(node).iter().map(|option| graph.unary_cost(node, option)));
+            prop_assert!(graph.nodes_reaching(largest).contains(node.index()), "at {:?}", node);
+        }
         Ok(())
     }
 

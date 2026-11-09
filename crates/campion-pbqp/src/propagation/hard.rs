@@ -12,7 +12,7 @@
 
 use campion_core::Cost;
 
-use super::{PropagatorClass, Wipeout, Worklist};
+use super::{PropagatorClass, Wipeout, Worklist, endpoint_at, endpoint_index};
 use crate::model::NodeId;
 use crate::reduction::remove_infinite_unary;
 use crate::working::{AtFirst, AtSecond, GraphChange, GraphEdge, Observer, Orientation, Reason, Side, WorkingGraph};
@@ -102,10 +102,16 @@ impl HardPropagation {
         }
         Ok(())
     }
+
+    /// Drops all queued work.
+    pub(super) fn clear(&mut self) {
+        self.nodes.clear();
+        self.endpoints.clear();
+    }
 }
 
-impl PropagatorClass for HardPropagation {
-    fn notify<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, change: GraphChange) {
+impl<C: Cost> PropagatorClass<C> for HardPropagation {
+    fn notify<Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, change: GraphChange) {
         match change {
             // The node is queued too, so that a removal which empties its
             // domain is found even when it has no live edges.
@@ -116,13 +122,16 @@ impl PropagatorClass for HardPropagation {
                 self.push_edges_of(graph, node);
             }
             GraphChange::EdgeCreated { edge } => self.push_edge(edge),
-            GraphChange::EdgeDisconnected { .. } => {}
+            // Cost moves leave the ∞ entries as they are.
+            GraphChange::EdgeDisconnected { .. }
+            | GraphChange::EdgeProjected { .. }
+            | GraphChange::EdgeExtended { .. } => {}
         }
     }
 
     /// Removes the ∞ unary options of the next queued node, or else revises
     /// the far endpoint of the next queued endpoint's edge, if it is live.
-    fn step<C: Cost, Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>) -> Result<bool, Wipeout> {
+    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, _top: C) -> Result<bool, Wipeout> {
         if let Some(index) = self.nodes.pop() {
             self.remove_infinite(graph, NodeId::new(index))?;
         } else if let Some(index) = self.endpoints.pop() {
@@ -138,28 +147,4 @@ impl PropagatorClass for HardPropagation {
         }
         Ok(true)
     }
-
-    fn clear(&mut self) {
-        self.nodes.clear();
-        self.endpoints.clear();
-    }
-}
-
-/// Returns the worklist index of the `side` endpoint of `edge`.
-fn endpoint_index(edge: GraphEdge, side: Side) -> usize {
-    let offset = match side {
-        Side::First => 0,
-        Side::Second => 1,
-    };
-    2 * edge.index() + offset
-}
-
-/// Returns the edge and side of the endpoint with worklist index `index`.
-fn endpoint_at(index: usize) -> (GraphEdge, Side) {
-    let side = if index.is_multiple_of(2) {
-        Side::First
-    } else {
-        Side::Second
-    };
-    (GraphEdge::new(index / 2), side)
 }

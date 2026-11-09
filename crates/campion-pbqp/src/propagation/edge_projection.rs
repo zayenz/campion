@@ -1,0 +1,322 @@
+//! Edge projection: moves each edge's least costs into the unary costs of
+//! its endpoints.
+//!
+//! The propagator of an edge endpoint revises each live option a of its node
+//! by moving min_b C̃(a, b) over the other node's live options b from the
+//! edge into c̃(a), an EPT, or by removing a with
+//! [`Reason::InfiniteSupport`] if every such cost is ∞. Afterwards some b has
+//! C̃(a, b) = 0, the support of a. With unary projection, which moves the
+//! unary costs on into c₀, the fixpoint is the property the literature calls
+//! AC* (Larrosa & Schiex 2004).
+//!
+//! Each endpoint keeps the support it last found for each option, a residue,
+//! and a pending set of the other node's options that were removed, or whose
+//! costs an extension raised, since its last revision. A revision then looks
+//! again only at the options whose residue is pending. The residues are
+//! hints and are not trailed (D16): after an undo they may be wrong, so the
+//! engine has the class check every residue it revises before trusting it
+//! again. Only a removal or an extension can take away a support, and both
+//! make the residue pending, so a revision from the pending set changes the
+//! graph exactly as a revision of every option would, and the hints never
+//! change a result.
+
+use campion_core::Cost;
+
+use super::{PropagatorClass, Wipeout, Worklist, endpoint_at, endpoint_index};
+use crate::bitset::Bitset;
+use crate::model::NodeId;
+use crate::reduction::at_least_zero;
+use crate::working::{
+    AtFirst, AtSecond, GraphChange, GraphEdge, Mark, Observer, Orientation, Reason, Side, WorkingGraph,
+};
+
+/// The edge projection class.
+#[derive(Debug)]
+pub(super) struct EdgeProjection {
+    /// Edge endpoints whose options are to be revised, numbered by
+    /// [`endpoint_index`].
+    queue: Worklist,
+    /// The state of each endpoint, numbered as in `queue`.
+    endpoints: Vec<Endpoint>,
+    /// The current era of residues; an endpoint verified in an earlier era
+    /// checks its residues before trusting them.
+    era: u64,
+    /// How many of the lowest edge indices have endpoints set up for the
+    /// edge that holds the index now. Created edges take increasing indices,
+    /// so the endpoints at or above this count belong to an edge whose
+    /// creation the class has not been told of yet, or to one that undo
+    /// released.
+    set_up: usize,
+}
+
+/// What edge projection keeps for one endpoint of an edge.
+#[derive(Debug, Clone)]
+struct Endpoint {
+    /// The options of the other node that were removed, or whose costs an
+    /// extension raised, since the last revision.
+    pending: Bitset,
+    /// For each option of this endpoint's node, the option of the other node
+    /// that last supported it.
+    residues: Vec<usize>,
+    /// The era in which every residue of a live option was last checked, or
+    /// zero if never.
+    verified: u64,
+}
+
+impl Endpoint {
+    /// Returns the state of the `side` endpoint of `edge` before any revision.
+    fn new<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge, side: Side) -> Self {
+        let node = graph.endpoint(edge, side);
+        let partner = graph.endpoint(edge, side.other());
+        Self {
+            pending: Bitset::new(graph.domain(partner).len()),
+            residues: vec![0; graph.domain(node).len()],
+            verified: 0,
+        }
+    }
+}
+
+impl EdgeProjection {
+    /// Queues both endpoints of every live edge for a revision of every
+    /// option.
+    pub(super) fn new<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Self {
+        let mut class = Self {
+            queue: Worklist::default(),
+            endpoints: Vec::new(),
+            era: 1,
+            set_up: 0,
+        };
+        for index in 0..graph.edge_count() {
+            class.reset(graph, GraphEdge::new(index));
+        }
+        class
+    }
+
+    /// Prepares a run that starts at `since`. The edges that existed then
+    /// are set up, because the class was told of each creation before it;
+    /// any later edge is set up when its creation is passed on, even if undo
+    /// left the state of an older edge at its index.
+    pub(super) fn start_run<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, since: Mark) {
+        let created = graph
+            .changes_since(since)
+            .filter(|change| matches!(change, GraphChange::EdgeCreated { .. }))
+            .count();
+        self.set_up = graph.edge_count() - created;
+    }
+
+    /// Starts a new era, after which every endpoint checks its residues
+    /// before trusting them. The engine calls this when the graph may have
+    /// changed in ways the class was not told of.
+    pub(super) fn distrust_supports(&mut self) {
+        self.era += 1;
+    }
+
+    /// Drops all queued work.
+    pub(super) fn clear(&mut self) {
+        while let Some(index) = self.queue.pop() {
+            let options = self.endpoints[index].pending.len();
+            self.endpoints[index].pending = Bitset::new(options);
+        }
+    }
+
+    /// Sets up both endpoints of `edge`, which is new or reuses the index of
+    /// an edge that undo released, and queues them if the edge is live.
+    fn reset<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge) {
+        self.set_up = self.set_up.max(edge.index() + 1);
+        for side in [Side::First, Side::Second] {
+            let index = endpoint_index(edge, side);
+            let endpoint = Endpoint::new(graph, edge, side);
+            match self.endpoints.get_mut(index) {
+                Some(slot) => *slot = endpoint,
+                None => {
+                    assert_eq!(
+                        index,
+                        self.endpoints.len(),
+                        "edge projection is told of every created edge"
+                    );
+                    self.endpoints.push(endpoint);
+                }
+            }
+            if graph.is_live(edge) {
+                self.queue.push(index);
+            }
+        }
+    }
+
+    /// Marks `option` of the other node as pending at the endpoint numbered
+    /// `index`, and queues it, if the endpoint is set up.
+    ///
+    /// The engine passes on changes oldest first but against the graph after
+    /// all of them, so a removal can reach an edge created after it. That
+    /// edge's creation, passed on later, sets up its endpoints and queues a
+    /// revision of every option, so the mark is skipped. Acting on it would
+    /// queue the endpoint early, and after an undo the queue order, and with
+    /// it the result, would depend on what ran before (D18).
+    fn mark_pending(&mut self, index: usize, option: usize) {
+        let (edge, _) = endpoint_at(index);
+        if edge.index() < self.set_up {
+            self.endpoints[index].pending.insert(option);
+            self.queue.push(index);
+        }
+    }
+
+    /// Revises the endpoint numbered `index` if its edge is live: every
+    /// option if it is not verified in this era, and otherwise the options
+    /// whose residue is pending. Afterwards it is verified in this era.
+    fn revise<C: Cost, Obs: Observer<C>>(
+        &mut self,
+        graph: &mut WorkingGraph<'_, C, Obs>,
+        index: usize,
+    ) -> Result<(), Wipeout> {
+        let (edge, side) = endpoint_at(index);
+        let endpoint = &mut self.endpoints[index];
+        let options = endpoint.pending.len();
+        let pending = std::mem::replace(&mut endpoint.pending, Bitset::new(options));
+        if !graph.is_live(edge) {
+            return Ok(());
+        }
+        let scope = if endpoint.verified == self.era {
+            Scope::Pending(&pending)
+        } else {
+            Scope::Unsupported
+        };
+        let removed = match side {
+            Side::First => revise_oriented::<_, _, AtFirst>(graph, edge, endpoint, scope),
+            Side::Second => revise_oriented::<_, _, AtSecond>(graph, edge, endpoint, scope),
+        };
+        endpoint.verified = self.era;
+        let node = graph.endpoint(edge, side);
+        if graph.domain(node).count() == 0 {
+            return Err(Wipeout { node });
+        }
+        for option in removed {
+            for entry in graph.adjacent(node) {
+                self.mark_pending(endpoint_index(entry.edge, entry.side.other()), option);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<C: Cost> PropagatorClass<C> for EdgeProjection {
+    /// Marks a removed option as pending at the far endpoint of each live
+    /// edge of its node. Marks an extended option as pending at the far
+    /// endpoint of its edge, and has the near endpoint, whose option lost its
+    /// support, check every residue. Sets up and queues a created edge.
+    fn notify<Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, change: GraphChange) {
+        match change {
+            GraphChange::OptionRemoved { node, option } => {
+                for entry in graph.adjacent(node) {
+                    self.mark_pending(endpoint_index(entry.edge, entry.side.other()), option);
+                }
+            }
+            GraphChange::EdgeExtended { edge, side, option } => {
+                if graph.is_live(edge) {
+                    self.mark_pending(endpoint_index(edge, side.other()), option);
+                    let index = endpoint_index(edge, side);
+                    self.endpoints[index].verified = 0;
+                    self.queue.push(index);
+                }
+            }
+            GraphChange::EdgeCreated { edge } => self.reset(graph, edge),
+            // A projection only lowers the edge's costs, and a disconnected
+            // edge is not revised.
+            GraphChange::EdgeProjected { .. } | GraphChange::EdgeDisconnected { .. } => {}
+        }
+    }
+
+    /// Revises the next queued endpoint.
+    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, _top: C) -> Result<bool, Wipeout> {
+        let Some(index) = self.queue.pop() else {
+            return Ok(false);
+        };
+        self.revise(graph, index)?;
+        Ok(true)
+    }
+}
+
+/// The options of an endpoint whose support a revision looks for again.
+#[derive(Debug, Clone, Copy)]
+enum Scope<'p> {
+    /// Those whose residue is in this pending set.
+    Pending(&'p Bitset),
+    /// Those whose residue no longer supports them.
+    Unsupported,
+}
+
+/// Finds a new support for each live option of the endpoint `O` of `edge`
+/// in `scope`. Moves the least cost with the other node's live options into
+/// the option's unary cost and records the lowest option at that cost as
+/// its residue, or removes the option if every such cost is ∞. Returns the
+/// removed options.
+fn revise_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
+    graph: &mut WorkingGraph<'_, C, Obs>,
+    edge: GraphEdge,
+    endpoint: &mut Endpoint,
+    scope: Scope<'_>,
+) -> Vec<usize> {
+    let node = graph.endpoint(edge, O::SIDE);
+    let partner = graph.endpoint(edge, O::SIDE.other());
+    let mut removed = Vec::new();
+    for own in 0..graph.domain(node).len() {
+        if !graph.domain(node).contains(own) {
+            continue;
+        }
+        let residue = endpoint.residues[own];
+        let is_in_scope = match scope {
+            Scope::Pending(pending) => pending.contains(residue),
+            Scope::Unsupported => !is_support::<_, _, O>(graph, edge, own, residue),
+        };
+        if !is_in_scope {
+            continue;
+        }
+        match least_cost::<_, _, O>(graph, edge, own, partner) {
+            Some((support, least)) => {
+                graph.project_edge(edge, O::SIDE, own, at_least_zero(least));
+                endpoint.residues[own] = support;
+            }
+            None => {
+                graph.remove_option(node, own, Reason::InfiniteSupport { edge });
+                removed.push(own);
+            }
+        }
+    }
+    removed
+}
+
+/// Returns whether `other`, an option of the far node of `edge`, is live and
+/// supports `own` at the endpoint `O`: whether their reparametrised cost is
+/// zero. On f64 a cost a rounding error below zero counts as zero.
+fn is_support<C: Cost, Obs: Observer<C>, O: Orientation>(
+    graph: &WorkingGraph<'_, C, Obs>,
+    edge: GraphEdge,
+    own: usize,
+    other: usize,
+) -> bool {
+    let partner = graph.endpoint(edge, O::SIDE.other());
+    if !graph.domain(partner).contains(other) {
+        return false;
+    }
+    let cost = graph.reparametrised::<O>(edge).cost(own, other);
+    !cost.is_infinite() && cost <= C::ZERO
+}
+
+/// Returns the lowest live option of `partner` at the least finite cost with
+/// `own` across `edge`, read from the endpoint `O`, and that cost, or `None`
+/// if every such cost is ∞.
+fn least_cost<C: Cost, Obs: Observer<C>, O: Orientation>(
+    graph: &WorkingGraph<'_, C, Obs>,
+    edge: GraphEdge,
+    own: usize,
+    partner: NodeId,
+) -> Option<(usize, C)> {
+    let matrix = graph.reparametrised::<O>(edge);
+    let mut least: Option<(usize, C)> = None;
+    for other in graph.domain(partner).iter() {
+        let cost = matrix.cost(own, other);
+        if !cost.is_infinite() && least.is_none_or(|(_, lowest)| cost < lowest) {
+            least = Some((other, cost));
+        }
+    }
+    least
+}
