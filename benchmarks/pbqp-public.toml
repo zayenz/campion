@@ -1,0 +1,53 @@
+# Small public pairwise instances for depth-first branch and bound, pbqp.dfs_bab.
+#
+# campion-bench fetches each file into target/bench-cache, which is ignored, and
+# checks its sha256 there. The files are never committed (D11 in the brief of
+# .zdev/pbqp). Each URL pins a commit, so its checksum stays valid.
+#
+# - toulbar2 (MIT licence, https://github.com/toulbar2/toulbar2), commit e411fc6:
+#   two CELAR radio link frequency assignment subproblems from cover/ and a
+#   warehouse location instance from validation/default/. Most other small
+#   instances there are not pairwise, or have an upper bound that their costs
+#   can reach, which the reader refuses. CELAR6-SUB1, cap131 and example read,
+#   but pbqp.dfs_bab does not prove them within the limit, so they are left out
+#   until it does; toulbar2 proves each in under 4 seconds.
+# - pbqp-papa (MIT licence, https://github.com/Maxopoly/pbqp-papa), commit
+#   b50d87a: two libFirm register allocation graphs from test/testData/.
+#
+# The optima are those that both pbqp.dfs_bab and toulbar2 proved when
+# benchmarks/toulbar2_crosscheck.py was added. CELAR6-SUB0's 159 is also the
+# published optimum. `just crosscheck-toulbar2` compares the two solvers on
+# these instances.
+
+solver = "pbqp.dfs_bab"
+time_limit_seconds = 60
+
+[[instance]]
+name = "CELAR6-SUB0.wcsp"
+sha256 = "ac7e295bc2a917e73de3727a96ffb642c05b4e256acebd330bae75605a613dd7"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR6-SUB0.wcsp" }
+known = { optimum = "159" }
+
+[[instance]]
+name = "CELAR7-SUB0.wcsp"
+sha256 = "f95940d8274cdb8ed6542b8572a483ddef3b8f5e4e6cba9582a670788a2d94f0"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR7-SUB0.wcsp" }
+known = { optimum = "10310" }
+
+[[instance]]
+name = "warehouse.wcsp"
+sha256 = "4d821b95c20538ca416b7701fb4fa74117af8da69e7e5eea9b4cd163dca6ecd4"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/warehouse.wcsp" }
+known = { optimum = "328" }
+
+[[instance]]
+name = "smallLibfirmGraph.json"
+sha256 = "a32ef387cfd35dcc896cbbbbff39b8be89c1043f664611a3fdf08bb6fa0157f3"
+source = { url = "https://raw.githubusercontent.com/Maxopoly/pbqp-papa/b50d87a070d89dedf8f1cd544c0dd1a711a810d5/test/testData/smallLibfirmGraph.json" }
+known = { optimum = "0" }
+
+[[instance]]
+name = "problematic.json"
+sha256 = "e1dc6625be37408f097092e4717e6af33b12b37fe14f10d1a9420c4701a63f0b"
+source = { url = "https://raw.githubusercontent.com/Maxopoly/pbqp-papa/b50d87a070d89dedf8f1cd544c0dd1a711a810d5/test/testData/problematic.json" }
+known = { optimum = "0" }

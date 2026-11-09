@@ -4,6 +4,7 @@
 //! benchmark run of a solver behave alike.
 
 use std::fmt::Display;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -14,8 +15,10 @@ use campion_graph::runner::{
     StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
+use campion_pbqp::Instance;
+use campion_pbqp::formats::{cfn, pbqp, wcsp};
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
-use campion_runner::{Adapter, CostValue, RunRecord, run};
+use campion_runner::{Adapter, CostValue, RunRecord, read, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
@@ -62,6 +65,8 @@ enum PbqpCommand {
     /// Solve an instance by trying every assignment
     #[command(after_help = EXIT_CODES)]
     Solve(SolveArgs),
+    /// Write an instance in another format, so that other solvers can read it
+    Convert(ConvertArgs),
 }
 
 #[derive(Subcommand)]
@@ -126,6 +131,17 @@ struct SolveArgs {
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Args)]
+struct ConvertArgs {
+    /// The instance file, in any format that `solve` reads
+    instance: PathBuf,
+
+    /// The file to write. Its extension chooses the format: `.cfn`, `.wcsp` or
+    /// `.pbqp`. Nothing is written if the format cannot hold the instance:
+    /// `.wcsp` holds only non-negative integer costs, with no decimal scale
+    output: PathBuf,
 }
 
 #[derive(Args)]
@@ -346,6 +362,15 @@ fn main() -> ExitCode {
             PbqpAlgorithm::RnEarlyRatio => solve(&Heuristic::<i64>::RN_EARLY_RATIO, &args.instance, args.json),
             PbqpAlgorithm::DfsBab => solve(&Exact::<i64>::DFS_BAB, &args.instance, args.json),
         },
+        Family::Pbqp {
+            command: PbqpCommand::Convert(args),
+        } => match convert(&args.instance, &args.output) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::from(ERROR_EXIT)
+            }
+        },
         Family::Graph {
             command: GraphCommand::SpanningForest(args),
         } => match args.algorithm {
@@ -442,6 +467,23 @@ where
         print_summary(&record);
     }
     exit_code(record.status)
+}
+
+/// Reads `instance` with `i64` costs, as `solve` does, and writes it to
+/// `output` in the format of its extension.
+fn convert(instance: &Path, output: &Path) -> Result<(), String> {
+    // Every adapter of the family reads the same formats.
+    let instance: Instance<i64> = read(&BruteForce::<i64>::default(), instance).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    let written = match output.extension().and_then(|extension| extension.to_str()) {
+        Some("cfn") => cfn::write(&instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("wcsp") => wcsp::write(&instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("pbqp") => pbqp::write(&instance, &mut bytes).map_err(|error| error.to_string()),
+        _ => Err("the output must end in .cfn, .wcsp or .pbqp".to_owned()),
+    };
+    let cannot_write = |reason: String| format!("cannot write {}: {reason}", output.display());
+    written.map_err(cannot_write)?;
+    fs::write(output, bytes).map_err(|error| cannot_write(error.to_string()))
 }
 
 fn print_summary<T: Display>(record: &RunRecord<Vec<T>>) {

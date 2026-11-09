@@ -29,6 +29,9 @@ dev = [
     { name = "ruff" },
     { name = "ty" },
 ]
+toulbar2 = [
+    { name = "pytoulbar2" },
+]
 
 [package.metadata]
 requires-dist = [{ name = "numpy", specifier = ">=2" }]
@@ -46,6 +49,7 @@ dev = [
     { name = "ruff", specifier = "==0.17.3" },
     { name = "ty", specifier = "==0.0.97" },
 ]
+toulbar2 = [{ name = "pytoulbar2", specifier = ">=1.4.0.1" }]
 
 [[package]]
 name = "clang-format"
@@ -331,6 +335,29 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/79/42/bb4641652e58dedeac2ec51abc1f8cae4fee4ec63899a0999016229a0f2a/pytest-9.2.0.tar.gz", hash = "sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b", size = 1797555, upload-time = "2026-10-27T21:30:20.728Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/39/1f5d8c8877a0fa327db959c19341d4be61660de1ab6b7391f9eb805bcd67/pytest-9.2.0-py3-none-any.whl", hash = "sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588", size = 411776, upload-time = "2026-10-27T21:30:19.131Z" },
+]
+
+[[package]]
+name = "pytoulbar2"
+version = "1.4.0.1"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1c/bb/8f42ce9336280dc2ffed1b0356397bedd636bb2cb300e0c373c79edb434a/pytoulbar2-1.4.0.1-cp311-cp311-macosx_14_0_arm64.whl", hash = "sha256:930ac10c7be22251e5fb85b9f4c616731daa49e843614338a16d7b4c6e7a3177", size = 2779297, upload-time = "2026-09-28T16:52:41.737Z" },
+    { url = "https://files.pythonhosted.org/packages/43/14/c71c5225b8d4ffe767844abc2b74a36d83e565970dbfa540ffa06b221044/pytoulbar2-1.4.0.1-cp311-cp311-macosx_15_0_x86_64.whl", hash = "sha256:3c517f63c07178a0797610659d40fab3a8b22e5230ce2138331d674d0a83c72f", size = 3061876, upload-time = "2026-09-28T16:52:44.32Z" },
+    { url = "https://files.pythonhosted.org/packages/24/e6/4396e17bda90d25a878dcad44a37a1fb853c95fc307916f01ac06ac15e27/pytoulbar2-1.4.0.1-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4789f44fd848d700d3cd5984b2460f69e3582c7e963bf38aa7d150602e7498de", size = 15779194, upload-time = "2026-09-28T16:52:46.033Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/d0/4ede4985f694f4eb163ef27f0b177b2cc20f4cea88cd9b8fca0165c40935/pytoulbar2-1.4.0.1-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:623aa6fa64158085ddd288c2e3ac2a20d4dd01dbeb97d002c715d1fa57bef3f0", size = 16198199, upload-time = "2026-09-28T16:52:48.43Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/cf/414dd704fe982f7f3b0aa10df5d4086e62632cc264c2d36fadba07d4731f/pytoulbar2-1.4.0.1-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:843f76ffea6b9be02020fc3dce481214a58f4adaf3b449894f8c8066f72998bd", size = 2783822, upload-time = "2026-09-28T16:52:50.833Z" },
+    { url = "https://files.pythonhosted.org/packages/64/f2/66d54f7e772444b07a6e27d2f9f81150ef6132b287510dd2c9dcd1359fe4/pytoulbar2-1.4.0.1-cp312-cp312-macosx_15_0_x86_64.whl", hash = "sha256:98455a0600d2784fbde5bac21bf690d8d3d3b5187edf4d3f5778992cd4471573", size = 3068552, upload-time = "2026-09-28T16:52:52.65Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/b5/3754b352089396c66b0aeb45a7aa5ce0b8bb632d4de88ceecb924c1359a1/pytoulbar2-1.4.0.1-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:d58ea4b89c13a3f9c8661a35c993c1ec19add00a63bb57b5fc5c9b4024cfdca4", size = 15781490, upload-time = "2026-09-28T16:52:54.3Z" },
+    { url = "https://files.pythonhosted.org/packages/75/97/06023058d0d61c2fa249f442268c339381a43d216bc61da5aa3291b9bf80/pytoulbar2-1.4.0.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b46930c10cf439682bd7a73e16e8f7a4aeda5ca1a6e173f6b6e64cd6e012e812", size = 16208429, upload-time = "2026-09-28T16:52:57.289Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/c1/b8fb4a19d789c6adca411e1dba56035164b4b59c08cc09bf8e1828bc59a6/pytoulbar2-1.4.0.1-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:4d15e6fe0c939893ee4534019f4f14576e035d7f87d5e422efdfdc605d3f546a", size = 2783825, upload-time = "2026-09-28T16:52:59.566Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/90/c2defb31c8aaee5ac27f31ee1f8a0d5f47df75de67d28b0c31e409a717fd/pytoulbar2-1.4.0.1-cp313-cp313-macosx_15_0_x86_64.whl", hash = "sha256:0b1e4c644c182004db3c811af2a116f0c56843b5bf43051784757dc717e9ae80", size = 3068724, upload-time = "2026-09-28T16:53:01.146Z" },
+    { url = "https://files.pythonhosted.org/packages/47/1c/3cf0a3e13f113c1c7bcbc21f1fd351546462da786a79f0c382912b7353d3/pytoulbar2-1.4.0.1-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:896720cca460ac204af3ecddd67d25630fa32be586344bdeef561b74c46a18ba", size = 15781369, upload-time = "2026-09-28T16:53:02.733Z" },
+    { url = "https://files.pythonhosted.org/packages/81/56/af143d9840458924894383448bf023ef482139d91d91444d9dc113fa6f9f/pytoulbar2-1.4.0.1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0413d42ea4e3cf72f263b9ab34abce83f752ba73fb86e7ec2c63957713c5c995", size = 16208484, upload-time = "2026-09-28T16:53:04.791Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/21/42b22ec60fed37944bd714f00a98a3f1892162d1967cbe0ee74a4a4e7c73/pytoulbar2-1.4.0.1-cp314-cp314-macosx_14_0_arm64.whl", hash = "sha256:fb8a0b6faa344d18dcfabf66e749639f529ef4090d423656faab87d5d6da0fce", size = 2784680, upload-time = "2026-09-28T16:53:07.008Z" },
+    { url = "https://files.pythonhosted.org/packages/35/b5/bae690b34f1cd3666e8b1a8b78207b52c3df81d823c97c0d249e92a51b9d/pytoulbar2-1.4.0.1-cp314-cp314-macosx_15_0_x86_64.whl", hash = "sha256:37303780751ce1c011115bcfa8bd0cbee0c2d217d2d68b212c2357d7e0a61688", size = 3070023, upload-time = "2026-09-28T16:53:08.636Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/ad/44bdbeb0ffe939b8486b077b3c6c65cc3ec65c7a90537a976320bafffc24/pytoulbar2-1.4.0.1-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f5aef92106cc2c114ab9ac2fe98b9e95d3c5cd403b9743d6db9fe95502b2c561", size = 15783002, upload-time = "2026-09-28T16:53:10.443Z" },
+    { url = "https://files.pythonhosted.org/packages/42/63/9600b6cad38e3f002594f56ee5b243e444064cf51b1157b2e6c9539ff325/pytoulbar2-1.4.0.1-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:217fa45bff9747bc1c3147220cf784301aa9fc8d4943100a11fc7b2932351805", size = 16209166, upload-time = "2026-09-28T16:53:12.645Z" },
 ]
 
 [[package]]

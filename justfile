@@ -44,6 +44,11 @@ crosscheck:
     cargo build --release --locked -p campion-cli -p campion-bench
     uv run --locked --isolated --only-group crosscheck python benchmarks/crosscheck.py target/release/campion target/release/campion-bench
 
+# Compare the exact PBQP solver with toulbar2 on the dfs-bab and public manifests' instances.
+crosscheck-toulbar2:
+    cargo build --release --locked -p campion-cli -p campion-bench
+    uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_crosscheck.py target/release/campion target/release/campion-bench benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-public.toml
+
 # Build the Python extension in place and check the Python package.
 python: python-env
     uv run --locked --no-sync maturin develop --locked

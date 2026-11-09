@@ -266,7 +266,10 @@ One changelog has a section per family.
   solvers run as subprocesses, such as toulbar2 or CP-SAT and MIP encodings,
   and proof checking with VeriPB or CakePB. `just crosscheck` compares every
   graph command with NetworkX or SciPy on the graph manifests' instances,
-  through the optional `crosscheck` dependency group.
+  through the optional `crosscheck` dependency group. `just crosscheck-toulbar2`
+  compares the exact PBQP solver with toulbar2 on generated and public
+  instances, through the optional `toulbar2` dependency group, and prints the
+  solve times of both.
 
 ## Benchmarking
 

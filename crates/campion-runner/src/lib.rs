@@ -60,13 +60,7 @@ pub trait Adapter {
 
 /// Runs the adapter's solver on the instance file at `path`.
 pub fn run<A: Adapter>(adapter: &A, path: &Path, limits: Limits) -> Result<RunRecord<A::Assignment>, RunError> {
-    let file = input::open(path)?;
-    let instance = adapter
-        .read(&file.format, &file.bytes)
-        .map_err(|source| RunError::Read {
-            path: path.to_owned(),
-            source,
-        })?;
+    let (file, instance) = open_and_read(adapter, path)?;
     let digits = adapter.digits(&instance);
     let report = adapter.solve(&instance, limits).map_err(|source| RunError::Solve {
         path: path.to_owned(),
@@ -76,7 +70,24 @@ pub fn run<A: Adapter>(adapter: &A, path: &Path, limits: Limits) -> Result<RunRe
     Ok(RunRecord::new(identity, adapter.solver(), limits, digits, report))
 }
 
-/// The reason [`run`] returned no record.
+/// Reads the instance file at `path` with the adapter's reader, as [`run`]
+/// does, without solving it.
+pub fn read<A: Adapter>(adapter: &A, path: &Path) -> Result<A::Instance, RunError> {
+    Ok(open_and_read(adapter, path)?.1)
+}
+
+fn open_and_read<A: Adapter>(adapter: &A, path: &Path) -> Result<(input::InstanceFile, A::Instance), RunError> {
+    let file = input::open(path)?;
+    let instance = adapter
+        .read(&file.format, &file.bytes)
+        .map_err(|source| RunError::Read {
+            path: path.to_owned(),
+            source,
+        })?;
+    Ok((file, instance))
+}
+
+/// The reason [`run`] or [`read`] returned nothing.
 #[derive(Debug)]
 pub enum RunError {
     /// The file could not be opened or read.

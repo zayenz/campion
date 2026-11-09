@@ -40,6 +40,9 @@ dev = [
     "ruff==0.17.3",
     "ty==0.0.97",
 ]
+toulbar2 = [
+    "pytoulbar2>=1.4.0.1",
+]
 
 [tool.maturin]
 manifest-path = "bindings/python/Cargo.toml"

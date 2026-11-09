@@ -1,0 +1,117 @@
+//! Runs `campion pbqp convert` and reads what it writes.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use campion_core::SolutionChecker;
+use campion_pbqp::formats::{cfn, pbqp, wcsp};
+use campion_pbqp::{Instance, NodeId};
+
+const ERROR_EXIT: i32 = 1;
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../campion-pbqp/tests/fixtures")
+        .join(name)
+}
+
+fn output(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+fn convert(instance: &Path, output: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["pbqp", "convert"])
+        .arg(instance)
+        .arg(output)
+        .output()
+        .unwrap()
+}
+
+fn read(path: &Path) -> Instance<i64> {
+    let bytes = std::fs::read(path).unwrap();
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some("cfn") => cfn::read(&bytes).unwrap(),
+        Some("wcsp") => wcsp::read(&bytes).unwrap(),
+        Some("pbqp") => pbqp::read(&bytes).unwrap(),
+        other => panic!("no reader for {other:?}"),
+    }
+}
+
+/// Returns every assignment of the instance.
+fn assignments(instance: &Instance<i64>) -> Vec<Vec<usize>> {
+    (0..instance.node_count()).fold(vec![vec![]], |partial, node| {
+        let options = instance.domain_size(NodeId::new(node));
+        partial
+            .into_iter()
+            .flat_map(|prefix| (0..options).map(move |option| [prefix.clone(), vec![option]].concat()))
+            .collect()
+    })
+}
+
+/// Asserts that every assignment has the same real cost in both instances, or
+/// is infeasible in both.
+fn assert_same_costs(original: &Instance<i64>, written: &Instance<i64>) {
+    assert!(written.digits() >= original.digits());
+    let scale = 10_i64.pow(written.digits() - original.digits());
+    let all = assignments(original);
+    assert!(all.len() > 1);
+    for assignment in all {
+        let expected = original.recompute_cost(&assignment).ok().map(|cost| cost * scale);
+        assert_eq!(written.recompute_cost(&assignment).ok(), expected, "{assignment:?}");
+    }
+}
+
+#[test]
+fn writes_each_format_with_the_same_costs() {
+    let cases = [
+        ("tiny.wcsp", "tiny-wcsp.cfn"),
+        ("tiny.wcsp", "tiny-wcsp.wcsp"),
+        ("tiny.wcsp", "tiny-wcsp.pbqp"),
+        ("tiny.cfn", "tiny-cfn.cfn"),
+        ("tiny.pbqp.gz", "tiny-pbqp.cfn"),
+        ("tiny-papa.json", "tiny-papa.cfn"),
+        ("tiny.uai", "tiny-uai.cfn"),
+    ];
+    for (source, target) in cases {
+        let (source, target) = (fixture(source), output(target));
+        let result = convert(&source, &target);
+
+        assert_eq!(
+            result.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(result.stdout.is_empty());
+        let original = campion_runner::read(&campion_pbqp::runner::BruteForce::<i64>::default(), &source).unwrap();
+        assert_same_costs(&original, &read(&target));
+    }
+}
+
+#[test]
+fn a_format_that_cannot_hold_the_instance_reports_the_writer_error() {
+    let target = output("refused.wcsp");
+    let _ = std::fs::remove_file(&target);
+
+    // tiny.cfn has negative costs and a decimal scale, neither of which .wcsp holds.
+    let result = convert(&fixture("tiny.cfn"), &target);
+
+    assert_eq!(result.status.code(), Some(ERROR_EXIT));
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.starts_with("error: cannot write"), "{error}");
+    assert!(
+        error.contains("a .wcsp file cannot record a scale of 6 digits"),
+        "{error}"
+    );
+    assert!(!target.exists());
+}
+
+#[test]
+fn an_unknown_output_format_is_an_error() {
+    let result = convert(&fixture("tiny.pbqp"), &output("tiny.txt"));
+
+    assert_eq!(result.status.code(), Some(ERROR_EXIT));
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("the output must end in .cfn, .wcsp or .pbqp"), "{error}");
+}

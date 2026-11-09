@@ -1,0 +1,163 @@
+"""Cross-checks Campion's exact PBQP solver against toulbar2.
+
+This is an opt-in Tier 2 check in docs/architecture.md, and the differential test of D9
+in the brief of .zdev/pbqp. For every instance of the manifests it is given, it runs
+`campion-bench`, which solves the instance with the manifest's solver and time limit,
+converts the instance with `campion pbqp convert`, and solves that with toulbar2
+through `pytoulbar2` under the same limit. The conversion writes `.cfn`, which holds
+negative costs, or `.wcsp` when the `.cfn` writer refuses the instance's labels, as it
+does for the duplicate option labels of the instruction-selection generator. It prints one line per instance
+with both solve times, which form the gap baseline, and the optimum.
+
+Usage: python toulbar2_crosscheck.py CAMPION CAMPION_BENCH MANIFEST... `just
+crosscheck-toulbar2` runs it with the optional `toulbar2` dependency group, on
+benchmarks/pbqp-dfs-bab.toml and benchmarks/pbqp-public.toml.
+
+An instance passes only when both solvers prove the same optimum, or both prove it
+infeasible. It is reported as:
+
+- `ok` when they agree;
+- `MISMATCH` when both prove a result and the results differ;
+- `UNPROVEN` when either solver stops at the limit without a proof, whatever it
+  found. The line names the solver and shows the best cost found so far;
+- `INEXACT` when toulbar2's costs are too large for its floats to hold them at the
+  instance's decimal places, so neither its cost nor its proof can be compared exactly.
+
+The script exits with 1 unless every instance is `ok`. Both solvers report costs at
+the instance's scale: an i64 instance stores costs times 10 to its digits, and the
+`.cfn` file carries those digits as its decimal places, while a `.wcsp` file holds only
+instances without digits. pytoulbar2 reports costs as floats, which are exact at those
+decimal places only while the float spacing at the cost's magnitude is finer than one
+decimal step; beyond that the script reports `INEXACT` instead of comparing.
+Campion's limit is wall-clock time and toulbar2's is CPU time, in whole seconds; both
+times exclude reading the file.
+"""
+
+import json
+import math
+import subprocess
+import sys
+import time
+import tomllib
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+CACHE = Path("target/bench-cache")
+CONVERTED = Path("target/toulbar2-crosscheck")
+
+
+def toulbar2(path: Path, limit: int) -> dict[str, Any]:
+    """Solves a `.cfn` or `.wcsp` file in this process and returns the best cost found, or None,
+    its lower and upper bounds, and the seconds the solve took. All costs are pytoulbar2's floats."""
+    import pytoulbar2
+
+    problem = pytoulbar2.CFN()
+    problem.Read(str(path))
+    start = time.perf_counter()
+    result = problem.Solve(timeLimit=limit)
+    seconds = time.perf_counter() - start
+    return {
+        "cost": None if result is None else result[1],
+        "lower": problem.GetDDualBound(),
+        "upper": problem.GetUB(),
+        "seconds": seconds,
+    }
+
+
+def run_toulbar2(path: Path, limit: int) -> dict[str, Any]:
+    """Runs `toulbar2` in a child process, because toulbar2 keeps global state."""
+    child = subprocess.run(
+        [sys.executable, "-I", __file__, "--toulbar2", str(path), str(limit)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(child.stdout.splitlines()[-1])
+
+
+def convert(binary: str, instance: Path, name: str) -> Path:
+    """Writes the instance for toulbar2 as `.cfn`, or as `.wcsp` if `.cfn` refuses it."""
+    errors = []
+    for suffix in (".cfn", ".wcsp"):
+        converted = CONVERTED / (name + suffix)
+        result = subprocess.run(
+            [binary, "pbqp", "convert", str(instance), str(converted)], check=False, capture_output=True, text=True
+        )
+        if result.returncode == 0:
+            return converted
+        errors.append(result.stderr.strip())
+    raise SystemExit("; ".join(errors))
+
+
+def campion_result(record: dict[str, Any]) -> dict[str, Any]:
+    """Returns the cost, at the instance's scale, whether the run proved it, and the
+    seconds of a campion-bench record."""
+    run = record["run"]
+    solution = run["solution"]
+    return {
+        "cost": None if solution is None else Decimal(solution["cost"]).scaleb(-run["costs"]["digits"]),
+        "proved": run["status"] in ("optimal", "infeasible"),
+        "seconds": run["statistics"]["elapsed_seconds"],
+    }
+
+
+def exact(value: float, digits: int) -> bool:
+    """Whether a float that toulbar2 converted from an integer count of decimal steps
+    identifies that count: its spacing must be finer than one step of 10 to the -digits.
+    Infinite bounds are exact."""
+    return math.isinf(value) or Decimal(math.ulp(value)) < Decimal(1).scaleb(-digits)
+
+
+def verdict(ours: dict[str, Any], theirs: dict[str, Any], digits: int) -> tuple[str, str]:
+    """Returns the verdict and the optimum, or what each solver found."""
+    floats = [value for value in (theirs["cost"], theirs["lower"], theirs["upper"]) if value is not None]
+    if not all(exact(value, digits) for value in floats):
+        return "INEXACT", f"toulbar2 costs {floats} cannot hold {digits} decimal places exactly"
+    # Each float is then within half a step of its exact cost, so rounding recovers it,
+    # and comparing the bounds compares their exact costs. The search proves its result
+    # when the lower bound meets the upper bound, which is the best cost found, or the
+    # file's bound when there is no solution.
+    theirs_cost = None if theirs["cost"] is None else round(Decimal(theirs["cost"]), digits)
+    theirs = theirs | {"proved": theirs["lower"] >= theirs["upper"]}
+    shown = "infeasible" if ours["cost"] is None else str(ours["cost"])
+    unproven = [name for name, result in (("campion", ours), ("toulbar2", theirs)) if not result["proved"]]
+    if unproven:
+        return "UNPROVEN", f"{' and '.join(unproven)} unproven: campion {ours['cost']}, toulbar2 {theirs_cost}"
+    if ours["cost"] != theirs_cost:
+        return "MISMATCH", f"campion {ours['cost']} != toulbar2 {theirs_cost}"
+    return "ok", shown
+
+
+def main(binary: str, bench: str, *manifests: str) -> int:
+    if not manifests:
+        raise SystemExit("no manifests to compare")
+    CONVERTED.mkdir(parents=True, exist_ok=True)
+    failures = 0
+    print(f"{'verdict':8} {'instance':24} {'as':5} {'limit':>5} {'campion':>9} {'toulbar2':>9}  optimum", flush=True)
+    for manifest in map(Path, manifests):
+        spec = tomllib.loads(manifest.read_text())
+        limit = spec["time_limit_seconds"]
+        bench_run = subprocess.run([bench, str(manifest)], check=True, capture_output=True, text=True)
+        records = {record["name"]: record for record in map(json.loads, bench_run.stdout.splitlines())}
+        for entry in spec["instance"]:
+            record = records[entry["name"]]
+            converted = convert(binary, CACHE / f"{entry['sha256']}-{entry['name']}", entry["name"])
+            ours = campion_result(record)
+            theirs = run_toulbar2(converted, limit)
+            outcome, optimum = verdict(ours, theirs, record["run"]["costs"]["digits"])
+            failures += outcome != "ok"
+            print(
+                f"{outcome:8} {entry['name']:24} {converted.suffix:5} {limit:>4}s {ours['seconds']:>8.3f}s {theirs['seconds']:>8.3f}s"
+                f"  {optimum}",
+                flush=True,
+            )
+    print(f"{failures} failures")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--toulbar2"]:
+        print(json.dumps(toulbar2(Path(sys.argv[2]), int(sys.argv[3]))))
+    else:
+        sys.exit(main(*sys.argv[1:]))
