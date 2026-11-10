@@ -3,9 +3,10 @@
 #
 # The instances, URLs, checksums, known optima and time limit are those of
 # pbqp-gap.toml, so that the results of pbqp.dfs_bab and pbqp.dfs_bab_fdac
-# compare. Keep it in step with pbqp-gap.toml and pbqp-gap-wdeg.toml.
-# pbqp.dfs_bab_fdac is a benchmark id, not a registered algorithm. To measure
-# it, cross-check its optima and compare it with toulbar2's bare FDAC* search:
+# compare. Keep it in step with pbqp-gap.toml, pbqp-gap-wdeg.toml and
+# pbqp-gap-edac.toml. pbqp.dfs_bab_fdac is a benchmark id, not a registered
+# algorithm. To measure it, cross-check its optima and compare it with
+# toulbar2's bare FDAC* search:
 #
 #   just bench benchmarks/pbqp-gap-fdac.toml
 #   just crosscheck-toulbar2 benchmarks/pbqp-gap-fdac.toml

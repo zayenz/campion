@@ -179,9 +179,9 @@ ordering. The two solvers may count nodes differently, so this is
 approximate.
 
 Weighted-degree and last-conflict ordering is now available as the
-benchmark configuration `pbqp.dfs_bab_wdeg`, and FDAC as `pbqp.dfs_bab_fdac`,
-both described below. The rest of the stage adds EDAC, and picks the default
-configuration by measurement.
+benchmark configuration `pbqp.dfs_bab_wdeg`, FDAC as `pbqp.dfs_bab_fdac` and
+EDAC as `pbqp.dfs_bab_edac`, all described below. The rest of the stage picks
+the default configuration by measurement.
 
 ## Weighted-degree ordering
 
@@ -233,4 +233,43 @@ just toulbar2-reference benchmarks/pbqp-gap.toml --lc-level 3 --configuration ba
 ```
 
 The last command measures toulbar2's plain depth-first search with FDAC*, the
+closest toulbar2 configuration.
+
+## EDAC
+
+`exact::Config::DFS_BAB_EDAC`, with the id `pbqp.dfs_bab_edac` in run records,
+is `pbqp.dfs_bab` with EDAC (`exact::Consistency::Edac`) in place of AC*. EDAC
+is FDAC plus existential arc consistency: every node keeps one option of zero
+cost that has a full support on all its edges at once. When a node has no
+such option, propagation repairs it. It moves cost from the neighbours' unary
+costs through the edges into the node until every option has a full support
+on every edge. Each option that lacked one then costs more than zero, and
+unary projection moves the least of those costs into the lower bound. Take
+three nodes x₀, x₁ and y, where each x has costs `[0, 1]` and y has `[0, 0]`.
+The edge from x₀ to y costs 1 when both choose option 0, and the edge from x₁
+costs 1 when x₁ chooses 0 and y chooses 1. Every assignment costs at least 1,
+but FDAC leaves the bound at 0. EDAC repairs y and raises the bound to 1.
+
+Repairs are bounded by a budget, as in toulbar2. `pbqp.dfs_bab_edac` allows
+10,000 existential repairs per propagation run: the run at the root and the
+run after each decision. A check that finds a supported option writes nothing
+and is not counted. When a run would pass the budget, it stops making repairs
+but still finishes FDAC, so the node keeps at least the FDAC bound. The next
+run starts with the full budget again. toulbar2 instead counts rounds of its
+whole propagation loop and, after 10,000, uses FDAC for the rest of the solve,
+so node counts can differ. The rustdoc of `exact::Consistency::Edac` states
+the counted unit, the reset and the behaviour on `f64` costs.
+
+It is a benchmark id for comparing bounds, not a registered algorithm, so the
+command line and the bindings do not offer it. Its manifests list the same
+instances as those of `pbqp.dfs_bab`:
+
+```sh
+just bench benchmarks/pbqp-dfs-bab-edac.toml > target/pbqp-dfs-bab-edac.jsonl
+just bench benchmarks/pbqp-gap-edac.toml > target/pbqp-gap-edac.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-dfs-bab-edac.toml benchmarks/pbqp-gap-edac.toml
+just toulbar2-reference benchmarks/pbqp-gap.toml --lc-level 4 --configuration bare
+```
+
+The last command measures toulbar2's plain depth-first search with EDAC*, the
 closest toulbar2 configuration.

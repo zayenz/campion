@@ -134,6 +134,8 @@ impl<C> Exact<C> {
     pub const DFS_BAB_WDEG: Self = Self::named(exact::Config::DFS_BAB_WDEG);
     /// [`exact::Config::DFS_BAB_FDAC`], `pbqp.dfs_bab_fdac`.
     pub const DFS_BAB_FDAC: Self = Self::named(exact::Config::DFS_BAB_FDAC);
+    /// [`exact::Config::DFS_BAB_EDAC`], `pbqp.dfs_bab_edac`.
+    pub const DFS_BAB_EDAC: Self = Self::named(exact::Config::DFS_BAB_EDAC);
 
     const fn named(config: exact::Config) -> Self {
         Self {

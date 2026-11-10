@@ -9,9 +9,9 @@
 //! each c̃ⱼ(b) into the edge by the least amount that lets every a pay P(a),
 //! the largest P(a) − C̃(a, b), and then projects the edge's least cost with
 //! each a into c̃ᵢ(a), as edge projection would. Afterwards every live a has a
-//! full support b, with C̃(a, b) = 0 and c̃ⱼ(b) = 0. Because the extension is
-//! the least that serves, the supports that edge projection found stay
-//! supports. At the fixpoint of this class and both projections, every live
+//! full support b, with C̃(a, b) = 0 and c̃ⱼ(b) = 0. That repair lives in
+//! [`full_supports`](super::full_supports), which existential projection
+//! shares. At the fixpoint of this class and both projections, every live
 //! option at the earlier endpoint of each edge has a full support: the
 //! property Larrosa & Schiex 2003 call FDAC* (AC* together with DAC), here
 //! with NC* as the brief's NC.
@@ -27,12 +27,15 @@
 //! nodes, so the nodes this class revises fall in order, in a wave. A node at
 //! or after the last one revised in the current wave starts a new wave only
 //! if, since the wave began, an option was removed, an edge disconnected or
-//! an edge created; otherwise the class drops it. A wave revises each node at
-//! most once, and each run has at most one wave more than it has such
-//! events, so every run ends on any cost type.
+//! an edge created; otherwise the class drops it. A step of a lower class,
+//! which runs only when this class's queue is empty, also ends the wave. A
+//! wave revises each node at most once, and each run has at most one wave
+//! more than it has such events and existential repairs, so every run ends
+//! on any cost type.
 //!
 //! With exact arithmetic, as on i64, a node at or after the current one can
-//! only be queued after such an event, so the rule never drops work and a run
+//! only be queued after such an event or in a new wave after a lower class
+//! stepped, so the rule never drops work and a run
 //! to the fixpoint reaches the FDAC* closure. On f64, edge projection's
 //! repairs after an extension can round and move a hair of cost into a node
 //! after the current one. The rule then drops that node, and the result is a
@@ -46,10 +49,10 @@ use std::collections::BinaryHeap;
 
 use campion_core::Cost;
 
+use super::full_supports::give_full_supports;
 use super::{PropagatorClass, Wipeout};
 use crate::model::NodeId;
-use crate::reduction::{at_least_zero, lowest};
-use crate::working::{AtFirst, GraphChange, GraphEdge, Observer, Side, WorkingGraph};
+use crate::working::{GraphChange, GraphEdge, Observer, Side, WorkingGraph};
 
 /// The directional projection class.
 #[derive(Debug, Clone)]
@@ -84,6 +87,13 @@ impl DirectionalProjection {
         for index in self.queue.drain() {
             self.queued[index] = false;
         }
+        self.end_wave();
+    }
+
+    /// Ends the current wave, so that the next node popped starts a new one.
+    /// The engine calls it when a lower class steps, which happens only with
+    /// this class's queue empty.
+    pub(super) fn end_wave(&mut self) {
         self.floor = None;
         self.may_restart = false;
     }
@@ -164,98 +174,10 @@ impl<C: Cost> PropagatorClass<C> for DirectionalProjection {
             .map(|entry| entry.edge)
             .collect();
         for edge in earlier {
-            if revise(graph, edge, blamed) {
+            if give_full_supports(graph, edge, Side::First, blamed) {
                 self.push(graph.endpoint(edge, Side::First));
             }
         }
         Ok(true)
     }
-}
-
-/// Gives each live option a of the first endpoint i of `edge` a full support
-/// at the second endpoint j, and returns whether any option of i needed one,
-/// which raised its unary cost. Sets `blamed` to `edge` before it writes.
-///
-/// It extends j's unary costs into the edge by the [least
-/// extensions](least_extensions) that pay for the [full support
-/// costs](full_support_costs) of i's options, then projects the edge's least
-/// cost with each of those options into its unary cost, as edge projection
-/// would.
-fn revise<C: Cost, Obs: Observer<C>>(
-    graph: &mut WorkingGraph<'_, C, Obs>,
-    edge: GraphEdge,
-    blamed: &mut Option<GraphEdge>,
-) -> bool {
-    let costs = full_support_costs(graph, edge);
-    if costs.is_empty() {
-        return false;
-    }
-    let extensions = least_extensions(graph, edge, &costs);
-    *blamed = Some(edge);
-    for (other, amount) in extensions {
-        graph.extend_edge(edge, Side::Second, other, amount);
-    }
-    let second = graph.endpoint(edge, Side::Second);
-    for (own, _) in costs {
-        let matrix = graph.reparametrised::<AtFirst>(edge);
-        let least = lowest(graph.domain(second).iter().map(|other| matrix.cost(own, other)));
-        graph.project_edge(edge, Side::First, own, at_least_zero(least));
-    }
-    true
-}
-
-/// Returns each live option a of the first endpoint of `edge` whose full
-/// support costs more than zero, with that cost P(a): the least over the
-/// second endpoint's live options b of C̃(a, b) + c̃(b).
-///
-/// An option whose P(a) is ∞ is left out, as no extension can pay for it. That
-/// happens only when a stopped run dropped the work of hard propagation or
-/// the projections.
-fn full_support_costs<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge) -> Vec<(usize, C)> {
-    let (first, second) = graph.endpoints(edge);
-    let matrix = graph.reparametrised::<AtFirst>(edge);
-    let full_cost = |own, other| matrix.cost(own, other).plus(graph.unary_cost(second, other));
-    graph
-        .domain(first)
-        .iter()
-        .filter_map(|own| {
-            let cost = lowest(graph.domain(second).iter().map(|other| full_cost(own, other)));
-            (!cost.is_infinite() && cost > C::ZERO).then_some((own, cost))
-        })
-        .collect()
-}
-
-/// Returns, for each live option b of the second endpoint of `edge`, the
-/// least amount to extend c̃(b) into the edge so that every option a in
-/// `costs` can pay its full support cost P(a) from the edge: the largest
-/// P(a) − C̃(a, b) over the a with a finite C̃(a, b). Leaves out options with
-/// nothing to extend.
-///
-/// The amount never exceeds c̃(b). With exact arithmetic P(a) ≤ C̃(a, b) + c̃(b)
-/// already ensures that, but on f64 rounding alone could pass it.
-fn least_extensions<C: Cost, Obs: Observer<C>>(
-    graph: &WorkingGraph<'_, C, Obs>,
-    edge: GraphEdge,
-    costs: &[(usize, C)],
-) -> Vec<(usize, C)> {
-    let second = graph.endpoint(edge, Side::Second);
-    let matrix = graph.reparametrised::<AtFirst>(edge);
-    graph
-        .domain(second)
-        .iter()
-        .filter_map(|other| {
-            let unary = graph.unary_cost(second, other);
-            if unary.is_infinite() {
-                return None;
-            }
-            let needed = costs
-                .iter()
-                .map(|&(own, cost)| (cost, matrix.cost(own, other)))
-                .filter(|(_, edge_cost)| !edge_cost.is_infinite())
-                .map(|(cost, edge_cost)| cost.minus(edge_cost))
-                .fold(C::ZERO, |most, need| if need > most { need } else { most });
-            let amount = at_least_zero(if needed > unary { unary } else { needed });
-            (amount > C::ZERO).then_some((other, amount))
-        })
-        .collect()
 }

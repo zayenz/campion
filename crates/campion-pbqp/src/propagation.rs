@@ -12,14 +12,18 @@
 //! 4. edge projection, which moves edge costs into the unary costs, in
 //!    [`edge_projection`];
 //! 5. directional projection, which moves unary costs through the edges
-//!    towards earlier nodes in a fixed order, in [`directional_projection`].
+//!    towards earlier nodes in a fixed order, in [`directional_projection`];
+//! 6. existential projection, which gives each node an option that is fully
+//!    supported on all its edges at once, within a budget of repairs per
+//!    run, in [`existential_projection`].
 //!
 //! Classes are named for what their propagators do. The two projections
 //! together enforce what the soft-constraint literature calls AC*, and unary
 //! projection alone enforces NC*, the NC with an upper bound of Larrosa &
 //! Schiex 2004 (Definition 17), which the brief calls NC. With directional
 //! projection as well they enforce FDAC*, AC* together with directional arc
-//! consistency (Larrosa & Schiex 2003).
+//! consistency (Larrosa & Schiex 2003), and with existential projection too,
+//! EDAC* (Larrosa, de Givry, Heras & Zytnicki 2005).
 //!
 //! Each step runs one propagator of the first class with queued work, so a
 //! later class runs only when every earlier queue is empty. A global staged
@@ -29,10 +33,13 @@
 //! Like Gecode's propagators, these only remove options or move costs by
 //! EPTs, so the order they run in can change the result but not its
 //! soundness. The order is still fixed, so the same input gives the same
-//! state (D18). The queues are FIFO, except that directional projection
-//! revises the latest queued node first, as D16 allows for DAC. Running to a
-//! fixpoint is a [`Stop`] policy, not a requirement: a run that stops earlier
-//! leaves a sound, if weaker, state.
+//! state (D18). The queues are FIFO, existential projection's candidates
+//! among them, except that directional projection revises the latest queued
+//! node first, as D16 allows for DAC. Running to a fixpoint is a [`Stop`]
+//! policy, not a requirement: a run that stops earlier leaves a sound, if
+//! weaker, state. A class may also give up its own queued work for the rest
+//! of a run when its budget runs out, as existential projection does; the
+//! run still ends at a fixpoint of the other classes.
 //!
 //! Every write goes through the kernel of [`WorkingGraph`], and the engine
 //! learns about changes from the graph's forward change feed, which undo does
@@ -47,6 +54,8 @@
 
 mod directional_projection;
 mod edge_projection;
+mod existential_projection;
+mod full_supports;
 mod hard;
 mod reductions;
 mod unary_projection;
@@ -59,6 +68,7 @@ use crate::model::NodeId;
 use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
 use directional_projection::DirectionalProjection;
 use edge_projection::EdgeProjection;
+use existential_projection::ExistentialProjection;
 use hard::HardPropagation;
 use reductions::Reductions;
 pub(crate) use reductions::Rules;
@@ -114,6 +124,9 @@ pub(crate) struct Classes {
     pub(crate) edge_projection: bool,
     /// Whether directional projection runs, which needs both projections.
     pub(crate) directional_projection: bool,
+    /// The most repairs that existential projection makes in one run, if it
+    /// runs, which needs directional projection.
+    pub(crate) existential_projection: Option<u64>,
 }
 
 impl Classes {
@@ -124,6 +137,7 @@ impl Classes {
         unary_projection: false,
         edge_projection: false,
         directional_projection: false,
+        existential_projection: None,
     };
 
     /// Exact search's classes: hard propagation, R0, RE and RI, and both
@@ -138,6 +152,7 @@ impl Classes {
         unary_projection: true,
         edge_projection: true,
         directional_projection: false,
+        existential_projection: None,
     };
 }
 
@@ -158,7 +173,8 @@ pub(crate) enum Stop {
 /// How a run of the [`Engine`] ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Propagated {
-    /// No class had queued work left.
+    /// No class had queued work left. A class that ran out of its own budget
+    /// gave up its queued work, which leaves the fixpoint of the others.
     Fixpoint,
     /// The step budget ran out. The state may be weaker than the fixpoint.
     Stopped,
@@ -169,8 +185,9 @@ pub(crate) enum Propagated {
 /// The engine's queues are empty whenever [`run`](Engine::run) returns,
 /// however the run ended. Work still queued when a run stops early or wipes
 /// out is dropped, which leaves a sound state that may be weaker than the
-/// fixpoint. The engine is not trailed, and the caller may undo the graph
-/// between runs.
+/// fixpoint. Existential projection also drops its own work when it runs out
+/// of its per-run budget, and the others then run to their fixpoint. The
+/// engine is not trailed, and the caller may undo the graph between runs.
 ///
 /// Each run starts from the graph's pending changes: the caller's writes since
 /// the last run, such as several decisions, less any that undo took back.
@@ -178,10 +195,10 @@ pub(crate) enum Propagated {
 ///
 /// Between runs it keeps only edge projection's residual supports and
 /// endpoint records, the graph's history token when its last run reached a
-/// fixpoint, and the last run's [blamed edge](Engine::blamed_edge), which no
-/// run reads. A run under any other token follows an undo of delivered
-/// changes or an early stop, so edge projection checks every support it
-/// revises before trusting it. With that rule the hints never change a
+/// fixpoint, and the last run's [blamed edge](Engine::blamed_edge) and
+/// [fallback](Engine::fell_back_to_fdac), which no run reads. A run under
+/// any other token follows an undo of delivered changes or an early stop, so
+/// edge projection checks every support it revises before trusting it. With that rule the hints never change a
 /// result: the same graph and the same arguments give the same state,
 /// whatever ran before (D18).
 pub(crate) struct Engine<C> {
@@ -191,11 +208,14 @@ pub(crate) struct Engine<C> {
     unary_projection: Option<UnaryProjection<C>>,
     edge_projection: Option<EdgeProjection>,
     directional_projection: Option<DirectionalProjection>,
+    existential_projection: Option<ExistentialProjection>,
     /// The graph's history token when the last run ended, if it reached a
     /// fixpoint, under which the residual supports are trusted.
     trusted: Option<HistoryToken>,
     /// The edge of the latest edge step of the last run, if it took one.
     blamed: Option<GraphEdge>,
+    /// Whether existential projection ran out of budget in the last run.
+    fell_back: bool,
 }
 
 /// Names a class, to tell it apart from the others when changes are passed
@@ -207,6 +227,7 @@ enum Class {
     UnaryProjection,
     EdgeProjection,
     DirectionalProjection,
+    ExistentialProjection,
 }
 
 impl<C: Cost> Engine<C> {
@@ -218,11 +239,16 @@ impl<C: Cost> Engine<C> {
     /// # Panics
     ///
     /// Panics if `classes` has directional projection without both
-    /// projections, whose fixpoints it relies on.
+    /// projections, whose fixpoints it relies on, or existential projection
+    /// without directional projection, since EDAC* is FDAC* with EAC.
     pub(crate) fn new<Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, classes: Classes) -> Self {
         assert!(
             !classes.directional_projection || (classes.unary_projection && classes.edge_projection),
             "directional projection runs only with both projections"
+        );
+        assert!(
+            classes.existential_projection.is_none() || classes.directional_projection,
+            "existential projection runs only with directional projection"
         );
         let engine = Self {
             hard: classes.hard.then(|| HardPropagation::new(graph)),
@@ -232,8 +258,12 @@ impl<C: Cost> Engine<C> {
             directional_projection: classes
                 .directional_projection
                 .then(|| DirectionalProjection::new(graph)),
+            existential_projection: classes
+                .existential_projection
+                .map(|budget| ExistentialProjection::new(graph, budget)),
             trusted: None,
             blamed: None,
+            fell_back: false,
         };
         graph.mark_changes_delivered();
         engine
@@ -260,8 +290,10 @@ impl<C: Cost> Engine<C> {
             unary_projection: self.unary_projection.clone(),
             edge_projection: self.edge_projection.clone(),
             directional_projection: self.directional_projection.clone(),
+            existential_projection: self.existential_projection.clone(),
             trusted: (self.trusted == Some(parent.history())).then(|| graph.history()),
             blamed: None,
+            fell_back: false,
         };
         // The parent's queues are full if no run has started since `new`.
         engine.clear();
@@ -292,6 +324,10 @@ impl<C: Cost> Engine<C> {
             edge_projection.distrust_supports();
         }
         let result = self.propagate(graph, stop, top);
+        self.fell_back = self
+            .existential_projection
+            .as_ref()
+            .is_some_and(ExistentialProjection::is_exhausted);
         self.clear();
         self.trusted = (result == Ok(Propagated::Fixpoint)).then(|| graph.history());
         result
@@ -300,13 +336,24 @@ impl<C: Cost> Engine<C> {
     /// Returns the edge of the latest edge step of the last run, the failing
     /// step included, or `None` if the run took none. An edge step is one
     /// that works on one edge: hard propagation's or edge projection's
-    /// revision of an endpoint, directional projection's revision of an edge,
-    /// and RE, RI or RM on the edge they use. Unary
+    /// revision of an endpoint, directional projection's revision of an edge
+    /// and existential projection's revision of each edge of a node it
+    /// repairs, and RE, RI or RM on the edge they use. Unary
     /// projection, R0 and RII work on nodes. Search blames a failure on this
     /// edge to weight its node ordering, as toulbar2 blames its last conflict
     /// constraint; the edge may be gone after the step.
     pub(crate) fn blamed_edge(&self) -> Option<GraphEdge> {
         self.blamed
+    }
+
+    /// Returns whether existential projection ran out of its budget in the
+    /// last run, which then ended in the FDAC* state rather than EDAC*.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "tests tell runs that fell back to FDAC from complete EDAC runs")
+    )]
+    pub(crate) fn fell_back_to_fdac(&self) -> bool {
+        self.fell_back
     }
 
     /// Carries the engine's trust in its residual supports from the graph's
@@ -382,6 +429,17 @@ impl<C: Cost> Engine<C> {
         {
             return Ok(Some(Class::DirectionalProjection));
         }
+        if let Some(existential_projection) = &mut self.existential_projection
+            && existential_projection.step(graph, top, blamed)?
+        {
+            // A repair raises unary costs, and directional projection must
+            // revise those nodes even at or after the last one of its wave,
+            // or i64 runs would lose the FDAC* closure.
+            if let Some(directional_projection) = &mut self.directional_projection {
+                directional_projection.end_wave();
+            }
+            return Ok(Some(Class::ExistentialProjection));
+        }
         Ok(None)
     }
 
@@ -414,6 +472,11 @@ impl<C: Cost> Engine<C> {
             {
                 directional_projection.notify(graph, change);
             }
+            if let Some(existential_projection) = &mut self.existential_projection
+                && ran != Some(Class::ExistentialProjection)
+            {
+                existential_projection.notify(graph, change);
+            }
         }
         graph.mark_changes_delivered();
     }
@@ -433,6 +496,9 @@ impl<C: Cost> Engine<C> {
         }
         if let Some(directional_projection) = &mut self.directional_projection {
             directional_projection.clear();
+        }
+        if let Some(existential_projection) = &mut self.existential_projection {
+            existential_projection.clear();
         }
     }
 }
@@ -533,7 +599,8 @@ mod tests {
     use crate::model::{Assignment, Instance, Matrix};
     use crate::testing::{Priced, finite_assignments, generated, is_within_domains};
     use crate::working::{
-        AtFirst, AtSecond, EdgeEvidence, EventKind, Explanation, Orientation, Reason, Recorded, Recorder, WorkerId,
+        Adjacent, AtFirst, AtSecond, EdgeEvidence, EventKind, Explanation, Orientation, Reason, Recorded, Recorder,
+        WorkerId,
     };
 
     const INF: i64 = i64::MAX;
@@ -544,6 +611,7 @@ mod tests {
         unary_projection: false,
         edge_projection: false,
         directional_projection: false,
+        existential_projection: None,
     };
 
     /// Both projections alone, so that every edge stays.
@@ -553,6 +621,7 @@ mod tests {
         unary_projection: true,
         edge_projection: true,
         directional_projection: false,
+        existential_projection: None,
     };
 
     /// R0, RE and RI alone, the rules search runs by default.
@@ -562,15 +631,18 @@ mod tests {
     };
 
     /// The configurations whose fixpoints come with a certificate: unary
-    /// projection alone, with edge projection, and with both and directional
-    /// projection, after hard propagation and R0, RE and RI.
-    const CERTIFIED: [Classes; 3] = [
+    /// projection alone, with edge projection, with both and directional
+    /// projection, and with existential projection as well, on a budget of
+    /// one repair, which often runs out, and of 10,000, all after hard
+    /// propagation and R0, RE and RI.
+    const CERTIFIED: [Classes; 5] = [
         Classes {
             hard: true,
             reductions: Some(SEARCH_RULES),
             unary_projection: true,
             edge_projection: false,
             directional_projection: false,
+            existential_projection: None,
         },
         Classes {
             hard: true,
@@ -578,27 +650,48 @@ mod tests {
             unary_projection: true,
             edge_projection: true,
             directional_projection: false,
+            existential_projection: None,
+        },
+        FDAC,
+        Classes {
+            existential_projection: Some(1),
+            ..FDAC
         },
         Classes {
-            hard: true,
-            reductions: Some(SEARCH_RULES),
-            unary_projection: true,
-            edge_projection: true,
-            directional_projection: true,
+            existential_projection: Some(10_000),
+            ..FDAC
         },
     ];
 
-    /// Every class with every elimination rule, so that directional
-    /// projection meets created edges.
+    /// Hard propagation, R0, RE and RI, both projections and directional
+    /// projection.
+    const FDAC: Classes = Classes {
+        hard: true,
+        reductions: Some(SEARCH_RULES),
+        unary_projection: true,
+        edge_projection: true,
+        directional_projection: true,
+        existential_projection: None,
+    };
+
+    /// Every class but existential projection with every elimination rule,
+    /// so that directional projection meets created edges.
     const FDAC_ALL_RULES: Classes = Classes {
         reductions: Some(Rules::ALL),
         ..CERTIFIED[2]
     };
 
+    /// Every class with every elimination rule, so that existential
+    /// projection meets created edges.
+    const EDAC_ALL_RULES: Classes = Classes {
+        reductions: Some(Rules::ALL),
+        ..CERTIFIED[4]
+    };
+
     /// Hard propagation, each set of elimination rules that search or the
     /// heuristic runs, and the projections over them, with and without
-    /// directional projection.
-    const CONFIGURATIONS: [Classes; 8] = [
+    /// directional projection, and with existential projection as well.
+    const CONFIGURATIONS: [Classes; 11] = [
         HARD,
         Classes {
             hard: true,
@@ -606,6 +699,7 @@ mod tests {
             unary_projection: false,
             edge_projection: false,
             directional_projection: false,
+            existential_projection: None,
         },
         Classes {
             hard: true,
@@ -613,6 +707,7 @@ mod tests {
             unary_projection: false,
             edge_projection: false,
             directional_projection: false,
+            existential_projection: None,
         },
         CERTIFIED[0],
         CERTIFIED[1],
@@ -622,9 +717,13 @@ mod tests {
             unary_projection: true,
             edge_projection: true,
             directional_projection: false,
+            existential_projection: None,
         },
         CERTIFIED[2],
         FDAC_ALL_RULES,
+        CERTIFIED[3],
+        CERTIFIED[4],
+        EDAC_ALL_RULES,
     ];
 
     /// A drawn node and option, for a decision that removes the option.
@@ -859,6 +958,30 @@ mod tests {
                 edge,
                 own
             );
+        }
+        Ok(())
+    }
+
+    /// Checks that each node that is not eliminated has a live option of zero
+    /// unary cost that, on each live edge at the node, has a full support at
+    /// the other end: a live option with which the edge costs zero and whose
+    /// unary cost is zero.
+    fn check_existential_supports(graph: &WorkingGraph<'_, i64>) -> Result<(), TestCaseError> {
+        for node in (0..graph.node_count()).map(NodeId::new) {
+            if graph.is_eliminated(node) {
+                continue;
+            }
+            let is_full_support = |entry: &Adjacent, own, other| {
+                graph.reparametrised_cost(*entry, own, other) == 0 && graph.unary_cost(entry.neighbour, other) == 0
+            };
+            let is_supported = |own| {
+                graph.unary_cost(node, own) == 0
+                    && graph.adjacent(node).iter().all(|entry| {
+                        let partner = graph.domain(entry.neighbour);
+                        partner.iter().any(|other| is_full_support(entry, own, other))
+                    })
+            };
+            prop_assert!(graph.domain(node).iter().any(is_supported), "at {:?}", node);
         }
         Ok(())
     }
@@ -1120,6 +1243,7 @@ mod tests {
             unary_projection: true,
             edge_projection: false,
             directional_projection: false,
+            existential_projection: None,
         };
         let mut engine = Engine::new(&mut graph, unary_projection);
         let mut run = |graph: &mut WorkingGraph<'_, i64, Recorder<i64>>, top| {
@@ -1227,6 +1351,7 @@ mod tests {
         };
         let fdac = Classes {
             directional_projection: true,
+            existential_projection: None,
             ..PROJECTIONS
         };
 
@@ -1253,6 +1378,144 @@ mod tests {
         let classes = Classes {
             edge_projection: false,
             directional_projection: true,
+            existential_projection: None,
+            ..PROJECTIONS
+        };
+        Engine::new(&mut graph, classes);
+    }
+
+    /// Two nodes x₀ and x₁ meet a later node y. Each x has a free option
+    /// with a full support at y, so FDAC* holds with c₀ at zero. But no
+    /// option of y is fully supported on both edges at once: option 0 costs 1
+    /// with x₀ unless x₀ pays 1, and option 1 likewise with x₁. Each gadget
+    /// costs 1 whatever it chooses. `gadgets` copies of it are joined to
+    /// nothing else, and `y_options` gives y spare options that cost 5 and
+    /// nothing on the edges.
+    fn eac_gadgets(gadgets: usize, y_options: usize) -> Instance<i64> {
+        let mut builder = Instance::builder();
+        let mut y_unary = vec![0, 0];
+        y_unary.resize(y_options, 5);
+        let row = |cells: [i64; 2]| {
+            let mut row = cells.to_vec();
+            row.resize(y_options, 0);
+            row
+        };
+        let x0y = [row([1, 0]), row([0, 0])].concat();
+        let x1y = [row([0, 1]), row([0, 0])].concat();
+        for _ in 0..gadgets {
+            let x0 = builder.add_node(vec![0_i64, 1]).unwrap();
+            let x1 = builder.add_node(vec![0, 1]).unwrap();
+            let y = builder.add_node(y_unary.clone()).unwrap();
+            let x0y = builder.add_matrix(2, y_options, x0y.clone()).unwrap();
+            let x1y = builder.add_matrix(2, y_options, x1y.clone()).unwrap();
+            builder.add_edge(x0, y, x0y).unwrap();
+            builder.add_edge(x1, y, x1y).unwrap();
+        }
+        builder.build().unwrap()
+    }
+
+    /// Both projections, directional projection and, with a budget,
+    /// existential projection, without hard propagation or reductions, so
+    /// that every node and edge stays.
+    const fn projections_with(existential_projection: Option<u64>) -> Classes {
+        Classes {
+            directional_projection: true,
+            existential_projection,
+            ..PROJECTIONS
+        }
+    }
+
+    #[test]
+    fn existential_projection_raises_the_bound_where_fdac_does_not() {
+        let instance = eac_gadgets(1, 2);
+        let propagated = |classes| {
+            let mut graph = WorkingGraph::new(&instance);
+            let mut engine = Engine::new(&mut graph, classes);
+            assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
+            (graph, engine.fell_back_to_fdac())
+        };
+        let edac = projections_with(Some(1));
+
+        let (fdac, _) = propagated(projections_with(None));
+        let (graph, fell_back) = propagated(edac);
+
+        assert_eq!(fdac.constant(), 0);
+        assert_eq!(graph.constant(), 1);
+        assert!(!fell_back);
+        let optimum = finite_assignments(&instance).iter().map(|priced| priced.cost).min();
+        assert_eq!(optimum, Some(1));
+        check_projected(&graph, edac, INF).unwrap();
+        check_existential_supports(&graph).unwrap();
+        let certificate = graph.certificate().unwrap();
+        assert_eq!(certificate.bound, 1);
+        assert_eq!(certificate.check(&instance), Ok(()));
+    }
+
+    #[test]
+    fn an_exhausted_budget_falls_back_to_the_fdac_state() {
+        let instance = eac_gadgets(1, 2);
+        let propagated = |classes| {
+            let mut graph = WorkingGraph::new(&instance);
+            let mut engine = Engine::new(&mut graph, classes);
+            let result = engine.run(&mut graph, Stop::AtFixpoint, INF);
+            (graph, result, engine.fell_back_to_fdac())
+        };
+
+        let (fdac, _, _) = propagated(projections_with(None));
+        let (exhausted, exhausted_result, exhausted_fell_back) = propagated(projections_with(Some(0)));
+        let (sufficient, sufficient_result, sufficient_fell_back) = propagated(projections_with(Some(1)));
+
+        assert_eq!(exhausted_result, Ok(Propagated::Fixpoint));
+        assert!(exhausted_fell_back);
+        check_projected(&exhausted, projections_with(Some(0)), INF).unwrap();
+        assert_eq!(exhausted, fdac);
+        assert_eq!(sufficient_result, Ok(Propagated::Fixpoint));
+        assert!(!sufficient_fell_back);
+        assert_eq!(sufficient.constant(), 1);
+        check_existential_supports(&sufficient).unwrap();
+    }
+
+    /// With two gadgets and a budget of one repair, the root run repairs the
+    /// first gadget and runs out at the second. A decision that removes a
+    /// spare option of the second gadget's y wakes it, and the next run, with
+    /// a fresh budget, repairs it. A budget carried over would leave c₀ at 1.
+    #[test]
+    fn the_budget_resets_for_each_run_and_repeats_after_undo() {
+        let instance = eac_gadgets(2, 3);
+        let second_y = NodeId::new(5);
+        let mut graph = WorkingGraph::new(&instance);
+        let mut engine = Engine::new(&mut graph, projections_with(Some(1)));
+
+        assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, INF), Ok(Propagated::Fixpoint));
+        assert!(engine.fell_back_to_fdac());
+        assert_eq!(graph.constant(), 1);
+        let before = graph.mark();
+        let mut decide_and_run = |graph: &mut WorkingGraph<'_, i64>| {
+            graph.remove_option(second_y, 2, Reason::ANY_DECISION);
+            let result = engine.run(graph, Stop::AtFixpoint, INF);
+            (result, engine.fell_back_to_fdac())
+        };
+        let decided = decide_and_run(&mut graph);
+        let propagated = graph.clone();
+        graph.undo_to(before);
+        let repeated = decide_and_run(&mut graph);
+
+        assert_eq!(decided, (Ok(Propagated::Fixpoint), false));
+        assert_eq!(propagated.constant(), 2);
+        check_existential_supports(&propagated).unwrap();
+        assert_eq!(repeated, decided);
+        assert_eq!(graph, propagated);
+    }
+
+    #[test]
+    #[should_panic(expected = "existential projection runs only with directional projection")]
+    fn existential_projection_without_directional_projection_is_refused() {
+        let mut builder = Instance::builder();
+        builder.add_node(vec![0_i64]).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::new(&instance);
+        let classes = Classes {
+            existential_projection: Some(1),
             ..PROJECTIONS
         };
         Engine::new(&mut graph, classes);
@@ -1526,6 +1789,37 @@ mod tests {
         }
 
         #[test]
+        fn existential_projection_leaves_existential_supports_within_its_budget(
+            instance in generated(|draw| draw),
+            draw in any::<Draw>(),
+        ) {
+            // A finite top bounds c₀, and on i64 each repair raises c₀, so a
+            // run with one cannot run out of budget. Without one, an
+            // instance whose ∞ costs make it infeasible may.
+            for classes in [CERTIFIED[4], EDAC_ALL_RULES] {
+                for top in tops(&finite_assignments(&instance)) {
+                    let mut graph = WorkingGraph::new(&instance);
+                    let mut engine = Engine::new(&mut graph, classes);
+                    let check = |graph: &WorkingGraph<'_, i64>, fell_back: bool| {
+                        check_projected(graph, classes, top)?;
+                        prop_assert!(top == INF || !fell_back);
+                        if !fell_back {
+                            check_existential_supports(graph)?;
+                        }
+                        Ok(())
+                    };
+                    if engine.run(&mut graph, Stop::AtFixpoint, top).is_err() {
+                        continue;
+                    }
+                    check(&graph, engine.fell_back_to_fdac())?;
+                    if decide(&mut graph, draw).is_some() && engine.run(&mut graph, Stop::AtFixpoint, top).is_ok() {
+                        check(&graph, engine.fell_back_to_fdac())?;
+                    }
+                }
+            }
+        }
+
+        #[test]
         fn certificates_prove_a_bound_that_keeps_every_optimum(
             instance in generated(|draw| draw),
             draw in any::<Draw>(),
@@ -1597,7 +1891,7 @@ mod tests {
                 costs.into_iter().filter(|&(_, cost)| cost == optimum).map(|(assignment, _)| assignment).collect();
             let upper_bound = optimum.next_up().minus(instance.offset());
             let top = f64::pruning_top(upper_bound, DEFAULT_EPSILON);
-            for classes in [CERTIFIED[1], CERTIFIED[2]] {
+            for classes in [CERTIFIED[1], CERTIFIED[2], CERTIFIED[3], CERTIFIED[4]] {
                 let mut graph = WorkingGraph::new(&instance);
                 let mut engine = Engine::new(&mut graph, classes);
 
@@ -1615,11 +1909,11 @@ mod tests {
         }
 
         #[test]
-        fn f64_directional_projection_ends_at_a_fixpoint_and_repeats(
+        fn f64_directional_and_existential_projection_end_at_a_fixpoint_and_repeat(
             instance in generated(|draw| draw as f64 / 10.0),
             draw in any::<Draw>(),
         ) {
-            for classes in [CERTIFIED[2], FDAC_ALL_RULES] {
+            for classes in [CERTIFIED[2], FDAC_ALL_RULES, CERTIFIED[3], CERTIFIED[4], EDAC_ALL_RULES] {
                 let mut runs = [(); 2].map(|()| {
                     let mut graph = WorkingGraph::new(&instance);
                     let mut engine = Engine::new(&mut graph, classes);

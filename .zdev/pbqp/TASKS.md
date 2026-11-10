@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 46
-- Ready: 2
+- Ready: 1
 - Blocked: 4
-- Done: 40
+- Done: 41
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -49,7 +49,7 @@
 | [pbqp-038](tasks/038-make-the-gap-measurement-reproducible.md) | Make the gap measurement reproducible | bounds | done | — |
 | [pbqp-039](tasks/039-add-conflict-weighted-node-ordering-to-exact-search.md) | Add conflict-weighted node ordering to exact search | bounds | done | pbqp-038 |
 | [pbqp-040](tasks/040-enforce-fdac-during-exact-search.md) | Enforce FDAC during exact search | bounds | done | pbqp-038 |
-| [pbqp-041](tasks/041-enforce-edac-with-an-iteration-budget.md) | Enforce EDAC with an iteration budget | bounds | ready | pbqp-040 |
+| [pbqp-041](tasks/041-enforce-edac-with-an-iteration-budget.md) | Enforce EDAC with an iteration budget | bounds | done | pbqp-040 |
 | [pbqp-042](tasks/042-dump-pbqp-graphs-from-llvm-register-allocation.md) | Dump PBQP graphs from LLVM register allocation | compiler-corpus | ready | — |
 | [pbqp-043](tasks/043-publish-the-compiler-corpus-in-its-data-repository.md) | Publish the compiler corpus in its data repository | compiler-corpus | blocked | pbqp-042 |
 | [pbqp-044](tasks/044-run-the-compiler-track-from-the-harness.md) | Run the compiler track from the harness | compiler-corpus | blocked | pbqp-043, pbqp-038 |

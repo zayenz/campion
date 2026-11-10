@@ -2,8 +2,8 @@
 //!
 //! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
 //! searches. Each search node propagates hard ∞ constraints, the reductions
-//! R0, RE and RI, with RII if the configuration asks for it, and AC* or FDAC,
-//! as [`Config::consistency`] selects, then
+//! R0, RE and RI, with RII if the configuration asks for it, and AC*, FDAC or
+//! EDAC, as [`Config::consistency`] selects, then
 //! branches on the node that the [`Order`] picks, either on each option
 //! ([`Branching::DWay`]) or on assigning and then removing one option
 //! ([`Branching::Binary`]). The order is a stateless [`Selection`] rule, or
@@ -172,8 +172,10 @@ pub enum Order {
     ///   the run's latest edge step, toulbar2's last conflict constraint.
     ///   An edge step is a revision of one endpoint of an edge, by hard
     ///   propagation or edge projection, a revision of an edge towards its
-    ///   earlier endpoint under [`Consistency::Fdac`], or RE, RI or RM on the
-    ///   edge they use.
+    ///   earlier endpoint under [`Consistency::Fdac`] or
+    ///   [`Consistency::Edac`], a revision of each edge of a node that an
+    ///   existential repair under [`Consistency::Edac`] gives full supports,
+    ///   or RE, RI or RM on the edge they use.
     ///   A failure with no edge step in its run, such as a decision that
     ///   empties a domain, changes no weight but still sets the last conflict.
     ///   A branch pruned by its bound before it is tried, an abandoned partial
@@ -222,6 +224,42 @@ pub enum Consistency {
     ///   support except those that only rounding broke. Either way, the same
     ///   inputs give the same result.
     Fdac,
+    /// EDAC* (Larrosa, de Givry, Heras & Zytnicki 2005): FDAC*, and
+    /// existential arc consistency. Every live node has an option of zero
+    /// unary cost that has a full support on every incident live edge at
+    /// once. To keep it, a node without such an option takes cost from its
+    /// neighbours' unary costs through the edges until every option has full
+    /// supports, which leaves every option that lacked one with a positive
+    /// unary cost that moves into the lower bound.
+    ///
+    /// - **Counted unit.** `budget` counts existential repairs: steps at a
+    ///   node with no such option that give every live option of the node a
+    ///   full support on each incident live edge. Checks that find a
+    ///   supported option write nothing and are not counted.
+    /// - **Reset.** The budget resets for each propagation run at a search
+    ///   node: the run at the root and the run after each decision or
+    ///   replayed batch of decisions.
+    /// - **Exhaustion.** When a run would make one repair more than `budget`,
+    ///   existential repairs stop for the rest of that run. Hard propagation,
+    ///   the reductions, AC* and DAC still finish, so the node ends in the
+    ///   FDAC* state, and search continues as after a complete run. Later
+    ///   runs revisit only the nodes that their own changes wake.
+    /// - **Termination.** On any cost type a run makes at most `budget`
+    ///   repairs, checks write nothing, and each repair adds at most one wave
+    ///   of DAC work.
+    /// - **f64.** Rounding can make repairs that gain nothing. The budget
+    ///   ends them, and the result keeps the f64 state described for
+    ///   [`Fdac`](Self::Fdac).
+    /// - **toulbar2.** toulbar2's `maxEACIter` of 10,000 counts rounds of its
+    ///   whole propagation loop and, once passed, switches to FDAC for the
+    ///   rest of the solve. Here repairs are counted, the budget holds per
+    ///   run, and existential repairs wait for the FDAC* fixpoint rather
+    ///   than coming first in each round, so node counts can differ from
+    ///   toulbar2's.
+    Edac {
+        /// The most existential repairs in one propagation run.
+        budget: u64,
+    },
 }
 
 /// A configuration of [`solve`].
@@ -277,6 +315,15 @@ impl Config {
         ..Self::DFS_BAB
     };
 
+    /// [`DFS_BAB`](Self::DFS_BAB) with EDAC in place of AC*, with a budget
+    /// of 10,000 existential repairs per propagation run
+    /// ([`Consistency::Edac`]): `pbqp.dfs_bab_edac`. It is a benchmark id for
+    /// measuring the bound, not a registered algorithm.
+    pub const DFS_BAB_EDAC: Self = Self {
+        consistency: Consistency::Edac { budget: 10_000 },
+        ..Self::DFS_BAB
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab` only.
@@ -286,6 +333,7 @@ impl Config {
             Self::DFS_BAB_RII => Some("pbqp.dfs_bab_rii"),
             Self::DFS_BAB_WDEG => Some("pbqp.dfs_bab_wdeg"),
             Self::DFS_BAB_FDAC => Some("pbqp.dfs_bab_fdac"),
+            Self::DFS_BAB_EDAC => Some("pbqp.dfs_bab_edac"),
             _ => None,
         }
     }
@@ -486,7 +534,11 @@ fn search_classes(config: Config) -> Classes {
     if let Some(rules) = &mut classes.reductions {
         rules.degree_two = config.rii;
     }
-    classes.directional_projection = config.consistency == Consistency::Fdac;
+    (classes.directional_projection, classes.existential_projection) = match config.consistency {
+        Consistency::AcStar => (false, None),
+        Consistency::Fdac => (true, None),
+        Consistency::Edac { budget } => (true, Some(budget)),
+    };
     classes
 }
 

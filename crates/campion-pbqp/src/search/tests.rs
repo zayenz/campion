@@ -32,19 +32,36 @@ const NO_REDUCTIONS: Classes = Classes {
 };
 
 /// The baseline and the baseline with RII and RM, each also with directional
-/// projection, so that FDAC runs over setup and created edges.
-const CONFIGURATIONS: [Classes; 4] = [
+/// projection, so that FDAC runs over setup and created edges, and with
+/// existential projection as well, on a budget of one repair, which falls
+/// back to FDAC, and of 10,000.
+const CONFIGURATIONS: [Classes; 8] = [
     BASELINE,
     ALL_RULES,
-    Classes {
-        directional_projection: true,
-        ..BASELINE
-    },
-    Classes {
-        directional_projection: true,
-        ..ALL_RULES
-    },
+    fdac(BASELINE),
+    fdac(ALL_RULES),
+    edac(BASELINE, 1),
+    edac(ALL_RULES, 1),
+    edac(BASELINE, 10_000),
+    edac(ALL_RULES, 10_000),
 ];
+
+/// `classes` with directional projection.
+const fn fdac(classes: Classes) -> Classes {
+    Classes {
+        directional_projection: true,
+        ..classes
+    }
+}
+
+/// `classes` with directional projection and existential projection on
+/// `budget` repairs per run.
+const fn edac(classes: Classes, budget: u64) -> Classes {
+    Classes {
+        existential_projection: Some(budget),
+        ..fdac(classes)
+    }
+}
 
 /// A drawn decision: a node, an option, and whether to assign the option or
 /// remove it.

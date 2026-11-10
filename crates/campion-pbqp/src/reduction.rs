@@ -488,6 +488,7 @@ mod tests {
         unary_projection: false,
         edge_projection: false,
         directional_projection: false,
+        existential_projection: None,
     };
 
     /// Runs a fresh engine with `classes` on `graph` until `stop`.
@@ -942,6 +943,7 @@ mod tests {
             unary_projection: false,
             edge_projection: false,
             directional_projection: false,
+            existential_projection: None,
         };
 
         let reduced = propagate(&mut graph, classes, Stop::AtFixpoint);
@@ -984,6 +986,7 @@ mod tests {
             unary_projection: false,
             edge_projection: false,
             directional_projection: false,
+            existential_projection: None,
         };
 
         propagate(&mut graph, search_default, Stop::AtFixpoint).unwrap();
