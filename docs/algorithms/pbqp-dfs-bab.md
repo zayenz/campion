@@ -139,5 +139,44 @@ because this solver does not prove them within 60 seconds, measured at
 | `cap131` | under 4 s | 7934385 | best cost 8538108 |
 | `example` | under 4 s | 27 | not proved |
 
-toulbar2 enforces EDAC by default, a stronger soft consistency than AC*, so
-its bounds prune more. Closing this gap is later work.
+### Why the gap exists
+
+The gap lies in how many nodes the search visits, not in how fast it visits
+them. These measurements are from campion commit `86de3e0` and pytoulbar2
+1.4.0.1, on the machine above with a 60-second limit. Each toulbar2
+configuration was set through `pytoulbar2.pytb2.option`.
+
+**The lower bound accounts for most of it.** toulbar2 enforces EDAC by
+default, a stronger soft consistency than this solver's AC*. AC* moves edge
+costs into node costs but cannot move cost from one node to another; EDAC
+can, so cost collects at a node and raises the lower bound. These are
+toulbar2's node counts in plain depth-first search, with HBFS, weighted-degree
+ordering, last-conflict, DEE, variable elimination and domain halving all off:
+
+| Instance | toulbar2, AC* | toulbar2, EDAC | this solver, AC* |
+|---|---:|---:|---:|
+| `CELAR6-SUB0` | 1,106,628 | 154 | 5,739 |
+| `CELAR7-SUB0` | 23,650 | 424 | 10,291 |
+| `example` | 170,791 | 256 | not proved |
+| `cap131` | not proved | 139 | not proved |
+
+This solver's AC* is sound: on `cap131` its root lower bound, 6,240,697,
+equals toulbar2's AC* bound exactly.
+
+**Search heuristics matter most when the bound is weak.** With AC*, toulbar2's
+other defaults (HBFS, weighted-degree and last-conflict node ordering, DEE and
+variable elimination) prove `CELAR6-SUB1` in 3.4 seconds, which plain EDAC
+search does not do within 60 seconds.
+
+**The node ordering suits register allocation only.** LLVM's rule ranks
+nodes by the cost of option 0, the spill option, which means nothing on
+CELAR. With `Selection::MaxDegree` instead, the solver proves `example` in
+1.3 seconds, where LLVM's rule does not finish in 60.
+
+**Per-node cost is a smaller factor.** At the same consistency, toulbar2
+spends about 19–24 µs per node and this solver 45–95 µs, depending on the
+ordering. The two solvers may count nodes differently, so this is
+approximate.
+
+The next stage of the PBQP plan adds weighted-degree and last-conflict
+ordering, FDAC and EDAC, and picks the default ordering by measurement.

@@ -12,5 +12,5 @@ The propagation engine (D16), the search state and DFS branch and bound (D17), c
 
 ## Boundaries
 
-- S2 baseline only: hard propagation, NC and AC*; FDAC, EDAC, DEE, VAC and HBFS are S5.
+- S2 baseline only: hard propagation, NC and AC*; FDAC and EDAC are S5a, DEE and VAC are S5b, and HBFS is S3.
 - Sequential search only; parallel search is S3.

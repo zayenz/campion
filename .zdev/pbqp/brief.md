@@ -3,6 +3,9 @@
 This brief records the plan agreed with the user on 2026-11-04 in an
 interview on branch `plan/pbqp`. It was revised on 2026-11-08 after S0, when
 S1 and S2 were planned together and S3, S4 and S6 were given basic plans.
+It was revised again on 2026-11-10, after S2, with the measured gap to
+toulbar2 ([toulbar2-gap.md](background/toulbar2-gap.md)), when the order
+of the remaining stages and the compiler corpus were settled.
 It is the authoritative synthesis for the area. Background research, with
 sources, is indexed under [Background](#background).
 
@@ -29,7 +32,7 @@ Observable success:
     ProteinDesign, PIC2011 and OpenGM order-2 families), the exact solver
     tracks and closes its gap to toulbar2 over the stages.
   - On a Campion-built suite of compiler PBQP instances, it beats toulbar2
-    and the Gurobi QP baseline outright by exploiting PBQP structure.
+    outright by exploiting PBQP structure.
 - Every reported optimum and infeasibility agrees with a brute-force oracle
   and an independent checker on small instances, and with toulbar2 on
   benchmark instances.
@@ -52,8 +55,9 @@ Observable success:
   are references and baselines, not templates.
 - Campion builds its own instances. It does not redistribute SPEC-derived
   instances or any corpus whose licence forbids redistribution.
-- Gurobi and CPLEX are optional external baselines in the harness, never
-  dependencies.
+- Commercial MIP and QP solvers such as Gurobi and CPLEX are neither
+  baselines nor dependencies (settled 2026-11-10). The baselines are toulbar2
+  and LLVM's heuristic.
 
 ## Terms
 
@@ -188,9 +192,10 @@ The extension points are traits:
 - **Observer:** statistics, solution and bound events, proof log (D19).
 
 Each search node runs the propagation engine until its stopping policy says
-stop (D16), with reductions as one of its priority classes, then branches. The RN heuristic is both the
-default ordering and a source of the initial upper bound. Eliminated nodes
-are restored by backpropagation at leaves.
+stop (D16), with reductions as one of its priority classes, then branches. The RN heuristic seeds the initial upper bound, and its
+selection rules are available as variable orderings. The default ordering is
+chosen by measurement on both tracks, not inherited from RN (D17).
+Eliminated nodes are restored by backpropagation at leaves.
 
 ### D6. Dispatch: static core with a dyn escape hatch
 
@@ -254,7 +259,10 @@ prune reasons (∞, a decision, or the UB bound), which S6 turns into proof
 steps. Certificates are produced and checked for i64 only (D2). S2 attaches
 the root certificate to Rust results; the bindings report only the lower
 bound until a later task fixes the certificate's shape. Full VeriPB proof
-logging for reductions, EPTs and branch and bound is S6. The Observer
+logging for reductions, EPTs and branch and bound is S6. Once S6 lands,
+each new propagator, reduction or search strategy comes with its proof
+justification in the same task, or proof mode refuses it until a follow-up
+adds one (settled 2026-11-10). The Observer
 interface is designed for it from the start (D19). We found no existing
 certified WCSP solver, so this is treated as a research contribution.
 
@@ -290,8 +298,10 @@ The basic S4 plan:
 - Extracting a separate sub-instance for LNS is built only if measurements
   show assumption setup dominating.
 - Local search and LNS share the incumbent with branch and bound (D12).
-- S4 needs a min-fill elimination order or tree decomposition. Neither
-  `campion-graph` nor `campion-pbqp` has one yet.
+- S4 needs a min-fill elimination order and tree decomposition. It is built
+  as an ordinary `campion-graph` algorithm, with that crate's tests, docs
+  page and maturity, and PBQP calls it on its interaction graph (settled
+  2026-11-10). CABS and component decomposition in S5b can reuse it.
 
 Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q4.
 
@@ -306,8 +316,7 @@ Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q4.
 - Small fixtures live in the repo.
 - Compiler instances are dumped from a debug LLVM build over the LLVM
   test-suite and other open-source code.
-- Large corpora live outside the main repository, as release assets or a
-  data repository, with a checksummed manifest that records provenance and
+- Large corpora live in a separate data repository, as release assets, with a checksummed manifest that records provenance and
   licence, and a fetch script.
 - Publishing the compiler PBQP suite is an explicit goal.
 
@@ -354,16 +363,21 @@ Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q4.
   statistics, is required for tests and benchmarks (D18).
 - No global mutable state is allowed, and solver state is `Send`.
 
-The basic S3 plan, in order:
+The basic S3 plan, in order (settled 2026-11-10):
 
-1. A portfolio sharing the atomic incumbent.
-2. Deterministic mode, as a fixed up-front decomposition into many
-   subproblems (embarrassingly parallel search) without incumbent sharing
-   inside a task.
-3. Work stealing by path replay on the thief.
+1. Sequential HBFS on the open-node record and path-prefix store (D17),
+   which are built here as their first consumer.
+2. A portfolio sharing the atomic incumbent.
+3. Parallel HBFS as master and workers, where the HBFS open list is the
+   work pool (Beldjilali et al., CP 2022). Workers run DFS probes bounded by
+   nodes and return their open nodes.
+4. Deterministic mode as bulk-synchronous HBFS rounds: the k best open
+   nodes go out, each worker probes to a node limit, and open nodes and
+   incumbents merge at a barrier in task order (open question 14).
 
-Parallel HBFS follows in S5, as master and workers where the HBFS open list
-is the work pool (Beldjilali et al., CP 2022).
+DFS work stealing by path replay on the thief is delayed to S7, not dropped.
+It reuses the same path store and open-node record. Proof mode runs
+sequentially until parallel proofs can be merged (S7).
 
 Detail: [search-and-state.md](background/search-and-state.md) §4.
 
@@ -395,8 +409,25 @@ have the same builder and solve semantics:
 ### D14. Staged roadmap
 
 Each stage ends with something measurable. The benchmark harness grows from
-S1 onwards, and the compiler-instance corpus is built in parallel with S1
-and S2.
+S1 onwards.
+
+**Order (settled 2026-11-10).** Stage labels name content, not order, and
+keep their meaning in earlier records. After S2 the order is:
+
+1. S5a and S0c together;
+2. S6;
+3. S3;
+4. S4;
+5. S5b;
+6. S7.
+
+The reasons:
+
+- The gap to toulbar2 is mostly bound and ordering
+  ([toulbar2-gap.md](background/toulbar2-gap.md)).
+- Proof logging lands while every propagation step is still an EPT, so later
+  features arrive with their proof steps rather than being retrofitted (D9).
+- Parallel search then multiplies a strong sequential engine.
 
 **S1 and S2 are designed together.** S1's working state is S2's search
 state, and S1's reductions are the operations S2 runs during search. S1
@@ -412,14 +443,16 @@ after it is promoted.
 | Stage | Content | Exit criterion |
 | --- | --- | --- |
 | S0: model and I/O *(done)* | `Cost` trait (i64, f64); instance and builder; interning; `.pbqp` reader, writer and spec; converters (LLVM, pbqp-papa, wcsp/cfn, uai); brute-force solver; independent checker; uniform generator; proptest setup | Met |
-| S0b: corpus and runner | Register-allocation-like, instruction-selection-like and grid/MRF generators (D11); the runner adapter reads every supported format (D8) | Each generator gives identical instances for a seed on every platform, and its instances satisfy the generator's stated structure; the runner solves a fixture of each format |
-| S1: working state, reductions and heuristic | Working state (D4, D15): parallel-edge merge, matrix metadata and ∞ masks, adjacency with orientation, the EPT kernel, the trail with mark/undo and typed observer events (D19). R0, RE, RI, RII and RM as kernel operations; early- and late-decision RN with pluggable selection; backpropagation; benchmark harness v1; promotion to preview; minimal Python and C++ bindings (build, solve, result) | Every reduction preserves the optimum against brute force; undo restores the state exactly; heuristic quality is measured against the LLVM-style configuration on generated instances (instances dumped from LLVM follow once corpus hosting, question 5, is decided); the bindings run a solve |
-| S2: exact core | The propagation engine (D16): hard ∞ propagation, NC with UB buckets, AC* with residual supports, staged deterministic queues. On-the-fly R0, RE and RI, with RII behind a flag. Decisions and `SearchState` with batched replay (D17); DFS branch and bound with d-way and binary branching; Δ certificates (Rust results only; bindings report the lower bound); anytime callbacks; assumptions and warm start; plug-in traits (D5, D6); toulbar2 cross-check; promotion to preview | Optima match brute force and toulbar2 on both tracks' small and medium instances; certificates check; replay is deterministic and sound (D18); first gap-to-toulbar2 baseline recorded |
-| S3: parallelism | Portfolio with the shared incumbent; deterministic mode by fixed decomposition; work stealing by path replay (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit |
+| S0b: corpus and runner *(done)* | Register-allocation-like, instruction-selection-like and grid/MRF generators (D11); the runner adapter reads every supported format (D8) | Each generator gives identical instances for a seed on every platform, and its instances satisfy the generator's stated structure; the runner solves a fixture of each format; met |
+| S0c: compiler corpus | A pipeline that dumps PBQP graphs from a debug LLVM build (`-regalloc=pbqp -pbqp-dump-graphs`) over the LLVM test-suite and other open-source code, never SPEC; a separate corpus data repository with release assets and a checksummed manifest recording each program's provenance and licence (D11, question 5); a campion manifest that fetches a compiler-track subset | The compiler track runs from the harness on dumped instances, and the default-ordering comparison in S5a uses them |
+| S1: working state, reductions and heuristic *(done)* | Working state (D4, D15): parallel-edge merge, matrix metadata and ∞ masks, adjacency with orientation, the EPT kernel, the trail with mark/undo and typed observer events (D19). R0, RE, RI, RII and RM as kernel operations; early- and late-decision RN with pluggable selection; backpropagation; benchmark harness v1; promotion to preview; minimal Python and C++ bindings (build, solve, result) | Every reduction preserves the optimum against brute force; undo restores the state exactly; heuristic quality is measured against the LLVM-style configuration on generated instances (instances dumped from LLVM follow with S0c); the bindings run a solve; met on generated instances |
+| S2: exact core *(done)* | The propagation engine (D16): hard ∞ propagation, NC with UB buckets, AC* with residual supports, staged deterministic queues. On-the-fly R0, RE and RI, with RII behind a flag. Decisions and `SearchState` with batched replay (D17); DFS branch and bound with d-way and binary branching; Δ certificates (Rust results only; bindings report the lower bound); anytime callbacks; assumptions and warm start; plug-in traits (D5, D6); toulbar2 cross-check; promotion to preview | Optima match brute force and toulbar2 on both tracks' small and medium instances; certificates check; replay is deterministic and sound (D18); first gap-to-toulbar2 baseline recorded; met on the generated and small public instances, with the compiler track's medium instances waiting on S0c |
+| S5a: ordering and soft arc consistency | Conflict-weighted variable ordering (dom/wdeg, last-conflict); a DAC order and FDAC; EDAC with an iteration budget; the default ordering chosen by measurement on both tracks (D17); a per-node profile after EDAC, since per-node cost is the remaining 1.3–4× factor | The gap study rerun after each step shows the gap closing on the pairwise track; optima and certificates still check |
+| S6: proof logging | Two steps, for sequential DFS (D19). First: the local-polytope OPB encoding and VeriPB logging of Δ certificates, UB pruning, backtracking and RI, with proof mode refusing RII and RM. Then: `red` proofs for RII and RM eliminations (question 11). From here on each new feature lands with its proof step (D9) | Proofs check with VeriPB on the benchmark subset after each step; overhead measured; checking the elaborated proofs with CakePB is measured but not required |
+| S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check |
 | S4: primal side | Descent and tabu on gain vectors; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks |
-| S5: stronger bounds and search | FDAC; EDAC with an iteration budget; restricted DEE; VACε at the root and to a depth limit on a scaled instance; HBFS, including parallel HBFS; experimental CABS/DP search with boundary state keys (D17); component decomposition if reductions fragment the graph | Measured gap closure against toulbar2 on the pairwise track |
-| S6: proof logging | Local-polytope OPB encoding; VeriPB logging of Δ certificates, UB pruning, backtracking and RII/RM eliminations, for sequential DFS first (D19) | Proofs check with VeriPB on the benchmark subset; overhead measured |
-| S7: later | Listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
+| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; experimental CABS/DP search with boundary state keys (D17); component decomposition if reductions fragment the graph | Measured gap closure against toulbar2 on the pairwise track |
+| S7: later | DFS work stealing by path replay (delayed from S3); listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
 
 ### D15. Views: adapt at compile time, materialise the rest
 
@@ -446,7 +479,7 @@ Materialise once instead of viewing:
 
 - merged parallel edges, at solver setup. AC* on the sum is stronger than on
   the parts, and a summing view would double every access;
-- the ×K scaled instance that VAC needs in S5;
+- the ×K scaled instance that VAC needs in S5b;
 - an LNS sub-instance, only if measurements show it pays (D10).
 
 Skip or defer:
@@ -525,12 +558,20 @@ The engine design that follows:
   zero-cost supports vanish, and need global sweeps after every decision.
   They may later write a warm start into the same state at the root (S7).
 - **VAC keeps i64 exactness** by running on an instance scaled by K and
-  reporting ⌈c₀/K⌉ (S5).
+  reporting ⌈c₀/K⌉ (S5b).
 
 The S2 baseline is hard propagation, NC with buckets and AC* with residual
-supports, plus on-the-fly R0, RE and RI. The S5 path, in order of value per
-effort, is FDAC, EDAC with a budget, restricted DEE, VACε, then VAC-based
-branching and upper-bound heuristics.
+supports, plus on-the-fly R0, RE and RI. The path after it, in order of value
+per effort, is FDAC and EDAC with a budget (S5a), then restricted DEE, VACε,
+and VAC-based branching and upper-bound heuristics (S5b).
+
+**Measured after S2** ([toulbar2-gap.md](background/toulbar2-gap.md)). The
+gap to toulbar2 is in node count, not node speed. In plain depth-first
+search, EDAC instead of AC* cuts toulbar2's nodes on CELAR6-SUB0 from 1.1
+million to 154 and proves cap131 and example, which AC* does not within
+60 s. Campion's AC* root bound equals toulbar2's. Per-node cost differs by
+about 1.3–4×. This confirms FDAC and EDAC as the first bound steps. DEE,
+dichotomic branching and HBFS each gave at most about 2× once EDAC was on.
 
 Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
 §§1–3 and §5.
@@ -582,18 +623,29 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
   research.
 
   The shared path-prefix store and the open-node record are built with their
-  first consumer (work stealing in S3 or HBFS in S5), not in S2. An open
+  first consumer, HBFS in S3, not in S2. An open
   node's bound is valid only under its path, assumptions and cutoff.
 - **What search can ask of the state:**
   - per-value child bounds c₀ + c̃ᵢ(a), which are free after AC*;
   - `prefix_cost`, the exact cost of the assigned part, kept separate from
     c₀;
-  - in S5, an optional state key and dominance test.
+  - in S5b, an optional state key and dominance test.
 - **BAB integration.**
   - The S1 heuristic or a warm start seeds UB before search.
   - Value order prefers the incumbent's option, then the lowest
     reparametrised unary cost.
   - The D10 RN selection rules become variable-ordering plug-ins.
+  - S5a adds conflict-weighted ordering: dom/wdeg, which weights each edge
+    by the failures it caused, and last-conflict, which branches again on
+    the node of the last failure. toulbar2 uses both by default. Under AC*
+    they let toulbar2 prove CELAR6-SUB1 in 3.4 s, which its plain EDAC
+    search cannot do in 60 s.
+  - LLVM's rule ranks nodes by the cost of the spill option, which means
+    nothing outside register allocation: max degree proves `example` in
+    1.3 s where the LLVM rule does not finish in 60 s. `pbqp.dfs_bab` keeps
+    the LLVM rule until a measured comparison on both tracks picks the
+    default; a change of default is a new configuration id, so earlier run
+    records keep their meaning.
   - At a leaf, backpropagation runs in reverse elimination order, and the
     checker confirms the full assignment.
 - **Beam and best-first search (CABS, A\*).**
@@ -611,7 +663,7 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     labels and narrow residual graphs, but not CELAR, ProteinDesign or large
     interference cliques.
   - So beam search enters as beam RN in S4 and as an experimental exact
-    CABS/DP strategy in S5, not as the S2 core. S2 only has to keep d-way
+    CABS/DP strategy in S5b, not as the S2 core. S2 only has to keep d-way
     branching and the queries above available.
 - **Location.** The search code lives in `campion-pbqp::search`, behind a
   PBQP-local trait seam. The path store, open list, incumbent, task pool and
@@ -694,8 +746,12 @@ Each solver step is justified as follows:
   (Demirović et al., CP 2024).
 - Backtracking uses Gocht's RUP clause per closed subtree.
 
-S6 starts with sequential DFS. No published method merges parallel VeriPB
-proofs, so that is S7 research.
+S6 starts with sequential DFS, in two steps (settled 2026-11-10). The first
+logs everything that needs only `pol`, `soli` and RUP: Δ-certificates, UB
+pruning, backtracking and RI, while proof mode refuses RII and RM. The second
+adds the `red` proofs for RII and RM. VeriPB is the required checker; CakePB
+on `veripb --elaborate` output is measured. No published method merges
+parallel VeriPB proofs, so that is S7 research.
 
 Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q1–Q3.
 
@@ -716,9 +772,13 @@ from the code.
 
 The baselines are:
 
-- toulbar2, at its defaults and with the closest matching configuration;
-- LLVM's PBQP heuristic, through a faithful port or the dumped solutions;
-- optionally Gurobi QP or MIP.
+- toulbar2, at its defaults and with the closest matching configuration.
+  For plain DFS branch and bound that is `hbfs = 0`, `weightedDegree = 0`,
+  `lastConflict = False`, `DEE = 0`, `elimDegree = -1`,
+  `elimDegree_preprocessing = -1` and `dichotomicBranching = 0`, with
+  `LcLevel` set to the consistency campion enforces (1 for AC*)
+  ([toulbar2-gap.md](background/toulbar2-gap.md) §1);
+- LLVM's PBQP heuristic, through a faithful port or the dumped solutions.
 
 Micro-benchmarks, such as reduction throughput and EPT cost, use the
 workspace's standard Rust benchmarking tool.
@@ -738,9 +798,9 @@ These are assumptions about the work on `plan/structure` and
   and moves to a shared crate only when a second family needs it.
 - Question 3: the Python module is `campion.pbqp`, and the FFI boundary fixes
   costs to `i64` and `f64` as `Int64…` and `Float64…` types.
-- Question 5, in part: benchmark instances are listed in manifests, fetched
-  into a local cache and never committed. Where the self-built compiler suite
-  is hosted is still open.
+- Question 5: benchmark instances are listed in manifests, fetched into a
+  local cache and never committed. The self-built compiler suite lives in a
+  separate data repository (S0c).
 
 1. **Crate placement.** Settled; see above.
 2. **Shared search infrastructure.** Settled for now by D17.
@@ -775,8 +835,10 @@ These are assumptions about the work on `plan/structure` and
    as they run on the calling thread. Custom C++ branchers and heuristics stay
    a stretch goal: closures can carry them on one thread, and parallel search
    needs an upstream trait fix or plain `extern "C"` code.
-5. **Corpus storage.** Where do large corpora live: a separate data
-   repository or release assets?
+5. **Corpus storage.** Settled on 2026-11-10: large corpora, starting with
+   the compiler suite of S0c, live in a separate data repository, published
+   as release assets with a checksummed manifest that records provenance and
+   licence per program. Campion manifests fetch from it.
 
 ### Solver design
 
@@ -795,22 +857,32 @@ These are assumptions about the work on `plan/structure` and
    row and column minima.
 10. **HBFS with work stealing.** Settled: the HBFS open list is the work pool
     (D12).
-11. **VeriPB details.** The encoding is chosen (D19). Still open:
+11. **VeriPB details.** The encoding is chosen (D19), and these questions
+    block only the second S6 step. Still open:
     - whether RUP alone derives the RII triangle marginals;
     - OPB size on ProteinDesign- and CELAR-sized domains, and whether
       pure-constraint edges should use a sparser per-edge encoding;
     - whether VeriPB and CakePB accept the coefficient sizes we need.
-12. **toulbar2 in CI.** Can toulbar2 be installed in CI? If not, the
-    differential tests run as a nightly or opt-in job.
-13. **RII during search.** Is on-the-fly RII worth its matrix creation and
-    trail cost? S2 builds it behind a flag and measures it.
-14. **Deterministic parallel mode.** Is a fixed decomposition enough, or are
-    bulk-synchronous HBFS rounds needed? Decide in S3.
+12. **toulbar2 in CI.** Answered by pbqp-028: pytoulbar2 1.4.0.1 installs
+    unattended from wheels on macOS arm64 and Linux x86_64 and aarch64, and
+    the passing set takes about 6 s. The cross-check is still the opt-in
+    `just crosscheck-toulbar2`; whether CI runs it is open.
+13. **RII during search.** Measured by pbqp-031 as `pbqp.dfs_bab_rii`. On
+    the 19 generated instances it cuts nodes from 1294 to 327 and median time
+    by about half, mostly on register-allocation and grid instances. On
+    regalloc-60-1 it searches fewer nodes per second and neither
+    configuration proves an optimum in 10 s. RII stays behind the flag until
+    mid-sized instances decide the default, from the S0c corpus and a
+    mid-sized generated manifest, alongside S5a.
+14. **Deterministic parallel mode.** Settled on 2026-11-10 with the S3 order:
+    bulk-synchronous HBFS rounds (D12). A fixed up-front decomposition is no
+    longer planned.
 15. **Flat-cost register allocation.** Naive PBQP branch and bound was
     hopeless on SSA register-allocation instances, where costs are flat and
     the problem is mostly colouring (Baumstark 2019). Do ∞ propagation and
-    reductions suffice, or does S2 or S5 need symmetry handling for
-    interchangeable registers?
+    reductions suffice, or does S5a or S5b need symmetry handling for
+    interchangeable registers? Decide in S5a with the S0c corpus, which gives
+    the first real SSA register-allocation instances.
 16. **Shared removals in a live state.** A live `SearchState` already
     accepts a tighter cutoff, but its assumptions are fixed for its lifetime.
     How does it take in a guarded root removal learned by another worker
@@ -868,11 +940,11 @@ Read only the file whose question you are working on.
   the soft consistencies compute as an LP dual, how hard and cost
   propagation map onto Gecode's engine model, the proposed propagator
   decomposition, views, and the pairwise benchmark results. Read it for D15,
-  D16, the S2 engine and S5 bounds.
+  D16, the S2 engine and S5a and S5b bounds.
 - [search-and-state.md](background/search-and-state.md): open-node
   representation, CABS, DIDP and Gecode's A*/CABS, PBQP as a DP, state
   restoration, parallel search and BAB integration. Read it for D12, D17,
-  D18, S2 search, S3 and S5 search. Its §3 on restoration is superseded by
+  D18, S2 search, S3 and S5b search. Its §3 on restoration is superseded by
   state-restoration.md.
 - [state-restoration.md](background/state-restoration.md): the measured
   study of trailing against copying plus recomputation, and the contracts
@@ -885,6 +957,9 @@ Read only the file whose question you are working on.
 - [primal-and-proofs.md](background/primal-and-proofs.md): VeriPB encoding
   and step justification, what S1/S2 must record, and local search and LNS
   for pairwise problems. Read it for D10, D19, S4 and S6.
+- [toulbar2-gap.md](background/toulbar2-gap.md): the measured gap between
+  the S2 solver and toulbar2, split by toulbar2 feature and by campion's
+  node ordering. Read it for S5a, variable ordering and roadmap order.
 - [instances-and-formats.md](background/instances-and-formats.md): formats
   to convert, benchmark families that are pairwise, and the sourcing of
   compiler instances. Read it for S0b, D8, D11 and the harness.
