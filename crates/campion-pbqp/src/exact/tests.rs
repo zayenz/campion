@@ -21,12 +21,14 @@ const fn unseeded(branching: Branching, order: Selection) -> Config {
         branching,
         order,
         seed: None,
+        rii: false,
     }
 }
 
 /// Both branching modes under every ordering without a seed, so that the
-/// search does the work, and the named configuration.
-const CONFIGS: [Config; 7] = [
+/// search does the work, and the named configurations, one of them with RII
+/// during search.
+const CONFIGS: [Config; 8] = [
     unseeded(Branching::Binary, Selection::Llvm),
     unseeded(Branching::Binary, Selection::Ratio),
     unseeded(Branching::Binary, Selection::MaxDegree),
@@ -34,6 +36,7 @@ const CONFIGS: [Config; 7] = [
     unseeded(Branching::DWay, Selection::Ratio),
     unseeded(Branching::DWay, Selection::MaxDegree),
     Config::DFS_BAB,
+    Config::DFS_BAB_RII,
 ];
 
 /// One unseeded configuration of each branching mode.
@@ -530,7 +533,7 @@ proptest! {
     #[test]
     fn a_step_budget_keeps_claims_sound(instance in instances(|draw| draw), steps in 1..=4_u64) {
         let optimum = optimum(&instance);
-        for config in [CONFIGS[0], CONFIGS[4], Config::DFS_BAB] {
+        for config in [CONFIGS[0], CONFIGS[4], Config::DFS_BAB, Config::DFS_BAB_RII] {
             let (solved, _) = solve_recorded(&instance, config, Stop::AfterSteps(steps), &Inputs::default());
             let outcome = &solved.report.outcome;
             check_partial_claims(&instance, outcome, optimum)?;
@@ -764,7 +767,8 @@ fn invalid_inputs_are_refused() {
 }
 
 #[test]
-fn the_named_configuration_has_a_registry_id() {
+fn each_named_configuration_has_its_id() {
     assert_eq!(Config::DFS_BAB.id(), Some("pbqp.dfs_bab"));
+    assert_eq!(Config::DFS_BAB_RII.id(), Some("pbqp.dfs_bab_rii"));
     assert_eq!(CONFIGS[0].id(), None);
 }

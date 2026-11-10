@@ -2,9 +2,10 @@
 //!
 //! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
 //! searches. Each search node propagates hard ∞ constraints, the reductions
-//! R0, RE and RI and AC*, then branches on the node that a [`Selection`]
-//! rule picks, either on each option ([`Branching::DWay`]) or on assigning
-//! and then removing one option ([`Branching::Binary`]). Values come in
+//! R0, RE and RI, with RII if the configuration asks for it, and AC*, then
+//! branches on the node that a [`Selection`] rule picks, either on each
+//! option ([`Branching::DWay`]) or on assigning and then removing one option
+//! ([`Branching::Binary`]). Values come in
 //! order: the incumbent's option first, then the lowest child bound. At a
 //! leaf, backpropagation completes the assignment and the checker prices it.
 //!
@@ -54,9 +55,11 @@
 //! scale, which [`Instance::offset`] takes back to the caller's.
 //!
 //! **Certificates.** Only i64 solves carry one (D2). It is `None` for f64,
-//! when a limit stops the search before the root propagates, and once RII or
-//! RM created an edge, which the default search does not run. It covers the
-//! live options under the assumptions.
+//! when a limit stops the search before the root propagates, and when RII or
+//! RM created an edge during the root's propagation. The certificate is
+//! taken at the root, so reductions below it leave it valid. Only
+//! [`Config::rii`] runs RII during search, and no configuration runs RM. It
+//! covers the live options under the assumptions.
 //!
 //! **f64 results are not exact** (D2). An f64 solve computes in the
 //! normalised scale, and its `Optimal`, its pruning and its lower bounds hold
@@ -149,6 +152,10 @@ pub struct Config {
     /// The RN configuration that seeds the upper bound, if any. A warm start
     /// replaces it.
     pub seed: Option<heuristic::Config>,
+    /// Whether RII, the degree-two reduction, runs at every search node. An
+    /// edge it creates while the root propagates leaves an i64 result without
+    /// a certificate.
+    pub rii: bool,
 }
 
 impl Config {
@@ -158,13 +165,24 @@ impl Config {
         branching: Branching::Binary,
         order: Selection::Llvm,
         seed: Some(heuristic::Config::RN_LLVM),
+        rii: false,
     };
 
-    /// Returns the registry id of a named configuration, or `None` for any
-    /// other combination.
+    /// [`DFS_BAB`](Self::DFS_BAB) with RII during search:
+    /// `pbqp.dfs_bab_rii`. It is a benchmark id for measuring RII, not a
+    /// registered algorithm.
+    pub const DFS_BAB_RII: Self = Self {
+        rii: true,
+        ..Self::DFS_BAB
+    };
+
+    /// Returns the id that run records show for a named configuration, or
+    /// `None` for any other combination. `algorithms.toml` registers
+    /// `pbqp.dfs_bab` only.
     pub fn id(self) -> Option<&'static str> {
         match self {
             Self::DFS_BAB => Some("pbqp.dfs_bab"),
+            Self::DFS_BAB_RII => Some("pbqp.dfs_bab_rii"),
             _ => None,
         }
     }
@@ -335,7 +353,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>>(
     seed_upper_bound(instance, config, inputs, &mut view, observer);
     let setup = Setup {
         branching: config.branching,
-        settings: Settings::new(Classes::SEARCH),
+        settings: Settings::new(search_classes(config)),
         stop,
     };
     let assumptions = &inputs.assumptions;
@@ -353,6 +371,15 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>>(
             observer,
         ),
     })
+}
+
+/// Returns the propagator classes of a search under `config`.
+fn search_classes(config: Config) -> Classes {
+    let mut classes = Classes::SEARCH;
+    if let Some(rules) = &mut classes.reductions {
+        rules.degree_two = config.rii;
+    }
+    classes
 }
 
 /// Offers the warm start to the incumbent, or else the solution of the

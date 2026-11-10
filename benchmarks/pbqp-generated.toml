@@ -9,8 +9,8 @@
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer.
 # A change to either must update this file, the pbqp-rn-*.toml manifests and
-# pbqp-dfs-bab.toml in the same commit, and earlier results are then not
-# comparable.
+# the pbqp-dfs-bab*.toml manifests in the same commit, and earlier results are
+# then not comparable.
 
 solver = "pbqp.brute_force"
 time_limit_seconds = 60

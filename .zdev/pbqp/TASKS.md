@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 37
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 36
+- Done: 37
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -39,7 +39,7 @@
 | [pbqp-028](tasks/028-cross-check-the-exact-solver-against-toulbar2.md) | Cross-check the exact solver against toulbar2 | exact | done | pbqp-027 |
 | [pbqp-029](tasks/029-promote-the-exact-solver-to-preview.md) | Promote the exact solver to preview | exact | done | pbqp-028 |
 | [pbqp-030](tasks/030-expose-the-exact-solver-in-python-and-c.md) | Expose the exact solver in Python and C++ | exact | done | pbqp-029, pbqp-022 |
-| [pbqp-031](tasks/031-measure-rii-during-search.md) | Measure RII during search | exact | ready | pbqp-027 |
+| [pbqp-031](tasks/031-measure-rii-during-search.md) | Measure RII during search | exact | done | pbqp-027 |
 | [pbqp-032](tasks/032-separate-the-engine-s-change-feed-from-the-trail.md) | Separate the engine's change feed from the trail | exact | done | — |
 | [pbqp-033](tasks/033-store-and-unary-costs-in-flat-arrays.md) | Store Δ and unary costs in flat arrays | exact | done | — |
 | [pbqp-034](tasks/034-add-the-shared-incumbent.md) | Add the shared incumbent | exact | done | — |

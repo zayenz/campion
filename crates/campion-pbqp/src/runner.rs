@@ -127,10 +127,16 @@ pub struct Exact<C> {
 
 impl<C> Exact<C> {
     /// [`exact::Config::DFS_BAB`], `pbqp.dfs_bab`.
-    pub const DFS_BAB: Self = Self {
-        config: exact::Config::DFS_BAB,
-        cost: PhantomData,
-    };
+    pub const DFS_BAB: Self = Self::named(exact::Config::DFS_BAB);
+    /// [`exact::Config::DFS_BAB_RII`], `pbqp.dfs_bab_rii`.
+    pub const DFS_BAB_RII: Self = Self::named(exact::Config::DFS_BAB_RII);
+
+    const fn named(config: exact::Config) -> Self {
+        Self {
+            config,
+            cost: PhantomData,
+        }
+    }
 }
 
 impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
