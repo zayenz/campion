@@ -646,6 +646,14 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     the LLVM rule until a measured comparison on both tracks picks the
     default; a change of default is a new configuration id, so earlier run
     records keep their meaning.
+  - The comparison ranks configurations by instances proved, then PAR2 at
+    the 60 s limit, each computed per track and averaged with the pairwise
+    and compiler tracks weighted equally. Ties go to the configuration with
+    fewer non-default features (AC* before FDAC before EDAC, RII off before
+    on). It reports each track as well, and `pbqp.dfs_bab` may win. The
+    promoted configuration becomes the default algorithm of the CLI and
+    Python when none is named, replacing brute force, which stays available
+    by name (settled 2026-11-10).
   - At a leaf, backpropagation runs in reverse elimination order, and the
     checker confirms the full assignment.
 - **Beam and best-first search (CABS, A\*).**
