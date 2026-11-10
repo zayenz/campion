@@ -6,7 +6,10 @@ in the brief of .zdev/pbqp. For every instance of the manifests it is given, it 
 converts the instance with `campion pbqp convert`, and solves that with toulbar2
 through `pytoulbar2` under the same limit. The conversion writes `.cfn`, which holds
 negative costs, or `.wcsp` when the `.cfn` writer refuses the instance's labels, as it
-does for the duplicate option labels of the instruction-selection generator. It prints one line per instance
+does for the duplicate option labels of the instruction-selection generator. When both refuse
+the instance, as they do for the decimal costs and `GR64:%0` register labels of LLVM graphs, it
+writes `.pbqp`, drops the node labels, which do not change the optimum, and writes that as
+`.cfn`. It prints one line per instance
 with both solve times, which form the gap baseline, and the optimum.
 
 Usage: python toulbar2_crosscheck.py CAMPION CAMPION_BENCH MANIFEST... `just
@@ -35,6 +38,7 @@ times exclude reading the file.
 
 import json
 import math
+import re
 import subprocess
 import sys
 import time
@@ -46,6 +50,8 @@ from typing import Any
 
 CACHE = Path("target/bench-cache")
 CONVERTED = Path("target/toulbar2-crosscheck")
+# The quoted label of a `.pbqp` node line, which may hold escaped quotes.
+NODE_LABEL = re.compile(r'^(node \d+) "(?:[^"\\]|\\.)*"', re.MULTILINE)
 
 
 def toulbar2(path: Path, limit: int, options: Mapping[str, int | bool]) -> dict[str, Any]:
@@ -83,16 +89,25 @@ def run_toulbar2(path: Path, limit: int, options: Mapping[str, int | bool] | Non
 
 
 def convert(binary: str, instance: Path, name: str) -> Path:
-    """Writes the instance for toulbar2 as `.cfn`, or as `.wcsp` if `.cfn` refuses it."""
+    """Writes the instance for toulbar2 as `.cfn`, or as `.wcsp` if `.cfn` refuses it. If both
+    refuse it, it writes `.pbqp`, drops the node labels there and writes that as `.cfn`."""
     errors = []
-    for suffix in (".cfn", ".wcsp"):
-        converted = CONVERTED / (name + suffix)
+
+    def write(source: Path, converted: Path) -> bool:
         result = subprocess.run(
-            [binary, "pbqp", "convert", str(instance), str(converted)], check=False, capture_output=True, text=True
+            [binary, "pbqp", "convert", str(source), str(converted)], check=False, capture_output=True, text=True
         )
-        if result.returncode == 0:
-            return converted
         errors.append(result.stderr.strip())
+        return result.returncode == 0
+
+    for suffix in (".cfn", ".wcsp"):
+        if write(instance, converted := CONVERTED / (name + suffix)):
+            return converted
+    if write(instance, labelled := CONVERTED / (name + ".pbqp")):
+        unlabelled = CONVERTED / (name + ".unlabelled.pbqp")
+        unlabelled.write_text(NODE_LABEL.sub(r"\1", labelled.read_text()))
+        if write(unlabelled, converted := CONVERTED / (name + ".cfn")):
+            return converted
     raise SystemExit("; ".join(errors))
 
 
