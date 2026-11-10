@@ -11,6 +11,10 @@
 # on the host's SDK. A program's `directory` is its place inside the archive, the
 # archive's top-level directory by default. Each `sources` pattern is a glob relative
 # to it, and `include` lists directories relative to it.
+#
+# The published corpus is release v1 of https://github.com/zayenz/campion-pbqp-corpus:
+# the full corpus as one archive and a benchmark subset as per-graph .zst assets, with
+# their URLs and sha256 values in that repository's subset.json.
 
 [llvm]
 version = "23.1.5"
