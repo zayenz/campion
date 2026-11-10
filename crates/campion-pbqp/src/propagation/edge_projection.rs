@@ -233,10 +233,19 @@ impl<C: Cost> PropagatorClass<C> for EdgeProjection {
     }
 
     /// Revises the next queued endpoint.
-    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, _top: C) -> Result<bool, Wipeout> {
+    fn step<Obs: Observer<C>>(
+        &mut self,
+        graph: &mut WorkingGraph<'_, C, Obs>,
+        _top: C,
+        blamed: &mut Option<GraphEdge>,
+    ) -> Result<bool, Wipeout> {
         let Some(index) = self.queue.pop() else {
             return Ok(false);
         };
+        let (edge, _) = endpoint_at(index);
+        if graph.is_live(edge) {
+            *blamed = Some(edge);
+        }
         self.revise(graph, index)?;
         Ok(true)
     }

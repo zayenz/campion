@@ -90,6 +90,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.rn_early_ratio" => run_entries(&Heuristic::<i64>::RN_EARLY_RATIO, &manifest, &cache, out),
         "pbqp.dfs_bab" => run_entries(&Exact::<i64>::DFS_BAB, &manifest, &cache, out),
         "pbqp.dfs_bab_rii" => run_entries(&Exact::<i64>::DFS_BAB_RII, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg" => run_entries(&Exact::<i64>::DFS_BAB_WDEG, &manifest, &cache, out),
         "graph.kruskal" => run_entries(&Kruskal, &manifest, &cache, out),
         "graph.filter_kruskal" => run_entries(&FilterKruskal, &manifest, &cache, out),
         "graph.prim" => run_entries(&Prim, &manifest, &cache, out),

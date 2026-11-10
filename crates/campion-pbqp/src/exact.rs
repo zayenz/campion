@@ -3,9 +3,10 @@
 //! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
 //! searches. Each search node propagates hard ∞ constraints, the reductions
 //! R0, RE and RI, with RII if the configuration asks for it, and AC*, then
-//! branches on the node that a [`Selection`] rule picks, either on each
-//! option ([`Branching::DWay`]) or on assigning and then removing one option
-//! ([`Branching::Binary`]). Values come in
+//! branches on the node that the [`Order`] picks, either on each option
+//! ([`Branching::DWay`]) or on assigning and then removing one option
+//! ([`Branching::Binary`]). The order is a stateless [`Selection`] rule, or
+//! dom/wdeg with last-conflict, which learns from failed branches. Values come in
 //! order: the incumbent's option first, then the lowest child bound. At a
 //! leaf, backpropagation completes the assignment and the checker prices it.
 //!
@@ -85,6 +86,7 @@ use crate::propagation::{Classes, Stop};
 pub use crate::search::Decision;
 use crate::search::dfs::{self, Budget, IncumbentView, Setup};
 use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
+use crate::search::ordering::WeightedDegree;
 use crate::search::{Incumbent, Settings};
 use crate::working::NoObserver;
 
@@ -142,13 +144,55 @@ pub enum Branching {
     Binary,
 }
 
+/// How the search picks the node to branch on, the variable ordering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// A selection rule of the RN heuristic, which reads only the current
+    /// graph.
+    Rule(Selection),
+    /// dom/wdeg with last-conflict (Boussemart et al. 2004, Lecoutre et al.
+    /// 2009), as toulbar2 orders by default.
+    ///
+    /// - **Last-conflict.** After a branch fails, the search branches next on
+    ///   the node of the failed decision, an assignment or a removal, for as
+    ///   long as that node is a candidate: not eliminated and with more than
+    ///   one live option. The first time it is not, the search forgets it
+    ///   until the next failure.
+    /// - **dom/wdeg.** Otherwise it picks the candidate with the smallest
+    ///   ratio of live options to the summed weights of its live edges. Ties
+    ///   go to the lowest node id (D18). A candidate without live edges has
+    ///   no weight and ranks after every other.
+    /// - **Weights.** Each edge starts at weight 1 and gains 1 for each
+    ///   failure blamed on it. A failure is a branch whose propagation fails.
+    ///   It is blamed on the edge that propagation last worked on: for a
+    ///   hard-support wipeout, the edge whose ∞ entries removed the last
+    ///   option; for a bound failure, where unary projection empties a domain
+    ///   against the upper bound or the lower bound reaches it, the edge of
+    ///   the run's latest edge step, toulbar2's last conflict constraint.
+    ///   An edge step is a revision of one endpoint of an edge, by hard
+    ///   propagation or edge projection, or RE, RI or RM on the edge they use.
+    ///   A failure with no edge step in its run, such as a decision that
+    ///   empties a domain, changes no weight but still sets the last conflict.
+    ///   A branch pruned by its bound before it is tried, an abandoned partial
+    ///   region and a failed root are not failures.
+    /// - **Lifetime.** Weights are search statistics, not search state: they
+    ///   survive backtracking and never prune. An edge that RII created keeps
+    ///   its weight only while it exists. Undo releases it, and an edge that
+    ///   a later reduction creates at the same index starts at weight 1, even
+    ///   when it equals the released one.
+    ///
+    /// The search stays deterministic: the same inputs and node limit give
+    /// the same result and node count.
+    WeightedDegree,
+}
+
 /// A configuration of [`solve`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     /// How the search branches on the node it picks.
     pub branching: Branching,
-    /// The rule that picks the node to branch on, the variable ordering.
-    pub order: Selection,
+    /// How the search picks the node to branch on, the variable ordering.
+    pub order: Order,
     /// The RN configuration that seeds the upper bound, if any. A warm start
     /// replaces it.
     pub seed: Option<heuristic::Config>,
@@ -163,7 +207,7 @@ impl Config {
     /// `pbqp.dfs_bab`.
     pub const DFS_BAB: Self = Self {
         branching: Branching::Binary,
-        order: Selection::Llvm,
+        order: Order::Rule(Selection::Llvm),
         seed: Some(heuristic::Config::RN_LLVM),
         rii: false,
     };
@@ -176,6 +220,14 @@ impl Config {
         ..Self::DFS_BAB
     };
 
+    /// [`DFS_BAB`](Self::DFS_BAB) ordered by dom/wdeg with last-conflict
+    /// ([`Order::WeightedDegree`]): `pbqp.dfs_bab_wdeg`. It is a benchmark id
+    /// for measuring the ordering, not a registered algorithm.
+    pub const DFS_BAB_WDEG: Self = Self {
+        order: Order::WeightedDegree,
+        ..Self::DFS_BAB
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab` only.
@@ -183,6 +235,7 @@ impl Config {
         match self {
             Self::DFS_BAB => Some("pbqp.dfs_bab"),
             Self::DFS_BAB_RII => Some("pbqp.dfs_bab_rii"),
+            Self::DFS_BAB_WDEG => Some("pbqp.dfs_bab_wdeg"),
             _ => None,
         }
     }
@@ -358,16 +411,20 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>>(
     };
     let assumptions = &inputs.assumptions;
     // Static dispatch on the ordering (D6).
+    let view = &mut view;
     Ok(match config.order {
-        Selection::Llvm => dfs::run(instance, setup, &LlvmRule, assumptions, budget, &mut view, observer),
-        Selection::Ratio => dfs::run(instance, setup, &RatioRule, assumptions, budget, &mut view, observer),
-        Selection::MaxDegree => dfs::run(
+        Order::Rule(Selection::Llvm) => dfs::run(instance, setup, LlvmRule, assumptions, budget, view, observer),
+        Order::Rule(Selection::Ratio) => dfs::run(instance, setup, RatioRule, assumptions, budget, view, observer),
+        Order::Rule(Selection::MaxDegree) => {
+            dfs::run(instance, setup, MaxDegreeRule, assumptions, budget, view, observer)
+        }
+        Order::WeightedDegree => dfs::run(
             instance,
             setup,
-            &MaxDegreeRule,
+            WeightedDegree::default(),
             assumptions,
             budget,
-            &mut view,
+            view,
             observer,
         ),
     })

@@ -3,9 +3,10 @@
 //! [`run`] explores a tree of search nodes with an explicit stack, so a deep
 //! binary tree cannot overflow the call stack. Each search node propagates
 //! under its stopping policy, then branches on the node that the variable
-//! ordering picks, or completes and offers a solution at a leaf. Each node on
-//! the stack holds one checkpoint and its remaining branches, each with the
-//! lower bound of its region.
+//! ordering picks, or completes and offers a solution at a leaf. A branch
+//! whose propagation fails is reported to the ordering, which may learn from
+//! it. Each node on the stack holds one checkpoint and its remaining
+//! branches, each with the lower bound of its region.
 //!
 //! **Offer before you prune** (D12, portfolio lessons §1). The search keeps no
 //! private bound. It offers every solution to the shared incumbent, with its
@@ -33,10 +34,10 @@ use campion_core::{
 
 use super::events::{SearchEvent, SearchEventKind, SearchObserver};
 use super::incumbent::{Incumbent, Solution};
+use super::ordering::{Failure, NodeOrder};
 use super::{Checkpoint, Decision, Outcome, SearchState, Settings};
 use crate::certificate::Certificate;
 use crate::exact::{Branching, ExactCost, Solved};
-use crate::heuristic::selection::NodeSelection;
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::Stop;
 use crate::working::WorkerId;
@@ -63,12 +64,12 @@ pub(crate) struct Budget {
 
 /// Runs DFS branch and bound on `instance` under `assumptions` within
 /// `budget`, and returns the result, whose solution is the incumbent's.
-/// `order` picks the node to branch on, and every search event goes to
-/// `observer`.
-pub(crate) fn run<'a, C: ExactCost, S: NodeSelection, O: SearchObserver<C>>(
+/// `order` picks the node to branch on and learns from each failed branch,
+/// and every search event goes to `observer`.
+pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>>(
     instance: &'a Instance<C>,
     setup: Setup,
-    order: &S,
+    order: S,
     assumptions: &[Decision],
     budget: Budget,
     view: &mut IncumbentView<'a, C>,
@@ -202,7 +203,7 @@ struct Dfs<'s, 'a, C, S, O> {
     state: SearchState<'a, C>,
     view: &'s mut IncumbentView<'a, C>,
     observer: &'s mut O,
-    order: &'s S,
+    order: S,
     setup: Setup,
     budget: Budget,
     /// The search nodes propagated, the root included.
@@ -259,7 +260,7 @@ impl<C: Cost> Frame<C> {
     }
 }
 
-impl<C: ExactCost, S: NodeSelection, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> {
+impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> {
     /// Propagates the root, then explores until every region is closed or
     /// abandoned or a limit or the observer stops the search. Returns how it ended and the
     /// root certificate.
@@ -281,7 +282,7 @@ impl<C: ExactCost, S: NodeSelection, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> 
                     .expect("a stable root holds only its assumptions");
                 self.expand();
             }
-            Outcome::Failed => self.emit_fail(),
+            Outcome::Failed { .. } => self.emit_fail(),
             Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
         }
         self.report_lower_bound();
@@ -321,7 +322,8 @@ impl<C: ExactCost, S: NodeSelection, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> 
     }
 
     /// Takes the next branch of the top frame and explores it, unless the
-    /// incumbent's bound prunes it.
+    /// incumbent's bound prunes it. A failed branch is reported to the
+    /// ordering; a pruned or abandoned one is not.
     fn explore_next_branch(&mut self) {
         let frame = self.stack.last_mut().expect("a frame remains");
         let branch = frame.branches.pop().expect("the top frame has a branch left");
@@ -351,7 +353,14 @@ impl<C: ExactCost, S: NodeSelection, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> 
             .expect("a stable state takes a decision on a live node");
         match self.propagate(self.setup.stop) {
             Outcome::Stable => self.expand(),
-            Outcome::Failed => self.emit_fail(),
+            Outcome::Failed { blamed } => {
+                let failure = Failure {
+                    node: decision.node(),
+                    blamed,
+                };
+                self.order.record_failure(self.state.graph(), failure);
+                self.emit_fail();
+            }
             Outcome::Partial => self.abandoned = lower(self.abandoned, branch.bound),
         }
     }

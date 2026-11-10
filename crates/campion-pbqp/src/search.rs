@@ -9,7 +9,10 @@
 //! marks.
 //!
 //! **Status.** Propagation ends [`Outcome::Stable`], [`Outcome::Failed`] or
-//! [`Outcome::Partial`] (state-restoration.md §5.1).
+//! [`Outcome::Partial`] (state-restoration.md §5.1). A failure names the edge
+//! that the engine's last edge step worked on, which conflict-weighted node
+//! ordering blames; the blame is a search statistic and never enters the
+//! state, its trail, its checkpoints or a fork.
 //!
 //! - Decisions can be applied and propagation run while the state is stable,
 //!   or has decisions that no run has propagated yet. A failed state has
@@ -98,6 +101,7 @@ mod decision;
 pub(crate) mod dfs;
 pub(crate) mod events;
 mod incumbent;
+pub(crate) mod ordering;
 mod replay;
 
 use std::sync::Arc;
@@ -107,7 +111,7 @@ pub(crate) use incumbent::{AtomicCost, Incumbent};
 
 use crate::model::{Instance, NodeId};
 use crate::propagation::{Classes, DEFAULT_EPSILON, Engine, Propagated, PruningTop, Stop};
-use crate::working::{CostMove, DecisionId, Mark, NoObserver, Observer, Reason, WorkerId, WorkingGraph};
+use crate::working::{CostMove, DecisionId, GraphEdge, Mark, NoObserver, Observer, Reason, WorkerId, WorkingGraph};
 
 // Parallel workers each own a search state (D12).
 const _: () = {
@@ -146,7 +150,10 @@ pub(crate) enum Outcome {
     /// Propagation reached its fixpoint.
     Stable,
     /// No assignment within the state costs less than the upper bound.
-    Failed,
+    /// `blamed` is the edge of the latest edge step of the failing run
+    /// ([`Engine::blamed_edge`]), or `None` if the run took none or a
+    /// decision emptied a domain before any run.
+    Failed { blamed: Option<GraphEdge> },
     /// A limit stopped propagation, which left sound but unfinished work.
     Partial,
 }
@@ -240,7 +247,7 @@ impl From<Outcome> for Status {
     fn from(outcome: Outcome) -> Self {
         match outcome {
             Outcome::Stable => Status::Stable,
-            Outcome::Failed => Status::Failed,
+            Outcome::Failed { .. } => Status::Failed,
             Outcome::Partial => Status::Partial,
         }
     }
@@ -644,7 +651,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     fn run(&mut self, upper_bound: C, stop: Stop) -> Outcome {
         let outcome = match self.status {
             // The engine may not notice a domain that a decision emptied.
-            Status::Pending { has_empty_domain: true } => Outcome::Failed,
+            Status::Pending { has_empty_domain: true } => Outcome::Failed { blamed: None },
             _ => self.run_engine(upper_bound, stop),
         };
         self.status = outcome.into();
@@ -658,10 +665,14 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             self.cutoff = upper_bound;
         }
         let top = C::pruning_top(upper_bound, self.settings.epsilon);
-        match self.engine.run(&mut self.graph, stop, top) {
-            Err(_) => Outcome::Failed,
+        let result = self.engine.run(&mut self.graph, stop, top);
+        let failed = Outcome::Failed {
+            blamed: self.engine.blamed_edge(),
+        };
+        match result {
+            Err(_) => failed,
             // With every node eliminated, propagation cannot wipe out.
-            Ok(_) if self.graph.constant() >= top => Outcome::Failed,
+            Ok(_) if self.graph.constant() >= top => failed,
             Ok(Propagated::Fixpoint) => Outcome::Stable,
             Ok(Propagated::Stopped) => Outcome::Partial,
         }

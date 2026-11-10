@@ -178,5 +178,30 @@ spends about 19–24 µs per node and this solver 45–95 µs, depending on the
 ordering. The two solvers may count nodes differently, so this is
 approximate.
 
-The next stage of the PBQP plan adds weighted-degree and last-conflict
-ordering, FDAC and EDAC, and picks the default ordering by measurement.
+Weighted-degree and last-conflict ordering is now available as the
+benchmark configuration `pbqp.dfs_bab_wdeg`, described below. The rest of the
+stage adds FDAC and EDAC, and picks the default ordering by measurement.
+
+## Weighted-degree ordering
+
+`exact::Config::DFS_BAB_WDEG`, with the id `pbqp.dfs_bab_wdeg` in run
+records, is `pbqp.dfs_bab` with a different node ordering. After a branch
+fails, it branches next on the node of the failed decision, for as long as
+that node is undecided (last-conflict). Otherwise it picks the node with the
+fewest live options per unit of weight on its live edges (dom/wdeg). Each edge
+starts at weight 1 and gains 1 whenever propagation fails on it. The rustdoc
+of `exact::Order::WeightedDegree` states how failures are blamed and how ties
+and new edges are handled.
+
+It is a benchmark id for comparing orderings, not a registered algorithm, so
+the command line and the bindings do not offer it. Its manifests list the same
+instances as those of `pbqp.dfs_bab`:
+
+```sh
+just bench benchmarks/pbqp-dfs-bab-wdeg.toml > target/pbqp-dfs-bab-wdeg.jsonl
+just bench benchmarks/pbqp-gap-wdeg.toml > target/pbqp-gap-wdeg.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-dfs-bab-wdeg.toml benchmarks/pbqp-gap-wdeg.toml
+```
+
+`benchmarks/pbqp-gap.toml` runs `pbqp.dfs_bab` on the same eight gap
+instances, so the two orderings compare instance by instance.

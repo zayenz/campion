@@ -67,7 +67,7 @@ pub enum Timing {
 /// cost, after the reductions' cost moves.
 ///
 /// The same rules order the variables of exact search, where they pick the
-/// node to branch on ([`exact::Config`](crate::exact::Config)).
+/// node to branch on ([`exact::Order::Rule`](crate::exact::Order::Rule)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Selection {
     /// LLVM's rule: a conservatively allocatable node if there is one, one

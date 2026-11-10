@@ -59,10 +59,12 @@ impl Reductions {
     /// the neighbour, and RII and RM each edge they created and its
     /// endpoints. When RI or RM removes options of the neighbour, they also
     /// queue its edges and its neighbours, to which RE or RM can then apply.
+    /// RI and RM set `blamed` to the edge they use.
     fn reduce_node<C: Cost, Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
         node: NodeId,
+        blamed: &mut Option<GraphEdge>,
     ) -> Result<(), Wipeout> {
         if graph.is_eliminated(node) {
             return Ok(());
@@ -71,6 +73,7 @@ impl Reductions {
             0 => eliminate_degree_zero(graph, node)?,
             1 => {
                 let used = graph.adjacent(node)[0];
+                *blamed = Some(used.edge);
                 let options = graph.domain(used.neighbour).count();
                 eliminate_degree_one(graph, node, used)?;
                 self.push_folded_into(graph, used.neighbour, options);
@@ -84,6 +87,7 @@ impl Reductions {
                 let Some(used) = determining_edge(graph, node) else {
                     return Ok(());
                 };
+                *blamed = Some(used.edge);
                 let options = graph.domain(used.neighbour).count();
                 let produced = merge_into_neighbour(graph, node, used)?;
                 self.push_folded_into(graph, used.neighbour, options);
@@ -171,14 +175,23 @@ impl<C: Cost> PropagatorClass<C> for Reductions {
     /// disconnected and its endpoints are queued. With no edge queued, the
     /// next node gets [`reduce_node`](Reductions::reduce_node). A rule's
     /// condition is checked when its edge or node leaves the queue.
-    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, _top: C) -> Result<bool, Wipeout> {
+    fn step<Obs: Observer<C>>(
+        &mut self,
+        graph: &mut WorkingGraph<'_, C, Obs>,
+        _top: C,
+        blamed: &mut Option<GraphEdge>,
+    ) -> Result<bool, Wipeout> {
         if let Some(index) = self.edges.pop() {
             let edge = GraphEdge::new(index);
-            if graph.is_live(edge) && remove_independent_edge(graph, edge) {
+            if !graph.is_live(edge) {
+                return Ok(true);
+            }
+            *blamed = Some(edge);
+            if remove_independent_edge(graph, edge) {
                 self.push_endpoints(graph, edge);
             }
         } else if let Some(index) = self.nodes.pop() {
-            self.reduce_node(graph, NodeId::new(index))?;
+            self.reduce_node(graph, NodeId::new(index), blamed)?;
         } else {
             return Ok(false);
         }

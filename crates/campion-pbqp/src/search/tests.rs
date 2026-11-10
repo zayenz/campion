@@ -116,7 +116,8 @@ fn check_sound<Obs: Observer<i64>>(
     let mut kept = finite
         .iter()
         .filter(|priced| priced.cost < upper_bound && satisfies(&priced.assignment, &decisions));
-    prop_assert!(outcome != Outcome::Failed || kept.clone().next().is_none());
+    let is_failed = matches!(outcome, Outcome::Failed { .. });
+    prop_assert!(!is_failed || kept.clone().next().is_none());
     prop_assert!(kept.all(|priced| is_within_domains(state.graph(), &priced.assignment)));
     Ok(())
 }
@@ -387,7 +388,11 @@ fn only_a_propagated_state_can_be_checkpointed_and_a_failed_one_takes_nothing_mo
     assert_eq!(state.checkpoint().err(), Some(StateError::Unpropagated));
     state.apply(Decision::Remove { node: x(), option: 0 }).unwrap();
 
-    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Failed));
+    // The removal emptied the domain before any run, so no edge is blamed.
+    assert_eq!(
+        state.propagate(INF, Stop::AtFixpoint),
+        Ok(Outcome::Failed { blamed: None })
+    );
 
     assert!(state.checkpoint().is_ok());
     let removal = Decision::Remove { node: a(), option: 0 };
@@ -396,7 +401,10 @@ fn only_a_propagated_state_can_be_checkpointed_and_a_failed_one_takes_nothing_mo
     state.undo_to(&root).unwrap();
     let constant = state.graph().constant();
     assert!(constant > 0);
-    assert_eq!(state.propagate(constant, Stop::AtFixpoint), Ok(Outcome::Failed));
+    assert!(matches!(
+        state.propagate(constant, Stop::AtFixpoint),
+        Ok(Outcome::Failed { .. })
+    ));
     assert!(state.checkpoint().is_ok());
 }
 
@@ -657,7 +665,10 @@ fn f64_pruning_uses_the_configured_tolerance_in_the_normalised_scale() {
 
     assert_eq!(outcome, Ok(Outcome::Stable));
     assert!(is_within_domains(tolerant.graph(), &optimal.assignment));
-    assert_eq!(strict.propagate(optimum, Stop::AtFixpoint), Ok(Outcome::Failed));
+    assert!(matches!(
+        strict.propagate(optimum, Stop::AtFixpoint),
+        Ok(Outcome::Failed { .. })
+    ));
     let relaxed = optimum + DEFAULT_EPSILON / 2.0;
     assert_eq!(
         tolerant.propagate(relaxed, Stop::AtFixpoint),
@@ -1258,7 +1269,10 @@ fn fork_refuses_a_partial_or_unpropagated_state() {
     state.undo_to(&stable).unwrap();
     state.apply(Decision::Assign { node: x(), option: 0 }).unwrap();
     state.apply(removal).unwrap();
-    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Failed));
+    assert!(matches!(
+        state.propagate(INF, Stop::AtFixpoint),
+        Ok(Outcome::Failed { .. })
+    ));
     let mut failed = state.fork(WorkerId(1), NoObserver).unwrap();
     assert_eq!(failed.apply(removal), Err(StateError::Failed));
     assert_eq!(failed.propagate(INF, Stop::AtFixpoint), Err(StateError::Failed));
@@ -1505,7 +1519,10 @@ proptest! {
                         }
                     }
                     Err(StateError::Eliminated { node }) => prop_assert!(parent.graph().is_eliminated(node)),
-                    Err(StateError::Failed) => prop_assert_eq!(forked, Outcome::Failed),
+                    Err(StateError::Failed) => {
+                        let is_failed = matches!(forked, Outcome::Failed { .. });
+                        prop_assert!(is_failed);
+                    }
                     Err(refused) => prop_assert!(false, "replay refused with {:?}", refused),
                 }
             }
@@ -1611,7 +1628,10 @@ fn only_a_stable_state_at_its_root_drops_its_history() {
     assert_eq!(state.drop_root_history(), Err(StateError::NotAtRoot));
     state.undo_to(&root).unwrap();
     let constant = state.graph().constant();
-    assert_eq!(state.propagate(constant, Stop::AtFixpoint), Ok(Outcome::Failed));
+    assert!(matches!(
+        state.propagate(constant, Stop::AtFixpoint),
+        Ok(Outcome::Failed { .. })
+    ));
     assert_eq!(state.drop_root_history(), Err(StateError::Failed));
 }
 
@@ -1625,4 +1645,50 @@ fn without_a_move_journal_no_moves_are_listed() {
     assert_eq!(state.moves_since(&root), Err(StateError::NoMoveJournal));
     assert_eq!(state.graph().moves_since(state.graph().mark()), None);
     assert_eq!(state.drop_root_history(), Ok(None));
+}
+
+/// X and A each joined to B, with B's options free under ∞: B must equal X
+/// across edge 0 and differ from A across edge 1.
+fn equal_and_different() -> Instance<i64> {
+    build(
+        &[vec![0, 0], vec![0, 0], vec![0, 0]],
+        &[(0, 2, 2, 2, vec![0, INF, INF, 0]), (1, 2, 2, 2, vec![INF, 0, 0, INF])],
+    )
+}
+
+#[test]
+fn a_hard_support_wipeout_blames_the_edge_that_removed_the_last_option() {
+    let instance = equal_and_different();
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    state.apply(Decision::Assign { node: x(), option: 0 }).unwrap();
+    state.apply(Decision::Assign { node: a(), option: 0 }).unwrap();
+
+    // Edge 0 leaves B option 0, and edge 1 then removes it.
+    let blamed = Some(GraphEdge::new(1));
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Failed { blamed }));
+}
+
+/// X joined to B by edge 0, which costs 5 unless B equals X, and to A by a
+/// free edge 1. B's option 1 costs 5.
+fn costly_mismatch() -> Instance<i64> {
+    build(
+        &[vec![0, 0], vec![0, 5], vec![0, 0]],
+        &[(0, 1, 2, 2, vec![5, 0, 0, 5]), (0, 2, 2, 2, vec![0; 4])],
+    )
+}
+
+#[test]
+fn a_bound_failure_blames_the_latest_edge_step() {
+    let instance = costly_mismatch();
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    state.apply(Decision::Assign { node: x(), option: 0 }).unwrap();
+
+    // Hard propagation revises both edges and the bound removes B's option
+    // 1. Edge projection on edge 0 then moves 5 into B's option 0, which
+    // unary projection prunes against the bound of 5 before any later edge
+    // step.
+    let blamed = Some(GraphEdge::new(0));
+    assert_eq!(state.propagate(5, Stop::AtFixpoint), Ok(Outcome::Failed { blamed }));
 }

@@ -131,12 +131,18 @@ impl<C: Cost> PropagatorClass<C> for HardPropagation {
 
     /// Removes the ∞ unary options of the next queued node, or else revises
     /// the far endpoint of the next queued endpoint's edge, if it is live.
-    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, _top: C) -> Result<bool, Wipeout> {
+    fn step<Obs: Observer<C>>(
+        &mut self,
+        graph: &mut WorkingGraph<'_, C, Obs>,
+        _top: C,
+        blamed: &mut Option<GraphEdge>,
+    ) -> Result<bool, Wipeout> {
         if let Some(index) = self.nodes.pop() {
             self.remove_infinite(graph, NodeId::new(index))?;
         } else if let Some(index) = self.endpoints.pop() {
             let (edge, changed) = endpoint_at(index);
             if graph.is_live(edge) {
+                *blamed = Some(edge);
                 match changed.other() {
                     Side::First => self.revise::<_, _, AtFirst>(graph, edge)?,
                     Side::Second => self.revise::<_, _, AtSecond>(graph, edge)?,

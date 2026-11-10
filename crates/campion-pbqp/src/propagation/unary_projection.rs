@@ -19,7 +19,7 @@ use campion_core::Cost;
 use super::{PropagatorClass, Wipeout, Worklist};
 use crate::model::NodeId;
 use crate::reduction::{at_least_zero, lowest};
-use crate::working::{GraphChange, Observer, Reason, WorkingGraph};
+use crate::working::{GraphChange, GraphEdge, Observer, Reason, WorkingGraph};
 
 /// The unary projection class.
 #[derive(Debug, Clone)]
@@ -119,7 +119,12 @@ impl<C: Cost> PropagatorClass<C> for UnaryProjection<C> {
 
     /// Revises the next queued node, or else prunes the nodes that the
     /// buckets name if c₀ has risen since this run last did.
-    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, top: C) -> Result<bool, Wipeout> {
+    fn step<Obs: Observer<C>>(
+        &mut self,
+        graph: &mut WorkingGraph<'_, C, Obs>,
+        top: C,
+        _blamed: &mut Option<GraphEdge>,
+    ) -> Result<bool, Wipeout> {
         if let Some(index) = self.nodes.pop() {
             self.revise(graph, NodeId::new(index), top)?;
         } else if self.is_pruning_due(graph, top) {

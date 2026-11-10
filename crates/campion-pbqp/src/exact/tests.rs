@@ -16,7 +16,7 @@ use crate::testing::{finite_assignments, generated};
 
 const INF: i64 = i64::MAX;
 
-const fn unseeded(branching: Branching, order: Selection) -> Config {
+const fn unseeded(branching: Branching, order: Order) -> Config {
     Config {
         branching,
         order,
@@ -28,16 +28,23 @@ const fn unseeded(branching: Branching, order: Selection) -> Config {
 /// Both branching modes under every ordering without a seed, so that the
 /// search does the work, and the named configurations, one of them with RII
 /// during search.
-const CONFIGS: [Config; 8] = [
-    unseeded(Branching::Binary, Selection::Llvm),
-    unseeded(Branching::Binary, Selection::Ratio),
-    unseeded(Branching::Binary, Selection::MaxDegree),
-    unseeded(Branching::DWay, Selection::Llvm),
-    unseeded(Branching::DWay, Selection::Ratio),
-    unseeded(Branching::DWay, Selection::MaxDegree),
+const CONFIGS: [Config; 11] = [
+    unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
+    unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
+    unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
+    unseeded(Branching::DWay, Order::Rule(Selection::Llvm)),
+    unseeded(Branching::DWay, Order::Rule(Selection::Ratio)),
+    unseeded(Branching::DWay, Order::Rule(Selection::MaxDegree)),
     Config::DFS_BAB,
     Config::DFS_BAB_RII,
+    unseeded(Branching::Binary, Order::WeightedDegree),
+    unseeded(Branching::DWay, Order::WeightedDegree),
+    Config::DFS_BAB_WDEG,
 ];
+
+/// The configurations ordered by dom/wdeg, whose ordering keeps state across
+/// the search.
+const WEIGHTED: [Config; 3] = [CONFIGS[8], CONFIGS[9], Config::DFS_BAB_WDEG];
 
 /// One unseeded configuration of each branching mode.
 const UNSEEDED: [Config; 2] = [CONFIGS[0], CONFIGS[4]];
@@ -430,7 +437,7 @@ proptest! {
     #[test]
     fn node_limits_give_a_sound_partial_result(instance in instances(|draw| draw)) {
         let optimum = optimum(&instance);
-        for config in [CONFIGS[3], Config::DFS_BAB] {
+        for config in [CONFIGS[3], Config::DFS_BAB, CONFIGS[9], Config::DFS_BAB_WDEG] {
             let nodes = solve_default(&instance, config).report.statistics.nodes;
             let mut limits = vec![1, nodes / 2, nodes.saturating_sub(1)];
             limits.retain(|&limit| (1..nodes).contains(&limit));
@@ -446,6 +453,24 @@ proptest! {
                 prop_assert!(report.outcome.lower_bound().is_some());
                 check_partial_claims(&instance, &report.outcome, optimum)?;
             }
+        }
+    }
+
+    #[test]
+    fn weighted_degree_repeats_its_search(instance in instances(|draw| draw)) {
+        for config in WEIGHTED {
+            let full = solve_default(&instance, config).report;
+            let repeat = solve_default(&instance, config).report;
+            prop_assert_eq!(&repeat.outcome, &full.outcome);
+            prop_assert_eq!(repeat.statistics.nodes, full.statistics.nodes);
+            let inputs = Inputs {
+                limits: Limits { nodes: Some((full.statistics.nodes / 2).max(1)), ..Limits::default() },
+                ..Inputs::default()
+            };
+            let limited = solve(&instance, config, &inputs).unwrap().report;
+            let repeat = solve(&instance, config, &inputs).unwrap().report;
+            prop_assert_eq!(&repeat.outcome, &limited.outcome);
+            prop_assert_eq!(repeat.statistics.nodes, limited.statistics.nodes);
         }
     }
 
@@ -533,7 +558,7 @@ proptest! {
     #[test]
     fn a_step_budget_keeps_claims_sound(instance in instances(|draw| draw), steps in 1..=4_u64) {
         let optimum = optimum(&instance);
-        for config in [CONFIGS[0], CONFIGS[4], Config::DFS_BAB, Config::DFS_BAB_RII] {
+        for config in [CONFIGS[0], CONFIGS[4], Config::DFS_BAB, Config::DFS_BAB_RII, CONFIGS[9], Config::DFS_BAB_WDEG] {
             let (solved, _) = solve_recorded(&instance, config, Stop::AfterSteps(steps), &Inputs::default());
             let outcome = &solved.report.outcome;
             check_partial_claims(&instance, outcome, optimum)?;
@@ -770,5 +795,7 @@ fn invalid_inputs_are_refused() {
 fn each_named_configuration_has_its_id() {
     assert_eq!(Config::DFS_BAB.id(), Some("pbqp.dfs_bab"));
     assert_eq!(Config::DFS_BAB_RII.id(), Some("pbqp.dfs_bab_rii"));
+    assert_eq!(Config::DFS_BAB_WDEG.id(), Some("pbqp.dfs_bab_wdeg"));
     assert_eq!(CONFIGS[0].id(), None);
+    assert_eq!(CONFIGS[8].id(), None);
 }

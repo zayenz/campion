@@ -9,11 +9,12 @@
 # The optima come from the brute-force solver, and every entry has one, so
 # campion-bench checks each result. regalloc-60-1 and grid-10x10-1 from the
 # heuristic manifests are left out: they are too large for brute force, and
-# the search runs to the time limit on both. pbqp-dfs-bab-rii.toml lists the
-# same instances for the RII variant, so keep the two in step.
+# the search runs to the time limit on both. pbqp-dfs-bab-rii.toml and
+# pbqp-dfs-bab-wdeg.toml list the same instances for the RII and dom/wdeg
+# variants, so keep the three in step.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the six generated
+# as in pbqp-generated.toml. A change to either must update the seven generated
 # manifests in the same commit.
 
 solver = "pbqp.dfs_bab"

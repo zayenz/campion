@@ -165,8 +165,9 @@ pub(crate) enum Propagated {
 /// One graph has one engine reading its change feed at a time.
 ///
 /// Between runs it keeps only edge projection's residual supports and
-/// endpoint records, and the graph's history token when its last run reached
-/// a fixpoint. A run under any other token follows an undo of delivered
+/// endpoint records, the graph's history token when its last run reached a
+/// fixpoint, and the last run's [blamed edge](Engine::blamed_edge), which no
+/// run reads. A run under any other token follows an undo of delivered
 /// changes or an early stop, so edge projection checks every support it
 /// revises before trusting it. With that rule the hints never change a
 /// result: the same graph and the same arguments give the same state,
@@ -180,6 +181,8 @@ pub(crate) struct Engine<C> {
     /// The graph's history token when the last run ended, if it reached a
     /// fixpoint, under which the residual supports are trusted.
     trusted: Option<HistoryToken>,
+    /// The edge of the latest edge step of the last run, if it took one.
+    blamed: Option<GraphEdge>,
 }
 
 /// Names a class, to tell it apart from the others when changes are passed
@@ -204,6 +207,7 @@ impl<C: Cost> Engine<C> {
             unary_projection: classes.unary_projection.then(|| UnaryProjection::new(graph)),
             edge_projection: classes.edge_projection.then(|| EdgeProjection::new(graph)),
             trusted: None,
+            blamed: None,
         };
         graph.mark_changes_delivered();
         engine
@@ -230,6 +234,7 @@ impl<C: Cost> Engine<C> {
             unary_projection: self.unary_projection.clone(),
             edge_projection: self.edge_projection.clone(),
             trusted: (self.trusted == Some(parent.history())).then(|| graph.history()),
+            blamed: None,
         };
         // The parent's queues are full if no run has started since `new`.
         engine.clear();
@@ -265,6 +270,17 @@ impl<C: Cost> Engine<C> {
         result
     }
 
+    /// Returns the edge of the latest edge step of the last run, the failing
+    /// step included, or `None` if the run took none. An edge step is one
+    /// that works on one edge: hard propagation's or edge projection's
+    /// revision of an endpoint, and RE, RI or RM on the edge they use. Unary
+    /// projection, R0 and RII work on nodes. Search blames a failure on this
+    /// edge to weight its node ordering, as toulbar2 blames its last conflict
+    /// constraint; the edge may be gone after the step.
+    pub(crate) fn blamed_edge(&self) -> Option<GraphEdge> {
+        self.blamed
+    }
+
     /// Carries the engine's trust in its residual supports from the graph's
     /// history `before` to `after`, the token of the same graph state after
     /// the graph dropped its history. As for a fork, the state is unchanged,
@@ -288,6 +304,7 @@ impl<C: Cost> Engine<C> {
         stop: Stop,
         top: C,
     ) -> Result<Propagated, Wipeout> {
+        self.blamed = None;
         self.deliver(graph, None);
         let mut steps = 0;
         loop {
@@ -311,23 +328,24 @@ impl<C: Cost> Engine<C> {
         graph: &mut WorkingGraph<'_, C, Obs>,
         top: C,
     ) -> Result<Option<Class>, Wipeout> {
+        let blamed = &mut self.blamed;
         if let Some(hard) = &mut self.hard
-            && hard.step(graph, top)?
+            && hard.step(graph, top, blamed)?
         {
             return Ok(Some(Class::Hard));
         }
         if let Some(reductions) = &mut self.reductions
-            && reductions.step(graph, top)?
+            && reductions.step(graph, top, blamed)?
         {
             return Ok(Some(Class::Reductions));
         }
         if let Some(unary_projection) = &mut self.unary_projection
-            && unary_projection.step(graph, top)?
+            && unary_projection.step(graph, top, blamed)?
         {
             return Ok(Some(Class::UnaryProjection));
         }
         if let Some(edge_projection) = &mut self.edge_projection
-            && edge_projection.step(graph, top)?
+            && edge_projection.step(graph, top, blamed)?
         {
             return Ok(Some(Class::EdgeProjection));
         }
@@ -390,7 +408,15 @@ trait PropagatorClass<C: Cost> {
     /// Runs the next queued propagator, pruning against `top`, which queues
     /// whatever its own writes can wake in this class. Returns whether
     /// anything was queued.
-    fn step<Obs: Observer<C>>(&mut self, graph: &mut WorkingGraph<'_, C, Obs>, top: C) -> Result<bool, Wipeout>;
+    ///
+    /// A propagator that works on one edge sets `blamed` to that edge before
+    /// it writes anything (see [`Engine::blamed_edge`]); others leave it.
+    fn step<Obs: Observer<C>>(
+        &mut self,
+        graph: &mut WorkingGraph<'_, C, Obs>,
+        top: C,
+        blamed: &mut Option<GraphEdge>,
+    ) -> Result<bool, Wipeout>;
 }
 
 /// A FIFO queue of indices, each queued at most once at a time.
