@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 46
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 45
+- Done: 46
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -54,4 +54,4 @@
 | [pbqp-043](tasks/043-publish-the-compiler-corpus-in-its-data-repository.md) | Publish the compiler corpus in its data repository | compiler-corpus | done | pbqp-042 |
 | [pbqp-044](tasks/044-run-the-compiler-track-from-the-harness.md) | Run the compiler track from the harness | compiler-corpus | done | pbqp-043, pbqp-038 |
 | [pbqp-045](tasks/045-measure-orderings-consistencies-and-rii-on-mid-sized-and-com.md) | Measure orderings, consistencies and RII on mid-sized and compiler instances | bounds | done | pbqp-039, pbqp-041, pbqp-044 |
-| [pbqp-046](tasks/046-promote-the-chosen-exact-configuration.md) | Promote the chosen exact configuration | bounds | ready | pbqp-045 |
+| [pbqp-046](tasks/046-promote-the-chosen-exact-configuration.md) | Promote the chosen exact configuration | bounds | done | pbqp-045 |

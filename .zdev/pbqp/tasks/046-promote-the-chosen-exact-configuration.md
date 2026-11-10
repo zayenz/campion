@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-046"
 key = "promote"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,11 +28,19 @@ The study task records the chosen configuration in `brief.md`, and D17 settles t
 
 ## Done when
 
-- [ ] `algorithms.toml` registers the chosen id at preview, unless it is already registered, and the registry test covers it.
-- [ ] The documentation states the configuration, its measured results with commit and machine, and the updated gap to toulbar2.
-- [ ] `campion pbqp solve` and Python's `solve` use the promoted configuration when no algorithm is named, brute force stays selectable by name, and the CLI help and Python docs and `.pyi` stubs say so.
-- [ ] Python can select the configuration with assumptions, warm start and callbacks, and C++ has an exact entry point that takes a configuration with those same inputs; binding tests cover the selection.
+- [x] `algorithms.toml` registers the chosen id at preview, unless it is already registered, and the registry test covers it.
+- [x] The documentation states the configuration, its measured results with commit and machine, and the updated gap to toulbar2.
+- [x] `campion pbqp solve` and Python's `solve` use the promoted configuration when no algorithm is named, brute force stays selectable by name, and the CLI help and Python docs and `.pyi` stubs say so.
+- [x] Python can select the configuration with assumptions, warm start and callbacks, and C++ has an exact entry point that takes a configuration with those same inputs; binding tests cover the selection.
 
 ## Validation
 
 - Run `just ffi-generate`, then `just check`, and confirm the regenerated headers are committed.
+
+## Result
+
+Registered pbqp.dfs_bab_wdeg_edac at preview with its own docs page of measured results from toulbar2-gap.md §5; made it the CLI and Python default (brute force still selectable by name); added Python selection with assumptions, warm start and callbacks, and a C++ solve_exact overload taking ExactConfig with the same inputs; pbqp.dfs_bab and the existing C++ solve_exact unchanged.
+
+Validation:
+
+- just ffi-generate (headers match); just check (Rust, 508 Python tests, ctest 6/6); git diff --check; independent Codex verifier PASS against snapshot We0b3c7d1ff8e4e5d

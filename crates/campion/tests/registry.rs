@@ -8,6 +8,8 @@
 //! A family's crate is `campion-<family>`, so its modules start with
 //! `campion_<family>::`, with each hyphen of the family as an underscore.
 
+use std::collections::HashSet;
+
 use serde::Deserialize;
 
 const MATURITY_LEVELS: [&str; 3] = ["experimental", "preview", "stable"];
@@ -65,6 +67,7 @@ struct Algorithm {
 fn problems(registry: &str) -> Vec<String> {
     let registry: Registry = toml::from_str(registry).unwrap();
     let mut problems = Vec::new();
+    let mut ids = HashSet::new();
     for Algorithm {
         id,
         family,
@@ -73,6 +76,9 @@ fn problems(registry: &str) -> Vec<String> {
         source,
     } in &registry.algorithms
     {
+        if !ids.insert(id) {
+            problems.push(format!("{id}: registered twice"));
+        }
         let is_in_family = module.starts_with(&format!("campion_{}::", family.replace('-', "_")));
         if !is_in_family || !MODULES.contains(&module.as_str()) {
             problems.push(format!("{id}: {module} is not a checked module of family {family}"));
@@ -121,6 +127,22 @@ fn a_module_must_be_a_checked_module_of_the_family() {
             [format!("example: {module} is not a checked module of family pbqp")]
         );
     }
+}
+
+#[test]
+fn an_id_must_be_registered_once() {
+    let entry = r#"
+        [[algorithm]]
+        id = "example"
+        family = "pbqp"
+        module = "campion_pbqp::exact"
+        maturity = "preview"
+        source = "A paper"
+        "#;
+
+    let problems = problems(&entry.repeat(2));
+
+    assert_eq!(problems, ["example: registered twice"]);
 }
 
 #[test]

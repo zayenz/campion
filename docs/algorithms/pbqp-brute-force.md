@@ -37,7 +37,7 @@ instances of real size.
 ## Command line
 
 ```sh
-cargo run --release -p campion-cli -- pbqp solve crates/campion-pbqp/tests/fixtures/tiny.pbqp
+cargo run --release -p campion-cli -- pbqp solve --algorithm brute-force crates/campion-pbqp/tests/fixtures/tiny.pbqp
 ```
 
 ```text
@@ -49,7 +49,8 @@ assignment: 1 1
 `campion pbqp solve` reads a `.pbqp` file, which may be compressed as `.gz`,
 `.xz` or `.zst`, and solves it with `i64` costs. `--json` prints the run record
 instead of the summary, and `--help` lists the exit codes. The command sets no
-time limit, so it runs until the search finishes.
+time limit, so it runs until the search finishes. Without `--algorithm` it runs
+the default exact solver, [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md).
 
 ## Python
 
@@ -65,7 +66,7 @@ first = builder.add_node(np.array([150, 25]))
 second = builder.add_node(np.array([50, 100]))
 builder.add_edge(first, second, np.array([[0, 200], [150, 50]]))
 
-result = pbqp.solve(builder.build(), time_limit=60.0)
+result = pbqp.solve(builder.build(), config="brute_force", time_limit=60.0)
 print(result.status, result.cost, result.assignment)
 ```
 

@@ -13,8 +13,10 @@ An infinite cost forbids a choice. In an `int64` array it is `INF`, and in a
 `float64` array it is `math.inf`. `INF` inside a `float64` array is an ordinary
 large number.
 
-The brute-force solver, the RN heuristic configurations and the exact solver
-are preview algorithms, so their API may still change.
+`solve` runs exact branch and bound, `"dfs_bab_wdeg_edac"`, unless another
+config is named. The brute-force solver, the RN heuristic configurations and
+the exact solver configurations are preview algorithms, so their API may still
+change.
 """
 
 from collections.abc import Callable, Sequence
@@ -46,7 +48,7 @@ OptionLabelCountError = _native.OptionLabelCountError
 CostRangeError = _native.CostRangeError
 TooManyAssignmentsError = _native.TooManyAssignmentsError
 
-Config: TypeAlias = Literal["brute_force", "rn_llvm", "rn_early_llvm", "rn_early_ratio", "dfs_bab"]
+Config: TypeAlias = Literal["brute_force", "rn_llvm", "rn_early_llvm", "rn_early_ratio", "dfs_bab", "dfs_bab_wdeg_edac"]
 Assumption: TypeAlias = Assign | Remove
 CostArray: TypeAlias = npt.NDArray[np.int64] | npt.NDArray[np.float64]
 Graph: TypeAlias = Int64Graph | Float64Graph
@@ -159,7 +161,7 @@ class GraphBuilder:
 def solve(
     graph: Int64Graph,
     *,
-    config: Config = "brute_force",
+    config: Config = "dfs_bab_wdeg_edac",
     time_limit: float | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
@@ -170,7 +172,7 @@ def solve(
 def solve(
     graph: Float64Graph,
     *,
-    config: Config = "brute_force",
+    config: Config = "dfs_bab_wdeg_edac",
     time_limit: float | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
@@ -180,7 +182,7 @@ def solve(
 def solve(
     graph: Graph,
     *,
-    config: Config = "brute_force",
+    config: Config = "dfs_bab_wdeg_edac",
     time_limit: float | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
@@ -188,6 +190,26 @@ def solve(
     on_bound: Callable[[Any], object] | None = None,
 ) -> Result:
     """Solves `graph` with the preview solver that `config` names.
+
+    The default, `"dfs_bab_wdeg_edac"`, runs exact depth-first branch and
+    bound with dom/wdeg ordering and EDAC, `pbqp.dfs_bab_wdeg_edac`.
+    `"dfs_bab"` runs the same search with LLVM's ordering and AC*,
+    `pbqp.dfs_bab`. A `time_limit` that interrupts either search gives a
+    `Feasible` or `Unknown` result, with the best lower bound it proved; a
+    search that finished keeps its proof. Only these two configs take the
+    incremental arguments:
+
+    - `assumptions`: `Assign` and `Remove` constraints that hold for the
+      whole solve. The result is the best assignment that satisfies them.
+    - `warm_start`: an assignment that satisfies the assumptions and seeds
+      the search's upper bound. It is never passed to `on_solution`.
+    - `on_solution(cost, assignment)`: called for each solution cheaper than
+      every one before.
+    - `on_bound(bound)`: called each time the lower bound rises.
+
+    The solve releases the GIL, and takes it back for each callback, which
+    runs on the calling thread. An exception in a callback stops the solve,
+    no callback runs after it, and `solve` raises it.
 
     `"brute_force"` enumerates every assignment. Reaching `time_limit`, in
     seconds, is a result and not an exception: the status is
@@ -203,24 +225,6 @@ def solve(
     infinite cost. `statistics.nodes` counts those decisions. The heuristic
     takes no limits, so `time_limit` has no effect on it.
 
-    `"dfs_bab"` runs exact depth-first branch and bound, `pbqp.dfs_bab`. Like
-    brute force, a `time_limit` that interrupts the search gives a `Feasible`
-    or `Unknown` result, with the best lower bound it proved; a search that
-    finished keeps its proof. Only this config takes the
-    incremental arguments:
-
-    - `assumptions`: `Assign` and `Remove` constraints that hold for the
-      whole solve. The result is the best assignment that satisfies them.
-    - `warm_start`: an assignment that satisfies the assumptions and seeds
-      the search's upper bound. It is never passed to `on_solution`.
-    - `on_solution(cost, assignment)`: called for each solution cheaper than
-      every one before.
-    - `on_bound(bound)`: called each time the lower bound rises.
-
-    The solve releases the GIL, and takes it back for each callback, which
-    runs on the calling thread. An exception in a callback stops the solve,
-    no callback runs after it, and `solve` raises it.
-
     An `Optimal` result has a lower bound equal to its cost, and an
     `Infeasible` one has `None` for the assignment, cost and lower bound. For
     `float64` graphs `Status.Optimal` means best under floating-point
@@ -229,11 +233,11 @@ def solve(
     Brute force raises `TooManyAssignmentsError` without searching if the
     graph has more than 2^30 assignments. Every config raises `ValueError`
     for an unknown `config` or a negative, NaN or infinite `time_limit`.
-    `"dfs_bab"` raises `ValueError` for an assumption outside the graph or
-    an invalid warm start, and the other configs raise it if they get an
+    The exact configs raise `ValueError` for an assumption outside the graph
+    or an invalid warm start, and the other configs raise it if they get an
     incremental argument.
     """
-    if config == "dfs_bab":
+    if config in ("dfs_bab", "dfs_bab_wdeg_edac"):
         return graph.solve_exact(config, time_limit, assumptions, warm_start, on_solution, on_bound)
     if assumptions or warm_start is not None or on_solution is not None or on_bound is not None:
         raise ValueError(f"config {config!r} takes no assumptions, warm start or callbacks")

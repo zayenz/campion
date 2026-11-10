@@ -183,6 +183,37 @@ void exact_solve_takes_assumptions_and_a_warm_start() {
            SolveError::WarmStartOutsideAssumption);
 }
 
+void exact_solve_takes_a_configuration() {
+    const auto graph = read_graph<double>(CAMPION_TINY_FIXTURE);
+    std::vector<std::vector<uint64_t>> solutions;
+    std::vector<double> bounds;
+    const auto record_solution = [&](double, campion::diplomat::span<const uint64_t> assignment) {
+        solutions.emplace_back(assignment.begin(), assignment.end());
+    };
+    const auto record_bound = [&](double bound) { bounds.push_back(bound); };
+    const std::array assumptions{pbqp::Assumption{.kind = pbqp::AssumptionKind::Remove, .node = 1, .option = 0}};
+    const std::array<size_t, 2> optimum{1, 1};
+
+    const auto searched = value_of(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdac, 60.0, {}, std::nullopt,
+                                                     record_solution, record_bound));
+    expect(searched->status() == Status::Optimal);
+    expect(searched->lower_bound() == searched->cost());
+    expect(!solutions.empty() && solutions.back() == std::vector<uint64_t>{1, 1});
+    expect(!bounds.empty());
+
+    solutions.clear();
+    const auto warm = value_of(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdac, std::nullopt, assumptions,
+                                                 optimum, record_solution, record_bound));
+    expect(has_assignment(*warm, {1, 1}));
+    // A warm start is never reported as an improving solution.
+    expect(solutions.empty());
+    expect(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdac, -1.0, {}, std::nullopt, record_solution,
+                             record_bound)
+               .err() == SolveError::InvalidTimeLimit);
+
+    expect(value_of(pbqp::solve(*graph, Config::DfsBabWdegEdac, std::nullopt))->cost() == 1.75);
+}
+
 template <typename Cost> void forbidden_cost_excludes_an_option_pair() {
     auto builder = CostType<Cost>::Builder::create();
     const std::array<Cost, 2> first_costs{0, 10};
@@ -341,6 +372,7 @@ int main() try {
     exact_solve_reports_progress_and_the_lower_bound<int64_t>(1'750'000);
     exact_solve_reports_progress_and_the_lower_bound<double>(1.75);
     exact_solve_takes_assumptions_and_a_warm_start();
+    exact_solve_takes_a_configuration();
 
     forbidden_cost_excludes_an_option_pair<int64_t>();
     forbidden_cost_excludes_an_option_pair<double>();

@@ -106,6 +106,7 @@ fn heuristic_config(config: &str) -> PyResult<Config> {
 fn exact_config(config: &str) -> PyResult<exact::Config> {
     match config {
         "dfs_bab" => Ok(exact::Config::DFS_BAB),
+        "dfs_bab_wdeg_edac" => Ok(exact::Config::DFS_BAB_WDEG_EDAC),
         _ => Err(PyValueError::new_err(format!("unknown config: {config:?}"))),
     }
 }

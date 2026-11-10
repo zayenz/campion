@@ -47,9 +47,19 @@ fn json_option_prints_the_run_record() {
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["schema_version"], 1);
-    assert_eq!(record["solver"]["id"], "pbqp.brute_force");
+    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["costs"], json!({ "type": "i64", "digits": 6 }));
+    assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
+}
+
+#[test]
+fn algorithm_option_runs_brute_force() {
+    let output = solve(&tiny(), &["--algorithm", "brute-force", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "pbqp.brute_force");
     assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
 }
 

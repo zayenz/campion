@@ -1,0 +1,63 @@
+#ifndef CAMPION_pbqp_ExactConfig_D_HPP
+#define CAMPION_pbqp_ExactConfig_D_HPP
+
+#include <stdio.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+#include <memory>
+#include <functional>
+#include <optional>
+#include <cstdlib>
+#include "../diplomat_runtime.hpp"
+
+
+namespace campion::pbqp {
+namespace capi {
+    enum ExactConfig {
+      ExactConfig_DfsBab = 0,
+      ExactConfig_DfsBabWdegEdac = 1,
+    };
+
+    typedef struct ExactConfig_option {union { ExactConfig ok; }; bool is_ok; } ExactConfig_option;
+} // namespace capi
+} // namespace
+
+namespace campion::pbqp {
+/**
+ * The exact solver that `solve_exact(graph, config, ...)` runs.
+ *
+ * Every configuration is a preview algorithm whose API may change.
+ */
+class ExactConfig {
+public:
+    enum Value {
+        /**
+         * Exact depth-first branch and bound with LLVM's ordering and AC*,
+         * `pbqp.dfs_bab`.
+         */
+        DfsBab = 0,
+        /**
+         * Exact depth-first branch and bound with dom/wdeg ordering and
+         * EDAC, `pbqp.dfs_bab_wdeg_edac`. The command line and Python run it
+         * when no algorithm is named.
+         */
+        DfsBabWdegEdac = 1,
+    };
+
+    ExactConfig(): value(Value::DfsBab) {}
+
+    // Implicit conversions between enum and ::Value
+    constexpr ExactConfig(Value v) : value(v) {}
+    constexpr operator Value() const { return value; }
+    // Prevent usage as boolean value
+    explicit operator bool() const = delete;
+
+    inline campion::pbqp::capi::ExactConfig AsFFI() const;
+    inline static campion::pbqp::ExactConfig FromFFI(campion::pbqp::capi::ExactConfig c_enum);
+private:
+    Value value;
+};
+
+} // namespace
+#endif // CAMPION_pbqp_ExactConfig_D_HPP

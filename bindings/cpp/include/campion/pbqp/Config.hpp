@@ -31,6 +31,7 @@ inline campion::pbqp::Config campion::pbqp::Config::FromFFI(campion::pbqp::capi:
         case campion::pbqp::capi::Config_RnEarlyLlvm:
         case campion::pbqp::capi::Config_RnEarlyRatio:
         case campion::pbqp::capi::Config_DfsBab:
+        case campion::pbqp::capi::Config_DfsBabWdegEdac:
             return static_cast<campion::pbqp::Config::Value>(c_enum);
         default:
             std::abort();

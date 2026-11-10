@@ -14,6 +14,8 @@ TINY_FIXTURE = Path(__file__).parents[3] / "crates/campion-pbqp/tests/fixtures/t
 
 FORBIDDEN_COSTS = [(pbqp.INF, np.int64), (math.inf, np.float64)]
 
+EXACT_CONFIGS: list[pbqp.Config] = ["dfs_bab", "dfs_bab_wdeg_edac"]
+
 
 def read_graph(path: Path, cost_of: Callable[[str], Any], dtype: Any) -> pbqp.Graph:
     """Builds a graph from the `node` and inline `edge` lines of a `.pbqp` file."""
@@ -56,7 +58,7 @@ def test_solves_the_cli_fixture(cost_of: Any, dtype: Any, graph_type: Any, expec
     graph = read_graph(TINY_FIXTURE, cost_of, dtype)
     assert isinstance(graph, graph_type)
 
-    result = pbqp.solve(graph)
+    result = pbqp.solve(graph, config="brute_force")
 
     assert result.status == pbqp.Status.Optimal
     assert result.cost == expected_cost
@@ -84,18 +86,21 @@ def test_heuristic_configs_solve_the_cli_fixture(config: Any, cost_of: Any, dtyp
     assert result.statistics.nodes == 0
 
 
+@pytest.mark.parametrize("config", EXACT_CONFIGS)
 @pytest.mark.parametrize(
     ("cost_of", "dtype", "expected_cost"),
     [(lambda token: int(Decimal(token) * 10**6), np.int64, 1_750_000), (float, np.float64, 1.75)],
 )
-def test_exact_solve_reports_progress_and_the_lower_bound(cost_of: Any, dtype: Any, expected_cost: Any):
+def test_exact_solve_reports_progress_and_the_lower_bound(
+    config: pbqp.Config, cost_of: Any, dtype: Any, expected_cost: Any
+):
     graph = read_graph(TINY_FIXTURE, cost_of, dtype)
     solutions = []
     bounds = []
 
     result = pbqp.solve(
         graph,
-        config="dfs_bab",
+        config=config,
         time_limit=60.0,
         on_solution=lambda cost, assignment: solutions.append((cost, assignment)),
         on_bound=bounds.append,
@@ -109,19 +114,30 @@ def test_exact_solve_reports_progress_and_the_lower_bound(cost_of: Any, dtype: A
     assert all(bound <= result.cost for bound in bounds)
 
 
-def test_exact_solve_takes_assumptions_and_a_warm_start():
+@pytest.mark.parametrize("config", EXACT_CONFIGS)
+def test_exact_solve_takes_assumptions_and_a_warm_start(config: pbqp.Config):
     graph = read_graph(TINY_FIXTURE, float, np.float64)
     solutions = []
 
-    assumed = pbqp.solve(graph, config="dfs_bab", assumptions=[pbqp.Assign(0, 0), pbqp.Remove(1, 0)])
-    warm = pbqp.solve(
-        graph, config="dfs_bab", warm_start=[1, 1], on_solution=lambda *solution: solutions.append(solution)
-    )
+    assumed = pbqp.solve(graph, config=config, assumptions=[pbqp.Assign(0, 0), pbqp.Remove(1, 0)])
+    warm = pbqp.solve(graph, config=config, warm_start=[1, 1], on_solution=lambda *solution: solutions.append(solution))
 
     assert assumed.assignment == [0, 1]
     assert warm.assignment == [1, 1]
     # A warm start is never reported as an improving solution.
     assert solutions == []
+
+
+def test_the_default_config_is_exact_and_takes_incremental_arguments():
+    graph = read_graph(TINY_FIXTURE, float, np.float64)
+    bounds = []
+
+    result = pbqp.solve(graph, assumptions=[pbqp.Remove(1, 0)], warm_start=[1, 1], on_bound=bounds.append)
+
+    assert result.status == pbqp.Status.Optimal
+    assert result.assignment == [1, 1]
+    assert result.lower_bound == result.cost
+    assert bounds
 
 
 @pytest.mark.parametrize("raising", ["solution", "bound"])
@@ -270,17 +286,17 @@ def test_solver_refuses_too_many_assignments():
         builder.add_node(np.zeros(2, dtype=np.int64))
 
     with pytest.raises(pbqp.TooManyAssignmentsError):
-        pbqp.solve(builder.build())
+        pbqp.solve(builder.build(), config="brute_force")
 
 
 def test_reaching_the_time_limit_is_a_result():
-    result = pbqp.solve(float_builder().build(), time_limit=0.0)
+    result = pbqp.solve(float_builder().build(), config="brute_force", time_limit=0.0)
 
     assert result.status == pbqp.Status.Unknown
     assert result.assignment is None
 
 
-@pytest.mark.parametrize("config", ["brute_force", "rn_llvm", "dfs_bab"])
+@pytest.mark.parametrize("config", ["brute_force", "rn_llvm", *EXACT_CONFIGS])
 def test_negative_time_limit_is_refused(config: Any):
     with pytest.raises(ValueError):
         pbqp.solve(float_builder().build(), config=config, time_limit=-1.0)

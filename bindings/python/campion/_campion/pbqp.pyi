@@ -1,7 +1,10 @@
 from collections.abc import Callable, Sequence
-from typing import ClassVar, Final, Never, final
+from typing import ClassVar, Final, Literal, Never, TypeAlias, final
 
 INF: Final[int]
+
+# `campion.pbqp.solve` runs "dfs_bab_wdeg_edac" when no config is named.
+_ExactConfig: TypeAlias = Literal["dfs_bab", "dfs_bab_wdeg_edac"]
 
 class BuildError(ValueError): ...
 class EmptyDomainError(BuildError): ...
@@ -65,7 +68,7 @@ class Int64Graph:
     def solve_heuristic(self, config: str, time_limit: float | None = None) -> Int64Result: ...
     def solve_exact(
         self,
-        config: str,
+        config: _ExactConfig,
         time_limit: float | None = None,
         assumptions: Sequence[Assign | Remove] = ...,
         warm_start: Sequence[int] | None = None,
@@ -107,7 +110,7 @@ class Float64Graph:
     def solve_heuristic(self, config: str, time_limit: float | None = None) -> Float64Result: ...
     def solve_exact(
         self,
-        config: str,
+        config: _ExactConfig,
         time_limit: float | None = None,
         assumptions: Sequence[Assign | Remove] = ...,
         warm_start: Sequence[int] | None = None,

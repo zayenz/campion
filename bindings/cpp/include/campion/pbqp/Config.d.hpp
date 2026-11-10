@@ -20,6 +20,7 @@ namespace capi {
       Config_RnEarlyLlvm = 2,
       Config_RnEarlyRatio = 3,
       Config_DfsBab = 4,
+      Config_DfsBabWdegEdac = 5,
     };
 
     typedef struct Config_option {union { Config ok; }; bool is_ok; } Config_option;
@@ -41,8 +42,8 @@ namespace campion::pbqp {
  * `Unknown` if the decisions reach an infinite cost, and the statistics
  * count those decisions as nodes.
  *
- * `DfsBab` runs without assumptions, warm start or callbacks; use
- * `solve_exact` for those.
+ * `DfsBab` and `DfsBabWdegEdac` run without assumptions, warm start or
+ * callbacks; use `solve_exact` for those.
  *
  * Every solver is a preview algorithm whose API may change.
  */
@@ -69,9 +70,16 @@ public:
          */
         RnEarlyRatio = 3,
         /**
-         * Exact depth-first branch and bound, `pbqp.dfs_bab`.
+         * Exact depth-first branch and bound with LLVM's ordering and AC*,
+         * `pbqp.dfs_bab`.
          */
         DfsBab = 4,
+        /**
+         * Exact depth-first branch and bound with dom/wdeg ordering and
+         * EDAC, `pbqp.dfs_bab_wdeg_edac`. The command line and Python run it
+         * when no algorithm is named.
+         */
+        DfsBabWdegEdac = 5,
     };
 
     Config(): value(Value::BruteForce) {}

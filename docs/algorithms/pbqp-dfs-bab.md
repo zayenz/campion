@@ -31,16 +31,20 @@ solve with `i64` when the result must be exact.
 
 ## When to use it
 
-Use it when the optimum is needed and the instance is too large for the
-brute-force solver. Use the RN heuristic when a good solution is enough, or
-when the search would take too long. The search time grows quickly on
-instances whose AC* bound is weak; see the instances excluded below.
+For new work, use [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md), the
+default exact solver, which proves more instances. This configuration keeps
+its id and behaviour so that earlier run records stay valid. Use the RN
+heuristic when a good solution is enough, or when the search would take too
+long. The search time grows quickly on instances whose AC* bound is weak;
+see the instances excluded below.
 
 ## Command line
 
 ```sh
 cargo run --release -p campion-cli -- pbqp solve --algorithm dfs-bab crates/campion-pbqp/tests/fixtures/tiny.pbqp
 ```
+
+Without `--algorithm` the command runs `pbqp.dfs_bab_wdeg_edac` instead.
 
 ```text
 status: Optimal
@@ -61,7 +65,8 @@ callback stops the solve and propagates from `solve`.
 C++ runs it with `pbqp::solve(graph, Config::DfsBab, time_limit)`, or with
 `pbqp::solve_exact(graph, time_limit, assumptions, warm_start, on_solution,
 on_bound)`, whose callbacks are closures that run on the calling thread. An
-exception that leaves a C++ closure aborts the program.
+exception that leaves a C++ closure aborts the program. The overload that
+takes an `ExactConfig` first runs it as `ExactConfig::DfsBab`.
 
 Both report the lower bound in the result, but not the certificate.
 
@@ -113,6 +118,11 @@ toulbar2 proved. `uniform-20-1`, which takes the brute-force solver 3 seconds,
 takes this solver under a millisecond.
 
 ## Gap to toulbar2
+
+This section records the gap for `pbqp.dfs_bab`. The default-configuration
+study closed most of it in search nodes; the
+[page of `pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md#gap-to-toulbar2)
+has the gap that remains.
 
 `just crosscheck-toulbar2` solves the same 24 instances with toulbar2 and
 compares the optima, which agree on all of them. It needs the `toulbar2`
@@ -185,7 +195,10 @@ study adds the benchmark ids `pbqp.dfs_bab_ratio`, `pbqp.dfs_bab_max_degree`,
 `pbqp.dfs_bab_wdeg_fdac`, `pbqp.dfs_bab_wdeg_edac`,
 `pbqp.dfs_bab_wdeg_fdac_rii` and `pbqp.dfs_bab_wdeg_edac_rii`, named by the
 rule in the rustdoc of `exact::Config::id`. On both tracks it chose
-`pbqp.dfs_bab_wdeg_edac`; `.zdev/pbqp/background/toulbar2-gap.md` §5 has the
+`pbqp.dfs_bab_wdeg_edac`, now registered at preview and the default exact
+solver. [Its page](pbqp-dfs-bab-wdeg-edac.md) has its measured results and
+the gap to toulbar2 as rerun by the study;
+`.zdev/pbqp/background/toulbar2-gap.md` §5 has every configuration's
 figures, and `just pbqp-study` repeats it.
 
 ## Weighted-degree ordering

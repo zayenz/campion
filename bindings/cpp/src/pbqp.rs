@@ -48,6 +48,15 @@ impl From<exact::SolveError> for ffi::SolveError {
     }
 }
 
+impl From<ffi::ExactConfig> for exact::Config {
+    fn from(config: ffi::ExactConfig) -> Self {
+        match config {
+            ffi::ExactConfig::DfsBab => Self::DFS_BAB,
+            ffi::ExactConfig::DfsBabWdegEdac => Self::DFS_BAB_WDEG_EDAC,
+        }
+    }
+}
+
 impl From<&ffi::Assumption> for Decision {
     fn from(assumption: &ffi::Assumption) -> Self {
         let node = NodeId::new(assumption.node);
@@ -86,14 +95,23 @@ fn run_solver<C: ExactCost>(
         ffi::Config::RnLlvm => Ok(heuristic::solve(instance, Config::RN_LLVM)),
         ffi::Config::RnEarlyLlvm => Ok(heuristic::solve(instance, Config::RN_EARLY_LLVM)),
         ffi::Config::RnEarlyRatio => Ok(heuristic::solve(instance, Config::RN_EARLY_RATIO)),
-        ffi::Config::DfsBab => {
-            let inputs = Inputs {
-                limits,
-                ..Inputs::default()
-            };
-            Ok(exact::solve(instance, exact::Config::DFS_BAB, &inputs)?.report)
-        }
+        ffi::Config::DfsBab => run_exact_with_limits(instance, exact::Config::DFS_BAB, limits),
+        ffi::Config::DfsBabWdegEdac => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC, limits),
     }
+}
+
+/// Runs the exact solver under `limits` alone: no assumptions, warm start or
+/// observer.
+fn run_exact_with_limits<C: ExactCost>(
+    instance: &Instance<C>,
+    config: exact::Config,
+    limits: Limits,
+) -> Result<Report<C, Assignment>, ffi::SolveError> {
+    let inputs = Inputs {
+        limits,
+        ..Inputs::default()
+    };
+    Ok(exact::solve(instance, config, &inputs)?.report)
 }
 
 /// The C++ closures of an exact solve. Diplomat cannot pass `size_t` spans to
@@ -116,16 +134,30 @@ impl<C, S: FnMut(C, &[u64]), B: FnMut(C)> exact::Observer<C> for Closures<S, B> 
     }
 }
 
-/// Runs `pbqp.dfs_bab` under the inputs, reporting its progress to the
-/// closures.
+/// Runs the exact configuration `config` names under the inputs, reporting
+/// its progress to the closures.
 fn run_exact<C: ExactCost>(
     instance: &Instance<C>,
+    config: ffi::ExactConfig,
     inputs: &Inputs,
     on_solution: impl FnMut(C, &[u64]),
     on_bound: impl FnMut(C),
 ) -> Result<Report<C, Assignment>, ffi::SolveError> {
     let mut closures = Closures { on_solution, on_bound };
-    Ok(exact::solve_observed(instance, exact::Config::DFS_BAB, inputs, &mut closures)?.report)
+    Ok(exact::solve_observed(instance, config.into(), inputs, &mut closures)?.report)
+}
+
+/// Returns the inputs of an exact solve from its C++ arguments.
+fn exact_inputs(
+    time_limit: Option<f64>,
+    assumptions: &[ffi::Assumption],
+    warm_start: Option<&[usize]>,
+) -> Result<Inputs, ffi::SolveError> {
+    Ok(Inputs {
+        assumptions: assumptions.iter().map(Into::into).collect(),
+        warm_start: warm_start.map(<[usize]>::to_vec),
+        limits: limits(time_limit)?,
+    })
 }
 
 /// Copies a label from C++, whose strings can hold any bytes.
@@ -149,9 +181,7 @@ pub mod ffi {
     use campion_pbqp::{Assignment, Instance, InstanceBuilder, NodeId};
     use diplomat_runtime::{DiplomatStr, DiplomatStrSlice};
 
-    use campion_pbqp::exact::Inputs;
-
-    use super::{limits, owned_label, run_exact, run_solver};
+    use super::{exact_inputs, owned_label, run_exact, run_solver};
     use crate::guarded;
 
     /// How a solve ended.
@@ -241,8 +271,8 @@ pub mod ffi {
     /// `Unknown` if the decisions reach an infinite cost, and the statistics
     /// count those decisions as nodes.
     ///
-    /// `DfsBab` runs without assumptions, warm start or callbacks; use
-    /// `solve_exact` for those.
+    /// `DfsBab` and `DfsBabWdegEdac` run without assumptions, warm start or
+    /// callbacks; use `solve_exact` for those.
     ///
     /// Every solver is a preview algorithm whose API may change.
     pub enum Config {
@@ -257,8 +287,26 @@ pub mod ffi {
         /// The RN heuristic with early decisions and the ratio rule,
         /// `pbqp.rn_early_ratio`.
         RnEarlyRatio,
-        /// Exact depth-first branch and bound, `pbqp.dfs_bab`.
+        /// Exact depth-first branch and bound with LLVM's ordering and AC*,
+        /// `pbqp.dfs_bab`.
         DfsBab,
+        /// Exact depth-first branch and bound with dom/wdeg ordering and
+        /// EDAC, `pbqp.dfs_bab_wdeg_edac`. The command line and Python run it
+        /// when no algorithm is named.
+        DfsBabWdegEdac,
+    }
+
+    /// The exact solver that `solve_exact(graph, config, ...)` runs.
+    ///
+    /// Every configuration is a preview algorithm whose API may change.
+    pub enum ExactConfig {
+        /// Exact depth-first branch and bound with LLVM's ordering and AC*,
+        /// `pbqp.dfs_bab`.
+        DfsBab,
+        /// Exact depth-first branch and bound with dom/wdeg ordering and
+        /// EDAC, `pbqp.dfs_bab_wdeg_edac`. The command line and Python run it
+        /// when no algorithm is named.
+        DfsBabWdegEdac,
     }
 
     /// Whether an assumption fixes its node's option or forbids it.
@@ -285,7 +333,15 @@ pub mod ffi {
 
     #[diplomat::macro_rules]
     macro_rules! bind_cost_type {
-        ($cost:ty, $builder:ident, $graph:ident, $result:ident, $solve:ident, $solve_exact:ident) => {
+        (
+            $cost:ty,
+            $builder:ident,
+            $graph:ident,
+            $result:ident,
+            $solve:ident,
+            $solve_exact:ident,
+            $solve_exact_with_config:ident
+        ) => {
             /// Collects the nodes and edges of a graph.
             #[diplomat::opaque_mut]
             pub struct $builder(InstanceBuilder<$cost>);
@@ -410,14 +466,34 @@ pub mod ffi {
                 on_solution: impl FnMut($cost, &[u64]),
                 on_bound: impl FnMut($cost),
             ) -> Result<Box<$result>, SolveError> {
+                $solve_exact_with_config(
+                    graph,
+                    ExactConfig::DfsBab,
+                    time_limit,
+                    assumptions,
+                    warm_start,
+                    on_solution,
+                    on_bound,
+                )
+            }
+
+            /// Solves `graph` like `solve_exact` above, but with the exact
+            /// solver `config` names.
+            #[diplomat::attr(cpp, rename = "solve_exact")]
+            pub fn $solve_exact_with_config(
+                graph: &$graph,
+                config: ExactConfig,
+                time_limit: Option<f64>,
+                assumptions: &[Assumption],
+                warm_start: Option<&[usize]>,
+                on_solution: impl FnMut($cost, &[u64]),
+                on_bound: impl FnMut($cost),
+            ) -> Result<Box<$result>, SolveError> {
                 guarded(SolveError::Panic, || {
-                    let inputs = Inputs {
-                        assumptions: assumptions.iter().map(Into::into).collect(),
-                        warm_start: warm_start.map(<[usize]>::to_vec),
-                        limits: limits(time_limit)?,
-                    };
+                    let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
                     Ok(Box::new($result(run_exact(
                         &graph.0,
+                        config,
                         &inputs,
                         on_solution,
                         on_bound,
@@ -433,7 +509,8 @@ pub mod ffi {
         Int64Graph,
         Int64Result,
         solve_int64,
-        solve_exact_int64
+        solve_exact_int64,
+        solve_exact_with_config_int64
     );
     bind_cost_type!(
         f64,
@@ -441,6 +518,7 @@ pub mod ffi {
         Float64Graph,
         Float64Result,
         solve_float64,
-        solve_exact_float64
+        solve_exact_float64,
+        solve_exact_with_config_float64
     );
 }

@@ -122,10 +122,11 @@ struct SolveArgs {
     /// `.cfn` or `.uai`), which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
-    /// The algorithm to run. Brute force and depth-first branch and bound
-    /// prove optimality, and the RN heuristics find a solution fast without
-    /// proving it optimal
-    #[arg(long, value_enum, default_value_t = PbqpAlgorithm::BruteForce)]
+    /// The algorithm to run, by default `dfs-bab-wdeg-edac`: depth-first
+    /// branch and bound with dom/wdeg ordering and EDAC. Both branch-and-bound
+    /// solvers and brute force prove optimality, and the RN heuristics find a
+    /// solution fast without proving it optimal
+    #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
     algorithm: PbqpAlgorithm,
 
     /// Print the JSON run record instead of a summary
@@ -330,6 +331,7 @@ enum PbqpAlgorithm {
     RnEarlyLlvm,
     RnEarlyRatio,
     DfsBab,
+    DfsBabWdegEdac,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -361,6 +363,7 @@ fn main() -> ExitCode {
             PbqpAlgorithm::RnEarlyLlvm => solve(&Heuristic::<i64>::RN_EARLY_LLVM, &args.instance, args.json),
             PbqpAlgorithm::RnEarlyRatio => solve(&Heuristic::<i64>::RN_EARLY_RATIO, &args.instance, args.json),
             PbqpAlgorithm::DfsBab => solve(&Exact::<i64>::DFS_BAB, &args.instance, args.json),
+            PbqpAlgorithm::DfsBabWdegEdac => solve(&Exact::<i64>::DFS_BAB_WDEG_EDAC, &args.instance, args.json),
         },
         Family::Pbqp {
             command: PbqpCommand::Convert(args),

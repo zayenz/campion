@@ -349,8 +349,9 @@ impl Config {
     };
 
     /// [`DFS_BAB_EDAC`](Self::DFS_BAB_EDAC) ordered by dom/wdeg with
-    /// last-conflict: `pbqp.dfs_bab_wdeg_edac`. It is a benchmark id for
-    /// measuring the combination, not a registered algorithm.
+    /// last-conflict: `pbqp.dfs_bab_wdeg_edac`. The default-configuration
+    /// study chose it, and it is registered at preview as the default exact
+    /// solver of the command line and the bindings.
     pub const DFS_BAB_WDEG_EDAC: Self = Self {
         order: Order::WeightedDegree,
         ..Self::DFS_BAB_EDAC
@@ -374,7 +375,8 @@ impl Config {
 
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
-    /// `pbqp.dfs_bab` only.
+    /// `pbqp.dfs_bab` and `pbqp.dfs_bab_wdeg_edac`; the others are
+    /// benchmark ids.
     ///
     /// The benchmark ids follow `pbqp.dfs_bab[_ORDER][_CONSISTENCY][_rii]`,
     /// each part naming a change from [`DFS_BAB`](Self::DFS_BAB): `ORDER` is
