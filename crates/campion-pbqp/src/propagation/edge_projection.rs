@@ -11,7 +11,9 @@
 //!
 //! Each endpoint keeps the support it last found for each option, a residue,
 //! and a pending set of the other node's options that were removed, or whose
-//! costs an extension raised, since its last revision. A revision then looks
+//! costs an extension raised, since its last revision. Extensions come from
+//! directional projection, which extends unary costs into edges, and from
+//! the caller. A revision then looks
 //! again only at the options whose residue is pending. The residues are
 //! hints and are not trailed (D16): after an undo they may be wrong, so the
 //! engine trusts them only under the graph's history token of its last

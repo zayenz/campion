@@ -10,12 +10,16 @@
 //! 3. unary projection, which moves each node's least unary cost into c₀
 //!    and prunes against the upper bound, in [`unary_projection`];
 //! 4. edge projection, which moves edge costs into the unary costs, in
-//!    [`edge_projection`].
+//!    [`edge_projection`];
+//! 5. directional projection, which moves unary costs through the edges
+//!    towards earlier nodes in a fixed order, in [`directional_projection`].
 //!
 //! Classes are named for what their propagators do. The two projections
 //! together enforce what the soft-constraint literature calls AC*, and unary
 //! projection alone enforces NC*, the NC with an upper bound of Larrosa &
-//! Schiex 2004 (Definition 17), which the brief calls NC.
+//! Schiex 2004 (Definition 17), which the brief calls NC. With directional
+//! projection as well they enforce FDAC*, AC* together with directional arc
+//! consistency (Larrosa & Schiex 2003).
 //!
 //! Each step runs one propagator of the first class with queued work, so a
 //! later class runs only when every earlier queue is empty. A global staged
@@ -24,9 +28,11 @@
 //!
 //! Like Gecode's propagators, these only remove options or move costs by
 //! EPTs, so the order they run in can change the result but not its
-//! soundness. The order is still fixed, with FIFO queues, so the same input
-//! gives the same state (D18). Running to a fixpoint is a [`Stop`] policy, not
-//! a requirement: a run that stops earlier leaves a sound, if weaker, state.
+//! soundness. The order is still fixed, so the same input gives the same
+//! state (D18). The queues are FIFO, except that directional projection
+//! revises the latest queued node first, as D16 allows for DAC. Running to a
+//! fixpoint is a [`Stop`] policy, not a requirement: a run that stops earlier
+//! leaves a sound, if weaker, state.
 //!
 //! Every write goes through the kernel of [`WorkingGraph`], and the engine
 //! learns about changes from the graph's forward change feed, which undo does
@@ -39,6 +45,7 @@
 //! reparametrised unary cost reaches `top`. Search derives `top` from its
 //! incumbent with [`PruningTop`].
 
+mod directional_projection;
 mod edge_projection;
 mod hard;
 mod reductions;
@@ -50,6 +57,7 @@ use campion_core::Cost;
 
 use crate::model::NodeId;
 use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
+use directional_projection::DirectionalProjection;
 use edge_projection::EdgeProjection;
 use hard::HardPropagation;
 use reductions::Reductions;
@@ -104,6 +112,8 @@ pub(crate) struct Classes {
     /// Whether edge projection runs. Without unary projection it moves costs
     /// into the unary costs but never raises c₀.
     pub(crate) edge_projection: bool,
+    /// Whether directional projection runs, which needs both projections.
+    pub(crate) directional_projection: bool,
 }
 
 impl Classes {
@@ -113,11 +123,12 @@ impl Classes {
         reductions: Some(Rules::ALL),
         unary_projection: false,
         edge_projection: false,
+        directional_projection: false,
     };
 
     /// Exact search's classes: hard propagation, R0, RE and RI, and both
-    /// projections. RII and RM stay off, so the working graph keeps its
-    /// Δ-certificate.
+    /// projections, which enforce AC*. RII and RM stay off, so the working
+    /// graph keeps its Δ-certificate.
     pub(crate) const SEARCH: Self = Self {
         hard: true,
         reductions: Some(Rules {
@@ -126,6 +137,7 @@ impl Classes {
         }),
         unary_projection: true,
         edge_projection: true,
+        directional_projection: false,
     };
 }
 
@@ -178,6 +190,7 @@ pub(crate) struct Engine<C> {
     reductions: Option<Reductions>,
     unary_projection: Option<UnaryProjection<C>>,
     edge_projection: Option<EdgeProjection>,
+    directional_projection: Option<DirectionalProjection>,
     /// The graph's history token when the last run ended, if it reached a
     /// fixpoint, under which the residual supports are trusted.
     trusted: Option<HistoryToken>,
@@ -193,6 +206,7 @@ enum Class {
     Reductions,
     UnaryProjection,
     EdgeProjection,
+    DirectionalProjection,
 }
 
 impl<C: Cost> Engine<C> {
@@ -200,12 +214,24 @@ impl<C: Cost> Engine<C> {
     /// each class queued in id order, so that its first run propagates the
     /// whole graph. That covers the graph's pending changes, which it marks
     /// delivered. Later runs start from the changes made after.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `classes` has directional projection without both
+    /// projections, whose fixpoints it relies on.
     pub(crate) fn new<Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, classes: Classes) -> Self {
+        assert!(
+            !classes.directional_projection || (classes.unary_projection && classes.edge_projection),
+            "directional projection runs only with both projections"
+        );
         let engine = Self {
             hard: classes.hard.then(|| HardPropagation::new(graph)),
             reductions: classes.reductions.map(|rules| Reductions::new(graph, rules)),
             unary_projection: classes.unary_projection.then(|| UnaryProjection::new(graph)),
             edge_projection: classes.edge_projection.then(|| EdgeProjection::new(graph)),
+            directional_projection: classes
+                .directional_projection
+                .then(|| DirectionalProjection::new(graph)),
             trusted: None,
             blamed: None,
         };
@@ -233,6 +259,7 @@ impl<C: Cost> Engine<C> {
             reductions: self.reductions.clone(),
             unary_projection: self.unary_projection.clone(),
             edge_projection: self.edge_projection.clone(),
+            directional_projection: self.directional_projection.clone(),
             trusted: (self.trusted == Some(parent.history())).then(|| graph.history()),
             blamed: None,
         };
@@ -273,7 +300,8 @@ impl<C: Cost> Engine<C> {
     /// Returns the edge of the latest edge step of the last run, the failing
     /// step included, or `None` if the run took none. An edge step is one
     /// that works on one edge: hard propagation's or edge projection's
-    /// revision of an endpoint, and RE, RI or RM on the edge they use. Unary
+    /// revision of an endpoint, directional projection's revision of an edge,
+    /// and RE, RI or RM on the edge they use. Unary
     /// projection, R0 and RII work on nodes. Search blames a failure on this
     /// edge to weight its node ordering, as toulbar2 blames its last conflict
     /// constraint; the edge may be gone after the step.
@@ -349,6 +377,11 @@ impl<C: Cost> Engine<C> {
         {
             return Ok(Some(Class::EdgeProjection));
         }
+        if let Some(directional_projection) = &mut self.directional_projection
+            && directional_projection.step(graph, top, blamed)?
+        {
+            return Ok(Some(Class::DirectionalProjection));
+        }
         Ok(None)
     }
 
@@ -376,6 +409,11 @@ impl<C: Cost> Engine<C> {
             {
                 edge_projection.notify(graph, change);
             }
+            if let Some(directional_projection) = &mut self.directional_projection
+                && ran != Some(Class::DirectionalProjection)
+            {
+                directional_projection.notify(graph, change);
+            }
         }
         graph.mark_changes_delivered();
     }
@@ -393,6 +431,9 @@ impl<C: Cost> Engine<C> {
         if let Some(edge_projection) = &mut self.edge_projection {
             edge_projection.clear();
         }
+        if let Some(directional_projection) = &mut self.directional_projection {
+            directional_projection.clear();
+        }
     }
 }
 
@@ -409,8 +450,8 @@ trait PropagatorClass<C: Cost> {
     /// whatever its own writes can wake in this class. Returns whether
     /// anything was queued.
     ///
-    /// A propagator that works on one edge sets `blamed` to that edge before
-    /// it writes anything (see [`Engine::blamed_edge`]); others leave it.
+    /// A propagator that works on edges sets `blamed` to each edge before it
+    /// writes to it (see [`Engine::blamed_edge`]); others leave it.
     fn step<Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
@@ -502,6 +543,7 @@ mod tests {
         reductions: None,
         unary_projection: false,
         edge_projection: false,
+        directional_projection: false,
     };
 
     /// Both projections alone, so that every edge stays.
@@ -510,6 +552,7 @@ mod tests {
         reductions: None,
         unary_projection: true,
         edge_projection: true,
+        directional_projection: false,
     };
 
     /// R0, RE and RI alone, the rules search runs by default.
@@ -519,38 +562,57 @@ mod tests {
     };
 
     /// The configurations whose fixpoints come with a certificate: unary
-    /// projection, alone or with edge projection,
-    /// after hard propagation and R0, RE and RI.
-    const CERTIFIED: [Classes; 2] = [
+    /// projection alone, with edge projection, and with both and directional
+    /// projection, after hard propagation and R0, RE and RI.
+    const CERTIFIED: [Classes; 3] = [
         Classes {
             hard: true,
             reductions: Some(SEARCH_RULES),
             unary_projection: true,
             edge_projection: false,
+            directional_projection: false,
         },
         Classes {
             hard: true,
             reductions: Some(SEARCH_RULES),
             unary_projection: true,
             edge_projection: true,
+            directional_projection: false,
+        },
+        Classes {
+            hard: true,
+            reductions: Some(SEARCH_RULES),
+            unary_projection: true,
+            edge_projection: true,
+            directional_projection: true,
         },
     ];
 
+    /// Every class with every elimination rule, so that directional
+    /// projection meets created edges.
+    const FDAC_ALL_RULES: Classes = Classes {
+        reductions: Some(Rules::ALL),
+        ..CERTIFIED[2]
+    };
+
     /// Hard propagation, each set of elimination rules that search or the
-    /// heuristic runs, and the projections over them.
-    const CONFIGURATIONS: [Classes; 6] = [
+    /// heuristic runs, and the projections over them, with and without
+    /// directional projection.
+    const CONFIGURATIONS: [Classes; 8] = [
         HARD,
         Classes {
             hard: true,
             reductions: Some(SEARCH_RULES),
             unary_projection: false,
             edge_projection: false,
+            directional_projection: false,
         },
         Classes {
             hard: true,
             reductions: Some(Rules::ALL),
             unary_projection: false,
             edge_projection: false,
+            directional_projection: false,
         },
         CERTIFIED[0],
         CERTIFIED[1],
@@ -559,7 +621,10 @@ mod tests {
             reductions: Some(Rules::ALL),
             unary_projection: true,
             edge_projection: true,
+            directional_projection: false,
         },
+        CERTIFIED[2],
+        FDAC_ALL_RULES,
     ];
 
     /// A drawn node and option, for a decision that removes the option.
@@ -746,8 +811,10 @@ mod tests {
     /// Checks the fixpoint condition of the projections that `classes`
     /// enforce, pruning against `top`: each node that is not eliminated has a
     /// live option of zero reparametrised unary cost and none that reaches
-    /// `top` from c₀, and with edge projection each live option at either end of a live
-    /// edge costs zero with some live option at the other end.
+    /// `top` from c₀, with edge projection each live option at either end of
+    /// a live edge costs zero with some live option at the other end, and
+    /// with directional projection each live option at the first end, the
+    /// earlier node, also has a full support at the second end.
     fn check_projected(graph: &WorkingGraph<'_, i64>, classes: Classes, top: i64) -> Result<(), TestCaseError> {
         check_pruned(graph, top)?;
         for node in (0..graph.node_count()).map(NodeId::new) {
@@ -767,6 +834,31 @@ mod tests {
                     check_supports::<AtSecond>(graph, edge)?;
                 }
             }
+        }
+        if classes.directional_projection {
+            for edge in (0..graph.edge_count()).map(GraphEdge::new) {
+                if graph.is_live(edge) {
+                    check_full_supports(graph, edge)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks that each live option at the first endpoint of `edge` has a
+    /// live option at the second endpoint with which the edge costs zero and
+    /// whose unary cost is zero.
+    fn check_full_supports(graph: &WorkingGraph<'_, i64>, edge: GraphEdge) -> Result<(), TestCaseError> {
+        let matrix = graph.reparametrised::<AtFirst>(edge);
+        let (first, second) = graph.endpoints(edge);
+        let is_full_support = |own, other| matrix.cost(own, other) == 0 && graph.unary_cost(second, other) == 0;
+        for own in graph.domain(first).iter() {
+            prop_assert!(
+                graph.domain(second).iter().any(|other| is_full_support(own, other)),
+                "{:?} at {}",
+                edge,
+                own
+            );
         }
         Ok(())
     }
@@ -1027,6 +1119,7 @@ mod tests {
             reductions: None,
             unary_projection: true,
             edge_projection: false,
+            directional_projection: false,
         };
         let mut engine = Engine::new(&mut graph, unary_projection);
         let mut run = |graph: &mut WorkingGraph<'_, i64, Recorder<i64>>, top| {
@@ -1111,6 +1204,112 @@ mod tests {
         let certificate = graph.certificate().unwrap();
         assert_eq!(certificate.edges.len(), 1);
         assert_eq!(certificate.check(&instance), Ok(()));
+    }
+
+    /// Each node has a free option, and the edge costs nothing on the
+    /// diagonal, so AC* leaves c₀ at zero. Directional projection moves the
+    /// unit cost of option 0 of the later node into option 0 of the earlier
+    /// node, which then costs 1 whatever it chooses, and c₀ reaches the
+    /// optimum.
+    #[test]
+    fn directional_projection_raises_the_bound_where_ac_does_not() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0_i64, 1]).unwrap();
+        let b = builder.add_node(vec![1, 0]).unwrap();
+        let differ = builder.add_matrix(2, 2, vec![0, 1, 1, 0]).unwrap();
+        builder.add_edge(a, b, differ).unwrap();
+        let instance = builder.build().unwrap();
+        let propagated = |classes| {
+            let mut graph = WorkingGraph::new(&instance);
+            let result = Engine::new(&mut graph, classes).run(&mut graph, Stop::AtFixpoint, INF);
+            assert_eq!(result, Ok(Propagated::Fixpoint));
+            graph
+        };
+        let fdac = Classes {
+            directional_projection: true,
+            ..PROJECTIONS
+        };
+
+        let ac = propagated(PROJECTIONS);
+        let graph = propagated(fdac);
+
+        assert_eq!(ac.constant(), 0);
+        assert_eq!(graph.constant(), 1);
+        let optimum = finite_assignments(&instance).iter().map(|priced| priced.cost).min();
+        assert_eq!(optimum, Some(1));
+        check_projected(&graph, fdac, INF).unwrap();
+        let certificate = graph.certificate().unwrap();
+        assert_eq!(certificate.bound, 1);
+        assert_eq!(certificate.check(&instance), Ok(()));
+    }
+
+    #[test]
+    #[should_panic(expected = "directional projection runs only with both projections")]
+    fn directional_projection_without_edge_projection_is_refused() {
+        let mut builder = Instance::builder();
+        builder.add_node(vec![0_i64]).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::new(&instance);
+        let classes = Classes {
+            edge_projection: false,
+            directional_projection: true,
+            ..PROJECTIONS
+        };
+        Engine::new(&mut graph, classes);
+    }
+
+    /// On this f64 instance, found by a property search, rounding keeps
+    /// raising the unary costs of nodes that a wave has passed, and without
+    /// the stopping rule the waves would never end. The run ends at a
+    /// fixpoint anyway, the same on every run, in the weaker state that the
+    /// rule allows: option 2 of node 0 has no exact full support at node 1,
+    /// but option 2 of node 1 is one but for a unary cost a rounding error
+    /// above zero.
+    #[test]
+    fn an_f64_run_that_rounding_would_keep_restarting_ends_at_a_weaker_fixpoint() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![-0.4, 0.0, -0.3]).unwrap();
+        let b = builder.add_node(vec![-0.4, -0.2, 0.4]).unwrap();
+        let c = builder.add_node(vec![-0.4, -0.5, 0.3, -0.3]).unwrap();
+        let ab = builder
+            .add_matrix(3, 3, vec![-0.1, 0.2, 0.4, -0.3, -0.1, 0.3, 0.2, 0.2, -0.4])
+            .unwrap();
+        let ac = builder
+            .add_matrix(
+                3,
+                4,
+                vec![-0.2, -0.1, -0.4, 0.2, -0.5, -0.3, -0.2, 0.0, 0.5, 0.4, 0.5, -0.1],
+            )
+            .unwrap();
+        let bc = builder
+            .add_matrix(
+                3,
+                4,
+                vec![0.0, 0.1, 0.0, f64::INFINITY, -0.1, 0.3, -0.3, 0.4, 0.3, -0.3, 0.5, -0.3],
+            )
+            .unwrap();
+        builder.add_edge(a, b, ab).unwrap();
+        builder.add_edge(a, c, ac).unwrap();
+        builder.add_edge(b, c, bc).unwrap();
+        let instance = builder.build().unwrap();
+        let propagated = || {
+            let mut graph = WorkingGraph::new(&instance);
+            let result = Engine::new(&mut graph, CERTIFIED[2]).run(&mut graph, Stop::AtFixpoint, f64::INFINITY);
+            (graph, result)
+        };
+
+        let (graph, result) = propagated();
+
+        assert_eq!(result, Ok(Propagated::Fixpoint));
+        assert_eq!(propagated().0, graph);
+        let edge = GraphEdge::new(0);
+        assert_eq!(graph.endpoints(edge), (a, b));
+        let matrix = graph.reparametrised::<AtFirst>(edge);
+        let full_cost = |other| matrix.cost(2, other) + graph.unary_cost(b, other);
+        assert!(graph.domain(b).iter().all(|other| full_cost(other) > 0.0));
+        assert_eq!(matrix.cost(2, 2), 0.0);
+        let hair = graph.unary_cost(b, 2);
+        assert!(hair > 0.0 && hair < 1e-12, "{hair}");
     }
 
     /// What a history that undo abandons ends with after its decisions.
@@ -1308,6 +1507,25 @@ mod tests {
         }
 
         #[test]
+        fn directional_projection_leaves_full_supports_over_created_edges(
+            instance in generated(|draw| draw),
+            draw in any::<Draw>(),
+        ) {
+            // CERTIFIED[2] gets the same check, with R0, RE and RI only.
+            for top in tops(&finite_assignments(&instance)) {
+                let mut graph = WorkingGraph::new(&instance);
+                let mut engine = Engine::new(&mut graph, FDAC_ALL_RULES);
+                if engine.run(&mut graph, Stop::AtFixpoint, top).is_err() {
+                    continue;
+                }
+                check_projected(&graph, FDAC_ALL_RULES, top)?;
+                if decide(&mut graph, draw).is_some() && engine.run(&mut graph, Stop::AtFixpoint, top).is_ok() {
+                    check_projected(&graph, FDAC_ALL_RULES, top)?;
+                }
+            }
+        }
+
+        #[test]
         fn certificates_prove_a_bound_that_keeps_every_optimum(
             instance in generated(|draw| draw),
             draw in any::<Draw>(),
@@ -1379,18 +1597,59 @@ mod tests {
                 costs.into_iter().filter(|&(_, cost)| cost == optimum).map(|(assignment, _)| assignment).collect();
             let upper_bound = optimum.next_up().minus(instance.offset());
             let top = f64::pruning_top(upper_bound, DEFAULT_EPSILON);
-            let mut graph = WorkingGraph::new(&instance);
-            let mut engine = Engine::new(&mut graph, CERTIFIED[1]);
+            for classes in [CERTIFIED[1], CERTIFIED[2]] {
+                let mut graph = WorkingGraph::new(&instance);
+                let mut engine = Engine::new(&mut graph, classes);
 
-            let result = engine.run(&mut graph, Stop::AtFixpoint, top);
-
-            prop_assert!(result.is_ok());
-            prop_assert!(optimal.iter().all(|assignment| is_within_domains(&graph, assignment)));
-            let kept = &optimal[0];
-            if decide_where(&mut graph, draw, |node, option| kept[node.index()] != option).is_some() {
                 let result = engine.run(&mut graph, Stop::AtFixpoint, top);
-                prop_assert!(result.is_ok());
-                prop_assert!(is_within_domains(&graph, kept));
+
+                prop_assert_eq!(result, Ok(Propagated::Fixpoint));
+                prop_assert!(optimal.iter().all(|assignment| is_within_domains(&graph, assignment)));
+                let kept = &optimal[0];
+                if decide_where(&mut graph, draw, |node, option| kept[node.index()] != option).is_some() {
+                    let result = engine.run(&mut graph, Stop::AtFixpoint, top);
+                    prop_assert_eq!(result, Ok(Propagated::Fixpoint));
+                    prop_assert!(is_within_domains(&graph, kept));
+                }
+            }
+        }
+
+        #[test]
+        fn f64_directional_projection_ends_at_a_fixpoint_and_repeats(
+            instance in generated(|draw| draw as f64 / 10.0),
+            draw in any::<Draw>(),
+        ) {
+            for classes in [CERTIFIED[2], FDAC_ALL_RULES] {
+                let mut runs = [(); 2].map(|()| {
+                    let mut graph = WorkingGraph::new(&instance);
+                    let mut engine = Engine::new(&mut graph, classes);
+                    let result = engine.run(&mut graph, Stop::AtFixpoint, f64::INFINITY);
+                    (graph, engine, result)
+                });
+                prop_assert_eq!(&runs[0].0, &runs[1].0);
+                prop_assert_eq!(runs[0].2, runs[1].2);
+                let (graph, engine, result) = &mut runs[0];
+                // An infeasible instance wipes out; the rest end at the
+                // fixpoint, never stopped.
+                if result.is_err() {
+                    continue;
+                }
+                prop_assert_eq!(*result, Ok(Propagated::Fixpoint));
+                let before = graph.mark();
+                if decide_where(graph, draw, |_, _| true).is_none() {
+                    continue;
+                }
+                // The run after undo checks every residual support, which on
+                // f64 can move a hair that a trusting run skips, so this run
+                // checks them too.
+                engine.distrust_supports();
+                let decided = engine.run(graph, Stop::AtFixpoint, f64::INFINITY);
+                prop_assert_ne!(decided, Ok(Propagated::Stopped));
+                let propagated = graph.clone();
+                graph.undo_to(before);
+                decide_where(graph, draw, |_, _| true);
+                prop_assert_eq!(engine.run(graph, Stop::AtFixpoint, f64::INFINITY), decided);
+                prop_assert_eq!(&*graph, &propagated);
             }
         }
     }

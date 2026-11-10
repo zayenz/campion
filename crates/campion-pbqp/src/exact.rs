@@ -2,7 +2,8 @@
 //!
 //! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
 //! searches. Each search node propagates hard ∞ constraints, the reductions
-//! R0, RE and RI, with RII if the configuration asks for it, and AC*, then
+//! R0, RE and RI, with RII if the configuration asks for it, and AC* or FDAC,
+//! as [`Config::consistency`] selects, then
 //! branches on the node that the [`Order`] picks, either on each option
 //! ([`Branching::DWay`]) or on assigning and then removing one option
 //! ([`Branching::Binary`]). The order is a stateless [`Selection`] rule, or
@@ -170,7 +171,9 @@ pub enum Order {
     ///   against the upper bound or the lower bound reaches it, the edge of
     ///   the run's latest edge step, toulbar2's last conflict constraint.
     ///   An edge step is a revision of one endpoint of an edge, by hard
-    ///   propagation or edge projection, or RE, RI or RM on the edge they use.
+    ///   propagation or edge projection, a revision of an edge towards its
+    ///   earlier endpoint under [`Consistency::Fdac`], or RE, RI or RM on the
+    ///   edge they use.
     ///   A failure with no edge step in its run, such as a decision that
     ///   empties a domain, changes no weight but still sets the last conflict.
     ///   A branch pruned by its bound before it is tried, an abandoned partial
@@ -184,6 +187,41 @@ pub enum Order {
     /// The search stays deterministic: the same inputs and node limit give
     /// the same result and node count.
     WeightedDegree,
+}
+
+/// The soft arc consistency that propagation enforces at each search node,
+/// which decides the strength of the lower bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Consistency {
+    /// AC* (Larrosa & Schiex 2004): every node has an option of zero unary
+    /// cost, and every live option at either end of an edge has an option at
+    /// the other end with which the edge costs zero.
+    AcStar,
+    /// FDAC* (Larrosa & Schiex 2003): AC*, and directional arc consistency
+    /// along a fixed node order. Every live option a at the earlier end of
+    /// each edge has a full support b at the later end, an option with which
+    /// the edge costs zero and whose own unary cost is zero. To keep it, the
+    /// later node's unary costs move through the edge into the earlier node,
+    /// where they collect and raise the lower bound.
+    ///
+    /// - **Order.** Nodes come in ascending id, toulbar2's default order, so
+    ///   the earlier end of an edge is the node with the lower id.
+    /// - **Created edges.** An edge that RII creates during search takes part
+    ///   from its creation, like the edges of the instance, with the same
+    ///   order. Nothing is kept per edge, so an edge created at the index of
+    ///   one that backtracking released starts afresh.
+    /// - **Stopping rule.** The latest node that needs a revision goes first,
+    ///   and revising a node can only call for revisions of earlier ones, so
+    ///   propagation sweeps the nodes in descending waves. A new wave starts
+    ///   only after propagation removes an option, disconnects an edge or
+    ///   creates one, which bounds the work on any cost type. On i64 the rule
+    ///   never stops work that is needed, and each search node reaches the
+    ///   FDAC* closure. On f64, rounding in the repairs of AC* can call for a
+    ///   revision that no such event allows, and the rule drops it. The
+    ///   result is then a weaker state, which keeps AC* and every full
+    ///   support except those that only rounding broke. Either way, the same
+    ///   inputs give the same result.
+    Fdac,
 }
 
 /// A configuration of [`solve`].
@@ -200,6 +238,8 @@ pub struct Config {
     /// edge it creates while the root propagates leaves an i64 result without
     /// a certificate.
     pub rii: bool,
+    /// The soft arc consistency that each search node enforces.
+    pub consistency: Consistency,
 }
 
 impl Config {
@@ -210,6 +250,7 @@ impl Config {
         order: Order::Rule(Selection::Llvm),
         seed: Some(heuristic::Config::RN_LLVM),
         rii: false,
+        consistency: Consistency::AcStar,
     };
 
     /// [`DFS_BAB`](Self::DFS_BAB) with RII during search:
@@ -228,6 +269,14 @@ impl Config {
         ..Self::DFS_BAB
     };
 
+    /// [`DFS_BAB`](Self::DFS_BAB) with FDAC in place of AC*
+    /// ([`Consistency::Fdac`]): `pbqp.dfs_bab_fdac`. It is a benchmark id for
+    /// measuring the bound, not a registered algorithm.
+    pub const DFS_BAB_FDAC: Self = Self {
+        consistency: Consistency::Fdac,
+        ..Self::DFS_BAB
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab` only.
@@ -236,6 +285,7 @@ impl Config {
             Self::DFS_BAB => Some("pbqp.dfs_bab"),
             Self::DFS_BAB_RII => Some("pbqp.dfs_bab_rii"),
             Self::DFS_BAB_WDEG => Some("pbqp.dfs_bab_wdeg"),
+            Self::DFS_BAB_FDAC => Some("pbqp.dfs_bab_fdac"),
             _ => None,
         }
     }
@@ -436,6 +486,7 @@ fn search_classes(config: Config) -> Classes {
     if let Some(rules) = &mut classes.reductions {
         rules.degree_two = config.rii;
     }
+    classes.directional_projection = config.consistency == Consistency::Fdac;
     classes
 }
 

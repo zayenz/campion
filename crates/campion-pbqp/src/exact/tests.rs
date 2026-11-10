@@ -22,13 +22,21 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         order,
         seed: None,
         rii: false,
+        consistency: Consistency::AcStar,
+    }
+}
+
+const fn with_fdac(config: Config) -> Config {
+    Config {
+        consistency: Consistency::Fdac,
+        ..config
     }
 }
 
 /// Both branching modes under every ordering without a seed, so that the
-/// search does the work, and the named configurations, one of them with RII
-/// during search.
-const CONFIGS: [Config; 11] = [
+/// search does the work, both modes under FDAC, and the named
+/// configurations, one of them with RII during search.
+const CONFIGS: [Config; 14] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -40,6 +48,9 @@ const CONFIGS: [Config; 11] = [
     unseeded(Branching::Binary, Order::WeightedDegree),
     unseeded(Branching::DWay, Order::WeightedDegree),
     Config::DFS_BAB_WDEG,
+    with_fdac(unseeded(Branching::Binary, Order::Rule(Selection::Llvm))),
+    with_fdac(unseeded(Branching::DWay, Order::Rule(Selection::MaxDegree))),
+    Config::DFS_BAB_FDAC,
 ];
 
 /// The configurations ordered by dom/wdeg, whose ordering keeps state across
@@ -48,6 +59,9 @@ const WEIGHTED: [Config; 3] = [CONFIGS[8], CONFIGS[9], Config::DFS_BAB_WDEG];
 
 /// One unseeded configuration of each branching mode.
 const UNSEEDED: [Config; 2] = [CONFIGS[0], CONFIGS[4]];
+
+/// The configurations that enforce FDAC.
+const FDAC: [Config; 3] = [CONFIGS[11], CONFIGS[12], Config::DFS_BAB_FDAC];
 
 /// Instances of every generator, small enough for brute force.
 fn instances<C: Cost + 'static>(to_cost: fn(i64) -> C) -> impl Strategy<Value = Instance<C>> {
@@ -437,7 +451,7 @@ proptest! {
     #[test]
     fn node_limits_give_a_sound_partial_result(instance in instances(|draw| draw)) {
         let optimum = optimum(&instance);
-        for config in [CONFIGS[3], Config::DFS_BAB, CONFIGS[9], Config::DFS_BAB_WDEG] {
+        for config in [CONFIGS[3], Config::DFS_BAB, CONFIGS[9], Config::DFS_BAB_WDEG, CONFIGS[12], Config::DFS_BAB_FDAC] {
             let nodes = solve_default(&instance, config).report.statistics.nodes;
             let mut limits = vec![1, nodes / 2, nodes.saturating_sub(1)];
             limits.retain(|&limit| (1..nodes).contains(&limit));
@@ -523,7 +537,7 @@ proptest! {
     #[test]
     fn root_certificate_checks(instance in instances(|draw| draw)) {
         let finite = finite_assignments(&instance);
-        for config in [Config::DFS_BAB, CONFIGS[4]] {
+        for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[11], Config::DFS_BAB_FDAC] {
             let certificate = solve_default(&instance, config).certificate;
             let certificate = certificate.expect("an i64 solve without RII or RM has a certificate");
             prop_assert_eq!(certificate.check(&instance), Ok(()));
@@ -558,7 +572,8 @@ proptest! {
     #[test]
     fn a_step_budget_keeps_claims_sound(instance in instances(|draw| draw), steps in 1..=4_u64) {
         let optimum = optimum(&instance);
-        for config in [CONFIGS[0], CONFIGS[4], Config::DFS_BAB, Config::DFS_BAB_RII, CONFIGS[9], Config::DFS_BAB_WDEG] {
+        let configs = [CONFIGS[0], CONFIGS[4], Config::DFS_BAB, Config::DFS_BAB_RII, CONFIGS[9], Config::DFS_BAB_WDEG];
+        for config in configs.into_iter().chain(FDAC) {
             let (solved, _) = solve_recorded(&instance, config, Stop::AfterSteps(steps), &Inputs::default());
             let outcome = &solved.report.outcome;
             check_partial_claims(&instance, outcome, optimum)?;
@@ -796,6 +811,8 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::DFS_BAB.id(), Some("pbqp.dfs_bab"));
     assert_eq!(Config::DFS_BAB_RII.id(), Some("pbqp.dfs_bab_rii"));
     assert_eq!(Config::DFS_BAB_WDEG.id(), Some("pbqp.dfs_bab_wdeg"));
+    assert_eq!(Config::DFS_BAB_FDAC.id(), Some("pbqp.dfs_bab_fdac"));
+    assert_eq!(CONFIGS[11].id(), None);
     assert_eq!(CONFIGS[0].id(), None);
     assert_eq!(CONFIGS[8].id(), None);
 }

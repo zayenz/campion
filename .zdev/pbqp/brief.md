@@ -536,7 +536,9 @@ The engine design that follows:
   global staged propagators (VAC), which run only when every local queue is
   empty.
 - **Deterministic order.** Fixed priorities and FIFO queues, because order
-  affects strength (D18).
+  affects strength (D18). The exception is DAC, whose queue pops the latest
+  node in the DAC order first, as toulbar2 does; that order is what bounds
+  each run to descending waves (clarified for pbqp-040, 2026-11-10).
 - **Incremental wake-ups.**
   - Each edge endpoint keeps a pending set of removed options, like an
     advisor, so AC* repairs only the values whose support was lost.

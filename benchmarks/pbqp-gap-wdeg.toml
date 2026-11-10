@@ -4,8 +4,9 @@
 #
 # The instances, URLs, checksums, known optima and time limit are those of
 # pbqp-gap.toml, so that the results of pbqp.dfs_bab and pbqp.dfs_bab_wdeg
-# compare. Keep the two manifests in step. pbqp.dfs_bab_wdeg is a benchmark id,
-# not a registered algorithm. To measure it and cross-check its optima:
+# compare. Keep it in step with pbqp-gap.toml and pbqp-gap-fdac.toml.
+# pbqp.dfs_bab_wdeg is a benchmark id, not a registered algorithm. To measure
+# it and cross-check its optima:
 #
 #   just bench benchmarks/pbqp-gap-wdeg.toml
 #   just crosscheck-toulbar2 benchmarks/pbqp-gap-wdeg.toml

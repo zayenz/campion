@@ -179,8 +179,9 @@ ordering. The two solvers may count nodes differently, so this is
 approximate.
 
 Weighted-degree and last-conflict ordering is now available as the
-benchmark configuration `pbqp.dfs_bab_wdeg`, described below. The rest of the
-stage adds FDAC and EDAC, and picks the default ordering by measurement.
+benchmark configuration `pbqp.dfs_bab_wdeg`, and FDAC as `pbqp.dfs_bab_fdac`,
+both described below. The rest of the stage adds EDAC, and picks the default
+configuration by measurement.
 
 ## Weighted-degree ordering
 
@@ -205,3 +206,31 @@ just crosscheck-toulbar2 benchmarks/pbqp-dfs-bab-wdeg.toml benchmarks/pbqp-gap-w
 
 `benchmarks/pbqp-gap.toml` runs `pbqp.dfs_bab` on the same eight gap
 instances, so the two orderings compare instance by instance.
+
+## FDAC
+
+`exact::Config::DFS_BAB_FDAC`, with the id `pbqp.dfs_bab_fdac` in run records,
+is `pbqp.dfs_bab` with a stronger lower bound. Each search node enforces FDAC
+(`exact::Consistency::Fdac`) in place of AC*. AC* moves edge costs into node
+costs; FDAC also moves a node's costs through its edges into earlier nodes,
+in ascending node id, so cost collects at a node and unary projection moves
+it into the lower bound. On two nodes with costs `[0, 1]` and `[1, 0]`, joined
+by an edge that costs 1 when they differ, AC* leaves the bound at 0 and FDAC
+raises it to the optimum, 1. The rustdoc of `exact::Consistency::Fdac` states
+the node order, how edges created during search take part, and the rule that
+ends propagation on `f64` costs, where the result can be slightly weaker
+than on `i64`.
+
+It is a benchmark id for comparing bounds, not a registered algorithm, so the
+command line and the bindings do not offer it. Its manifests list the same
+instances as those of `pbqp.dfs_bab`:
+
+```sh
+just bench benchmarks/pbqp-dfs-bab-fdac.toml > target/pbqp-dfs-bab-fdac.jsonl
+just bench benchmarks/pbqp-gap-fdac.toml > target/pbqp-gap-fdac.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-dfs-bab-fdac.toml benchmarks/pbqp-gap-fdac.toml
+just toulbar2-reference benchmarks/pbqp-gap.toml --lc-level 3 --configuration bare
+```
+
+The last command measures toulbar2's plain depth-first search with FDAC*, the
+closest toulbar2 configuration.

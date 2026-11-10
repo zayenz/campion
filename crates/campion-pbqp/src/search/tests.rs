@@ -31,7 +31,20 @@ const NO_REDUCTIONS: Classes = Classes {
     ..BASELINE
 };
 
-const CONFIGURATIONS: [Classes; 2] = [BASELINE, ALL_RULES];
+/// The baseline and the baseline with RII and RM, each also with directional
+/// projection, so that FDAC runs over setup and created edges.
+const CONFIGURATIONS: [Classes; 4] = [
+    BASELINE,
+    ALL_RULES,
+    Classes {
+        directional_projection: true,
+        ..BASELINE
+    },
+    Classes {
+        directional_projection: true,
+        ..ALL_RULES
+    },
+];
 
 /// A drawn decision: a node, an option, and whether to assign the option or
 /// remove it.
