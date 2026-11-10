@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-038"
 key = "gap-harness"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -27,13 +27,24 @@ The gap study ([toulbar2-gap.md](../background/toulbar2-gap.md)) used throwaway 
 
 ## Done when
 
-- [ ] A gap manifest lists CELAR6-SUB0, CELAR7-SUB0, warehouse, smallLibfirmGraph, problematic, CELAR6-SUB1, cap131 and example with pinned URLs and checksums, and a fresh checkout fetches all of them.
-- [ ] The gap manifest gives `known` optima for all eight instances, and runs of `pbqp.dfs_bab` that stop at the limit on CELAR6-SUB1, cap131 and example pass `just bench` without a contradiction, as `crates/campion-bench/src/known.rs` already allows.
-- [ ] `just crosscheck-toulbar2` accepts explicit manifests.
-- [ ] A committed script runs toulbar2 at its defaults and in the bare configuration at a given `LcLevel`, one fresh process per run, and writes machine-readable records with instance, settings, status, cost, lower bound, nodes and seconds.
-- [ ] Rerunning it reproduces the toulbar2 node counts in `toulbar2-gap.md` §2 for the bare AC* and EDAC* configurations, or the task result explains any difference.
+- [x] A gap manifest lists CELAR6-SUB0, CELAR7-SUB0, warehouse, smallLibfirmGraph, problematic, CELAR6-SUB1, cap131 and example with pinned URLs and checksums, and a fresh checkout fetches all of them.
+- [x] The gap manifest gives `known` optima for all eight instances, and runs of `pbqp.dfs_bab` that stop at the limit on CELAR6-SUB1, cap131 and example pass `just bench` without a contradiction, as `crates/campion-bench/src/known.rs` already allows.
+- [x] `just crosscheck-toulbar2` accepts explicit manifests.
+- [x] A committed script runs toulbar2 at its defaults and in the bare configuration at a given `LcLevel`, one fresh process per run, and writes machine-readable records with instance, settings, status, cost, lower bound, nodes and seconds.
+- [x] Rerunning it reproduces the toulbar2 node counts in `toulbar2-gap.md` §2 for the bare AC* and EDAC* configurations, or the task result explains any difference.
 
 ## Validation
 
 - Run `just check`.
 - Run the new script and `just crosscheck-toulbar2` with and without explicit manifests from a clean checkout.
+
+## Result
+
+Added benchmarks/pbqp-gap.toml with the eight gap instances (pinned URLs, sha256, known optima), let just crosscheck-toulbar2 take manifests (default unchanged), and added benchmarks/toulbar2_reference.py (just toulbar2-reference) running toulbar2 defaults and bare DFS at LcLevel 1/3/4 in fresh processes with node counts. Proof status uses toulbar2's limited flag because with hbfs=0 toulbar2 does not raise its lower bound at finish. The rerun reproduced every toulbar2 node count in toulbar2-gap.md section 2 exactly.
+
+Validation:
+
+- just check passed
+- just crosscheck-toulbar2 passed with no arguments and with explicit current manifests; on the gap manifest it reports 3 UNPROVEN as designed
+- just bench benchmarks/pbqp-gap.toml passed with no contradiction, including an empty-cache fetch of all eight files
+- just toulbar2-reference reproduced bare AC*/FDAC*/EDAC* and default node counts; Codex verifier full review then focused recheck passed

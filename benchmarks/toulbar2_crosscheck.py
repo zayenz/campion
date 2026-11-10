@@ -10,8 +10,8 @@ does for the duplicate option labels of the instruction-selection generator. It 
 with both solve times, which form the gap baseline, and the optimum.
 
 Usage: python toulbar2_crosscheck.py CAMPION CAMPION_BENCH MANIFEST... `just
-crosscheck-toulbar2` runs it with the optional `toulbar2` dependency group, on
-benchmarks/pbqp-dfs-bab.toml and benchmarks/pbqp-public.toml.
+crosscheck-toulbar2 [MANIFEST...]` runs it with the optional `toulbar2` dependency group,
+on benchmarks/pbqp-dfs-bab.toml and benchmarks/pbqp-public.toml unless given manifests.
 
 An instance passes only when both solvers prove the same optimum, or both prove it
 infeasible. It is reported as:
@@ -39,6 +39,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -47,12 +48,15 @@ CACHE = Path("target/bench-cache")
 CONVERTED = Path("target/toulbar2-crosscheck")
 
 
-def toulbar2(path: Path, limit: int) -> dict[str, Any]:
-    """Solves a `.cfn` or `.wcsp` file in this process and returns the best cost found, or None,
-    its lower and upper bounds, and the seconds the solve took. All costs are pytoulbar2's floats."""
+def toulbar2(path: Path, limit: int, options: Mapping[str, int | bool]) -> dict[str, Any]:
+    """Solves a `.cfn` or `.wcsp` file in this process with the given `pytoulbar2.pytb2.option` values and
+    returns the best cost found, or None, its lower and upper bounds, the search nodes, whether a limit
+    stopped the search and the seconds the solve took. All costs are pytoulbar2's floats."""
     import pytoulbar2
 
     problem = pytoulbar2.CFN()
+    for name, value in options.items():
+        setattr(pytoulbar2.pytb2.option, name, value)
     problem.Read(str(path))
     start = time.perf_counter()
     result = problem.Solve(timeLimit=limit)
@@ -61,14 +65,16 @@ def toulbar2(path: Path, limit: int) -> dict[str, Any]:
         "cost": None if result is None else result[1],
         "lower": problem.GetDDualBound(),
         "upper": problem.GetUB(),
+        "nodes": problem.GetNbNodes(),
+        "limited": pytoulbar2.pytb2.option.limited,
         "seconds": seconds,
     }
 
 
-def run_toulbar2(path: Path, limit: int) -> dict[str, Any]:
+def run_toulbar2(path: Path, limit: int, options: Mapping[str, int | bool] | None = None) -> dict[str, Any]:
     """Runs `toulbar2` in a child process, because toulbar2 keeps global state."""
     child = subprocess.run(
-        [sys.executable, "-I", __file__, "--toulbar2", str(path), str(limit)],
+        [sys.executable, "-I", __file__, "--toulbar2", str(path), str(limit), json.dumps(options or {})],
         check=True,
         capture_output=True,
         text=True,
@@ -158,6 +164,6 @@ def main(binary: str, bench: str, *manifests: str) -> int:
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--toulbar2"]:
-        print(json.dumps(toulbar2(Path(sys.argv[2]), int(sys.argv[3]))))
+        print(json.dumps(toulbar2(Path(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4]))))
     else:
         sys.exit(main(*sys.argv[1:]))

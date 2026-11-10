@@ -10,9 +10,11 @@ dependency group. The instances are the five public toulbar2 instances in
 `target/bench-cache`. CELAR6-SUB1, cap131 and example are not in
 `benchmarks/pbqp-public.toml`, because campion does not prove them. toulbar2
 read the `.cfn` files that `just crosscheck-toulbar2` writes. Each run had a
-60-second limit, one run per configuration, in a fresh process. The scripts
-were throwaway; the settings below are enough to repeat them. *Inference*
-marks our own reading of the numbers.
+60-second limit, one run per configuration, in a fresh process. The original
+scripts were throwaway; `just bench benchmarks/pbqp-gap.toml` and
+`just toulbar2-reference` now repeat the study from a fresh checkout and
+reproduce the toulbar2 node counts below exactly. *Inference* marks our own
+reading of the numbers.
 
 ## 1. Method
 

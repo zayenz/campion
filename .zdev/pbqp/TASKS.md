@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 46
-- Ready: 2
-- Blocked: 7
-- Done: 37
+- Ready: 3
+- Blocked: 5
+- Done: 38
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -46,9 +46,9 @@
 | [pbqp-035](tasks/035-fork-the-search-state-into-an-independent-state.md) | Fork the search state into an independent state | exact | done | pbqp-025 |
 | [pbqp-036](tasks/036-add-scoped-reasons-for-conflict-analysis-readiness.md) | Add scoped reasons for conflict-analysis readiness | exact | done | pbqp-025 |
 | [pbqp-037](tasks/037-pack-the-trail-and-drop-the-root-history.md) | Pack the trail and drop the root history | exact | done | pbqp-035, pbqp-036 |
-| [pbqp-038](tasks/038-make-the-gap-measurement-reproducible.md) | Make the gap measurement reproducible | bounds | ready | — |
-| [pbqp-039](tasks/039-add-conflict-weighted-node-ordering-to-exact-search.md) | Add conflict-weighted node ordering to exact search | bounds | blocked | pbqp-038 |
-| [pbqp-040](tasks/040-enforce-fdac-during-exact-search.md) | Enforce FDAC during exact search | bounds | blocked | pbqp-038 |
+| [pbqp-038](tasks/038-make-the-gap-measurement-reproducible.md) | Make the gap measurement reproducible | bounds | done | — |
+| [pbqp-039](tasks/039-add-conflict-weighted-node-ordering-to-exact-search.md) | Add conflict-weighted node ordering to exact search | bounds | ready | pbqp-038 |
+| [pbqp-040](tasks/040-enforce-fdac-during-exact-search.md) | Enforce FDAC during exact search | bounds | ready | pbqp-038 |
 | [pbqp-041](tasks/041-enforce-edac-with-an-iteration-budget.md) | Enforce EDAC with an iteration budget | bounds | blocked | pbqp-040 |
 | [pbqp-042](tasks/042-dump-pbqp-graphs-from-llvm-register-allocation.md) | Dump PBQP graphs from LLVM register allocation | compiler-corpus | ready | — |
 | [pbqp-043](tasks/043-publish-the-compiler-corpus-in-its-data-repository.md) | Publish the compiler corpus in its data repository | compiler-corpus | blocked | pbqp-042 |

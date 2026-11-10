@@ -44,10 +44,15 @@ crosscheck:
     cargo build --release --locked -p campion-cli -p campion-bench
     uv run --locked --isolated --only-group crosscheck python benchmarks/crosscheck.py target/release/campion target/release/campion-bench
 
-# Compare the exact PBQP solver with toulbar2 on the dfs-bab and public manifests' instances.
-crosscheck-toulbar2:
+# Compare the exact PBQP solver with toulbar2 on the manifests' instances, by default the dfs-bab and public ones.
+crosscheck-toulbar2 *manifests="benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-public.toml":
     cargo build --release --locked -p campion-cli -p campion-bench
-    uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_crosscheck.py target/release/campion target/release/campion-bench benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-public.toml
+    uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_crosscheck.py target/release/campion target/release/campion-bench {{ manifests }}
+
+# Measure toulbar2's defaults and bare search on a manifest's fetched instances, one JSON line per run.
+toulbar2-reference manifest="benchmarks/pbqp-gap.toml" *options:
+    cargo build --release --locked -p campion-cli
+    uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_reference.py target/release/campion {{ manifest }} {{ options }}
 
 # Build the Python extension in place and check the Python package.
 python: python-env
