@@ -645,9 +645,18 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
   - LLVM's rule ranks nodes by the cost of the spill option, which means
     nothing outside register allocation: max degree proves `example` in
     1.3 s where the LLVM rule does not finish in 60 s. `pbqp.dfs_bab` keeps
-    the LLVM rule until a measured comparison on both tracks picks the
-    default; a change of default is a new configuration id, so earlier run
-    records keep their meaning.
+    the LLVM rule; a change of default is a new configuration id, so earlier
+    run records keep their meaning.
+  - **Chosen default (measured 2026-11-10, pbqp-045):**
+    `pbqp.dfs_bab_wdeg_edac`, dom/wdeg with last-conflict, EDAC with a
+    budget of 10,000 repairs and RII off. It proves 42 of 43 pairwise and 25
+    of 30 compiler instances, against 33 and 25 for `pbqp.dfs_bab`, with a
+    PAR2 score of 11.58 s against 24.29 s. Its RII variant is 0.2% faster
+    with the same proved score; a PAR2 margin under 1% counts as a tie, so
+    RII stays off. All ten candidates prove the same compiler instances, so
+    the pairwise track decides
+    ([toulbar2-gap.md](background/toulbar2-gap.md) §5). Promoting it is a
+    separate task.
   - The comparison ranks configurations by instances proved, then PAR2 at
     the 60 s limit, each computed per track and averaged with the pairwise
     and compiler tracks weighted equally. Ties go to the configuration with
@@ -877,22 +886,26 @@ These are assumptions about the work on `plan/structure` and
     unattended from wheels on macOS arm64 and Linux x86_64 and aarch64, and
     the passing set takes about 6 s. The cross-check is still the opt-in
     `just crosscheck-toulbar2`; whether CI runs it is open.
-13. **RII during search.** Measured by pbqp-031 as `pbqp.dfs_bab_rii`. On
-    the 19 generated instances it cuts nodes from 1294 to 327 and median time
-    by about half, mostly on register-allocation and grid instances. On
-    regalloc-60-1 it searches fewer nodes per second and neither
-    configuration proves an optimum in 10 s. RII stays behind the flag until
-    mid-sized instances decide the default, from the S0c corpus and a
-    mid-sized generated manifest, alongside S5a.
+13. **RII during search.** Answered by pbqp-045: RII stays behind its flag
+    and out of the default. With `pbqp.dfs_bab_wdeg_edac` on the mid-sized
+    and compiler instances it cuts nodes by 37–69% on regalloc and grid and
+    by 19% on the compiler track, but the node rate falls by 19–32%. It
+    proves nothing more, its PAR2 score is 0.2% lower, a tie under the
+    selection rule, and the incumbents at the limit on the unproved compiler
+    instances do not change ([toulbar2-gap.md](background/toulbar2-gap.md)
+    §5).
 14. **Deterministic parallel mode.** Settled on 2026-11-10 with the S3 order:
     bulk-synchronous HBFS rounds (D12). A fixed up-front decomposition is no
     longer planned.
-15. **Flat-cost register allocation.** Naive PBQP branch and bound was
-    hopeless on SSA register-allocation instances, where costs are flat and
-    the problem is mostly colouring (Baumstark 2019). Do ∞ propagation and
-    reductions suffice, or does S5a or S5b need symmetry handling for
-    interchangeable registers? Decide in S5a with the S0c corpus, which gives
-    the first real SSA register-allocation instances.
+15. **Flat-cost register allocation.** Answered by pbqp-045 on the 30
+    compiler instances: ∞ propagation and the reductions do not suffice, and
+    symmetry handling belongs in S5b. Every edge holds only 0 and ∞, register
+    options carry at most two unary cost levels, and colour refinement finds a
+    class of two or more candidate-interchangeable options at every node with
+    two live options, 15 options on average. On the five unproved instances
+    every configuration ends at the root lower bound, which FDAC and EDAC do
+    not raise, so a stronger bound on the colouring core is needed as well
+    ([toulbar2-gap.md](background/toulbar2-gap.md) §5).
 16. **Shared removals in a live state.** A live `SearchState` already
     accepts a tighter cutoff, but its assumptions are fixed for its lifetime.
     How does it take in a guarded root removal learned by another worker

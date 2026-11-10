@@ -180,8 +180,13 @@ approximate.
 
 Weighted-degree and last-conflict ordering is now available as the
 benchmark configuration `pbqp.dfs_bab_wdeg`, FDAC as `pbqp.dfs_bab_fdac` and
-EDAC as `pbqp.dfs_bab_edac`, all described below. The rest of the stage picks
-the default configuration by measurement.
+EDAC as `pbqp.dfs_bab_edac`, all described below. The default-configuration
+study adds the benchmark ids `pbqp.dfs_bab_ratio`, `pbqp.dfs_bab_max_degree`,
+`pbqp.dfs_bab_wdeg_fdac`, `pbqp.dfs_bab_wdeg_edac`,
+`pbqp.dfs_bab_wdeg_fdac_rii` and `pbqp.dfs_bab_wdeg_edac_rii`, named by the
+rule in the rustdoc of `exact::Config::id`. On both tracks it chose
+`pbqp.dfs_bab_wdeg_edac`; `.zdev/pbqp/background/toulbar2-gap.md` §5 has the
+figures, and `just pbqp-study` repeats it.
 
 ## Weighted-degree ordering
 

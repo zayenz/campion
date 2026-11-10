@@ -136,6 +136,18 @@ impl<C> Exact<C> {
     pub const DFS_BAB_FDAC: Self = Self::named(exact::Config::DFS_BAB_FDAC);
     /// [`exact::Config::DFS_BAB_EDAC`], `pbqp.dfs_bab_edac`.
     pub const DFS_BAB_EDAC: Self = Self::named(exact::Config::DFS_BAB_EDAC);
+    /// [`exact::Config::DFS_BAB_RATIO`], `pbqp.dfs_bab_ratio`.
+    pub const DFS_BAB_RATIO: Self = Self::named(exact::Config::DFS_BAB_RATIO);
+    /// [`exact::Config::DFS_BAB_MAX_DEGREE`], `pbqp.dfs_bab_max_degree`.
+    pub const DFS_BAB_MAX_DEGREE: Self = Self::named(exact::Config::DFS_BAB_MAX_DEGREE);
+    /// [`exact::Config::DFS_BAB_WDEG_FDAC`], `pbqp.dfs_bab_wdeg_fdac`.
+    pub const DFS_BAB_WDEG_FDAC: Self = Self::named(exact::Config::DFS_BAB_WDEG_FDAC);
+    /// [`exact::Config::DFS_BAB_WDEG_EDAC`], `pbqp.dfs_bab_wdeg_edac`.
+    pub const DFS_BAB_WDEG_EDAC: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC);
+    /// [`exact::Config::DFS_BAB_WDEG_FDAC_RII`], `pbqp.dfs_bab_wdeg_fdac_rii`.
+    pub const DFS_BAB_WDEG_FDAC_RII: Self = Self::named(exact::Config::DFS_BAB_WDEG_FDAC_RII);
+    /// [`exact::Config::DFS_BAB_WDEG_EDAC_RII`], `pbqp.dfs_bab_wdeg_edac_rii`.
+    pub const DFS_BAB_WDEG_EDAC_RII: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_RII);
 
     const fn named(config: exact::Config) -> Self {
         Self {

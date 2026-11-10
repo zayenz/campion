@@ -57,13 +57,17 @@ NODE_LABEL = re.compile(r'^(node \d+) "(?:[^"\\]|\\.)*"', re.MULTILINE)
 def toulbar2(path: Path, limit: int, options: Mapping[str, int | bool]) -> dict[str, Any]:
     """Solves a `.cfn` or `.wcsp` file in this process with the given `pytoulbar2.pytb2.option` values and
     returns the best cost found, or None, its lower and upper bounds, the search nodes, whether a limit
-    stopped the search and the seconds the solve took. All costs are pytoulbar2's floats."""
+    stopped the search and the seconds the solve took. All costs are pytoulbar2's floats. When reading the
+    file already proves the instance infeasible, the result has no cost, infinite bounds and no nodes."""
     import pytoulbar2
 
     problem = pytoulbar2.CFN()
     for name, value in options.items():
         setattr(pytoulbar2.pytb2.option, name, value)
-    problem.Read(str(path))
+    try:
+        problem.Read(str(path))
+    except pytoulbar2.pytb2.Contradiction:
+        return {"cost": None, "lower": math.inf, "upper": math.inf, "nodes": 0, "limited": False, "seconds": 0.0}
     start = time.perf_counter()
     result = problem.Solve(timeLimit=limit)
     seconds = time.perf_counter() - start

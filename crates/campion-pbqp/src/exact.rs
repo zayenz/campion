@@ -324,9 +324,63 @@ impl Config {
         ..Self::DFS_BAB
     };
 
+    /// [`DFS_BAB`](Self::DFS_BAB) ordered by RN's ratio rule
+    /// ([`Selection::Ratio`]): `pbqp.dfs_bab_ratio`. It is a benchmark id for
+    /// measuring the ordering, not a registered algorithm.
+    pub const DFS_BAB_RATIO: Self = Self {
+        order: Order::Rule(Selection::Ratio),
+        ..Self::DFS_BAB
+    };
+
+    /// [`DFS_BAB`](Self::DFS_BAB) ordered by RN's max-degree rule
+    /// ([`Selection::MaxDegree`]): `pbqp.dfs_bab_max_degree`. It is a
+    /// benchmark id for measuring the ordering, not a registered algorithm.
+    pub const DFS_BAB_MAX_DEGREE: Self = Self {
+        order: Order::Rule(Selection::MaxDegree),
+        ..Self::DFS_BAB
+    };
+
+    /// [`DFS_BAB_FDAC`](Self::DFS_BAB_FDAC) ordered by dom/wdeg with
+    /// last-conflict: `pbqp.dfs_bab_wdeg_fdac`. It is a benchmark id for
+    /// measuring the combination, not a registered algorithm.
+    pub const DFS_BAB_WDEG_FDAC: Self = Self {
+        order: Order::WeightedDegree,
+        ..Self::DFS_BAB_FDAC
+    };
+
+    /// [`DFS_BAB_EDAC`](Self::DFS_BAB_EDAC) ordered by dom/wdeg with
+    /// last-conflict: `pbqp.dfs_bab_wdeg_edac`. It is a benchmark id for
+    /// measuring the combination, not a registered algorithm.
+    pub const DFS_BAB_WDEG_EDAC: Self = Self {
+        order: Order::WeightedDegree,
+        ..Self::DFS_BAB_EDAC
+    };
+
+    /// [`DFS_BAB_WDEG_FDAC`](Self::DFS_BAB_WDEG_FDAC) with RII during
+    /// search: `pbqp.dfs_bab_wdeg_fdac_rii`. It is a benchmark id for
+    /// measuring the combination, not a registered algorithm.
+    pub const DFS_BAB_WDEG_FDAC_RII: Self = Self {
+        rii: true,
+        ..Self::DFS_BAB_WDEG_FDAC
+    };
+
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with RII during
+    /// search: `pbqp.dfs_bab_wdeg_edac_rii`. It is a benchmark id for
+    /// measuring the combination, not a registered algorithm.
+    pub const DFS_BAB_WDEG_EDAC_RII: Self = Self {
+        rii: true,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab` only.
+    ///
+    /// The benchmark ids follow `pbqp.dfs_bab[_ORDER][_CONSISTENCY][_rii]`,
+    /// each part naming a change from [`DFS_BAB`](Self::DFS_BAB): `ORDER` is
+    /// `ratio`, `max_degree` or `wdeg`, `CONSISTENCY` is `fdac`, or `edac`
+    /// with a budget of 10,000 repairs, and `_rii` turns on RII during search.
+    /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         match self {
             Self::DFS_BAB => Some("pbqp.dfs_bab"),
@@ -334,6 +388,12 @@ impl Config {
             Self::DFS_BAB_WDEG => Some("pbqp.dfs_bab_wdeg"),
             Self::DFS_BAB_FDAC => Some("pbqp.dfs_bab_fdac"),
             Self::DFS_BAB_EDAC => Some("pbqp.dfs_bab_edac"),
+            Self::DFS_BAB_RATIO => Some("pbqp.dfs_bab_ratio"),
+            Self::DFS_BAB_MAX_DEGREE => Some("pbqp.dfs_bab_max_degree"),
+            Self::DFS_BAB_WDEG_FDAC => Some("pbqp.dfs_bab_wdeg_fdac"),
+            Self::DFS_BAB_WDEG_EDAC => Some("pbqp.dfs_bab_wdeg_edac"),
+            Self::DFS_BAB_WDEG_FDAC_RII => Some("pbqp.dfs_bab_wdeg_fdac_rii"),
+            Self::DFS_BAB_WDEG_EDAC_RII => Some("pbqp.dfs_bab_wdeg_edac_rii"),
             _ => None,
         }
     }

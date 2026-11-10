@@ -128,3 +128,243 @@ the bound.
 - Repeat this study after each S5 step, with the same instances and
   settings, and add the larger CFN families (ProteinDesign, the rest of
   CELAR) once the solver proves them.
+
+## 5. The default configuration, measured on both tracks (pbqp-045)
+
+**Provenance.** Measured on 10 November 2026 on the working tree over
+campion commit `39c7edf`. The tree held only the new benchmark ids, their
+dispatch, `benchmarks/pbqp-mid.toml` and the study script, so solver
+behaviour is that of `39c7edf`. The machine was an Apple M1 Max with 64 GB
+running macOS 27.0.1, plugged in. Two processes outside the study, a Node.js
+process and `syspolicyd`, each kept about one of its ten cores busy
+throughout. toulbar2 was pytoulbar2 1.4.0.1. Every run had a 60-second
+limit, in a fresh process, one run at a time: campion's limit is wall-clock
+time and toulbar2's is CPU time. Every configuration, including the ones
+measured before, was rerun at this one code state.
+
+### Candidates and the rule
+
+All candidates use binary branching, the value order of D17 and the
+`pbqp.rn_llvm` seed. Their ids follow
+`pbqp.dfs_bab[_ORDER][_CONSISTENCY][_rii]`, the rule in the rustdoc of
+`exact::Config::id`:
+
+| Stage | Configurations | New ids |
+|---|---|---|
+| 1. Ordering under AC* | LLVM's rule, Ratio, MaxDegree, dom/wdeg with last-conflict | `pbqp.dfs_bab_ratio`, `pbqp.dfs_bab_max_degree` |
+| 2. Consistency | FDAC and EDAC (budget 10,000), each with LLVM's rule and with the stage-1 winner, dom/wdeg | `pbqp.dfs_bab_wdeg_fdac`, `pbqp.dfs_bab_wdeg_edac` |
+| 3. RII during search | RII off and on for the two stage-2 finalists | `pbqp.dfs_bab_wdeg_fdac_rii`, `pbqp.dfs_bab_wdeg_edac_rii` |
+
+The pairwise track is `pbqp-gap.toml`, `pbqp-dfs-bab.toml` and the new
+`pbqp-mid.toml`, 43 instances. The compiler track is `pbqp-compiler.toml`,
+30 instances. `benchmarks/pbqp_study.py` applies the rule of D17:
+
+- per track, the fraction of instances proved (optimal or infeasible) and
+  PAR2, the mean of each run's seconds when it proved its result and 120 s
+  otherwise;
+- each score is the mean over the two tracks, so the tracks weigh equally;
+- rank by proved score, then by PAR2 score;
+- under an equal proved score, a PAR2 score less than 1% above the best is a tie,
+  and a tie goes to the configuration with fewer non-default features:
+  consistency first (AC*, FDAC, EDAC), then RII (off, on), then ordering
+  (LLVM's rule before the others, which rank alike). The 1% margin is our
+  reading of "ties" in D17, fixed before stage 1 ran.
+
+The mid-sized manifest's sizes came from a pilot that ran only toulbar2;
+its header records the ladders and the rule. All 16 of its instances were
+proved by toulbar2 and by at least one campion configuration, with the same
+values. One, uniform-32-2, is infeasible.
+
+### Stage results
+
+Stage 1, ordering under AC*:
+
+| Configuration | Pairwise proved | Pairwise PAR2 (s) | Compiler proved | Compiler PAR2 (s) | Proved score | PAR2 score (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg` | 38/43 | 15.83 | 25/30 | 20.12 | 0.8585 | 17.98 |
+| `pbqp.dfs_bab_max_degree` | 38/43 | 16.00 | 25/30 | 20.10 | 0.8585 | 18.05 |
+| `pbqp.dfs_bab_ratio` | 35/43 | 23.85 | 25/30 | 20.10 | 0.8236 | 21.98 |
+| `pbqp.dfs_bab` | 33/43 | 28.47 | 25/30 | 20.11 | 0.8004 | 24.29 |
+
+dom/wdeg and max degree tie within 0.4%, with one non-default feature each,
+so the lower PAR2 decides: dom/wdeg goes on.
+
+Stage 2, consistency. The pool also holds the stage-1 runs of LLVM's rule
+and dom/wdeg:
+
+| Configuration | Pairwise proved | Pairwise PAR2 (s) | Compiler proved | Compiler PAR2 (s) | Proved score | PAR2 score (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac` | 42/43 | 3.06 | 25/30 | 20.11 | 0.9050 | 11.58 |
+| `pbqp.dfs_bab_wdeg_fdac` | 41/43 | 5.88 | 25/30 | 20.12 | 0.8934 | 13.00 |
+| `pbqp.dfs_bab_edac` | 41/43 | 7.09 | 25/30 | 20.12 | 0.8934 | 13.61 |
+| `pbqp.dfs_bab_fdac` | 40/43 | 9.76 | 25/30 | 20.10 | 0.8818 | 14.93 |
+| `pbqp.dfs_bab_wdeg` | 38/43 | 15.83 | 25/30 | 20.12 | 0.8585 | 17.98 |
+| `pbqp.dfs_bab` | 33/43 | 28.47 | 25/30 | 20.11 | 0.8004 | 24.29 |
+
+The finalists are `pbqp.dfs_bab_wdeg_edac` and `pbqp.dfs_bab_wdeg_fdac`.
+
+Stage 3, RII:
+
+| Configuration | Pairwise proved | Pairwise PAR2 (s) | Pairwise nodes | Compiler proved | Compiler PAR2 (s) | Compiler nodes | PAR2 score (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac_rii` | 42/43 | 3.02 | 250,876 | 25/30 | 20.11 | 3,359,990 | 11.57 |
+| `pbqp.dfs_bab_wdeg_edac` | 42/43 | 3.06 | 328,494 | 25/30 | 20.11 | 4,127,745 | 11.58 |
+| `pbqp.dfs_bab_wdeg_fdac_rii` | 41/43 | 5.80 | 408,942 | 25/30 | 20.12 | 3,746,588 | 12.96 |
+| `pbqp.dfs_bab_wdeg_fdac` | 41/43 | 5.88 | 575,708 | 25/30 | 20.12 | 4,723,603 | 13.00 |
+
+**The choice is `pbqp.dfs_bab_wdeg_edac`.** It and its RII variant have the
+same proved score, 0.9050, and RII on is ahead by 0.2% in PAR2 score (11.57 s
+against 11.58 s). Under the 1% margin that is a tie, which goes to RII off.
+The next configuration, `pbqp.dfs_bab_wdeg_fdac_rii`, proves one pairwise
+instance fewer. Against `pbqp.dfs_bab`, the choice proves 9 more pairwise
+instances and cuts the PAR2 score from 24.29 s to 11.58 s.
+
+**The compiler track does not separate the candidates.** Every one of the
+ten configurations proves the same 25 compiler instances and leaves the
+same five unproved, so compiler PAR2 stays between 20.10 and 20.12 s. The
+choice rests on the pairwise track, where each step helped: orderings that
+read the graph prove the mid-sized regalloc and grid instances, and EDAC
+then proves cap131, example and every mid-sized instance. Unproved by the
+choice: CELAR6-SUB1, and the five compiler instances.
+
+One exception: with LLVM's rule, FDAC and EDAC prove CELAR6-SUB1 in 47 s and
+56 s, but they then miss both regalloc-30 instances. With dom/wdeg, EDAC
+proves the regalloc ones and misses CELAR6-SUB1.
+
+### The gap study rerun
+
+`just toulbar2-reference benchmarks/pbqp-gap.toml --lc-level 1 --lc-level 3
+--lc-level 4` reproduces every toulbar2 node count in §2 exactly. Node
+counts and seconds, or the best cost and lower bound at 60 s:
+
+| Instance | toulbar2 defaults, EDAC* | toulbar2 bare, AC* | toulbar2 bare, FDAC* | toulbar2 bare, EDAC* | `dfs_bab` | `dfs_bab_fdac` | `dfs_bab_edac` | `dfs_bab_wdeg_edac` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| CELAR6-SUB0 | 234, 0.022 s | 1,106,628, 21.1 s | 3,415, 0.11 s | 154, 0.016 s | 5,739, 0.51 s | 5,785, 0.60 s | 5,847, 0.68 s | 116, 0.050 s |
+| CELAR7-SUB0 | 267, 0.024 s | 23,650, 0.69 s | 894, 0.049 s | 424, 0.026 s | 10,291, 1.0 s | 413, 0.13 s | 219, 0.080 s | 320, 0.11 s |
+| warehouse | 3 | 128 | 18 | 15 | 7 | 3 | 2 | 3 |
+| smallLibfirmGraph | 9 | 12 | 12 | 12 | 1 | 1 | 1 | 1 |
+| problematic | 7 | 84 | 84 | 45 | 1 | 1 | 1 | 1 |
+| CELAR6-SUB1 | 29,345, 3.4 s | best 2669, LB 0 | best 2669, LB 10 | best 2669, LB 0 | best 2669, LB 0 | 246,194, 47.4 s | 228,198, 56.1 s | best 2669, LB 0 |
+| cap131 | 87, 0.033 s | best 8,144,938, LB 6,240,697 | 40,538, 2.5 s | 139, 0.029 s | best 8,538,108, LB 6,240,697 | best 8,055,743, LB 7,455,800 | 645, 0.32 s | 580, 0.28 s |
+| example | 297, 0.009 s | 170,791, 2.8 s | 877, 0.022 s | 256, 0.008 s | best 27, LB 5 | 86,078, 2.3 s | 23,596, 0.84 s | 915, 0.041 s |
+
+At the same consistency the gap in nodes has closed: the choice searches
+fewer nodes than toulbar2's bare EDAC* search on CELAR6-SUB0 and CELAR7-SUB0
+and within about 4× of it on cap131 and example. What is left is CELAR6-SUB1,
+which toulbar2 proves only with its search extras on, and per-node cost.
+
+### Per-node cost
+
+Microseconds per node, from each solver's seconds and nodes on the same
+runs, for the choice against toulbar2's bare EDAC* search:
+
+| Instance | `pbqp.dfs_bab_wdeg_edac` | toulbar2 bare EDAC* |
+|---|---:|---:|
+| CELAR6-SUB1 (60 s) | 421 | 24 |
+| cap131 | 481 | 209 |
+| CELAR6-SUB0 | 433 | 104 |
+| CELAR7-SUB0 | 337 | 61 |
+| example | 45 | 31 |
+
+On the mid-sized regalloc instances the choice spends 31–73 µs per node, and
+on the compiler track, where the five unproved instances take most of the
+time, 73 µs. Short runs include
+setup, so only the CELAR6-SUB1 row is a clean rate: there campion is about
+17× slower per node. Per-node cost is now the larger factor on the
+instances where both solvers search at EDAC.
+
+An xctrace Time Profiler run of the choice, built with line tables
+(`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`), with a 30 s limit, gave
+self time by phase:
+
+| Phase | CELAR6-SUB1 | ecjpake_zkp_write | regalloc-30-1 and -2 | example, cap131, CELAR6/7-SUB0, mid grids |
+|---|---:|---:|---:|---:|
+| DAC and EAC full supports | 52.8% | 35.7% | 30.0% | 22.7% |
+| AC* edge projection | 22.1% | 17.6% | 16.6% | 7.2% |
+| Hard propagation | 9.4% | 23.3% | 14.3% | 5.5% |
+| Reductions | 4.4% | 9.0% | 14.7% | 10.7% |
+| NC buckets (unary projection) | 4.7% | 2.1% | 8.2% | 3.4% |
+| Engine queues and change feed | 3.3% | 5.8% | 9.3% | 3.6% |
+| Allocation and copying | 1.4% | 4.4% | 3.7% | 16.5% |
+| Trail and undo | 1.0% | 0.6% | 2.5% | 0.9% |
+| Node ordering | 0.1% | 1.2% | 0.5% | 0.2% |
+| Reading the instance and setup | 0.8% | 0.0% | 0.0% | 28.3% |
+
+The top functions by self time, with inlined helpers folded into the
+function that called them, on CELAR6-SUB1: `full_supports::lowest` called
+from `full_support_cost` (10.5%), the matrix and unary cost reads inside
+`lowest` (22%), `edge_projection::least_cost` (6.1%), `revise_oriented`
+(3.5%) and `EdgeTables::view` in hard propagation (2.9%). On the compiler
+instance hard propagation's `revise`, with its domain and bitset subset
+tests, takes 12%.
+
+*Inference:* `full_support_cost` recomputes P(a), the least of
+C̃(a, b) + c̃(b) over the partner's options, on every check, in time linear
+in the partner's domain, and nothing caches the support it finds.
+toulbar2 keeps residual full supports, as campion already does for AC*.
+That is the one phase above 15% everywhere and the first target.
+
+### Evidence for open questions 13 and 15
+
+**RII during search (question 13).** Stage 3, per family, with
+`pbqp.dfs_bab_wdeg_edac` against its RII variant:
+
+| Family | Proved | PAR2 (s) | Nodes | Nodes per second |
+|---|---|---|---|---|
+| mid regalloc | 4/4 and 4/4 | 2.75 and 2.31 | 181,884 and 114,551 | 16,540 and 12,414 |
+| mid grid | 4/4 and 4/4 | 0.04 and 0.02 | 1,870 and 577 | 11,984 and 8,122 |
+| compiler | 25/30 and 25/30 | 20.11 and 20.11 | 4,127,745 and 3,359,990 | 13,616 and 11,078 |
+
+RII cuts nodes by 37–69% on the mid-sized families and 19% on the compiler
+track, but the node rate falls by 19–32%, so time drops a little on regalloc
+and grid and not at all on the compiler track. The incumbents at the limit
+on the five unproved compiler instances are the same with and without RII.
+The FDAC finalists show the same pattern.
+
+**Flat-cost register allocation (question 15).**
+
+- *Search behaviour.* On the five unproved compiler instances every one of
+  the ten configurations ends with the same lower bound, the root bound:
+  12 against a best of 21.0 on ecjpake_zkp_write, 24 against 78.0 on
+  mpi_miller_rabin, 25 against 59.1 on convertToWithoutRowidTable, 151
+  against 1060.5 on sqlite3GenerateConstraintChecks and 23 against 26 or 27
+  on BZ2_compressBlock.2. FDAC and EDAC do not raise the root bound there,
+  and depth-first search does not raise the global bound within the limit.
+  Configurations differ only in nodes searched, 55,000 to 28 million, and
+  dom/wdeg finds 26 instead of 27 on BZ2_compressBlock.2.
+- *Flatness.* Over the 30 compiler instances, every edge holds only 0 and
+  ∞: interference, with no finite costs. Unary costs carry the spill cost
+  in option 0 and at most two levels over the registers, 0 or 1 (a
+  callee-saved register); 15% of nodes with two or more register options
+  have equal costs on all of them.
+- *Interchangeability.* Colour refinement on the microstructure, one vertex
+  per node and option coloured by node and unary cost and refined by edge
+  costs to partner colours, bounds every value symmetry that fixes the
+  nodes, such as renaming registers. Every node with at least two live
+  options has a candidate class of two or more options, on all 30 instances
+  and on the unproved five. The largest class holds 15.1 options on average
+  over all nodes, and 12.5 on the unproved five.
+
+*Inference:* the candidates are an upper bound, but with interference-only
+edges and two cost levels most registers in a class are interchangeable in
+fact. ∞ propagation and the reductions do not exploit this, and the soft
+consistencies cannot raise the bound on a colouring core. Both symmetry
+and the bound block these instances.
+
+### Reproducing
+
+```sh
+just pbqp-study run target/release/campion-bench target/pbqp-045/study \
+  pbqp.dfs_bab pbqp.dfs_bab_ratio pbqp.dfs_bab_max_degree pbqp.dfs_bab_wdeg \
+  pbqp.dfs_bab_fdac pbqp.dfs_bab_edac pbqp.dfs_bab_wdeg_fdac pbqp.dfs_bab_wdeg_edac \
+  pbqp.dfs_bab_wdeg_fdac_rii pbqp.dfs_bab_wdeg_edac_rii
+just pbqp-study summarize target/pbqp-045/study pbqp.dfs_bab_wdeg_fdac \
+  pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_fdac_rii pbqp.dfs_bab_wdeg_edac_rii
+just toulbar2-reference benchmarks/pbqp-gap.toml --lc-level 1 --lc-level 3 --lc-level 4
+just crosscheck-toulbar2 benchmarks/pbqp-mid.toml \
+  target/pbqp-045/study/manifests/pbqp.dfs_bab_wdeg_edac/pbqp-mid.toml
+```
+
+The JSON lines, summaries, pilot, profiles and probe output of this run are
+in `target/pbqp-045/`, which is not tracked. Both toulbar2 cross-checks of
+the mid-sized manifest found no mismatch; with the choice all 16 agree.

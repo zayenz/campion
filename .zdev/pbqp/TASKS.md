@@ -4,8 +4,8 @@
 
 - Total: 46
 - Ready: 1
-- Blocked: 1
-- Done: 44
+- Blocked: 0
+- Done: 45
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -53,5 +53,5 @@
 | [pbqp-042](tasks/042-dump-pbqp-graphs-from-llvm-register-allocation.md) | Dump PBQP graphs from LLVM register allocation | compiler-corpus | done | — |
 | [pbqp-043](tasks/043-publish-the-compiler-corpus-in-its-data-repository.md) | Publish the compiler corpus in its data repository | compiler-corpus | done | pbqp-042 |
 | [pbqp-044](tasks/044-run-the-compiler-track-from-the-harness.md) | Run the compiler track from the harness | compiler-corpus | done | pbqp-043, pbqp-038 |
-| [pbqp-045](tasks/045-measure-orderings-consistencies-and-rii-on-mid-sized-and-com.md) | Measure orderings, consistencies and RII on mid-sized and compiler instances | bounds | ready | pbqp-039, pbqp-041, pbqp-044 |
-| [pbqp-046](tasks/046-promote-the-chosen-exact-configuration.md) | Promote the chosen exact configuration | bounds | blocked | pbqp-045 |
+| [pbqp-045](tasks/045-measure-orderings-consistencies-and-rii-on-mid-sized-and-com.md) | Measure orderings, consistencies and RII on mid-sized and compiler instances | bounds | done | pbqp-039, pbqp-041, pbqp-044 |
+| [pbqp-046](tasks/046-promote-the-chosen-exact-configuration.md) | Promote the chosen exact configuration | bounds | ready | pbqp-045 |

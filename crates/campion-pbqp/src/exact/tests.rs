@@ -43,8 +43,8 @@ const fn with_edac(config: Config, budget: u64) -> Config {
 /// Both branching modes under every ordering without a seed, so that the
 /// search does the work, both modes under FDAC and under EDAC, one of them
 /// with a budget of one repair so that EAC falls back to FDAC during search,
-/// and the named configurations, one of them with RII during search.
-const CONFIGS: [Config; 17] = [
+/// and the named configurations, some of them with RII during search.
+const CONFIGS: [Config; 23] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -62,6 +62,12 @@ const CONFIGS: [Config; 17] = [
     with_edac(unseeded(Branching::Binary, Order::Rule(Selection::Llvm)), 10_000),
     with_edac(unseeded(Branching::DWay, Order::Rule(Selection::MaxDegree)), 1),
     Config::DFS_BAB_EDAC,
+    Config::DFS_BAB_RATIO,
+    Config::DFS_BAB_MAX_DEGREE,
+    Config::DFS_BAB_WDEG_FDAC,
+    Config::DFS_BAB_WDEG_EDAC,
+    Config::DFS_BAB_WDEG_FDAC_RII,
+    Config::DFS_BAB_WDEG_EDAC_RII,
 ];
 
 /// The configurations ordered by dom/wdeg, whose ordering keeps state across
@@ -832,6 +838,12 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::DFS_BAB_WDEG.id(), Some("pbqp.dfs_bab_wdeg"));
     assert_eq!(Config::DFS_BAB_FDAC.id(), Some("pbqp.dfs_bab_fdac"));
     assert_eq!(Config::DFS_BAB_EDAC.id(), Some("pbqp.dfs_bab_edac"));
+    assert_eq!(Config::DFS_BAB_RATIO.id(), Some("pbqp.dfs_bab_ratio"));
+    assert_eq!(Config::DFS_BAB_MAX_DEGREE.id(), Some("pbqp.dfs_bab_max_degree"));
+    assert_eq!(Config::DFS_BAB_WDEG_FDAC.id(), Some("pbqp.dfs_bab_wdeg_fdac"));
+    assert_eq!(Config::DFS_BAB_WDEG_EDAC.id(), Some("pbqp.dfs_bab_wdeg_edac"));
+    assert_eq!(Config::DFS_BAB_WDEG_FDAC_RII.id(), Some("pbqp.dfs_bab_wdeg_fdac_rii"));
+    assert_eq!(Config::DFS_BAB_WDEG_EDAC_RII.id(), Some("pbqp.dfs_bab_wdeg_edac_rii"));
     assert_eq!(CONFIGS[11].id(), None);
     let other_budget = Config {
         consistency: Consistency::Edac { budget: 1 },
