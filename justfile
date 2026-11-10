@@ -54,6 +54,11 @@ toulbar2-reference manifest="benchmarks/pbqp-gap.toml" *options:
     cargo build --release --locked -p campion-cli
     uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_reference.py target/release/campion {{ manifest }} {{ options }}
 
+# Build a pinned LLVM and dump the PBQP graphs of its register allocator over the pinned programs into target/pbqp-corpus/run/corpus.
+pbqp-llvm-corpus spec="benchmarks/pbqp-llvm-corpus.toml":
+    cargo build --release --locked -p campion-cli
+    uv run --script benchmarks/pbqp_llvm_corpus.py target/release/campion {{ spec }}
+
 # Build the Python extension in place and check the Python package.
 python: python-env
     uv run --locked --no-sync maturin develop --locked

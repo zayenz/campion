@@ -1,0 +1,213 @@
+# The pinned inputs of the LLVM PBQP corpus, which benchmarks/pbqp_llvm_corpus.py builds.
+#
+# `just pbqp-llvm-corpus` builds the LLVM below, compiles every program for every
+# target and keeps the PBQP graphs that its register allocator dumps. Every archive is
+# pinned by URL and sha256. A program belongs here only if its licence allows
+# redistributing data derived from it; SPEC never does. The licence is an SPDX
+# expression, and licence_files name the licence texts inside the archive, relative to
+# its single top-level directory.
+#
+# The programs compile against musl's headers for Linux, so the result does not depend
+# on the host's SDK. A program's `directory` is its place inside the archive, the
+# archive's top-level directory by default. Each `sources` pattern is a glob relative
+# to it, and `include` lists directories relative to it.
+
+[llvm]
+version = "23.1.5"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/llvm-project-23.1.5.src.tar.xz"
+sha256 = "fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e"
+licence = "Apache-2.0 WITH LLVM-exception"
+# -pbqp-dump-graphs exists only where NDEBUG is undefined. LLVM_ENABLE_ASSERTIONS=ON
+# undefines it in a Release build, so this is the cheapest build that dumps graphs.
+cmake_options = [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DLLVM_ENABLE_ASSERTIONS=ON",
+    "-DLLVM_ENABLE_PROJECTS=clang",
+    "-DLLVM_TARGETS_TO_BUILD=AArch64;X86",
+    "-DLLVM_INCLUDE_TESTS=OFF",
+    "-DLLVM_INCLUDE_BENCHMARKS=OFF",
+    "-DLLVM_INCLUDE_EXAMPLES=OFF",
+    "-DLLVM_INCLUDE_DOCS=OFF",
+    "-DCLANG_INCLUDE_TESTS=OFF",
+    "-DCLANG_INCLUDE_DOCS=OFF",
+    "-DLLVM_ENABLE_ZLIB=OFF",
+    "-DLLVM_ENABLE_ZSTD=OFF",
+    "-DLLVM_ENABLE_LIBXML2=OFF",
+    "-DCLANG_ENABLE_STATIC_ANALYZER=OFF",
+]
+# Clang emits optimised IR and llc allocates registers in it, dumping one graph per
+# function and allocation round.
+clang_flags = ["-O2", "-g0", "-w", "-nostdlibinc", "-S", "-emit-llvm"]
+llc_flags = ["-O2", "-regalloc=pbqp", "-pbqp-dump-graphs"]
+
+[headers]
+name = "musl"
+version = "1.2.5"
+url = "https://musl.libc.org/releases/musl-1.2.5.tar.gz"
+sha256 = "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
+licence = "MIT"
+
+[[target]]
+triple = "x86_64-unknown-linux-musl"
+musl_arch = "x86_64"
+
+[[target]]
+triple = "aarch64-unknown-linux-musl"
+musl_arch = "aarch64"
+
+[[program]]
+name = "zlib"
+version = "1.3.1"
+url = "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz"
+sha256 = "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"
+licence = "Zlib"
+licence_files = ["LICENSE"]
+sources = ["*.c"]
+include = ["."]
+# What zlib's configure script sets on a POSIX system.
+flags = ["-DZ_HAVE_UNISTD_H"]
+
+[[program]]
+name = "bzip2"
+version = "1.0.8"
+url = "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
+sha256 = "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
+licence = "bzip2-1.0.6"
+licence_files = ["LICENSE"]
+sources = [
+    "blocksort.c",
+    "bzip2.c",
+    "bzip2recover.c",
+    "bzlib.c",
+    "compress.c",
+    "crctable.c",
+    "decompress.c",
+    "huffman.c",
+    "randtable.c",
+]
+include = ["."]
+flags = ["-D_FILE_OFFSET_BITS=64"]
+
+[[program]]
+name = "lua"
+version = "5.4.7"
+url = "https://www.lua.org/ftp/lua-5.4.7.tar.gz"
+sha256 = "9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30"
+licence = "MIT"
+licence_files = ["src/lua.h"]
+sources = ["src/*.c"]
+include = ["src"]
+flags = ["-DLUA_USE_POSIX"]
+
+[[program]]
+name = "sqlite"
+version = "3.50.4"
+url = "https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip"
+sha256 = "1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032"
+licence = "blessing"
+licence_files = ["sqlite3.c"]
+sources = ["sqlite3.c", "shell.c"]
+include = ["."]
+flags = ["-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION"]
+
+[[program]]
+name = "mbedtls"
+version = "3.6.4"
+url = "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.4/mbedtls-3.6.4.tar.bz2"
+sha256 = "ec35b18a6c593cf98c3e30db8b98ff93e8940a8c4e690e66b41dfc011d678110"
+licence = "Apache-2.0 OR GPL-2.0-or-later"
+licence_files = ["LICENSE"]
+sources = ["library/*.c"]
+include = ["include", "library"]
+flags = []
+
+# The LLVM test-suite, from the release matching LLVM. Its LICENSE.TXT puts the suite
+# under Apache-2.0 WITH LLVM-exception, with older code also under the legacy NCSA
+# licence, and lists the directories whose third-party code has its own terms. The
+# programs below are those that pass three checks: their own licence file and every
+# file header allow redistribution, they are C, and they compile to IR from their
+# sources alone, with no generated headers.
+#
+# - Taken: five DOE proxy apps under MultiSource/Benchmarks/DOE-ProxyApps-C, under MIT
+#   or BSD licences, and SingleSource/Benchmarks/Stanford, which has no notices of its
+#   own and so falls under the suite's licence. RSBench and SimpleMOC each add one
+#   LLVM-licensed file, glibc_compat_rand.c, so their licence names both.
+# - Left out, for their licences: miniAMR (LGPL-3.0), Pathfinder (LGPL), oggenc
+#   (GPL-2.0), Olden (no commercial redistribution), Ptrdist (includes GPL-2.0 bc),
+#   SPASS (GPL) and the other listed third-party directories, whose terms would each
+#   need their own review. The C++ programs are left out because the programs compile
+#   against musl's C headers only.
+
+[[program]]
+name = "xsbench"
+version = "test-suite-23.1.5"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/test-suite-23.1.5.src.tar.xz"
+sha256 = "14d955b25c4000ee4e1ff2e2c9d109122fbee67952db4b956581435693959dab"
+licence = "MIT"
+directory = "MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench"
+licence_files = ["MultiSource/Benchmarks/DOE-ProxyApps-C/XSBench/LICENSE"]
+sources = ["*.c"]
+include = ["."]
+flags = ["-DVERIFICATION"]
+
+[[program]]
+name = "rsbench"
+version = "test-suite-23.1.5"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/test-suite-23.1.5.src.tar.xz"
+sha256 = "14d955b25c4000ee4e1ff2e2c9d109122fbee67952db4b956581435693959dab"
+licence = "MIT AND Apache-2.0 WITH LLVM-exception"
+directory = "MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench"
+licence_files = ["MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench/LICENSE", "LICENSE.TXT"]
+sources = ["*.c"]
+include = ["."]
+flags = []
+
+[[program]]
+name = "simplemoc"
+version = "test-suite-23.1.5"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/test-suite-23.1.5.src.tar.xz"
+sha256 = "14d955b25c4000ee4e1ff2e2c9d109122fbee67952db4b956581435693959dab"
+licence = "MIT AND Apache-2.0 WITH LLVM-exception"
+directory = "MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC"
+licence_files = ["MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC/LICENSE", "LICENSE.TXT"]
+sources = ["*.c"]
+include = ["."]
+flags = []
+
+[[program]]
+name = "minigmg"
+version = "test-suite-23.1.5"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/test-suite-23.1.5.src.tar.xz"
+sha256 = "14d955b25c4000ee4e1ff2e2c9d109122fbee67952db4b956581435693959dab"
+licence = "BSD-3-Clause-LBNL"
+directory = "MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG"
+licence_files = ["MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG/LICENSE"]
+sources = ["*.c"]
+include = ["."]
+flags = ["-D__PRINT_NORM"]
+
+# CoMD's BSD-3-Clause text carries an extra notice from Los Alamos National Security
+# that modified works be marked as such; the copied licence file keeps it.
+[[program]]
+name = "comd"
+version = "test-suite-23.1.5"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/test-suite-23.1.5.src.tar.xz"
+sha256 = "14d955b25c4000ee4e1ff2e2c9d109122fbee67952db4b956581435693959dab"
+licence = "BSD-3-Clause"
+directory = "MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD"
+licence_files = ["MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD/LICENSE.md"]
+sources = ["*.c"]
+include = ["."]
+flags = ["-std=c99", "-DDOUBLE"]
+
+[[program]]
+name = "stanford"
+version = "test-suite-23.1.5"
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/test-suite-23.1.5.src.tar.xz"
+sha256 = "14d955b25c4000ee4e1ff2e2c9d109122fbee67952db4b956581435693959dab"
+licence = "Apache-2.0 WITH LLVM-exception AND NCSA"
+directory = "SingleSource/Benchmarks/Stanford"
+licence_files = ["LICENSE.TXT"]
+sources = ["*.c"]
+include = ["."]
+flags = []
