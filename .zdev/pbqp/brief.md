@@ -927,12 +927,27 @@ These are assumptions about the work on `plan/structure` and
    row and column minima.
 10. **HBFS with work stealing.** Settled: the HBFS open list is the work pool
     (D12).
-11. **VeriPB details.** The encoding is chosen (D19), and these questions
-    block only the second S6 step. Still open:
-    - whether RUP alone derives the RII triangle marginals;
-    - OPB size on ProteinDesign- and CELAR-sized domains, and whether
-      pure-constraint edges should use a sparser per-edge encoding;
-    - whether VeriPB accepts the coefficient sizes we need.
+11. **VeriPB details.** Answered by pbqp-051 with VeriPB 3.0.2
+    ([primal-and-proofs.md](background/primal-and-proofs.md) Q1, Q2 and
+    VeriPB features):
+    - RUP derives the coverage direction (Σ t ≥ literal) of the triangle
+      marginals summed over one index, but not the one over two indices in
+      general, and no at-most direction with two or more terms. Short `pol`
+      steps, or at-most marginals introduced by `red`, cover the rest. A
+      complete RII elimination proof on a small instance checks.
+    - CELAR and a generated 100-option grid have no pure-constraint pairs,
+      at about 60 bytes per finite entry (5.7–37 MB). On the compiler track
+      every pair is 0/∞: the D19 encoding is 1.69 GB, and its largest
+      instance takes VeriPB 8.5 GB just to load. Encoding those pairs as
+      clauses cuts the track to 34 MB. Recommendation to the user: amend D19
+      so that proof mode encodes pure-constraint pairs as clauses and
+      introduces their y literals by `red` only when needed. D19 stands
+      until the user decides.
+    - VeriPB's arithmetic is arbitrary precision, so Campion's own writer
+      types (i64 OPB coefficients, u128 `pol` factors, i128 terms and
+      bounds) are the limits. The tier-2 check proves costs of
+      ±(i64::MAX − 1) with `pol` sums past i64 in under 0.01 s and 4 MB
+      each, and rejects a factor one unit short.
 12. **toulbar2 in CI.** Answered by pbqp-028: pytoulbar2 1.4.0.1 installs
     unattended from wheels on macOS arm64 and Linux x86_64 and aarch64, and
     the passing set takes about 6 s. The cross-check is still the opt-in

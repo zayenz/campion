@@ -7,7 +7,9 @@
 //! seeded generated instances, with and without assumptions, under both
 //! branching modes and node limits, and for an instance that search proves
 //! infeasible. A finished solve's proof must prove its result, and a proof
-//! with a mutated removal step must fail.
+//! with a mutated removal step must fail. At the ends of the i64 cost range,
+//! VeriPB must accept proofs whose `pol` sums leave i64 and reject one whose
+//! factor is one unit short.
 //!
 //! The tests are ignored, so ordinary test runs do not need VeriPB.
 //! `just veripb` installs the pinned VeriPB and runs them.
@@ -29,6 +31,9 @@ use campion_proof::{Conclusion, Literal, ProofWriter};
 
 const FORBIDDEN: i64 = i64::MAX;
 
+/// The largest finite cost the instance builder accepts.
+const LARGEST_FINITE: i64 = FORBIDDEN - 1;
+
 /// Two nodes joined by one edge, with a forbidden option and a forbidden pair.
 fn forbidding_instance() -> Instance<i64> {
     let mut builder = Instance::builder();
@@ -36,6 +41,34 @@ fn forbidding_instance() -> Instance<i64> {
     let second = builder.add_node(vec![1, 4]).unwrap();
     let matrix = builder.add_matrix(2, 3, vec![10, FORBIDDEN, 0, 20, 30, 0]).unwrap();
     builder.add_edge(second, first, matrix).unwrap();
+    builder.build().unwrap()
+}
+
+/// Three nodes that forbidden pairs force to agree, where nodes 0 and 1 pay
+/// `LARGEST_FINITE` for agreeing. The optimum is `LARGEST_FINITE`.
+fn largest_cost_instance() -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let nodes: Vec<NodeId> = (0..3).map(|_| builder.add_node(vec![0, 0]).unwrap()).collect();
+    let agreement_cost = builder
+        .add_matrix(2, 2, vec![LARGEST_FINITE, 0, 0, LARGEST_FINITE])
+        .unwrap();
+    let equal = builder.add_matrix(2, 2, vec![0, FORBIDDEN, FORBIDDEN, 0]).unwrap();
+    builder.add_edge(nodes[0], nodes[1], agreement_cost).unwrap();
+    builder.add_edge(nodes[1], nodes[2], equal).unwrap();
+    builder.add_edge(nodes[0], nodes[2], equal).unwrap();
+    builder.build().unwrap()
+}
+
+/// A path of three nodes that forbidden pairs force to agree, where node 0
+/// costs `-LARGEST_FINITE` or 0. The optimum is `-LARGEST_FINITE`.
+fn most_negative_cost_instance() -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let first = builder.add_node(vec![-LARGEST_FINITE, 0]).unwrap();
+    let second = builder.add_node(vec![0, 0]).unwrap();
+    let third = builder.add_node(vec![0, 0]).unwrap();
+    let equal = builder.add_matrix(2, 2, vec![0, FORBIDDEN, FORBIDDEN, 0]).unwrap();
+    builder.add_edge(first, second, equal).unwrap();
+    builder.add_edge(second, third, equal).unwrap();
     builder.build().unwrap()
 }
 
@@ -385,5 +418,54 @@ fn veripb_rejects_a_proof_with_a_mutated_removal() {
 
     let explanation = describe(&output);
     assert!(!output.status.success(), "VeriPB accepted the mutated proof");
+    assert!(explanation.contains("Verification error"), "{explanation}");
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_checks_costs_at_the_ends_of_the_i64_range() {
+    let veripb = veripb();
+    let directory = directory("veripb-cost-range");
+    let factor = format!(" {LARGEST_FINITE} * ");
+    for (name, instance) in [
+        ("largest", largest_cost_instance()),
+        ("most-negative", most_negative_cost_instance()),
+    ] {
+        for (config_name, config) in [
+            ("dfs-bab", Config::DFS_BAB),
+            ("dfs-bab-wdeg-edac", Config::DFS_BAB_WDEG_EDAC),
+        ] {
+            let name = format!("{name}-{config_name}");
+            assert_proof_accepted(&veripb, &directory, &name, &instance, config, &Inputs::default());
+            // Two such factors on constraints of degree at least 1 push the
+            // running sum past i64::MAX, so the check reaches the i128 range.
+            let log = fs::read_to_string(directory.join(format!("{name}.pbp"))).unwrap();
+            let reaches_i128 = log
+                .lines()
+                .any(|line| line.starts_with("pol ") && line.matches(&factor).count() >= 2);
+            assert!(reaches_i128, "{name}: no pol sums two factors of {LARGEST_FINITE}");
+        }
+    }
+
+    let model = directory.join("mutated.opb");
+    let proof = model.with_extension("pbp");
+    let mut log = Vec::new();
+    solve_exact(
+        &largest_cost_instance(),
+        Config::DFS_BAB,
+        &Inputs::default(),
+        BufWriter::new(File::create(&model).unwrap()),
+        &mut log,
+    )
+    .unwrap();
+    let log = String::from_utf8(log).unwrap();
+    let short = format!(" {} * ", LARGEST_FINITE - 1);
+    assert!(log.contains(&factor), "the proof has no factor of {LARGEST_FINITE}");
+    fs::write(&proof, log.replacen(&factor, &short, 1)).unwrap();
+
+    let output = Command::new(veripb).arg(&model).arg(&proof).output().unwrap();
+
+    let explanation = describe(&output);
+    assert!(!output.status.success(), "VeriPB accepted a factor one unit short");
     assert!(explanation.contains("Verification error"), "{explanation}");
 }

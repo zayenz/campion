@@ -50,8 +50,34 @@ propagators *(KB: 2023-mcilree-proof-logging-for-smart-extensional-constraints)*
 - `veripb --elaborate` produces the kernel format that the verified CakePB
   checks. Katsirelos et al. also verify the instance-to-OPB translation in a
   CakePB frontend *(KB: 2026-katsirelos-end-to-end-certified-graph-colouring)*.
-- **Unverified:** arbitrary-precision coefficients in VeriPB and CakePB, and
-  whether OPB `=` gets one ID or two. Write equalities as two `>=` lines.
+- **Precision (VeriPB 3.0.2).** The grammar (`docs/grammar.tex`, Integers)
+  defines integers as digit strings with no size bound, and neither the
+  README nor `proof_format_overview.md` states a precision or resource
+  limit *(doc)*. The parser stores each constraint with i64, i128 or
+  malachite BigInt coefficients, the smallest that fits, and
+  `veripb-formula` 0.1.2 promotes on overflow. The objective, `pol` factors
+  and conclusion bounds are BigInt; only constraint ids and similar
+  positions must fit 64 bits *(source)*. So Campion's writer types are the
+  limits, not VeriPB: `OpbWriter` takes i64 coefficients, `Pol` u128
+  factors, `rup` and `red` i128 terms, and `Bound` is i128. CakePB was not
+  checked; it is out of scope.
+- **Measured (pbqp-051).** The tier-2 test
+  `veripb_checks_costs_at_the_ends_of_the_i64_range` solves two instances
+  with costs of i64::MAX − 1 = 9223372036854775806 (FORBIDDEN − 1) under
+  `dfs-bab` and `dfs-bab-wdeg-edac`. One has optimum i64::MAX − 1 from an
+  edge [T 0; 0 T] whose ends forbidden pairs force to agree; the other has
+  optimum −(i64::MAX − 1) from a unary [−T, 0]. Each proof has a `pol` with
+  four factors of T on constraints of degree at least 1, so the running sum
+  leaves i64. VeriPB verifies all four, each in under 0.01 s with 3.8 MB
+  peak RSS. With the first factor T lowered to T − 1 it rejects the proof
+  (the next `rup` is not implied), also in under 0.01 s and 3.8 MB. On a
+  hand model, min T·xa + T·xb with xa + xb ≥ 1, `pol 1 T * 2^65 * 2^65 d`
+  passes through about 3.4·10³⁸, past i128::MAX, divides back exactly and
+  proves the bound T; lowering the degree by 2^65 before dividing is
+  rejected. VeriPB therefore does not bound a scaling factor such as VAC's
+  K (pbqp-083); Campion's u128 and i128 types do.
+- **OPB `=` gets two ids**, the ≥ half first and then the ≤ half
+  *(Measured, pbqp-051)*. Campion's encoder writes two `>=` lines anyway.
 
 ## Q1. Encoding PBQP in pseudo-Boolean form
 
@@ -100,6 +126,54 @@ Parallel edges keep one literal set per edge id, or are aggregated with a
 recorded mapping (pbqp-002 allows both). Expect large OPB files on
 ProteinDesign-sized domains; the exit criterion rightly says "benchmark
 subset".
+
+**Measured size (pbqp-051).** Method: `campion pbqp convert` writes each
+instance as `.pbqp` and as `.opb`. A scratch script re-encodes the `.pbqp`
+with the names, order and spacing of `encoding.rs`, and asserts that the
+result equals Campion's `.opb` byte for byte, apart from the `* costs are
+scaled` comment; all 34 instances passed. It then writes the variant, in
+which every node pair whose finite entries all cost the same becomes one
+clause `1 ~x_i_a 1 ~x_j_b >= 1` per forbidden pair, with no y literals and
+no marginals. Variables are the literals; terms count every coefficient
+occurrence, the objective included. The large-domain instance is generated
+by campion-bench's grid source (seed 1, 6×6, 100 labels, max cost 100,
+random pairwise costs; `grid-6x6-100-1.pbqp`, sha256
+`a6bffa7ddf466d9cc94540307bc6633a76b95603e194a9d28d9a649f12e6f95b`). The
+compiler track is the 30 instances of `benchmarks/pbqp-compiler.toml`.
+
+| Instance | Nodes / pairs / max domain | Pure pairs | Variables | Constraints | Terms | Bytes |
+|---|---|---|---|---|---|---|
+| CELAR6-SUB0 | 16 / 57 / 44 | 0 | 94,384 | 9,280 | 449,536 | 5,663,876 |
+| CELAR7-SUB0 | 16 / 70 / 44 | 0 | 120,962 | 11,644 | 564,537 | 7,139,623 |
+| CELAR6-SUB1 | 14 / 75 / 44 | 0 | 145,816 | 13,228 | 705,774 | 9,091,716 |
+| grid-6x6-100-1 | 36 / 60 / 100 | 0 | 603,600 | 24,072 | 3,028,868 | 37,065,676 |
+| Compiler track (30) | — | 88,626 of 88,626 | 28,490,756 → 198,311 | 6,862,889 → 1,036,798 | 120,489,008 → 2,510,392 | 1,693,157,299 → 33,951,893 |
+| sqlite3GenerateConstraintChecks.0 | 883 / 40,809 / 33 | all | 13,015,619 → 24,339 | 3,242,496 → 437,095 | 55,264,520 → 929,038 | 784,205,177 → 12,618,568 |
+| sqlite3VdbeExec.1 | 4,118 / 28,170 / 33 | all | 11,342,491 → 120,796 | 2,447,601 → 370,976 | 47,614,665 → 1,012,203 | 676,965,981 → 13,827,913 |
+| BZ2_compressBlock.2 | 1,900 / 13,662 / 17 | all | 2,704,043 → 30,579 | 794,115 → 164,992 | 11,554,556 → 391,972 | 157,157,954 → 5,355,946 |
+
+- **CELAR and the grid** have no pure-constraint pair, so the variant
+  changes nothing. They cost 59–63 bytes per finite entry. *Extrapolation:*
+  a ProteinDesign-like complete graph of 30 nodes with 100 options each has
+  4.35 M finite entries, about 270 MB.
+- **Compiler track.** Every pair holds only 0 and ∞, with at least one ∞.
+  The variant keeps 2.0% of the bytes; the median instance drops from
+  743,600 to 29,103 bytes. The last three rows are the largest instances.
+- **VeriPB load cost**, with a proof that concludes nothing
+  (`/usr/bin/time -l`, M1 Max): the three largest D19 files take 7.8 s and
+  8.5 GB, 5.9 s and 6.6 GB, and 1.4 s and 1.4 GB, about 11 bytes of memory
+  per OPB byte before any proof step. Their variants take 0.20 s and
+  211 MB, 0.23 s and 228 MB, and 0.08 s and 100 MB.
+
+**Recommendation (pbqp-051).** Proof mode needs the per-edge variant for
+the compiler track and gains nothing from it on CELAR or dense
+large-domain instances. The variant: pure-constraint pairs as binary
+clauses, with y literals and their marginals introduced by `red` only when
+a Δ or an elimination touches the pair. The pair literals z of the RII
+proof (Q2) are exactly such a late introduction, and their marginals
+checked. Adopting it amends D19, which is the user's decision; until then
+D19 is unchanged and the proof manifest stays free of compiler instances.
+How often EDAC puts a non-zero Δ on a 0/∞ pair was not measured.
 
 ## Q2. Justifying each solver step
 
@@ -172,10 +246,68 @@ for the PBQP form.
   z_{b,c} ⇔ x_{j,b} ∧ x_{k,c} with `red` (reuse y_{jk} if the original edge
   exists) and triple literals t_{a,b,c} likewise. Derive the triangle
   marginals (Σ_{b,c} t = x_{i,a}, Σ_c t = y_{ij,a,b}, Σ_b t = y_{ik,a,c},
-  Σₐ t = z_{b,c}) by RUP, *unverified* for both directions, with `pol` as a
-  fallback. A `pol` then gives Σ cᵢx_{i,·} + Σ C_ij·y_ij + Σ C_ik·y_ik ≥
+  Σₐ t = z_{b,c}), by RUP where it works and by `pol` otherwise (measured
+  below). A `pol` then gives Σ cᵢx_{i,·} + Σ C_ij·y_ij + Σ C_ik·y_ik ≥
   Σ C′(b,c)·z_{b,c} with C′(b,c) = minₐ(…). Proof size is O(dᵢdⱼdₖ), the
   same as the RII computation.
+- **Measured RII proofs (pbqp-051, VeriPB 3.0.2).** The instance has
+  three nodes; i = 0 (costs 1 0 2) has neighbours j = 1 (0 3 1) and k = 2
+  (2 0), and there is no (j,k) edge. C_ij = [0 4 ∞; 2 0 1; 5 1 0] and
+  C_ik = [1 0; ∞ 2; 0 3], so some triples are forbidden; the optimum is 1.
+  `campion pbqp convert` wrote the model. z_{b,c} and t_{a,b,c} are
+  introduced by `red`: a clause ¬v ∨ p per part with witness v → 0, then
+  v ∨ ¬p ∨ … with witness v → 1. t exists only for triples where both
+  y_ij(a,b) and y_ik(a,c) exist, and is defined over the three x literals.
+  One proof per marginal and direction, holding the definitions and one
+  hint-free `rup`:
+
+  | Marginal | Σ t ≥ literal (coverage) | Σ t ≤ literal (at most) |
+  |---|---|---|
+  | M1: Σ_{b,c} t vs x_{i,a} | 1/3 | 0/3 |
+  | M2: Σ_c t vs y_{ij,a,b} | 8/8 | 3/8 |
+  | M3: Σ_b t vs y_{ik,a,c} | 5/5 | 0/5 |
+  | M4: Σₐ t vs z_{b,c} | 6/6 | 1/6 |
+
+  - Coverage M2, M3 and M4 always pass. Coverage M1 passed only where one
+    incident row has a single finite entry; otherwise it needs a case
+    split.
+  - The at-most direction passed exactly for the four one-term sums. Unit
+    propagation gets nothing from a cardinality constraint with two or more
+    open literals.
+  - The definition matters. With t ⇔ y_ij ∧ y_ik, coverage M4 drops to
+    1/6; with t ⇔ y_ij ∧ y_ik ∧ z nearly everything fails. t over the x
+    literals, or as y_ij ∧ x_k, gives the table above.
+- **Recipe 1: `pol` fallbacks (checked).** (1) Derive ¬t ∨ r by `rup`, with
+  r = y_ij, y_ik or z. (2) Build an at-most-one Σ ¬t ≥ n − 1 over the n
+  terms by `pol`: the EO at-most constraint of the node summed over, plus
+  each definition clause ¬t ∨ x of that node, plus the literal axiom x for
+  every option of that node without a t. (3) `pol AMO n−1 * C1 + … Cn + n d`
+  gives Σ ¬t + r ≥ n, that is Σ t ≤ r. Coverage M1 for a is the sum of the
+  coverage M2 for that a plus the at-least half of the ij row marginal of a;
+  at-most M1 is the same sum over the at-most halves. Neither needs
+  division.
+- **Recipe 2: at-most marginals by `red` (checked).** Write the ¬t ∨ x
+  definition clauses first, then introduce every at-most marginal, M1 to
+  M4, by `red` with witness t₁ → 0, t₂ → 0, … over its terms, and only then
+  the t ∨ ¬x ∨ ¬x ∨ ¬x clauses with witness t → 1. VeriPB proves every
+  `red` goal itself, with no subproof, and the coverage results stay as in
+  the table. This needs no `pol` for the at-most direction; it was checked
+  on this one instance only.
+- **End-to-end (Recipe 1).** A proof with the `soli` of the optimum and 180
+  steps (70 `red`, 61 `rup`, 49 `pol`) derives every triangle marginal in
+  both directions; the RII bound with C′ = minₐ over finite triples, from
+  at-most M1–M3, coverage M4 and literal axioms for the slack; the z
+  marginals (coverage by `rup`, at most by Recipe 1) and Σ z ≥ 1. It ends
+  `conclusion BOUNDS 1`, and VeriPB prints `s VERIFIED BOUNDS 1 <= obj <= 1`
+  in under 0.01 s with 4 MB peak RSS. Two wrong variants without a `soli`,
+  so that only the derivation can prove the bound, are rejected with
+  "Expected constraint is not syntactically implied by the constraint at
+  the hint": one claims the bound 2, the other overstates every C′ by 1 as
+  a wrong elimination would.
+- **Not covered.** Reusing an existing y_jk in place of z is untested
+  (*Inference*: it behaves the same). Hint lists for these `rup` steps are
+  left to pbqp-055; hint-free RUP will be slow on large databases (pbqp-053,
+  pbqp-104).
 - **RM** is the same, except that missing (∞) tuples make i functionally
   determined by j, so the implications are RUP.
 - **Elimination is a lower-bound chain** (f ≥ f_reduced), not an `obju`
@@ -311,6 +443,8 @@ id map). No general "graph view" trait up front. *Inference.*
 
 ## Unverified or open items
 
-VeriPB/CakePB coefficient precision and `=` IDs; RUP for the RII triangle
-marginals; OPB size of (a) on ProteinDesign and CELAR; the parallel merge
-scheme; the two absences above; and the "from memory" citations.
+The parallel merge scheme; the two absences above; the "from memory"
+citations; how often a Δ lands on a 0/∞ pair, which decides the cost of
+the per-edge variant (Q1); RII when the (j,k) edge already exists; hint
+lists for the RII steps (pbqp-055); and the speed of VeriPB's BigInt path
+for large `pol` factors (pbqp-083).

@@ -4,8 +4,8 @@
 
 - Total: 104
 - Ready: 5
-- Blocked: 46
-- Done: 53
+- Blocked: 45
+- Done: 54
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -59,11 +59,11 @@
 | [pbqp-048](tasks/048-make-hard-propagation-cheaper.md) | Make hard propagation cheaper | perf | done | — |
 | [pbqp-049](tasks/049-record-the-per-node-gain-of-the-speed-ups.md) | Record the per-node gain of the speed-ups | perf | done | pbqp-047, pbqp-048 |
 | [pbqp-050](tasks/050-encode-pbqp-instances-as-opb-and-make-veripb-available.md) | Encode PBQP instances as OPB and make VeriPB available | proofs | done | pbqp-049 |
-| [pbqp-051](tasks/051-answer-the-open-veripb-questions.md) | Answer the open VeriPB questions | proofs | ready | pbqp-050 |
+| [pbqp-051](tasks/051-answer-the-open-veripb-questions.md) | Answer the open VeriPB questions | proofs | done | pbqp-050 |
 | [pbqp-052](tasks/052-log-root-bounds-and-solutions-as-veripb-proofs.md) | Log root bounds and solutions as VeriPB proofs | proofs | done | pbqp-050, clique-004 (clique: done) |
 | [pbqp-053](tasks/053-log-dfs-branch-and-bound-proofs.md) | Log DFS branch-and-bound proofs | proofs | done | pbqp-052, clique-004 (clique: done) |
 | [pbqp-054](tasks/054-measure-proof-overhead-and-cakepb-checking.md) | Measure proof overhead | proofs | ready | pbqp-053, pbqp-104 |
-| [pbqp-055](tasks/055-log-red-proofs-for-rii.md) | Log red proofs for RII | proofs | blocked | pbqp-053, pbqp-051, clique-004 (clique: done) |
+| [pbqp-055](tasks/055-log-red-proofs-for-rii.md) | Log red proofs for RII | proofs | ready | pbqp-053, pbqp-051, clique-004 (clique: done) |
 | [pbqp-056](tasks/056-log-red-proofs-for-rm.md) | Log red proofs for RM | proofs | blocked | pbqp-055 |
 | [pbqp-057](tasks/057-expose-proof-logging-in-python-and-c.md) | Expose proof logging in Python and C++ | proofs | ready | pbqp-053 |
 | [pbqp-058](tasks/058-rerun-the-restoration-comparison-before-hbfs.md) | Rerun the restoration comparison before HBFS | parallel | blocked | pbqp-049, pbqp-056, pbqp-054, pbqp-057 |
