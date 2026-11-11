@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-048"
 key = "cheap-hard"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -28,12 +28,20 @@ In the pbqp-045 profile ([toulbar2-gap.md](../background/toulbar2-gap.md) §5), 
 
 ## Done when
 
-- [ ] `revise` avoids work that cannot remove an option, and its documentation states each shortcut, the metadata it reads and why it is sound.
-- [ ] Focused tests show the shortcuts remove exactly the options the plain revision removes, including for matrices with no ∞, an ∞ diagonal, rows with more ∞ entries than the partner has live options, and ∞ entries in option 0: [[∞, ∞], [∞, 0]] and its transpose, revised from both endpoints, with partner domains {0, 1}, {0} and {1}.
-- [ ] `pbqp.dfs_bab` and `pbqp.dfs_bab_wdeg_edac` give the same status, cost, lower bound and node count as the parent commit on every instance of `benchmarks/pbqp-mid.toml`, the gap manifest and `benchmarks/pbqp-compiler.toml` that finishes within the limit, and with the same fixed node limit on one unproved compiler instance.
-- [ ] The task result reports microseconds per node for `pbqp.dfs_bab_wdeg_edac` before and after on ecjpake_zkp_write, the regalloc-30 instances and CELAR6-SUB1, and the hard-propagation share in a new profile.
+- [x] `revise` avoids work that cannot remove an option, and its documentation states each shortcut, the metadata it reads and why it is sound.
+- [x] Focused tests show the shortcuts remove exactly the options the plain revision removes, including for matrices with no ∞, an ∞ diagonal, rows with more ∞ entries than the partner has live options, and ∞ entries in option 0: [[∞, ∞], [∞, 0]] and its transpose, revised from both endpoints, with partner domains {0, 1}, {0} and {1}.
+- [x] `pbqp.dfs_bab` and `pbqp.dfs_bab_wdeg_edac` give the same status, cost, lower bound and node count as the parent commit on every instance of `benchmarks/pbqp-mid.toml`, the gap manifest and `benchmarks/pbqp-compiler.toml` that finishes within the limit, and with the same fixed node limit on one unproved compiler instance.
+- [x] The task result reports microseconds per node for `pbqp.dfs_bab_wdeg_edac` before and after on ecjpake_zkp_write, the regalloc-30 instances and CELAR6-SUB1, and the hard-propagation share in a new profile.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the three manifests from a clean checkout of the committed change, on the M1 Max with one run at a time, and state the commit; keep the JSON lines under `target/`.
+
+## Result
+
+Hard revise skips work that cannot remove an option: a count bound from new most_row/col_infinities metadata (computed at interning from the full masks; worst_row/col untouched), else intersecting the endpoint's domain with each live partner option's ∞ set in a pre-sized scratch bitset that never allocates, also across forks. Removals, order, reasons and blame are unchanged. wdeg_edac µs/node on the M1 Max: ecjpake 17.6->13.3, regalloc-30 63.8->56.7 and 51.5->47.6, CELAR6-SUB1 272->237, compiler track 55.4->42.6; hard-propagation profile share CELAR6-SUB1 14.5->2.2%, ecjpake 31.3->8.9%, regalloc-30 15.4->7.1%, short 7.4->3.3%.
+
+Validation:
+
+- just check; git diff --check; focused revise-equivalence tests incl. [[∞,∞],[∞,0]] from both endpoints with partner domains {0,1},{0},{1}; 0 mismatches over 126 proved pairs (dfs_bab, wdeg_edac on gap, dfs-bab, mid, compiler) and node-limited ecjpake pairs against ffb9ef5; Codex verifier REWORK (scratch allocation) fixed by coordinator, focused recheck PASS on snapshot W3cbe910bf447fdc8

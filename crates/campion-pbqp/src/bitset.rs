@@ -1,12 +1,27 @@
-use std::iter::zip;
-
 const WORD_BITS: usize = u64::BITS as usize;
 
 /// A set of indices below a length fixed at creation, one bit per index.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Bitset {
     len: usize,
     words: Vec<u64>,
+}
+
+/// `clone_from` reuses the words' allocation, so a scratch set sized for the
+/// longest set it will hold takes on sets of any length without allocating.
+/// `clone` keeps that capacity, so a cloned scratch set does not allocate
+/// either.
+impl Clone for Bitset {
+    fn clone(&self) -> Self {
+        let mut words = Vec::with_capacity(self.words.capacity());
+        words.extend_from_slice(&self.words);
+        Self { len: self.len, words }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.len = source.len;
+        self.words.clone_from(&source.words);
+    }
 }
 
 impl Bitset {
@@ -71,11 +86,13 @@ impl Bitset {
         }
     }
 
-    /// Returns whether every index of `self` is in `other`, which must have
-    /// the same length.
-    pub(crate) fn is_subset(&self, other: &Bitset) -> bool {
+    /// Keeps only the indices that are also in `other`, which must have the
+    /// same length.
+    pub(crate) fn intersect_with(&mut self, other: &Bitset) {
         assert_eq!(self.len, other.len, "bitsets of different lengths");
-        zip(&self.words, &other.words).all(|(word, other)| word & !other == 0)
+        for (word, other) in self.words.iter_mut().zip(&other.words) {
+            *word &= other;
+        }
     }
 
     fn position(&self, index: usize) -> (usize, u64) {
@@ -116,15 +133,39 @@ mod tests {
     }
 
     #[test]
-    fn subset_holds_when_every_index_is_in_the_other() {
+    fn intersection_keeps_the_common_indices() {
         let mut set = Bitset::new(70);
+        set.insert(1);
         set.insert(69);
-        let mut other = set.clone();
-        assert!(set.is_subset(&other));
-        other.remove(69);
-        other.insert(1);
-        assert!(!set.is_subset(&other));
-        assert!(Bitset::new(70).is_subset(&other));
+        let mut other = Bitset::new(70);
+        other.insert(69);
+        set.intersect_with(&other);
+
+        assert_eq!(set.iter().collect::<Vec<_>>(), [69]);
+        set.intersect_with(&Bitset::new(70));
+        assert_eq!(set.count(), 0);
+    }
+
+    #[test]
+    fn clone_from_takes_the_length_and_indices_of_the_source() {
+        let mut set = Bitset::new(130);
+        set.insert(129);
+        let mut source = Bitset::new(3);
+        source.insert(2);
+        set.clone_from(&source);
+
+        assert_eq!(set, source);
+    }
+
+    #[test]
+    fn clone_keeps_the_capacity_of_a_scratch_set() {
+        let mut scratch = Bitset::new(130);
+        scratch.clone_from(&Bitset::new(3));
+        let mut copy = scratch.clone();
+        let words = copy.words.as_ptr();
+        copy.clone_from(&Bitset::new(130));
+
+        assert_eq!(copy.words.as_ptr(), words);
     }
 
     #[test]

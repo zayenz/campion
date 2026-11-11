@@ -18,6 +18,11 @@ pub(crate) struct MatrixMetadata {
     /// Whether every entry has the same finite cost.
     pub(crate) is_constant: bool,
     pub(crate) has_infinity: bool,
+    /// The most ∞ entries in one row, counting every row and column, which
+    /// hard propagation compares with a live domain size.
+    pub(crate) most_row_infinities: usize,
+    /// The most ∞ entries in one column, counting every row and column.
+    pub(crate) most_col_infinities: usize,
     /// Whether each row has at most one finite entry.
     pub(crate) is_row_functional: bool,
     /// Whether each column has at most one finite entry.
@@ -58,6 +63,8 @@ impl MatrixMetadata {
             is_zero: is_constant && first == C::ZERO,
             is_constant,
             has_infinity: costs.iter().any(|cost| cost.is_infinite()),
+            most_row_infinities: most_infinities(&row_infinities),
+            most_col_infinities: most_infinities(&col_infinities),
             is_row_functional: is_functional(&row_infinities),
             is_col_functional: is_functional(&col_infinities),
             worst_row: worst_spill_free_count(&row_infinities),
@@ -74,6 +81,11 @@ impl MatrixMetadata {
 /// entry.
 fn is_functional(infinities: &[Bitset]) -> bool {
     infinities.iter().all(|line| line.len() - line.count() <= 1)
+}
+
+/// Returns the most ∞ entries in one line.
+fn most_infinities(infinities: &[Bitset]) -> usize {
+    infinities.iter().map(Bitset::count).max().unwrap_or(0)
 }
 
 /// Returns the most ∞ entries in one line, leaving out line 0 and position 0.
@@ -124,6 +136,7 @@ mod tests {
         assert!(!metadata.is_zero && !metadata.is_constant);
         assert!(!metadata.is_row_functional && !metadata.is_col_functional);
         assert_eq!((metadata.worst_row, metadata.worst_col), (1, 1));
+        assert_eq!((metadata.most_row_infinities, metadata.most_col_infinities), (1, 1));
         assert_eq!(metadata.unsafe_rows, bits(2, &[1]));
         assert_eq!(metadata.unsafe_cols, bits(3, &[2]));
     }
@@ -175,6 +188,14 @@ mod tests {
     }
 
     #[test]
+    fn the_most_infinities_count_the_spill_row_and_column() {
+        let metadata = metadata(2, 3, vec![INF, INF, INF, INF, 0, 0]);
+
+        assert_eq!((metadata.worst_row, metadata.worst_col), (0, 0));
+        assert_eq!((metadata.most_row_infinities, metadata.most_col_infinities), (3, 2));
+    }
+
+    #[test]
     fn tells_zero_constant_and_infinite_matrices_apart() {
         let zero = metadata(2, 3, vec![0; 6]);
         assert!(zero.is_zero && zero.is_constant && !zero.has_infinity);
@@ -197,6 +218,7 @@ mod tests {
             assert!(metadata.is_zero && metadata.is_constant && !metadata.has_infinity);
             assert!(metadata.is_row_functional && metadata.is_col_functional);
             assert_eq!((metadata.worst_row, metadata.worst_col), (0, 0));
+            assert_eq!((metadata.most_row_infinities, metadata.most_col_infinities), (0, 0));
             assert_eq!(metadata.unsafe_rows, bits(rows, &[]));
             assert_eq!(metadata.unsafe_cols, bits(cols, &[]));
         }

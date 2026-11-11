@@ -187,6 +187,24 @@ impl<'g, C: Cost, O: Orientation> OrientedMatrix<'g, C, O> {
             Side::Second => &self.metadata.col_infinities[own],
         }
     }
+
+    /// Returns the options of this endpoint whose cost with `other` at the
+    /// other endpoint is ∞.
+    pub(crate) fn own_infinities(&self, other: usize) -> &'g Bitset {
+        match O::SIDE {
+            Side::First => &self.metadata.col_infinities[other],
+            Side::Second => &self.metadata.row_infinities[other],
+        }
+    }
+
+    /// Returns the most ∞ entries that one option of this endpoint has, over
+    /// all the options of the other endpoint, live or not.
+    pub(crate) fn most_infinities(&self) -> usize {
+        match O::SIDE {
+            Side::First => self.metadata.most_row_infinities,
+            Side::Second => self.metadata.most_col_infinities,
+        }
+    }
 }
 
 /// An edge matrix seen from one endpoint after the cost moves, C(a,b) −
