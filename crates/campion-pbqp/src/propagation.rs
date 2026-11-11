@@ -194,13 +194,15 @@ pub(crate) enum Propagated {
 /// One graph has one engine reading its change feed at a time.
 ///
 /// Between runs it keeps only edge projection's residual supports and
-/// endpoint records, the graph's history token when its last run reached a
-/// fixpoint, and the last run's [blamed edge](Engine::blamed_edge) and
+/// endpoint records, directional and existential projection's residual full
+/// supports, the graph's history token when its last run reached a fixpoint,
+/// and the last run's [blamed edge](Engine::blamed_edge) and
 /// [fallback](Engine::fell_back_to_fdac), which no run reads. A run under
 /// any other token follows an undo of delivered changes or an early stop, so
-/// edge projection checks every support it revises before trusting it. With that rule the hints never change a
-/// result: the same graph and the same arguments give the same state,
-/// whatever ran before (D18).
+/// edge projection checks every support it revises before trusting it. The
+/// residual full supports need no token, as every use checks them. With
+/// these rules the hints never change a result: the same graph and the same
+/// arguments give the same state, whatever ran before (D18).
 pub(crate) struct Engine<C> {
     // The classes in priority order, cheapest first.
     hard: Option<HardPropagation>,
@@ -276,7 +278,9 @@ impl<C: Cost> Engine<C> {
     /// that its first run starts from the changes made after the fork. It keeps
     /// edge projection's residual supports and endpoint records as hints, and
     /// trusts them exactly when this engine trusts them for `parent`, whose
-    /// state `graph` copies. With that, the fork propagates as its parent
+    /// state `graph` copies. It also keeps directional and existential
+    /// projection's residual full supports, which every use checks, so they
+    /// need no trust. With that, the fork propagates as its parent
     /// would, even on f64 (D18). [`Engine::new`] would instead rerun every
     /// propagator in id order.
     pub(crate) fn fork<Obs: Observer<C>, Fob: Observer<C>>(
@@ -593,10 +597,12 @@ mod tests {
     use proptest::sample::Index;
     use proptest::test_runner::TestCaseError;
 
+    use super::full_supports::FullSupports;
     use super::*;
     use crate::bitset::Bitset;
     use crate::certificate::Rejection;
     use crate::model::{Assignment, Instance, Matrix};
+    use crate::reduction::lowest;
     use crate::testing::{Priced, finite_assignments, generated, is_within_domains};
     use crate::working::{
         Adjacent, AtFirst, AtSecond, EdgeEvidence, EventKind, Explanation, Orientation, Reason, Recorded, Recorder,
@@ -986,6 +992,66 @@ mod tests {
         Ok(())
     }
 
+    /// Returns whether `own` at the `side` endpoint of `edge` has a full cost
+    /// not above zero with some live option at the other end, by a scan of
+    /// every such option.
+    fn is_fully_supported_by_scan(graph: &WorkingGraph<'_, i64>, edge: GraphEdge, side: Side, own: usize) -> bool {
+        let partner = graph.endpoint(edge, side.other());
+        let edge_cost = |other| match side {
+            Side::First => graph.reparametrised::<AtFirst>(edge).cost(own, other),
+            Side::Second => graph.reparametrised::<AtSecond>(edge).cost(own, other),
+        };
+        let full_costs = graph
+            .domain(partner)
+            .iter()
+            .map(|other| edge_cost(other).plus(graph.unary_cost(partner, other)));
+        lowest(full_costs) <= 0
+    }
+
+    /// Checks that `full_supports` answers every live option of both
+    /// endpoints of every live edge as a scan does.
+    fn check_residual_full_supports(
+        full_supports: &mut FullSupports,
+        graph: &WorkingGraph<'_, i64>,
+    ) -> Result<(), TestCaseError> {
+        let live = (0..graph.edge_count())
+            .map(GraphEdge::new)
+            .filter(|&edge| graph.is_live(edge));
+        for edge in live {
+            for side in [Side::First, Side::Second] {
+                for own in graph.domain(graph.endpoint(edge, side)).iter() {
+                    prop_assert_eq!(
+                        full_supports.is_supported(graph, edge, side, own),
+                        is_fully_supported_by_scan(graph, edge, side, own),
+                        "{:?} {:?} at {}",
+                        edge,
+                        side,
+                        own
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks that giving full supports across the `side` endpoint of `edge`
+    /// with `full_supports` changes `graph` as it does with no residues.
+    fn check_give_ignores_residues(
+        full_supports: &mut FullSupports,
+        graph: &mut WorkingGraph<'_, i64>,
+        edge: GraphEdge,
+        side: Side,
+    ) -> Result<(), TestCaseError> {
+        let mut reference = graph.clone();
+        let mut expected_blamed = None;
+        let expected = FullSupports::default().give(&mut reference, edge, side, &mut expected_blamed);
+        let mut blamed = None;
+        prop_assert_eq!(full_supports.give(graph, edge, side, &mut blamed), expected);
+        prop_assert_eq!(blamed, expected_blamed);
+        prop_assert_eq!(&*graph, &reference);
+        Ok(())
+    }
+
     /// Checks that no live option of a node that is not eliminated reaches
     /// `top` from c₀.
     fn check_pruned(graph: &WorkingGraph<'_, i64>, top: i64) -> Result<(), TestCaseError> {
@@ -1106,6 +1172,37 @@ mod tests {
         let mut reference_engine = Engine::new(&mut reference, PROJECTIONS);
         assert_eq!(result, decide_and_reduce(&mut reference, &mut reference_engine).1);
         assert_eq!(graph, reference);
+    }
+
+    /// Undo releases an edge from B, with two options, to X, and A, with
+    /// three, takes its index. Residual full supports found on the released
+    /// edge must not answer for the new one.
+    #[test]
+    fn a_created_edge_id_reused_by_an_edge_with_more_options_gets_fresh_residual_full_supports() {
+        let mut builder = Instance::builder();
+        let a = builder.add_node(vec![0_i64; 3]).unwrap();
+        let b = builder.add_node(vec![0_i64; 2]).unwrap();
+        let x = builder.add_node(vec![0_i64, 1]).unwrap();
+        let ab = builder.add_matrix(3, 2, vec![0; 6]).unwrap();
+        builder.add_edge(a, b, ab).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::new(&instance);
+        let mut full_supports = FullSupports::default();
+        let start = graph.mark();
+        let released = graph.create_edge(b, x, Matrix::new(2, 2, vec![0, 3, 2, 0]), Vec::new(), b);
+        check_residual_full_supports(&mut full_supports, &graph).unwrap();
+        for side in [Side::First, Side::Second] {
+            check_give_ignores_residues(&mut full_supports, &mut graph, released, side).unwrap();
+        }
+        graph.undo_to(start);
+
+        let created = graph.create_edge(a, x, Matrix::new(3, 2, vec![2, 0, 0, 1, 1, 4]), Vec::new(), a);
+
+        assert_eq!(created, released);
+        check_residual_full_supports(&mut full_supports, &graph).unwrap();
+        for side in [Side::First, Side::Second] {
+            check_give_ignores_residues(&mut full_supports, &mut graph, created, side).unwrap();
+        }
     }
 
     /// RII on X, whose options 0 and 1 copy those of A and B, creates an edge
@@ -1628,8 +1725,68 @@ mod tests {
         }
     }
 
+    /// A step of a history that residual full supports live through.
+    #[derive(Debug, Clone, Copy)]
+    enum Move {
+        /// Gives full supports across the drawn side of the drawn edge, if it
+        /// is live.
+        Give {
+            edge: Index,
+            side: Side,
+        },
+        Decide(Draw),
+        Mark,
+        /// Undoes to the latest mark not yet undone, if any.
+        Undo,
+        End(Ending),
+    }
+
+    fn moves() -> impl Strategy<Value = Move> {
+        let sides = prop_oneof![Just(Side::First), Just(Side::Second)];
+        prop_oneof![
+            (any::<Index>(), sides).prop_map(|(edge, side)| Move::Give { edge, side }),
+            any::<Draw>().prop_map(Move::Decide),
+            Just(Move::Mark),
+            Just(Move::Undo),
+            endings().prop_map(Move::End),
+        ]
+    }
+
     proptest! {
         #![proptest_config(property_config())]
+
+        #[test]
+        fn residual_full_supports_answer_as_a_scan_does_through_any_history(
+            instance in generated(|draw| draw),
+            history in prop::collection::vec(moves(), 0..24),
+        ) {
+            let mut graph = WorkingGraph::new(&instance);
+            let mut full_supports = FullSupports::default();
+            let mut marks = Vec::new();
+            for step in history {
+                match step {
+                    Move::Give { edge, side } => {
+                        if graph.edge_count() > 0 {
+                            let edge = GraphEdge::new(edge.index(graph.edge_count()));
+                            if graph.is_live(edge) {
+                                check_give_ignores_residues(&mut full_supports, &mut graph, edge, side)?;
+                            }
+                        }
+                    }
+                    Move::Decide(draw) => {
+                        decide(&mut graph, draw);
+                    }
+                    Move::Mark => marks.push(graph.mark()),
+                    Move::Undo => {
+                        if let Some(mark) = marks.pop() {
+                            graph.undo_to(mark);
+                        }
+                    }
+                    Move::End(ending) => end_history(&mut graph, ending),
+                }
+                check_residual_full_supports(&mut full_supports, &graph)?;
+            }
+        }
 
         #[test]
         fn a_run_after_undo_with_pending_changes_matches_one_that_never_made_them(

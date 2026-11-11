@@ -13,7 +13,7 @@
 //! i that lacked a full support costs more than zero, so unary projection
 //! moves cost into c₀.
 //!
-//! The class mirrors toulbar2's two EAC queues, without residues:
+//! The class mirrors toulbar2's two EAC queues:
 //!
 //! - **Changed nodes**, a set of nodes that lost an option or one of whose
 //!   unary costs rose. Either can break the supports of the node itself and
@@ -33,13 +33,15 @@
 //! the nodes that its own changes wake. This also ends every run on f64,
 //! where rounding can make repairs that gain nothing.
 //!
-//! The class keeps no per-edge records, so created edges, including one at the
-//! index of an edge that undo released, need nothing (D17). It never removes
-//! an option, so it never wipes out.
+//! The class's only per-edge records are its own [residual full
+//! supports](super::full_supports), for both endpoints of each edge, which
+//! belong to the edge generation they were found on. So a created edge,
+//! including one at the index of an edge that undo released, needs nothing
+//! more (D17). The class never removes an option, so it never wipes out.
 
 use campion_core::Cost;
 
-use super::full_supports::{give_full_supports, has_full_support};
+use super::full_supports::FullSupports;
 use super::{PropagatorClass, Wipeout, Worklist};
 use crate::bitset::Bitset;
 use crate::model::NodeId;
@@ -60,6 +62,9 @@ pub(super) struct ExistentialProjection {
     /// Whether this run ran out of budget, which stops the class until the
     /// run ends.
     is_exhausted: bool,
+    /// The residual full supports of both endpoints of each edge, kept across
+    /// runs and undo.
+    full_supports: FullSupports,
 }
 
 impl ExistentialProjection {
@@ -72,6 +77,7 @@ impl ExistentialProjection {
             budget,
             repairs: 0,
             is_exhausted: false,
+            full_supports: FullSupports::default(),
         }
     }
 
@@ -149,7 +155,7 @@ impl<C: Cost> PropagatorClass<C> for ExistentialProjection {
             return Ok(false);
         };
         let node = NodeId::new(index);
-        if graph.is_eliminated(node) || is_existentially_supported(graph, node) {
+        if graph.is_eliminated(node) || is_existentially_supported(&mut self.full_supports, graph, node) {
             return Ok(true);
         }
         if self.repairs == self.budget {
@@ -162,7 +168,7 @@ impl<C: Cost> PropagatorClass<C> for ExistentialProjection {
         // A repair changes costs but not the adjacency list.
         let entries: Vec<Adjacent> = graph.adjacent(node).to_vec();
         for entry in &entries {
-            give_full_supports(graph, entry.edge, entry.side, blamed);
+            self.full_supports.give(graph, entry.edge, entry.side, blamed);
         }
         for entry in entries {
             self.candidates.push(entry.neighbour.index());
@@ -173,13 +179,18 @@ impl<C: Cost> PropagatorClass<C> for ExistentialProjection {
 
 /// Returns whether some live option of `node` has a unary cost not above
 /// zero and, on every live edge at `node`, an option at the other end whose
-/// full cost with it is not above zero.
-fn is_existentially_supported<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, node: NodeId) -> bool {
+/// full cost with it is not above zero, consulting and updating
+/// `full_supports`.
+fn is_existentially_supported<C: Cost, Obs: Observer<C>>(
+    full_supports: &mut FullSupports,
+    graph: &WorkingGraph<'_, C, Obs>,
+    node: NodeId,
+) -> bool {
     graph.domain(node).iter().any(|option| {
         graph.unary_cost(node, option) <= C::ZERO
             && graph
                 .adjacent(node)
                 .iter()
-                .all(|entry| has_full_support(graph, entry.edge, entry.side, option))
+                .all(|entry| full_supports.is_supported(graph, entry.edge, entry.side, option))
     })
 }

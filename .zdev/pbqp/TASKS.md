@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 96
-- Ready: 2
+- Ready: 1
 - Blocked: 48
-- Done: 46
+- Done: 47
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -55,7 +55,7 @@
 | [pbqp-044](tasks/044-run-the-compiler-track-from-the-harness.md) | Run the compiler track from the harness | compiler-corpus | done | pbqp-043, pbqp-038 |
 | [pbqp-045](tasks/045-measure-orderings-consistencies-and-rii-on-mid-sized-and-com.md) | Measure orderings, consistencies and RII on mid-sized and compiler instances | bounds | done | pbqp-039, pbqp-041, pbqp-044 |
 | [pbqp-046](tasks/046-promote-the-chosen-exact-configuration.md) | Promote the chosen exact configuration | bounds | done | pbqp-045 |
-| [pbqp-047](tasks/047-reuse-residual-full-supports-in-dac-and-eac.md) | Reuse residual full supports in DAC and EAC | perf | ready | — |
+| [pbqp-047](tasks/047-reuse-residual-full-supports-in-dac-and-eac.md) | Reuse residual full supports in DAC and EAC | perf | done | — |
 | [pbqp-048](tasks/048-make-hard-propagation-cheaper.md) | Make hard propagation cheaper | perf | ready | — |
 | [pbqp-049](tasks/049-record-the-per-node-gain-of-the-speed-ups.md) | Record the per-node gain of the speed-ups | perf | blocked | pbqp-047, pbqp-048 |
 | [pbqp-050](tasks/050-encode-pbqp-instances-as-opb-and-make-veripb-available.md) | Encode PBQP instances as OPB and make VeriPB available | proofs | blocked | pbqp-049 |

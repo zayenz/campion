@@ -30,6 +30,9 @@
 //!   know.
 //! - `time_limit_seconds` is the limit of every run, so that a set has the one
 //!   fixed limit that PAR2 needs.
+//! - `node_limit` is optional, and stops every run after that many search
+//!   nodes as well, so that two solver versions can be compared on the same
+//!   work. No committed manifest sets it.
 //! - `name` is the file name in the cache, with its format and compression
 //!   suffixes, because those tell the runner how to open the file. A generated
 //!   PBQP entry uses `.pbqp` and a generated graph entry `.dimacs`.
@@ -74,6 +77,8 @@ pub struct Manifest {
     /// The id of the solver that runs every entry.
     pub solver: String,
     time_limit_seconds: u64,
+    #[serde(default)]
+    node_limit: Option<u64>,
     #[serde(rename = "instance")]
     pub instances: Vec<Entry>,
 }
@@ -97,7 +102,7 @@ impl Manifest {
     pub fn limits(&self) -> Limits {
         Limits {
             time: Some(Duration::from_secs(self.time_limit_seconds)),
-            nodes: None,
+            nodes: self.node_limit,
         }
     }
 }
@@ -764,6 +769,17 @@ mod tests {
         assert!(toml::from_str::<Manifest>(&manifest("{ url = \"file:///a\" }")).is_ok());
         assert!(toml::from_str::<Manifest>(&manifest(&format!("{{ {uniform} }}"))).is_ok());
         assert!(toml::from_str::<Manifest>(&manifest(&format!("{{ url = \"file:///a\", {uniform} }}"))).is_err());
+    }
+
+    #[test]
+    fn a_node_limit_is_optional() {
+        let manifest = |limit: &str| format!("solver = \"s\"\ntime_limit_seconds = 1\n{limit}instance = []\n");
+
+        let limited: Manifest = toml::from_str(&manifest("node_limit = 5\n")).unwrap();
+        let unlimited: Manifest = toml::from_str(&manifest("")).unwrap();
+
+        assert_eq!(limited.limits().nodes, Some(5));
+        assert_eq!(unlimited.limits().nodes, None);
     }
 
     /// Node limit zero stops every solve before its first assignment, but after

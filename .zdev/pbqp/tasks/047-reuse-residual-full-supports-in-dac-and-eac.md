@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-047"
 key = "full-support-residues"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -28,12 +28,20 @@ The pbqp-045 profile ([toulbar2-gap.md](../background/toulbar2-gap.md) §5, Per-
 
 ## Done when
 
-- [ ] DAC and EAC full-support checks try a residue before scanning, and the module documentation states when a residue is set, checked and dropped.
-- [ ] A property test on generated instances shows that full-support results computed with residues equal those of a full scan after random sequences of moves, removals, undo and created edges.
-- [ ] `pbqp.dfs_bab_fdac`, `pbqp.dfs_bab_edac` and `pbqp.dfs_bab_wdeg_edac` give the same status, cost, lower bound and node count as the parent commit on every instance of `benchmarks/pbqp-mid.toml`, the gap manifest and `benchmarks/pbqp-compiler.toml` that finishes within the limit, and with the same fixed node limit on CELAR6-SUB1 and one unproved compiler instance.
-- [ ] The task result reports microseconds per node for `pbqp.dfs_bab_wdeg_edac` before and after on CELAR6-SUB1 (60 s), cap131, CELAR6-SUB0 and the compiler track, and the full-support share in a new profile taken the way toulbar2-gap.md §5 took it.
+- [x] DAC and EAC full-support checks try a residue before scanning, and the module documentation states when a residue is set, checked and dropped.
+- [x] A property test on generated instances shows that full-support results computed with residues equal those of a full scan after random sequences of moves, removals, undo and created edges.
+- [x] `pbqp.dfs_bab_fdac`, `pbqp.dfs_bab_edac` and `pbqp.dfs_bab_wdeg_edac` give the same status, cost, lower bound and node count as the parent commit on every instance of `benchmarks/pbqp-mid.toml`, the gap manifest and `benchmarks/pbqp-compiler.toml` that finishes within the limit, and with the same fixed node limit on CELAR6-SUB1 and one unproved compiler instance.
+- [x] The task result reports microseconds per node for `pbqp.dfs_bab_wdeg_edac` before and after on CELAR6-SUB1 (60 s), cap131, CELAR6-SUB0 and the compiler track, and the full-support share in a new profile taken the way toulbar2-gap.md §5 took it.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the three manifests for the three configurations from a clean checkout of the committed change, on the M1 Max with one run at a time, and state the commit; keep the JSON lines under `target/`.
+
+## Result
+
+DAC and EAC each own a FullSupports store of residual full supports, keyed by endpoint and reset on a new edge generation, untrailed and checked before every use; the scan exits at the first supporting option and otherwise folds exactly like lowest, so search results are unchanged. campion-bench manifests gain an optional node_limit key. wdeg_edac µs/node on the M1 Max: CELAR6-SUB1 412->271 (now proved in 46 s), cap131 484->297, CELAR6-SUB0 424->316, compiler track 73->56; DAC/EAC full-support profile share 52.8->27.7% (CELAR6-SUB1), 35.7->11.9% (ecjpake), 30.0->21.3% (regalloc-30), 22.7->8.2% (short).
+
+Validation:
+
+- just check; git diff --check; focused edge-reuse test and residue-vs-scan property test (both fail under mutation); 0 mismatches over 198 proved pairs (fdac, edac, wdeg_edac on gap, dfs-bab, mid, compiler) and 6 node-limited pairs against 02c5bf8; independent Codex verifier PASS on snapshot W1502b29395bc4246

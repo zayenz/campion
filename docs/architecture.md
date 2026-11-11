@@ -280,7 +280,7 @@ One changelog has a section per family.
   another, such as `benchmarks/graph-kruskal.toml`. A manifest names the one
   solver it runs in its required `solver` field, with the id that run records
   show, and `campion-bench` refuses a missing or unknown id. It sets one time
-  limit for its runs, and an entry gives the instance's source, its checksum
+  limit and an optional node limit for its runs, and an entry gives the instance's source, its checksum
   and its known optimum or best bound.
 - **Sources** are a URL, or a generator with its parameters and seed. `curl`
   fetches a URL.

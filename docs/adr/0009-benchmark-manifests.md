@@ -14,8 +14,8 @@ committing large corpora ([Benchmarking](../architecture.md#benchmarking)).
 Microbenchmarks use divan in each crate's `benches/`. Solver benchmarks run
 through the unpublished `campion-bench` over instance sets declared in TOML
 manifests, giving the id of the one solver that runs the set, each instance's
-source, checksum and known optimum or best bound, and one time limit for the
-set.
+source, checksum and known optimum or best bound, and one time limit and an
+optional node limit for the set.
 
 The `solver` field is required, and `campion-bench` refuses a missing or unknown
 id before it fetches anything. It holds the id that run records show, such as

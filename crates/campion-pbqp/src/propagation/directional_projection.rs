@@ -19,8 +19,9 @@
 //! A node is queued when it loses an option, when one of its unary costs
 //! rises, and when an extension or a created edge reaches it as the later
 //! endpoint of an edge. A created edge, including one at the index of an edge
-//! that undo released, takes part like any other: the class keeps no
-//! per-edge records, so it needs no reset (D17).
+//! that undo released, takes part like any other: the class's only per-edge
+//! records are its [residual full supports](super::full_supports), which
+//! belong to the edge generation they were found on (D17).
 //!
 //! **Waves.** The queue pops the latest queued node first, as toulbar2 does,
 //! an exception to the FIFO queues of D16. Revising j queues only earlier
@@ -49,7 +50,7 @@ use std::collections::BinaryHeap;
 
 use campion_core::Cost;
 
-use super::full_supports::give_full_supports;
+use super::full_supports::FullSupports;
 use super::{PropagatorClass, Wipeout};
 use crate::model::NodeId;
 use crate::working::{GraphChange, GraphEdge, Observer, Side, WorkingGraph};
@@ -68,6 +69,9 @@ pub(super) struct DirectionalProjection {
     /// since the current wave began, which lets a new wave start. Events
     /// before a run's first wave are the work of that wave.
     may_restart: bool,
+    /// The residual full supports of the first endpoint of each edge, kept
+    /// across waves, runs and undo.
+    full_supports: FullSupports,
 }
 
 impl DirectionalProjection {
@@ -79,6 +83,7 @@ impl DirectionalProjection {
             queued: vec![true; nodes],
             floor: None,
             may_restart: false,
+            full_supports: FullSupports::default(),
         }
     }
 
@@ -174,7 +179,7 @@ impl<C: Cost> PropagatorClass<C> for DirectionalProjection {
             .map(|entry| entry.edge)
             .collect();
         for edge in earlier {
-            if give_full_supports(graph, edge, Side::First, blamed) {
+            if self.full_supports.give(graph, edge, Side::First, blamed) {
                 self.push(graph.endpoint(edge, Side::First));
             }
         }
