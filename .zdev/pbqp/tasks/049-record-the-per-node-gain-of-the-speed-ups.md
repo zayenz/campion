@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-049"
 key = "perf-record"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -26,11 +26,19 @@ Both speed-ups keep node counts, so only times change, but `docs/algorithms/pbqp
 
 ## Done when
 
-- [ ] toulbar2-gap.md gains a subsection with the rerun's PAR2 per track, microseconds per node against toulbar2's bare EDAC* on the §5 instances, and the new top phases of the profile, with commit, machine and settings.
-- [ ] The documentation page's measured results and gap section match the rerun, with its commit.
-- [ ] The task result names the largest remaining per-node phase as a candidate follow-up.
+- [x] toulbar2-gap.md gains a subsection with the rerun's PAR2 per track, microseconds per node against toulbar2's bare EDAC* on the §5 instances, and the new top phases of the profile, with commit, machine and settings.
+- [x] The documentation page's measured results and gap section match the rerun, with its commit.
+- [x] The task result names the largest remaining per-node phase as a candidate follow-up.
 
 ## Validation
 
 - Run `git diff --check` and `zdev check pbqp --format json`.
 - Run the study from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Reran the default configuration from clean commit 42cebf0 and recorded the speed-ups' per-node gain: CELAR6-SUB1 421→239 µs/node (now proved in 41 s), compiler track 73→43 µs; PAR2 11.58→10.64 s. Largest remaining per-node phase: AC* edge projection (39% on CELAR6-SUB1).
+
+Validation:
+
+- Independent Codex verifier PASS: recomputed PAR2, µs/node and phase shares from evidence; 68 proved instances match pbqp-048 node counts; git diff --check; zdev check pbqp

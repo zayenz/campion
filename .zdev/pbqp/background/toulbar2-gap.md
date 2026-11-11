@@ -304,6 +304,71 @@ in the partner's domain, and nothing caches the support it finds.
 toulbar2 keeps residual full supports, as campion already does for AC*.
 That is the one phase above 15% everywhere and the first target.
 
+### After the speed-ups (pbqp-049)
+
+**Provenance.** Measured on 11 November 2026 from a clean checkout of
+campion commit `42cebf0`, which holds both speed-ups: residual full supports
+in DAC and EAC (pbqp-047) and cheaper hard propagation (pbqp-048). Every
+record says commit `42cebf0` with `dirty` false. The machine was the same
+Apple M1 Max with 64 GB running macOS 27.0.1, plugged in. Every run had a
+60-second wall-clock limit, in a fresh process, one run at a time, with no
+builds during the runs. Only `pbqp.dfs_bab_wdeg_edac` was rerun; the other
+configurations' records above stay as measured. toulbar2 was not rerun: its
+figures are those of this section.
+
+| Track | Proved | PAR2 (s) | Nodes |
+|---|---:|---:|---:|
+| Pairwise | 43/43 | 1.17 | 357,222 |
+| Compiler | 25/30 | 20.10 | 7,051,810 |
+
+The proved score is 0.9167 and the PAR2 score 10.64 s, against 0.9050 and
+11.58 s at `39c7edf`. The new instance proved is CELAR6-SUB1, in 40.9 s and
+171,171 nodes. Node counts are unchanged: on all 68 instances proved both
+here and in pbqp-048's after-run, status, cost and nodes are equal, and
+neither run records a contradiction.
+
+Microseconds per node on the §5 instances, against toulbar2's bare EDAC*
+figures from the table above:
+
+| Instance | Before (pbqp-045) | After (pbqp-049) | toulbar2 bare EDAC* |
+|---|---:|---:|---:|
+| CELAR6-SUB1 | 421 (60 s) | 239 (proved, 40.9 s) | 24 (60 s) |
+| cap131 | 481 | 274 | 209 |
+| CELAR6-SUB0 | 433 | 294 | 104 |
+| CELAR7-SUB0 | 337 | 211 | 61 |
+| example | 45 | 38 | 31 |
+
+On the mid-sized regalloc instances the rate is now 26–57 µs per node and
+on the compiler track 43 µs, against 31–73 and 73. On CELAR6-SUB1, still the
+one clean rate, campion is about 10× slower per node than toulbar2, against
+17× before.
+
+The profile was repeated as above: built with
+`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`, xctrace Time Profiler, the
+same four 30 s manifests and phase script. Self time by phase:
+
+| Phase | CELAR6-SUB1 | ecjpake_zkp_write | regalloc-30-1 and -2 | example, cap131, CELAR6/7-SUB0, mid grids |
+|---|---:|---:|---:|---:|
+| AC* edge projection | 39.4% | 32.8% | 20.0% | 9.3% |
+| DAC and EAC full supports | 31.4% | 16.1% | 23.5% | 8.6% |
+| Reductions | 10.2% | 20.8% | 22.8% | 14.9% |
+| NC buckets (unary projection) | 7.7% | 3.8% | 10.2% | 4.4% |
+| Engine queues and change feed | 4.1% | 6.7% | 6.4% | 3.2% |
+| Hard propagation | 2.3% | 8.4% | 7.6% | 2.7% |
+| Allocation and copying | 2.1% | 7.9% | 5.1% | 20.7% |
+| Trail and undo | 1.8% | 1.1% | 3.4% | 1.5% |
+| Node ordering | 0.2% | 1.8% | 0.6% | 0.5% |
+| Reading the instance and setup | 0.8% | 0.0% | 0.0% | 32.5% |
+
+Hard propagation fell from 9–23% to 2–8%, and the full supports from
+23–53% to 9–31%. The top functions on CELAR6-SUB1 are now
+`edge_projection::least_cost` (13.5%), `full_support_costs` (7.6%),
+`minus_sum` (6.5%) and `revise_oriented` (6.4%).
+
+*Inference:* AC* edge projection is now the largest phase on CELAR6-SUB1
+and the compiler instance, and with the full supports it takes 70% of the
+CELAR6-SUB1 profile. It is the next per-node target.
+
 ### Evidence for open questions 13 and 15
 
 **RII during search (question 13).** Stage 3, per family, with
@@ -366,5 +431,8 @@ just crosscheck-toulbar2 benchmarks/pbqp-mid.toml \
 ```
 
 The JSON lines, summaries, pilot, profiles and probe output of this run are
-in `target/pbqp-045/`, which is not tracked. Both toulbar2 cross-checks of
+in `target/pbqp-045/`, which is not tracked. The pbqp-049 rerun is
+`just pbqp-study run target/release/campion-bench target/pbqp-049/study
+pbqp.dfs_bab_wdeg_edac`, with its output and profiles in `target/pbqp-049/`.
+Both toulbar2 cross-checks of
 the mid-sized manifest found no mismatch; with the choice all 16 agree.

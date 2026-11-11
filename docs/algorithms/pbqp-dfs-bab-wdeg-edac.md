@@ -68,12 +68,14 @@ Both report the lower bound in the result, but not the certificate.
 
 ## Measured results
 
-These figures come from the default-configuration study, pbqp-045,
-recorded at campion commit `536501b` in
-`.zdev/pbqp/background/toulbar2-gap.md` §5. The solver code measured is that
-of commit `39c7edf`. The machine was an Apple M1 Max with 64 GB of memory
-running macOS 27.0.1, each run in a fresh process with a 60-second limit.
-toulbar2 was pytoulbar2 1.4.0.1.
+This configuration's figures come from the rerun pbqp-049, measured from a
+clean checkout of campion commit `42cebf0` and recorded in
+`.zdev/pbqp/background/toulbar2-gap.md` §5 ("After the speed-ups"). The
+`pbqp.dfs_bab` and toulbar2 figures come from the default-configuration
+study, pbqp-045, whose solver code is that of commit `39c7edf`. The machine
+was an Apple M1 Max with 64 GB of memory running macOS 27.0.1, each run in a
+fresh process with a 60-second limit, one run at a time. toulbar2 was
+pytoulbar2 1.4.0.1.
 
 The pairwise track is `benchmarks/pbqp-gap.toml`,
 `benchmarks/pbqp-dfs-bab.toml` and `benchmarks/pbqp-mid.toml`, 43 instances.
@@ -83,15 +85,16 @@ and 120 s otherwise:
 
 | Configuration | Pairwise proved | Pairwise PAR2 (s) | Compiler proved | Compiler PAR2 (s) |
 |---|---:|---:|---:|---:|
-| `pbqp.dfs_bab_wdeg_edac` | 42/43 | 3.06 | 25/30 | 20.11 |
+| `pbqp.dfs_bab_wdeg_edac` | 43/43 | 1.17 | 25/30 | 20.10 |
 | `pbqp.dfs_bab` | 33/43 | 28.47 | 25/30 | 20.11 |
 
 Averaged over the two tracks, this configuration has a PAR2 score of
-11.58 s against 24.29 s for `pbqp.dfs_bab`. The study compared ten
-configurations of ordering, consistency and RII. Its variant with RII
-during search proves the same instances with a PAR2 score of 11.57 s, a
-difference under the study's 1% tie margin, so RII stays off. On the
-pairwise track this configuration leaves only `CELAR6-SUB1` unproved. Every
+10.64 s against 24.29 s for `pbqp.dfs_bab`. The study pbqp-045 compared ten
+configurations of ordering, consistency and RII at `39c7edf`, where this
+configuration scored 11.58 s and its variant with RII during search 11.57 s,
+a difference under the study's 1% tie margin, so RII stays off. Since then
+two speed-ups cut the time per node without changing node counts, and this
+configuration now proves every pairwise instance, `CELAR6-SUB1` in 41 s. Every
 configuration proved the same 25 compiler instances, so the compiler track
 did not separate them; on the five it leaves, the lower bound stays at the
 root bound.
@@ -117,23 +120,22 @@ elimination and domain halving:
 
 | Instance | toulbar2 defaults | toulbar2 bare, EDAC* | `pbqp.dfs_bab` | `pbqp.dfs_bab_wdeg_edac` |
 |---|---:|---:|---:|---:|
-| `CELAR6-SUB0` | 234, 0.022 s | 154, 0.016 s | 5,739, 0.51 s | 116, 0.050 s |
-| `CELAR7-SUB0` | 267, 0.024 s | 424, 0.026 s | 10,291, 1.0 s | 320, 0.11 s |
+| `CELAR6-SUB0` | 234, 0.022 s | 154, 0.016 s | 5,739, 0.51 s | 116, 0.034 s |
+| `CELAR7-SUB0` | 267, 0.024 s | 424, 0.026 s | 10,291, 1.0 s | 320, 0.067 s |
 | `warehouse` | 3 | 15 | 7 | 3 |
 | `smallLibfirmGraph` | 9 | 12 | 1 | 1 |
 | `problematic` | 7 | 45 | 1 | 1 |
-| `CELAR6-SUB1` | 29,345, 3.4 s | best 2669, LB 0 | best 2669, LB 0 | best 2669, LB 0 |
-| `cap131` | 87, 0.033 s | 139, 0.029 s | best 8,538,108, LB 6,240,697 | 580, 0.28 s |
-| `example` | 297, 0.009 s | 256, 0.008 s | best 27, LB 5 | 915, 0.041 s |
+| `CELAR6-SUB1` | 29,345, 3.4 s | best 2669, LB 0 | best 2669, LB 0 | 171,171, 40.9 s |
+| `cap131` | 87, 0.033 s | 139, 0.029 s | best 8,538,108, LB 6,240,697 | 580, 0.16 s |
+| `example` | 297, 0.009 s | 256, 0.008 s | best 27, LB 5 | 915, 0.034 s |
 
 In nodes the gap has closed at equal consistency: this configuration
 searches fewer nodes than toulbar2's bare EDAC* search on `CELAR6-SUB0` and
-`CELAR7-SUB0`, and within about 4× of it on `cap131` and `example`. Two
-gaps remain:
-
-- **`CELAR6-SUB1`**, which toulbar2 proves only with its search extras on.
-- **Per-node cost.** On `CELAR6-SUB1`, the one run long enough to give a
-  clean rate, this solver spends 421 µs per node and toulbar2's bare EDAC*
-  search 24 µs, about 17× more. A profile puts the largest share there,
-  53%, in EDAC's full-support checks. The study reads this as each check
-  recomputing its support, where toulbar2 keeps a residual one.
+`CELAR7-SUB0`, and within about 4× of it on `cap131` and `example`. It
+also proves `CELAR6-SUB1`, which toulbar2 proves only with its search extras
+on. The gap left is per-node cost. On `CELAR6-SUB1`, the one run long
+enough to give a clean rate, this solver spends 239 µs per node and
+toulbar2's bare EDAC* search 24 µs, about 10× more (17× before the
+speed-ups). A profile at `42cebf0` puts the largest shares in AC* edge
+projection, 39%, and EDAC's full-support checks, 31%; hard propagation is
+down to 2%.
