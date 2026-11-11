@@ -44,7 +44,8 @@
 //! takes the next number, which the step that writes it returns.
 //!
 //! The proof steps are `soli`, which logs an improving solution; `rup`, which
-//! derives a constraint by unit propagation; `pol`, which derives one by
+//! derives a constraint by unit propagation, over the whole database or only
+//! over hinted constraints; `pol`, which derives one by
 //! cutting planes from a [`Pol`]; `red`, which derives one by
 //! redundance-based strengthening with a witness and an optional subproof;
 //! and `del`, which deletes constraints. A proof concludes nothing, or bounds
@@ -408,9 +409,31 @@ impl<W: Write> ProofWriter<W> {
         terms: impl IntoIterator<Item = (i128, Literal<V>)>,
         degree: i128,
     ) -> io::Result<ConstraintId> {
+        self.rup_hinted(terms, degree, [])
+    }
+
+    /// Writes `rup c₁ l₁ c₂ l₂ … >= degree : h₁ h₂ … ;`, the [`rup`](Self::rup)
+    /// step with hints, and returns the constraint's id. VeriPB then
+    /// propagates only over the hinted constraints and the negation, which is
+    /// far cheaper on a large database, so the step fails unless the hints
+    /// suffice. With no hints it writes the plain `rup` step.
+    pub fn rup_hinted<V: Display>(
+        &mut self,
+        terms: impl IntoIterator<Item = (i128, Literal<V>)>,
+        degree: i128,
+        hints: impl IntoIterator<Item = ConstraintId>,
+    ) -> io::Result<ConstraintId> {
         write!(self.out, "rup ")?;
         write_terms(&mut self.out, terms)?;
-        writeln!(self.out, ">= {degree} ;")?;
+        write!(self.out, ">= {degree}")?;
+        let mut hints = hints.into_iter().peekable();
+        if hints.peek().is_some() {
+            write!(self.out, " :")?;
+            for hint in hints {
+                write!(self.out, " {hint}")?;
+            }
+        }
+        writeln!(self.out, " ;")?;
         Ok(self.next_id())
     }
 
@@ -706,6 +729,27 @@ mod tests {
                 "del id 6 5 ;",
                 "rup >= 1 ;"
             ]
+        );
+    }
+
+    #[test]
+    fn a_hinted_rup_lists_its_hints_after_a_colon() {
+        let text = proof(
+            |writer| {
+                writer.rup_hinted(
+                    [(1, Literal::negative("xa")), (2, Literal::positive("xb"))],
+                    2,
+                    [id(1), id(3)],
+                )?;
+                writer.rup_hinted(Vec::<(i128, Literal<&str>)>::new(), 1, [id(5)])?;
+                writer.rup_hinted([(1, Literal::positive("xb"))], 1, [])?;
+                Ok(())
+            },
+            Conclusion::None,
+        );
+        assert_eq!(
+            steps(&text),
+            ["rup 1 ~xa 2 xb >= 2 : 1 3 ;", "rup >= 1 : 5 ;", "rup 1 xb >= 1 ;"]
         );
     }
 

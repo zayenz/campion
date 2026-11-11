@@ -7,7 +7,9 @@ use std::iter;
 
 use campion_proof::{ConstraintId, Literal, Pol, ProofWriter};
 
+use super::residuals::Mark;
 use super::{LoggedSolution, PROPAGATING, Phase, RootEnd, State};
+use crate::model::NodeId;
 use crate::proof::Variable;
 use crate::search::Decision;
 use crate::search::events::{SearchEvent, SearchEventKind};
@@ -42,8 +44,8 @@ pub(super) struct Scope {
     pub(super) derived: Held,
     /// C, D + S, valid while D and S stay the same.
     bound_step: Option<Held>,
-    /// The clauses that hold only while the node is open: its removals by
-    /// the bound and, once it opens, its children's clauses.
+    /// The clauses of the node's removals below the root, which hold only
+    /// while the node is open.
     pub(super) clauses: Vec<ConstraintId>,
 }
 
@@ -65,33 +67,38 @@ impl Scope {
         }
     }
 
-    /// Takes `moves` into a new D, and deletes the old D and C if the node
-    /// derived them.
+    /// Takes `terms`, moves and cancellations, into a new D, and deletes the
+    /// old D and C if the node derived them.
     pub(super) fn take_moves(
         &mut self,
         proof: &mut ProofWriter<impl Write>,
-        moves: Vec<(ConstraintId, u128)>,
+        terms: Vec<(ConstraintId, u128)>,
     ) -> io::Result<()> {
-        if moves.is_empty() {
+        if terms.is_empty() {
             return Ok(());
         }
         let previous = self.derived;
-        self.derived = Held::owned(proof.pol(&Pol::sum(iter::once((previous.id, 1)).chain(moves)))?);
+        // VeriPB adds each term to the sum so far, so the dense D goes last,
+        // after the sparse terms.
+        let sum = Pol::sum(terms.into_iter().chain(iter::once((previous.id, 1))));
+        self.derived = Held::owned(proof.pol(&sum)?);
         let stale = previous.owned_id().into_iter().chain(self.forget_bound_step());
         proof.delete(stale)
     }
 
-    /// Derives C under `solution` unless the node holds it.
+    /// Derives C under `solution` unless the node holds it, and returns its
+    /// id.
     pub(super) fn derive_bound_step(
         &mut self,
         proof: &mut ProofWriter<impl Write>,
         solution: LoggedSolution,
-    ) -> io::Result<()> {
-        if self.bound_step.is_none() {
-            let step = proof.pol(&Pol::from(self.derived.id).plus(solution.id))?;
-            self.bound_step = Some(Held::owned(step));
+    ) -> io::Result<ConstraintId> {
+        if let Some(step) = self.bound_step {
+            return Ok(step.id);
         }
-        Ok(())
+        let step = proof.pol(&Pol::from(self.derived.id).plus(solution.id))?;
+        self.bound_step = Some(Held::owned(step));
+        Ok(step)
     }
 
     /// Drops C, and returns its id if the node derived it.
@@ -113,9 +120,16 @@ impl Scope {
 #[derive(Debug)]
 pub(super) struct Frame {
     pub(super) scope: Scope,
+    /// The clauses ¬P of the node's closed children.
+    nogoods: Vec<ConstraintId>,
+    /// The node that the frame branches on, once a branch starts.
+    branched: Option<NodeId>,
     /// Whether DFS skipped a branch whose bound reached the top, which the
     /// node's C then sets false when the node closes.
     has_pruned: bool,
+    /// The point of the trail where the node opened, which each branch and
+    /// the close undo to.
+    mark: Mark,
 }
 
 impl<W: Write> State<'_, W> {
@@ -147,21 +161,25 @@ impl<W: Write> State<'_, W> {
                 path,
                 constant,
                 upper_bound,
-            } => self.end_node(path, (constant >= upper_bound).then_some(upper_bound)),
-            SearchEventKind::Leaf { path, upper_bound, .. } => self.end_node(path, Some(upper_bound)),
+            } => self.fail(path, constant, upper_bound),
+            SearchEventKind::Leaf { path, upper_bound, .. } => self.leaf(path, upper_bound),
             SearchEventKind::Close { path, .. } => self.close(path),
             SearchEventKind::Solution { .. } | SearchEventKind::LowerBound { .. } => unreachable!("handled above"),
         }
     }
 
-    /// Pushes the propagating node as a frame, with its D up to date: its
-    /// children's moves start from it.
+    /// Pushes the propagating node as a frame, with its D up to date and
+    /// clean: its children's moves start from it.
     fn open(&mut self) -> io::Result<()> {
+        let terms = self.take_moves();
         let mut scope = self.node.take().expect(PROPAGATING);
-        scope.take_moves(&mut self.proof, self.moves.take(self.encoding))?;
+        scope.take_moves(&mut self.proof, terms)?;
         self.frames.push(Frame {
             scope,
+            nogoods: Vec::new(),
+            branched: None,
             has_pruned: false,
+            mark: self.trail.mark(),
         });
         Ok(())
     }
@@ -169,24 +187,45 @@ impl<W: Write> State<'_, W> {
     /// Starts the node that applies `decision` below the open node at `path`.
     fn branch(&mut self, path: &[Decision], decision: Decision) {
         debug_assert!(self.node.is_none(), "the previous search node ended");
-        let frame = self.frames.last().expect("a branch leaves an open node");
+        let frame = self.frames.last_mut().expect("a branch leaves an open node");
+        frame.branched = Some(decision.node());
         self.node = Some(frame.scope.child());
-        // DFS undid the moves since the frame opened before it branched.
-        self.moves.clear();
+        let mark = frame.mark;
+        self.undo_to(mark);
         self.path.clear();
         self.path.extend_from_slice(path);
         self.path.push(decision);
     }
 
-    /// Derives ¬P for the propagating node at `path`, which failed or is a
-    /// leaf, after its C if c₀ or the leaf's cost reached `top`, and hands
-    /// the clause to its parent.
-    fn end_node(&mut self, path: &[Decision], top: Option<i64>) -> io::Result<()> {
-        if let Some(top) = top {
-            let solution = self.solution_at(top);
-            self.derive_bound_step(solution)?;
-        }
-        let refuted = self.proof.rup(refutation(path), 1)?;
+    /// Ends the propagating node at `path`, which failed: on the bound,
+    /// which leaves its C no room, or by a wipeout.
+    fn fail(&mut self, path: &[Decision], constant: i64, upper_bound: i64) -> io::Result<()> {
+        let hints = if constant >= upper_bound {
+            let solution = self.solution_at(upper_bound);
+            vec![self.derive_bound_step(solution)?]
+        } else {
+            let node = (0..self.encoding.instance.node_count())
+                .map(NodeId::new)
+                .find(|&node| self.deaths.is_wiped_out(node))
+                .expect("a failure below the top wipes out a node");
+            self.exactly_one_hints(node)
+        };
+        self.end_node(path, hints)
+    }
+
+    /// Ends the propagating node at `path`, a leaf whose fixed literals cost
+    /// at least `upper_bound` after its C. Its RUP needs unit propagation
+    /// through the marginals of the leaf's options, which takes no hints.
+    fn leaf(&mut self, path: &[Decision], upper_bound: i64) -> io::Result<()> {
+        let solution = self.solution_at(upper_bound);
+        self.derive_bound_step(solution)?;
+        self.end_node(path, Vec::new())
+    }
+
+    /// Derives ¬P for the propagating node at `path` by RUP over `hints`,
+    /// and hands the clause to its parent.
+    fn end_node(&mut self, path: &[Decision], hints: Vec<ConstraintId>) -> io::Result<()> {
+        let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
         let node = self.node.take().expect(PROPAGATING);
         self.proof.delete(node.into_owned())?;
         self.hand_up(refuted);
@@ -194,26 +233,47 @@ impl<W: Write> State<'_, W> {
     }
 
     /// Derives ¬P for the top frame at `path`, whose branches are all closed,
-    /// and hands the clause to its parent.
+    /// and hands the clause to its parent: from its children's clauses and
+    /// exactly-one, or, if it pruned a branch, by unit propagation over the
+    /// whole database, which its C joins.
     fn close(&mut self, path: &[Decision]) -> io::Result<()> {
-        let Frame { mut scope, has_pruned } = self.frames.pop().expect("a close follows its open");
-        if has_pruned {
+        let Frame {
+            mut scope,
+            nogoods,
+            branched,
+            has_pruned,
+            mark,
+        } = self.frames.pop().expect("a close follows its open");
+        // The removals below the node go before their clauses do.
+        self.undo_to(mark);
+        let hints = if has_pruned {
             let solution = self
                 .solution
                 .expect("only a logged solution gives the bound that prunes");
             scope.derive_bound_step(&mut self.proof, solution)?;
-        }
-        let refuted = self.proof.rup(refutation(path), 1)?;
-        self.proof.delete(scope.into_owned())?;
+            Vec::new()
+        } else {
+            let node = branched.expect("a node whose branches were not all pruned branched");
+            nogoods.iter().copied().chain(self.exactly_one_hints(node)).collect()
+        };
+        let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
+        self.proof.delete(scope.into_owned().chain(nogoods))?;
         self.hand_up(refuted);
         Ok(())
+    }
+
+    /// Returns the log to the state of the top frame when it opened, as DFS
+    /// returned the kernel to its checkpoint.
+    fn undo_to(&mut self, mark: Mark) {
+        self.trail.undo_to(mark, &mut self.residuals, &mut self.deaths);
+        self.moves.clear();
     }
 
     /// Keeps a closed node's clause in its parent, or ends the proof if the
     /// node is the root, whose clause is the empty one.
     fn hand_up(&mut self, refuted: ConstraintId) {
         match self.frames.last_mut() {
-            Some(parent) => parent.scope.clauses.push(refuted),
+            Some(parent) => parent.nogoods.push(refuted),
             None => {
                 self.end = RootEnd::Contradiction { hint: refuted };
                 self.phase = Phase::Ended;

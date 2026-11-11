@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-104"
 key = "proof-removals"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -36,11 +36,19 @@ The `campion-proof` writers come from clique-004, and the move journal (`SearchS
 
 ## Done when
 
-- [ ] VeriPB accepts every proof of the proof manifest within `just proof-check`'s 600 s timeout, including CELAR6-SUB0 dfs-bab.
-- [ ] The tier-1 and tier-2 proof tests still pass, and a mutated removal step is rejected.
-- [ ] The task result reports, per instance, proof size and VeriPB check time before and after.
+- [x] VeriPB accepts every proof of the proof manifest within `just proof-check`'s 600 s timeout, including CELAR6-SUB0 dfs-bab.
+- [x] The tier-1 and tier-2 proof tests still pass, and a mutated removal step is rejected.
+- [x] The task result reports, per instance, proof size and VeriPB check time before and after.
 
 ## Validation
 
 - Run `just check`.
 - Run the proof-check recipe on the proof manifest from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+DFS proofs keep every D clean by folding cancellation moves (dead-row at_most marginals, EO at_most for decision siblings, reason clauses) into each D pol, so removals, bound fails, wipeouts and closes become hinted RUPs. VeriPB accepts all 18 proof-manifest proofs within 600 s; CELAR6-SUB0 dfs-bab went from 5,499 s to 108 s (104.5 to 141.1 MB), wdeg-edac from 147 s to 65 s. Search and node counts are unchanged.
+
+Validation:
+
+- just check passed; just veripb passed (10 tests, including insufficient-hint and mutated-removal rejection); just proof-check: 18 accepted, 0 rejected, 0 timeouts; node counts identical to a 33a6bf5 baseline; independent Codex verification PASS, with VeriPB accepting a regenerated CELAR6 dfs-bab proof in 119 s and rejecting cancellation and hint mutations

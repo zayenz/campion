@@ -132,7 +132,20 @@ for the PBQP form.
   trail content. *Inference.*
 - **Removed values.** Projections take minima over *current* domains, so c′
   of a removed option may be negative. Its literal is false under the path,
-  which the RUP step below sees. *Inference.*
+  which the RUP step below sees. *Inference.* Measured in pbqp-053 and
+  pbqp-104: VeriPB then refutes a removal only by unit propagation through
+  the marginals, about 7–11 ms per hint-free `rup` on CELAR6-SUB0 and
+  5,499 s for its `dfs-bab` proof. Campion therefore keeps every D clean,
+  with no negative coefficient on a literal that can still be true. Each D
+  `pol` also adds cancellation moves: a dead row's `at_most` marginal times
+  its largest deficit, then a dead option's deficit through its reason. A
+  path literal needs nothing, a decision sibling takes its node's EO
+  `at_most`, and a removal clause takes its id. With D clean, C = D + S
+  alone hints each removal and bound fail (`rup … : C`), and wipeouts and
+  closes hint the EO `at_least` with the reason clauses and child nogoods.
+  A hinted RUP costs about 0.06 ms, and the check takes 108 s. Summing the
+  large C last in each `pol` also matters, because VeriPB's cost per
+  addition grows with the size of the running sum.
 
 ### Pruning against the upper bound
 

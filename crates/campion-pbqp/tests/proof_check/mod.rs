@@ -4,9 +4,10 @@
 //!
 //! Constraints are kept as `Σ a·x >= d` over plain variables, with each
 //! negated literal `~x` rewritten as `1 - x`. RUP is unit propagation on the
-//! live constraints and the negated claim. A conclusion's hint must leave no
-//! negative reparametrised cost, objective minus hint, which is what VeriPB
-//! needs to read the bound off the hint.
+//! negated claim and the live constraints, or, as VeriPB does for a `rup`
+//! with hints `: id …`, only the hinted ones, which must be live. A
+//! conclusion's hint must leave no negative reparametrised cost, objective
+//! minus hint, which is what VeriPB needs to read the bound off the hint.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -172,11 +173,26 @@ pub fn check(opb: &str, proof: &str) -> Result<(Bound, Bound), String> {
                 }
                 .negated()
             }
-            ["rup", terms @ .., ">=", degree, ";"] => {
+            ["rup", step @ .., ";"] => {
+                let (constraint, hints) = match step.iter().position(|&token| token == ":") {
+                    Some(colon) => (&step[..colon], Some(&step[colon + 1..])),
+                    None => (step, None),
+                };
+                let [terms @ .., ">=", degree] = constraint else {
+                    return Err(format!("unexpected proof line {line:?}"));
+                };
                 let mut claim = Linear::parse_terms(terms)?;
                 claim.degree += degree.parse::<i128>().map_err(|_| format!("bad degree in {line}"))?;
                 let negation = claim.negated();
-                if propagate(live.values().chain([&negation]), HashMap::new()).is_some() {
+                let premises: Vec<&Linear> = match hints {
+                    None => live.values().collect(),
+                    Some(hints) => hints
+                        .iter()
+                        .map(|hint| hint.parse().ok().and_then(|id: u64| live.get(&id)))
+                        .collect::<Option<_>>()
+                        .ok_or(format!("{line}: a hint is not a live constraint"))?,
+                };
+                if propagate(premises.into_iter().chain([&negation]), HashMap::new()).is_some() {
                     return Err(format!("{line}: unit propagation finds no conflict"));
                 }
                 claim

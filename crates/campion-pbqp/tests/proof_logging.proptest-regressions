@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4a72ac663f1d0b8e6e6d6392c0bcacd4d8403ceb381360072654ea541b926d84 # shrinks to (instance, assumptions) = (Instance { nodes: [Node { original_costs: VectorId(0), costs: VectorId(0), label: None, option_labels: None, edges: [] }], edges: [], vectors: [[9223372036854775807]], matrices: [], metadata: [], offset: 0, digits: 0 }, [Remove { node: NodeId(0), option: 0 }]), nodes = 0
+cc 4278b72bd222645929b5f63e5194af719a1a04fdc7a8715bc708bdcb69105e1a # shrinks to (instance, assumptions) = (Instance { nodes: [Node { original_costs: VectorId(0), costs: VectorId(0), label: None, option_labels: None, edges: [] }], edges: [], vectors: [[9223372036854775807]], matrices: [], metadata: [], offset: 0, digits: 0 }, [Remove { node: NodeId(0), option: 0 }])

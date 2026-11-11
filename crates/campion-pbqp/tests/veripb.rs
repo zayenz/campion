@@ -6,7 +6,8 @@
 //! accept every proof that `proof::solve_exact` writes for the fixtures, for
 //! seeded generated instances, with and without assumptions, under both
 //! branching modes and node limits, and for an instance that search proves
-//! infeasible. A finished solve's proof must prove its result.
+//! infeasible. A finished solve's proof must prove its result, and a proof
+//! with a mutated removal step must fail.
 //!
 //! The tests are ignored, so ordinary test runs do not need VeriPB.
 //! `just veripb` installs the pinned VeriPB and runs them.
@@ -15,6 +16,8 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+mod mutation;
 
 use campion_core::{Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{Branching, Config, Decision, Inputs, Solved};
@@ -343,4 +346,44 @@ fn veripb_accepts_a_proof_that_search_refutes_an_instance() {
         let solved = assert_proof_accepted(&veripb, &directory, name, &triangle, config, &Inputs::default());
         assert_eq!(solved.report.outcome, Outcome::Infeasible, "{name}");
     }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_rejects_a_proof_with_a_mutated_removal() {
+    let veripb = veripb();
+    let directory = directory("veripb-mutated");
+    // The instance of the tier-1 test the_checker_rejects_a_mutated_removal.
+    let parameters = Uniform {
+        nodes: 8,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 5,
+        max_magnitude: 9,
+    };
+    let instance = uniform(&parameters, 0, |draw| draw).unwrap();
+    let config = Config {
+        seed: None,
+        ..Config::DFS_BAB
+    };
+    let model = directory.join("mutated.opb");
+    let proof = model.with_extension("pbp");
+    let mut log = Vec::new();
+    solve_exact(
+        &instance,
+        config,
+        &Inputs::default(),
+        BufWriter::new(File::create(&model).unwrap()),
+        &mut log,
+    )
+    .unwrap();
+    let log = String::from_utf8(log).unwrap();
+    let mutated = mutation::flip_first_search_removal(&log).expect("the search removes an option by the bound");
+    fs::write(&proof, mutated).unwrap();
+
+    let output = Command::new(veripb).arg(&model).arg(&proof).output().unwrap();
+
+    let explanation = describe(&output);
+    assert!(!output.status.success(), "VeriPB accepted the mutated proof");
+    assert!(explanation.contains("Verification error"), "{explanation}");
 }

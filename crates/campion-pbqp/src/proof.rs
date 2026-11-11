@@ -78,11 +78,14 @@
 //!   a unit for each option that the root removes, and a step that sums the
 //!   root's cost moves, its Δ-certificate, into the root's lower bound;
 //! - the search below the root, under each search node's decisions P: a
-//!   `pol` that takes the node's cost moves into its bound and adds the last
-//!   solution when a step uses the bound, the RUP clause ¬P ∨ ¬x for each
-//!   option it removes by the bound, and the RUP clause ¬P when it fails,
-//!   completes to a leaf, or has closed every branch. The root's clause is
-//!   the empty one;
+//!   `pol` that takes the node's cost moves into its bound, with the
+//!   cancellations that keep its reparametrised costs over unassigned
+//!   literals non-negative, and adds the last solution when a step uses the
+//!   bound; the RUP clause ¬P ∨ ¬x for each option it removes by the bound
+//!   or an ∞ support; and the RUP clause ¬P when it fails, completes to a
+//!   leaf, or has closed every branch. Most RUPs list hints, the constraints
+//!   that propagate them, which keeps them cheap to check. The root's clause
+//!   is the empty one;
 //! - `conclusion BOUNDS`: the last solution's cost twice, or `INF` twice, if
 //!   the search finished, which proves optimality or infeasibility, and
 //!   otherwise the root's lower bound, or the offset if the search stopped

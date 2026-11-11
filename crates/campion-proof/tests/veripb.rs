@@ -1,6 +1,7 @@
 //! Tier 2: VeriPB checks small hand-written proofs that use every step the
-//! writers emit. It must accept each proof, and reject a wrong `pol` step and
-//! a wrong `red` witness with a verification error.
+//! writers emit. It must accept each proof, and reject a wrong `pol` step, a
+//! wrong `red` witness and a `rup` step whose hints do not suffice with a
+//! verification error.
 //!
 //! Every proof refers to constraints by the ids the writers return, so VeriPB
 //! checks the writers' numbering as well as their syntax.
@@ -234,4 +235,34 @@ fn veripb_accepts_infeasibility_as_infinite_bounds() {
         })
     });
     assert_accepted(&output);
+}
+
+/// A chain `~xc ⇒ ~xb ⇒ xa`, which contradicts the unit `~xa`: constraints 1
+/// to 3 are `xa + xb >= 1`, `~xa >= 1` and `~xb + xc >= 1`.
+fn implication_chain() -> Model {
+    Model {
+        objective: vec![(1, positive("xc"))],
+        constraints: vec![
+            (clause([positive("xa"), positive("xb")]).to_vec(), 1),
+            (clause([negative("xa")]).to_vec(), 1),
+            (clause([negative("xb"), positive("xc")]).to_vec(), 1),
+        ],
+    }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_propagates_a_hinted_rup_only_over_its_hints() {
+    let model = implication_chain();
+    let [either, not_a, b_implies_c] = [1, 2, 3].map(ConstraintId::new);
+    let derive_c = |name, hints: Vec<ConstraintId>| {
+        check(name, &model, |proof| {
+            proof.rup_hinted(clause([positive("xc")]), 1, hints)?;
+            Ok(Conclusion::None)
+        })
+    };
+    assert_accepted(&derive_c("rup-hinted", vec![either, not_a, b_implies_c]));
+    // Without `~xa`, `xa` stays open and nothing conflicts, although the
+    // database as a whole implies `xc`.
+    assert_rejected(&derive_c("rup-under-hinted", vec![either, b_implies_c]));
 }

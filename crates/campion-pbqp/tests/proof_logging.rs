@@ -1,7 +1,9 @@
 //! Tier 1: the proofs of `proof::solve_exact`, replayed by a minimal checker
 //! on small generated instances that brute force can solve, with assumptions,
-//! negative costs and forbidden entries, under both branching modes.
+//! negative costs and forbidden entries, under both branching modes. The
+//! checker must reject a proof whose removal step is mutated.
 
+mod mutation;
 mod proof_check;
 
 use campion_core::{Limits, Outcome, SolutionChecker};
@@ -216,15 +218,8 @@ fn proofs_of_searches_that_prune_branches_check() {
     // Larger than the property's instances, and without the RN seed, so
     // that a solution found below a node lowers the bound enough to prune
     // its later branches.
-    let parameters = Uniform {
-        nodes: 8,
-        max_options: 3,
-        edge_percent: 50,
-        forbidden_percent: 5,
-        max_magnitude: 9,
-    };
     for seed in 0..20 {
-        let instance = uniform(&parameters, seed, |draw| draw).unwrap();
+        let instance = pruning_instance(seed);
         let optimum = optimum(&instance, &[]).map(i128::from);
         for config in [Config::DFS_BAB, d_way(Config::DFS_BAB)] {
             let config = Config { seed: None, ..config };
@@ -306,6 +301,61 @@ fn an_unseeded_search_stopped_at_once_proves_the_offset() {
     let (lower, upper) = proof_check::check(&opb, &proof).unwrap();
     assert!(lower.is_some_and(|lower| lower >= i128::from(instance.offset())));
     assert_eq!(upper, None);
+}
+
+/// The instance of `proofs_of_searches_that_prune_branches_check` for
+/// `seed`.
+fn pruning_instance(seed: u64) -> Instance<i64> {
+    let parameters = Uniform {
+        nodes: 8,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 5,
+        max_magnitude: 9,
+    };
+    uniform(&parameters, seed, |draw| draw).unwrap()
+}
+
+#[test]
+fn the_checker_rejects_a_mutated_removal() {
+    let config = Config {
+        seed: None,
+        ..Config::DFS_BAB
+    };
+    let (_, opb, proof) = solve_logged(&pruning_instance(0), config, &Inputs::default());
+    proof_check::check(&opb, &proof).unwrap();
+
+    let mutated = mutation::flip_first_search_removal(&proof).expect("the search removes an option by the bound");
+
+    let error = proof_check::check(&opb, &mutated).unwrap_err();
+    assert!(error.contains("unit propagation finds no conflict"), "{error}");
+}
+
+#[test]
+fn the_checker_propagates_a_hinted_rup_only_over_its_hints() {
+    // Constraint 2 says that x0_0 and x0_1 are not both true; constraint 1
+    // says nothing about it.
+    let opb = "* #variable= 2 #constraint= 2\nmin: 2 x0_0 1 x0_1 ;\n1 x0_0 1 x0_1 >= 1 ;\n-1 x0_0 -1 x0_1 >= -1 ;\n";
+    let proof = |hints: &str| {
+        format!(
+            "pseudo-Boolean proof version 3.0\nsoli x0_1 : 1 ;\nrup 1 ~x0_0 1 ~x0_1 >= 1{hints} ;\n\
+             output NONE ;\nconclusion BOUNDS INF : 3 1 ;\nend pseudo-Boolean proof ;\n"
+        )
+    };
+
+    let accepted = proof_check::check(opb, &proof(" : 2"));
+    let under_hinted = proof_check::check(opb, &proof(" : 1")).unwrap_err();
+    let unknown = proof_check::check(opb, &proof(" : 9")).unwrap_err();
+
+    assert!(
+        !accepted.as_ref().is_err_and(|error| error.contains("rup")),
+        "{accepted:?}"
+    );
+    assert!(
+        under_hinted.contains("unit propagation finds no conflict"),
+        "{under_hinted}"
+    );
+    assert!(unknown.contains("not a live constraint"), "{unknown}");
 }
 
 #[test]
