@@ -8,7 +8,7 @@ complexity = "standard"
 afk = true
 priority = "normal"
 slice = "proofs"
-blocked_by = ["pbqp-053"]
+blocked_by = ["pbqp-053", "pbqp-104"]
 +++
 # Measure proof overhead
 
