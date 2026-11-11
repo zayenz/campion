@@ -14,7 +14,7 @@ use campion_core::{Limits, SolutionChecker};
 use campion_pbqp::proof::{Variable, write_opb};
 use campion_pbqp::runner::BruteForce;
 use campion_pbqp::{Assignment, Instance, NodeId, brute_force};
-use campion_proof::{Literal, ProofWriter};
+use campion_proof::{Conclusion, Literal, ProofWriter};
 
 const FORBIDDEN: i64 = i64::MAX;
 
@@ -89,12 +89,20 @@ fn check_solution(
     value: i64,
 ) -> Output {
     let proof = model.with_extension("pbp");
-    let mut writer = ProofWriter::new(BufWriter::new(File::create(&proof).unwrap())).unwrap();
+    let out = BufWriter::new(File::create(&proof).unwrap());
+    let mut writer = ProofWriter::new(out, model_constraints(model)).unwrap();
     writer
-        .log_improving_solution(node_literals(instance, assignment), value)
+        .log_improving_solution(node_literals(instance, assignment), i128::from(value))
         .unwrap();
-    writer.finish().unwrap();
+    writer.finish(Conclusion::None).unwrap();
     Command::new(veripb).arg(model).arg(&proof).output().unwrap()
+}
+
+/// Returns the constraint count that the model's header declares.
+fn model_constraints(model: &Path) -> u64 {
+    let text = fs::read_to_string(model).unwrap();
+    let header = text.lines().next().unwrap();
+    header.rsplit(' ').next().unwrap().parse().unwrap()
 }
 
 fn describe(output: &Output) -> String {

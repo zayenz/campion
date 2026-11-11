@@ -277,7 +277,8 @@ One changelog has a section per family.
   compares the exact PBQP solver with toulbar2 on generated and public
   instances, through the optional `toulbar2` dependency group, and prints the
   solve times of both. `just veripb` installs the pinned VeriPB into
-  `target/tools` and checks the OPB encodings of the PBQP fixtures with it.
+  `target/tools` and checks the OPB encodings of the PBQP fixtures and
+  campion-proof's hand-written proofs with it.
 
 ## Benchmarking
 
@@ -323,8 +324,11 @@ One changelog has a section per family.
   and the Glasgow constraint solver, and it has a formally verified checker,
   CakePB.
 - `campion-proof` writes OPB models and proof steps in VeriPB's proof format
-  3.0, and knows nothing of any family. Families opt in with their `proof`
-  feature, which holds their encoding. Proofs require exact integer costs.
+  3.0, and knows nothing of any family. The steps are `soli`, `rup`, `pol`,
+  `red` with witnesses and subproofs, and `del`, and a proof concludes bounds
+  on the objective, with infeasibility as infinite bounds. Families opt in
+  with their `proof` feature, which holds their encoding. Proofs require exact
+  integer costs.
 - campion-pbqp's `proof` feature writes an `i64` instance as an OPB model in
   the local-polytope encoding, and `campion pbqp convert` writes it to an
   `.opb` file.

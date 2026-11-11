@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-004"
 key = "proof-writers"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -25,10 +25,18 @@ The brief makes this task the owner of these writers, kept family-agnostic becau
 
 ## Done when
 
-- [ ] The writers emit `rup`, `pol` (combining constraints by id with addition, multiplication, division and saturation), `red` with a witness and subproofs, and conclusions of bounds and of infeasibility, and unit tests pin their exact text.
-- [ ] A tier-2 test runs VeriPB on small hand-written models with proofs that use each step, which it accepts, and on a wrong step, which it rejects with a verification error.
-- [ ] `just veripb` runs campion-proof's tier-2 tests as well as PBQP's.
+- [x] The writers emit `rup`, `pol` (combining constraints by id with addition, multiplication, division and saturation), `red` with a witness and subproofs, and conclusions of bounds and of infeasibility, and unit tests pin their exact text.
+- [x] A tier-2 test runs VeriPB on small hand-written models with proofs that use each step, which it accepts, and on a wrong step, which it rejects with a verification error.
+- [x] `just veripb` runs campion-proof's tier-2 tests as well as PBQP's.
 
 ## Validation
 
 - Run `just rust` and `just veripb`.
+
+## Result
+
+campion-proof gains the family-free Pol builder (sum, plus, times, divided_by, saturated, axioms), red with witnesses and flat subproof calls with checked nesting, rup, delete, and bounds conclusions; infeasibility is BOUNDS INF since VeriPB refuses UNSAT with an objective. Tier-2 VeriPB tests in campion-proof; just veripb runs both crates.
+
+Validation:
+
+- just rust, just veripb (campion-proof 4/4, campion-pbqp 1/1), just check; independent Codex verifier PASS, including direct VeriPB runs and traced constraint ids across red subproofs
