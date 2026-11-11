@@ -53,6 +53,13 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-proof` | foundation | VeriPB proof logging | yes |
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
+| `campion-flow` | family | Minimum-cost flow, transportation and b-matching (planned) | yes |
+| `campion-network` | family | Network analysis: distances, centrality, communities (planned) | yes |
+| `campion-project-scheduling` | family | CPM, temporal networks and RCPSP (planned) | yes |
+| `campion-machine-scheduling` | family | Single-machine, parallel-machine and fixed-interval scheduling (planned) | yes |
+| `campion-shop-scheduling` | family | Flow, job and open shops (planned) | yes |
+| `campion-stable-matching` | family | Stable marriage, hospitals/residents and roommates (planned) | yes |
+| `campion-clique` | family | Maximum clique, independent set and vertex cover (planned) | yes |
 | `campion` | facade | Re-exports each family as `campion::<family>` behind a Cargo feature | yes |
 | `campion-runner` | tools | The uniform runner adapter and run record | yes |
 | `campion-cli` | tools | The `campion` binary | yes |
@@ -328,6 +335,12 @@ vallmo, the planned Rust constraint programming system, may depend on Campion.
 Campion never depends on vallmo. The code that turns Campion algorithms into
 propagators lives in vallmo. Campion's side of the bargain is the embeddable
 APIs described under [Embedding in other solvers](#embedding-in-other-solvers).
+
+The line between them is the same in every family. Campion owns solvers,
+bounds, relaxations, checks and building blocks with witnesses, such as
+matching and SCC for alldifferent, or Jackson's preemptive schedule and energy
+checks for scheduling. vallmo owns every rule whose only purpose is to narrow
+domains, such as Régin's alldifferent filtering or edge-finding.
 
 ## Repository layout
 

@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "scheduling"
+title = "Scheduling basics"
+objective = "Add the classical scheduling algorithms in three family crates: project scheduling (CPM, temporal networks, RCPSP heuristics), machine scheduling (single, parallel and fixed-interval) and shop scheduling (flow and job shop)."
+mode = "trunk"
+lifecycle = "open"

@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "normal"
 slice = "proofs"
-blocked_by = ["pbqp-053", "pbqp-051"]
+blocked_by = ["pbqp-053", "pbqp-051", "clique-004"]
 +++
 # Log red proofs for RII
 
@@ -18,7 +18,7 @@ Proof mode accepts RII, logging each elimination with `red`-introduced auxiliary
 
 ## Context
 
-The second S6 step (D14, D19 in `brief.md`). [primal-and-proofs.md](../background/primal-and-proofs.md) Q2 (Variable elimination) gives the concrete RII form: pair literals z for (j, k), reusing the original edge's y literals when one exists, triple literals t, the triangle marginals, and a `pol` that bounds the eliminated part by the new matrix. Elimination is a lower-bound chain rather than an `obju` equality, extension variables are reused per (j, k) across nodes, and per-node inequalities are deleted on backtrack. The veripb-questions task records whether RUP derives the triangle marginals and the coefficient limits. RII is in `crates/campion-pbqp/src/reduction.rs` with created matrices in an arena; elimination events carry the produced edge and matrix (D19). A root RII that creates an edge also leaves the Δ-certificate out today (`exact.rs`, Certificates); proof mode must justify the root bound in that case as well. Read the [proofs slice](../slices/proofs.md).
+The second S6 step (D14, D19 in `brief.md`). [primal-and-proofs.md](../background/primal-and-proofs.md) Q2 (Variable elimination) gives the concrete RII form: pair literals z for (j, k), reusing the original edge's y literals when one exists, triple literals t, the triangle marginals, and a `pol` that bounds the eliminated part by the new matrix. Elimination is a lower-bound chain rather than an `obju` equality, extension variables are reused per (j, k) across nodes, and per-node inequalities are deleted on backtrack. The veripb-questions task records whether RUP derives the triangle marginals and the coefficient limits. RII is in `crates/campion-pbqp/src/reduction.rs` with created matrices in an arena; elimination events carry the produced edge and matrix (D19). A root RII that creates an edge also leaves the Δ-certificate out today (`exact.rs`, Certificates); proof mode must justify the root bound in that case as well. Read the [proofs slice](../slices/proofs.md). The family-free `rup`, `pol` and `red` writers come from clique-004 in `campion-proof` (`.zdev/clique/brief.md`, "Proofs"); use and extend that API rather than writing PBQP-specific ones.
 
 ## Boundaries
 

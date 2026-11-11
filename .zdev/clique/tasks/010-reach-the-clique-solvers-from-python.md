@@ -1,0 +1,32 @@
++++
+schema_version = 1
+id = "clique-010"
+key = "python"
+area = "clique"
+status = "open"
+complexity = "standard"
+afk = true
+blocked_by = ["clique-009"]
++++
+# Reach the clique solvers from Python
+
+## Outcome
+
+Every preview solver in campion-clique is available from `campion.clique` on `campion.graph` graphs, with the same results and statuses as Rust.
+
+## Context
+
+Follow `campion.path_search` (path-search-007): one extension shares the graph objects between modules (ADR 0003), so `campion.graph` graphs pass straight in. Keep the `.pyi` stubs in step with the extension.
+
+## Boundaries
+
+- Proof logging is not exposed here.
+
+## Done when
+
+- [ ] Each solver has a pytest on a committed fixture, including a node limit giving `Feasible`, and a CLI test asserts the same expected result.
+- [ ] The stubs type the new module.
+
+## Validation
+
+- Run `just check`.

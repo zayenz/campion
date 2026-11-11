@@ -35,8 +35,12 @@ Graph algorithms get the same tests, benchmarks and bindings as any other
 solver, and `campion graph …` joins the command line. `campion-graph` depends on
 `campion-runner` behind a feature, as families do. A foundation crate cannot use
 a family, so an algorithm in `campion-graph` cannot use Dijkstra from
-`campion-path-search`; shared pieces such as heaps live in `campion-graph`, and
-min-cost flow, which needs Dijkstra, will be a family.
+`campion-path-search`; shared pieces such as heaps live in `campion-graph`.
+Min-cost flow will be a family, `campion-flow`, because it has a model of its
+own (supplies, lower bounds and costs), the DIMACS `p min` format and several
+solvers. The original reason, that it needs Dijkstra, was weak: the assignment
+solver already runs its own Dijkstra-like search inside `campion-graph`
+(amended 2026-11-11).
 
 ## Alternatives considered
 

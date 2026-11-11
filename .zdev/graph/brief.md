@@ -5,7 +5,10 @@ This brief records the plan the user agreed on 2026-11-05 after the research of
 not rule on a detail, the recommendation stands as a decision and can be
 reopened. Sources are in the files under [Background](#background), and
 [ADR 0014](../../docs/adr/0014-graph-algorithms-in-a-foundation-crate.md)
-records the crate decision.
+records the crate decision. On 2026-11-11 the user widened the area to a
+complete classical toolbox; [Classical toolbox](#classical-toolbox-2026-11-11)
+records that plan, and the roadmap note
+[roadmap-2026-11.md](../_notes/roadmap-2026-11.md) its sources.
 
 ## Objective
 
@@ -44,9 +47,15 @@ Observable success:
 - Path algorithms belong to `campion-path-search` and the `path-search` area.
   Tasks there wait on tasks here, never the other way round.
 - NP-hard solvers do not go in `campion-graph`. Maximum clique, independent
-  set, exact colouring, subgraph isomorphism and TSP are later family crates.
-- Network analysis is out of scope: centrality, PageRank, community detection
-  and layout. Campion's purpose is combinatorial optimisation.
+  set and vertex cover belong to the `clique` area; exact colouring, subgraph
+  isomorphism and TSP are later family crates
+  ([hard families](../_notes/hard-families.md)).
+- Network analysis belongs to the `network` area. Its building blocks (degree
+  statistics, triangles, clustering, k-truss) land in `campion-graph` through
+  that area's tasks; distances, centrality and communities go to
+  `campion-network`.
+- Min-cost flow belongs to the `flow` area (`campion-flow`), and stable matching
+  to the `stable-matching` area.
 - Theory-only algorithms are out of scope, for example Chazelle's MST, Orlin's
   max flow and almost-linear flow.
 
@@ -126,20 +135,68 @@ record of bugs elsewhere. Boost's old code failed on over half of large random
 graphs, so [matching.md](background/matching.md#known-bugs-and-subtleties) lists
 the failure shapes to test.
 
-Later, when a consumer or benchmark asks:
-
-| Group | Contents |
-|---|---|
-| Connectivity | Bridges, cut vertices, block-cut tree, rollback union-find, dominators |
-| Stronger flows | Push-relabel, Hao-Orlin, EIBFS as `experimental` |
-| Min-cost flow | Successive shortest paths, network simplex. A family crate, because it needs Dijkstra from `campion-path-search` |
-| Structural | k-core, chordal test, min-fill, tree decompositions, with `BitGraph` and `EliminationGraph` |
-| Faster blossom | O(nm log n) form, if a benchmark shows O(n³) is too slow |
+The connectivity, structural and stronger-flow groups once listed here as
+"later" are now stages G8 to G12 below. Still later, on evidence only: EIBFS as
+`experimental`, and an O(nm log n) blossom if a benchmark shows O(n³) is too
+slow.
 
 Deliberately excluded: Edmonds-Karp and Ford-Fulkerson (dominated by Dinic),
 Karger-Stein (Monte Carlo, and measured worse), Micali-Vazirani (hard, with
 troubled proofs and no evidence of winning), fully dynamic MST and
-connectivity, and stable matching (neither a graph nor a `Cost` problem).
+connectivity, Kosaraju and Gabow (SCC exists), Boykov-Kolmogorov as a default
+(erratic, GPL reference code), exact treewidth (references only), canonical
+labelling (nauty, Traces and dejavu dominate), modular decomposition, interval
+and comparability recognition, and the minimum cycle basis.
+
+## Classical toolbox (2026-11-11)
+
+The user wants a complete classical toolbox, so algorithms excluded earlier
+only for lack of a consumer come in. The stages follow G7:
+
+| Stage | Contents |
+|---|---|
+| G8: connectivity structure | DFS event visitor; bridges, cut vertices, biconnected and 2-edge-connected components, block-cut tree; rollback union-find |
+| G9: orders, colouring, decompositions | Bucket queue, k-core and degeneracy order; greedy colourings (largest-first, smallest-last, DSATUR, RLF); chordal test with PEO (MCS) and the chordal clique, colouring and independent set; `EliminationGraph`, min-degree, min-fill, MCS-M; tree decomposition with validator and PACE `.gr`/`.td` I/O; k-tree, chordal and series-parallel generators |
+| G10: directed classics | Dominators (simple Lengauer-Tarjan or Semi-NCA) with a low-high certificate; 2-SAT over SCC; transitive closure and reduction; Euler trails and circuits |
+| G11: flow extensions | Feasible circulation and b-flow with lower bounds; maximum-weight closure and densest subgraph; push-relabel; Hao-Orlin directed global min cut |
+| G12: structure, later | Left-right planarity; maximal clique enumeration; colour refinement; edge colouring; Dulmage-Mendelsohn; vertex cover approximation and Nemhauser-Trotter kernel; cycle bases, cycle enumeration, feedback arc set; k-best spanning trees and the 1-tree; LCA and tree isomorphism; treewidth lower bounds; more generators |
+| GA: assignment | Workspace and reoptimisation; forced-pair costs; harder manifest and measured JV initialisation; bottleneck assignment; Murty k-best |
+
+Decisions for these stages:
+
+- **Registered or not.** Algorithms that solve a problem of their own get a
+  registry entry, a command, a manifest and a page, and reach preview through a
+  promotion task per stage: degeneracy, greedy colouring (one solver,
+  `graph.dsatur`; largest-first, smallest-last and RLF are `--algorithm`
+  modes with tests but no manifest of their own), chordal recognition, min-degree and min-fill tree decompositions, dominators, 2-SAT,
+  Euler trails, circulation, push-relabel, Hao-Orlin, bottleneck assignment and
+  k-best assignment. Building blocks have none: the DFS visitor, bridges and
+  biconnected components, rollback union-find, transitive closure, the closure
+  and densest-subgraph builders, and `EliminationGraph`.
+- **Solver ids** follow `graph.<algorithm>`, for example `graph.degeneracy`,
+  `graph.dsatur`, `graph.chordal`, `graph.min_fill`, `graph.min_degree`,
+  `graph.dominators`, `graph.two_sat`, `graph.euler`, `graph.circulation`,
+  `graph.push_relabel`, `graph.hao_orlin`, `graph.bottleneck_assignment` and
+  `graph.k_best_assignment`.
+- **pbqp-070.** The min-fill order and tree decomposition are built here (G9).
+  `pbqp-070` now applies them to the PBQP interaction graph and waits on the
+  graph task.
+- **Assignment embedding.** The assignment solver gains a workspace with no
+  allocation per call, re-solving from existing duals, and forced-pair costs
+  (the optimum with i→j forced, for every pair). vallmo's weighted alldifferent
+  and cost-GCC, Murty, and the PBQP clique bound (pbqp area) consume them.
+  Prefer cost scaling (Goldberg-Kennedy) to auction if large sparse instances
+  ever matter, and never both.
+- **Bindings.** A Python task and a C++ task per stage after its promotion, as
+  in G7.
+
+Sources for these stages: the roadmap note, section 1 and 2, and
+[algorithm-catalogue.md](background/algorithm-catalogue.md). Key references:
+Batagelj-Zaveršnik (k-core, arXiv cs/0310049); Bodlaender-Koster (min-fill);
+Georgiadis et al., JGAA (dominators) and the low-high certificate (arXiv
+1210.8303); hi_pr (push-relabel, arXiv 1507.01926); Eppstein-Strash (maximal
+cliques, arXiv 1103.0318); Miller-Stone-Cox (Murty, IEEE TAES 33(3) 1997); the
+dynamic Hungarian algorithm (CMU-RI-TR-07-27).
 
 ## Settled decisions
 

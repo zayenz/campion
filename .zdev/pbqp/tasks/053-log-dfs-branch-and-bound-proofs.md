@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "high"
 slice = "proofs"
-blocked_by = ["pbqp-052"]
+blocked_by = ["pbqp-052", "clique-004"]
 +++
 # Log DFS branch-and-bound proofs
 
@@ -18,7 +18,7 @@ Sequential DFS in proof mode logs its decisions, per-node bounds, UB prunes, pro
 
 ## Context
 
-This is the rest of the first S6 step (D14, D19 in `brief.md`). [primal-and-proofs.md](../background/primal-and-proofs.md) Q2 gives the steps: a `pol` with the cumulative Δ when a bound is used, `rup` of the negated path when c₀ reaches UB, `pol` then `rup` for a bound removal, and Gocht's RUP clause per closed subtree, so the right branch gets ¬x by unit propagation and the parent closes by RUP. Its Keeping it small paragraph proposes `obju diff` after the root and logging only the Δ changed since, which `SearchState::moves_since` and the move journal provide (D19, Listable Δ changes; `crates/campion-pbqp/src/search.rs`). DFS lives in `search/dfs.rs` and search events in `search/events.rs`. R0, RE and RI always run during search and are EPTs. Ordering, including dom/wdeg and last-conflict, needs no proof. A solve stopped by a limit keeps a bounds conclusion. Read the [proofs slice](../slices/proofs.md).
+This is the rest of the first S6 step (D14, D19 in `brief.md`). [primal-and-proofs.md](../background/primal-and-proofs.md) Q2 gives the steps: a `pol` with the cumulative Δ when a bound is used, `rup` of the negated path when c₀ reaches UB, `pol` then `rup` for a bound removal, and Gocht's RUP clause per closed subtree, so the right branch gets ¬x by unit propagation and the parent closes by RUP. Its Keeping it small paragraph proposes `obju diff` after the root and logging only the Δ changed since, which `SearchState::moves_since` and the move journal provide (D19, Listable Δ changes; `crates/campion-pbqp/src/search.rs`). DFS lives in `search/dfs.rs` and search events in `search/events.rs`. R0, RE and RI always run during search and are EPTs. Ordering, including dom/wdeg and last-conflict, needs no proof. A solve stopped by a limit keeps a bounds conclusion. Read the [proofs slice](../slices/proofs.md). The family-free `rup`, `pol` and `red` writers come from clique-004 in `campion-proof` (`.zdev/clique/brief.md`, "Proofs"); use and extend that API rather than writing PBQP-specific ones.
 
 ## Boundaries
 

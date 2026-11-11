@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "flow"
+title = "Minimum-cost flow"
+objective = "Add campion-flow, a family crate for minimum-cost flow with successive shortest paths and network simplex, transportation and b-matching builders, and the Chinese postman."
+mode = "trunk"
+lifecycle = "open"

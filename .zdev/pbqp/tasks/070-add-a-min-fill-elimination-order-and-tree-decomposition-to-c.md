@@ -8,29 +8,29 @@ complexity = "standard"
 afk = true
 priority = "normal"
 slice = "primal"
-blocked_by = ["pbqp-068"]
+blocked_by = ["pbqp-068", "graph-044"]
 +++
-# Add a min-fill elimination order and tree decomposition to campion-graph
+# Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph
 
 ## Outcome
 
-campion-graph computes a min-fill elimination order and the tree decomposition it induces, as an ordinary campion-graph algorithm with tests, a documentation page, a manifest and a NetworkX cross-check.
+campion-pbqp builds the interaction graph of an instance as a campion-graph graph, obtains a min-fill elimination order and its tree decomposition from campion-graph, and gives LNS, CABS and bucket elimination the order, the bags and the width.
 
 ## Context
 
-D10 in `brief.md` settles that S4's elimination order and tree decomposition are an ordinary `campion-graph` algorithm with that crate's tests, docs page and maturity, which PBQP calls on its interaction graph; LNS neighbourhoods use its clusters, and S5b's CABS and component decomposition can reuse it. Follow an existing campion-graph algorithm such as `graph.scc` for module layout, registry entry, documentation page, runner and CLI access, manifest and the `just crosscheck` comparison; NetworkX offers `treewidth_min_fill_in` for the width.
+D10 in `brief.md` settles that S4's elimination order and tree decomposition are an ordinary `campion-graph` algorithm, which PBQP calls on its interaction graph. Since the 2026-11-11 roadmap the graph area builds that algorithm (graph-044 (`tree-decomposition`), stage G9 in `.zdev/graph/brief.md`, "Classical toolbox", which also notes this task). This task is only the PBQP side: map nodes and edges of the (possibly reduced) instance to a campion-graph graph, call the graph area's min-fill order and tree decomposition, and map bags back to PBQP nodes. LNS neighbourhoods (pbqp-074) use its clusters, CABS (pbqp-087) can use the order, and bucket elimination uses the width. Read the [primal slice](../slices/primal.md).
 
 ## Boundaries
 
-- General graphs only; no PBQP types in campion-graph.
+- No PBQP types in campion-graph, and no second elimination-order implementation in campion-pbqp.
 - Binding exposure is not part of this task.
 
 ## Done when
 
-- [ ] campion-graph returns a min-fill elimination order and its tree decomposition with width, and documents the tie-breaking rule.
-- [ ] Tests check with an independent checker that every decomposition covers each edge and has connected bags per vertex, on generated graphs, and that the width is exact on chordal graphs.
-- [ ] The algorithm is registered with a documentation page, a manifest and a `just crosscheck` comparison of width against NetworkX's min-fill heuristic.
+- [ ] campion-pbqp returns the elimination order, the bags as PBQP node sets and the width for an instance, and the graph area's tree-decomposition validator accepts the decomposition on generated instances and small corpus fixtures.
+- [ ] Mapping is deterministic: the same instance gives the same order and bags, and an instance with no edges gives singleton bags of width 0.
+- [ ] The task result records the min-fill width of each instance in the gap and compiler manifests, for use by LNS and bucket elimination.
 
 ## Validation
 
-- Run `just check` and `just crosscheck` on the new manifest.
+- Run `just rust`.

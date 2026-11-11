@@ -779,6 +779,51 @@ parallel VeriPB proofs, so that is S7 research.
 
 Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q1–Q3.
 
+## Adjacent algorithms (2026-11-11)
+
+The roadmap note [roadmap-2026-11.md](../_notes/roadmap-2026-11.md), section 8,
+checked earlier proposals against sources. The decisions:
+
+- **Partial optimality.** Shekhovtsov, Swoboda and Savchynskyy
+  (https://arxiv.org/abs/1508.07902) show that DEE is a special case of their
+  improving substitutions. They report labels eliminated on OpenGM:
+  ProteinFolding 55.7%, against 4.6% for Kovtun and 2% for MQPBO. A measurement
+  (`persistency-measure`) comes before restricted DEE and decides whether
+  `qpbo-root` and `substitution-pruning` are built.
+- **QPBO.** On two-option PBQP the roof dual equals the local-polytope LP. So
+  QPBO only adds speed and persistent fixes, and only where d = 2 (for example
+  the PIC2011 Grid category). Dinic on the doubled graph is enough. This answers
+  open decision 7 of
+  [flows-and-cuts.md](../graph/background/flows-and-cuts.md): QPBO only if the
+  measurement shows binary instances matter.
+- **Fusion moves** (Lempitsky et al., TPAMI 2010) need no QPBO here. Restrict
+  each node to {aᵢ, bᵢ} with D7 assumptions and run exact search with a node
+  cap; this is fusion done as LNS. Two colourings that differ by a register
+  renaming may fuse badly, so the task measures that risk.
+- **LAP clique bound for the colouring core.** Per interference clique, take a
+  min-cost assignment of nodes to registers (capacity 1) or spill (unbounded),
+  using the `campion-graph` assignment workspace and forced-pair costs. It
+  dominates both the spill-count bound and the clique cut of de Givry and
+  Katsirelos. **D16 allows it** (user decision, 2026-11-11): such a bound may keep
+  a redundant global slot with its own residual in the Δ state. The certificate
+  is that state plus the slot's integral duals. The proof is a `pol` over clique
+  at-most-one constraints derived from ∞ edges.
+- **Bucket elimination** is a cheap exact path when the min-fill width × log₂ d
+  is small. RI and RII are bucket elimination of width ≤ 2.
+- **QAP** is a dense PBQP (user decision, 2026-11-11). QAPLIB and the Cost
+  Function Library `qaplib` directory are read as a PBQP benchmark source, and
+  there is no QAP family. Sewa et al.'s LAP-based alldifferent in toulbar2 beats
+  CP-SAT and CPLEX on QAPLIB (AAAI-26; cpkb
+  `2026-sewa-quadratic-assignment-problems-in-cost-function-n` and
+  `2026-sewa-singleton-node-consistency-for-quadratic-assignm`).
+- **Dropped.**
+  - AND/OR branch and bound: daoopt solved 1,812 of 2,564 instances against
+    toulbar2's 2,220 in Hurley et al. 2016, and toulbar2 took the top three
+    places at UAI 2022 MPE.
+  - Marginals and the partition function: they need f64, are #P-hard and cannot
+    be certified.
+  - Message passing beyond pbqp-095.
+
 ## Evaluation
 
 Every run records:

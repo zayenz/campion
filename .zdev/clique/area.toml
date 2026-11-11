@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "clique"
+title = "Clique, independent set and vertex cover"
+objective = "Add campion-clique, an exact maximum clique solver with VeriPB proof logging, plus independent set and vertex cover with kernelisation, as the second consumer of campion-proof."
+mode = "trunk"
+lifecycle = "open"

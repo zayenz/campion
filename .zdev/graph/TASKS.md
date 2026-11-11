@@ -2,9 +2,9 @@
 
 # Tasks: graph
 
-- Total: 36
-- Ready: 0
-- Blocked: 0
+- Total: 89
+- Ready: 22
+- Blocked: 31
 - Done: 36
 
 | ID | Task | State | Blocked by |
@@ -45,3 +45,56 @@
 | [graph-034](tasks/034-reach-directed-algorithms-from-c.md) | Reach directed algorithms from C++ | done | graph-026, graph-030 |
 | [graph-035](tasks/035-cross-check-against-networkx-and-scipy.md) | Cross-check against NetworkX and SciPy | done | graph-009, graph-017, graph-023, graph-026 |
 | [graph-036](tasks/036-rewrite-the-weighted-blossom-from-a-specification.md) | Rewrite the weighted blossom from a specification | done | graph-022 |
+| [graph-037](tasks/037-add-a-depth-first-search-event-visitor.md) | Add a depth-first search event visitor | ready | — |
+| [graph-038](tasks/038-add-bridges-cut-vertices-and-biconnected-components.md) | Add bridges, cut vertices and biconnected components | blocked | graph-037 |
+| [graph-039](tasks/039-add-a-union-find-with-rollback.md) | Add a union-find with rollback | ready | — |
+| [graph-040](tasks/040-add-k-tree-chordal-and-series-parallel-generators.md) | Add k-tree, chordal and series-parallel generators | ready | — |
+| [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | blocked | graph-040 |
+| [graph-042](tasks/042-add-greedy-colourings.md) | Add greedy colourings | blocked | graph-041 |
+| [graph-043](tasks/043-recognise-chordal-graphs.md) | Recognise chordal graphs | blocked | graph-041 |
+| [graph-044](tasks/044-add-min-fill-and-min-degree-tree-decompositions.md) | Add min-fill and min-degree tree decompositions | blocked | graph-043 |
+| [graph-045](tasks/045-read-and-write-pace-tree-decompositions.md) | Read and write PACE tree decompositions | blocked | graph-044 |
+| [graph-046](tasks/046-add-mcs-m-minimal-elimination-orders.md) | Add MCS-M minimal elimination orders | blocked | graph-044 |
+| [graph-047](tasks/047-promote-orders-colouring-and-decompositions-to-preview.md) | Promote orders, colouring and decompositions to preview | blocked | graph-041, graph-042, graph-043, graph-044 |
+| [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | blocked | graph-047 |
+| [graph-049](tasks/049-reach-orders-colouring-and-decompositions-from-c.md) | Reach orders, colouring and decompositions from C++ | blocked | graph-047 |
+| [graph-050](tasks/050-add-dominator-trees-with-a-low-high-certificate.md) | Add dominator trees with a low-high certificate | blocked | graph-037 |
+| [graph-051](tasks/051-solve-2-sat-over-strongly-connected-components.md) | Solve 2-SAT over strongly connected components | ready | — |
+| [graph-052](tasks/052-add-transitive-closure-and-reduction.md) | Add transitive closure and reduction | ready | — |
+| [graph-053](tasks/053-find-euler-trails-and-circuits.md) | Find Euler trails and circuits | ready | — |
+| [graph-054](tasks/054-promote-dominators-2-sat-and-euler-trails-to-preview.md) | Promote dominators, 2-SAT and Euler trails to preview | blocked | graph-050, graph-051, graph-053 |
+| [graph-055](tasks/055-reach-dominators-2-sat-and-euler-trails-from-python.md) | Reach dominators, 2-SAT and Euler trails from Python | blocked | graph-054 |
+| [graph-056](tasks/056-reach-dominators-2-sat-and-euler-trails-from-c.md) | Reach dominators, 2-SAT and Euler trails from C++ | blocked | graph-054 |
+| [graph-057](tasks/057-find-feasible-circulations-and-b-flows-with-lower-bounds.md) | Find feasible circulations and b-flows with lower bounds | blocked | flow-001 (flow: open) |
+| [graph-058](tasks/058-add-maximum-weight-closure-and-densest-subgraph-builders.md) | Add maximum-weight closure and densest subgraph builders | ready | — |
+| [graph-059](tasks/059-add-push-relabel-maximum-flow.md) | Add push-relabel maximum flow | ready | — |
+| [graph-060](tasks/060-add-the-hao-orlin-directed-global-minimum-cut.md) | Add the Hao-Orlin directed global minimum cut | blocked | graph-059 |
+| [graph-061](tasks/061-promote-circulation-push-relabel-and-hao-orlin-to-preview.md) | Promote circulation, push-relabel and Hao-Orlin to preview | blocked | graph-057, graph-059, graph-060 |
+| [graph-062](tasks/062-reach-circulation-push-relabel-and-hao-orlin-from-python.md) | Reach circulation, push-relabel and Hao-Orlin from Python | blocked | graph-061 |
+| [graph-063](tasks/063-reach-circulation-push-relabel-and-hao-orlin-from-c.md) | Reach circulation, push-relabel and Hao-Orlin from C++ | blocked | graph-061 |
+| [graph-064](tasks/064-give-the-assignment-solver-a-workspace-and-reoptimisation.md) | Give the assignment solver a workspace and reoptimisation | ready | — |
+| [graph-065](tasks/065-compute-forced-pair-assignment-costs.md) | Compute forced-pair assignment costs | blocked | graph-064 |
+| [graph-066](tasks/066-add-harder-assignment-instances-and-measure-jv-initialisatio.md) | Add harder assignment instances and measure JV initialisation | blocked | graph-064 |
+| [graph-067](tasks/067-add-bottleneck-assignment.md) | Add bottleneck assignment | ready | — |
+| [graph-068](tasks/068-add-k-best-assignments-by-murty-s-method.md) | Add k-best assignments by Murty's method | blocked | graph-065 |
+| [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | blocked | graph-066, graph-067, graph-068 |
+| [graph-070](tasks/070-reach-the-assignment-extensions-from-python.md) | Reach the assignment extensions from Python | blocked | graph-069 |
+| [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | blocked | graph-069 |
+| [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | blocked | graph-037 |
+| [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | blocked | graph-041 |
+| [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | ready | — |
+| [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | ready | — |
+| [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote planarity, maximal cliques and edge colouring to preview | blocked | graph-072, graph-073, graph-075 |
+| [graph-077](tasks/077-reach-planarity-maximal-cliques-and-edge-colouring-from-pyth.md) | Reach planarity, maximal cliques and edge colouring from Python | blocked | graph-076 |
+| [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach planarity, maximal cliques and edge colouring from C++ | blocked | graph-076 |
+| [graph-079](tasks/079-add-the-dulmage-mendelsohn-decomposition.md) | Add the Dulmage-Mendelsohn decomposition | ready | — |
+| [graph-080](tasks/080-add-vertex-cover-approximations.md) | Add vertex cover approximations | ready | — |
+| [graph-081](tasks/081-add-a-fundamental-cycle-basis.md) | Add a fundamental cycle basis | ready | — |
+| [graph-082](tasks/082-enumerate-simple-cycles-by-johnson-s-algorithm.md) | Enumerate simple cycles by Johnson's algorithm | ready | — |
+| [graph-083](tasks/083-add-a-greedy-feedback-arc-set.md) | Add a greedy feedback arc set | ready | — |
+| [graph-084](tasks/084-add-k-best-spanning-trees.md) | Add k-best spanning trees | ready | — |
+| [graph-085](tasks/085-add-k-best-arborescences.md) | Add k-best arborescences | ready | — |
+| [graph-086](tasks/086-add-the-1-tree-and-wilson-s-random-spanning-tree.md) | Add the 1-tree and Wilson's random spanning tree | ready | — |
+| [graph-087](tasks/087-add-lowest-common-ancestors-and-tree-isomorphism.md) | Add lowest common ancestors and tree isomorphism | ready | — |
+| [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add treewidth lower bounds | blocked | graph-041, graph-044 |
+| [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | ready | — |

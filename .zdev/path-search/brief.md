@@ -66,6 +66,38 @@ Contraction hierarchies were a likely exclusion in the research, as a routing
 engine rather than a solver. The user wants them, so that verdict no longer
 stands. The first version is static: changing weights means rebuilding.
 
+## Additions (2026-11-11)
+
+The roadmap note [roadmap-2026-11.md](../_notes/roadmap-2026-11.md), section 4,
+adds three groups to this crate:
+
+- **Minimum mean and minimum ratio cycle.** Howard's policy iteration, which
+  Dasdan et al. (DAC 1999) found fastest, with Karp's O(nm) algorithm as the
+  oracle. The certificate is a cycle of mean μ plus potentials showing that the
+  weights minus μ have no negative cycle, checked with the existing Bellman-Ford
+  checker. Ids `path-search.min_mean_cycle` and `path-search.min_ratio_cycle`.
+  Scheduling uses it for cyclic throughput bounds, and it gives parity with
+  Boost and LEMON.
+  - The exact rational mean stays in the library result. The run record holds
+    it rounded half-to-even to six decimal digits through the runner's
+    `digits` scaling, and manifest values come from Karp's oracle rounded the
+    same way (decided 2026-11-11).
+  - Ratio cycles take non-negative integer transit times, and every cycle must
+    have positive total transit; a zero-transit cycle is an error.
+- **Girth.** BFS from every node, with a shortest cycle as witness. A building
+  block with no registry entry.
+- **Point-to-point and alternatives, lower priority.** A* with a caller
+  heuristic, bidirectional Dijkstra, and Yen's k-shortest simple paths over
+  banned-edge masks. Ids `path-search.astar`, `path-search.bidirectional` and
+  `path-search.yen`. A* and bidirectional Dijkstra are checked against Dijkstra.
+  A* accepts consistent heuristics only, checks every arc before searching and
+  returns an error when one is not;
+  the command's default heuristic is zero.
+  Yen is checked against brute-force path enumeration.
+
+Eccentricity and diameter belong to the `network` area. The Chinese postman
+belongs to the `flow` area.
+
 ## Testing
 
 Broader regression coverage, as in the `graph` brief. Each algorithm tests

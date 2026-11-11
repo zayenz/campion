@@ -2,9 +2,9 @@
 
 # Tasks: path-search
 
-- Total: 8
-- Ready: 0
-- Blocked: 0
+- Total: 19
+- Ready: 4
+- Blocked: 7
 - Done: 8
 
 | ID | Task | State | Blocked by |
@@ -17,3 +17,14 @@
 | [path-search-006](tasks/006-promote-path-search-to-preview.md) | Promote path search to preview | done | path-search-001, path-search-002, path-search-003, path-search-004, path-search-005, graph-009 (graph: done) |
 | [path-search-007](tasks/007-reach-path-search-from-python.md) | Reach path search from Python | done | path-search-006, graph-029 (graph: done) |
 | [path-search-008](tasks/008-reach-path-search-from-c.md) | Reach path search from C++ | done | path-search-006, graph-030 (graph: done) |
+| [path-search-009](tasks/009-add-the-minimum-mean-cycle.md) | Add the minimum mean cycle | ready | — |
+| [path-search-010](tasks/010-add-the-minimum-ratio-cycle.md) | Add the minimum ratio cycle | blocked | path-search-009 |
+| [path-search-011](tasks/011-add-the-girth.md) | Add the girth | ready | — |
+| [path-search-012](tasks/012-add-a-and-bidirectional-dijkstra.md) | Add A* and bidirectional Dijkstra | ready | — |
+| [path-search-013](tasks/013-add-yen-s-k-shortest-simple-paths.md) | Add Yen's k shortest simple paths | ready | — |
+| [path-search-014](tasks/014-promote-the-cycle-solvers-to-preview.md) | Promote the cycle solvers to preview | blocked | path-search-009, path-search-010 |
+| [path-search-015](tasks/015-promote-a-bidirectional-dijkstra-and-yen-to-preview.md) | Promote A*, bidirectional Dijkstra and Yen to preview | blocked | path-search-012, path-search-013 |
+| [path-search-016](tasks/016-reach-the-cycle-solvers-from-python.md) | Reach the cycle solvers from Python | blocked | path-search-014 |
+| [path-search-017](tasks/017-reach-the-cycle-solvers-from-c.md) | Reach the cycle solvers from C++ | blocked | path-search-014 |
+| [path-search-018](tasks/018-reach-a-bidirectional-dijkstra-and-yen-from-python.md) | Reach A*, bidirectional Dijkstra and Yen from Python | blocked | path-search-015 |
+| [path-search-019](tasks/019-reach-a-bidirectional-dijkstra-and-yen-from-c.md) | Reach A*, bidirectional Dijkstra and Yen from C++ | blocked | path-search-015 |

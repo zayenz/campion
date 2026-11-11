@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "stable-matching"
+title = "Stable matching"
+objective = "Add campion-stable-matching with Gale-Shapley for stable marriage and hospitals/residents, Irving's stable roommates and optimal stable matchings over the rotation poset."
+mode = "trunk"
+lifecycle = "open"

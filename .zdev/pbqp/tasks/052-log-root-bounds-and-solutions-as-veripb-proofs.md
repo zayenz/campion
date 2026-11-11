@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "high"
 slice = "proofs"
-blocked_by = ["pbqp-050"]
+blocked_by = ["pbqp-050", "clique-004"]
 +++
 # Log root bounds and solutions as VeriPB proofs
 
@@ -18,7 +18,7 @@ An i64 exact solve in proof mode writes an OPB file and a VeriPB proof that logs
 
 ## Context
 
-D19 in `brief.md` settles each step: a Δ-certificate is one `pol` combination proving objective ≥ c₀, intermediate EPTs need no logging, UB pruning uses `soli` and `pol` then `rup`, and RI is an EPT. In proof mode a warm start must be a solution and assumptions are unit constraints. [primal-and-proofs.md](../background/primal-and-proofs.md) Q2 gives the identity behind the `pol` and how removed options are handled: ∞ removals follow by RUP from the marginals, and bound removals by `pol` and `rup`. D3 normalisation becomes the first checked step. The root certificate exists today: `Certificate` in `crates/campion-pbqp/src/certificate.rs`, taken in `exact.rs` through `root_certificate`. Prune reasons are typed in `crates/campion-pbqp/src/working/explanation.rs`, and kernel events are in `working/events.rs`. The RN seed and warm start reach the incumbent in `search/incumbent.rs`. Use the first VeriPB evidence of the veripb-questions task if it has landed. Read the [proofs slice](../slices/proofs.md).
+D19 in `brief.md` settles each step: a Δ-certificate is one `pol` combination proving objective ≥ c₀, intermediate EPTs need no logging, UB pruning uses `soli` and `pol` then `rup`, and RI is an EPT. In proof mode a warm start must be a solution and assumptions are unit constraints. [primal-and-proofs.md](../background/primal-and-proofs.md) Q2 gives the identity behind the `pol` and how removed options are handled: ∞ removals follow by RUP from the marginals, and bound removals by `pol` and `rup`. D3 normalisation becomes the first checked step. The root certificate exists today: `Certificate` in `crates/campion-pbqp/src/certificate.rs`, taken in `exact.rs` through `root_certificate`. Prune reasons are typed in `crates/campion-pbqp/src/working/explanation.rs`, and kernel events are in `working/events.rs`. The RN seed and warm start reach the incumbent in `search/incumbent.rs`. Use the first VeriPB evidence of the veripb-questions task if it has landed. Read the [proofs slice](../slices/proofs.md). The family-free `rup`, `pol` and `red` writers come from clique-004 in `campion-proof` (`.zdev/clique/brief.md`, "Proofs"); use and extend that API rather than writing PBQP-specific ones.
 
 ## Boundaries
 

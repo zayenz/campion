@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "network"
+title = "Network analysis"
+objective = "Add exact, checkable network analysis: graph features and k-truss in campion-graph, and distances, betweenness, PageRank and Leiden communities in a new campion-network family."
+mode = "trunk"
+lifecycle = "open"

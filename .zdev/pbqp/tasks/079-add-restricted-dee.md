@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "normal"
 slice = "search"
-blocked_by = ["pbqp-053", "pbqp-078"]
+blocked_by = ["pbqp-053", "pbqp-078", "pbqp-097"]
 +++
 # Add restricted DEE
 
@@ -18,7 +18,7 @@ The engine can remove dominated options by restricted dead-end elimination as a 
 
 ## Context
 
-D16 in `brief.md` places DEE after AC* and its variants in the priority classes and names restricted DEE (DEEr) as the next bound step after EDAC; [propagation-and-bounds.md](../background/propagation-and-bounds.md) §3 (The S5 path) notes its gains are largest on large domains (de Givry et al. 2013). The gap study found DEE gave at most about 2× once EDAC was on (D16, Measured after S2). Removals carry the dominance prune reason that D19 reserves, with the witness option. Classes live in `crates/campion-pbqp/src/propagation.rs` and `propagation/`; follow pbqp-040 and pbqp-041 for a new class, its configuration field, property checks and a benchmark-only id. Read the [search slice](../slices/search.md).
+D16 in `brief.md` places DEE after AC* and its variants in the priority classes and names restricted DEE (DEEr) as the next bound step after EDAC; [propagation-and-bounds.md](../background/propagation-and-bounds.md) §3 (The S5 path) notes its gains are largest on large domains (de Givry et al. 2013). The gap study found DEE gave at most about 2× once EDAC was on (D16, Measured after S2). Removals carry the dominance prune reason that D19 reserves, with the witness option. Classes live in `crates/campion-pbqp/src/propagation.rs` and `propagation/`; follow pbqp-040 and pbqp-041 for a new class, its configuration field, property checks and a benchmark-only id. Read the [search slice](../slices/search.md). pbqp-097 first measures how much partial optimality outside the tree (persistency, DEE) can add, so this task can use its result.
 
 ## Boundaries
 
