@@ -2,9 +2,9 @@
 
 # Tasks: pbqp
 
-- Total: 46
-- Ready: 0
-- Blocked: 0
+- Total: 96
+- Ready: 2
+- Blocked: 48
 - Done: 46
 
 | ID | Task | Slice | State | Blocked by |
@@ -55,3 +55,53 @@
 | [pbqp-044](tasks/044-run-the-compiler-track-from-the-harness.md) | Run the compiler track from the harness | compiler-corpus | done | pbqp-043, pbqp-038 |
 | [pbqp-045](tasks/045-measure-orderings-consistencies-and-rii-on-mid-sized-and-com.md) | Measure orderings, consistencies and RII on mid-sized and compiler instances | bounds | done | pbqp-039, pbqp-041, pbqp-044 |
 | [pbqp-046](tasks/046-promote-the-chosen-exact-configuration.md) | Promote the chosen exact configuration | bounds | done | pbqp-045 |
+| [pbqp-047](tasks/047-reuse-residual-full-supports-in-dac-and-eac.md) | Reuse residual full supports in DAC and EAC | perf | ready | — |
+| [pbqp-048](tasks/048-make-hard-propagation-cheaper.md) | Make hard propagation cheaper | perf | ready | — |
+| [pbqp-049](tasks/049-record-the-per-node-gain-of-the-speed-ups.md) | Record the per-node gain of the speed-ups | perf | blocked | pbqp-047, pbqp-048 |
+| [pbqp-050](tasks/050-encode-pbqp-instances-as-opb-and-make-veripb-available.md) | Encode PBQP instances as OPB and make VeriPB available | proofs | blocked | pbqp-049 |
+| [pbqp-051](tasks/051-answer-the-open-veripb-questions.md) | Answer the open VeriPB questions | proofs | blocked | pbqp-050 |
+| [pbqp-052](tasks/052-log-root-bounds-and-solutions-as-veripb-proofs.md) | Log root bounds and solutions as VeriPB proofs | proofs | blocked | pbqp-050 |
+| [pbqp-053](tasks/053-log-dfs-branch-and-bound-proofs.md) | Log DFS branch-and-bound proofs | proofs | blocked | pbqp-052 |
+| [pbqp-054](tasks/054-measure-proof-overhead-and-cakepb-checking.md) | Measure proof overhead | proofs | blocked | pbqp-053 |
+| [pbqp-055](tasks/055-log-red-proofs-for-rii.md) | Log red proofs for RII | proofs | blocked | pbqp-053, pbqp-051 |
+| [pbqp-056](tasks/056-log-red-proofs-for-rm.md) | Log red proofs for RM | proofs | blocked | pbqp-055 |
+| [pbqp-057](tasks/057-expose-proof-logging-in-python-and-c.md) | Expose proof logging in Python and C++ | proofs | blocked | pbqp-053 |
+| [pbqp-058](tasks/058-rerun-the-restoration-comparison-before-hbfs.md) | Rerun the restoration comparison before HBFS | parallel | blocked | pbqp-049, pbqp-056, pbqp-054, pbqp-057 |
+| [pbqp-059](tasks/059-add-sequential-hbfs.md) | Add sequential HBFS | parallel | blocked | pbqp-058, pbqp-053 |
+| [pbqp-060](tasks/060-log-proofs-for-sequential-hbfs.md) | Log proofs for sequential HBFS | parallel | blocked | pbqp-059 |
+| [pbqp-061](tasks/061-add-a-restart-policy-to-dfs.md) | Add a restart policy to DFS | parallel | blocked | pbqp-053, pbqp-056, pbqp-054, pbqp-057 |
+| [pbqp-062](tasks/062-measure-hbfs-and-restarts-across-orderings.md) | Measure HBFS and restarts across orderings | parallel | blocked | pbqp-059, pbqp-061 |
+| [pbqp-063](tasks/063-run-a-portfolio-of-workers-sharing-the-incumbent.md) | Run a portfolio of workers sharing the incumbent | parallel | blocked | pbqp-059, pbqp-061 |
+| [pbqp-064](tasks/064-decide-how-a-live-search-takes-in-shared-root-removals.md) | Decide how a live search takes in shared root removals | parallel | blocked | pbqp-063 |
+| [pbqp-065](tasks/065-run-hbfs-in-parallel-with-the-open-list-as-the-work-pool.md) | Run HBFS in parallel with the open list as the work pool | parallel | blocked | pbqp-063 |
+| [pbqp-066](tasks/066-add-deterministic-parallel-hbfs-by-bulk-synchronous-rounds.md) | Add deterministic parallel HBFS by bulk-synchronous rounds | parallel | blocked | pbqp-065 |
+| [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | blocked | pbqp-062, pbqp-066 |
+| [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064 |
+| [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | blocked | pbqp-068 |
+| [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Add a min-fill elimination order and tree decomposition to campion-graph | primal | blocked | pbqp-068 |
+| [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | blocked | pbqp-069 |
+| [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | blocked | pbqp-071 |
+| [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | blocked | pbqp-053, pbqp-068 |
+| [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | blocked | pbqp-070, pbqp-073, pbqp-071 |
+| [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | blocked | pbqp-069 |
+| [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | blocked | pbqp-072, pbqp-074, pbqp-063 |
+| [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | blocked | pbqp-076, pbqp-075 |
+| [pbqp-078](tasks/078-promote-the-chosen-primal-configurations.md) | Promote the chosen primal configurations | primal | blocked | pbqp-077 |
+| [pbqp-079](tasks/079-add-restricted-dee.md) | Add restricted DEE | search | blocked | pbqp-053, pbqp-078 |
+| [pbqp-080](tasks/080-log-dominance-proofs-for-dee.md) | Log dominance proofs for DEE | search | blocked | pbqp-079 |
+| [pbqp-081](tasks/081-add-vac-at-the-root-on-a-scaled-instance.md) | Add VACε at the root on a scaled instance | search | blocked | pbqp-053, pbqp-078 |
+| [pbqp-082](tasks/082-extend-vac-reversibly-to-a-depth-limit.md) | Extend VACε reversibly to a depth limit | search | blocked | pbqp-081 |
+| [pbqp-083](tasks/083-log-proofs-for-vac.md) | Log proofs for VACε | search | blocked | pbqp-082 |
+| [pbqp-084](tasks/084-evaluate-vac-based-branching-and-rasps-upper-bounds.md) | Evaluate VAC-based branching and RASPS upper bounds | search | blocked | pbqp-083 |
+| [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | blocked | pbqp-053, pbqp-078 |
+| [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | blocked | pbqp-053, pbqp-078 |
+| [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | blocked | pbqp-053, pbqp-070, pbqp-078 |
+| [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure whether reductions fragment the graph during search | search | blocked | pbqp-053, pbqp-078 |
+| [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b bounds against toulbar2 | search | blocked | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-087, pbqp-088 |
+| [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
+| [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090 |
+| [pbqp-092](tasks/092-research-merging-parallel-veripb-proofs.md) | Research merging parallel VeriPB proofs | later | blocked | pbqp-060, pbqp-065, pbqp-090 |
+| [pbqp-093](tasks/093-read-opengm-order-2-hdf5-instances-in-rust.md) | Read OpenGM order-2 HDF5 instances in Rust | later | blocked | pbqp-049, pbqp-090 |
+| [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | blocked | pbqp-090 |
+| [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Measure TRW-S or LP bounds at the root | later | blocked | pbqp-081, pbqp-090 |
+| [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | blocked | pbqp-049, pbqp-090 |

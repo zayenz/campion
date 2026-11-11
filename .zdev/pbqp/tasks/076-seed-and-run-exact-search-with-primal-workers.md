@@ -1,0 +1,37 @@
++++
+schema_version = 1
+id = "pbqp-076"
+key = "primal-workers"
+area = "pbqp"
+status = "open"
+complexity = "advanced"
+afk = true
+priority = "normal"
+slice = "primal"
+blocked_by = ["pbqp-072", "pbqp-074", "pbqp-063"]
++++
+# Seed and run exact search with primal workers
+
+## Outcome
+
+Exact configurations can seed their upper bound with local search after RN, and portfolio worker lists can include local-search and LNS workers that share the incumbent with branch and bound.
+
+## Context
+
+D10 and D12 in `brief.md` say local search and LNS share the incumbent with branch and bound: B&B solutions seed them and theirs tighten the B&B bound, and a primal portfolio member is just a configuration ([primal-and-proofs.md](../background/primal-and-proofs.md), Recommended basic S4 plan, step 3). `exact::Config::seed` takes an RN configuration today (`exact.rs`). The portfolio task's worker list has a text form; add worker kinds for local search and LNS. [portfolio-lessons.md](../background/portfolio-lessons.md) §2 notes the incumbent's assignment must be cheap to read as the LNS source, and that an LNS worker may keep a small elite pool. In sequential proof mode a seed is a solution logged with `soli` (D19).
+
+## Boundaries
+
+- Primal workers only offer solutions; only complete search workers can prove optimality (D12).
+- Proof mode accepts the local-search seed in sequential solves and keeps refusing multi-worker lists.
+
+## Done when
+
+- [ ] An exact configuration can name a local-search seed, and VeriPB accepts proofs of a seeded sequential solve on the brute-forceable fixtures.
+- [ ] Portfolio worker lists accept local-search and LNS workers, and a benchmark-only list combining them with the default branch and bound is named.
+- [ ] The exact-search oracle checks cover the seeded configuration and the list, and manifests run them on the gap and compiler manifests.
+
+## Validation
+
+- Run `just check`.
+- Run `just bench` on the new manifests from a clean checkout, on the M1 Max with one run at a time.

@@ -231,7 +231,9 @@ Eliminated nodes are restored by backpropagation at leaves.
   and pairwise UAI. Writers: `.pbqp`, `.wcsp` and `.cfn`, so toulbar2 can run
   the same instances.
 - The runner adapter reads every format the crate reads, not only `.pbqp`.
-- OpenGM hdf5 is deferred to S7.
+- OpenGM hdf5 is deferred to S7. It is read directly by a Rust reader, which
+  makes libhdf5 a system build dependency of the library and the wheels
+  (user decision, 2026-11-10).
 
 The format is specified in `crates/campion-pbqp/formats/pbqp.md`.
 
@@ -414,12 +416,14 @@ S1 onwards.
 **Order (settled 2026-11-10).** Stage labels name content, not order, and
 keep their meaning in earlier records. After S2 the order is:
 
-1. S5a and S0c together;
-2. S6;
-3. S3;
-4. S4;
-5. S5b;
-6. S7.
+1. S5a and S0c together (done);
+2. the per-node speed-ups that the S5a profile found (2026-11-10): residual
+   full supports in DAC and EAC, and cheaper hard propagation;
+3. S6;
+4. S3;
+5. S4;
+6. S5b;
+7. S7.
 
 The reasons:
 
@@ -447,11 +451,11 @@ after it is promoted.
 | S0c: compiler corpus | A pipeline that dumps PBQP graphs from a debug LLVM build (`-regalloc=pbqp -pbqp-dump-graphs`) over the LLVM test-suite and other open-source code, never SPEC; a separate corpus data repository with release assets and a checksummed manifest recording each program's provenance and licence (D11, question 5); a campion manifest that fetches a compiler-track subset | The compiler track runs from the harness on dumped instances, and the default-ordering comparison in S5a uses them |
 | S1: working state, reductions and heuristic *(done)* | Working state (D4, D15): parallel-edge merge, matrix metadata and ∞ masks, adjacency with orientation, the EPT kernel, the trail with mark/undo and typed observer events (D19). R0, RE, RI, RII and RM as kernel operations; early- and late-decision RN with pluggable selection; backpropagation; benchmark harness v1; promotion to preview; minimal Python and C++ bindings (build, solve, result) | Every reduction preserves the optimum against brute force; undo restores the state exactly; heuristic quality is measured against the LLVM-style configuration on generated instances (instances dumped from LLVM follow with S0c); the bindings run a solve; met on generated instances |
 | S2: exact core *(done)* | The propagation engine (D16): hard ∞ propagation, NC with UB buckets, AC* with residual supports, staged deterministic queues. On-the-fly R0, RE and RI, with RII behind a flag. Decisions and `SearchState` with batched replay (D17); DFS branch and bound with d-way and binary branching; Δ certificates (Rust results only; bindings report the lower bound); anytime callbacks; assumptions and warm start; plug-in traits (D5, D6); toulbar2 cross-check; promotion to preview | Optima match brute force and toulbar2 on both tracks' small and medium instances; certificates check; replay is deterministic and sound (D18); first gap-to-toulbar2 baseline recorded; met on the generated and small public instances, with the compiler track's medium instances waiting on S0c |
-| S5a: ordering and soft arc consistency | Conflict-weighted variable ordering (dom/wdeg, last-conflict); a DAC order and FDAC; EDAC with an iteration budget; the default ordering chosen by measurement on both tracks (D17); a per-node profile after EDAC, since per-node cost is the remaining 1.3–4× factor | The gap study rerun after each step shows the gap closing on the pairwise track; optima and certificates still check |
-| S6: proof logging | Two steps, for sequential DFS (D19). First: the local-polytope OPB encoding and VeriPB logging of Δ certificates, UB pruning, backtracking and RI, with proof mode refusing RII and RM. Then: `red` proofs for RII and RM eliminations (question 11). From here on each new feature lands with its proof step (D9) | Proofs check with VeriPB on the benchmark subset after each step; overhead measured; checking the elaborated proofs with CakePB is measured but not required |
-| S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check |
-| S4: primal side | Descent and tabu on gain vectors; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks |
-| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; experimental CABS/DP search with boundary state keys (D17); component decomposition if reductions fragment the graph | Measured gap closure against toulbar2 on the pairwise track |
+| S5a: ordering and soft arc consistency *(done)* | Conflict-weighted variable ordering (dom/wdeg, last-conflict); a DAC order and FDAC; EDAC with an iteration budget; the default ordering chosen by measurement on both tracks (D17); a per-node profile after EDAC, since per-node cost is the remaining 1.3–4× factor | The gap study rerun after each step shows the gap closing on the pairwise track; optima and certificates still check; met, with `pbqp.dfs_bab_wdeg_edac` the default. Its profile led to the per-node speed-ups scheduled before S6 |
+| S6: proof logging | Two steps, for sequential DFS (D19). First: the local-polytope OPB encoding and VeriPB logging of Δ certificates, UB pruning, backtracking and RI, with proof mode refusing RII and RM. Then: `red` proofs for RII and RM eliminations (question 11). From here on each new feature lands with its proof step (D9) | Proofs check with VeriPB on the benchmark subset after each step; overhead measured. VeriPB is the only checker needed; CakePB is out of scope (user, 2026-11-11) |
+| S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; a DFS restart policy for ordering robustness; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check |
+| S4: primal side | Anytime traces and primal-integral recording in the harness; descent and tabu on gain vectors; the D7 discrepancy limit; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks |
+| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; experimental CABS/DP search with boundary state keys (D17); component decomposition if reductions fragment the graph; from question 15, handling of interchangeable options and a stronger lower bound on the colouring core of flat register-allocation instances | Measured gap closure against toulbar2 on the pairwise track |
 | S7: later | DFS work stealing by path replay (delayed from S3); listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
 
 ### D15. Views: adapt at compile time, materialise the rest
@@ -768,8 +772,9 @@ Each solver step is justified as follows:
 S6 starts with sequential DFS, in two steps (settled 2026-11-10). The first
 logs everything that needs only `pol`, `soli` and RUP: Δ-certificates, UB
 pruning, backtracking and RI, while proof mode refuses RII and RM. The second
-adds the `red` proofs for RII and RM. VeriPB is the required checker; CakePB
-on `veripb --elaborate` output is measured. No published method merges
+adds the `red` proofs for RII and RM. VeriPB is the only checker we need. CakePB
+shows that verified checking exists, but it is out of scope (user,
+2026-11-11). No published method merges
 parallel VeriPB proofs, so that is S7 research.
 
 Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q1–Q3.
@@ -864,7 +869,8 @@ These are assumptions about the work on `plan/structure` and
 6. **State restoration.** Settled on 2026-11-09 in D17, after the study in
    [state-restoration.md](background/state-restoration.md). Rerun its
    comparison when EDAC or VAC lands, on real corpora, and before the
-   frontier work.
+   frontier work. Scheduled after the per-node speed-ups and before
+   sequential HBFS (2026-11-10).
 7. **i64 details.** Settled in D2.
 8. **f64 bound tolerance.** Settled on 2026-11-08: an f64 solve prunes only
    when a bound reaches UB + ε·max(1, |UB|), where ε is a solver parameter
@@ -881,7 +887,7 @@ These are assumptions about the work on `plan/structure` and
     - whether RUP alone derives the RII triangle marginals;
     - OPB size on ProteinDesign- and CELAR-sized domains, and whether
       pure-constraint edges should use a sparser per-edge encoding;
-    - whether VeriPB and CakePB accept the coefficient sizes we need.
+    - whether VeriPB accepts the coefficient sizes we need.
 12. **toulbar2 in CI.** Answered by pbqp-028: pytoulbar2 1.4.0.1 installs
     unattended from wheels on macOS arm64 and Linux x86_64 and aarch64, and
     the passing set takes about 6 s. The cross-check is still the opt-in

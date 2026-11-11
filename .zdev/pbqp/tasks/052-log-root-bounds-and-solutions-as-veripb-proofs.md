@@ -1,0 +1,40 @@
++++
+schema_version = 1
+id = "pbqp-052"
+key = "proof-root"
+area = "pbqp"
+status = "open"
+complexity = "advanced"
+afk = true
+priority = "high"
+slice = "proofs"
+blocked_by = ["pbqp-050"]
++++
+# Log root bounds and solutions as VeriPB proofs
+
+## Outcome
+
+An i64 exact solve in proof mode writes an OPB file and a VeriPB proof that logs every incumbent with `soli`, justifies normalisation, root prunes and the root Δ-certificate, and concludes the root lower bound and the incumbent's cost, and VeriPB accepts it.
+
+## Context
+
+D19 in `brief.md` settles each step: a Δ-certificate is one `pol` combination proving objective ≥ c₀, intermediate EPTs need no logging, UB pruning uses `soli` and `pol` then `rup`, and RI is an EPT. In proof mode a warm start must be a solution and assumptions are unit constraints. [primal-and-proofs.md](../background/primal-and-proofs.md) Q2 gives the identity behind the `pol` and how removed options are handled: ∞ removals follow by RUP from the marginals, and bound removals by `pol` and `rup`. D3 normalisation becomes the first checked step. The root certificate exists today: `Certificate` in `crates/campion-pbqp/src/certificate.rs`, taken in `exact.rs` through `root_certificate`. Prune reasons are typed in `crates/campion-pbqp/src/working/explanation.rs`, and kernel events are in `working/events.rs`. The RN seed and warm start reach the incumbent in `search/incumbent.rs`. Use the first VeriPB evidence of the veripb-questions task if it has landed. Read the [proofs slice](../slices/proofs.md).
+
+## Boundaries
+
+- Proof mode is opt-in, behind campion-pbqp's `proof` feature; a solve without it pays nothing (D19 observer).
+- Proof mode refuses f64, RII and RM, and any configuration or input it cannot justify, with a typed error rather than a wrong proof.
+- The proof concludes nothing stronger than the root bound and the incumbent; search steps are the next task.
+
+## Done when
+
+- [ ] Exact solve accepts a proof destination for i64, and `campion pbqp solve` can write the OPB and proof files.
+- [ ] The proof logs each incumbent, including an RN seed or warm start, with `soli`, and justifies the root's removed options and its Δ-certificate, ending in a `conclusion BOUNDS` of the root bound and the incumbent's cost in the caller's scale.
+- [ ] Solving with RII, RM, f64 or another unsupported feature in proof mode returns the typed error, and tests cover it.
+- [ ] Tier-1 tests write proofs on brute-forceable generated instances with assumptions, negative costs and ∞ entries, and a tier-2 check runs VeriPB on them and on the gap manifest's small instances with every proof accepted.
+- [ ] A `just` recipe solves each instance of a manifest in proof mode and runs VeriPB on the result, reporting accepted, rejected and timed-out proofs, and a benchmark-subset manifest for proofs exists.
+
+## Validation
+
+- Run `just check`.
+- Run the proof-check recipe on the new manifest.
