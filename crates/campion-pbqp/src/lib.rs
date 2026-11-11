@@ -46,8 +46,8 @@
 //! UAI files and converts their probabilities to costs.
 //!
 //! The `proof` feature adds the `proof` module, which writes an `i64`
-//! instance as an OPB model in the local-polytope encoding, for checking proofs
-//! with VeriPB.
+//! instance as an OPB model in the local-polytope encoding and runs the exact
+//! solver with a VeriPB proof of its bounds.
 //!
 //! The `runner` feature adds the `runner` module, whose adapter runs the
 //! brute-force solver through `campion-runner`.

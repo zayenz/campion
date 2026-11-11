@@ -32,7 +32,7 @@ use campion_core::{
     Cost, Limits, Outcome as SolveOutcome, Report, Solution as CoreSolution, SolutionChecker, Statistics,
 };
 
-use super::events::{SearchEvent, SearchEventKind, SearchObserver};
+use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
 use super::{Checkpoint, Decision, Outcome, SearchState, Settings};
@@ -40,7 +40,7 @@ use crate::certificate::Certificate;
 use crate::exact::{Branching, ExactCost, Solved};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::Stop;
-use crate::working::WorkerId;
+use crate::working::{Observer, WorkerId};
 
 /// The worker of a sequential search.
 const WORKER: WorkerId = WorkerId(0);
@@ -65,8 +65,12 @@ pub(crate) struct Budget {
 /// Runs DFS branch and bound on `instance` under `assumptions` within
 /// `budget`, and returns the result, whose solution is the incumbent's.
 /// `order` picks the node to branch on and learns from each failed branch,
-/// and every search event goes to `observer`.
-pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>>(
+/// every kernel event goes to `kernel` and every search event to `observer`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate service of the search; a struct would only regroup them"
+)]
+pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>>(
     instance: &'a Instance<C>,
     setup: Setup,
     order: S,
@@ -74,9 +78,10 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>>(
     budget: Budget,
     view: &mut IncumbentView<'a, C>,
     observer: &mut O,
+    kernel: K,
 ) -> Solved<C> {
     let mut search = Dfs {
-        state: SearchState::new(instance, setup.settings, assumptions),
+        state: SearchState::with_observer(instance, setup.settings, WORKER, kernel, assumptions),
         view,
         observer,
         order,
@@ -199,8 +204,8 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
 }
 
 /// One search, with the services it reports to.
-struct Dfs<'s, 'a, C, S, O> {
-    state: SearchState<'a, C>,
+struct Dfs<'s, 'a, C, S, O, K> {
+    state: SearchState<'a, C, K>,
     view: &'s mut IncumbentView<'a, C>,
     observer: &'s mut O,
     order: S,
@@ -260,7 +265,7 @@ impl<C: Cost> Frame<C> {
     }
 }
 
-impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> {
+impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '_, C, S, O, K> {
     /// Propagates the root, then explores until every region is closed or
     /// abandoned or a limit or the observer stops the search. Returns how it ended and the
     /// root certificate.
@@ -270,10 +275,15 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> {
         }
         // The root always reaches its fixpoint, so it can be checkpointed and
         // gives the strongest root bound and certificate.
-        let root = self.propagate(Stop::AtFixpoint);
+        let root = match self.propagate(Stop::AtFixpoint) {
+            Outcome::Stable => RootOutcome::Stable,
+            Outcome::Failed { .. } => RootOutcome::Failed,
+            Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
+        };
+        self.observer.observe_root(root);
         let certificate = C::root_certificate(self.state.graph());
         match root {
-            Outcome::Stable => {
+            RootOutcome::Stable => {
                 // The certificate holds the root baseline, and search never
                 // undoes past the root, so its history goes before the root
                 // checkpoint.
@@ -282,8 +292,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>> Dfs<'_, '_, C, S, O> {
                     .expect("a stable root holds only its assumptions");
                 self.expand();
             }
-            Outcome::Failed { .. } => self.emit_fail(),
-            Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
+            RootOutcome::Failed => self.emit_fail(),
         }
         self.report_lower_bound();
         while self.close_exhausted_frames() {

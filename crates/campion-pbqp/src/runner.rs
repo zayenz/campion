@@ -13,7 +13,13 @@
 //! ```
 
 use std::collections::BTreeMap;
+#[cfg(feature = "proof")]
+use std::fs::{self, File};
+#[cfg(feature = "proof")]
+use std::io::BufWriter;
 use std::marker::PhantomData;
+#[cfg(feature = "proof")]
+use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Report};
 use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo};
@@ -186,6 +192,106 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
         };
         Ok(exact::solve(instance, self.config, &inputs)?.report)
     }
+}
+
+/// Runs [`proof::solve_exact`](crate::proof::solve_exact) with `i64` costs
+/// under a named exact configuration, and writes the OPB model and the VeriPB
+/// proof to two files. It reads the formats that [`BruteForce`] reads, and a
+/// run passes its limits to the search and gives no assumptions or warm
+/// start.
+///
+/// The two paths must name different files. They are created only after the
+/// instance has been read, and if the solve then fails, the adapter removes
+/// the files it created, since they hold no proof. Destinations it never
+/// created are left untouched, so the caller removes nothing.
+#[cfg(feature = "proof")]
+#[derive(Debug, Clone)]
+pub struct ProvedExact {
+    exact: Exact<i64>,
+    opb: PathBuf,
+    proof: PathBuf,
+}
+
+#[cfg(feature = "proof")]
+impl ProvedExact {
+    /// Runs `exact`'s configuration, writing the model to `opb` and the proof
+    /// to `proof`.
+    pub fn new(exact: Exact<i64>, opb: impl Into<PathBuf>, proof: impl Into<PathBuf>) -> Self {
+        Self {
+            exact,
+            opb: opb.into(),
+            proof: proof.into(),
+        }
+    }
+}
+
+#[cfg(feature = "proof")]
+impl Adapter for ProvedExact {
+    type Instance = Instance<i64>;
+    type Cost = i64;
+    type Assignment = Assignment;
+
+    fn solver(&self) -> SolverInfo {
+        self.exact.solver()
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<i64>, FamilyError> {
+        read(format, bytes)
+    }
+
+    fn digits(&self, instance: &Instance<i64>) -> u32 {
+        instance.digits()
+    }
+
+    /// Creates the two files only once the instance has been read, and
+    /// removes them if the solve fails, since what they hold is then no proof.
+    /// Files that were never created are left alone.
+    fn solve(&self, instance: &Instance<i64>, limits: Limits) -> Result<Report<i64, Assignment>, FamilyError> {
+        if same_destination(&self.opb, &self.proof) {
+            return Err(format!(
+                "the model and the proof need different files, not {}",
+                self.opb.display()
+            )
+            .into());
+        }
+        let opb = create(&self.opb)?;
+        let proof = create(&self.proof).inspect_err(|_| remove(&[&self.opb]))?;
+        let inputs = Inputs {
+            limits,
+            ..Inputs::default()
+        };
+        crate::proof::solve_exact(instance, self.exact.config, &inputs, opb, proof)
+            .map(|solved| solved.report)
+            .map_err(|error| {
+                remove(&[&self.opb, &self.proof]);
+                error.into()
+            })
+    }
+}
+
+#[cfg(feature = "proof")]
+fn create(path: &Path) -> Result<BufWriter<File>, String> {
+    File::create(path)
+        .map(BufWriter::new)
+        .map_err(|error| format!("cannot create {}: {error}", path.display()))
+}
+
+#[cfg(feature = "proof")]
+fn remove(paths: &[&Path]) {
+    for path in paths {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Returns whether two paths name the same file: equal as written, or, when
+/// both exist, after resolving links and relative parts.
+#[cfg(feature = "proof")]
+fn same_destination(first: &Path, second: &Path) -> bool {
+    first == second
+        || matches!(
+            (fs::canonicalize(first), fs::canonicalize(second)),
+            (Ok(first), Ok(second)) if first == second
+        )
 }
 
 /// Reads an instance in any format the crate reads, each reader keeping its

@@ -1,0 +1,98 @@
+# Instances for `just proof-check`, which solves each with proof logging and
+# checks every proof with VeriPB.
+#
+# Five public instances of benchmarks/pbqp-gap.toml, whose sources, checksums and
+# optima are copied from there, and four generated instances of
+# benchmarks/pbqp-dfs-bab.toml, one per generator, copied likewise. The
+# solver is the default of `campion pbqp solve`, which logs a proof. A proof
+# covers the root and every solution, so a run that stops at the limit still
+# writes a proof that VeriPB must accept.
+
+solver = "pbqp.dfs_bab_wdeg_edac"
+time_limit_seconds = 60
+
+[[instance]]
+name = "warehouse.wcsp"
+sha256 = "4d821b95c20538ca416b7701fb4fa74117af8da69e7e5eea9b4cd163dca6ecd4"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/warehouse.wcsp" }
+known = { optimum = "328" }
+
+[[instance]]
+name = "example.wcsp"
+sha256 = "f97d78b32c2d7c630cf32dca9324dd1de950decaae072f9d2bf4005a147e0772"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/example.wcsp" }
+known = { optimum = "27" }
+
+[[instance]]
+name = "smallLibfirmGraph.json"
+sha256 = "a32ef387cfd35dcc896cbbbbff39b8be89c1043f664611a3fdf08bb6fa0157f3"
+source = { url = "https://raw.githubusercontent.com/Maxopoly/pbqp-papa/b50d87a070d89dedf8f1cd544c0dd1a711a810d5/test/testData/smallLibfirmGraph.json" }
+known = { optimum = "0" }
+
+[[instance]]
+name = "problematic.json"
+sha256 = "e1dc6625be37408f097092e4717e6af33b12b37fe14f10d1a9420c4701a63f0b"
+source = { url = "https://raw.githubusercontent.com/Maxopoly/pbqp-papa/b50d87a070d89dedf8f1cd544c0dd1a711a810d5/test/testData/problematic.json" }
+known = { optimum = "0" }
+
+[[instance]]
+name = "CELAR6-SUB0.wcsp"
+sha256 = "ac7e295bc2a917e73de3727a96ffb642c05b4e256acebd330bae75605a613dd7"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR6-SUB0.wcsp" }
+known = { optimum = "159" }
+
+[[instance]]
+name = "regalloc-10-1.pbqp"
+sha256 = "09ab8521e47b155a801d4084c39388c4094048f800bac7aad241edd1c1197eea"
+known = { optimum = "2" }
+
+[instance.source.regalloc]
+seed = 1
+nodes = 10
+program_points = 16
+max_live_range = 6
+registers = 2
+single_percent = 50
+remat_percent = 30
+coalesce_percent = 20
+max_cost = 100
+
+[[instance]]
+name = "uniform-16-1.pbqp"
+sha256 = "632b4ca9fb09818cab0dae0f5e5096bdf239eae11171da4f02d10155aa5865e7"
+known = { optimum = "-789" }
+
+[instance.source.uniform]
+seed = 1
+nodes = 16
+max_options = 4
+edge_percent = 30
+forbidden_percent = 2
+max_magnitude = 100
+
+[[instance]]
+name = "grid-4x4-1.pbqp"
+sha256 = "caf05e8609a603ac6a14fb39f0be1c1717903dd38061ace8c3ac9960043ebcc2"
+known = { optimum = "126" }
+
+[instance.source.grid]
+seed = 1
+width = 4
+height = 4
+labels = 3
+max_cost = 20
+pairwise = { truncated_linear = { truncation = 2 } }
+
+[[instance]]
+name = "isel-12-1.pbqp"
+sha256 = "01eda9e446dc5e2bbbfbeaf047b913674f250a0b8606ec375a0ada7265ccb5bf"
+known = { optimum = "145" }
+
+[instance.source.isel]
+seed = 1
+nodes = 12
+kinds = 3
+max_patterns = 3
+max_operands = 3
+convertible_percent = 50
+max_cost = 20

@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-052"
 key = "proof-root"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -28,13 +28,21 @@ D19 in `brief.md` settles each step: a Δ-certificate is one `pol` combination p
 
 ## Done when
 
-- [ ] Exact solve accepts a proof destination for i64, and `campion pbqp solve` can write the OPB and proof files.
-- [ ] The proof logs each incumbent, including an RN seed or warm start, with `soli`, and justifies the root's removed options and its Δ-certificate, ending in a `conclusion BOUNDS` of the root bound and the incumbent's cost in the caller's scale.
-- [ ] Solving with RII, RM, f64 or another unsupported feature in proof mode returns the typed error, and tests cover it.
-- [ ] Tier-1 tests write proofs on brute-forceable generated instances with assumptions, negative costs and ∞ entries, and a tier-2 check runs VeriPB on them and on the gap manifest's small instances with every proof accepted.
-- [ ] A `just` recipe solves each instance of a manifest in proof mode and runs VeriPB on the result, reporting accepted, rejected and timed-out proofs, and a benchmark-subset manifest for proofs exists.
+- [x] Exact solve accepts a proof destination for i64, and `campion pbqp solve` can write the OPB and proof files.
+- [x] The proof logs each incumbent, including an RN seed or warm start, with `soli`, and justifies the root's removed options and its Δ-certificate, ending in a `conclusion BOUNDS` of the root bound and the incumbent's cost in the caller's scale.
+- [x] Solving with RII, RM, f64 or another unsupported feature in proof mode returns the typed error, and tests cover it.
+- [x] Tier-1 tests write proofs on brute-forceable generated instances with assumptions, negative costs and ∞ entries, and a tier-2 check runs VeriPB on them and on the gap manifest's small instances with every proof accepted.
+- [x] A `just` recipe solves each instance of a manifest in proof mode and runs VeriPB on the result, reporting accepted, rejected and timed-out proofs, and a benchmark-subset manifest for proofs exists.
 
 ## Validation
 
 - Run `just check`.
 - Run the proof-check recipe on the new manifest.
+
+## Result
+
+i64 exact solves can write an OPB model and a VeriPB proof (proof::solve_exact, ProvedExact runner, campion pbqp solve --opb/--proof/--time-limit). The proof logs every improving incumbent with soli (RN seed and warm start included), justifies normalisation, root removals and the root Δ-certificate with pol and rup on campion-proof's Pol API, and concludes BOUNDS in the caller's scale. RII, RM and f64 are refused with typed errors. The encoding now sums parallel edges per node pair and encodes all-zero pairs (D19's recorded mapping). Normal solves pass a NoObserver: node counts and timing unchanged. just proof-check and benchmarks/pbqp-proof.toml added.
+
+Validation:
+
+- just check, just veripb, just proof-check (9/9 accepted); Codex verifier: proofs sound (960 extra generated proofs accepted, mutations rejected, node counts and timing unchanged) with three edge defects, corrected by the coordinator with regressions; focused recheck confirmed all three fixed; its last finding (stale ProvedExact doc on cleanup) fixed by the coordinator, checked with rustdoc -D warnings, clippy and fmt

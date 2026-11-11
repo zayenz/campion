@@ -123,3 +123,115 @@ fn malformed_file_is_an_error() {
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
 }
+
+const USAGE_EXIT: i32 = 2;
+
+fn output(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+#[test]
+fn proof_options_write_the_model_and_a_proof_of_the_bounds() {
+    let (opb, proof) = (output("solve-tiny.opb"), output("solve-tiny.pbp"));
+    let paths = [opb.to_str().unwrap(), proof.to_str().unwrap()];
+
+    let output = solve(
+        &tiny(),
+        &["--opb", paths[0], "--proof", paths[1], "--time-limit", "60", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "pbqp.dfs_bab_wdeg_edac");
+    assert_eq!(record["solution"]["cost"], 1_750_000);
+    assert!(std::fs::read_to_string(&opb).unwrap().starts_with("* #variable="));
+    let proof = std::fs::read_to_string(&proof).unwrap();
+    assert!(proof.starts_with("pseudo-Boolean proof version 3.0\n"), "{proof}");
+    assert!(
+        proof.contains("\nconclusion BOUNDS ") && proof.contains(" 1750000 ;\nend pseudo-Boolean proof ;\n"),
+        "{proof}"
+    );
+}
+
+#[test]
+fn proof_needs_a_model_file() {
+    let output = solve(&tiny(), &["--proof", output("alone.pbp").to_str().unwrap()]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+}
+
+#[test]
+fn only_branch_and_bound_writes_proofs() {
+    let (opb, proof) = (output("rn.opb"), output("rn.pbp"));
+    let paths = [opb.to_str().unwrap(), proof.to_str().unwrap()];
+
+    let output = solve(
+        &tiny(),
+        &["--algorithm", "rn-llvm", "--opb", paths[0], "--proof", paths[1]],
+    );
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("only dfs-bab and dfs-bab-wdeg-edac write proofs"));
+    assert!(!opb.exists() && !proof.exists());
+}
+
+#[test]
+fn a_failed_proof_run_leaves_no_files() {
+    let opb = output("failed.opb");
+    let proof = output("missing-directory/failed.pbp");
+
+    let output = solve(
+        &tiny(),
+        &["--opb", opb.to_str().unwrap(), "--proof", proof.to_str().unwrap()],
+    );
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert!(
+        text(&output.stderr).contains("cannot create"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(!opb.exists());
+}
+
+#[test]
+fn an_unreadable_instance_keeps_existing_output_files() {
+    let (opb, proof) = (output("kept.opb"), output("kept.pbp"));
+    std::fs::write(&opb, "model").unwrap();
+    std::fs::write(&proof, "proof").unwrap();
+
+    let output = solve(
+        &fixture("missing.pbqp"),
+        &["--opb", opb.to_str().unwrap(), "--proof", proof.to_str().unwrap()],
+    );
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(std::fs::read_to_string(&opb).unwrap(), "model");
+    assert_eq!(std::fs::read_to_string(&proof).unwrap(), "proof");
+}
+
+#[test]
+fn the_model_and_the_proof_need_different_files() {
+    let path = output("same.out");
+    let _ = std::fs::remove_file(&path);
+
+    let output = solve(
+        &tiny(),
+        &["--opb", path.to_str().unwrap(), "--proof", path.to_str().unwrap()],
+    );
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert!(
+        text(&output.stderr).contains("need different files"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(!path.exists());
+}
+
+#[test]
+fn time_limit_must_be_positive() {
+    let output = solve(&tiny(), &["--time-limit", "0"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+}

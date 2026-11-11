@@ -184,7 +184,7 @@ fn solve_recorded<C: ExactCost>(
 ) -> (Solved<C>, Vec<RecordedSearch<C>>) {
     let incumbent = Incumbent::new();
     let mut recorder = SearchRecorder::default();
-    let solved = solve_shared(instance, config, stop, inputs, &incumbent, &mut recorder).unwrap();
+    let solved = solve_shared(instance, config, stop, inputs, &incumbent, &mut recorder, NoObserver).unwrap();
     (solved, recorder.0)
 }
 
@@ -426,7 +426,16 @@ fn check_external_offer(
         recorder: SearchRecorder::default(),
         offered_after: None,
     };
-    let solved = solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut injector).unwrap();
+    let solved = solve_shared(
+        instance,
+        config,
+        Stop::AtFixpoint,
+        inputs,
+        &incumbent,
+        &mut injector,
+        NoObserver,
+    )
+    .unwrap();
     let Outcome::Optimal(reported) = &solved.report.outcome else {
         return Err(TestCaseError::fail(format!("{:?}", solved.report.outcome)));
     };

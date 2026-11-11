@@ -1,0 +1,350 @@
+//! The local-polytope encoding that the [module documentation](super)
+//! describes: its node pairs, its constraint numbers and its writer.
+//!
+//! It reads only the instance's original tables and shares nothing with the
+//! solvers, like the solution checker, so that a mistake in one cannot hide
+//! behind a mistake in the other.
+
+use std::collections::BTreeMap;
+use std::io::{self, Write};
+
+use campion_core::Cost;
+use campion_proof::{ConstraintId, Literal, OpbWriter};
+
+use super::Variable;
+use crate::model::{EdgeId, Instance, Matrix, NodeId};
+use crate::search::Decision;
+
+/// The model of an instance under assumptions: its node pairs and the
+/// numbers of its constraints.
+pub(crate) struct Encoding<'a> {
+    pub(crate) instance: &'a Instance<i64>,
+    /// The node pairs in order of their lowest edge id.
+    pub(crate) pairs: Vec<NodePair<'a>>,
+    pub(crate) assumptions: &'a [Decision],
+    pub(crate) layout: Layout,
+}
+
+impl<'a> Encoding<'a> {
+    pub(crate) fn new(instance: &'a Instance<i64>, assumptions: &'a [Decision]) -> Self {
+        let pairs = node_pairs(instance);
+        let layout = Layout::new(instance, &pairs, assumptions.len());
+        Self {
+            instance,
+            pairs,
+            assumptions,
+            layout,
+        }
+    }
+
+    /// Writes the model to `out` in the order that [`Layout`] numbers.
+    pub(crate) fn write(&self, out: impl Write) -> io::Result<()> {
+        let instance = self.instance;
+        let mut opb = OpbWriter::new(
+            out,
+            self.variable_count(),
+            usize::try_from(self.layout.constraint_count()).expect("the constraint count fits in memory"),
+            self.objective(),
+        )?;
+        if instance.digits() > 0 {
+            opb.comment(&format!("costs are scaled by 10^{}", instance.digits()))?;
+        }
+        write_exactly_one(&mut opb, instance)?;
+        write_forbidden_options(&mut opb, instance)?;
+        for pair in &self.pairs {
+            write_marginals(&mut opb, pair)?;
+        }
+        for &assumption in self.assumptions {
+            write_assumption(&mut opb, assumption)?;
+        }
+        opb.finish()?;
+        Ok(())
+    }
+
+    fn variable_count(&self) -> usize {
+        let node_variables = option_costs(self.instance).count();
+        let pair_variables: usize = self.pairs.iter().map(|pair| pair.entries().count()).sum();
+        node_variables + pair_variables
+    }
+
+    /// Returns the objective's terms: the finite, non-zero costs of every
+    /// option and then of every pair entry.
+    fn objective(&self) -> impl Iterator<Item = (i64, Literal<Variable>)> + '_ {
+        let options = option_costs(self.instance).map(|(node, option, cost)| (Variable::Node { node, option }, cost));
+        let entries = self.pairs.iter().flat_map(NodePair::entries);
+        options
+            .chain(entries)
+            .filter(|&(_, cost)| cost != 0 && !cost.is_infinite())
+            .map(|(variable, cost)| (cost, Literal::positive(variable)))
+    }
+}
+
+/// The edges between two nodes, which the encoding sums into one table with
+/// one set of `y` variables and marginals.
+pub(crate) struct NodePair<'a> {
+    /// The lowest id among the edges, which names the `y` variables.
+    pub(crate) id: EdgeId,
+    pub(crate) first: NodeId,
+    pub(crate) second: NodeId,
+    /// The original matrices of the edges, in the stored orientation.
+    matrices: Vec<&'a Matrix<i64>>,
+}
+
+impl NodePair<'_> {
+    pub(crate) fn rows(&self) -> usize {
+        self.matrices[0].rows()
+    }
+
+    pub(crate) fn cols(&self) -> usize {
+        self.matrices[0].cols()
+    }
+
+    /// Returns the sum of the edges' original costs of the entry, ∞ if any of
+    /// them is.
+    pub(crate) fn cost(&self, first_option: usize, second_option: usize) -> i64 {
+        let mut sum = 0_i64;
+        for matrix in &self.matrices {
+            let cost = matrix.cost(first_option, second_option);
+            if cost.is_infinite() {
+                return i64::INFINITY;
+            }
+            // Each sum lies between the instance's offset and its worst cost,
+            // which the builder keeps below ∞.
+            sum = sum
+                .checked_add(cost)
+                .expect("the builder bounds every sum of finite costs");
+        }
+        sum
+    }
+
+    /// Returns the normalisation shift of the summed table: the sum of each
+    /// edge's shift, its lowest finite cost if that is negative, else 0
+    /// (D3).
+    pub(crate) fn shift(&self) -> i64 {
+        self.matrices.iter().map(|matrix| shift(matrix.costs())).sum()
+    }
+
+    /// Returns the `y` variable of the entry, or `None` if the entry is
+    /// forbidden.
+    pub(crate) fn finite_entry(&self, first_option: usize, second_option: usize) -> Option<Variable> {
+        let finite = !self.cost(first_option, second_option).is_infinite();
+        finite.then_some(Variable::Edge {
+            edge: self.id,
+            first_option,
+            second_option,
+        })
+    }
+
+    /// Returns the `y` variables of row `first_option`.
+    pub(crate) fn row(&self, first_option: usize) -> impl Iterator<Item = Variable> + Clone + '_ {
+        (0..self.cols()).filter_map(move |second_option| self.finite_entry(first_option, second_option))
+    }
+
+    /// Returns the `y` variables of column `second_option`.
+    pub(crate) fn column(&self, second_option: usize) -> impl Iterator<Item = Variable> + Clone + '_ {
+        (0..self.rows()).filter_map(move |first_option| self.finite_entry(first_option, second_option))
+    }
+
+    /// Returns the `y` variables with their summed costs, row-major.
+    fn entries(&self) -> impl Iterator<Item = (Variable, i64)> + '_ {
+        (0..self.rows()).flat_map(move |first_option| {
+            (0..self.cols()).filter_map(move |second_option| {
+                let variable = self.finite_entry(first_option, second_option)?;
+                Some((variable, self.cost(first_option, second_option)))
+            })
+        })
+    }
+}
+
+/// Returns what normalisation subtracts from a table: its lowest finite cost
+/// if that is negative, otherwise 0 (D3).
+pub(crate) fn shift(costs: &[i64]) -> i64 {
+    let lowest = costs.iter().copied().filter(|cost| !cost.is_infinite()).min();
+    lowest.map_or(0, |lowest| lowest.min(0))
+}
+
+/// Groups the instance's edges by node pair, in order of each pair's lowest
+/// edge id.
+fn node_pairs(instance: &Instance<i64>) -> Vec<NodePair<'_>> {
+    let mut pairs: Vec<NodePair<'_>> = Vec::new();
+    // A BTreeMap keeps the encoding free of hash order.
+    let mut pair_of_nodes = BTreeMap::new();
+    for (index, edge) in instance.edges().iter().enumerate() {
+        let matrix = instance.matrix(edge.original_matrix());
+        let pair = *pair_of_nodes.entry((edge.first(), edge.second())).or_insert_with(|| {
+            pairs.push(NodePair {
+                id: EdgeId(index),
+                first: edge.first(),
+                second: edge.second(),
+                matrices: Vec::new(),
+            });
+            pairs.len() - 1
+        });
+        pairs[pair].matrices.push(matrix);
+    }
+    pairs
+}
+
+/// An equality written as two constraints: `at_least` states that its left
+/// side is at least its right side, and `at_most` that it is at most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Equality {
+    pub(crate) at_least: ConstraintId,
+    pub(crate) at_most: ConstraintId,
+}
+
+/// The number of every constraint of an encoding, in the order of the
+/// [module documentation](super).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Layout {
+    node_count: usize,
+    /// The forbidden options in order, each with its unit's number.
+    forbidden: Vec<(NodeId, usize, ConstraintId)>,
+    /// The number of each pair's first constraint, and its row count.
+    pairs: Vec<(u64, usize)>,
+    assumption_count: u64,
+    constraint_count: u64,
+}
+
+impl Layout {
+    fn new(instance: &Instance<i64>, pairs: &[NodePair<'_>], assumption_count: usize) -> Self {
+        let node_count = instance.node_count();
+        let mut last = 2 * node_count as u64;
+        let forbidden = option_costs(instance)
+            .filter(|&(_, _, cost)| cost.is_infinite())
+            .map(|(node, option, _)| {
+                last += 1;
+                (node, option, ConstraintId::new(last))
+            })
+            .collect();
+        let pairs = pairs
+            .iter()
+            .map(|pair| {
+                let first = last + 1;
+                last += 2 * (pair.rows() + pair.cols()) as u64;
+                (first, pair.rows())
+            })
+            .collect();
+        let assumption_count = assumption_count as u64;
+        Self {
+            node_count,
+            forbidden,
+            pairs,
+            assumption_count,
+            constraint_count: last + assumption_count,
+        }
+    }
+
+    /// Returns the constraints that `node` takes exactly one option.
+    pub(crate) fn exactly_one(&self, node: NodeId) -> Equality {
+        debug_assert!(node.index() < self.node_count, "{node:?} is a node of the encoding");
+        equality(2 * node.index() as u64 + 1)
+    }
+
+    /// Returns each forbidden option with its unit `1 ~x >= 1`.
+    pub(crate) fn forbidden_units(&self) -> impl Iterator<Item = (NodeId, usize, ConstraintId)> + '_ {
+        self.forbidden.iter().copied()
+    }
+
+    /// Returns the constraints that row `option` of pair `pair` sums to the
+    /// `x` of the pair's first node.
+    pub(crate) fn row(&self, pair: usize, option: usize) -> Equality {
+        let (first, _) = self.pairs[pair];
+        equality(first + 2 * option as u64)
+    }
+
+    /// Returns the constraints that column `option` of pair `pair` sums to
+    /// the `x` of the pair's second node.
+    pub(crate) fn column(&self, pair: usize, option: usize) -> Equality {
+        let (first, rows) = self.pairs[pair];
+        equality(first + 2 * (rows + option) as u64)
+    }
+
+    pub(crate) fn constraint_count(&self) -> u64 {
+        self.constraint_count
+    }
+}
+
+/// Returns the equality whose `at_least` constraint has number `first` and
+/// whose `at_most` follows it.
+fn equality(first: u64) -> Equality {
+    Equality {
+        at_least: ConstraintId::new(first),
+        at_most: ConstraintId::new(first + 1),
+    }
+}
+
+/// Returns each node's option costs as (node, option, cost), in order.
+fn option_costs(instance: &Instance<i64>) -> impl Iterator<Item = (NodeId, usize, i64)> {
+    instance.nodes().iter().enumerate().flat_map(move |(index, node)| {
+        let costs = instance.vector(node.original_costs());
+        costs
+            .iter()
+            .enumerate()
+            .map(move |(option, &cost)| (NodeId::new(index), option, cost))
+    })
+}
+
+fn write_exactly_one(opb: &mut OpbWriter<impl Write>, instance: &Instance<i64>) -> io::Result<()> {
+    for index in 0..instance.node_count() {
+        let node = NodeId::new(index);
+        let options =
+            || (0..instance.domain_size(node)).map(|option| Literal::positive(Variable::Node { node, option }));
+        opb.at_least(options().map(|literal| (1, literal)), 1)?;
+        opb.at_least(options().map(|literal| (-1, literal)), -1)?;
+    }
+    Ok(())
+}
+
+fn write_forbidden_options(opb: &mut OpbWriter<impl Write>, instance: &Instance<i64>) -> io::Result<()> {
+    for (node, option, cost) in option_costs(instance) {
+        if cost.is_infinite() {
+            opb.at_least([(1, Literal::negative(Variable::Node { node, option }))], 1)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_marginals(opb: &mut OpbWriter<impl Write>, pair: &NodePair<'_>) -> io::Result<()> {
+    for option in 0..pair.rows() {
+        let node_option = Variable::Node {
+            node: pair.first,
+            option,
+        };
+        write_marginal(opb, pair.row(option), node_option)?;
+    }
+    for option in 0..pair.cols() {
+        let node_option = Variable::Node {
+            node: pair.second,
+            option,
+        };
+        write_marginal(opb, pair.column(option), node_option)?;
+    }
+    Ok(())
+}
+
+/// Writes that the `entries` sum to `node_option`, as two constraints.
+fn write_marginal(
+    opb: &mut OpbWriter<impl Write>,
+    entries: impl Iterator<Item = Variable> + Clone,
+    node_option: Variable,
+) -> io::Result<()> {
+    let terms = |sign: i64| {
+        entries
+            .clone()
+            .map(move |entry| (sign, Literal::positive(entry)))
+            .chain([(-sign, Literal::positive(node_option))])
+    };
+    opb.at_least(terms(1), 0)?;
+    opb.at_least(terms(-1), 0)
+}
+
+/// Writes an assumption as a unit: `1 x >= 1 ;` for an assignment and
+/// `1 ~x >= 1 ;` for a removal.
+fn write_assumption(opb: &mut OpbWriter<impl Write>, assumption: Decision) -> io::Result<()> {
+    let literal = match assumption {
+        Decision::Assign { node, option } => Literal::positive(Variable::Node { node, option }),
+        Decision::Remove { node, option } => Literal::negative(Variable::Node { node, option }),
+    };
+    opb.at_least([(1, literal)], 1)
+}

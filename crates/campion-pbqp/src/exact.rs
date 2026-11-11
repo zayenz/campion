@@ -89,7 +89,7 @@ use crate::search::dfs::{self, Budget, IncumbentView, Setup};
 use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
 use crate::search::ordering::WeightedDegree;
 use crate::search::{Incumbent, Settings};
-use crate::working::NoObserver;
+use crate::working::{self, NoObserver};
 
 /// A cost type that exact search supports: `i64`, which is exact and
 /// certified, and `f64`, which is neither (D2).
@@ -496,7 +496,15 @@ pub trait Observer<C> {
 /// and the time since the call, which includes the seed.
 pub fn solve<C: ExactCost>(instance: &Instance<C>, config: Config, inputs: &Inputs) -> Result<Solved<C>, SolveError> {
     let incumbent = Incumbent::new();
-    solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut NoObserver)
+    solve_shared(
+        instance,
+        config,
+        Stop::AtFixpoint,
+        inputs,
+        &incumbent,
+        &mut NoObserver,
+        NoObserver,
+    )
 }
 
 /// [`solve`] that reports its progress to `observer`, which can also stop it.
@@ -516,7 +524,15 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
         observer,
         is_stopped: false,
     };
-    solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut adapter)
+    solve_shared(
+        instance,
+        config,
+        Stop::AtFixpoint,
+        inputs,
+        &incumbent,
+        &mut adapter,
+        NoObserver,
+    )
 }
 
 /// Passes the solution and lower-bound events of a search to an [`Observer`],
@@ -548,14 +564,16 @@ impl<C, O: Observer<C> + ?Sized> SearchObserver<C> for ObserverAdapter<'_, O> {
 }
 
 /// [`solve`] with the incumbent shared with other workers, `stop` as the
-/// stopping policy below the root, and search events sent to `observer`.
-pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>>(
+/// stopping policy below the root, search events sent to `observer` and the
+/// search graph's kernel events to `kernel`.
+pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Observer<C>>(
     instance: &Instance<C>,
     config: Config,
     stop: Stop,
     inputs: &Inputs,
     incumbent: &Incumbent<C, usize>,
     observer: &mut O,
+    kernel: K,
 ) -> Result<Solved<C>, SolveError> {
     let budget = Budget {
         limits: inputs.limits,
@@ -573,11 +591,22 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>>(
     // Static dispatch on the ordering (D6).
     let view = &mut view;
     Ok(match config.order {
-        Order::Rule(Selection::Llvm) => dfs::run(instance, setup, LlvmRule, assumptions, budget, view, observer),
-        Order::Rule(Selection::Ratio) => dfs::run(instance, setup, RatioRule, assumptions, budget, view, observer),
-        Order::Rule(Selection::MaxDegree) => {
-            dfs::run(instance, setup, MaxDegreeRule, assumptions, budget, view, observer)
+        Order::Rule(Selection::Llvm) => {
+            dfs::run(instance, setup, LlvmRule, assumptions, budget, view, observer, kernel)
         }
+        Order::Rule(Selection::Ratio) => {
+            dfs::run(instance, setup, RatioRule, assumptions, budget, view, observer, kernel)
+        }
+        Order::Rule(Selection::MaxDegree) => dfs::run(
+            instance,
+            setup,
+            MaxDegreeRule,
+            assumptions,
+            budget,
+            view,
+            observer,
+            kernel,
+        ),
         Order::WeightedDegree => dfs::run(
             instance,
             setup,
@@ -586,6 +615,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>>(
             budget,
             view,
             observer,
+            kernel,
         ),
     })
 }
@@ -631,7 +661,7 @@ fn seed_upper_bound<C: ExactCost>(
 
 /// Checks that every assumption names a node and option of `instance`, and
 /// that the warm start, if any, is a solution that satisfies them.
-fn validate<C: Cost>(instance: &Instance<C>, inputs: &Inputs) -> Result<(), SolveError> {
+pub(crate) fn validate<C: Cost>(instance: &Instance<C>, inputs: &Inputs) -> Result<(), SolveError> {
     for &assumption in &inputs.assumptions {
         let (Decision::Assign { node, option } | Decision::Remove { node, option }) = assumption;
         if node.index() >= instance.node_count() || option >= instance.domain_size(node) {

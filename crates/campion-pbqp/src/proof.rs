@@ -1,10 +1,12 @@
-//! The local-polytope encoding of an instance as an OPB model, for checking
-//! proofs with VeriPB.
+//! Proofs of exact solves, checked with VeriPB, and the local-polytope
+//! encoding of an instance as the OPB model that they refer to.
 //!
 //! [`write_opb`] writes an `i64` instance from the caller's original tables.
-//! The code shares nothing with the solvers, like the solution checker, so that
-//! a mistake in one cannot hide behind a mistake in the other. `f64` costs are
-//! not exact and are refused.
+//! [`solve_exact`] runs [`exact::solve`] and also writes the model, under the
+//! solve's assumptions, and a VeriPB proof of the result's bounds. The
+//! encoding shares nothing with the solvers, like the solution checker, so
+//! that a mistake in one cannot hide behind a mistake in the other. `f64`
+//! costs are not exact and are refused.
 //!
 //! # Variables
 //!
@@ -13,23 +15,28 @@
 //!
 //! - `x{node}_{option}` is true when the node takes the option. Every option
 //!   has one, forbidden options too.
-//! - `y{edge}_{a}_{b}` is true when the edge's endpoints take options `a` and
-//!   `b`. Options `a` belong to [`Edge::first`](crate::Edge::first) and `b` to
-//!   [`Edge::second`](crate::Edge::second), the stored orientation. Only finite
-//!   entries have a `y`: a forbidden pair has none.
+//! - `y{edge}_{a}_{b}` is true when the endpoints of a node pair take options
+//!   `a` and `b`. The encoding sums the parallel edges between two nodes into
+//!   one table, and `edge` is the lowest id among them. Options `a` belong to
+//!   [`Edge::first`](crate::Edge::first) and `b` to
+//!   [`Edge::second`](crate::Edge::second), the stored orientation, which the
+//!   parallel edges share. Only finite entries of the summed table have a
+//!   `y`: an option pair that any of the edges forbids has none.
 //!
 //! These names follow VeriPB's OPB dialect. Tools that accept only the strict
 //! OPB of the pseudo-Boolean competition, with names `x1`, `x2` and so on,
 //! cannot read them.
 //!
-//! Parallel edges keep separate `y` variables and constraints, one set per edge
-//! id. An edge whose original matrix is all zeros is left out completely: it can
-//! neither forbid nor cost anything.
+//! A node pair maps to its edges as follows: the pair named `e` holds edge `e`
+//! and every later edge with the same endpoints. Pairs are numbered in order
+//! of their lowest edge id, which is also the order of the exact solver's
+//! graph edges, so a proof step can name a solver edge's marginals. Every pair
+//! is encoded, even one whose tables are all zeros.
 //!
 //! # Objective
 //!
 //! `min:` sums each node's option costs times its `x` variables, in node order,
-//! then each encoded edge's entries times its `y` variables, in edge order and
+//! then each pair's summed entries times its `y` variables, in pair order and
 //! row-major. Zero and infinite costs are left out. There is no constant: on
 //! every solution the objective equals the cost over the original tables, which
 //! is what solvers report. When the instance has a decimal scale, a comment
@@ -45,7 +52,7 @@
 //!    and `2i+2`: `Σₐ 1 x{i}_{a} >= 1 ;` then `Σₐ -1 x{i}_{a} >= -1 ;`.
 //! 2. For each node in id order, and each of its forbidden options `a` in
 //!    order, the unit `1 ~x{i}_{a} >= 1 ;`.
-//! 3. For each encoded edge `e` in id order, with endpoints `i` (first) and `j`
+//! 3. For each node pair `e` in order, with endpoints `i` (first) and `j`
 //!    (second), the marginals as pairs of constraints:
 //!    - for each option `a` of `i`, `Σ_b 1 y{e}_{a}_{b} -1 x{i}_{a} >= 0 ;` then
 //!      `Σ_b -1 y{e}_{a}_{b} 1 x{i}_{a} >= 0 ;`, over the finite entries of row
@@ -54,9 +61,33 @@
 //!      entries of column `b`, with `x{j}_{b}`.
 //!
 //!    A row or column without finite entries still gets its pair, which forces
-//!    the `x` false, so an edge has `2·(dᵢ + dⱼ)` constraints.
+//!    the `x` false, so a pair has `2·(dᵢ + dⱼ)` constraints.
+//! 4. For [`solve_exact`] only, each assumption in order as a unit: `1 x >= 1 ;`
+//!    for an assignment and `1 ~x >= 1 ;` for a removal. [`write_opb`] writes
+//!    none.
 //!
 //! The header counts the variables and constraints.
+//!
+//! # Proofs
+//!
+//! A proof of [`solve_exact`] logs, in VeriPB's format 3.0:
+//!
+//! - every improving solution, as `soli`, from the warm start or the RN seed
+//!   to the last one the search found, with its cost in the caller's scale;
+//! - the root's reasoning: one step that subtracts the normalisation shifts,
+//!   a unit for each option that the root removes, and a step that sums the
+//!   root's cost moves, its Δ-certificate, into the root's lower bound;
+//! - `conclusion BOUNDS` with the root's lower bound, or the last solution's
+//!   cost if the root failed, and the last solution's cost, or `INF` if there
+//!   is none.
+//!
+//! Search below the root logs nothing but its solutions, so the lower bound
+//! is the root's even when search proves the optimum. A proof covers RN
+//! seeds, warm starts, assumptions, negative costs and forbidden entries. It
+//! cannot yet log RII or RM, which need red steps, and the solve refuses them
+//! with [`ProofError::Unsupported`]. Exact search runs RM in no
+//! configuration, so only RII is refused in practice. Bounds and costs are in the caller's scale:
+//! the objective's.
 //!
 //! # Example
 //!
@@ -96,21 +127,29 @@
 //! # Ok::<(), campion_pbqp::BuildError>(())
 //! ```
 
+mod encoding;
+mod log;
+
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
 
-use campion_core::Cost;
-use campion_proof::{Literal, OpbWriter};
+use campion_core::SolutionChecker;
 
-use crate::model::{EdgeId, Instance, Matrix, NodeId};
+use crate::exact::{self, Config, Inputs, SolveError, Solved};
+use crate::model::{EdgeId, Instance, NodeId};
+use crate::propagation::Stop;
+use crate::search::Incumbent;
+use encoding::Encoding;
+use log::ProofLog;
 
 /// A variable of the encoding, named by original ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Variable {
     /// True when the node takes the option. Displayed as `x{node}_{option}`.
     Node { node: NodeId, option: usize },
-    /// True when the edge's endpoints take this pair, with the options of
+    /// True when the endpoints of the node pair whose lowest edge id is
+    /// `edge` take this pair of options, with the options of
     /// [`Edge::first`](crate::Edge::first) and
     /// [`Edge::second`](crate::Edge::second). Displayed as
     /// `y{edge}_{first_option}_{second_option}`.
@@ -134,33 +173,68 @@ impl Display for Variable {
     }
 }
 
-/// A cost type that [`write_opb`] accepts: `i64`, which it encodes, and `f64`,
-/// which it refuses because the costs are not exact (D2).
+/// A cost type that [`write_opb`] and [`solve_exact`] accept: `i64`, which
+/// they encode, and `f64`, which they refuse because the costs are not exact
+/// (D2).
 ///
 /// The trait is sealed; other crates cannot implement it.
-pub trait ProofCost: Cost + sealed::Sealed {}
+pub trait ProofCost: exact::ExactCost + sealed::Sealed {}
 
 impl ProofCost for i64 {}
 impl ProofCost for f64 {}
 
 mod sealed {
+    use std::io::Write;
+
+    use super::ProofError;
+    use crate::exact::{Config, Inputs, Solved};
     use crate::model::Instance;
 
     pub trait Sealed: Sized {
         /// Returns the instance with exact costs, or `None` if its costs are
         /// not exact.
         fn exact(instance: &Instance<Self>) -> Option<&Instance<i64>>;
+
+        /// Runs [`super::solve_exact`] on exact costs, or refuses inexact
+        /// ones before writing anything.
+        fn solve_exact(
+            instance: &Instance<Self>,
+            config: Config,
+            inputs: &Inputs,
+            opb: impl Write,
+            proof: impl Write,
+        ) -> Result<Solved<Self>, ProofError>;
     }
 
     impl Sealed for i64 {
         fn exact(instance: &Instance<Self>) -> Option<&Instance<i64>> {
             Some(instance)
         }
+
+        fn solve_exact(
+            instance: &Instance<Self>,
+            config: Config,
+            inputs: &Inputs,
+            opb: impl Write,
+            proof: impl Write,
+        ) -> Result<Solved<Self>, ProofError> {
+            super::solve_with_proof(instance, config, inputs, opb, proof)
+        }
     }
 
     impl Sealed for f64 {
         fn exact(_instance: &Instance<Self>) -> Option<&Instance<i64>> {
             None
+        }
+
+        fn solve_exact(
+            _instance: &Instance<Self>,
+            _config: Config,
+            _inputs: &Inputs,
+            _opb: impl Write,
+            _proof: impl Write,
+        ) -> Result<Solved<Self>, ProofError> {
+            Err(ProofError::InexactCosts)
         }
     }
 }
@@ -178,7 +252,7 @@ pub enum EncodeError {
 impl Display for EncodeError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InexactCosts => write!(formatter, "f64 costs are not exact, so they have no proof encoding"),
+            Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
     }
@@ -199,6 +273,8 @@ impl From<io::Error> for EncodeError {
     }
 }
 
+const INEXACT_COSTS: &str = "f64 costs are not exact, so they have no proof encoding";
+
 /// Writes `instance` to `out` as an OPB model in the local-polytope encoding
 /// that the [module documentation](self) describes.
 ///
@@ -208,176 +284,123 @@ impl From<io::Error> for EncodeError {
 /// anything, and [`EncodeError::Io`] if writing fails.
 pub fn write_opb<C: ProofCost>(instance: &Instance<C>, out: impl Write) -> Result<(), EncodeError> {
     let instance = C::exact(instance).ok_or(EncodeError::InexactCosts)?;
-    let edges = encoded_edges(instance);
-    let mut opb = OpbWriter::new(
-        out,
-        variable_count(instance, &edges),
-        constraint_count(instance, &edges),
-        objective(instance, &edges),
-    )?;
-    if instance.digits() > 0 {
-        opb.comment(&format!("costs are scaled by 10^{}", instance.digits()))?;
-    }
-    write_exactly_one(&mut opb, instance)?;
-    write_forbidden_options(&mut opb, instance)?;
-    for edge in &edges {
-        write_marginals(&mut opb, edge)?;
-    }
-    opb.finish()?;
+    Encoding::new(instance, &[]).write(out)?;
     Ok(())
 }
 
-/// An edge that the encoding keeps, with its endpoints and original matrix
-/// in the stored orientation.
-struct EncodedEdge<'a> {
-    id: EdgeId,
-    first: NodeId,
-    second: NodeId,
-    matrix: &'a Matrix<i64>,
+/// A feature of the exact solver that proofs cannot log yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsupported {
+    /// RII, the degree-two reduction, which [`Config::rii`] enables.
+    Rii,
+    /// RM, the merge reduction. Exact search does not run it, and the log
+    /// refuses it should that change.
+    Rm,
 }
 
-impl EncodedEdge<'_> {
-    /// Returns the `y` variable of the pair, or `None` if the pair is
-    /// forbidden.
-    fn finite_entry(&self, first_option: usize, second_option: usize) -> Option<Variable> {
-        let finite = !self.matrix.cost(first_option, second_option).is_infinite();
-        finite.then_some(Variable::Edge {
-            edge: self.id,
-            first_option,
-            second_option,
-        })
-    }
-
-    /// Returns the `y` variables of row `first_option`.
-    fn row(&self, first_option: usize) -> impl Iterator<Item = Variable> + Clone {
-        (0..self.matrix.cols()).filter_map(move |second_option| self.finite_entry(first_option, second_option))
-    }
-
-    /// Returns the `y` variables of column `second_option`.
-    fn column(&self, second_option: usize) -> impl Iterator<Item = Variable> + Clone {
-        (0..self.matrix.rows()).filter_map(move |first_option| self.finite_entry(first_option, second_option))
-    }
-
-    /// Returns the `y` variables with their costs, row-major.
-    fn entries(&self) -> impl Iterator<Item = (Variable, i64)> {
-        (0..self.matrix.rows()).flat_map(move |first_option| {
-            (0..self.matrix.cols()).filter_map(move |second_option| {
-                let variable = self.finite_entry(first_option, second_option)?;
-                Some((variable, self.matrix.cost(first_option, second_option)))
-            })
-        })
+impl Display for Unsupported {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let reduction = match self {
+            Self::Rii => "RII",
+            Self::Rm => "RM",
+        };
+        write!(formatter, "{reduction} needs red steps, which proofs do not log yet")
     }
 }
 
-/// Returns the edges whose original matrix is not all zeros, in id order.
-fn encoded_edges(instance: &Instance<i64>) -> Vec<EncodedEdge<'_>> {
-    instance
-        .edges()
-        .iter()
-        .enumerate()
-        .map(|(index, edge)| EncodedEdge {
-            id: EdgeId(index),
-            first: edge.first(),
-            second: edge.second(),
-            matrix: instance.matrix(edge.original_matrix()),
-        })
-        .filter(|edge| edge.matrix.costs().iter().any(|&cost| cost != 0))
-        .collect()
+/// Why [`solve_exact`] returned no result.
+///
+/// After an error, what the writers hold is no proof: the caller discards
+/// both.
+#[derive(Debug)]
+pub enum ProofError {
+    /// The instance has `f64` costs, which are not exact. Nothing was
+    /// written.
+    InexactCosts,
+    /// The solve needed a step that proofs cannot log. Nothing was written
+    /// if the configuration asked for it, as [`Config::rii`] does.
+    Unsupported(Unsupported),
+    /// [`exact::solve`] refused the inputs. Nothing was written.
+    Solve(SolveError),
+    /// Writing failed.
+    Io(io::Error),
 }
 
-/// Returns each node's option costs as (node, option, cost), in order.
-fn option_costs(instance: &Instance<i64>) -> impl Iterator<Item = (NodeId, usize, i64)> {
-    instance.nodes().iter().enumerate().flat_map(move |(index, node)| {
-        let costs = instance.vector(node.original_costs());
-        costs
-            .iter()
-            .enumerate()
-            .map(move |(option, &cost)| (NodeId::new(index), option, cost))
-    })
-}
-
-fn variable_count(instance: &Instance<i64>, edges: &[EncodedEdge<'_>]) -> usize {
-    let node_variables = option_costs(instance).count();
-    let edge_variables: usize = edges.iter().map(|edge| edge.entries().count()).sum();
-    node_variables + edge_variables
-}
-
-fn constraint_count(instance: &Instance<i64>, edges: &[EncodedEdge<'_>]) -> usize {
-    let exactly_one = 2 * instance.node_count();
-    let forbidden_options = option_costs(instance)
-        .filter(|&(_, _, cost)| cost.is_infinite())
-        .count();
-    let marginals: usize = edges
-        .iter()
-        .map(|edge| 2 * (edge.matrix.rows() + edge.matrix.cols()))
-        .sum();
-    exactly_one + forbidden_options + marginals
-}
-
-/// Returns the objective's terms: the finite, non-zero costs of every option
-/// and then of every encoded edge entry.
-fn objective<'a>(
-    instance: &'a Instance<i64>,
-    edges: &'a [EncodedEdge<'a>],
-) -> impl Iterator<Item = (i64, Literal<Variable>)> + 'a {
-    let options = option_costs(instance).map(|(node, option, cost)| (Variable::Node { node, option }, cost));
-    let entries = edges.iter().flat_map(EncodedEdge::entries);
-    options
-        .chain(entries)
-        .filter(|&(_, cost)| cost != 0 && !cost.is_infinite())
-        .map(|(variable, cost)| (cost, Literal::positive(variable)))
-}
-
-fn write_exactly_one(opb: &mut OpbWriter<impl Write>, instance: &Instance<i64>) -> io::Result<()> {
-    for index in 0..instance.node_count() {
-        let node = NodeId::new(index);
-        let options =
-            || (0..instance.domain_size(node)).map(|option| Literal::positive(Variable::Node { node, option }));
-        opb.at_least(options().map(|literal| (1, literal)), 1)?;
-        opb.at_least(options().map(|literal| (-1, literal)), -1)?;
-    }
-    Ok(())
-}
-
-fn write_forbidden_options(opb: &mut OpbWriter<impl Write>, instance: &Instance<i64>) -> io::Result<()> {
-    for (node, option, cost) in option_costs(instance) {
-        if cost.is_infinite() {
-            opb.at_least([(1, Literal::negative(Variable::Node { node, option }))], 1)?;
+impl Display for ProofError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
+            Self::Unsupported(unsupported) => write!(formatter, "{unsupported}"),
+            Self::Solve(error) => write!(formatter, "{error}"),
+            Self::Io(error) => write!(formatter, "{error}"),
         }
     }
-    Ok(())
 }
 
-fn write_marginals(opb: &mut OpbWriter<impl Write>, edge: &EncodedEdge<'_>) -> io::Result<()> {
-    for option in 0..edge.matrix.rows() {
-        let node_option = Variable::Node {
-            node: edge.first,
-            option,
-        };
-        write_marginal(opb, edge.row(option), node_option)?;
+impl Error for ProofError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Solve(error) => Some(error),
+            Self::Io(error) => Some(error),
+            Self::InexactCosts | Self::Unsupported(_) => None,
+        }
     }
-    for option in 0..edge.matrix.cols() {
-        let node_option = Variable::Node {
-            node: edge.second,
-            option,
-        };
-        write_marginal(opb, edge.column(option), node_option)?;
-    }
-    Ok(())
 }
 
-/// Writes that the `entries` sum to `node_option`, as two constraints.
-fn write_marginal(
-    opb: &mut OpbWriter<impl Write>,
-    entries: impl Iterator<Item = Variable> + Clone,
-    node_option: Variable,
-) -> io::Result<()> {
-    let terms = |sign: i64| {
-        entries
-            .clone()
-            .map(move |entry| (sign, Literal::positive(entry)))
-            .chain([(-sign, Literal::positive(node_option))])
-    };
-    opb.at_least(terms(1), 0)?;
-    opb.at_least(terms(-1), 0)
+impl From<io::Error> for ProofError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// [`exact::solve`] that also writes the OPB model of `instance` under the
+/// assumptions to `opb`, and a VeriPB proof of the result's bounds to
+/// `proof`, as the [module documentation](self) describes.
+///
+/// The solve itself is the one [`exact::solve`] runs: the same search, nodes
+/// and result.
+///
+/// # Errors
+///
+/// Returns [`ProofError::InexactCosts`] for `f64` costs and
+/// [`ProofError::Solve`] for inputs that [`exact::solve`] refuses, both before
+/// writing anything. Returns [`ProofError::Unsupported`] if `config` enables
+/// RII, also before writing anything, and [`ProofError::Io`] if writing
+/// fails. After an error, discard what the writers hold.
+pub fn solve_exact<C: ProofCost>(
+    instance: &Instance<C>,
+    config: Config,
+    inputs: &Inputs,
+    opb: impl Write,
+    proof: impl Write,
+) -> Result<Solved<C>, ProofError> {
+    C::solve_exact(instance, config, inputs, opb, proof)
+}
+
+fn solve_with_proof(
+    instance: &Instance<i64>,
+    config: Config,
+    inputs: &Inputs,
+    opb: impl Write,
+    proof: impl Write,
+) -> Result<Solved<i64>, ProofError> {
+    if config.rii {
+        return Err(ProofError::Unsupported(Unsupported::Rii));
+    }
+    exact::validate(instance, inputs).map_err(ProofError::Solve)?;
+    let encoding = Encoding::new(instance, &inputs.assumptions);
+    encoding.write(opb)?;
+    let log = ProofLog::start(&encoding, proof)?;
+    // The incumbent takes a warm start without a solution event.
+    if let Some(warm_start) = &inputs.warm_start {
+        let cost = instance
+            .recompute_cost(warm_start)
+            .expect("the warm start passed validation");
+        log.log_warm_start(warm_start, cost);
+    }
+    let incumbent = Incumbent::new();
+    let solved = exact::solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut &log, &log)
+        .map_err(ProofError::Solve)?;
+    log.finish()?;
+    Ok(solved)
 }

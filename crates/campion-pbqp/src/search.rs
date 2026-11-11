@@ -305,6 +305,7 @@ pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
     next_history: u64,
 }
 
+#[cfg(test)]
 impl<'a, C: PruningTop> SearchState<'a, C> {
     /// Returns the unobserved search state of `instance` under `assumptions`,
     /// which no run has propagated yet.

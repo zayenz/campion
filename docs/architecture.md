@@ -278,7 +278,10 @@ One changelog has a section per family.
   instances, through the optional `toulbar2` dependency group, and prints the
   solve times of both. `just veripb` installs the pinned VeriPB into
   `target/tools` and checks the OPB encodings of the PBQP fixtures and
-  campion-proof's hand-written proofs with it.
+  campion-proof's hand-written proofs with it. `just proof-check` solves a
+  manifest's PBQP instances in proof mode, by default
+  `benchmarks/pbqp-proof.toml`, and counts the proofs that VeriPB accepts,
+  rejects or times out on.
 
 ## Benchmarking
 
@@ -332,6 +335,16 @@ One changelog has a section per family.
 - campion-pbqp's `proof` feature writes an `i64` instance as an OPB model in
   the local-polytope encoding, and `campion pbqp convert` writes it to an
   `.opb` file.
+- The encoding sums parallel edges into one table per node pair, named after
+  the pair's lowest edge id, which is also the exact solver's edge order, and
+  writes each assumption of a solve as a unit constraint.
+- In proof mode, `proof::solve_exact` runs the exact solver and also writes
+  the model and a VeriPB proof; `campion pbqp solve --opb --proof` writes both
+  files. The proof logs every improving solution, including the RN seed and a
+  warm start, and the root's removals and Δ-certificate, and concludes the
+  root's lower bound and the last solution's cost. Search below the root is
+  not logged yet. RII and RM need red steps, so proof mode refuses them with
+  a typed error.
 
 ## Relation to vallmo
 

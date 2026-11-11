@@ -194,7 +194,8 @@ struct EdgeDraw {
 }
 
 /// Draws an edge between two different nodes, in either orientation, so that
-/// parallel edges occur. About half the matrices are all zeros.
+/// parallel edges occur, which the model sums. About half the matrices are
+/// all zeros.
 fn edge(domains: Vec<usize>) -> impl Strategy<Value = EdgeDraw> {
     let nodes = domains.len();
     (0..nodes, 0..nodes - 1).prop_flat_map(move |(first, other)| {
@@ -279,8 +280,16 @@ fn refuses_f64() {
     assert!(opb.is_empty());
 }
 
+fn edge_variables(model: &Model) -> Vec<&str> {
+    model
+        .variables()
+        .into_iter()
+        .filter(|name| name.starts_with('y'))
+        .collect()
+}
+
 #[test]
-fn skips_all_zero_edges_and_keeps_parallel_edges_apart() {
+fn sums_parallel_edges_into_one_pair() {
     let mut builder = Instance::builder();
     let first = builder.add_node(vec![0, 1]).unwrap();
     let second = builder.add_node(vec![2, 0]).unwrap();
@@ -293,15 +302,22 @@ fn skips_all_zero_edges_and_keeps_parallel_edges_apart() {
 
     let model = encode(&instance);
 
-    let edge_variables: Vec<&str> = model
-        .variables()
-        .into_iter()
-        .filter(|name| name.starts_with('y'))
-        .collect();
-    // Edge 1 stores the transpose of edge 0's matrix, so its forbidden pair
-    // is (0, 1) rather than (1, 0).
-    assert_eq!(
-        edge_variables,
-        ["y0_0_0", "y0_0_1", "y0_1_1", "y1_0_0", "y1_1_0", "y1_1_1"]
-    );
+    // Edge 1 stores the transpose of edge 0's matrix, so the sum forbids both
+    // (1, 0) and (0, 1), and the pair is named after edge 0.
+    assert_eq!(edge_variables(&model), ["y0_0_0", "y0_1_1"]);
+    assert_eq!(model.constraints.len(), 2 * 2 + 2 * (2 + 2));
+}
+
+#[test]
+fn encodes_an_all_zero_pair() {
+    let mut builder = Instance::builder();
+    let first = builder.add_node(vec![0, 1]).unwrap();
+    let second = builder.add_node(vec![2, 0]).unwrap();
+    let zeros = builder.add_matrix(2, 2, vec![0; 4]).unwrap();
+    builder.add_edge(first, second, zeros).unwrap();
+    let instance = builder.build().unwrap();
+
+    let model = encode(&instance);
+
+    assert_eq!(edge_variables(&model), ["y0_0_0", "y0_0_1", "y0_1_0", "y0_1_1"]);
 }

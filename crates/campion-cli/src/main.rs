@@ -7,6 +7,7 @@ use std::fmt::Display;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use campion_core::{Limits, Status};
 use campion_graph::NodeId;
@@ -18,9 +19,10 @@ use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, D
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
 use campion_pbqp::proof::write_opb;
-use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
+use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ProvedExact};
 use campion_runner::{Adapter, CostValue, RunRecord, read, run};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
 const ERROR_EXIT: u8 = 1;
@@ -130,9 +132,35 @@ struct SolveArgs {
     #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
     algorithm: PbqpAlgorithm,
 
+    /// Stop the solve after this many seconds, with the best solution found
+    #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
+    time_limit: Option<Duration>,
+
+    /// Write the OPB model that the proof refers to, with `--proof`
+    #[arg(long, value_name = "PATH", requires = "proof")]
+    opb: Option<PathBuf>,
+
+    /// Write a VeriPB proof of the result's bounds, with `--opb`. The proof
+    /// logs every solution found and the root's lower bound, not the search
+    /// below the root. Only `dfs-bab` and `dfs-bab-wdeg-edac` write proofs.
+    /// Both files are removed if the solve fails
+    #[arg(long, value_name = "PATH", requires = "opb")]
+    proof: Option<PathBuf>,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+/// Parses a positive, finite number of seconds.
+fn parse_seconds(text: &str) -> Result<Duration, String> {
+    let seconds: f64 = text
+        .parse()
+        .map_err(|_| format!("'{text}' is not a number of seconds"))?;
+    if !(seconds.is_finite() && seconds > 0.0) {
+        return Err(format!("'{text}' is not a positive number of seconds"));
+    }
+    Duration::try_from_secs_f64(seconds).map_err(|error| error.to_string())
 }
 
 #[derive(Args)]
@@ -359,14 +387,7 @@ fn main() -> ExitCode {
     match Cli::parse().family {
         Family::Pbqp {
             command: PbqpCommand::Solve(args),
-        } => match args.algorithm {
-            PbqpAlgorithm::BruteForce => solve(&BruteForce::<i64>::default(), &args.instance, args.json),
-            PbqpAlgorithm::RnLlvm => solve(&Heuristic::<i64>::RN_LLVM, &args.instance, args.json),
-            PbqpAlgorithm::RnEarlyLlvm => solve(&Heuristic::<i64>::RN_EARLY_LLVM, &args.instance, args.json),
-            PbqpAlgorithm::RnEarlyRatio => solve(&Heuristic::<i64>::RN_EARLY_RATIO, &args.instance, args.json),
-            PbqpAlgorithm::DfsBab => solve(&Exact::<i64>::DFS_BAB, &args.instance, args.json),
-            PbqpAlgorithm::DfsBabWdegEdac => solve(&Exact::<i64>::DFS_BAB_WDEG_EDAC, &args.instance, args.json),
-        },
+        } => solve_pbqp(&args),
         Family::Pbqp {
             command: PbqpCommand::Convert(args),
         } => match convert(&args.instance, &args.output) {
@@ -453,12 +474,49 @@ fn main() -> ExitCode {
     }
 }
 
+fn solve_pbqp(args: &SolveArgs) -> ExitCode {
+    let limits = Limits {
+        time: args.time_limit,
+        ..Limits::default()
+    };
+    let (instance, json) = (&args.instance, args.json);
+    if let (Some(opb), Some(proof)) = (&args.opb, &args.proof) {
+        let exact = match args.algorithm {
+            PbqpAlgorithm::DfsBab => Exact::<i64>::DFS_BAB,
+            PbqpAlgorithm::DfsBabWdegEdac => Exact::<i64>::DFS_BAB_WDEG_EDAC,
+            _ => Cli::command()
+                .error(
+                    ErrorKind::ArgumentConflict,
+                    "only dfs-bab and dfs-bab-wdeg-edac write proofs",
+                )
+                .exit(),
+        };
+        return solve_with_limits(&ProvedExact::new(exact, opb, proof), instance, limits, json);
+    }
+    match args.algorithm {
+        PbqpAlgorithm::BruteForce => solve_with_limits(&BruteForce::<i64>::default(), instance, limits, json),
+        PbqpAlgorithm::RnLlvm => solve_with_limits(&Heuristic::<i64>::RN_LLVM, instance, limits, json),
+        PbqpAlgorithm::RnEarlyLlvm => solve_with_limits(&Heuristic::<i64>::RN_EARLY_LLVM, instance, limits, json),
+        PbqpAlgorithm::RnEarlyRatio => solve_with_limits(&Heuristic::<i64>::RN_EARLY_RATIO, instance, limits, json),
+        PbqpAlgorithm::DfsBab => solve_with_limits(&Exact::<i64>::DFS_BAB, instance, limits, json),
+        PbqpAlgorithm::DfsBabWdegEdac => solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC, instance, limits, json),
+    }
+}
+
 fn solve<T, A>(adapter: &A, instance: &Path, json: bool) -> ExitCode
 where
     T: Display + Serialize,
     A: Adapter<Assignment = Vec<T>>,
 {
-    let record = match run(adapter, instance, Limits::default()) {
+    solve_with_limits(adapter, instance, Limits::default(), json)
+}
+
+fn solve_with_limits<T, A>(adapter: &A, instance: &Path, limits: Limits, json: bool) -> ExitCode
+where
+    T: Display + Serialize,
+    A: Adapter<Assignment = Vec<T>>,
+{
+    let record = match run(adapter, instance, limits) {
         Ok(record) => record,
         Err(error) => {
             eprintln!("error: {error}");

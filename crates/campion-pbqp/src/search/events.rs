@@ -21,11 +21,29 @@ use crate::working::{NoObserver, WorkerId};
 pub(crate) trait SearchObserver<C> {
     fn observe(&mut self, event: SearchEvent<'_, C>);
 
+    /// The root propagated to its fixpoint with `outcome`. The search calls
+    /// it once, before the root branches, offers a leaf or fails, and not at
+    /// all if it stops before the root propagates. Every kernel event of the
+    /// root came before it.
+    fn observe_root(&mut self, outcome: RootOutcome) {
+        let _ = outcome;
+    }
+
     /// Returns whether the search must stop, as if a limit were reached.
     /// The search asks before each search node.
     fn is_stop_requested(&self) -> bool {
         false
     }
+}
+
+/// How the root's propagation to its fixpoint ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RootOutcome {
+    /// The root is stable, and the search goes on below it.
+    Stable,
+    /// Nothing within the root's domains costs less than the upper bound, so
+    /// the search ends.
+    Failed,
 }
 
 impl<C> SearchObserver<C> for NoObserver {
