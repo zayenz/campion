@@ -1,25 +1,50 @@
-//! The proof log of an exact solve: what it derives from each event of the
-//! root and each solution, as the [module documentation](super) describes.
+//! The proof log of an exact solve: what it derives from each kernel and
+//! search event, as the [module documentation](super) describes.
 //!
 //! [`ProofLog`] receives the kernel events of the search graph and the search
 //! events, through a shared reference that implements both observer traits.
-//! It follows the root's cost moves in a shadow of the Δ-certificate, and
-//! derives the constraints below only when a step needs them:
+//! Each search node, from the root down, holds the constraints below, which
+//! it derives only when a step needs them:
 //!
-//! - **D**, objective minus the reparametrised costs of the moves logged so
-//!   far ≥ offset + c₀. It starts as the normalisation step and takes in the
-//!   moves since it was derived by one `pol` before each bound step.
+//! - **D**, objective minus the reparametrised costs at the node ≥ offset +
+//!   c₀. D₀ is the normalisation step. A node's D is its parent's, or D₀ at
+//!   the root, and takes in the node's moves since by one `pol` before each
+//!   bound step and when the node opens. Its multipliers are the whole Δ, so
+//!   it holds everywhere; only which literals are false depends on the path.
 //! - **S**, the last logged solution's objective ≤ cost − 1.
-//! - **D + S**, the step behind each removal by the bound, kept while D and
-//!   S stay the same.
-//! - **F**, D with the remaining moves and the cancellations of every
-//!   negative reparametrised cost, all on removed options, which proves the
-//!   root bound.
+//! - **C = D + S**, which reads −Σ r·l ≥ c₀ + 1 − top over the reparametrised
+//!   costs r, kept while D and S stay the same.
+//! - **F**, the root's D with the cancellations of every negative
+//!   reparametrised cost, all on removed options, which proves the root
+//!   bound. It is the D of the root's children.
 //!
-//! Once the root has propagated, the log reads no kernel event: search below
-//! the root logs only its solutions.
+//! Under the decisions P of a node, unit propagation sets false every option
+//! that the node has removed: a decision's by its literal or exactly-one, an
+//! ∞ unary's by its model unit, an ∞ support's by the marginals once its
+//! partners are false, and a removal by the bound by its logged unit or
+//! clause. The `at_most` marginals then set false every `y` of a removed
+//! option, and only those can have a negative r. So C conflicts when c₀
+//! reaches the top, and sets false every live option that c₀ plus its r
+//! prices at the top. Each step is a RUP clause on that ground:
+//!
+//! - a removal by the bound, ¬P ∨ ¬x after C, a unit at the root;
+//! - a node that fails or completes to a leaf, ¬P, after C when c₀ reached
+//!   the top or at a leaf, whose fixed literals cost at least the top;
+//! - an open node whose branches are all closed, ¬P, from its children's
+//!   clauses, its C for the branches pruned by the bound, and exactly-one.
+//!
+//! The root's own ¬P is the empty clause, which ends the proof. Removals for
+//! other reasons need no step below the root, since unit propagation repeats
+//! them. Each node's clauses, D and C are deleted once its parent holds its
+//! clause, and every C once a new solution makes it stale.
+//!
+//! The log mirrors DFS's stack from the search events: `Open` pushes a frame
+//! with the node's D, C and clauses, `Branch` starts a node below the top
+//! frame after DFS undid to it, `Fail` and `Leaf` end a node, and `Close`
+//! pops a frame. Which node a strategy branches on and in which order its
+//! values come is not logged: the clauses hold whatever the order.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::iter;
@@ -30,8 +55,12 @@ use campion_proof::{Bound, Conclusion, ConstraintId, Literal, Pol, ProofWriter};
 use super::encoding::{Encoding, Equality, shift};
 use super::{ProofError, Unsupported, Variable};
 use crate::model::{Assignment, NodeId};
-use crate::search::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
-use crate::working::{CostMove, EliminationRule, Event, EventKind, Explanation, Observer, Side};
+use crate::search::Decision;
+use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
+use crate::working::{CostMove, EliminationRule, Event, EventKind, Explanation, GraphEdge, Observer, Side};
+use search::{Frame, Held, Scope, refutation};
+
+mod search;
 
 /// The proof log of one solve, shared by reference between the search graph's
 /// kernel, as its [`Observer`], and the search, as its [`SearchObserver`].
@@ -41,9 +70,6 @@ use crate::working::{CostMove, EliminationRule, Event, EventKind, Explanation, O
 /// returns it.
 pub(crate) struct ProofLog<'a, W: Write> {
     state: RefCell<State<'a, W>>,
-    /// Whether the root is still propagating, so kernel events still count.
-    /// It is apart from `state` so that the kernel asks without a borrow.
-    is_in_root: Cell<bool>,
 }
 
 impl<'a, W: Write> ProofLog<'a, W> {
@@ -52,7 +78,6 @@ impl<'a, W: Write> ProofLog<'a, W> {
     pub(crate) fn start(encoding: &'a Encoding<'a>, out: W) -> io::Result<Self> {
         Ok(Self {
             state: RefCell::new(State::start(encoding, out)?),
-            is_in_root: Cell::new(true),
         })
     }
 
@@ -72,27 +97,18 @@ impl<'a, W: Write> ProofLog<'a, W> {
 
 impl<W: Write> Observer<i64> for &ProofLog<'_, W> {
     fn observe(&mut self, event: Event<'_, i64>) {
-        if self.is_in_root.get() {
-            let mut state = self.state.borrow_mut();
-            state.attempt(|state| state.observe_kernel(event));
-        }
-    }
-
-    fn is_active(&self) -> bool {
-        self.is_in_root.get()
+        let mut state = self.state.borrow_mut();
+        state.attempt(|state| state.observe_kernel(event));
     }
 }
 
 impl<W: Write> SearchObserver<i64> for &ProofLog<'_, W> {
     fn observe(&mut self, event: SearchEvent<'_, i64>) {
-        if let SearchEventKind::Solution { cost, assignment } = event.kind {
-            let mut state = self.state.borrow_mut();
-            state.attempt(|state| state.log_solution(cost, assignment).map_err(ProofError::Io));
-        }
+        let mut state = self.state.borrow_mut();
+        state.attempt(|state| state.observe_search(event).map_err(ProofError::Io));
     }
 
     fn observe_root(&mut self, outcome: RootOutcome) {
-        self.is_in_root.set(false);
         let mut state = self.state.borrow_mut();
         state.attempt(|state| state.end_root(outcome).map_err(ProofError::Io));
     }
@@ -102,16 +118,26 @@ impl<W: Write> SearchObserver<i64> for &ProofLog<'_, W> {
     }
 }
 
-/// What the proof concludes from the root.
+/// What the proof concludes.
 #[derive(Debug, Clone, Copy)]
 enum RootEnd {
     /// The root has not propagated: the search stopped before it.
     Pending,
     /// The root is stable, and `hint` proves objective ≥ `lower`.
     Bound { lower: i128, hint: ConstraintId },
-    /// The root failed, and `hint` is a contradiction under the logged
-    /// solutions.
+    /// The root failed, or the search closed it, and `hint` is a
+    /// contradiction under the logged solutions.
     Contradiction { hint: ConstraintId },
+}
+
+/// Which part of the solve the log follows.
+enum Phase {
+    /// The root propagates, and the shadow follows its Δ-certificate for F.
+    Root(Shadow),
+    /// The search explores below a stable root.
+    Search,
+    /// Nothing is left to log: the root failed or the search closed it.
+    Ended,
 }
 
 /// A logged solution: its cost and the constraint objective ≤ cost − 1 that
@@ -131,18 +157,24 @@ struct State<'a, W: Write> {
     /// D₀, objective minus the normalised costs ≥ offset, which every other
     /// step builds on and the log never deletes.
     normalisation: ConstraintId,
-    /// D: objective minus the reparametrised costs of every move logged so
-    /// far ≥ offset + c₀.
-    derived: ConstraintId,
-    moves: Moves,
-    /// The unit `1 ~x >= 1` of each removed or forbidden option.
+    /// The unit `1 ~x >= 1` of each option removed at the root or forbidden.
     removed: Vec<Vec<Option<ConstraintId>>>,
     solution: Option<LoggedSolution>,
-    /// D + S, valid while D and S stay the same.
-    bound_step: Option<ConstraintId>,
+    /// The moves since the propagating node's D was derived.
+    moves: Moves,
+    phase: Phase,
+    /// The search node that propagates: the root until it opens, then each
+    /// node from its branch until it opens or ends.
+    node: Option<Scope>,
+    /// The open search nodes, the root first.
+    frames: Vec<Frame>,
+    /// The decisions P of the propagating node.
+    path: Vec<Decision>,
     end: RootEnd,
     error: Option<ProofError>,
 }
+
+const PROPAGATING: &str = "kernel events and node ends come while a search node propagates";
 
 impl<'a, W: Write> State<'a, W> {
     fn start(encoding: &'a Encoding<'a>, out: W) -> io::Result<Self> {
@@ -153,7 +185,7 @@ impl<'a, W: Write> State<'a, W> {
             .iter()
             .map(|node| i128::from(shift(instance.vector(node.original_costs()))))
             .collect();
-        let derived = write_normalisation(&mut proof, encoding, &node_shifts)?;
+        let normalisation = write_normalisation(&mut proof, encoding, &node_shifts)?;
         let mut removed: Vec<Vec<Option<ConstraintId>>> = (0..instance.node_count())
             .map(|node| vec![None; instance.domain_size(NodeId::new(node))])
             .collect();
@@ -165,12 +197,14 @@ impl<'a, W: Write> State<'a, W> {
             proof,
             offset: i128::from(instance.offset()),
             node_shifts,
-            normalisation: derived,
-            derived,
-            moves: Moves::new(encoding),
+            normalisation,
             removed,
             solution: None,
-            bound_step: None,
+            moves: Moves::default(),
+            phase: Phase::Root(Shadow::new(encoding)),
+            node: Some(Scope::new(Held::shared(normalisation))),
+            frames: Vec::new(),
+            path: Vec::new(),
             end: RootEnd::Pending,
             error: None,
         })
@@ -187,7 +221,12 @@ impl<'a, W: Write> State<'a, W> {
 
     fn observe_kernel(&mut self, event: Event<'_, i64>) -> Result<(), ProofError> {
         match event.kind {
-            EventKind::CostMoved(cost_move) => self.moves.record(cost_move),
+            EventKind::CostMoved(cost_move) => {
+                if let Phase::Root(shadow) = &mut self.phase {
+                    shadow.record(cost_move);
+                }
+                self.moves.record(cost_move);
+            }
             EventKind::OptionRemoved {
                 node,
                 option,
@@ -196,7 +235,9 @@ impl<'a, W: Write> State<'a, W> {
                 unary,
                 ..
             } => {
-                debug_assert_eq!(i128::from(constant), self.moves.constant, "the shadow follows c₀");
+                if let Phase::Root(shadow) = &self.phase {
+                    debug_assert_eq!(i128::from(constant), shadow.constant, "the shadow follows c₀");
+                }
                 self.log_removal(node, option, &explanation, constant.plus(unary))?;
             }
             EventKind::NodeEliminated { elimination, .. } => match elimination.rule {
@@ -215,8 +256,10 @@ impl<'a, W: Write> State<'a, W> {
         Ok(())
     }
 
-    /// Derives the unit `1 ~x >= 1` of a removed option, whose c₀ plus
-    /// reparametrised unary cost was `bound` then.
+    /// Logs the removal of `option` of `node`, whose c₀ plus reparametrised
+    /// unary cost was `bound` then, if a later step needs it: at the root a
+    /// unit for every reason but an ∞ unary cost, which the model has, and
+    /// below it the clause ¬P ∨ ¬x for a removal by the bound.
     fn log_removal(
         &mut self,
         node: NodeId,
@@ -224,36 +267,49 @@ impl<'a, W: Write> State<'a, W> {
         explanation: &Explanation<'_, i64>,
         bound: i64,
     ) -> io::Result<()> {
-        let unit = match explanation {
-            Explanation::InfiniteUnary => {
+        let is_root = matches!(self.phase, Phase::Root(_));
+        match explanation {
+            Explanation::Bound { top } => {
+                debug_assert!(bound >= *top, "the bound reached the top");
+                let solution = self.solution_at(*top);
+                self.derive_bound_step(solution)?;
+            }
+            // F's cancellations need the unit, which unit propagation from
+            // the marginals, or from the assumption and exactly-one, proves.
+            Explanation::InfiniteSupport(_) | Explanation::Assumption { .. } if is_root => {}
+            // Unit propagation from the model's unit, the marginals, or the
+            // decision or assumption and exactly-one repeats the removal in
+            // every later step.
+            Explanation::InfiniteUnary
+            | Explanation::InfiniteSupport(_)
+            | Explanation::Assumption { .. }
+            | Explanation::Decision { .. } => {
                 debug_assert!(
-                    self.removed[node.index()][option].is_some(),
+                    !matches!(explanation, Explanation::InfiniteUnary) || self.is_removed(node, option),
                     "the model forbids the option"
+                );
+                debug_assert!(
+                    !(is_root && matches!(explanation, Explanation::Decision { .. })),
+                    "search decides nothing before its root has propagated"
                 );
                 return Ok(());
             }
-            // Unit propagation from the marginals, or from the assumption's
-            // unit and the exactly-one constraint, sets the option false.
-            Explanation::InfiniteSupport(_) | Explanation::Assumption { .. } => {
-                self.proof.rup([(1, removed_option(node, option))], 1)?
-            }
-            Explanation::Bound { top } => {
-                debug_assert!(bound >= *top, "the bound reached the top");
-                self.prune_by_bound(node, option, *top)?
-            }
-            Explanation::Decision { .. } => panic!("search decides nothing before its root has propagated"),
-        };
-        self.removed[node.index()][option] = Some(unit);
+        }
+        let removal = Literal::negative(Variable::Node { node, option });
+        // An assigned option's ¬x is in ¬P already.
+        let is_assigned = self.path.contains(&Decision::Assign { node, option });
+        let extra = (!is_assigned).then_some((1, removal));
+        let clause = self.proof.rup(refutation(&self.path).chain(extra), 1)?;
+        if is_root {
+            self.removed[node.index()][option] = Some(clause);
+        } else {
+            self.node.as_mut().expect(PROPAGATING).clauses.push(clause);
+        }
         Ok(())
     }
 
-    /// Derives the unit of an option that c₀ and its reparametrised unary
-    /// cost price at `top` or more, by D + S then RUP.
-    ///
-    /// D + S reads −Σ r·l ≥ c₀ + 1 − top over the reparametrised costs r. Unit
-    /// propagation sets every literal with r < 0 false, all on removed
-    /// options, and then the option's own r ≥ top − c₀ leaves no room.
-    fn prune_by_bound(&mut self, node: NodeId, option: usize, top: i64) -> io::Result<ConstraintId> {
+    /// Returns the last logged solution, which gives the pruning top `top`.
+    fn solution_at(&self, top: i64) -> LoggedSolution {
         let solution = self
             .solution
             .expect("only a logged solution gives the upper bound that prunes");
@@ -262,38 +318,21 @@ impl<'a, W: Write> State<'a, W> {
             solution.cost - self.offset,
             "the top is the last solution's cost, normalised"
         );
-        self.derive_bound_step(solution)?;
-        self.proof.rup([(1, removed_option(node, option))], 1)
+        solution
     }
 
-    /// Derives D + S unless it holds already, after taking the moves since D
-    /// into a new D.
-    fn derive_bound_step(&mut self, solution: LoggedSolution) -> io::Result<ConstraintId> {
-        self.flush_moves()?;
-        if let Some(step) = self.bound_step {
-            return Ok(step);
-        }
-        let step = self.proof.pol(&Pol::from(self.derived).plus(solution.id))?;
-        self.bound_step = Some(step);
-        Ok(step)
-    }
-
-    /// Takes the moves since D was derived into a new D, and deletes the old
-    /// one, unless it is D₀, and the bound step that rests on it.
-    fn flush_moves(&mut self) -> io::Result<()> {
-        let pending = self.moves.take_pending(self.encoding);
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let previous = self.derived;
-        self.derived = self.proof.pol(&Pol::sum(iter::once((previous, 1)).chain(pending)))?;
-        let previous = (previous != self.normalisation).then_some(previous);
-        self.proof.delete(previous.into_iter().chain(self.bound_step.take()))
+    /// Takes the moves since the propagating node's D into a new D, and
+    /// derives its C under `solution`.
+    fn derive_bound_step(&mut self, solution: LoggedSolution) -> io::Result<()> {
+        let node = self.node.as_mut().expect(PROPAGATING);
+        node.take_moves(&mut self.proof, self.moves.take(self.encoding))?;
+        node.derive_bound_step(&mut self.proof, solution)
     }
 
     /// Logs a solution of `cost`, in the caller's scale, unless it does not
     /// improve on the last one: after a warm start the incumbent reports an
-    /// equal-cost replacement, which `soli` would refuse.
+    /// equal-cost replacement, which `soli` would refuse. The previous
+    /// solution and every C that rests on it are deleted.
     fn log_solution(&mut self, cost: i64, assignment: &[usize]) -> io::Result<()> {
         let cost = i128::from(cost);
         if self.solution.is_some_and(|solution| cost >= solution.cost) {
@@ -306,47 +345,66 @@ impl<'a, W: Write> State<'a, W> {
             })
         });
         let id = self.proof.log_improving_solution(literals, cost)?;
-        self.solution = Some(LoggedSolution { cost, id });
-        self.proof.delete(self.bound_step.take())
+        let previous = self.solution.replace(LoggedSolution { cost, id });
+        let scopes = self
+            .node
+            .iter_mut()
+            .chain(self.frames.iter_mut().map(|frame| &mut frame.scope));
+        let stale: Vec<ConstraintId> = scopes.filter_map(Scope::forget_bound_step).collect();
+        self.proof
+            .delete(previous.map(|solution| solution.id).into_iter().chain(stale))
     }
 
     fn end_root(&mut self, outcome: RootOutcome) -> io::Result<()> {
-        self.end = match outcome {
+        let Phase::Root(shadow) = std::mem::replace(&mut self.phase, Phase::Ended) else {
+            unreachable!("the root propagates once")
+        };
+        match outcome {
             RootOutcome::Stable => {
-                let hint = self.derive_root_bound()?;
-                RootEnd::Bound {
-                    lower: self.offset + self.moves.constant,
+                let hint = self.derive_root_bound(&shadow)?;
+                self.end = RootEnd::Bound {
+                    lower: self.offset + shadow.constant,
                     hint,
-                }
+                };
+                self.phase = Phase::Search;
             }
             RootOutcome::Failed => {
                 // Every literal of a wiped-out node is false by its unit, and
-                // a failure on the bound leaves D + S with no room.
+                // a failure on the bound leaves C with no room.
                 if let Some(solution) = self.solution {
                     self.derive_bound_step(solution)?;
                 }
                 let hint = self.proof.rup(iter::empty::<(i128, Literal<Variable>)>(), 1)?;
-                RootEnd::Contradiction { hint }
+                self.end = RootEnd::Contradiction { hint };
             }
-        };
+        }
         Ok(())
     }
 
-    /// Derives F, which proves objective ≥ offset + c₀: D, the moves since
-    /// it was derived, and the cancellations of every negative reparametrised
-    /// cost. Its multipliers in total are the root's Δ-certificate.
-    fn derive_root_bound(&mut self) -> io::Result<ConstraintId> {
-        let mut terms = self.moves.take_pending(self.encoding);
-        terms.extend(self.cancellations());
+    /// Derives F, which proves objective ≥ offset + c₀ at the root: its D,
+    /// the moves since and the cancellations of every negative reparametrised
+    /// cost. Its multipliers in total are the root's Δ-certificate. F becomes
+    /// the root's D, which the root shares with the conclusion of a stopped
+    /// search, so it never deletes it.
+    fn derive_root_bound(&mut self, shadow: &Shadow) -> io::Result<ConstraintId> {
+        let mut terms = self.moves.take(self.encoding);
+        terms.extend(self.cancellations(shadow));
+        let root = self.node.as_mut().expect("the root propagates");
         if terms.is_empty() {
-            return Ok(self.derived);
+            root.derived.is_owned = false;
+            return Ok(root.derived.id);
         }
-        self.proof.pol(&Pol::sum(iter::once((self.derived, 1)).chain(terms)))
+        let bound = self
+            .proof
+            .pol(&Pol::sum(iter::once((root.derived.id, 1)).chain(terms)))?;
+        let replaced = std::mem::replace(root, Scope::new(Held::shared(bound)));
+        self.proof.delete(replaced.into_owned())?;
+        Ok(bound)
     }
 
     /// Returns the multiples of model and unit constraints that make every
-    /// reparametrised cost non-negative, so that VeriPB reads the bound off
-    /// the objective.
+    /// reparametrised cost at the root non-negative, so that VeriPB reads the
+    /// bound off the objective.
     ///
     /// The kernel keeps every reparametrised cost over live options
     /// non-negative, so only removed options need them. For a removed option,
@@ -359,12 +417,12 @@ impl<'a, W: Write> State<'a, W> {
     ///
     /// Panics if a live option or a pair of live options has a negative
     /// reparametrised cost, which would be a solver bug.
-    fn cancellations(&self) -> Vec<(ConstraintId, u128)> {
+    fn cancellations(&self, shadow: &Shadow) -> Vec<(ConstraintId, u128)> {
         let encoding = self.encoding;
         let mut terms = Vec::new();
-        let mut option_residuals = self.option_residuals();
+        let mut option_residuals = self.option_residuals(shadow);
         for (index, pair) in encoding.pairs.iter().enumerate() {
-            let mut residuals = PairResiduals::new(self, index);
+            let mut residuals = PairResiduals::new(encoding, shadow, index);
             for (option, residual) in option_residuals[pair.first.index()].iter_mut().enumerate() {
                 if self.is_removed(pair.first, option) {
                     let raise = residuals.raise_row(option);
@@ -404,14 +462,14 @@ impl<'a, W: Write> State<'a, W> {
     /// cancellations: its objective coefficient minus its coefficient in F,
     /// which is c − s − h + Σ Δ for a finite cost c and −s − h + Σ Δ for a
     /// forbidden option, which the objective leaves out.
-    fn option_residuals(&self) -> Vec<Vec<i128>> {
+    fn option_residuals(&self, shadow: &Shadow) -> Vec<Vec<i128>> {
         let instance = self.encoding.instance;
         let mut residuals: Vec<Vec<i128>> = instance
             .nodes()
             .iter()
             .enumerate()
             .map(|(index, node)| {
-                let reduction = self.node_shifts[index] + self.moves.projected[index];
+                let reduction = self.node_shifts[index] + shadow.projected[index];
                 let costs = instance.vector(node.original_costs());
                 costs
                     .iter()
@@ -419,7 +477,7 @@ impl<'a, W: Write> State<'a, W> {
                     .collect()
             })
             .collect();
-        for (pair, deltas) in self.encoding.pairs.iter().zip(&self.moves.deltas) {
+        for (pair, deltas) in self.encoding.pairs.iter().zip(&shadow.deltas) {
             for (node, deltas) in [(pair.first, &deltas[0]), (pair.second, &deltas[1])] {
                 for (residual, delta) in residuals[node.index()].iter_mut().zip(deltas) {
                     *residual += delta;
@@ -492,11 +550,6 @@ fn write_normalisation(
     proof.pol(&Pol::sum(terms))
 }
 
-/// Returns the literal of a removed option.
-fn removed_option(node: NodeId, option: usize) -> Literal<Variable> {
-    Literal::negative(Variable::Node { node, option })
-}
-
 /// Which constraint one cost move multiplies: an exactly-one or a marginal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Multiplied {
@@ -506,86 +559,61 @@ enum Multiplied {
     Marginal { pair: usize, side: usize, option: usize },
 }
 
-/// The shadow of the root's Δ-certificate, and the moves since D was
-/// derived, all in i128.
-struct Moves {
-    /// The Δ of each pair at its first and its second node, per option.
-    deltas: Vec<[Vec<i128>; 2]>,
-    /// The amount moved from each node into c₀.
-    projected: Vec<i128>,
-    /// c₀, the sum of `projected`.
-    constant: i128,
-    /// The net multiplier of each constraint since D was derived. A
-    /// deterministic order keeps the proof the same from run to run.
-    pending: BTreeMap<Multiplied, i128>,
-}
-
-impl Moves {
-    fn new(encoding: &Encoding<'_>) -> Self {
-        let instance = encoding.instance;
-        let options = |node: NodeId| vec![0; instance.domain_size(node)];
-        Self {
-            deltas: encoding
-                .pairs
-                .iter()
-                .map(|pair| [options(pair.first), options(pair.second)])
-                .collect(),
-            projected: vec![0; instance.node_count()],
-            constant: 0,
-            pending: BTreeMap::new(),
-        }
-    }
-
-    fn record(&mut self, cost_move: CostMove<i64>) {
-        let (multiplied, amount) = match cost_move {
-            CostMove::UnaryProjected { node, amount } => {
-                let amount = i128::from(amount);
-                self.projected[node.index()] += amount;
-                self.constant += amount;
-                (Multiplied::ExactlyOne { node: node.index() }, amount)
+impl Multiplied {
+    /// Returns the constraint that `cost_move` multiplies and by how much:
+    /// the amount moved into c₀, or the change of a Δ. The kernel numbers
+    /// its setup edges by node pair in the encoding's order, so an edge's
+    /// index is its pair's.
+    fn of(cost_move: CostMove<i64>) -> (Self, i128) {
+        let marginal = |edge: GraphEdge, side, option| {
+            let side = match side {
+                Side::First => 0,
+                Side::Second => 1,
+            };
+            Self::Marginal {
+                pair: edge.index(),
+                side,
+                option,
             }
+        };
+        match cost_move {
+            CostMove::UnaryProjected { node, amount } => (Self::ExactlyOne { node: node.index() }, i128::from(amount)),
             CostMove::EdgeProjected {
                 edge,
                 side,
                 option,
                 amount,
-            } => self.move_delta(edge.index(), side, option, i128::from(amount)),
+            } => (marginal(edge, side, option), i128::from(amount)),
             CostMove::EdgeExtended {
                 edge,
                 side,
                 option,
                 amount,
-            } => self.move_delta(edge.index(), side, option, -i128::from(amount)),
-        };
+            } => (marginal(edge, side, option), -i128::from(amount)),
+        }
+    }
+}
+
+/// The net multiplier of each constraint over the moves since the
+/// propagating node's D was derived. A deterministic order keeps the proof
+/// the same from run to run.
+#[derive(Debug, Default)]
+struct Moves(BTreeMap<Multiplied, i128>);
+
+impl Moves {
+    fn record(&mut self, cost_move: CostMove<i64>) {
+        let (multiplied, amount) = Multiplied::of(cost_move);
         if amount != 0 {
-            *self.pending.entry(multiplied).or_default() += amount;
+            *self.0.entry(multiplied).or_default() += amount;
         }
     }
 
-    /// Adds `change` to the Δ of `option` at `side` of the pair at index
-    /// `pair`, which is a setup edge of the kernel: the kernel numbers its
-    /// setup edges by node pair in the encoding's order.
-    fn move_delta(&mut self, pair: usize, side: Side, option: usize, change: i128) -> (Multiplied, i128) {
-        let side = match side {
-            Side::First => 0,
-            Side::Second => 1,
-        };
-        let deltas = self
-            .deltas
-            .get_mut(pair)
-            .expect("only RII and RM create edges, and the log refuses both before any move");
-        deltas[side][option] += change;
-        (Multiplied::Marginal { pair, side, option }, change)
-    }
-
-    /// Returns the constraints and multipliers of the moves since D was
-    /// derived, and forgets them. A rising Δ multiplies a marginal's
-    /// `at_least` constraint, Σy − x ≥ 0, and a falling one its `at_most`
-    /// constraint.
-    fn take_pending(&mut self, encoding: &Encoding<'_>) -> Vec<(ConstraintId, u128)> {
+    /// Returns the constraints and multipliers of the moves, and forgets
+    /// them. A rising Δ multiplies a marginal's `at_least` constraint,
+    /// Σy − x ≥ 0, and a falling one its `at_most` constraint.
+    fn take(&mut self, encoding: &Encoding<'_>) -> Vec<(ConstraintId, u128)> {
         let layout = &encoding.layout;
-        let pending = std::mem::take(&mut self.pending);
-        pending
+        std::mem::take(&mut self.0)
             .into_iter()
             .filter(|&(_, amount)| amount != 0)
             .map(|(multiplied, amount)| {
@@ -603,6 +631,53 @@ impl Moves {
             })
             .collect()
     }
+
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// The shadow of the root's Δ-certificate, in i128, from which F's
+/// cancellations follow.
+struct Shadow {
+    /// The Δ of each pair at its first and its second node, per option.
+    deltas: Vec<[Vec<i128>; 2]>,
+    /// The amount moved from each node into c₀.
+    projected: Vec<i128>,
+    /// c₀, the sum of `projected`.
+    constant: i128,
+}
+
+impl Shadow {
+    fn new(encoding: &Encoding<'_>) -> Self {
+        let instance = encoding.instance;
+        let options = |node: NodeId| vec![0; instance.domain_size(node)];
+        Self {
+            deltas: encoding
+                .pairs
+                .iter()
+                .map(|pair| [options(pair.first), options(pair.second)])
+                .collect(),
+            projected: vec![0; instance.node_count()],
+            constant: 0,
+        }
+    }
+
+    fn record(&mut self, cost_move: CostMove<i64>) {
+        match Multiplied::of(cost_move) {
+            (Multiplied::ExactlyOne { node }, amount) => {
+                self.projected[node] += amount;
+                self.constant += amount;
+            }
+            (Multiplied::Marginal { pair, side, option }, change) => {
+                let deltas = self
+                    .deltas
+                    .get_mut(pair)
+                    .expect("only RII and RM create edges, and the log refuses both before any move");
+                deltas[side][option] += change;
+            }
+        }
+    }
 }
 
 /// The reparametrised costs of one pair's `y` variables in F, row-major,
@@ -615,9 +690,9 @@ struct PairResiduals {
 impl PairResiduals {
     /// Returns C̃ − Δ₁(a) − Δ₂(b) for each entry of the pair at `index`, where
     /// C̃ is the summed table less its shift.
-    fn new<W: Write>(state: &State<'_, W>, index: usize) -> Self {
-        let pair = &state.encoding.pairs[index];
-        let [at_first, at_second] = &state.moves.deltas[index];
+    fn new(encoding: &Encoding<'_>, shadow: &Shadow, index: usize) -> Self {
+        let pair = &encoding.pairs[index];
+        let [at_first, at_second] = &shadow.deltas[index];
         let shift = i128::from(pair.shift());
         let entries = (0..pair.rows())
             .flat_map(|row| (0..pair.cols()).map(move |col| (row, col)))

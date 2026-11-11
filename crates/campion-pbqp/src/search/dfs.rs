@@ -269,6 +269,11 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// Propagates the root, then explores until every region is closed or
     /// abandoned or a limit or the observer stops the search. Returns how it ended and the
     /// root certificate.
+    ///
+    /// The proof log mirrors the stack from the search events, so their
+    /// order is a contract: `Open` pushes a frame and `Close` pops it,
+    /// `Branch` comes after the undo to its frame's checkpoint, and `Fail`
+    /// or `Leaf` ends a search node that does not open.
     fn explore(&mut self) -> (End, Option<Certificate>) {
         if self.must_stop() {
             return (End::BeforeRoot, None);
@@ -337,10 +342,23 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let frame = self.stack.last_mut().expect("a frame remains");
         let branch = frame.branches.pop().expect("the top frame has a branch left");
         self.view.refresh();
+        let frame = self.stack.last().expect("a frame remains");
         if branch.bound >= self.pruning_top() {
+            let path = &self.state.path()[..frame.depth];
+            let constant = frame.constant;
+            let upper_bound = self.view.upper_bound();
+            emit(
+                self.observer,
+                SearchEventKind::Prune {
+                    path,
+                    decision: branch.decision,
+                    bound: branch.bound,
+                    constant,
+                    upper_bound,
+                },
+            );
             return;
         }
-        let frame = self.stack.last().expect("a frame remains");
         self.state
             .undo_to(&frame.checkpoint)
             .expect("the checkpoint of a frame on the stack is valid");
@@ -467,6 +485,18 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .collect();
         graph.backpropagate(&mut assignment);
         self.view.offer(&assignment, self.observer);
+        self.view.refresh();
+        let path = self.state.path();
+        let constant = self.state.graph().constant();
+        let upper_bound = self.view.upper_bound();
+        emit(
+            self.observer,
+            SearchEventKind::Leaf {
+                path,
+                constant,
+                upper_bound,
+            },
+        );
     }
 
     fn emit_fail(&mut self) {

@@ -1,11 +1,12 @@
 //! Tier 1: the proofs of `proof::solve_exact`, replayed by a minimal checker
 //! on small generated instances that brute force can solve, with assumptions,
-//! negative costs and forbidden entries.
+//! negative costs and forbidden entries, under both branching modes.
 
 mod proof_check;
 
-use campion_core::SolutionChecker;
-use campion_pbqp::exact::{Config, Decision, Inputs, SolveError, Solved};
+use campion_core::{Limits, Outcome, SolutionChecker};
+use campion_pbqp::exact::{Branching, Config, Decision, Inputs, SolveError, Solved};
+use campion_pbqp::generators::{Uniform, uniform};
 use campion_pbqp::heuristic;
 use campion_pbqp::proof::{ProofError, Unsupported, solve_exact};
 use campion_pbqp::{Assignment, Instance, NodeId};
@@ -14,8 +15,9 @@ use proptest::prelude::*;
 
 const FORBIDDEN: i64 = i64::MAX;
 
-/// Every exact configuration that proofs support: all but those with RII.
-const CONFIGS: [Config; 8] = [
+/// Every exact configuration that proofs support, all but those with RII,
+/// which branch binarily, and d-way variants of two of them.
+const CONFIGS: [Config; 10] = [
     Config::DFS_BAB,
     Config::DFS_BAB_WDEG,
     Config::DFS_BAB_FDAC,
@@ -24,7 +26,16 @@ const CONFIGS: [Config; 8] = [
     Config::DFS_BAB_MAX_DEGREE,
     Config::DFS_BAB_WDEG_FDAC,
     Config::DFS_BAB_WDEG_EDAC,
+    d_way(Config::DFS_BAB),
+    d_way(Config::DFS_BAB_WDEG_EDAC),
 ];
+
+const fn d_way(config: Config) -> Config {
+    Config {
+        branching: Branching::DWay,
+        ..config
+    }
+}
 
 /// Solves with proof logging and returns the result, the model and the proof.
 fn solve_logged(instance: &Instance<i64>, config: Config, inputs: &Inputs) -> (Solved<i64>, String, String) {
@@ -133,22 +144,46 @@ proptest! {
                 TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}"))
             })?;
 
+            // A finished solve proves the optimum, or infeasibility as
+            // INF : INF.
             let cost = solved.report.outcome.solution().map(|solution| i128::from(solution.cost()));
-            prop_assert_eq!(upper, cost, "{:?}", config);
             prop_assert_eq!(cost, optimum.map(i128::from), "{:?}", config);
-            match optimum {
-                Some(optimum) => prop_assert!(lower.is_some_and(|lower| lower <= i128::from(optimum)), "{:?}", config),
-                None => prop_assert_eq!(upper, None),
-            }
-            // A stable root proves its certificate's bound, and a failed one
-            // the last solution's cost.
-            let certificate = solved.certificate.as_ref().unwrap();
-            let root = i128::from(certificate.bound()) + i128::from(instance.offset());
-            prop_assert!(lower == Some(root) || lower == upper, "{:?}: {:?} {}", config, lower, root);
+            prop_assert_eq!((lower, upper), (cost, cost), "{:?}", config);
 
             let (_, opb_again, proof_again) = solve_logged(&instance, config, &inputs);
             prop_assert_eq!(&opb, &opb_again);
             prop_assert_eq!(&proof, &proof_again);
+        }
+    }
+
+    #[test]
+    fn a_stopped_solve_proves_no_more_than_it_reports((instance, assumptions) in instances(), nodes in 0..4_u64) {
+        let inputs = Inputs {
+            assumptions,
+            limits: Limits { nodes: Some(nodes), ..Limits::default() },
+            ..Inputs::default()
+        };
+        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB)] {
+            let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
+            let (lower, upper) = proof_check::check(&opb, &proof).map_err(|error| {
+                TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}"))
+            })?;
+
+            let outcome = &solved.report.outcome;
+            let cost = outcome.solution().map(|solution| i128::from(solution.cost()));
+            prop_assert_eq!(upper, cost, "{:?}", config);
+            match outcome {
+                Outcome::Optimal(_) | Outcome::Infeasible => prop_assert_eq!(lower, upper, "{:?}", config),
+                Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+                    // The root's bound, or the offset before the root.
+                    let root = solved.certificate.as_ref().map_or(0, |certificate| certificate.bound());
+                    let expected = i128::from(root) + i128::from(instance.offset());
+                    prop_assert_eq!(lower, Some(expected), "{:?}", config);
+                    if let Some(reported) = lower_bound {
+                        prop_assert!(expected <= i128::from(*reported), "{:?}: {} above {}", config, expected, reported);
+                    }
+                }
+            }
         }
     }
 
@@ -174,6 +209,63 @@ fn two_nodes() -> Instance<i64> {
     let matrix = builder.add_matrix(2, 2, vec![0, 4, FORBIDDEN, 1]).unwrap();
     builder.add_edge(first, second, matrix).unwrap();
     builder.build().unwrap()
+}
+
+#[test]
+fn proofs_of_searches_that_prune_branches_check() {
+    // Larger than the property's instances, and without the RN seed, so
+    // that a solution found below a node lowers the bound enough to prune
+    // its later branches.
+    let parameters = Uniform {
+        nodes: 8,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 5,
+        max_magnitude: 9,
+    };
+    for seed in 0..20 {
+        let instance = uniform(&parameters, seed, |draw| draw).unwrap();
+        let optimum = optimum(&instance, &[]).map(i128::from);
+        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB)] {
+            let config = Config { seed: None, ..config };
+            let (_, opb, proof) = solve_logged(&instance, config, &Inputs::default());
+
+            let bounds = proof_check::check(&opb, &proof);
+
+            assert_eq!(bounds, Ok((optimum, optimum)), "seed {seed}, {config:?}");
+        }
+    }
+}
+
+/// A triangle that two colours cannot colour, which root propagation does
+/// not refute.
+fn uncolourable_triangle() -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let nodes: Vec<NodeId> = (0..3).map(|_| builder.add_node(vec![0, 0]).unwrap()).collect();
+    let different = builder.add_matrix(2, 2, vec![FORBIDDEN, 0, 0, FORBIDDEN]).unwrap();
+    for (first, second) in [(0, 1), (1, 2), (0, 2)] {
+        builder.add_edge(nodes[first], nodes[second], different).unwrap();
+    }
+    builder.build().unwrap()
+}
+
+#[test]
+fn search_proves_infeasibility_below_the_root() {
+    let instance = uncolourable_triangle();
+    assert_eq!(optimum(&instance, &[]), None);
+    for config in [Config::DFS_BAB, d_way(Config::DFS_BAB)] {
+        let config = Config { seed: None, ..config };
+
+        let (solved, opb, proof) = solve_logged(&instance, config, &Inputs::default());
+
+        assert_eq!(solved.report.outcome, Outcome::Infeasible, "{config:?}");
+        assert!(solved.report.statistics.nodes > 1, "{config:?}: the root refuted it");
+        assert_eq!(
+            proof_check::check(&opb, &proof),
+            Ok((None, None)),
+            "{config:?}\n{proof}"
+        );
+    }
 }
 
 #[test]

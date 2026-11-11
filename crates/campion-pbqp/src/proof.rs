@@ -77,17 +77,31 @@
 //! - the root's reasoning: one step that subtracts the normalisation shifts,
 //!   a unit for each option that the root removes, and a step that sums the
 //!   root's cost moves, its Δ-certificate, into the root's lower bound;
-//! - `conclusion BOUNDS` with the root's lower bound, or the last solution's
-//!   cost if the root failed, and the last solution's cost, or `INF` if there
-//!   is none.
+//! - the search below the root, under each search node's decisions P: a
+//!   `pol` that takes the node's cost moves into its bound and adds the last
+//!   solution when a step uses the bound, the RUP clause ¬P ∨ ¬x for each
+//!   option it removes by the bound, and the RUP clause ¬P when it fails,
+//!   completes to a leaf, or has closed every branch. The root's clause is
+//!   the empty one;
+//! - `conclusion BOUNDS`: the last solution's cost twice, or `INF` twice, if
+//!   the search finished, which proves optimality or infeasibility, and
+//!   otherwise the root's lower bound, or the offset if the search stopped
+//!   before the root, and the last solution's cost, or `INF` if there is
+//!   none.
 //!
-//! Search below the root logs nothing but its solutions, so the lower bound
-//! is the root's even when search proves the optimum. A proof covers RN
-//! seeds, warm starts, assumptions, negative costs and forbidden entries. It
-//! cannot yet log RII or RM, which need red steps, and the solve refuses them
-//! with [`ProofError::Unsupported`]. Exact search runs RM in no
-//! configuration, so only RII is refused in practice. Bounds and costs are in the caller's scale:
-//! the objective's.
+//! Each node's steps are deleted once its parent holds its clause. Which node
+//! the search branches on and in which order it tries the values are not
+//! logged, since the clauses hold whatever the order. The steps rely on
+//! propagation reaching its fixpoint at every node, which [`solve_exact`]
+//! asks for. A stopped solve reports a lower bound of at least the root's, so
+//! its proof claims no more than the solver.
+//!
+//! A proof covers RN seeds, warm starts, assumptions, negative costs,
+//! forbidden entries and both branching modes. It cannot yet log RII or RM,
+//! which need red steps, and the solve refuses them with
+//! [`ProofError::Unsupported`]. Exact search runs RM in no configuration, so
+//! only RII is refused in practice. Bounds and costs are in the caller's
+//! scale: the objective's.
 //!
 //! # Example
 //!

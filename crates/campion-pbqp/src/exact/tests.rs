@@ -218,7 +218,13 @@ fn path_costs<C: Copy>(event: &RecordedSearch<C>) -> Option<(C, C)> {
         | RecordedSearch::Branch {
             constant, upper_bound, ..
         }
+        | RecordedSearch::Prune {
+            constant, upper_bound, ..
+        }
         | RecordedSearch::Fail {
+            constant, upper_bound, ..
+        }
+        | RecordedSearch::Leaf {
             constant, upper_bound, ..
         }
         | RecordedSearch::Close {
@@ -228,8 +234,9 @@ fn path_costs<C: Copy>(event: &RecordedSearch<C>) -> Option<(C, C)> {
     }
 }
 
-/// Checks that each branch and close carries the c₀ of the node that opened
-/// at its path, and that the cutoffs of path events never rise.
+/// Checks that each branch, prune and close carries the c₀ of the node that
+/// opened at its path, that a pruned branch's bound reached the cutoff, and
+/// that the cutoffs of path events never rise.
 fn check_path_costs(events: &[RecordedSearch<i64>]) -> Result<(), TestCaseError> {
     let mut opened: Vec<(&[Decision], i64)> = Vec::new();
     let mut cutoff = INF;
@@ -247,6 +254,11 @@ fn check_path_costs(events: &[RecordedSearch<i64>]) -> Result<(), TestCaseError>
             RecordedSearch::Branch { path, .. } | RecordedSearch::Close { path, .. } => {
                 let open = opened.iter().rev().find(|(open, _)| open == path);
                 prop_assert_eq!(open.map(|&(_, constant)| constant), Some(constant), "{:?}", event);
+            }
+            RecordedSearch::Prune { path, bound, .. } => {
+                let open = opened.iter().rev().find(|(open, _)| open == path);
+                prop_assert_eq!(open.map(|&(_, constant)| constant), Some(constant), "{:?}", event);
+                prop_assert!(*bound >= upper_bound, "{:?}", event);
             }
             _ => {}
         }

@@ -141,8 +141,9 @@ struct SolveArgs {
     opb: Option<PathBuf>,
 
     /// Write a VeriPB proof of the result's bounds, with `--opb`. The proof
-    /// logs every solution found and the root's lower bound, not the search
-    /// below the root. Only `dfs-bab` and `dfs-bab-wdeg-edac` write proofs.
+    /// logs every solution found and the search. A finished solve proves its
+    /// result; a stopped one proves the root's lower bound. Only `dfs-bab`
+    /// and `dfs-bab-wdeg-edac` write proofs.
     /// Both files are removed if the solve fails
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,

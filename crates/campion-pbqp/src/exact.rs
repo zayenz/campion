@@ -552,7 +552,9 @@ impl<C, O: Observer<C> + ?Sized> SearchObserver<C> for ObserverAdapter<'_, O> {
             SearchEventKind::LowerBound { bound } => self.observer.on_bound(bound),
             SearchEventKind::Open { .. }
             | SearchEventKind::Branch { .. }
+            | SearchEventKind::Prune { .. }
             | SearchEventKind::Fail { .. }
+            | SearchEventKind::Leaf { .. }
             | SearchEventKind::Close { .. } => return,
         };
         self.is_stopped |= flow.is_break();

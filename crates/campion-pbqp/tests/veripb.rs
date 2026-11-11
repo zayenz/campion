@@ -3,8 +3,10 @@
 //!
 //! For each fixture it must accept a proof that logs the brute-force optimum
 //! at its cost, and reject one that logs an infeasible assignment. It must
-//! accept every proof that `proof::solve_exact` writes for the fixtures and
-//! for seeded generated instances, with and without assumptions.
+//! accept every proof that `proof::solve_exact` writes for the fixtures, for
+//! seeded generated instances, with and without assumptions, under both
+//! branching modes and node limits, and for an instance that search proves
+//! infeasible. A finished solve's proof must prove its result.
 //!
 //! The tests are ignored, so ordinary test runs do not need VeriPB.
 //! `just veripb` installs the pinned VeriPB and runs them.
@@ -14,8 +16,8 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use campion_core::{Limits, SolutionChecker};
-use campion_pbqp::exact::{Config, Decision, Inputs};
+use campion_core::{Limits, Outcome, SolutionChecker};
+use campion_pbqp::exact::{Branching, Config, Decision, Inputs, Solved};
 use campion_pbqp::generators::{Uniform, uniform};
 use campion_pbqp::proof::{Variable, solve_exact, write_opb};
 use campion_pbqp::runner::BruteForce;
@@ -173,8 +175,16 @@ const CONFIGS: [Config; 8] = [
     Config::DFS_BAB_WDEG_EDAC,
 ];
 
-/// Solves `instance` with proof logging into `directory` and asserts that
-/// VeriPB accepts the proof.
+/// The bounds that VeriPB verified, as it prints them, `INF` included.
+#[derive(Debug, PartialEq, Eq)]
+struct Verified {
+    lower: String,
+    upper: String,
+}
+
+/// Solves `instance` with proof logging into `directory`, asserts that
+/// VeriPB accepts the proof and, if the solve finished, that the proof
+/// proves its result. Returns the solve's result.
 fn assert_proof_accepted(
     veripb: &Path,
     directory: &Path,
@@ -182,14 +192,48 @@ fn assert_proof_accepted(
     instance: &Instance<i64>,
     config: Config,
     inputs: &Inputs,
-) {
+) -> Solved<i64> {
     let model = directory.join(format!("{name}.opb"));
     let proof = model.with_extension("pbp");
     let opb = BufWriter::new(File::create(&model).unwrap());
     let log = BufWriter::new(File::create(&proof).unwrap());
-    solve_exact(instance, config, inputs, opb, log).unwrap();
+    let solved = solve_exact(instance, config, inputs, opb, log).unwrap();
     let output = Command::new(veripb).arg(&model).arg(&proof).output().unwrap();
     assert!(output.status.success(), "{name}: {}", describe(&output));
+    let verified = verified_bounds(&output).unwrap_or_else(|| panic!("{name}: {}", describe(&output)));
+    let proved = match &solved.report.outcome {
+        Outcome::Optimal(solution) => Some(solution.cost().to_string()),
+        Outcome::Infeasible => Some("INF".to_owned()),
+        Outcome::Feasible { .. } | Outcome::Unknown { .. } => None,
+    };
+    if let Some(result) = proved {
+        let expected = Verified {
+            lower: result.clone(),
+            upper: result,
+        };
+        assert_eq!(verified, expected, "{name}");
+    }
+    solved
+}
+
+/// Returns the bounds of VeriPB's `s VERIFIED BOUNDS L <= obj <= U` line.
+fn verified_bounds(output: &Output) -> Option<Verified> {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("s VERIFIED BOUNDS "))?;
+    let (lower, upper) = line.split_once(" <= obj <= ")?;
+    Some(Verified {
+        lower: lower.to_owned(),
+        upper: upper.to_owned(),
+    })
+}
+
+const fn d_way(config: Config) -> Config {
+    Config {
+        branching: Branching::DWay,
+        ..config
+    }
 }
 
 #[test]
@@ -243,8 +287,10 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_generated_instances() {
     for seed in 0..200_u64 {
         let instance = uniform(&parameters, seed, |draw| draw).unwrap();
         let config = CONFIGS[seed as usize % CONFIGS.len()];
-        // Every third solve runs without the RN seed, so the root has no
-        // upper bound to prune with, and every fifth under an assumption.
+        // Odd seeds branch d-way. Every third solve runs without the RN
+        // seed, so the root has no upper bound to prune with, every fifth
+        // under an assumption, and every seventh stops after three nodes.
+        let config = if seed % 2 == 1 { d_way(config) } else { config };
         let config = if seed % 3 == 0 {
             Config { seed: None, ..config }
         } else {
@@ -258,8 +304,13 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_generated_instances() {
         } else {
             vec![]
         };
+        let limits = Limits {
+            nodes: (seed % 7 == 0).then_some(3),
+            ..Limits::default()
+        };
         let inputs = Inputs {
             assumptions,
+            limits,
             ..Inputs::default()
         };
         assert_proof_accepted(
@@ -270,5 +321,26 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_generated_instances() {
             config,
             &inputs,
         );
+    }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_a_proof_that_search_refutes_an_instance() {
+    let veripb = veripb();
+    let directory = directory("veripb-infeasible");
+    // Two colours cannot colour a triangle, which root propagation does not
+    // refute.
+    let mut builder = Instance::builder();
+    let nodes: Vec<NodeId> = (0..3).map(|_| builder.add_node(vec![0, 0]).unwrap()).collect();
+    let different = builder.add_matrix(2, 2, vec![FORBIDDEN, 0, 0, FORBIDDEN]).unwrap();
+    for (first, second) in [(0, 1), (1, 2), (0, 2)] {
+        builder.add_edge(nodes[first], nodes[second], different).unwrap();
+    }
+    let triangle = builder.build().unwrap();
+    for (name, config) in [("binary", Config::DFS_BAB), ("d-way", d_way(Config::DFS_BAB))] {
+        let config = Config { seed: None, ..config };
+        let solved = assert_proof_accepted(&veripb, &directory, name, &triangle, config, &Inputs::default());
+        assert_eq!(solved.report.outcome, Outcome::Infeasible, "{name}");
     }
 }

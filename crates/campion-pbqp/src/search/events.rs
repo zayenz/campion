@@ -8,7 +8,8 @@
 //! pay nothing.
 //!
 //! **Scales.** Path events ([`Open`](SearchEventKind::Open),
-//! [`Branch`](SearchEventKind::Branch), [`Fail`](SearchEventKind::Fail) and
+//! [`Branch`](SearchEventKind::Branch), [`Prune`](SearchEventKind::Prune),
+//! [`Fail`](SearchEventKind::Fail), [`Leaf`](SearchEventKind::Leaf) and
 //! [`Close`](SearchEventKind::Close)) carry c₀ and the upper bound in the
 //! normalised scale, like kernel events. [`Solution`](SearchEventKind::Solution)
 //! and [`LowerBound`](SearchEventKind::LowerBound) carry costs in the caller's
@@ -76,9 +77,29 @@ pub(crate) enum SearchEventKind<'e, C> {
         constant: C,
         upper_bound: C,
     },
+    /// The search skips the branch `decision` of the node at `path`,
+    /// because the branch's `bound` reached the pruning top of
+    /// `upper_bound`. `constant` is the c₀ the node opened with, all
+    /// normalised.
+    Prune {
+        path: &'e [Decision],
+        decision: Decision,
+        bound: C,
+        constant: C,
+        upper_bound: C,
+    },
     /// Propagation at `path` proved that nothing there costs less than
     /// `upper_bound`. `constant` is c₀ then, both normalised.
     Fail {
+        path: &'e [Decision],
+        constant: C,
+        upper_bound: C,
+    },
+    /// The search node at `path` is stable with one live option at every
+    /// node that is not eliminated, and its solution was offered.
+    /// `constant` is its c₀ and `upper_bound` the cutoff after the offer,
+    /// both normalised.
+    Leaf {
         path: &'e [Decision],
         constant: C,
         upper_bound: C,
@@ -127,7 +148,19 @@ pub(crate) enum RecordedSearch<C> {
         constant: C,
         upper_bound: C,
     },
+    Prune {
+        path: Vec<Decision>,
+        decision: Decision,
+        bound: C,
+        constant: C,
+        upper_bound: C,
+    },
     Fail {
+        path: Vec<Decision>,
+        constant: C,
+        upper_bound: C,
+    },
+    Leaf {
         path: Vec<Decision>,
         constant: C,
         upper_bound: C,
@@ -170,11 +203,33 @@ impl<C: Copy> SearchObserver<C> for SearchRecorder<C> {
                 constant,
                 upper_bound,
             },
+            SearchEventKind::Prune {
+                path,
+                decision,
+                bound,
+                constant,
+                upper_bound,
+            } => RecordedSearch::Prune {
+                path: path.to_vec(),
+                decision,
+                bound,
+                constant,
+                upper_bound,
+            },
             SearchEventKind::Fail {
                 path,
                 constant,
                 upper_bound,
             } => RecordedSearch::Fail {
+                path: path.to_vec(),
+                constant,
+                upper_bound,
+            },
+            SearchEventKind::Leaf {
+                path,
+                constant,
+                upper_bound,
+            } => RecordedSearch::Leaf {
                 path: path.to_vec(),
                 constant,
                 upper_bound,

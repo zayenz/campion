@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-053"
 key = "proof-search"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -27,12 +27,20 @@ This is the rest of the first S6 step (D14, D19 in `brief.md`). [primal-and-proo
 
 ## Done when
 
-- [ ] A finished proof-mode solve concludes optimality of the incumbent, or infeasibility, and a stopped one concludes bounds.
-- [ ] Tier-1 tests write proofs for both branching modes on brute-forceable generated instances, including infeasible ones and ones with assumptions, and a tier-2 check runs VeriPB with every proof accepted.
-- [ ] VeriPB accepts the proofs of `pbqp.dfs_bab` and `pbqp.dfs_bab_wdeg_edac` on every instance of the proof manifest that finishes within its limit.
-- [ ] The task result reports, per instance, solve time with and without proof mode, proof size and VeriPB check time.
+- [x] A finished proof-mode solve concludes optimality of the incumbent, or infeasibility, and a stopped one concludes bounds.
+- [x] Tier-1 tests write proofs for both branching modes on brute-forceable generated instances, including infeasible ones and ones with assumptions, and a tier-2 check runs VeriPB with every proof accepted.
+- [x] VeriPB accepts the proofs of `pbqp.dfs_bab` and `pbqp.dfs_bab_wdeg_edac` on every instance of the proof manifest that finishes within its limit.
+- [x] The task result reports, per instance, solve time with and without proof mode, proof size and VeriPB check time.
 
 ## Validation
 
 - Run `just check`.
 - Run the proof-check recipe on the proof manifest from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+DFS proof mode logs decisions, per-node bounds, bound removals, failures, leaves and closed subtrees, so a finished solve's VeriPB proof concludes optimality or infeasibility and a stopped one concludes its bounds. New Prune and Leaf search events cost nothing with proofs off (identical node counts on 56 runs). VeriPB accepts every proof of the proof manifest; CELAR6-SUB0 dfs-bab is accepted only after 5,499 s, so removal-by-bound RUPs need a cheaper derivation.
+
+Validation:
+
+- just check passed; just veripb passed (200 generated instances); just proof-check: 17 accepted within 600 s, CELAR6-SUB0 dfs-bab accepted by a separate full VeriPB run (159:159, 5,499 s); independent Codex verification found no soundness defect and rejected a mutated RUP; ruff format/check and ty pass on proof_check.py
