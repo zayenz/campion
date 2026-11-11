@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-050"
 key = "opb-encoding"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -29,12 +29,20 @@ ADR 0010 and `docs/architecture.md` (Proofs and certificates, and the family fea
 
 ## Done when
 
-- [ ] `campion-proof` exists as a foundation crate as `docs/architecture.md` describes it, on the workspace version, and the PBQP encoder is behind campion-pbqp's `proof` feature.
-- [ ] `campion pbqp convert` writes an `.opb` file for an i64 instance in any format it reads, and the encoder's documentation states the literal naming and the constraint layout.
-- [ ] Tier-1 tests on brute-forceable generated instances show that every finite-cost assignment extends to a satisfying literal assignment whose objective equals its original cost, and that an assignment with an ∞ unary or ∞ pair has no satisfying extension.
-- [ ] A `just` recipe installs the pinned VeriPB, and a tier-2 check shows VeriPB accepting a proof that `soli`-logs a fixture's brute-force optimum and rejecting one that logs an infeasible assignment.
+- [x] `campion-proof` exists as a foundation crate as `docs/architecture.md` describes it, on the workspace version, and the PBQP encoder is behind campion-pbqp's `proof` feature.
+- [x] `campion pbqp convert` writes an `.opb` file for an i64 instance in any format it reads, and the encoder's documentation states the literal naming and the constraint layout.
+- [x] Tier-1 tests on brute-forceable generated instances show that every finite-cost assignment extends to a satisfying literal assignment whose objective equals its original cost, and that an assignment with an ∞ unary or ∞ pair has no satisfying extension.
+- [x] A `just` recipe installs the pinned VeriPB, and a tier-2 check shows VeriPB accepting a proof that `soli`-logs a fixture's brute-force optimum and rejecting one that logs an infeasible assignment.
 
 ## Validation
 
 - Run `just check`.
 - Run the new VeriPB recipe on the fixtures.
+
+## Result
+
+New family-free campion-proof crate (OPB and VeriPB proof-step writers); campion-pbqp proof feature encodes i64 instances in the local-polytope encoding from the original tables (f64 refused with a typed error); campion pbqp convert writes .opb; just veripb installs pinned VeriPB 3.0.2 and checks fixtures. Follow-up: pre-existing formats doc links in campion-pbqp lib.rs fail rustdoc without default features.
+
+Validation:
+
+- just check exit 0; just veripb exit 0 (accepts brute-force optimum, rejects infeasible soli on 6 fixtures + inline ∞ instance); Codex verifier: one low doc-link finding, corrected; focused recheck confirmed the fix (remaining no-default-features formats links predate the task, e343d6e)

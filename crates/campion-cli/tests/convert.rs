@@ -5,6 +5,7 @@ use std::process::{Command, Output};
 
 use campion_core::SolutionChecker;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
+use campion_pbqp::proof::write_opb;
 use campion_pbqp::{Instance, NodeId};
 
 const ERROR_EXIT: i32 = 1;
@@ -90,6 +91,34 @@ fn writes_each_format_with_the_same_costs() {
 }
 
 #[test]
+fn writes_the_opb_encoding_of_every_format_it_reads() {
+    let sources = [
+        "tiny.wcsp",
+        "tiny.cfn",
+        "tiny.pbqp.gz",
+        "tiny-papa.json",
+        "tiny.uai",
+        "tiny.pbqpgraph",
+    ];
+    for source in sources {
+        let (source, target) = (fixture(source), output(&format!("{source}.opb")));
+        let result = convert(&source, &target);
+
+        assert_eq!(
+            result.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(result.stdout.is_empty());
+        let original = campion_runner::read(&campion_pbqp::runner::BruteForce::<i64>::default(), &source).unwrap();
+        let mut expected = Vec::new();
+        write_opb(&original, &mut expected).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), expected, "{}", source.display());
+    }
+}
+
+#[test]
 fn a_format_that_cannot_hold_the_instance_reports_the_writer_error() {
     let target = output("refused.wcsp");
     let _ = std::fs::remove_file(&target);
@@ -113,5 +142,8 @@ fn an_unknown_output_format_is_an_error() {
 
     assert_eq!(result.status.code(), Some(ERROR_EXIT));
     let error = String::from_utf8_lossy(&result.stderr);
-    assert!(error.contains("the output must end in .cfn, .wcsp or .pbqp"), "{error}");
+    assert!(
+        error.contains("the output must end in .cfn, .wcsp, .pbqp or .opb"),
+        "{error}"
+    );
 }

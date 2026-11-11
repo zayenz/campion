@@ -17,6 +17,7 @@ use campion_graph::runner::{
 use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
+use campion_pbqp::proof::write_opb;
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
 use campion_runner::{Adapter, CostValue, RunRecord, read, run};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -139,9 +140,10 @@ struct ConvertArgs {
     /// The instance file, in any format that `solve` reads
     instance: PathBuf,
 
-    /// The file to write. Its extension chooses the format: `.cfn`, `.wcsp` or
-    /// `.pbqp`. Nothing is written if the format cannot hold the instance:
-    /// `.wcsp` holds only non-negative integer costs, with no decimal scale
+    /// The file to write. Its extension chooses the format: `.cfn`, `.wcsp`,
+    /// `.pbqp`, or `.opb` for the local-polytope encoding that VeriPB reads.
+    /// Nothing is written if the format cannot hold the instance: `.wcsp`
+    /// holds only non-negative integer costs, with no decimal scale
     output: PathBuf,
 }
 
@@ -482,7 +484,8 @@ fn convert(instance: &Path, output: &Path) -> Result<(), String> {
         Some("cfn") => cfn::write(&instance, &mut bytes).map_err(|error| error.to_string()),
         Some("wcsp") => wcsp::write(&instance, &mut bytes).map_err(|error| error.to_string()),
         Some("pbqp") => pbqp::write(&instance, &mut bytes).map_err(|error| error.to_string()),
-        _ => Err("the output must end in .cfn, .wcsp or .pbqp".to_owned()),
+        Some("opb") => write_opb(&instance, &mut bytes).map_err(|error| error.to_string()),
+        _ => Err("the output must end in .cfn, .wcsp, .pbqp or .opb".to_owned()),
     };
     let cannot_write = |reason: String| format!("cannot write {}: {reason}", output.display());
     written.map_err(cannot_write)?;

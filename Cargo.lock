@@ -216,6 +216,7 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-pbqp",
+ "campion-proof",
  "campion-runner",
  "campion-testkit",
  "gecode-iris",
@@ -223,6 +224,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "campion-proof"
+version = "0.0.0"
 
 [[package]]
 name = "campion-python"

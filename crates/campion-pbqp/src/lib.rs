@@ -45,6 +45,10 @@
 //! pairwise `.wcsp` and `.cfn` files, and [`formats::uai`], which reads pairwise
 //! UAI files and converts their probabilities to costs.
 //!
+//! The `proof` feature adds the `proof` module, which writes an `i64`
+//! instance as an OPB model in the local-polytope encoding, for checking proofs
+//! with VeriPB.
+//!
 //! The `runner` feature adds the `runner` module, whose adapter runs the
 //! brute-force solver through `campion-runner`.
 
@@ -62,6 +66,8 @@ pub mod heuristic;
 mod intern;
 mod metadata;
 mod model;
+#[cfg(feature = "proof")]
+pub mod proof;
 mod propagation;
 mod reduction;
 #[cfg(feature = "runner")]

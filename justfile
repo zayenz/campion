@@ -3,6 +3,9 @@
 # Keep in step with the diplomat dependency of bindings/cpp.
 diplomat_version := "0.17.0"
 diplomat_tool := justfile_directory() / "target/tools/bin/diplomat-tool"
+# Keep in step with the VeriPB version the proof tests are written for.
+veripb_version := "3.0.2"
+veripb := justfile_directory() / "target/tools/bin/veripb"
 msrv := "1.88.0"
 cmake_build := "target/cmake"
 version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
@@ -63,6 +66,10 @@ pbqp-study *args:
 pbqp-llvm-corpus spec="benchmarks/pbqp-llvm-corpus.toml":
     cargo build --release --locked -p campion-cli
     uv run --script benchmarks/pbqp_llvm_corpus.py target/release/campion {{ spec }}
+
+# Install the pinned VeriPB and check the OPB encoding of the PBQP fixtures with it.
+veripb: veripb-tool
+    VERIPB={{ veripb }} cargo test --locked -p campion-pbqp --test veripb -- --ignored
 
 # Build the Python extension in place and check the Python package.
 python: python-env
@@ -144,6 +151,10 @@ ffi-check: diplomat-tool
 [private]
 diplomat-tool:
     cargo install diplomat-tool --version {{ diplomat_version }} --locked --root target/tools --quiet
+
+[private]
+veripb-tool:
+    cargo install veripb --version {{ veripb_version }} --locked --root target/tools --quiet
 
 [private]
 python-env:

@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 96
-- Ready: 1
-- Blocked: 46
-- Done: 49
+- Ready: 2
+- Blocked: 44
+- Done: 50
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -58,9 +58,9 @@
 | [pbqp-047](tasks/047-reuse-residual-full-supports-in-dac-and-eac.md) | Reuse residual full supports in DAC and EAC | perf | done | — |
 | [pbqp-048](tasks/048-make-hard-propagation-cheaper.md) | Make hard propagation cheaper | perf | done | — |
 | [pbqp-049](tasks/049-record-the-per-node-gain-of-the-speed-ups.md) | Record the per-node gain of the speed-ups | perf | done | pbqp-047, pbqp-048 |
-| [pbqp-050](tasks/050-encode-pbqp-instances-as-opb-and-make-veripb-available.md) | Encode PBQP instances as OPB and make VeriPB available | proofs | ready | pbqp-049 |
-| [pbqp-051](tasks/051-answer-the-open-veripb-questions.md) | Answer the open VeriPB questions | proofs | blocked | pbqp-050 |
-| [pbqp-052](tasks/052-log-root-bounds-and-solutions-as-veripb-proofs.md) | Log root bounds and solutions as VeriPB proofs | proofs | blocked | pbqp-050 |
+| [pbqp-050](tasks/050-encode-pbqp-instances-as-opb-and-make-veripb-available.md) | Encode PBQP instances as OPB and make VeriPB available | proofs | done | pbqp-049 |
+| [pbqp-051](tasks/051-answer-the-open-veripb-questions.md) | Answer the open VeriPB questions | proofs | ready | pbqp-050 |
+| [pbqp-052](tasks/052-log-root-bounds-and-solutions-as-veripb-proofs.md) | Log root bounds and solutions as VeriPB proofs | proofs | ready | pbqp-050 |
 | [pbqp-053](tasks/053-log-dfs-branch-and-bound-proofs.md) | Log DFS branch-and-bound proofs | proofs | blocked | pbqp-052 |
 | [pbqp-054](tasks/054-measure-proof-overhead-and-cakepb-checking.md) | Measure proof overhead | proofs | blocked | pbqp-053 |
 | [pbqp-055](tasks/055-log-red-proofs-for-rii.md) | Log red proofs for RII | proofs | blocked | pbqp-053, pbqp-051 |

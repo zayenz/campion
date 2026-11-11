@@ -50,7 +50,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 |---|---|---|---|
 | `campion-core` | core | Shared vocabulary (below) | yes |
 | `campion-graph` | foundation | Graph data structures and graph algorithms | yes |
-| `campion-proof` | foundation | VeriPB proof logging | yes, when created |
+| `campion-proof` | foundation | VeriPB proof logging | yes |
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
 | `campion` | facade | Re-exports each family as `campion::<family>` behind a Cargo feature | yes |
@@ -269,7 +269,8 @@ One changelog has a section per family.
   through the optional `crosscheck` dependency group. `just crosscheck-toulbar2`
   compares the exact PBQP solver with toulbar2 on generated and public
   instances, through the optional `toulbar2` dependency group, and prints the
-  solve times of both.
+  solve times of both. `just veripb` installs the pinned VeriPB into
+  `target/tools` and checks the OPB encodings of the PBQP fixtures with it.
 
 ## Benchmarking
 
@@ -314,9 +315,12 @@ One changelog has a section per family.
   the VeriPB format. This is the format of the Gocht and McCreesh graph solvers
   and the Glasgow constraint solver, and it has a formally verified checker,
   CakePB.
-- `campion-proof` will provide OPB encoding helpers and a writer for proof
-  steps. It is built when the first family needs it, and families opt in with
-  their `proof` feature. Proofs require exact integer costs.
+- `campion-proof` writes OPB models and proof steps in VeriPB's proof format
+  3.0, and knows nothing of any family. Families opt in with their `proof`
+  feature, which holds their encoding. Proofs require exact integer costs.
+- campion-pbqp's `proof` feature writes an `i64` instance as an OPB model in
+  the local-polytope encoding, and `campion pbqp convert` writes it to an
+  `.opb` file.
 
 ## Relation to vallmo
 
@@ -334,7 +338,7 @@ crates/
   campion-core/
   campion-graph/
     formats/            Iris reader specs
-  campion-proof/        when needed
+  campion-proof/
   campion-pbqp/
     formats/            Iris reader specs
   campion-path-search/
@@ -372,7 +376,7 @@ pytest, and a wheel built from the sdist all work.
 4. Stronger PBQP solvers, following the PBQP plan.
 
 `campion-graph` and the families on it follow the `graph` and `path-search`
-zdev areas, alongside step 4. `campion-proof` is added when a family needs it.
+zdev areas, alongside step 4. PBQP added `campion-proof` for its proof logging.
 
 ## Working conventions
 
