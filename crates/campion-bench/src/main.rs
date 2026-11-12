@@ -18,8 +18,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_graph::runner::{
-    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
-    StoerWagner, Tarjan, WeightedBlossom,
+    BatageljZaversnik, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
+    ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_path_search::runner::{
     BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
@@ -113,6 +113,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.cut_tree" => run_entries(&Gusfield, &manifest, &cache, out),
         "graph.scc" => run_entries(&Tarjan, &manifest, &cache, out),
         "graph.arborescence" => run_entries(&MinimumArborescence::default(), &manifest, &cache, out),
+        "graph.degeneracy" => run_entries(&BatageljZaversnik, &manifest, &cache, out),
         "path-search.dijkstra" => run_entries(&Dijkstra::default(), &manifest, &cache, out),
         "path-search.bellman_ford" => run_entries(&BellmanFord::default(), &manifest, &cache, out),
         "path-search.dag_paths" => run_entries(&DagPaths::default(), &manifest, &cache, out),

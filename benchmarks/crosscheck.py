@@ -209,6 +209,14 @@ def canonical(labels: Any) -> list[int]:
 
 
 @cache
+def core_numbers(path: Path) -> list[int]:
+    """Returns each node's core number, counting distinct neighbours other than itself."""
+    graph = simple_graph(path, max)
+    cores = nx.core_number(graph)
+    return [cores[node] for node in range(1, graph.number_of_nodes() + 1)]
+
+
+@cache
 def arborescence(path: Path) -> int:
     # NetworkX picks its own root, so drop the arcs into node 1, the command's default
     # root. Node 1 is then the only node that can be the root.
@@ -317,6 +325,11 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             count, partition = components(path)
             yield "components", cost(record), count
             yield "partition", canonical(record["solution"]["certificate"]), partition
+        case "graph.degeneracy":
+            record = campion(binary, "degeneracy", path)
+            expected = core_numbers(path)
+            yield "degeneracy", cost(record), max(expected, default=0)
+            yield "core numbers", record["solution"]["certificate"][: len(expected)], expected
         case "graph.arborescence":
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
         case _:

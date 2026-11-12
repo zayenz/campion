@@ -1,0 +1,65 @@
+# Generated graphs for Batagelj and Zaveršnik's k-core decomposition.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the degeneracy, the largest core number, a summary of the core
+# numbers, because the problem has no objective. The first optimum comes from the
+# oracle over node subsets, campion_graph::brute_force. The other two are too large for
+# it, so they are the solver's own results accepted by its checker. They catch
+# regressions, and the checker proves each certificate exact when the manifest test
+# solves it again.
+#
+# Each graph has eight edges per node, on average. That density gives cores of several
+# sizes, so the peeling moves many nodes down more than one bucket and the order has
+# shells of several core numbers. The manifest test asserts that each instance has at
+# least three distinct core numbers.
+#
+# Every weight is zero, because the solver ignores weights. Each sha256 pins gnm and the
+# output of the `p edge` writer. A change to either must update this file in the same
+# commit, and earlier results are then not comparable.
+#
+# Every instance is feasible, because core numbers always exist. The recorded run
+# belongs to the task that promotes the orders, colouring and decompositions.
+
+solver = "graph.degeneracy"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "6" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-1000-1.dimacs"
+sha256 = "f02e65fc0f648a6133c8e00a10bbae3b11399678264c66d7542f52ea8909cff5"
+known = { optimum = "11" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 8000
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-50000-1.dimacs"
+sha256 = "afcb398c823fd435b7c295ca586a8cc72320e66c0416e97e577af4d8c1a06d49"
+known = { optimum = "11" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 50000
+edges = 400000
+min_weight = 0
+max_weight = 0

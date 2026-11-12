@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 14
-- Blocked: 24
-- Done: 51
+- Ready: 16
+- Blocked: 21
+- Done: 52
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -49,9 +49,9 @@
 | [graph-038](tasks/038-add-bridges-cut-vertices-and-biconnected-components.md) | Add bridges, cut vertices and biconnected components | done | graph-037 |
 | [graph-039](tasks/039-add-a-union-find-with-rollback.md) | Add a union-find with rollback | done | — |
 | [graph-040](tasks/040-add-k-tree-chordal-and-series-parallel-generators.md) | Add k-tree, chordal and series-parallel generators | done | — |
-| [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | ready | graph-040 |
-| [graph-042](tasks/042-add-greedy-colourings.md) | Add greedy colourings | blocked | graph-041 |
-| [graph-043](tasks/043-recognise-chordal-graphs.md) | Recognise chordal graphs | blocked | graph-041 |
+| [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | done | graph-040 |
+| [graph-042](tasks/042-add-greedy-colourings.md) | Add greedy colourings | ready | graph-041 |
+| [graph-043](tasks/043-recognise-chordal-graphs.md) | Recognise chordal graphs | ready | graph-041 |
 | [graph-044](tasks/044-add-min-fill-and-min-degree-tree-decompositions.md) | Add min-fill and min-degree tree decompositions | blocked | graph-043 |
 | [graph-045](tasks/045-read-and-write-pace-tree-decompositions.md) | Read and write PACE tree decompositions | blocked | graph-044 |
 | [graph-046](tasks/046-add-mcs-m-minimal-elimination-orders.md) | Add MCS-M minimal elimination orders | blocked | graph-044 |
@@ -81,7 +81,7 @@
 | [graph-070](tasks/070-reach-the-assignment-extensions-from-python.md) | Reach the assignment extensions from Python | blocked | graph-069 |
 | [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | blocked | graph-069 |
 | [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | ready | graph-037 |
-| [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | blocked | graph-041 |
+| [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | ready | graph-041 |
 | [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | done | — |
 | [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | ready | — |
 | [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote planarity, maximal cliques and edge colouring to preview | blocked | graph-072, graph-073, graph-075 |

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-041"
 key = "degeneracy"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,14 +21,25 @@ Stage G9 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). B
 
 ## Done when
 
-- [ ] An independent checker confirms a claimed degeneracy from its order and core, and refuses deliberately wrong orders, cores and values.
-- [ ] Core numbers agree with a brute-force oracle over node subsets on small generated graphs, including parallel edges and self-loops.
-- [ ] The degeneracy of a k-tree is k, and of a complete graph on n nodes is n - 1.
-- [ ] A property test shows that permuting the input edges leaves every core number unchanged.
-- [ ] `campion graph degeneracy` works on a `p edge` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] An independent checker confirms a claimed degeneracy from its order and core, and refuses deliberately wrong orders, cores and values.
+- [x] Core numbers agree with a brute-force oracle over node subsets on small generated graphs, including parallel edges and self-loops.
+- [x] The degeneracy of a k-tree is k, and of a complete graph on n nodes is n - 1.
+- [x] A property test shows that permuting the input edges leaves every core number unchanged.
+- [x] `campion graph degeneracy` works on a `p edge` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-degeneracy.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Added Batagelj-Zaversnik k-core decomposition and degeneracy order over a new BucketQueue in heap.rs, with an independent checker, brute-force oracle, the campion graph degeneracy command, the graph.degeneracy adapter, its manifest, documentation page and a NetworkX core_number crosscheck case.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, rustdoc -D warnings)
+- just bench benchmarks/graph-degeneracy.toml: all three instances optimal with no contradiction (costs 6, 11, 11); dirty-checkout warning expected
+- just crosscheck passed with no mismatches; degeneracy and core numbers agree with NetworkX
+- git diff --check clean

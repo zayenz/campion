@@ -14,8 +14,8 @@ use campion_clique::runner::BruteForce as CliqueBruteForce;
 use campion_core::{Limits, Status};
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::runner::{
-    Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
-    StoerWagner, Tarjan, WeightedBlossom,
+    BatageljZaversnik, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
+    ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph};
 use campion_path_search::runner::{
@@ -114,6 +114,9 @@ enum GraphCommand {
     /// Compute the degree statistics and degree assortativity of the simple graph
     /// underneath a graph, which ignores self-loops and counts parallel edges once
     Statistics(StatisticsArgs),
+    /// Find every node's core number and a degeneracy order
+    #[command(after_help = EXIT_CODES)]
+    Degeneracy(DegeneracyArgs),
 }
 
 #[derive(Subcommand)]
@@ -289,6 +292,17 @@ struct CutTreeArgs {
 #[derive(Args)]
 struct SccArgs {
     /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
+    /// weights are ignored
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+struct DegeneracyArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
     /// weights are ignored
     instance: PathBuf,
 
@@ -534,6 +548,9 @@ fn main() -> ExitCode {
                 ExitCode::from(ERROR_EXIT)
             }
         },
+        Family::Graph {
+            command: GraphCommand::Degeneracy(args),
+        } => solve(&BatageljZaversnik, &args.instance, args.json),
         Family::PathSearch {
             command: PathSearchCommand::ShortestPaths(args),
         } => {

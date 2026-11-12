@@ -149,3 +149,186 @@ impl<T: PartialOrd> FourAryHeap<T> {
         })
     }
 }
+
+/// Marks an empty bucket, the end of a bucket's list and an item outside the queue. An
+/// item id is below the item count, which a `u32` holds, so none can equal this.
+const ABSENT: u32 = u32::MAX;
+
+/// A priority queue of the items `0..items`, each with an integer priority from zero to
+/// a maximum fixed up front, kept in one bucket per priority.
+///
+/// An item's priority can move either way while it is queued. Popping scans from the
+/// lowest or highest priority that any operation since the last pop of that end could
+/// have left, so a pop costs one step plus the distance that scan covers. For orders
+/// whose priorities move by one at a time, such as peeling nodes by degree, maximum
+/// cardinality search and DSATUR, every operation then costs amortised O(1), and the
+/// whole order takes time linear in the items and the priority changes.
+///
+/// Items of one priority come out last in first: the item pushed or moved there last
+/// comes out first. So the order of [`pop_min`](Self::pop_min) and
+/// [`pop_max`](Self::pop_max) depends only on the operations, which keeps a caller
+/// deterministic.
+///
+/// ```
+/// use campion_graph::BucketQueue;
+///
+/// let mut queue = BucketQueue::new(3, 5);
+/// queue.push(0, 4);
+/// queue.push(1, 2);
+/// queue.push(2, 5);
+/// queue.set_priority(2, 1);
+///
+/// assert_eq!(queue.priority(2), Some(1));
+/// assert_eq!(queue.pop_min(), Some((2, 1)));
+/// assert_eq!(queue.pop_max(), Some((0, 4)));
+/// assert_eq!(queue.pop_min(), Some((1, 2)));
+/// assert_eq!(queue.pop_min(), None);
+/// ```
+#[derive(Debug, Clone)]
+pub struct BucketQueue {
+    /// Per priority, the item at the front of its bucket, or [`ABSENT`].
+    fronts: Vec<u32>,
+    /// Per item, the next item in its bucket, or [`ABSENT`].
+    next: Vec<u32>,
+    /// Per item, the item before it in its bucket, or [`ABSENT`] at the front.
+    previous: Vec<u32>,
+    /// Per item, its priority, or [`ABSENT`] outside the queue.
+    priorities: Vec<u32>,
+    len: usize,
+    /// No queued item has a lower priority.
+    lowest: u32,
+    /// No queued item has a higher priority.
+    highest: u32,
+}
+
+impl BucketQueue {
+    /// Creates an empty queue for the items `0..items` and the priorities
+    /// `0..=max_priority`, in O(items + max_priority) time.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `items` or `max_priority` is `u32::MAX`, which the queue uses to mark
+    /// absence.
+    pub fn new(items: u32, max_priority: u32) -> Self {
+        assert!(items < ABSENT && max_priority < ABSENT, "u32::MAX marks absence");
+        Self {
+            fronts: vec![ABSENT; max_priority as usize + 1],
+            next: vec![ABSENT; items as usize],
+            previous: vec![ABSENT; items as usize],
+            priorities: vec![ABSENT; items as usize],
+            len: 0,
+            lowest: 0,
+            highest: 0,
+        }
+    }
+
+    /// Returns how many items the queue holds.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Returns whether the queue holds no item.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Returns the priority of `item`, or `None` if it is not in the queue.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `item` is not below the item count.
+    pub fn priority(&self, item: u32) -> Option<u32> {
+        let priority = self.priorities[item as usize];
+        (priority != ABSENT).then_some(priority)
+    }
+
+    /// Adds `item` with `priority` in O(1) time.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `item` is already in the queue or not below the item count, or if
+    /// `priority` is above the maximum.
+    pub fn push(&mut self, item: u32, priority: u32) {
+        assert!(self.priority(item).is_none(), "item {item} is already queued");
+        if self.is_empty() {
+            self.lowest = priority;
+            self.highest = priority;
+        }
+        self.link(item, priority);
+        self.len += 1;
+    }
+
+    /// Moves the queued `item` to `priority` in O(1) time.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `item` is not in the queue or if `priority` is above the maximum.
+    pub fn set_priority(&mut self, item: u32, priority: u32) {
+        assert!(self.priority(item).is_some(), "item {item} is not queued");
+        self.unlink(item);
+        self.link(item, priority);
+    }
+
+    /// Removes and returns an item of the lowest priority, with that priority, or `None`
+    /// if the queue is empty.
+    pub fn pop_min(&mut self) -> Option<(u32, u32)> {
+        if self.is_empty() {
+            return None;
+        }
+        while self.fronts[self.lowest as usize] == ABSENT {
+            self.lowest += 1;
+        }
+        Some(self.pop_front(self.lowest))
+    }
+
+    /// Removes and returns an item of the highest priority, with that priority, or
+    /// `None` if the queue is empty.
+    pub fn pop_max(&mut self) -> Option<(u32, u32)> {
+        if self.is_empty() {
+            return None;
+        }
+        while self.fronts[self.highest as usize] == ABSENT {
+            self.highest -= 1;
+        }
+        Some(self.pop_front(self.highest))
+    }
+
+    /// Removes the front item of the bucket of `priority`, which holds one.
+    fn pop_front(&mut self, priority: u32) -> (u32, u32) {
+        let item = self.fronts[priority as usize];
+        self.unlink(item);
+        self.len -= 1;
+        (item, priority)
+    }
+
+    /// Puts `item`, which is in no bucket, at the front of the bucket of `priority`.
+    fn link(&mut self, item: u32, priority: u32) {
+        assert!(
+            (priority as usize) < self.fronts.len(),
+            "priority {priority} is above the maximum"
+        );
+        let front = self.fronts[priority as usize];
+        if front != ABSENT {
+            self.previous[front as usize] = item;
+        }
+        self.next[item as usize] = front;
+        self.previous[item as usize] = ABSENT;
+        self.fronts[priority as usize] = item;
+        self.priorities[item as usize] = priority;
+        self.lowest = self.lowest.min(priority);
+        self.highest = self.highest.max(priority);
+    }
+
+    /// Takes `item` out of its bucket.
+    fn unlink(&mut self, item: u32) {
+        let (before, after) = (self.previous[item as usize], self.next[item as usize]);
+        match before {
+            ABSENT => self.fronts[self.priorities[item as usize] as usize] = after,
+            before => self.next[before as usize] = after,
+        }
+        if after != ABSENT {
+            self.previous[after as usize] = before;
+        }
+        self.priorities[item as usize] = ABSENT;
+    }
+}

@@ -321,7 +321,27 @@
 //! [`degree`] computes exact degree statistics and degree assortativity on them, with
 //! ratios as an exact [`Ratio`].
 //!
-//! [`UnionFind`], [`RollbackUnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
+//! [`degeneracy::core_decomposition`] finds every node's core number and a degeneracy order
+//! of a [`Graph`] by Batagelj and Zaveršnik's peeling, and [`degeneracy::Instance`] proves
+//! them correct:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_graph::degeneracy::{Instance, core_decomposition};
+//!
+//! // A triangle with a pendant node 3 on node 0.
+//! let graph = Graph::from_edges(4, &[0, 1, 2, 0], &[1, 2, 0, 3])?;
+//!
+//! let cores = core_decomposition(&graph);
+//! assert_eq!(cores.core_numbers, [2, 2, 2, 1]);
+//! assert_eq!(cores.degeneracy, 2);
+//!
+//! let instance = Instance::new(&graph);
+//! assert_eq!(instance.check_decomposition(&cores.core_numbers, &cores.order, cores.degeneracy), Ok(()));
+//! # Ok::<(), campion_graph::GraphError>(())
+//! ```
+//!
+//! [`UnionFind`], [`RollbackUnionFind`], [`FourAryHeap`] and [`BucketQueue`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
 //! The default `formats` feature adds [`formats`], which reads and writes the
@@ -341,6 +361,7 @@ pub mod cut;
 pub mod cut_tree;
 mod cycle_basis;
 pub mod cycles;
+pub mod degeneracy;
 pub mod degree;
 mod digraph;
 pub mod dulmage_mendelsohn;
@@ -375,7 +396,7 @@ pub use builder::{GraphBuilder, GraphError};
 pub use cycle_basis::fundamental_cycles;
 pub use digraph::Digraph;
 pub use graph::Graph;
-pub use heap::FourAryHeap;
+pub use heap::{BucketQueue, FourAryHeap};
 pub use ids::{ArcId, EdgeId, NodeId};
 pub use mask::{Mask, View, ViewError};
 pub use ratio::Ratio;

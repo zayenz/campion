@@ -12,7 +12,7 @@
 //! ```
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
-//! forests, the matchings, [`StoerWagner`] and [`Gusfield`], `p asn` for
+//! forests, the matchings, [`StoerWagner`], [`Gusfield`] and [`BatageljZaversnik`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
 //! [`MinimumArborescence`]. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. Their certificate is the
@@ -21,7 +21,9 @@
 //! flag per node that is true on the side of the cut without the file's first node, and
 //! [`Gusfield`], whose certificate holds two numbers for each node after the first, in
 //! order: its parent in the tree, counting nodes from zero, and the value of the tree
-//! edge to that parent, and [`Tarjan`], whose certificate is each node's component.
+//! edge to that parent, [`Tarjan`], whose certificate is each node's component, and
+//! [`BatageljZaversnik`], whose certificate holds each node's core number and then the
+//! degeneracy order, counting nodes from zero.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
 //! [`Edmonds`] report the matching's size, the problem's objective value, although
@@ -43,6 +45,8 @@
 //! because a cut tree needs a finite value for every pair. [`Tarjan`] reports the number
 //! of components, which is a summary, because the problem has no objective. It ignores
 //! each arc's weight, so an arc with an infinite cost is an arc like any other.
+//! [`BatageljZaversnik`] reports the degeneracy, the largest core number, as a summary,
+//! and ignores each edge's weight in the same way.
 //! [`MinimumArborescence`] reports the arborescence's weight, and an arc with an infinite
 //! cost is absent. Weights out of [range](crate::arborescence#range) and a root the file
 //! does not have are errors, which the runner reports as failed solves. Costs are `i64`,
@@ -50,8 +54,8 @@
 //! from one as in the file, although its certificate counts edges from zero.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
-//! is optimal or infeasible. A spanning forest, an empty matching, a cut tree and strongly
-//! connected components always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
+//! is optimal or infeasible. A spanning forest, an empty matching, a cut tree, strongly
+//! connected components and core numbers always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, and [`MinimumArborescence`] when the root
@@ -75,7 +79,7 @@ use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{asn, max, sp};
 use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
-use crate::{Digraph, EdgeId, Graph, NodeId, brute_force, matching, scc, two_colour};
+use crate::{Digraph, EdgeId, Graph, NodeId, brute_force, degeneracy, matching, scc, two_colour};
 
 /// Defines an adapter that reads `p edge` files and solves them with `$solve`.
 macro_rules! forest_adapter {
@@ -457,6 +461,37 @@ impl Adapter for Tarjan {
         let components = scc::strongly_connected_components(graph);
         let elapsed = start.elapsed();
         Ok(optimal_report(components.labels, i64::from(components.count), elapsed))
+    }
+}
+
+/// Runs [`degeneracy::core_decomposition`] on `p edge` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BatageljZaversnik;
+
+impl Adapter for BatageljZaversnik {
+    type Instance = Graph;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.degeneracy")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(edge::read(bytes)?.graph)
+    }
+
+    fn digits(&self, _instance: &Graph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let cores = degeneracy::core_decomposition(graph);
+        let elapsed = start.elapsed();
+        let order = cores.order.iter().map(|node| node.index() as u32);
+        let certificate = cores.core_numbers.iter().copied().chain(order).collect();
+        Ok(optimal_report(certificate, i64::from(cores.degeneracy), elapsed))
     }
 }
 

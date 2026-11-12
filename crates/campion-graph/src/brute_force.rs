@@ -46,6 +46,9 @@ pub const MAX_CUT_NODES: u32 = 18;
 /// The most nodes whose reachability [`strong_components`] agrees to compute.
 pub const MAX_REACHABILITY_NODES: u32 = 64;
 
+/// The most nodes that [`core_numbers`] agrees to enumerate the subsets of.
+pub const MAX_CORE_NODES: u32 = 20;
+
 /// The most ways to choose an entering arc for every node that
 /// [`minimum_arborescence_weight`] agrees to try.
 pub const MAX_ARBORESCENCE_CHOICES: u64 = 1 << 22;
@@ -759,6 +762,52 @@ pub fn strong_components(graph: &Digraph) -> Result<Vec<u32>, BruteForceError> {
     Ok(labels)
 }
 
+/// Finds the core number of each node of `graph`, with the meaning of
+/// [`degeneracy`](crate::degeneracy#degree), by trying every set of nodes: a node's core
+/// number is the largest minimum degree of a subgraph that the set induces and that holds
+/// the node.
+///
+/// ```
+/// use campion_graph::{Graph, brute_force};
+///
+/// // A triangle with a pendant node 3 on node 0.
+/// let graph = Graph::from_edges(4, &[0, 1, 2, 0], &[1, 2, 0, 3])?;
+///
+/// assert_eq!(brute_force::core_numbers(&graph), Ok(vec![2, 2, 2, 1]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyCoreNodes`] without searching if there are more than
+/// [`MAX_CORE_NODES`] nodes.
+pub fn core_numbers(graph: &Graph) -> Result<Vec<u32>, BruteForceError> {
+    let nodes = graph.node_count();
+    if nodes > MAX_CORE_NODES {
+        return Err(BruteForceError::TooManyCoreNodes { nodes });
+    }
+    // Bit `b` of a node's entry says that the node and node `b` are joined. A self-loop
+    // sets no bit, and a parallel edge sets one bit twice.
+    let mut adjacent = vec![0_u32; nodes as usize];
+    for &[first, second] in graph.edges() {
+        if first != second {
+            adjacent[first.index()] |= 1 << second.index();
+            adjacent[second.index()] |= 1 << first.index();
+        }
+    }
+    let members = |set: u32| (0..nodes as usize).filter(move |&node| set >> node & 1 == 1);
+    let mut core_numbers = vec![0; nodes as usize];
+    for set in 1..1_u64 << nodes {
+        let set = set as u32;
+        let minimum_degree = members(set)
+            .map(|node| (adjacent[node] & set).count_ones())
+            .min()
+            .expect("a set from one up has a member");
+        for node in members(set) {
+            core_numbers[node] = core_numbers[node].max(minimum_degree);
+        }
+    }
+    Ok(core_numbers)
+}
+
 /// Lists the simple cycles of `graph`, with the meaning of
 /// [`cycles`](crate::cycles), by trying every set of edges and keeping those that form
 /// one closed walk with no repeated node. Each cycle starts with the edge that leaves
@@ -1143,6 +1192,8 @@ pub enum BruteForceError {
     /// A digraph has more than [`MAX_ARBORESCENCE_CHOICES`] ways to choose an arc entering
     /// each node, and `choices` is their number, or `u64::MAX` if it does not fit.
     TooManyArborescenceChoices { choices: u64 },
+    /// A graph has more than [`MAX_CORE_NODES`] nodes.
+    TooManyCoreNodes { nodes: u32 },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -1183,6 +1234,9 @@ impl Display for BruteForceError {
                     "{choices} choices exceed the limit of {MAX_ARBORESCENCE_CHOICES}"
                 )
             }
+            Self::TooManyCoreNodes { nodes } => {
+                write!(formatter, "{nodes} nodes exceed the limit of {MAX_CORE_NODES}")
+            }
         }
     }
 }
@@ -1196,7 +1250,8 @@ impl Error for BruteForceError {
             | Self::TooManyNodes { .. }
             | Self::TooManyCutNodes { .. }
             | Self::TooManyReachabilityNodes { .. }
-            | Self::TooManyArborescenceChoices { .. } => None,
+            | Self::TooManyArborescenceChoices { .. }
+            | Self::TooManyCoreNodes { .. } => None,
         }
     }
 }

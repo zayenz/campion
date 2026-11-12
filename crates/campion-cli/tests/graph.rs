@@ -1,7 +1,8 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
-//! `campion graph arborescence` and `campion graph statistics` on instance files.
+//! `campion graph arborescence`, `campion graph statistics` and `campion graph degeneracy`
+//! on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -83,6 +84,10 @@ fn max_flow(instance: &Path, options: &[&str]) -> Output {
 
 fn scc(instance: &Path, options: &[&str]) -> Output {
     graph_command("scc", instance, options)
+}
+
+fn degeneracy(instance: &Path, options: &[&str]) -> Output {
+    graph_command("degeneracy", instance, options)
 }
 
 fn arborescence(instance: &Path, options: &[&str]) -> Output {
@@ -596,6 +601,39 @@ fn scc_refuses_a_file_of_another_form() {
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+/// `tiny-edge.dimacs` is a triangle of nodes 0, 1 and 3, with a parallel edge, and node 2
+/// with only a self-loop.
+#[test]
+fn degeneracy_reports_the_core_numbers_and_the_order() {
+    let output = degeneracy(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 2\nassignment: 2 2 0 2 2 3 1 0\n"
+    );
+}
+
+#[test]
+fn a_degeneracy_json_option_prints_the_run_record() {
+    let output = degeneracy(&tiny(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.degeneracy");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["certificate"], json!([2, 2, 0, 2, 2, 3, 1, 0]));
+}
+
+#[test]
+fn degeneracy_refuses_a_file_of_another_form() {
+    let output = degeneracy(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
 }

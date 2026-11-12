@@ -1,0 +1,132 @@
+# Core decomposition and degeneracy
+
+Maturity: on its way to preview. The module is `campion_graph::degeneracy`, which is its
+final path, and its id in run records is `graph.degeneracy`. A later task records its
+benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
+The facade reaches it as `campion::graph::degeneracy`. It has no Python or C++ interface
+yet.
+
+## What it does
+
+The k-core of a graph is its largest subgraph in which every node has at least k
+neighbours. A node's core number is the largest k whose k-core holds it, and the graph's
+degeneracy is the largest core number. A degeneracy order lists the nodes so that each
+has at most that many neighbours after it, and no order does better.
+
+`degeneracy::core_decomposition` returns a `CoreDecomposition`:
+
+- `core_numbers`, one per node.
+- `order`, every node once, in the order the peeling removed them. Core numbers never
+  fall along it, and each node has at most `degeneracy` neighbours after it.
+- `degeneracy`, the largest core number, or zero for a graph with no nodes.
+
+`CoreDecomposition::core` returns the nodes of the k-core, for k the degeneracy. They end
+the order, and each has at least k neighbours among them.
+
+The algorithm is Batagelj and Zaveršnik's peeling, in O(n + m) time for n nodes and m
+edges (arXiv:cs/0310049). It holds each node in a `BucketQueue` at its degree among the
+nodes not yet removed, and removes a node of least degree, whose core number is that
+degree. Each neighbour above that degree moves down by one, and none moves below it.
+
+`campion_graph::BucketQueue` is a crate type of its own, beside `FourAryHeap`. It holds
+the items `0..n` at integer priorities up to a maximum fixed up front, moves an item's
+priority either way in O(1), and pops from the lowest or the highest end. Each pop scans
+from the last end it found, so an order whose priorities move by one at a time takes
+linear time in all. Of items with one priority, the one that reached it last comes out
+first. Maximum cardinality search, min-degree orders and DSATUR can reuse it.
+
+## Degree
+
+A node's degree counts its distinct neighbours other than itself. Parallel edges and
+self-loops add nothing, so the results are those of the simple graph underneath and
+match NetworkX's `core_number`. Every result depends only on which pairs of nodes are
+joined, so permuting the input edges changes neither the core numbers nor the order.
+
+## Checking a result
+
+`degeneracy::Instance` borrows a `Graph`, and `Instance::check_decomposition` confirms
+claimed core numbers, an order and a degeneracy in O(n + m). It reads the graph and shares
+nothing with the peeling:
+
+- Each node has at least as many neighbours with a core number no lower than its own as
+  its core number. So the nodes with core numbers of k or more form a subgraph of minimum
+  degree k, and no core number is too high. The nodes with the largest core number are
+  the k-core, which proves the degeneracy at least k.
+- Core numbers never fall along the order, and each node has at most its core number of
+  neighbours after it. If a node's true core number were higher, the first node of its
+  true core in the order would have the rest of that core after it, so its own core
+  number would be at least as high, and so would every later node's. So no core number
+  is too low, and the order proves the degeneracy at most the largest.
+- The degeneracy is the largest core number.
+
+The checker accepts only orders in which core numbers never fall, as every order of the
+peeling is, and refuses other degeneracy orders. It rejects a claim with
+`degeneracy::Violation`.
+
+## The oracle
+
+`campion_graph::brute_force::core_numbers` tries every set of nodes, and gives each node
+the largest minimum degree of a subgraph that a set holding it induces. Above
+`MAX_CORE_NODES`, which is 20 nodes, it returns `TooManyCoreNodes` without searching.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph degeneracy crates/campion-graph/tests/fixtures/tiny-edge.dimacs
+```
+
+```text
+status: Optimal
+cost: 2
+assignment: 2 2 0 2 2 3 1 0
+```
+
+`campion graph degeneracy` reads a DIMACS `p edge` file, which may be compressed as
+`.gz`, `.xz` or `.zst`, and ignores each edge's weight, so an infinite weight is an edge
+like any other. The file needs an extension, but any extension will do. The `cost` line
+is the degeneracy, a summary, because the problem has no objective. The `assignment` line
+gives each node's core number, then the degeneracy order, with nodes counted from zero.
+Here nodes 0, 1 and 3 form a triangle through a parallel edge, and node 2 has only a
+self-loop, so it comes first with core number 0.
+
+`--json` prints the run record instead of the summary, and `--help` lists the exit
+codes. An instance that cannot be read prints an error and exits with code 1. The
+outcome is always optimal, never infeasible, and `statistics.nodes` is zero, because it
+does not search.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`graph` feature.
+
+```rust
+use campion_graph::degeneracy::{Instance, core_decomposition};
+use campion_graph::{Graph, NodeId};
+
+// A triangle with a pendant node 3 on node 0.
+let graph = Graph::from_edges(4, &[0, 1, 2, 0], &[1, 2, 0, 3])?;
+
+let cores = core_decomposition(&graph);
+assert_eq!(cores.core_numbers, [2, 2, 2, 1]);
+assert_eq!(cores.degeneracy, 2);
+assert_eq!(cores.order[0], NodeId::new(3));
+assert_eq!(cores.core().len(), 3);
+
+let instance = Instance::new(&graph);
+assert_eq!(instance.check_decomposition(&cores.core_numbers, &cores.order, cores.degeneracy), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/graph-degeneracy.toml` holds three random graphs with eight edges per node,
+which gives cores of several sizes. The first entry's degeneracy comes from the oracle,
+and the other two are the solver's own results, accepted by its checker. The task that
+promotes the orders, colouring and decompositions records their figures here. To run
+them:
+
+```sh
+just bench benchmarks/graph-degeneracy.toml > target/graph-degeneracy.jsonl
+```
+
+`just crosscheck` compares the degeneracy and every core number with NetworkX's
+`core_number` on the same instances.

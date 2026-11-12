@@ -29,6 +29,9 @@
 //! only a self-loop, so it has two components. The search closes the cycle first, which
 //! numbers it after node 2.
 //!
+//! The degeneracy of `tiny-edge.dimacs` is 2: nodes 0, 1 and 3 form a triangle through a
+//! parallel edge, an infinite one and one with no cost, and node 2 has a self-loop alone.
+//!
 //! `cut-edge.dimacs` is Stoer and Wagner's example, whose minimum cut has weight 4, and
 //! infinite edges connect all the nodes of `infinite-edge.dimacs`. A cut tree of the
 //! example totals 41, which is the weight of a maximum spanning tree of the values of all
@@ -39,11 +42,11 @@ use std::path::{Path, PathBuf};
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    BruteForce, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
-    ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+    BatageljZaversnik, BruteForce, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence,
+    Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
-use campion_graph::{EdgeId, NodeId, arborescence, assignment, cut, cut_tree, flow, matching, scc};
+use campion_graph::{EdgeId, NodeId, arborescence, assignment, cut, cut_tree, degeneracy, flow, matching, scc};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = -2;
@@ -628,6 +631,33 @@ fn tarjan_ignores_the_weights() {
 #[test]
 fn tarjan_refuses_another_form_of_file() {
     let error = run(&Tarjan, &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+#[test]
+fn batagelj_zaversnik_reports_the_degeneracy_with_core_numbers_and_an_order() {
+    let record = run(&BatageljZaversnik, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.degeneracy");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(2));
+    assert_eq!(solution.certificate, [2, 2, 0, 2, 2, 3, 1, 0]);
+
+    let graph = BatageljZaversnik.read("dimacs", BYTES).unwrap();
+    let (core_numbers, order) = solution.certificate.split_at(graph.node_count() as usize);
+    let order: Vec<NodeId> = order.iter().map(|&node| NodeId::new(node)).collect();
+    let instance = degeneracy::Instance::new(&graph);
+    assert_eq!(instance.check_decomposition(core_numbers, &order, 2), Ok(()));
+}
+
+#[test]
+fn batagelj_zaversnik_refuses_another_form_of_file() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
+
+    let error = run(&BatageljZaversnik, &fixture, Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

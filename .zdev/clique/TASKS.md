@@ -13,7 +13,7 @@
 | [clique-002](tasks/002-add-campion-clique-with-its-model-checker-and-oracle.md) | Add campion-clique with its model, checker and oracle | done | — |
 | [clique-003](tasks/003-read-dimacs-p-col-and-pace-2019-vertex-cover-files.md) | Read DIMACS p col and PACE 2019 vertex cover files | blocked | clique-002, graph-045 (graph: open) |
 | [clique-004](tasks/004-add-rup-pol-and-red-writers-to-campion-proof.md) | Add rup, pol and red writers to campion-proof | done | pbqp-050 (pbqp: done) |
-| [clique-005](tasks/005-add-maximum-clique-branch-and-bound.md) | Add maximum clique branch and bound | blocked | clique-001, clique-002, graph-041 (graph: open), graph-042 (graph: open) |
+| [clique-005](tasks/005-add-maximum-clique-branch-and-bound.md) | Add maximum clique branch and bound | blocked | clique-001, clique-002, graph-041 (graph: done), graph-042 (graph: open) |
 | [clique-006](tasks/006-log-veripb-proofs-for-maximum-clique.md) | Log VeriPB proofs for maximum clique | blocked | clique-005, clique-004 |
 | [clique-007](tasks/007-solve-independent-set-and-vertex-cover-through-a-kernel-and.md) | Solve independent set and vertex cover through a kernel and the complement | blocked | clique-005 |
 | [clique-008](tasks/008-run-clique-independent-set-and-vertex-cover-manifests.md) | Run clique, independent set and vertex cover manifests | blocked | clique-005, clique-007, clique-003 |

@@ -793,11 +793,11 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
+        BatageljZaversnik, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
         ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
-    use campion_graph::{ArcId, EdgeId, Graph, UnionFind, directed_bfs, scc};
+    use campion_graph::{ArcId, EdgeId, Graph, NodeId, UnionFind, degeneracy, directed_bfs, scc};
     use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
@@ -1949,6 +1949,56 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_degeneracy_manifest_holds_checked_results() {
+        let name = "graph-degeneracy";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, BatageljZaversnik.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&BatageljZaversnik, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::Gnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let graph = generator.weighted_graph().unwrap().graph;
+            let (core_numbers, order) = solution.certificate.split_at(graph.node_count() as usize);
+            let order: Vec<NodeId> = order.iter().map(|&node| NodeId::new(node)).collect();
+            let degeneracy = u32::try_from(cost).unwrap();
+            let instance = degeneracy::Instance::new(&graph);
+            assert_eq!(instance.check_decomposition(core_numbers, &order, degeneracy), Ok(()));
+
+            let mut distinct = core_numbers.to_vec();
+            distinct.sort_unstable();
+            distinct.dedup();
+            assert!(distinct.len() >= 3, "{} has too few shells", entry.name);
+
+            match brute_force::core_numbers(&graph) {
+                Ok(expected) => {
+                    assert_eq!(core_numbers, expected, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyCoreNodes { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
     }
 
