@@ -44,6 +44,9 @@
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
 //!
+//! [`fundamental_cycles`] gives a fundamental cycle basis as edge ids, one cycle
+//! per edge outside a spanning forest.
+//!
 //! [`spanning::minimum_spanning_forest`] runs Kruskal's algorithm over a slice of
 //! weights, and the result can be checked without trusting it:
 //!
@@ -315,6 +318,7 @@ pub mod colour_refinement;
 pub mod connectivity;
 pub mod cut;
 pub mod cut_tree;
+mod cycle_basis;
 mod digraph;
 pub mod dulmage_mendelsohn;
 pub mod flow;
@@ -340,6 +344,7 @@ pub mod vertex_cover;
 
 pub use bipartite::{OddCycle, Sides, SidesError, two_colour};
 pub use builder::{GraphBuilder, GraphError};
+pub use cycle_basis::fundamental_cycles;
 pub use digraph::Digraph;
 pub use graph::Graph;
 pub use heap::FourAryHeap;

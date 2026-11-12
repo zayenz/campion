@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 19
+- Ready: 18
 - Blocked: 25
-- Done: 45
+- Done: 46
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -89,7 +89,7 @@
 | [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach planarity, maximal cliques and edge colouring from C++ | blocked | graph-076 |
 | [graph-079](tasks/079-add-the-dulmage-mendelsohn-decomposition.md) | Add the Dulmage-Mendelsohn decomposition | done | — |
 | [graph-080](tasks/080-add-vertex-cover-approximations.md) | Add vertex cover approximations | done | — |
-| [graph-081](tasks/081-add-a-fundamental-cycle-basis.md) | Add a fundamental cycle basis | ready | — |
+| [graph-081](tasks/081-add-a-fundamental-cycle-basis.md) | Add a fundamental cycle basis | done | — |
 | [graph-082](tasks/082-enumerate-simple-cycles-by-johnson-s-algorithm.md) | Enumerate simple cycles by Johnson's algorithm | ready | — |
 | [graph-083](tasks/083-add-a-greedy-feedback-arc-set.md) | Add a greedy feedback arc set | ready | — |
 | [graph-084](tasks/084-add-k-best-spanning-trees.md) | Add k-best spanning trees | ready | — |
