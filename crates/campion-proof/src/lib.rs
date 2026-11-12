@@ -11,7 +11,7 @@
 //! ```
 //! use campion_proof::{Conclusion, ConstraintId, Literal, OpbWriter, ProofWriter};
 //!
-//! let mut model = OpbWriter::new(Vec::new(), 2, 2, [(3, Literal::positive("xa")), (5, Literal::positive("xb"))])?;
+//! let mut model = OpbWriter::new(Vec::new(), 2, 2, [(3, Literal::positive("xa")), (5, Literal::positive("xb"))], 0)?;
 //! model.at_least([(1, Literal::positive("xa")), (1, Literal::positive("xb"))], 1)?;
 //! model.at_least([(1, Literal::negative("xa")), (1, Literal::negative("xb"))], 1)?;
 //! let model = String::from_utf8(model.finish()?).unwrap();
@@ -48,7 +48,8 @@
 //! over hinted constraints; `pol`, which derives one by
 //! cutting planes from a [`Pol`]; `red`, which derives one by
 //! redundance-based strengthening with a witness and an optional subproof;
-//! and `del`, which deletes constraints. A proof concludes nothing, or bounds
+//! `core`, which moves derived constraints to the core set; and `del`, which
+//! deletes constraints. A proof concludes nothing, or bounds
 //! on the objective, which also state infeasibility ([`Conclusion`]).
 
 use std::fmt::{self, Display, Formatter};
@@ -104,8 +105,12 @@ pub struct OpbWriter<W: Write> {
 
 impl<W: Write> OpbWriter<W> {
     /// Writes the header `* #variable= {variables} #constraint= {constraints}`
-    /// and the objective `min: … ;`, which is `min: 0 ;` when `objective` is
-    /// empty. OPB puts the objective first, so the constructor takes it.
+    /// and the objective `min: … ;`: the terms of `objective`, then
+    /// `constant` unless it is zero. The objective is `min: 0 ;` when both
+    /// are empty. OPB puts the objective first, so the constructor takes it.
+    ///
+    /// VeriPB counts the constant in the value of each logged solution and
+    /// adds it to the lower bound that a conclusion's hint proves.
     ///
     /// The counts are the caller's claim; VeriPB does not check them.
     pub fn new<V: Display>(
@@ -113,11 +118,13 @@ impl<W: Write> OpbWriter<W> {
         variables: usize,
         constraints: usize,
         objective: impl IntoIterator<Item = (i64, Literal<V>)>,
+        constant: i64,
     ) -> io::Result<Self> {
         writeln!(out, "* #variable= {variables} #constraint= {constraints}")?;
         write!(out, "min: ")?;
-        if write_terms(&mut out, objective)? == 0 {
-            write!(out, "0 ")?;
+        let terms = write_terms(&mut out, objective)?;
+        if constant != 0 || terms == 0 {
+            write!(out, "{constant} ")?;
         }
         writeln!(out, ";")?;
         Ok(Self { out })
@@ -543,14 +550,27 @@ impl<W: Write> ProofWriter<W> {
         Ok(self.next_id())
     }
 
+    /// Writes `core id i j … ;`, which moves derived constraints to the core
+    /// set. VeriPB propagates a logged solution over the core constraints,
+    /// so this suits constraints that fix the values of new variables.
+    /// Writes nothing for no ids.
+    pub fn move_to_core(&mut self, ids: impl IntoIterator<Item = ConstraintId>) -> io::Result<()> {
+        self.write_ids("core", ids)
+    }
+
     /// Writes `del id i j … ;`, which drops derived constraints. Writes
     /// nothing for no ids.
     pub fn delete(&mut self, ids: impl IntoIterator<Item = ConstraintId>) -> io::Result<()> {
+        self.write_ids("del", ids)
+    }
+
+    /// Writes `rule id i j … ;`, or nothing for no ids.
+    fn write_ids(&mut self, rule: &str, ids: impl IntoIterator<Item = ConstraintId>) -> io::Result<()> {
         let mut ids = ids.into_iter().peekable();
         if ids.peek().is_none() {
             return Ok(());
         }
-        write!(self.out, "del id")?;
+        write!(self.out, "{rule} id")?;
         for id in ids {
             write!(self.out, " {id}")?;
         }
@@ -636,7 +656,7 @@ mod tests {
     use super::*;
 
     fn model(write: impl FnOnce(&mut OpbWriter<Vec<u8>>) -> io::Result<()>) -> String {
-        let mut writer = OpbWriter::new(Vec::new(), 3, 1, [(2, Literal::positive("xa"))]).unwrap();
+        let mut writer = OpbWriter::new(Vec::new(), 3, 1, [(2, Literal::positive("xa"))], 0).unwrap();
         write(&mut writer).unwrap();
         String::from_utf8(writer.finish().unwrap()).unwrap()
     }
@@ -646,11 +666,22 @@ mod tests {
         assert_eq!(model(|_| Ok(())), "* #variable= 3 #constraint= 1\nmin: 2 xa ;\n");
     }
 
+    /// Returns the objective line of a model with these terms and constant.
+    fn objective(terms: &[(i64, Literal<&str>)], constant: i64) -> String {
+        let writer = OpbWriter::new(Vec::new(), 0, 0, terms.iter().copied(), constant).unwrap();
+        let text = String::from_utf8(writer.finish().unwrap()).unwrap();
+        text.lines().nth(1).unwrap().to_owned()
+    }
+
     #[test]
     fn an_empty_objective_is_zero() {
-        let writer = OpbWriter::new(Vec::new(), 0, 0, Vec::<(i64, Literal<&str>)>::new()).unwrap();
-        let text = String::from_utf8(writer.finish().unwrap()).unwrap();
-        assert_eq!(text, "* #variable= 0 #constraint= 0\nmin: 0 ;\n");
+        assert_eq!(objective(&[], 0), "min: 0 ;");
+    }
+
+    #[test]
+    fn a_constant_follows_the_objective_terms() {
+        assert_eq!(objective(&[(2, Literal::positive("xa"))], -3), "min: 2 xa -3 ;");
+        assert_eq!(objective(&[], 4), "min: 4 ;");
     }
 
     #[test]
@@ -926,6 +957,18 @@ mod tests {
     fn deleting_no_constraints_writes_nothing() {
         let text = proof(|writer| writer.delete([]), Conclusion::None);
         assert!(steps(&text).is_empty(), "{text}");
+    }
+
+    #[test]
+    fn derived_constraints_move_to_the_core() {
+        let text = proof(
+            |writer| {
+                writer.move_to_core([])?;
+                writer.move_to_core([ConstraintId::new(5), ConstraintId::new(7)])
+            },
+            Conclusion::None,
+        );
+        assert_eq!(steps(&text), ["core id 5 7 ;"]);
     }
 
     #[test]

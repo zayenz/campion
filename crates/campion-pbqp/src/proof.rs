@@ -21,7 +21,9 @@
 //!   [`Edge::first`](crate::Edge::first) and `b` to
 //!   [`Edge::second`](crate::Edge::second), the stored orientation, which the
 //!   parallel edges share. Only finite entries of the summed table have a
-//!   `y`: an option pair that any of the edges forbids has none.
+//!   `y`: an option pair that any of the edges forbids has none. Only tuple
+//!   pairs, below, have `y` variables in the model; a proof introduces a
+//!   clause pair's when it needs them.
 //!
 //! These names follow VeriPB's OPB dialect. Tools that accept only the strict
 //! OPB of the pseudo-Boolean competition, with names `x1`, `x2` and so on,
@@ -30,18 +32,24 @@
 //! A node pair maps to its edges as follows: the pair named `e` holds edge `e`
 //! and every later edge with the same endpoints. Pairs are numbered in order
 //! of their lowest edge id, which is also the order of the exact solver's
-//! graph edges, so a proof step can name a solver edge's marginals. Every pair
-//! is encoded, even one whose tables are all zeros.
+//! graph edges, so a proof step can name a solver edge's marginals.
+//!
+//! A pair whose summed table has finite entries that all cost the same, its
+//! common cost, is a *clause pair*, and the model writes it as clauses (D19).
+//! A pair without finite entries is a clause pair with common cost 0. Every
+//! other pair is a *tuple pair*, with `y` variables and marginals. On the
+//! compiler track every pair costs 0 or ∞, so every pair is a clause pair.
 //!
 //! # Objective
 //!
 //! `min:` sums each node's option costs times its `x` variables, in node order,
-//! then each pair's summed entries times its `y` variables, in pair order and
-//! row-major. Zero and infinite costs are left out. There is no constant: on
-//! every solution the objective equals the cost over the original tables, which
-//! is what solvers report. When the instance has a decimal scale, a comment
-//! line `* costs are scaled by 10^{digits}` follows the objective, and the
-//! objective holds the stored, scaled integers.
+//! then each tuple pair's summed entries times its `y` variables, in pair
+//! order and row-major, and ends with a constant, the sum of the clause
+//! pairs' common costs, unless that is 0. Zero and infinite costs are left
+//! out. On every solution the objective equals the cost over the original
+//! tables, which is what solvers report. When the instance has a decimal
+//! scale, a comment line `* costs are scaled by 10^{digits}` follows the
+//! objective, and the objective holds the stored, scaled integers.
 //!
 //! # Constraints
 //!
@@ -53,15 +61,16 @@
 //! 2. For each node in id order, and each of its forbidden options `a` in
 //!    order, the unit `1 ~x{i}_{a} >= 1 ;`.
 //! 3. For each node pair `e` in order, with endpoints `i` (first) and `j`
-//!    (second), the marginals as pairs of constraints:
-//!    - for each option `a` of `i`, `Σ_b 1 y{e}_{a}_{b} -1 x{i}_{a} >= 0 ;` then
-//!      `Σ_b -1 y{e}_{a}_{b} 1 x{i}_{a} >= 0 ;`, over the finite entries of row
-//!      `a`;
-//!    - then, for each option `b` of `j`, the same pair over the finite
-//!      entries of column `b`, with `x{j}_{b}`.
-//!
-//!    A row or column without finite entries still gets its pair, which forces
-//!    the `x` false, so a pair has `2·(dᵢ + dⱼ)` constraints.
+//!    (second):
+//!    - for a tuple pair, the marginals as pairs of constraints: for each
+//!      option `a` of `i`, `Σ_b 1 y{e}_{a}_{b} -1 x{i}_{a} >= 0 ;` then
+//!      `Σ_b -1 y{e}_{a}_{b} 1 x{i}_{a} >= 0 ;`, over the finite entries of
+//!      row `a`; then, for each option `b` of `j`, the same pair over the
+//!      finite entries of column `b`, with `x{j}_{b}`. A row or column
+//!      without finite entries still gets its pair, which forces the `x`
+//!      false, so a tuple pair has `2·(dᵢ + dⱼ)` constraints;
+//!    - for a clause pair, `1 ~x{i}_{a} 1 ~x{j}_{b} >= 1 ;` for each forbidden
+//!      entry `(a, b)`, row-major.
 //! 4. For [`solve_exact`] only, each assumption in order as a unit: `1 x >= 1 ;`
 //!    for an assignment and `1 ~x >= 1 ;` for a removal. [`write_opb`] writes
 //!    none.
@@ -74,6 +83,13 @@
 //!
 //! - every improving solution, as `soli`, from the warm start or the RN seed
 //!   to the last one the search found, with its cost in the caller's scale;
+//! - the introduction of a clause pair's `y` variables and marginals, by
+//!   `red` steps that define each `y` as the conjunction of its two `x`, and
+//!   a `core` step that moves those definitions to the core set, when a step
+//!   first needs them: before the normalisation step for a pair whose
+//!   common cost exceeds its normalisation shift, which that step subtracts,
+//!   and otherwise at the first cost move on the pair. They hold for the
+//!   rest of the proof;
 //! - the root's reasoning: one step that subtracts the normalisation shifts,
 //!   a unit for each option that the root removes, and a step that sums the
 //!   root's cost moves, its Δ-certificate, into the root's lower bound;
@@ -114,10 +130,11 @@
 //!
 //! const FORBIDDEN: i64 = i64::MAX;
 //!
+//! // A clause pair: every finite entry costs 3.
 //! let mut builder = Instance::<i64>::builder();
 //! let first = builder.add_node(vec![1, FORBIDDEN])?;
 //! let second = builder.add_node(vec![0, 2])?;
-//! let matrix = builder.add_matrix(2, 2, vec![FORBIDDEN, 3, 0, 0])?;
+//! let matrix = builder.add_matrix(2, 2, vec![FORBIDDEN, 3, 3, 3])?;
 //! builder.add_edge(first, second, matrix)?;
 //! let instance = builder.build()?;
 //!
@@ -125,21 +142,14 @@
 //! write_opb(&instance, &mut opb).unwrap();
 //! assert_eq!(
 //!     String::from_utf8(opb).unwrap(),
-//!     "* #variable= 7 #constraint= 13\n\
-//!      min: 1 x0_0 2 x1_1 3 y0_0_1 ;\n\
+//!     "* #variable= 4 #constraint= 6\n\
+//!      min: 1 x0_0 2 x1_1 3 ;\n\
 //!      1 x0_0 1 x0_1 >= 1 ;\n\
 //!      -1 x0_0 -1 x0_1 >= -1 ;\n\
 //!      1 x1_0 1 x1_1 >= 1 ;\n\
 //!      -1 x1_0 -1 x1_1 >= -1 ;\n\
 //!      1 ~x0_1 >= 1 ;\n\
-//!      1 y0_0_1 -1 x0_0 >= 0 ;\n\
-//!      -1 y0_0_1 1 x0_0 >= 0 ;\n\
-//!      1 y0_1_0 1 y0_1_1 -1 x0_1 >= 0 ;\n\
-//!      -1 y0_1_0 -1 y0_1_1 1 x0_1 >= 0 ;\n\
-//!      1 y0_1_0 -1 x1_0 >= 0 ;\n\
-//!      -1 y0_1_0 1 x1_0 >= 0 ;\n\
-//!      1 y0_0_1 1 y0_1_1 -1 x1_1 >= 0 ;\n\
-//!      -1 y0_0_1 -1 y0_1_1 1 x1_1 >= 0 ;\n"
+//!      1 ~x0_0 1 ~x1_0 >= 1 ;\n"
 //! );
 //! # Ok::<(), campion_pbqp::BuildError>(())
 //! ```

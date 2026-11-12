@@ -68,7 +68,7 @@ fn check(name: &str, model: &Model, write_proof: impl FnOnce(&mut Proof) -> io::
     let out = BufWriter::new(File::create(&model_path).unwrap());
     let constraints = model.constraints.len();
     // VeriPB does not check the variable count, so the header claims none.
-    let mut opb = OpbWriter::new(out, 0, constraints, model.objective.iter().copied()).unwrap();
+    let mut opb = OpbWriter::new(out, 0, constraints, model.objective.iter().copied(), 0).unwrap();
     for (terms, degree) in &model.constraints {
         opb.at_least(terms.iter().copied(), *degree).unwrap();
     }

@@ -45,6 +45,7 @@ impl<'a> Encoding<'a> {
             self.variable_count(),
             usize::try_from(self.layout.constraint_count()).expect("the constraint count fits in memory"),
             self.objective(),
+            self.objective_constant(),
         )?;
         if instance.digits() > 0 {
             opb.comment(&format!("costs are scaled by 10^{}", instance.digits()))?;
@@ -52,7 +53,11 @@ impl<'a> Encoding<'a> {
         write_exactly_one(&mut opb, instance)?;
         write_forbidden_options(&mut opb, instance)?;
         for pair in &self.pairs {
-            write_marginals(&mut opb, pair)?;
+            if pair.is_clause_pair() {
+                write_clauses(&mut opb, pair)?;
+            } else {
+                write_marginals(&mut opb, pair)?;
+            }
         }
         for &assumption in self.assumptions {
             write_assumption(&mut opb, assumption)?;
@@ -61,26 +66,59 @@ impl<'a> Encoding<'a> {
         Ok(())
     }
 
+    /// Returns the model's clause that forbids option `first_option` of the
+    /// first node together with option `second_option` of the second node
+    /// in the clause pair `pair`.
+    pub(crate) fn clause(&self, pair: usize, first_option: usize, second_option: usize) -> ConstraintId {
+        let node_pair = &self.pairs[pair];
+        debug_assert!(
+            node_pair.finite_entry(first_option, second_option).is_none(),
+            "only a forbidden entry has a clause"
+        );
+        let earlier = (0..second_option)
+            .filter(|&col| node_pair.finite_entry(first_option, col).is_none())
+            .count();
+        ConstraintId::new(self.layout.row_clauses(pair, first_option) + earlier as u64)
+    }
+
     fn variable_count(&self) -> usize {
         let node_variables = option_costs(self.instance).count();
-        let pair_variables: usize = self.pairs.iter().map(|pair| pair.entries().count()).sum();
+        let tuple_pairs = self.pairs.iter().filter(|pair| !pair.is_clause_pair());
+        let pair_variables: usize = tuple_pairs.map(|pair| pair.entries().count()).sum();
         node_variables + pair_variables
     }
 
     /// Returns the objective's terms: the finite, non-zero costs of every
-    /// option and then of every pair entry.
+    /// option and then of every tuple pair's entries.
     fn objective(&self) -> impl Iterator<Item = (i64, Literal<Variable>)> + '_ {
         let options = option_costs(self.instance).map(|(node, option, cost)| (Variable::Node { node, option }, cost));
-        let entries = self.pairs.iter().flat_map(NodePair::entries);
+        let tuple_pairs = self.pairs.iter().filter(|pair| !pair.is_clause_pair());
+        let entries = tuple_pairs.flat_map(NodePair::entries);
         options
             .chain(entries)
             .filter(|&(_, cost)| cost != 0 && !cost.is_infinite())
             .map(|(variable, cost)| (cost, Literal::positive(variable)))
     }
+
+    /// Returns the objective's constant: the sum of the clause pairs' common
+    /// costs, which every solution pays.
+    pub(crate) fn objective_constant(&self) -> i64 {
+        // The sum lies between the instance's offset and its worst cost,
+        // which the builder keeps below ∞.
+        self.pairs
+            .iter()
+            .filter_map(|pair| pair.common_cost)
+            .try_fold(0_i64, i64::checked_add)
+            .expect("the builder bounds every sum of finite costs")
+    }
 }
 
-/// The edges between two nodes, which the encoding sums into one table with
-/// one set of `y` variables and marginals.
+/// The edges between two nodes, which the encoding sums into one table.
+///
+/// A tuple pair has one `y` variable per finite entry, with marginals. A
+/// clause pair, whose finite entries all cost the same, has one clause per
+/// forbidden entry instead, and its common cost goes to the objective's
+/// constant (D19).
 pub(crate) struct NodePair<'a> {
     /// The lowest id among the edges, which names the `y` variables.
     pub(crate) id: EdgeId,
@@ -88,9 +126,36 @@ pub(crate) struct NodePair<'a> {
     pub(crate) second: NodeId,
     /// The original matrices of the edges, in the stored orientation.
     matrices: Vec<&'a Matrix<i64>>,
+    /// The cost that every finite entry of the summed table shares, 0 if no
+    /// entry is finite, or `None` if the finite entries differ.
+    pub(crate) common_cost: Option<i64>,
 }
 
 impl NodePair<'_> {
+    /// Returns the pair with its common cost, once it holds all its edges.
+    fn with_common_cost(mut self) -> Self {
+        let common_cost = {
+            let mut costs = self.entries().map(|(_, cost)| cost);
+            let first_cost = costs.next().unwrap_or(0);
+            costs.all(|cost| cost == first_cost).then_some(first_cost)
+        };
+        self.common_cost = common_cost;
+        self
+    }
+
+    /// Returns whether the model writes the pair as clauses.
+    pub(crate) fn is_clause_pair(&self) -> bool {
+        self.common_cost.is_some()
+    }
+
+    /// Returns how much a clause pair's common cost exceeds its shift, which
+    /// is never negative, or `None` for a tuple pair. Every finite entry of
+    /// the normalised table costs this much.
+    pub(crate) fn excess(&self) -> Option<i128> {
+        let common_cost = self.common_cost?;
+        Some(i128::from(common_cost) - i128::from(self.shift()))
+    }
+
     pub(crate) fn rows(&self) -> usize {
         self.matrices[0].rows()
     }
@@ -177,12 +242,13 @@ fn node_pairs(instance: &Instance<i64>) -> Vec<NodePair<'_>> {
                 first: edge.first(),
                 second: edge.second(),
                 matrices: Vec::new(),
+                common_cost: None,
             });
             pairs.len() - 1
         });
         pairs[pair].matrices.push(matrix);
     }
-    pairs
+    pairs.into_iter().map(NodePair::with_common_cost).collect()
 }
 
 /// An equality written as two constraints: `at_least` states that its left
@@ -200,10 +266,20 @@ pub(crate) struct Layout {
     node_count: usize,
     /// The forbidden options in order, each with its unit's number.
     forbidden: Vec<(NodeId, usize, ConstraintId)>,
-    /// The number of each pair's first constraint, and its row count.
-    pairs: Vec<(u64, usize)>,
+    pairs: Vec<PairLayout>,
     assumption_count: u64,
     constraint_count: u64,
+}
+
+/// Where the constraints of one node pair are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PairLayout {
+    /// A tuple pair's marginals: the number of the first, and the pair's row
+    /// count.
+    Marginals { first: u64, rows: usize },
+    /// A clause pair's clauses: the number of each row's first clause,
+    /// which is where the row's clauses would start if it has none.
+    Clauses { row_starts: Vec<u64> },
 }
 
 impl Layout {
@@ -220,9 +296,22 @@ impl Layout {
         let pairs = pairs
             .iter()
             .map(|pair| {
-                let first = last + 1;
-                last += 2 * (pair.rows() + pair.cols()) as u64;
-                (first, pair.rows())
+                if !pair.is_clause_pair() {
+                    let first = last + 1;
+                    last += 2 * (pair.rows() + pair.cols()) as u64;
+                    return PairLayout::Marginals {
+                        first,
+                        rows: pair.rows(),
+                    };
+                }
+                let row_starts = (0..pair.rows())
+                    .map(|row| {
+                        let start = last + 1;
+                        last += (pair.cols() - pair.row(row).count()) as u64;
+                        start
+                    })
+                    .collect();
+                PairLayout::Clauses { row_starts }
             })
             .collect();
         let assumption_count = assumption_count as u64;
@@ -246,24 +335,39 @@ impl Layout {
         self.forbidden.iter().copied()
     }
 
-    /// Returns the constraints that row `option` of pair `pair` sums to the
-    /// `x` of the pair's first node.
+    /// Returns the constraints that row `option` of the tuple pair `pair`
+    /// sums to the `x` of the pair's first node.
     pub(crate) fn row(&self, pair: usize, option: usize) -> Equality {
-        let (first, _) = self.pairs[pair];
+        let &PairLayout::Marginals { first, .. } = &self.pairs[pair] else {
+            panic!("{MARGINALS}")
+        };
         equality(first + 2 * option as u64)
     }
 
-    /// Returns the constraints that column `option` of pair `pair` sums to
-    /// the `x` of the pair's second node.
+    /// Returns the constraints that column `option` of the tuple pair `pair`
+    /// sums to the `x` of the pair's second node.
     pub(crate) fn column(&self, pair: usize, option: usize) -> Equality {
-        let (first, rows) = self.pairs[pair];
+        let &PairLayout::Marginals { first, rows } = &self.pairs[pair] else {
+            panic!("{MARGINALS}")
+        };
         equality(first + 2 * (rows + option) as u64)
+    }
+
+    /// Returns the number of the first clause of row `option` of the clause
+    /// pair `pair`.
+    fn row_clauses(&self, pair: usize, option: usize) -> u64 {
+        let PairLayout::Clauses { row_starts } = &self.pairs[pair] else {
+            panic!("only a clause pair has clauses in the model")
+        };
+        row_starts[option]
     }
 
     pub(crate) fn constraint_count(&self) -> u64 {
         self.constraint_count
     }
 }
+
+const MARGINALS: &str = "only a tuple pair has marginals in the model";
 
 /// Returns the equality whose `at_least` constraint has number `first` and
 /// whose `at_most` follows it.
@@ -319,6 +423,27 @@ fn write_marginals(opb: &mut OpbWriter<impl Write>, pair: &NodePair<'_>) -> io::
             option,
         };
         write_marginal(opb, pair.column(option), node_option)?;
+    }
+    Ok(())
+}
+
+/// Writes the clause `1 ~x 1 ~x >= 1 ;` of each forbidden entry, row-major.
+fn write_clauses(opb: &mut OpbWriter<impl Write>, pair: &NodePair<'_>) -> io::Result<()> {
+    for first_option in 0..pair.rows() {
+        for second_option in 0..pair.cols() {
+            if pair.finite_entry(first_option, second_option).is_some() {
+                continue;
+            }
+            let first = Variable::Node {
+                node: pair.first,
+                option: first_option,
+            };
+            let second = Variable::Node {
+                node: pair.second,
+                option: second_option,
+            };
+            opb.at_least([(1, Literal::negative(first)), (1, Literal::negative(second))], 1)?;
+        }
     }
     Ok(())
 }

@@ -27,7 +27,9 @@
 //! - a removal by the bound, ¬P ∨ ¬x with C as its hint, a unit at the root;
 //! - a removal by an ∞ support, ¬P ∨ ¬x, a unit at the root, from the
 //!   option's `at_least` marginal and, for each partner, its `at_most`
-//!   marginal and why the partner is false;
+//!   marginal and why the partner is false, or, in a clause pair, from the
+//!   clause of each forbidden partner, why each other partner is false and
+//!   the partner node's `at_least` exactly-one;
 //! - a node that fails, ¬P, from C when c₀ reached the top, or from the
 //!   wiped-out node's `at_least` exactly-one and why each of its options is
 //!   false;
@@ -36,6 +38,11 @@
 //! - an open node whose branches are all closed, ¬P, from its children's
 //!   clauses and the exactly-one of the node it branched on, or, if it pruned
 //!   a branch by the bound, unhinted after its C.
+//!
+//! A clause pair's marginals are not in the model. [`introduction`] derives
+//! them for the rest of the proof: before D₀ if D₀ subtracts the pair's
+//! excess over its shift, and otherwise at the first move on the pair, so
+//! every move and cancellation finds them.
 //!
 //! The root's own ¬P is the empty clause, which ends the proof. Removals for
 //! other reasons need no step below the root, since a decision's literal or
@@ -57,7 +64,7 @@ use std::iter;
 use campion_core::Cost;
 use campion_proof::{Bound, Conclusion, ConstraintId, Literal, Pol, ProofWriter};
 
-use super::encoding::{Encoding, Equality, shift};
+use super::encoding::{Encoding, Equality, Layout, shift};
 use super::{ProofError, Unsupported, Variable};
 use crate::model::{Assignment, NodeId};
 use crate::search::Decision;
@@ -65,9 +72,11 @@ use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
 use crate::working::{
     CostMove, EdgeEvidence, EliminationRule, Event, EventKind, Explanation, GraphEdge, Observer, Side, Support,
 };
+use introduction::Introduced;
 use residuals::{Death, Deaths, Residuals, Trail};
 use search::{Frame, Held, Scope, refutation};
 
+mod introduction;
 mod residuals;
 mod search;
 
@@ -164,6 +173,8 @@ struct State<'a, W: Write> {
     /// D₀, objective minus the normalised costs ≥ offset, which every other
     /// step builds on and the log never deletes.
     normalisation: ConstraintId,
+    /// The clause pairs whose marginals the proof introduced.
+    introduced: Introduced,
     solution: Option<LoggedSolution>,
     /// The moves since the propagating node's D was derived.
     moves: Moves,
@@ -196,7 +207,8 @@ impl<'a, W: Write> State<'a, W> {
             .iter()
             .map(|node| i128::from(shift(instance.vector(node.original_costs()))))
             .collect();
-        let normalisation = write_normalisation(&mut proof, encoding, &node_shifts)?;
+        let mut introduced = Introduced::new(encoding);
+        let normalisation = write_normalisation(&mut proof, encoding, &node_shifts, &mut introduced)?;
         let mut trail = Trail::default();
         let mut deaths = Deaths::new(encoding);
         for (node, option, unit) in encoding.layout.forbidden_units() {
@@ -207,6 +219,7 @@ impl<'a, W: Write> State<'a, W> {
             proof,
             offset: i128::from(instance.offset()),
             normalisation,
+            introduced,
             solution: None,
             moves: Moves::default(),
             residuals: Residuals::new(encoding, &node_shifts),
@@ -236,6 +249,11 @@ impl<'a, W: Write> State<'a, W> {
                 let (multiplied, amount) = Multiplied::of(cost_move);
                 if let (Phase::Root { constant }, Multiplied::ExactlyOne { .. }) = (&mut self.phase, multiplied) {
                     *constant += amount;
+                }
+                if let Multiplied::Marginal { pair, .. } = multiplied
+                    && self.introduced.is_missing(self.encoding, pair)
+                {
+                    self.introduced.introduce(&mut self.proof, self.encoding, pair)?;
                 }
                 self.moves.add(multiplied, amount);
                 self.residuals.record(multiplied, amount, &mut self.trail);
@@ -331,16 +349,22 @@ impl<'a, W: Write> State<'a, W> {
     }
 
     /// Returns the hints that refute `option` of `node` when it has no
-    /// support in `support`'s pair: its row's or column's `at_least`
-    /// marginal, which needs a true `y`, and for each partner at finite cost
-    /// with it the partner's `at_most` marginal and the reason why the
-    /// partner is false.
+    /// support in `support`'s pair: for a tuple pair, its row's or column's
+    /// `at_least` marginal, which needs a true `y`, and for each partner at
+    /// finite cost with it the partner's `at_most` marginal and the reason
+    /// why the partner is false; for a clause pair, the clause of each
+    /// forbidden partner, the reason of each other partner, and the
+    /// partner node's `at_least` exactly-one. A clause pair's hints need no
+    /// `y`, so they serve whether the proof introduced it or not.
     fn support_hints(&self, node: NodeId, option: usize, support: &Support<'_, i64>) -> Vec<ConstraintId> {
         let EdgeEvidence::Setup(edge) = support.edge else {
             unreachable!("only RII and RM create edges, and the log refuses both")
         };
         let index = edge.index();
         let pair = &self.encoding.pairs[index];
+        if pair.is_clause_pair() {
+            return self.clause_support_hints(node, option, index);
+        }
         let layout = &self.encoding.layout;
         let (own, partners): (Equality, Vec<usize>) = if node == pair.first {
             let partners = (0..pair.cols()).filter(|&col| pair.finite_entry(option, col).is_some());
@@ -363,6 +387,37 @@ impl<'a, W: Write> State<'a, W> {
             hints.push(marginal.at_most);
             hints.extend(death.reason(layout));
         }
+        hints
+    }
+
+    /// Returns the [`support_hints`](Self::support_hints) of `option` of
+    /// `node` in the clause pair `pair`.
+    fn clause_support_hints(&self, node: NodeId, option: usize, pair: usize) -> Vec<ConstraintId> {
+        let node_pair = &self.encoding.pairs[pair];
+        let layout = &self.encoding.layout;
+        let (partner_node, partners) = if node == node_pair.first {
+            (node_pair.second, node_pair.cols())
+        } else {
+            (node_pair.first, node_pair.rows())
+        };
+        let mut hints = Vec::with_capacity(partners + 1);
+        for partner in 0..partners {
+            let (row, col) = if node == node_pair.first {
+                (option, partner)
+            } else {
+                (partner, option)
+            };
+            if node_pair.finite_entry(row, col).is_none() {
+                hints.push(self.encoding.clause(pair, row, col));
+                continue;
+            }
+            let death = self
+                .deaths
+                .get(partner_node, partner)
+                .expect("an option loses its support only once its finite partners are removed");
+            hints.extend(death.reason(layout));
+        }
+        hints.push(layout.exactly_one(partner_node).at_least);
         hints
     }
 
@@ -413,7 +468,7 @@ impl<'a, W: Write> State<'a, W> {
         for (multiplied, amount) in cancellations {
             self.moves.add(multiplied, amount);
         }
-        self.moves.take(self.encoding)
+        self.moves.take(&self.encoding.layout, &self.introduced)
     }
 
     /// Returns the hints that refute every option of `node`: its `at_least`
@@ -515,36 +570,51 @@ impl<'a, W: Write> State<'a, W> {
 /// id (D3).
 ///
 /// Each node with a negative shift s adds |s| times its `at_most`
-/// exactly-one, which gives s·Σx ≥ s. Each pair with a negative shift s adds
-/// |s| times every row's `at_most` marginal and its first node's `at_most`
-/// exactly-one, which cancels the `x` terms and gives s·Σy ≥ s. Without a
-/// negative shift there is nothing to add, and `rup >= 0` stands for D₀.
+/// exactly-one, which gives s·Σx ≥ s. Each tuple pair with a negative shift
+/// s adds |s| times every row's `at_most` marginal and its first node's
+/// `at_most` exactly-one, which cancels the `x` terms and gives s·Σy ≥ s.
+/// The objective's constant holds each clause pair's common cost, so a
+/// clause pair whose common cost exceeds its shift by e is introduced here
+/// and adds −e·Σy ≥ −e the same way. Without any such term there is nothing
+/// to add, and `rup >= 0` stands for D₀.
 fn write_normalisation(
     proof: &mut ProofWriter<impl Write>,
     encoding: &Encoding<'_>,
     node_shifts: &[i128],
+    introduced: &mut Introduced,
 ) -> io::Result<ConstraintId> {
     let layout = &encoding.layout;
     let mut terms = Vec::new();
+    let mut degree: i128 = 0;
     for (index, &shift) in node_shifts.iter().enumerate() {
+        degree += shift;
         if shift < 0 {
             terms.push((layout.exactly_one(NodeId::new(index)).at_most, shift.unsigned_abs()));
         }
     }
-    let mut pair_shifts = 0;
     for (index, pair) in encoding.pairs.iter().enumerate() {
-        let shift = i128::from(pair.shift());
-        pair_shifts += shift;
-        if shift < 0 {
-            let multiplier = shift.unsigned_abs();
-            terms.extend((0..pair.rows()).map(|option| (layout.row(index, option).at_most, multiplier)));
+        // The amount that the pair's −Σy ≥ −1 is multiplied by.
+        let multiplier = match pair.excess() {
+            None => -i128::from(pair.shift()),
+            Some(excess) if excess > 0 => {
+                introduced.introduce(proof, encoding, index)?;
+                excess
+            }
+            Some(_) => 0,
+        };
+        degree -= multiplier;
+        if multiplier > 0 {
+            let multiplier = multiplier.unsigned_abs();
+            let rows =
+                (0..pair.rows()).map(|option| (introduced.marginal(layout, index, 0, option).at_most, multiplier));
+            terms.extend(rows);
             terms.push((layout.exactly_one(pair.first).at_most, multiplier));
         }
     }
     debug_assert_eq!(
-        node_shifts.iter().sum::<i128>() + pair_shifts,
+        degree + i128::from(encoding.objective_constant()),
         i128::from(encoding.instance.offset()),
-        "the shifts sum to the offset"
+        "D₀ and the objective's constant sum to the offset"
     );
     if terms.is_empty() {
         return proof.rup(iter::empty::<(i128, Literal<Variable>)>(), 0);
@@ -621,16 +691,14 @@ impl Moves {
     /// Returns the constraints and multipliers of the moves, and forgets
     /// them. A rising Δ multiplies a marginal's `at_least` constraint,
     /// Σy − x ≥ 0, and a falling one its `at_most` constraint.
-    fn take(&mut self, encoding: &Encoding<'_>) -> Vec<(ConstraintId, u128)> {
-        let layout = &encoding.layout;
+    fn take(&mut self, layout: &Layout, introduced: &Introduced) -> Vec<(ConstraintId, u128)> {
         std::mem::take(&mut self.0)
             .into_iter()
             .filter(|&(_, amount)| amount != 0)
             .map(|(multiplied, amount)| {
                 let equality: Equality = match multiplied {
                     Multiplied::ExactlyOne { node } => layout.exactly_one(NodeId::new(node)),
-                    Multiplied::Marginal { pair, side: 0, option } => layout.row(pair, option),
-                    Multiplied::Marginal { pair, option, .. } => layout.column(pair, option),
+                    Multiplied::Marginal { pair, side, option } => introduced.marginal(layout, pair, side, option),
                     Multiplied::Reason { id } => {
                         debug_assert!(amount > 0, "a cancellation adds a reason");
                         return (id, amount.unsigned_abs());

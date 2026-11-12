@@ -2,8 +2,12 @@
 # solvers, with and without proof logging, and checks every proof with VeriPB.
 #
 # Five public instances of benchmarks/pbqp-gap.toml, whose sources, checksums and
-# optima are copied from there, and four generated instances of
-# benchmarks/pbqp-dfs-bab.toml, one per generator, copied likewise. The
+# optima are copied from there, four generated instances of
+# benchmarks/pbqp-dfs-bab.toml, one per generator, copied likewise, and four
+# compiler-track instances of benchmarks/pbqp-compiler.toml, also copied. Every
+# pair of a compiler-track instance is a clause pair, and the four are those whose
+# proofs introduce the most clause pairs or have a nonzero optimum, among the
+# instances that both solvers finish at the root within a second. The
 # solver only selects what campion-bench materialises: the script runs both
 # proof-logging solvers whatever it names. A run that stops at the limit
 # still writes a proof of the root's bound, which grows with the nodes it
@@ -98,3 +102,31 @@ max_patterns = 3
 max_operands = 3
 convertible_percent = 50
 max_cost = 20
+
+[[instance]]
+# 67 nodes, 74 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__psa_crypto.c__mbedtls_to_psa_error.0.pbqpgraph.zst"
+sha256 = "6e57e47a715e1419dacca83cd4f14d9196febb1251845b4e3d9f2bab91200a06"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__psa_crypto.c__mbedtls_to_psa_error.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 361 nodes, 1382 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__generateSortTail.1.pbqpgraph.zst"
+sha256 = "9782992a041ac024c27bd0d13351b5987495efadb34e5949afb2bfdea6cdb9dd"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__generateSortTail.1.pbqpgraph.zst" }
+known = { optimum = "14" }
+
+[[instance]]
+# 11 nodes, 20 edges, lua (MIT)
+name = "x86_64-unknown-linux-musl__lua__src__lstrlib.c__str_lower.0.pbqpgraph.zst"
+sha256 = "62b51cacc4f21f8239e67ef22ab3de26e8a60f2e187eeaaa6580803ad54bec45"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__lua__src__lstrlib.c__str_lower.0.pbqpgraph.zst" }
+known = { optimum = "4" }
+
+[[instance]]
+# 37 nodes, 149 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3SrcListDelete.0.pbqpgraph.zst"
+sha256 = "fb7f0479bb40c3791a179565b448093a6b37461932320e02f86ecfa8e65497c5"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3SrcListDelete.0.pbqpgraph.zst" }
+known = { optimum = "9" }

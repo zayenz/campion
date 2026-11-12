@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-105"
 key = "proof-clause-pairs"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -33,12 +33,20 @@ The family-free writers are in `campion-proof`. VeriPB is checked on demand only
 
 ## Done when
 
-- [ ] The OPB writer encodes pure-constraint pairs as clauses, and tier-1 tests show that the model's optimum and feasible set equal the brute-force ones on generated instances with such pairs, including a nonzero common cost.
-- [ ] Proofs introduce a clause pair's literals by `red` when they are first needed. Tier-1 proofs on instances whose clause pairs receive Δ moves check, and a tier-2 check runs VeriPB with every proof accepted.
-- [ ] The proof manifest gains compiler-track instances that finish within its limit, and VeriPB accepts every proof of the manifest within proof-check's timeout.
-- [ ] The task result reports model size before and after for the compiler track, and proof size and VeriPB time for the manifest.
+- [x] The OPB writer encodes pure-constraint pairs as clauses, and tier-1 tests show that the model's optimum and feasible set equal the brute-force ones on generated instances with such pairs, including a nonzero common cost.
+- [x] Proofs introduce a clause pair's literals by `red` when they are first needed. Tier-1 proofs on instances whose clause pairs receive Δ moves check, and a tier-2 check runs VeriPB with every proof accepted.
+- [x] The proof manifest gains compiler-track instances that finish within its limit, and VeriPB accepts every proof of the manifest within proof-check's timeout.
+- [x] The task result reports model size before and after for the compiler track, and proof size and VeriPB time for the manifest.
 
 ## Validation
 
 - Run `just check`.
 - Run the proof-check recipe on the proof manifest from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+The OPB model writes pure-constraint pairs (all finite entries cost the same, tested on the summed table) as one clause per forbidden entry, with their common costs as an objective constant. Proofs introduce such a pair's entry literals and marginals by red (eagerly when its excess over the kernel's shift is positive, lazily on its first cost move) and move the definitions to the core to work around a VeriPB 3.0.2 propagation bug after deletions. The compiler track's models shrink from 1.69 GB to 34 MB, and four compiler instances join the proof manifest.
+
+Validation:
+
+- just check passed; just veripb passed (12 tests); just proof-check: 26 accepted, 0 rejected, 0 timeouts; 75 finished plain runs match 73dd813's node counts; independent Codex verification PASS, reproducing the VeriPB deletion issue and the core-move fix, rejecting a mutated introduction step, and rechecking CELAR6-SUB0 dfs-bab in 108.8 s

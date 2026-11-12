@@ -1,15 +1,29 @@
 //! A minimal VeriPB checker for tier-1 tests of proof logging. It replays only
-//! what the PBQP log writes: `soli`, `rup`, `pol`, `del id` and a `BOUNDS`
-//! conclusion, over the model that `proof::write_opb` writes.
+//! what the PBQP log writes: `soli`, `rup`, `pol`, `red` with a constant
+//! witness, `core id`, `del id` and a `BOUNDS` conclusion, over the model
+//! that `proof::write_opb` writes, whose objective may end in a constant.
 //!
 //! Constraints are kept as `Σ a·x >= d` over plain variables, with each
 //! negated literal `~x` rewritten as `1 - x`. RUP is unit propagation on the
 //! negated claim and the live constraints, or, as VeriPB does for a `rup`
-//! with hints `: id …`, only the hinted ones, which must be live. A
+//! with hints `: id …`, only the hinted ones, which must be live. A `red`
+//! step must not map an objective variable, and the constraint and every
+//! live constraint that mentions a mapped variable must, under the witness,
+//! follow by RUP from the live constraints and the negated constraint.
+//! VeriPB checks the same constraints but may also prove a goal by other
+//! means than RUP, so this check is the stricter of the two. A
 //! conclusion's hint must leave no negative reparametrised cost, objective
-//! minus hint, which is what VeriPB needs to read the bound off the hint.
+//! minus hint, which is what VeriPB needs to read the bound off the hint,
+//! plus the objective's constant.
+//!
+//! A `soli` solution is propagated over the core constraints only, the model
+//! and those that `core id` moved, and must then satisfy every live
+//! constraint. VeriPB also propagates over the derived constraints, but
+//! VeriPB 3.0.2 does not do so reliably after a deletion, so a proof must not
+//! depend on it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::iter;
 
 /// A constraint `Σ terms >= degree` over plain variables.
 #[derive(Debug, Clone, Default)]
@@ -63,6 +77,39 @@ impl Linear {
         sum
     }
 
+    /// Returns the constraint divided by `divisor`, rounding up, as VeriPB
+    /// divides: in normal form, where each coefficient is positive on a
+    /// literal.
+    fn divided(&self, divisor: i128) -> Self {
+        let rounded_up = |value: i128| value.div_euclid(divisor) + i128::from(value.rem_euclid(divisor) != 0);
+        // A term a·x with a < 0 is |a|·~x - |a|.
+        let normal_degree = self.degree - self.terms.values().filter(|&&a| a < 0).sum::<i128>();
+        let mut divided = Self {
+            terms: BTreeMap::new(),
+            degree: rounded_up(normal_degree),
+        };
+        for (name, &a) in &self.terms {
+            let coefficient = rounded_up(a.abs());
+            if a < 0 {
+                divided.degree -= coefficient;
+            }
+            divided.terms.insert(name.clone(), coefficient * a.signum());
+        }
+        divided
+    }
+
+    /// Returns the constraint with each variable of `witness` replaced by its
+    /// value.
+    fn substituted(&self, witness: &HashMap<String, bool>) -> Self {
+        let mut substituted = self.clone();
+        for (name, &value) in witness {
+            if let Some(a) = substituted.terms.remove(name) {
+                substituted.degree -= a * i128::from(value);
+            }
+        }
+        substituted
+    }
+
     /// Returns `Σ terms <= degree - 1`, the negation, as a `>=` constraint.
     fn negated(&self) -> Self {
         Self {
@@ -78,6 +125,11 @@ impl Linear {
             None => a.max(0),
         };
         self.terms.iter().map(term).sum()
+    }
+
+    /// Returns the smallest value the left side can take under `values`.
+    fn smallest(&self, values: &HashMap<String, bool>) -> i128 {
+        -self.scaled(-1).largest(values)
     }
 }
 
@@ -120,12 +172,23 @@ fn parse_bound(token: &str) -> Result<Bound, String> {
 /// bound of its `BOUNDS` conclusion, or why it fails.
 pub fn check(opb: &str, proof: &str) -> Result<(Bound, Bound), String> {
     let mut objective = Linear::default();
+    let mut constant: i128 = 0;
     let mut model = Vec::new();
     for line in opb.lines() {
         let tokens: Vec<&str> = line.split_whitespace().collect();
         match tokens.as_slice() {
-            ["*", ..] | ["min:", "0", ";"] => {}
-            ["min:", terms @ .., ";"] => objective = Linear::parse_terms(terms)?,
+            ["*", ..] => {}
+            ["min:", terms @ .., ";"] => {
+                // An odd token count ends in the constant.
+                let (terms, last) = match terms.len() % 2 {
+                    1 => (&terms[..terms.len() - 1], terms.last()),
+                    _ => (terms, None),
+                };
+                objective = Linear::parse_terms(terms)?;
+                if let Some(last) = last {
+                    constant = last.parse().map_err(|_| format!("bad constant in {line}"))?;
+                }
+            }
             [terms @ .., ">=", degree, ";"] => {
                 let mut constraint = Linear::parse_terms(terms)?;
                 constraint.degree += degree.parse::<i128>().map_err(|_| format!("bad degree in {line}"))?;
@@ -135,6 +198,7 @@ pub fn check(opb: &str, proof: &str) -> Result<(Bound, Bound), String> {
         }
     }
     let mut live: BTreeMap<u64, Linear> = (1..).zip(model.iter().cloned()).collect();
+    let mut core: BTreeSet<u64> = live.keys().copied().collect();
     let mut next = model.len() as u64 + 1;
     let mut best: Bound = None;
     let mut lines = proof.lines();
@@ -153,22 +217,25 @@ pub fn check(opb: &str, proof: &str) -> Result<(Bound, Bound), String> {
                         None => ((*literal).to_owned(), true),
                     })
                     .collect();
-                let values = propagate(model.iter(), values).ok_or(format!("{line}: conflict"))?;
-                let all_set = model
+                let core_constraints = live.iter().filter(|(id, _)| core.contains(id)).map(|(_, c)| c);
+                let values = propagate(core_constraints, values).ok_or(format!("{line}: conflict"))?;
+                if let Some(id) = live
                     .iter()
-                    .chain([&objective])
-                    .flat_map(|c| c.terms.keys())
-                    .all(|name| values.contains_key(name));
-                if !all_set || objective.largest(&values) != value {
+                    .find_map(|(id, c)| (c.smallest(&values) < c.degree).then_some(id))
+                {
+                    return Err(format!("{line}: constraint {id} is not satisfied"));
+                }
+                let all_set = objective.terms.keys().all(|name| values.contains_key(name));
+                if !all_set || objective.largest(&values) + constant != value {
                     return Err(format!("{line}: not a solution of that value"));
                 }
                 if best.is_some_and(|best| value >= best) {
                     return Err(format!("{line}: does not improve"));
                 }
                 best = Some(value);
-                // objective <= value - 1
+                // objective terms <= value - 1 - constant
                 Linear {
-                    degree: value,
+                    degree: value - constant,
                     ..objective.clone()
                 }
                 .negated()
@@ -198,6 +265,19 @@ pub fn check(opb: &str, proof: &str) -> Result<(Bound, Bound), String> {
                 claim
             }
             ["pol", steps @ .., ";"] => polynomial(&live, steps).map_err(|error| format!("{line}: {error}"))?,
+            ["red", step @ .., ";"] => {
+                redundant(&live, &objective, step).map_err(|error| format!("{line}: {error}"))?
+            }
+            ["core", "id", ids @ .., ";"] => {
+                for id in ids {
+                    let id: u64 = id.parse().map_err(|_| format!("bad id in {line}"))?;
+                    if !live.contains_key(&id) {
+                        return Err(format!("{line}: cannot move {id}"));
+                    }
+                    core.insert(id);
+                }
+                continue;
+            }
             ["del", "id", ids @ .., ";"] => {
                 for id in ids {
                     let id: u64 = id.parse().map_err(|_| format!("bad id in {line}"))?;
@@ -236,7 +316,7 @@ pub fn check(opb: &str, proof: &str) -> Result<(Bound, Bound), String> {
                     return Err(format!("{line}: the hint leaves a negative cost"));
                 }
                 return match lower {
-                    Some(lower) if lower <= hint.degree => Ok((Some(lower), upper)),
+                    Some(lower) if lower <= hint.degree + constant => Ok((Some(lower), upper)),
                     _ => Err(format!("{line}: the hint does not prove the lower bound")),
                 };
             }
@@ -248,7 +328,46 @@ pub fn check(opb: &str, proof: &str) -> Result<(Bound, Bound), String> {
     Err("no conclusion".to_owned())
 }
 
-/// Evaluates the reverse-Polish `pol` steps: ids, `k *` and `+`.
+/// Checks the `red` step `terms >= degree : v -> 0|1 …` and returns its
+/// constraint.
+fn redundant(live: &BTreeMap<u64, Linear>, objective: &Linear, step: &[&str]) -> Result<Linear, String> {
+    let colon = step.iter().position(|&token| token == ":").ok_or("no witness")?;
+    let [terms @ .., ">=", degree] = &step[..colon] else {
+        return Err("bad constraint".to_owned());
+    };
+    let mut claim = Linear::parse_terms(terms)?;
+    claim.degree += degree.parse::<i128>().map_err(|_| format!("bad degree {degree}"))?;
+    let mut witness = HashMap::new();
+    for mapping in step[colon + 1..].chunks(3) {
+        let [variable, "->", value] = mapping else {
+            return Err(format!("bad witness {mapping:?}"));
+        };
+        let value = match *value {
+            "0" => false,
+            "1" => true,
+            _ => return Err(format!("not a constant witness {value}")),
+        };
+        if objective.terms.contains_key(*variable) {
+            return Err(format!("the witness maps the objective variable {variable}"));
+        }
+        witness.insert((*variable).to_owned(), value);
+    }
+    let negation = claim.negated();
+    let affected = live
+        .values()
+        .filter(|constraint| constraint.terms.keys().any(|name| witness.contains_key(name)));
+    for constraint in iter::once(&claim).chain(affected) {
+        let goal = constraint.substituted(&witness).negated();
+        let premises = live.values().chain([&negation, &goal]);
+        if propagate(premises, HashMap::new()).is_some() {
+            return Err(format!("{constraint:?} does not follow under the witness"));
+        }
+    }
+    Ok(claim)
+}
+
+/// Evaluates the reverse-Polish `pol` steps: ids, literal axioms `x` and
+/// `~x`, `k *`, `k d` and `+`.
 fn polynomial(live: &BTreeMap<u64, Linear>, steps: &[&str]) -> Result<Linear, String> {
     enum Item {
         Number(u64),
@@ -267,6 +386,17 @@ fn polynomial(live: &BTreeMap<u64, Linear>, steps: &[&str]) -> Result<Linear, St
                 };
                 let constraint = resolve(stack.pop().ok_or("bad *")?)?;
                 stack.push(Item::Constraint(constraint.scaled(i128::from(factor))));
+            }
+            "d" => {
+                let Some(Item::Number(divisor)) = stack.pop() else {
+                    return Err("bad d".to_owned());
+                };
+                let constraint = resolve(stack.pop().ok_or("bad d")?)?;
+                stack.push(Item::Constraint(constraint.divided(i128::from(divisor))));
+            }
+            literal if literal.starts_with(|c: char| c == '~' || c.is_ascii_alphabetic()) => {
+                // x >= 0, or ~x >= 0, which reads -x >= -1.
+                stack.push(Item::Constraint(Linear::parse_terms(&["1", literal])?));
             }
             "+" => {
                 let second = resolve(stack.pop().ok_or("bad +")?)?;

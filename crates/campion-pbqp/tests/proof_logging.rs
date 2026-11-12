@@ -14,6 +14,7 @@ use campion_pbqp::proof::{ProofError, Unsupported, solve_exact};
 use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_testkit::property_config;
 use proptest::prelude::*;
+use std::iter;
 
 const FORBIDDEN: i64 = i64::MAX;
 
@@ -83,8 +84,20 @@ fn cost() -> impl Strategy<Value = i64> {
     prop_oneof![1 => Just(FORBIDDEN), 5 => -4..=4_i64]
 }
 
+/// Draws the costs of a 3 × 3 matrix: general, all zeros, or pure, with one
+/// common cost and each entry forbidden with probability ¼. A smaller
+/// matrix takes a prefix, which stays pure.
+fn matrix_costs() -> impl Strategy<Value = Vec<i64>> {
+    let pure = (-3..=3_i64, prop::collection::vec(prop::bool::weighted(0.25), 9)).prop_map(|(common, forbidden)| {
+        let cost = |is_forbidden| if is_forbidden { FORBIDDEN } else { common };
+        forbidden.into_iter().map(cost).collect()
+    });
+    prop_oneof![prop::collection::vec(cost(), 9), Just(vec![0; 9]), pure]
+}
+
 /// Instances of up to 5 nodes with up to 3 options and up to 7 edges, some
-/// parallel and some all zeros, with up to 2 assumptions.
+/// parallel, some all zeros and some pure, so that clause pairs with and
+/// without a common cost above their shift occur, with up to 2 assumptions.
 fn instances() -> impl Strategy<Value = (Instance<i64>, Vec<Decision>)> {
     prop::collection::vec(1..=3_usize, 1..=5)
         .prop_flat_map(|domains| {
@@ -93,7 +106,7 @@ fn instances() -> impl Strategy<Value = (Instance<i64>, Vec<Decision>)> {
                 .iter()
                 .map(|&options| prop::collection::vec(cost(), options))
                 .collect();
-            let edge = (0..nodes, 0..nodes, prop::collection::vec(cost(), 9), any::<bool>());
+            let edge = (0..nodes, 0..nodes, matrix_costs());
             let edges = prop::collection::vec(edge, 0..=7);
             let assumption = (0..nodes, 0..3_usize, any::<bool>());
             let assumptions = prop::collection::vec(assumption, 0..=2);
@@ -105,17 +118,14 @@ fn instances() -> impl Strategy<Value = (Instance<i64>, Vec<Decision>)> {
                 .into_iter()
                 .map(|costs| builder.add_node(costs).unwrap())
                 .collect();
-            for (first, second, costs, zeros) in edges {
+            for (first, second, costs) in edges {
                 if first == second {
                     continue;
                 }
                 let entries = domains[first] * domains[second];
-                let costs = if zeros {
-                    vec![0; entries]
-                } else {
-                    costs[..entries].to_vec()
-                };
-                let matrix = builder.add_matrix(domains[first], domains[second], costs).unwrap();
+                let matrix = builder
+                    .add_matrix(domains[first], domains[second], costs[..entries].to_vec())
+                    .unwrap();
                 builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
             }
             let assumptions = assumptions
@@ -369,6 +379,76 @@ fn the_checker_rejects_a_lower_bound_above_the_upper_bound() {
     assert!(error.contains("exceeds the upper bound"), "{error}");
 }
 
+/// Returns a proof of `steps` that concludes `conclusion`.
+fn proof_of(steps: &str, conclusion: &str) -> String {
+    format!(
+        "pseudo-Boolean proof version 3.0\n{steps}output NONE ;\nconclusion BOUNDS {conclusion} ;\n\
+         end pseudo-Boolean proof ;\n"
+    )
+}
+
+#[test]
+fn the_checker_checks_red_steps_under_their_witness() {
+    let opb = "* #variable= 3 #constraint= 2\nmin: 2 x0_0 1 x0_1 ;\n1 x0_0 1 x0_1 >= 1 ;\n-1 x0_0 -1 x0_1 >= -1 ;\n";
+    let defined = "red 1 ~y0 1 x0_0 >= 1 : y0 -> 0 ;\n";
+    let check = |steps: &str| proof_check::check(opb, &proof_of(steps, "0 : 1 INF"));
+
+    let accepted = check(defined);
+    let unfounded = check("red 1 x0_0 >= 1 : y0 -> 0 ;\n").unwrap_err();
+    // Mapping y0 to 1 breaks the definition, which then needs x0_0.
+    let breaking = check(&format!("{defined}red 1 y0 >= 1 : y0 -> 1 ;\n")).unwrap_err();
+    let objective = check("red 1 ~x0_0 >= 1 : x0_0 -> 0 ;\n").unwrap_err();
+
+    assert_eq!(accepted, Ok((Some(0), None)));
+    assert!(unfounded.contains("does not follow under the witness"), "{unfounded}");
+    assert!(breaking.contains("does not follow under the witness"), "{breaking}");
+    assert!(objective.contains("maps the objective variable"), "{objective}");
+}
+
+#[test]
+fn the_checker_propagates_a_solution_only_over_the_core() {
+    let opb = "* #variable= 3 #constraint= 2\nmin: 2 x0_0 1 x0_1 ;\n1 x0_0 1 x0_1 >= 1 ;\n-1 x0_0 -1 x0_1 >= -1 ;\n";
+    // Constraint 3 defines y0 as x0_1, and only fixes y0 in the core.
+    let defined = "red 1 ~y0 1 x0_1 >= 1 : y0 -> 0 ;\nred 1 y0 1 ~x0_1 >= 1 : y0 -> 1 ;\n";
+    let check = |steps: &str| proof_check::check(opb, &proof_of(steps, "0 : 5 1"));
+
+    let derived = check(&format!("{defined}soli x0_1 : 1 ;\n")).unwrap_err();
+    let core = check(&format!("{defined}core id 3 4 ;\nsoli x0_1 : 1 ;\n"));
+
+    assert!(derived.contains("is not satisfied"), "{derived}");
+    assert_eq!(core, Ok((Some(0), Some(1))));
+}
+
+#[test]
+fn the_checker_divides_rounding_up() {
+    let opb = "* #variable= 2 #constraint= 1\nmin: 1 x0_0 1 x0_1 ;\n3 x0_0 3 x0_1 >= 2 ;\n";
+
+    // Dividing by 3 gives x0_0 + x0_1 >= 1, which proves the bound 1.
+    let bounds = proof_check::check(opb, &proof_of("pol 1 3 d ;\n", "1 : 2 INF"));
+
+    assert_eq!(bounds, Ok((Some(1), None)));
+}
+
+#[test]
+fn the_checker_counts_the_objective_constant() {
+    let opb = "* #variable= 2 #constraint= 2\nmin: 2 x0_0 1 x0_1 3 ;\n1 x0_0 1 x0_1 >= 1 ;\n-1 x0_0 -1 x0_1 >= -1 ;\n";
+    let check = |steps: &str, conclusion: &str| proof_check::check(opb, &proof_of(steps, conclusion));
+
+    // Constraint 1 proves that the terms reach 1, so the objective reaches 4.
+    let solution = check("soli x0_1 : 4 ;\n", "4 : 1 4");
+    let without_constant = check("soli x0_1 : 1 ;\n", "1 : 1 1").unwrap_err();
+    let bound = check("", "4 : 1 INF");
+    let above_bound = check("", "5 : 1 INF").unwrap_err();
+
+    assert_eq!(solution, Ok((Some(4), Some(4))));
+    assert!(
+        without_constant.contains("not a solution of that value"),
+        "{without_constant}"
+    );
+    assert_eq!(bound, Ok((Some(4), None)));
+    assert!(above_bound.contains("does not prove the lower bound"), "{above_bound}");
+}
+
 #[test]
 fn f64_costs_are_refused_before_writing() {
     let mut builder = Instance::<f64>::builder();
@@ -436,4 +516,54 @@ fn the_heuristic_seed_is_logged() {
 
     let first = proof.lines().find(|line| line.starts_with("soli")).unwrap();
     assert!(first.ends_with(&format!(": {seed_cost} ;")), "{first}");
+}
+
+/// Two nodes with `unary` costs joined by one edge with `costs`, and, if
+/// `parallel` is given, a second edge between them with those costs.
+fn two_node_pair(unary: [Vec<i64>; 2], costs: Vec<i64>, parallel: Option<Vec<i64>>) -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let [first, second] = unary.map(|costs| builder.add_node(costs).unwrap());
+    for costs in iter::once(costs).chain(parallel) {
+        let matrix = builder.add_matrix(2, 2, costs).unwrap();
+        builder.add_edge(first, second, matrix).unwrap();
+    }
+    builder.build().unwrap()
+}
+
+/// Asserts that every configuration's proof of `instance` checks, proves the
+/// optimum and introduces a clause pair by `red`.
+fn assert_clause_pair_introduced(instance: &Instance<i64>, configs: &[Config]) {
+    let optimum = optimum(instance, &[]).map(i128::from);
+    for &config in configs {
+        let (_, opb, proof) = solve_logged(instance, config, &Inputs::default());
+
+        assert_eq!(
+            proof_check::check(&opb, &proof),
+            Ok((optimum, optimum)),
+            "{config:?}\n{proof}"
+        );
+        assert!(
+            proof.lines().any(|line| line.starts_with("red ")),
+            "{config:?}\n{proof}"
+        );
+    }
+}
+
+#[test]
+fn a_clause_pair_whose_cost_exceeds_its_shift_is_introduced() {
+    let pure = two_node_pair([vec![0, 1], vec![2, 0]], vec![3, FORBIDDEN, FORBIDDEN, 3], None);
+    // Each edge shifts by -1, and the sum, all zeros, exceeds that by 2.
+    let opposite = two_node_pair([vec![0, 1], vec![2, 0]], vec![1, -1, -1, 1], Some(vec![-1, 1, 1, -1]));
+
+    assert_clause_pair_introduced(&pure, &CONFIGS);
+    assert_clause_pair_introduced(&opposite, &CONFIGS);
+}
+
+#[test]
+fn a_clause_pair_is_introduced_by_its_first_cost_move() {
+    // The nodes must agree, and each option costs 1 at one of them. Only a
+    // cost move through the edge proves the root's bound of 1.
+    let agreeing = two_node_pair([vec![0, 1], vec![1, 0]], vec![0, FORBIDDEN, FORBIDDEN, 0], None);
+
+    assert_clause_pair_introduced(&agreeing, &[Config::DFS_BAB_FDAC, Config::DFS_BAB_EDAC]);
 }

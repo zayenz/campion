@@ -5,8 +5,10 @@
 //! at its cost, and reject one that logs an infeasible assignment. It must
 //! accept every proof that `proof::solve_exact` writes for the fixtures, for
 //! seeded generated instances, with and without assumptions, under both
-//! branching modes and node limits, and for an instance that search proves
-//! infeasible. A finished solve's proof must prove its result, and a proof
+//! branching modes and node limits, for an instance that search proves
+//! infeasible, and for clause pairs that a proof introduces before its
+//! normalisation step and at a cost move. A finished solve's proof must
+//! prove its result, and a proof
 //! with a mutated removal step must fail. At the ends of the i64 cost range,
 //! VeriPB must accept proofs whose `pol` sums leave i64 and reject one whose
 //! factor is one unit short.
@@ -378,6 +380,38 @@ fn veripb_accepts_a_proof_that_search_refutes_an_instance() {
         let config = Config { seed: None, ..config };
         let solved = assert_proof_accepted(&veripb, &directory, name, &triangle, config, &Inputs::default());
         assert_eq!(solved.report.outcome, Outcome::Infeasible, "{name}");
+    }
+}
+
+/// Two nodes with `unary` costs joined by one edge with `costs`.
+fn two_node_instance(unary: [Vec<i64>; 2], costs: Vec<i64>) -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let [first, second] = unary.map(|costs| builder.add_node(costs).unwrap());
+    let matrix = builder.add_matrix(2, 2, costs).unwrap();
+    builder.add_edge(first, second, matrix).unwrap();
+    builder.build().unwrap()
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_proofs_that_introduce_clause_pairs() {
+    let veripb = veripb();
+    let directory = directory("veripb-clause-pairs");
+    // Every finite entry costs 3, above the shift of 0, so the proof
+    // introduces the pair before its normalisation step.
+    let costly = two_node_instance([vec![0, 1], vec![2, 0]], vec![3, FORBIDDEN, FORBIDDEN, 3]);
+    // The nodes must agree, and only EDAC's cost move through the edge
+    // proves the root's bound, so the proof introduces the pair at that move.
+    let agreeing = two_node_instance([vec![0, 1], vec![1, 0]], vec![0, FORBIDDEN, FORBIDDEN, 0]);
+    let solves = [
+        ("costly-dfs-bab", &costly, Config::DFS_BAB),
+        ("costly-dfs-bab-edac", &costly, Config::DFS_BAB_EDAC),
+        ("agreeing-dfs-bab-edac", &agreeing, Config::DFS_BAB_EDAC),
+    ];
+    for (name, instance, config) in solves {
+        assert_proof_accepted(&veripb, &directory, name, instance, config, &Inputs::default());
+        let log = fs::read_to_string(directory.join(format!("{name}.pbp"))).unwrap();
+        assert!(log.lines().any(|line| line.starts_with("red ")), "{name}: no red step");
     }
 }
 

@@ -221,9 +221,22 @@ large-domain instances. The variant: pure-constraint pairs as binary
 clauses, with y literals and their marginals introduced by `red` only when
 a Δ or an elimination touches the pair. The pair literals z of the RII
 proof (Q2) are exactly such a late introduction, and their marginals
-checked. Adopting it amends D19, which is the user's decision; until then
-D19 is unchanged and the proof manifest stays free of compiler instances.
-How often EDAC puts a non-zero Δ on a 0/∞ pair was not measured.
+checked. How often EDAC puts a non-zero Δ on a 0/∞ pair was not measured.
+
+**Adopted (pbqp-105).** The user amended D19 on 2026-11-12, and the
+encoder now writes the variant. Purity is tested on the summed table of
+each node pair, after parallel edges are added, and the clause pairs'
+common costs go to the objective as one constant, which VeriPB 3.0.2 counts
+in `soli` values and adds to a `conclusion BOUNDS` hint. A proof introduces
+a clause pair's y literals and marginals by `red` (definitions y ⇔ x ∧ x,
+moved to the core set so that VeriPB's `soli` propagation fixes y, which
+it does not reliably over derived constraints after a deletion; then each
+at-most marginal by one `pol` step and each at-least marginal by hinted
+RUP) before the normalisation step when the common cost exceeds the
+pair's shift, and otherwise at the first cost move on the pair. ∞-support
+removals on a clause pair are hinted with its clauses, so they need no
+introduction. The compiler track's models measure 33,951,893 bytes, as
+predicted above, and four compiler instances joined the proof manifest.
 
 ## Q2. Justifying each solver step
 

@@ -1,6 +1,7 @@
 //! Reads back the OPB model that `proof::write_opb` writes and checks, by unit
 //! propagation from each assignment's `x` literals, that the model accepts
-//! exactly the finite-cost assignments, at their cost.
+//! exactly the finite-cost assignments, at their cost, the objective's
+//! constant included.
 //!
 //! Unit propagation is sound, so a conflict proves that an assignment has no
 //! satisfying extension. Once every `x` is fixed, the marginal constraints
@@ -39,6 +40,7 @@ struct Model {
     declared_variables: usize,
     declared_constraints: usize,
     objective: Vec<Term>,
+    constant: i64,
     constraints: Vec<Constraint>,
 }
 
@@ -53,8 +55,12 @@ impl Model {
                     model.declared_constraints = constraints.parse().unwrap();
                 }
                 ["*", ..] => {}
-                ["min:", "0", ";"] => {}
-                ["min:", terms @ .., ";"] => model.objective = parse_terms(terms),
+                ["min:", terms @ .., ";"] => {
+                    // An odd token count ends in the constant.
+                    let (terms, constant) = terms.split_at(terms.len() / 2 * 2);
+                    model.objective = parse_terms(terms);
+                    model.constant = constant.first().map_or(0, |constant| constant.parse().unwrap());
+                }
                 [terms @ .., ">=", degree, ";"] => model.constraints.push(Constraint {
                     terms: parse_terms(terms),
                     degree: degree.parse().unwrap(),
@@ -76,7 +82,12 @@ impl Model {
     }
 
     fn objective_value(&self, values: &HashMap<String, bool>) -> i64 {
-        self.objective.iter().map(|term| term.value(values).unwrap()).sum()
+        self.constant
+            + self
+                .objective
+                .iter()
+                .map(|term| term.value(values).unwrap())
+                .sum::<i64>()
     }
 }
 
@@ -193,24 +204,30 @@ struct EdgeDraw {
     costs: Vec<i64>,
 }
 
+/// Draws the costs of a matrix of `entries` entries: general, all zeros, or
+/// pure, with one common cost and each entry forbidden with probability ¼.
+fn matrix_costs(entries: usize) -> impl Strategy<Value = Vec<i64>> {
+    let pure =
+        (-3..=3_i64, prop::collection::vec(prop::bool::weighted(0.25), entries)).prop_map(|(common, forbidden)| {
+            let cost = |is_forbidden| if is_forbidden { FORBIDDEN } else { common };
+            forbidden.into_iter().map(cost).collect()
+        });
+    prop_oneof![prop::collection::vec(cost(), entries), Just(vec![0; entries]), pure]
+}
+
 /// Draws an edge between two different nodes, in either orientation, so that
-/// parallel edges occur, which the model sums. About half the matrices are
-/// all zeros.
+/// parallel edges occur, which the model sums.
 fn edge(domains: Vec<usize>) -> impl Strategy<Value = EdgeDraw> {
     let nodes = domains.len();
     (0..nodes, 0..nodes - 1).prop_flat_map(move |(first, other)| {
         let second = if other >= first { other + 1 } else { other };
-        let entries = domains[first] * domains[second];
-        (prop::collection::vec(cost(), entries), any::<bool>()).prop_map(move |(costs, all_zero)| EdgeDraw {
-            first,
-            second,
-            costs: if all_zero { vec![0; entries] } else { costs },
-        })
+        matrix_costs(domains[first] * domains[second]).prop_map(move |costs| EdgeDraw { first, second, costs })
     })
 }
 
 /// Instances of up to 4 nodes with up to 3 options and up to 6 edges, with
-/// forbidden options and pairs, parallel edges and all-zero edges.
+/// forbidden options and pairs, parallel edges, all-zero edges and pure
+/// edges, whose sum may be a clause pair with a nonzero common cost.
 fn instances() -> impl Strategy<Value = Instance<i64>> {
     prop::collection::vec(1..=3_usize, 0..=4)
         .prop_flat_map(|domains| {
@@ -309,15 +326,61 @@ fn sums_parallel_edges_into_one_pair() {
 }
 
 #[test]
-fn encodes_an_all_zero_pair() {
+fn sums_parallel_edges_into_a_clause_pair() {
     let mut builder = Instance::builder();
     let first = builder.add_node(vec![0, 1]).unwrap();
     let second = builder.add_node(vec![2, 0]).unwrap();
-    let zeros = builder.add_matrix(2, 2, vec![0; 4]).unwrap();
-    builder.add_edge(first, second, zeros).unwrap();
+    let costs = builder.add_matrix(2, 2, vec![1, -1, -1, 1]).unwrap();
+    let opposite = builder.add_matrix(2, 2, vec![-1, 1, 1, -1]).unwrap();
+    builder.add_edge(first, second, costs).unwrap();
+    builder.add_edge(first, second, opposite).unwrap();
     let instance = builder.build().unwrap();
 
     let model = encode(&instance);
 
-    assert_eq!(edge_variables(&model), ["y0_0_0", "y0_0_1", "y0_1_0", "y0_1_1"]);
+    // The sum is all zeros, so the pair forbids nothing and costs nothing.
+    assert!(edge_variables(&model).is_empty());
+    assert_eq!(model.constraints.len(), 2 * 2);
+    assert_eq!(model.constant, 0);
+}
+
+/// Returns the OPB model of two nodes with costs `[0, 1]` and `[2, 0]`,
+/// joined by one edge with `costs`.
+fn two_node_opb(costs: Vec<i64>) -> String {
+    let mut builder = Instance::builder();
+    let first = builder.add_node(vec![0, 1]).unwrap();
+    let second = builder.add_node(vec![2, 0]).unwrap();
+    let matrix = builder.add_matrix(2, 2, costs).unwrap();
+    builder.add_edge(first, second, matrix).unwrap();
+    let mut opb = Vec::new();
+    write_opb(&builder.build().unwrap(), &mut opb).unwrap();
+    String::from_utf8(opb).unwrap()
+}
+
+#[test]
+fn encodes_a_pure_pair_as_clauses_with_its_cost_in_the_constant() {
+    assert_eq!(
+        two_node_opb(vec![3, FORBIDDEN, FORBIDDEN, 3]),
+        "* #variable= 4 #constraint= 6\n\
+         min: 1 x0_1 2 x1_0 3 ;\n\
+         1 x0_0 1 x0_1 >= 1 ;\n\
+         -1 x0_0 -1 x0_1 >= -1 ;\n\
+         1 x1_0 1 x1_1 >= 1 ;\n\
+         -1 x1_0 -1 x1_1 >= -1 ;\n\
+         1 ~x0_0 1 ~x1_1 >= 1 ;\n\
+         1 ~x0_1 1 ~x1_0 >= 1 ;\n"
+    );
+}
+
+#[test]
+fn encodes_an_all_zero_pair_as_nothing() {
+    assert_eq!(
+        two_node_opb(vec![0; 4]),
+        "* #variable= 4 #constraint= 4\n\
+         min: 1 x0_1 2 x1_0 ;\n\
+         1 x0_0 1 x0_1 >= 1 ;\n\
+         -1 x0_0 -1 x0_1 >= -1 ;\n\
+         1 x1_0 1 x1_1 >= 1 ;\n\
+         -1 x1_0 -1 x1_1 >= -1 ;\n"
+    );
 }
