@@ -1,7 +1,7 @@
 //! Tier 1: the proofs of `proof::solve_exact`, replayed by a minimal checker
 //! on small generated instances that brute force can solve, with assumptions,
-//! negative costs and forbidden entries, under both branching modes and with
-//! RII, also over the edges it created. The checker must reject a proof
+//! negative costs and forbidden entries, under both branching modes, with
+//! RII, also over the edges it created, and with RM. The checker must reject a proof
 //! whose removal step or triple definition is mutated.
 
 mod mutation;
@@ -25,6 +25,23 @@ const RII_CONFIGS: [Config; 3] = [
     Config::DFS_BAB_WDEG_FDAC_RII,
     Config::DFS_BAB_WDEG_EDAC_RII,
 ];
+
+/// The configurations with RII, with RM on and without the seed, so that
+/// more of the solve happens below the root, and RM alone.
+const RM_CONFIGS: [Config; 4] = [
+    with_rm(Config::DFS_BAB),
+    with_rm(Config::DFS_BAB_RII),
+    with_rm(Config::DFS_BAB_WDEG_FDAC_RII),
+    with_rm(Config::DFS_BAB_WDEG_EDAC_RII),
+];
+
+const fn with_rm(config: Config) -> Config {
+    Config {
+        rm: true,
+        seed: None,
+        ..config
+    }
+}
 
 /// Every exact configuration, and d-way variants of two configurations
 /// without RII.
@@ -241,6 +258,11 @@ proptest! {
     }
 
     #[test]
+    fn every_rm_proof_checks_and_bounds_the_optimum((instance, assumptions) in rii_instances()) {
+        check_finished(&instance, &assumptions, &RM_CONFIGS)?;
+    }
+
+    #[test]
     fn a_stopped_solve_proves_no_more_than_it_reports(
         (instance, assumptions) in prop_oneof![instances(), rii_instances()],
         nodes in 0..4_u64,
@@ -250,7 +272,7 @@ proptest! {
             limits: Limits { nodes: Some(nodes), ..Limits::default() },
             ..Inputs::default()
         };
-        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB), Config::DFS_BAB_RII] {
+        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB), Config::DFS_BAB_RII, with_rm(Config::DFS_BAB_RII)] {
             let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
             let (lower, upper) = proof_check::check(&opb, &proof).map_err(|error| {
                 TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}"))
@@ -269,7 +291,7 @@ proptest! {
                     let lower = lower.expect("a stopped solve proves a finite lower bound");
                     match &solved.certificate {
                         Some(certificate) => prop_assert_eq!(lower, i128::from(certificate.bound()) + offset, "{:?}", config),
-                        None if config.rii => prop_assert!(offset <= lower, "{:?}: {} below the offset", config, lower),
+                        None if config.rii || config.rm => prop_assert!(offset <= lower, "{:?}: {} below the offset", config, lower),
                         None => prop_assert_eq!(lower, offset, "{:?}", config),
                     }
                     if let Some(reported) = lower_bound {
@@ -312,7 +334,12 @@ fn proofs_of_searches_that_prune_branches_check() {
     for seed in 0..20 {
         let instance = pruning_instance(seed);
         let optimum = optimum(&instance, &[]).map(i128::from);
-        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB), Config::DFS_BAB_RII] {
+        for config in [
+            Config::DFS_BAB,
+            d_way(Config::DFS_BAB),
+            Config::DFS_BAB_RII,
+            with_rm(Config::DFS_BAB_RII),
+        ] {
             let config = Config { seed: None, ..config };
             let (_, opb, proof) = solve_logged(&instance, config, &Inputs::default());
 
@@ -437,6 +464,27 @@ fn a_chained_rii_entry_death_checks() {
     let (instance, assumptions, config) = chained_rii();
 
     check_finished(&instance, &assumptions, &[config]).unwrap();
+}
+
+#[test]
+fn a_merge_into_a_determining_neighbour_checks() {
+    // Node 1 determines node 0, which RM merges into it at the root,
+    // replacing the edges to nodes 2 and 3, one of them beside an edge of
+    // node 1.
+    let (instance, assumptions) = build(
+        &[2, 2, 2, 2],
+        vec![vec![1, 0], vec![0, 2], vec![0, 1], vec![2, 0]],
+        [
+            (0, 1, vec![0, FORBIDDEN, FORBIDDEN, 0]),
+            (0, 2, vec![0, 2, 1, 0]),
+            (0, 3, vec![1, 0, 0, 3]),
+            (1, 2, vec![0, 1, 1, 0]),
+            (2, 3, vec![0, 1, 2, 0]),
+        ],
+        Vec::new(),
+    );
+
+    check_finished(&instance, &assumptions, &[with_rm(Config::DFS_BAB)]).unwrap();
 }
 
 #[test]

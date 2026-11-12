@@ -59,6 +59,12 @@
 //! clauses. A logged solution fixes every new literal through its definition
 //! in the core.
 //!
+//! RM merges i into a neighbour j that determines it, and creates an edge
+//! from j to each other neighbour k. The log takes each in as RII's
+//! elimination of i between j and k: the missing ∞ tuples leave each option
+//! of j one option of i, so the created edge's costs are the least cost
+//! through i, and the triangle's facts prove them.
+//!
 //! The root's own ¬P is the empty clause, which ends the proof. Removals for
 //! other reasons need no step below the root, since a decision's literal or
 //! exactly-one, or an ∞ unary's model unit, sets them false. Each node's
@@ -80,13 +86,13 @@ use campion_core::Cost;
 use campion_proof::{Bound, Conclusion, ConstraintId, Literal, Pol, ProofWriter};
 
 use super::encoding::{Encoding, Equality, Layout, shift};
-use super::{ProofError, Unsupported, Variable};
+use super::{ProofError, Variable};
 use crate::model::{Assignment, Matrix, NodeId};
 use crate::search::Decision;
 use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
 use crate::working::{
-    Adjacent, CostMove, EdgeEvidence, EliminationRule, Event, EventKind, Explanation, GraphEdge, Observer, Side,
-    Support,
+    CostMove, CreatedEdges, EdgeEvidence, EliminationRule, Event, EventKind, Explanation, GraphEdge, Observer,
+    ProducedEdges, Side, Support,
 };
 use introduction::Introduced;
 use literals::{LiteralSets, Oriented};
@@ -305,33 +311,57 @@ impl<'a, W: Write> State<'a, W> {
                     used, produced: edge, ..
                 } => {
                     let matrix = produced.iter().next().expect("RII creates one edge").matrix;
-                    self.log_degree_two(elimination.node, used, edge, matrix)?;
+                    let neighbours = used.map(|adjacent| adjacent.neighbour);
+                    self.log_triangle(elimination.node, neighbours, edge, matrix)?;
                 }
-                EliminationRule::Merge { .. } => return Err(ProofError::Unsupported(Unsupported::Rm)),
+                EliminationRule::Merge { used, produced: edges } => {
+                    self.log_merge(elimination.node, used.neighbour, edges, produced)?;
+                }
                 EliminationRule::LateDecision { .. } | EliminationRule::EarlyDecision { .. } => {
                     unreachable!("exact search runs no RN step")
                 }
             },
             // Only RII and RM create edges, and the elimination that each
             // creation belongs to follows it before any move, so the log
-            // maps it, or refuses RM, there.
+            // maps it there.
             EventKind::EdgeCreated { .. } | EventKind::EdgeDisconnected { .. } | EventKind::HistoryDropped { .. } => {}
         }
         Ok(())
     }
 
-    /// Logs RII's elimination of `node` over `used` into the created `edge`
-    /// with costs `matrix`: the triangle's facts unless an earlier
-    /// elimination derived them, the clause of every entry that the matrix
-    /// forbids, and the multiples of the facts that take the matrix into D.
-    fn log_degree_two(
+    /// Logs RM's merge of `node` into `target` as one RII step per created
+    /// edge: the edge from `target` to each other neighbour k takes the
+    /// costs at `node`'s determined option, which is the least cost through
+    /// `node` because the missing ∞ tuples leave each option of `target` one
+    /// option of `node`, so the triangle (`node`; `target`, k) proves it.
+    fn log_merge(
         &mut self,
         node: NodeId,
-        used: [Adjacent; 2],
+        target: NodeId,
+        edges: CreatedEdges,
+        produced: ProducedEdges<'_, i64>,
+    ) -> io::Result<()> {
+        for (edge, created) in edges.iter().zip(produced.iter()) {
+            let neighbours = [created.first, created.second];
+            debug_assert!(neighbours.contains(&target), "RM's edges leave the target");
+            self.log_triangle(node, neighbours, edge, created.matrix)?;
+        }
+        Ok(())
+    }
+
+    /// Logs the elimination of `node` between `neighbours`, the lower
+    /// first, into the created `edge` with costs `matrix`: the triangle's
+    /// facts unless an earlier elimination derived them, the clause of every
+    /// entry that the matrix forbids, and the multiples of the facts that
+    /// take the matrix into D.
+    fn log_triangle(
+        &mut self,
+        node: NodeId,
+        neighbours: [NodeId; 2],
         edge: GraphEdge,
         matrix: &Matrix<i64>,
     ) -> io::Result<()> {
-        let roles = self.roles(node, used, edge)?;
+        let roles = self.roles(node, neighbours, edge)?;
         let triangle = self.triangle(roles)?;
         let result = self.take_in_created_edge(&triangle, matrix);
         self.triangles.insert(roles.nodes, triangle);
@@ -518,26 +548,25 @@ impl<'a, W: Write> State<'a, W> {
         hints
     }
 
-    /// Returns the roles of RII's elimination of `node` over `used`, with the
-    /// lower neighbour first, into the created edge `produced`. Maps the
-    /// created edge to the set of the neighbours, which it adds if they have
-    /// none, and introduces the three sets.
-    fn roles(&mut self, node: NodeId, used: [Adjacent; 2], produced: GraphEdge) -> io::Result<Roles> {
-        let [to_first, to_second] = used;
-        let (first, second) = (to_first.neighbour, to_second.neighbour);
+    /// Returns the roles of the elimination of `node` between `neighbours`,
+    /// the lower first, into the created edge `produced`. Maps the created
+    /// edge to the set of the neighbours, which it adds if they have none,
+    /// and introduces the three sets. `node` has a live edge to each
+    /// neighbour, so their sets exist.
+    fn roles(&mut self, node: NodeId, [first, second]: [NodeId; 2], produced: GraphEdge) -> io::Result<Roles> {
         let (between, is_new) = self.sets.between(first, second);
         if is_new {
             self.residuals.add_product(&self.sets.get(self.encoding, between));
         }
         self.sets.map_created(produced, between);
-        let oriented = |sets: &LiteralSets, adjacent: Adjacent| Oriented {
-            set: sets.of_edge(adjacent.edge),
-            is_swapped: node > adjacent.neighbour,
+        let oriented = |sets: &LiteralSets, neighbour: NodeId| Oriented {
+            set: sets.of_nodes(node.min(neighbour), node.max(neighbour)),
+            is_swapped: node > neighbour,
         };
         let roles = Roles {
             nodes: [node, first, second],
-            to_first: oriented(&self.sets, to_first),
-            to_second: oriented(&self.sets, to_second),
+            to_first: oriented(&self.sets, first),
+            to_second: oriented(&self.sets, second),
             between,
         };
         for set in [roles.to_first.set, roles.to_second.set, between] {
@@ -1018,72 +1047,5 @@ impl Moves {
 
     fn clear(&mut self) {
         self.0.clear();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::Instance;
-    use crate::reduction::{determining_edge, merge_into_neighbour};
-    use crate::working::{WorkerId, WorkingGraph};
-
-    const INF: i64 = i64::MAX;
-
-    /// Builds an instance from node cost vectors and edges (first, second,
-    /// row-major costs).
-    fn build(nodes: &[Vec<i64>], edges: &[(usize, usize, Vec<i64>)]) -> Instance<i64> {
-        let mut builder = Instance::builder();
-        let ids: Vec<NodeId> = nodes
-            .iter()
-            .map(|costs| builder.add_node(costs.clone()).unwrap())
-            .collect();
-        for (first, second, costs) in edges {
-            let rows = nodes[*first].len();
-            let cols = nodes[*second].len();
-            let matrix = builder.add_matrix(rows, cols, costs.clone()).unwrap();
-            builder.add_edge(ids[*first], ids[*second], matrix).unwrap();
-        }
-        builder.build().unwrap()
-    }
-
-    /// Runs `reduce` on a graph whose kernel events go to a proof log of
-    /// `instance`, and returns the log's result.
-    fn log_reduction(
-        instance: &Instance<i64>,
-        reduce: impl FnOnce(&mut WorkingGraph<'_, i64, &ProofLog<'_, Vec<u8>>>),
-    ) -> Result<Vec<u8>, ProofError> {
-        let encoding = Encoding::new(instance, &[]);
-        let log = ProofLog::start(&encoding, Vec::new()).unwrap();
-        let mut graph = WorkingGraph::with_observer(instance, WorkerId::default(), &log);
-        reduce(&mut graph);
-        drop(graph);
-        log.finish()
-    }
-
-    #[test]
-    fn the_log_refuses_rm() {
-        // Node 1 determines node 0, as in the reduction tests' clique.
-        let clique = build(
-            &[vec![1, 0], vec![0, 2], vec![0, 1], vec![2, 0]],
-            &[
-                (0, 1, vec![0, INF, INF, 0]),
-                (0, 2, vec![0, 2, 1, 0]),
-                (0, 3, vec![1, 0, 0, 3]),
-                (1, 2, vec![0, 1, 1, 0]),
-                (2, 3, vec![0, 1, 2, 0]),
-            ],
-        );
-
-        let result = log_reduction(&clique, |graph| {
-            let node = NodeId::new(0);
-            let used = determining_edge(graph, node).unwrap();
-            merge_into_neighbour(graph, node, used).unwrap();
-        });
-
-        assert!(
-            matches!(result, Err(ProofError::Unsupported(Unsupported::Rm))),
-            "{result:?}"
-        );
     }
 }

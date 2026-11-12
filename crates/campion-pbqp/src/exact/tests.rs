@@ -22,6 +22,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         order,
         seed: None,
         rii: false,
+        rm: false,
         consistency: Consistency::AcStar,
     }
 }

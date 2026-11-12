@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-056"
 key = "proof-rm"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -26,9 +26,17 @@ D19 in `brief.md` names RII and RM for the second S6 step. [primal-and-proofs.md
 
 ## Done when
 
-- [ ] Proof mode accepts RM, and its eliminations are logged.
-- [ ] Tier-1 tests write proofs with RM on brute-forceable generated instances where it fires, and a tier-2 check runs VeriPB with every proof accepted.
+- [x] Proof mode accepts RM, and its eliminations are logged.
+- [x] Tier-1 tests write proofs with RM on brute-forceable generated instances where it fires, and a tier-2 check runs VeriPB with every proof accepted.
 
 ## Validation
 
 - Run `just check` and the tier-2 VeriPB check.
+
+## Result
+
+Proof mode accepts RM: each merge of i into its determining neighbour j is logged as an RII elimination of i per created edge (j,k), reusing the triangle facts, take_in_created_edge and entry-death clauses (log_degree_two renamed log_triangle). The RM refusal and the now-empty ProofError::Unsupported are removed; f64 is still refused as InexactCosts. A public Config::rm (false in every named configuration) lets tests enable RM; tier-1 proptests and a fixed clique test, and a tier-2 VeriPB test over 50 generated instances, cover it.
+
+Validation:
+
+- just check passed; just veripb passed (9 pbqp incl. the new RM test, 5 proof tests); RM fires in the tests; independent Codex verifier PASS with no findings.

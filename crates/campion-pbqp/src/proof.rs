@@ -116,16 +116,18 @@
 //! its proof claims no more than the solver.
 //!
 //! A proof covers RN seeds, warm starts, assumptions, negative costs,
-//! forbidden entries, both branching modes and RII. For each elimination of a
-//! node i between j and k, it introduces the literals of {j, k} if no edge
+//! forbidden entries, both branching modes, RII and RM. For each elimination
+//! of a node i between j and k, it introduces the literals of {j, k} if no edge
 //! of the instance gave them, defines a triple literal t ⇔ y_ij ∧ x_k for
 //! each option triple, and derives the facts that sum the triples to each
 //! `y` and `z` of the triangle. D takes in multiples of these facts that
 //! carry the created edge's costs, and an entry the created edge forbids
 //! gets the clause ¬P ∨ ¬z. Unlike the steps above, the facts are kept for
-//! the whole proof. It cannot log RM, which exact search runs in no
-//! configuration, and refuses it with [`ProofError::Unsupported`]. Bounds
-//! and costs are in the caller's scale: the objective's.
+//! the whole proof. RM, which merges i into a neighbour j that determines
+//! it, is logged as one such elimination of i between j and each other
+//! neighbour k: the missing ∞ tuples leave each option of j one option of i,
+//! so the created edge's costs are the least cost through i. Bounds and
+//! costs are in the caller's scale: the objective's.
 //!
 //! # Example
 //!
@@ -364,23 +366,6 @@ pub fn write_opb<C: ProofCost>(instance: &Instance<C>, out: impl Write) -> Resul
     Ok(())
 }
 
-/// A feature of the exact solver that proofs cannot log yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unsupported {
-    /// RM, the merge reduction. Exact search does not run it, and the log
-    /// refuses it should that change.
-    Rm,
-}
-
-impl Display for Unsupported {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let reduction = match self {
-            Self::Rm => "RM",
-        };
-        write!(formatter, "{reduction} needs red steps, which proofs do not log yet")
-    }
-}
-
 /// Why [`solve_exact`] returned no result.
 ///
 /// After an error, what the writers hold is no proof: the caller discards
@@ -390,8 +375,6 @@ pub enum ProofError {
     /// The instance has `f64` costs, which are not exact. Nothing was
     /// written.
     InexactCosts,
-    /// The solve needed a step that proofs cannot log.
-    Unsupported(Unsupported),
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
     /// Writing failed.
@@ -402,7 +385,6 @@ impl Display for ProofError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
-            Self::Unsupported(unsupported) => write!(formatter, "{unsupported}"),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -414,7 +396,7 @@ impl Error for ProofError {
         match self {
             Self::Solve(error) => Some(error),
             Self::Io(error) => Some(error),
-            Self::InexactCosts | Self::Unsupported(_) => None,
+            Self::InexactCosts => None,
         }
     }
 }
@@ -436,8 +418,7 @@ impl From<io::Error> for ProofError {
 ///
 /// Returns [`ProofError::InexactCosts`] for `f64` costs and
 /// [`ProofError::Solve`] for inputs that [`exact::solve`] refuses, both before
-/// writing anything. Returns [`ProofError::Unsupported`] if the solve needs
-/// a step that proofs cannot log, and [`ProofError::Io`] if writing fails.
+/// writing anything. Returns [`ProofError::Io`] if writing fails.
 /// After an error, discard what the writers hold.
 pub fn solve_exact<C: ProofCost>(
     instance: &Instance<C>,

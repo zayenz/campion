@@ -349,8 +349,9 @@ One changelog has a section per family.
   solution's cost. RII is logged with `red` steps: each elimination of a
   node between two neighbours defines a triple literal for each option
   triple, kept with its facts for the whole proof, and its multiples carry
-  the created edge's costs into the bound. RM needs steps of its own, so
-  proof mode refuses it with a typed error; exact search does not run it.
+  the created edge's costs into the bound. RM is logged as one such
+  elimination per created edge, between the determining neighbour and each
+  other neighbour; only `Config::rm`, in no named configuration, runs it.
 
 ## Relation to vallmo
 

@@ -6,7 +6,7 @@
 //! accept every proof that `proof::solve_exact` writes for the fixtures, for
 //! seeded generated instances, with and without assumptions, under both
 //! branching modes, with RII and under node limits, for RII over the edges
-//! it created, for an instance that search proves infeasible, and for
+//! it created, with RM, for an instance that search proves infeasible, and for
 //! clause pairs that a proof introduces before its normalisation step and at
 //! a cost move. A finished solve's proof must
 //! prove its result, and a proof
@@ -400,6 +400,37 @@ fn veripb_accepts_a_proof_of_rii_over_created_edges() {
     };
     let directory = directory("veripb-chained-rii");
     assert_proof_accepted(&veripb(), &directory, "chained", &instance, config, &inputs);
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_rm() {
+    // Sparse instances with forbidden entries, on which RM merges nodes at
+    // the root and during search, alone and beside RII.
+    let veripb = veripb();
+    let directory = directory("veripb-rm");
+    let parameters = Uniform {
+        nodes: 6,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 15,
+        max_magnitude: 9,
+    };
+    for seed in 0..50_u64 {
+        let instance = uniform(&parameters, seed, |draw| draw).unwrap();
+        let base = if seed % 2 == 0 {
+            Config::DFS_BAB
+        } else {
+            Config::DFS_BAB_WDEG_EDAC_RII
+        };
+        let config = Config {
+            rm: true,
+            seed: None,
+            ..base
+        };
+        let name = format!("rm-{seed}");
+        assert_proof_accepted(&veripb, &directory, &name, &instance, config, &Inputs::default());
+    }
 }
 
 #[test]

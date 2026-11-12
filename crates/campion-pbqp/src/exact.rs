@@ -60,8 +60,8 @@
 //! when a limit stops the search before the root propagates, and when RII or
 //! RM created an edge during the root's propagation. The certificate is
 //! taken at the root, so reductions below it leave it valid. Only
-//! [`Config::rii`] runs RII during search, and no configuration runs RM. It
-//! covers the live options under the assumptions.
+//! [`Config::rii`] runs RII during search, and only [`Config::rm`] runs RM.
+//! It covers the live options under the assumptions.
 //!
 //! **f64 results are not exact** (D2). An f64 solve computes in the
 //! normalised scale, and its `Optimal`, its pruning and its lower bounds hold
@@ -276,6 +276,10 @@ pub struct Config {
     /// edge it creates while the root propagates leaves an i64 result without
     /// a certificate.
     pub rii: bool,
+    /// Whether RM, the merge reduction, runs at every search node. No named
+    /// configuration turns it on. Like RII, an edge it creates while the root
+    /// propagates leaves an i64 result without a certificate.
+    pub rm: bool,
     /// The soft arc consistency that each search node enforces.
     pub consistency: Consistency,
 }
@@ -288,6 +292,7 @@ impl Config {
         order: Order::Rule(Selection::Llvm),
         seed: Some(heuristic::Config::RN_LLVM),
         rii: false,
+        rm: false,
         consistency: Consistency::AcStar,
     };
 
@@ -627,6 +632,7 @@ fn search_classes(config: Config) -> Classes {
     let mut classes = Classes::SEARCH;
     if let Some(rules) = &mut classes.reductions {
         rules.degree_two = config.rii;
+        rules.merge = config.rm;
     }
     (classes.directional_projection, classes.existential_projection) = match config.consistency {
         Consistency::AcStar => (false, None),
