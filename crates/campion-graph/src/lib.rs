@@ -132,7 +132,10 @@
 //! [`assignment::minimum_assignment`] finds a least-cost assignment by shortest
 //! augmenting paths, for a graph split by [`Sides`], and
 //! [`assignment::dense_minimum_assignment`] for a cost matrix. Both take rectangular
-//! shapes and forbidden pairs, and their potentials certify the result:
+//! shapes and forbidden pairs, and their potentials certify the result.
+//! [`assignment::AssignmentWorkspace`] and [`assignment::DenseAssignmentWorkspace`]
+//! repeat the solve without allocating, and solve again from the last result after
+//! costs change:
 //!
 //! ```
 //! use campion_graph::assignment::{AssignmentOutcome, DenseInstance, dense_minimum_assignment};

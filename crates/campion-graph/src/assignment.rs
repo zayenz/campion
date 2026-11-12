@@ -28,7 +28,10 @@
 //! comes back. With `i64` the cost stays the same. With `f64` it can differ by
 //! rounding, because totals are summed in id or row order.
 //!
-//! These solves run to completion, so they take no limits.
+//! These solves run to completion, so they take no limits. [`AssignmentWorkspace`]
+//! and [`DenseAssignmentWorkspace`] repeat them without allocating, and solve again
+//! from the last result after some costs change, as
+//! [Workspaces and reoptimisation](#workspaces-and-reoptimisation) describes.
 //!
 //! # The algorithm
 //!
@@ -49,6 +52,48 @@
 //! - R. Jonker and A. Volgenant, A shortest augmenting path algorithm for dense and
 //!   sparse linear assignment problems, Computing 38(4), 1987.
 //!
+//! # Workspaces and reoptimisation
+//!
+//! [`AssignmentWorkspace`] and [`DenseAssignmentWorkspace`] are the same solves for a
+//! caller that repeats them. Once a solve has warmed one up, it allocates nothing for
+//! an instance no larger than one it has seen, and a result replaces the one before
+//! it. After an infeasible solve only the violator has meaning.
+//!
+//! Their `reoptimise` solves again from the matching and potentials that the last
+//! solve left, after some costs changed, in the manner of the dynamic Hungarian
+//! algorithm. The instance must have the graph and sides of the last solve, or the
+//! shape of its matrix, and with other sides or another shape it solves from scratch.
+//! `changed` must name every node with a cost that fell or became finite, numbered as
+//! above. A rise needs no declaration, and neither does a pair that became forbidden.
+//! A sparse edge belongs to both its ends, so either may be named, and naming the end
+//! on the smaller side frees fewer pairs.
+//!
+//! The repair frees the pair of each named node of the larger side, gives each named
+//! node of the smaller side the highest potential that its costs allow, and frees each
+//! pair that is no longer tight. A freed node of the larger side gets a potential of
+//! zero, which can free further pairs whose slack into it is too small. The paper
+//! instead repairs that potential from the node's costs, but a sequence of changes can
+//! then drive potentials without bound, and a free node with a negative potential
+//! would break condition 3 of [Checking](#checking) on a rectangular problem. With the
+//! reset, the potentials meet the same conditions as after a solve from scratch, and
+//! one search from each free node of the smaller side completes the assignment. So a
+//! re-solve after one node of the smaller side changed often runs a single search,
+//! which `searches` counts.
+//!
+//! A dense re-solve costs O(r) plus the changed rows and columns, the freed pairs and
+//! their searches, and a tall matrix adds the O(rc) of transposing it again. A sparse
+//! re-solve costs O(m) plus the searches. A re-solve gives the optimal cost of a solve
+//! from scratch, but on a tie it may choose another assignment, and its `scans` count
+//! only its own searches. If an undeclared cost fell, the result can be suboptimal,
+//! which `check_potentials` reveals. It is still a complete assignment, an infeasible
+//! outcome still has a true violator, and nothing panics. With `f64`, rounding can make
+//! a tight pair look loose, which frees it needlessly and costs time but never
+//! correctness.
+//!
+//! - G. A. Mills-Tettey, A. Stentz and M. B. Dias, The dynamic Hungarian algorithm
+//!   for the assignment problem with changing costs, technical report
+//!   CMU-RI-TR-07-27, Robotics Institute, Carnegie Mellon University, 2007.
+//!
 //! # Range
 //!
 //! [`Cost::plus`] saturates, so entry refuses costs that could reach the end of the
@@ -58,6 +103,9 @@
 //! magnitude accepted is 2⁵⁹ − 1 for one node, 2⁵⁷ − 1 for three and 2⁵⁶ − 1 for
 //! eight. The factor of r is real, because potentials can reach 2rM. Infinite costs
 //! and self-loops do not count towards M.
+//!
+//! A re-solve stays within the same bound with M taken over every instance since the
+//! last solve from scratch, because each of them passed this check with the same r.
 //!
 //! # `f64`
 //!
@@ -104,14 +152,14 @@ use std::iter::zip;
 
 use campion_core::Cost;
 
-use crate::spanning::checked_total;
 use crate::{EdgeId, Graph, NodeId, Sides, SidesError, View};
 
 mod check;
 mod search;
+mod workspace;
 
 pub use check::Violation;
-use search::{Choices, Duals};
+pub use workspace::{AssignmentStatus, AssignmentWorkspace, DenseAssignmentWorkspace, UnknownNode};
 
 /// Why a complete assignment's total cannot overflow.
 const IN_RANGE: &str = "the range check on entry covers the total of a complete assignment";
@@ -194,13 +242,10 @@ pub fn minimum_assignment<C: Cost>(
     sides: &Sides,
     costs: &[C],
 ) -> Result<AssignmentOutcome<Assignment<C>>, AssignmentError> {
-    let choices = SparseChoices::new(Instance::new(graph, sides, costs)?);
-    let solved = search::solve(&choices);
-    Ok(outcome_of(
-        solved,
-        |duals| choices.assignment_of(duals),
-        |row| choices.rows[row as usize],
-    ))
+    let instance = Instance::new(graph, sides, costs)?;
+    let mut workspace = AssignmentWorkspace::new();
+    let status = workspace.solve(&instance);
+    Ok(workspace.into_outcome(status))
 }
 
 /// Finds a least-cost assignment of a matrix, as the [module documentation](self)
@@ -228,31 +273,9 @@ pub fn dense_minimum_assignment<C: Cost>(
     costs: &[C],
 ) -> Result<AssignmentOutcome<DenseAssignment<C>>, AssignmentError> {
     let instance = DenseInstance::new(rows, columns, costs)?;
-    Ok(if rows <= columns {
-        let solved = search::solve(&DenseChoices::new(costs, rows, columns));
-        outcome_of(solved, |duals| instance.assignment_of_wide(duals), NodeId::new)
-    } else {
-        let solved = search::solve(&DenseChoices::new(&instance.transposed(), columns, rows));
-        outcome_of(
-            solved,
-            |duals| instance.assignment_of_tall(duals),
-            |column| NodeId::new(rows + column),
-        )
-    })
-}
-
-/// Returns the outcome of a solve, with `node_of` naming the rows of a failed search.
-fn outcome_of<C, A>(
-    solved: Result<Duals<C>, Vec<u32>>,
-    assignment_of: impl FnOnce(Duals<C>) -> A,
-    node_of: impl Fn(u32) -> NodeId,
-) -> AssignmentOutcome<A> {
-    match solved {
-        Ok(duals) => AssignmentOutcome::Optimal(assignment_of(duals)),
-        Err(rows) => AssignmentOutcome::Infeasible {
-            violator: rows.into_iter().map(node_of).collect(),
-        },
-    }
+    let mut workspace = DenseAssignmentWorkspace::new();
+    let status = workspace.solve(&instance);
+    Ok(workspace.into_outcome(status))
 }
 
 /// A bipartite graph with validated costs, which is the model that a claimed
@@ -364,49 +387,12 @@ impl<'a, C: Cost> DenseInstance<'a, C> {
         }
     }
 
-    /// Returns the costs in column-major order. One copy is cheap against the
-    /// strided scans that it saves.
-    fn transposed(&self) -> Vec<C> {
-        (0..self.columns)
-            .flat_map(|column| (0..self.rows).map(move |row| self.cost_at(row, column)))
-            .collect()
-    }
-
-    /// Returns the assignment of duals whose rows are the matrix rows.
-    fn assignment_of_wide(&self, duals: Duals<C>) -> DenseAssignment<C> {
-        let columns = duals.column_of_row.into_iter().map(Some).collect();
-        self.assignment_of(columns, duals.row_potentials, duals.column_potentials, duals.scans)
-    }
-
-    /// Returns the assignment of duals whose rows are the matrix columns.
-    fn assignment_of_tall(&self, duals: Duals<C>) -> DenseAssignment<C> {
-        self.assignment_of(
-            duals.row_of_column,
-            duals.column_potentials,
-            duals.row_potentials,
-            duals.scans,
-        )
-    }
-
-    fn assignment_of(
-        &self,
-        columns: Vec<Option<u32>>,
-        row_potentials: Vec<C>,
-        column_potentials: Vec<C>,
-        scans: u64,
-    ) -> DenseAssignment<C> {
-        let chosen = columns.iter().enumerate().filter_map(|(row, &column)| {
-            let column = column?;
-            Some(self.cost_at(row as u32, column))
-        });
-        let cost = checked_total(chosen).expect(IN_RANGE);
-        DenseAssignment {
-            columns,
-            row_potentials,
-            column_potentials,
-            cost,
-            scans,
-        }
+    /// Refills `transposed` with the costs in column-major order. One copy is cheap
+    /// against the strided scans that it saves.
+    fn transpose_into(&self, transposed: &mut Vec<C>) {
+        transposed.clear();
+        transposed
+            .extend((0..self.columns).flat_map(|column| (0..self.rows).map(move |row| self.cost_at(row, column))));
     }
 }
 
@@ -453,136 +439,6 @@ pub(crate) struct Pair<C> {
     pub cost: C,
 }
 
-/// The rows of a matrix, with an infinite cost skipped.
-struct DenseChoices<'a, C> {
-    costs: &'a [C],
-    rows: usize,
-    columns: usize,
-}
-
-impl<'a, C> DenseChoices<'a, C> {
-    fn new(costs: &'a [C], rows: u32, columns: u32) -> Self {
-        Self {
-            costs,
-            rows: rows as usize,
-            columns: columns as usize,
-        }
-    }
-}
-
-impl<C: Cost> Choices<C> for DenseChoices<'_, C> {
-    fn row_count(&self) -> usize {
-        self.rows
-    }
-
-    fn column_count(&self) -> usize {
-        self.columns
-    }
-
-    fn for_each_choice(&self, row: usize, mut visit: impl FnMut(usize, C)) {
-        let costs = &self.costs[row * self.columns..(row + 1) * self.columns];
-        for (column, &cost) in costs.iter().enumerate() {
-            if !cost.is_infinite() {
-                visit(column, cost);
-            }
-        }
-    }
-}
-
-/// The nodes of a graph, numbered within their sides, with self-loops and infinite
-/// edges skipped.
-struct SparseChoices<'a, C> {
-    instance: Instance<'a, C>,
-    /// The nodes of the smaller side, in ascending id order.
-    rows: Vec<NodeId>,
-    /// The nodes of the larger side, in ascending id order.
-    columns: Vec<NodeId>,
-    /// Per node, its index in `rows` or in `columns`.
-    positions: Vec<u32>,
-}
-
-impl<'a, C: Cost> SparseChoices<'a, C> {
-    fn new(instance: Instance<'a, C>) -> Self {
-        let (rows, columns): (Vec<NodeId>, Vec<NodeId>) = (0..instance.graph.node_count())
-            .map(NodeId::new)
-            .partition(|&node| instance.is_on_smaller_side(node));
-        let mut positions = vec![0; instance.graph.node_count() as usize];
-        for side in [&rows, &columns] {
-            for (position, node) in side.iter().enumerate() {
-                positions[node.index()] = position as u32;
-            }
-        }
-        Self {
-            instance,
-            rows,
-            columns,
-            positions,
-        }
-    }
-
-    fn assignment_of(&self, duals: Duals<C>) -> Assignment<C> {
-        let mut edges: Vec<EdgeId> = zip(&self.rows, &duals.column_of_row)
-            .map(|(&row, &column)| self.cheapest_edge(row, self.columns[column as usize]))
-            .collect();
-        edges.sort_unstable();
-        let costs = self.instance.costs;
-        let cost = checked_total(edges.iter().map(|edge| costs[edge.index()])).expect(IN_RANGE);
-
-        let mut potentials = vec![C::ZERO; self.positions.len()];
-        for (node, potential) in zip(&self.rows, duals.row_potentials) {
-            potentials[node.index()] = potential;
-        }
-        for (node, potential) in zip(&self.columns, duals.column_potentials) {
-            potentials[node.index()] = potential;
-        }
-        Assignment {
-            edges,
-            potentials,
-            cost,
-            scans: duals.scans,
-        }
-    }
-
-    /// Returns the cheapest edge between two matched nodes, with the lowest id on
-    /// equal costs. Arcs sort by head, then id, and `min_by` keeps the first of
-    /// equals. The pair is tight at this edge, so it serves the potentials.
-    fn cheapest_edge(&self, row: NodeId, column: NodeId) -> EdgeId {
-        let Instance { graph, costs, .. } = self.instance;
-        graph
-            .arcs(row)
-            .iter()
-            .filter(|&&arc| graph.head(arc) == column)
-            .map(|arc| arc.edge())
-            .min_by(|first, second| {
-                costs[first.index()]
-                    .partial_cmp(&costs[second.index()])
-                    .expect("the order is total on validated costs")
-            })
-            .expect("the search matched these nodes along an edge")
-    }
-}
-
-impl<C: Cost> Choices<C> for SparseChoices<'_, C> {
-    fn row_count(&self) -> usize {
-        self.rows.len()
-    }
-
-    fn column_count(&self) -> usize {
-        self.columns.len()
-    }
-
-    fn for_each_choice(&self, row: usize, mut visit: impl FnMut(usize, C)) {
-        let Instance { graph, costs, .. } = self.instance;
-        let node = self.rows[row];
-        for &arc in graph.arcs(node) {
-            let (head, cost) = (graph.head(arc), costs[arc.edge().index()]);
-            if head != node && !cost.is_infinite() {
-                visit(self.positions[head.index()] as usize, cost);
-            }
-        }
-    }
-}
-
 /// Confirms that `costs` holds `expected` valid costs.
 fn confirm_costs<C: Cost>(expected: u64, costs: &[C]) -> Result<(), AssignmentError> {
     if costs.len() as u64 != expected {
@@ -605,8 +461,11 @@ fn confirm_costs<C: Cost>(expected: u64, costs: &[C]) -> Result<(), AssignmentEr
 /// Write D for −v, which is never negative. Since a search's first row has u = 0, a
 /// distance is the raw cost of its path plus D. After a search, a scanned column has
 /// D equal to the raw cost of the sink's path minus that of its own. That does not
-/// depend on its earlier value, so D ≤ (4r − 2)M at all times. A matched row has
-/// u = c + v, so |u| ≤ (4r − 1)M. Distances are at most (6r − 3)M, and the largest
+/// depend on its earlier value, so D ≤ (4r − 2)M at all times. A re-solve keeps that
+/// true with M the largest magnitude since the last solve from scratch, because a
+/// freed column gets D = 0 and a stale D came from an earlier search. That search's
+/// path is a raw cost of its own instance, and the bound needs only that matched pairs
+/// are tight, which a repair keeps. A matched row has u = c + v, so |u| ≤ (4r − 1)M. Distances are at most (6r − 3)M, and the largest
 /// intermediate is `base.plus(cost)`, at most (10r − 3)M. Stage updates and the total,
 /// at most rM, are smaller. So all values stay below 16rM.
 fn confirm_range<C: Cost>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(), AssignmentError> {

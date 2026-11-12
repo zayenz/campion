@@ -1,15 +1,15 @@
 //! The shortest augmenting path core, which sees only row and column indices and
 //! finite choices. Rows are the smaller side.
 //!
-//! Each search starts from the next row and grows a shortest path tree over the
+//! Each search starts from a free row and grows a shortest path tree over the
 //! reduced costs until it reaches a free column. These invariants hold after every
-//! completed search:
+//! completed search, and after every repair of a re-solve:
 //!
 //! 1. u_i + v_j ≤ c_ij on every choice of a matched row, with equality on matched
 //!    pairs.
 //! 2. v_j ≤ 0 for every column, and v_j = 0 on every free column. A column's
-//!    potential changes only when it is scanned, and a scanned column other than
-//!    the sink is matched.
+//!    potential changes when it is scanned, and a scanned column other than the
+//!    sink is matched. A repair that frees a column resets its potential to 0.
 //! 3. Free rows have u_i = 0.
 //!
 //! Negative costs need no shift. A search's first row has u_i = 0, so its distances
@@ -19,49 +19,36 @@
 //! A search fails when nothing is left to reach. Every column that its rows can
 //! reach has then been scanned, and each is matched to one of those rows, none of
 //! them `start`. So the rows have one neighbour fewer than they have members, which
-//! makes them a Hall violator.
+//! makes them a Hall violator. That argument needs no invariant, so it holds after
+//! any repair.
+//!
+//! A re-solve keeps the matching and potentials, and repairs them after the costs
+//! of some rows and columns change. It frees a pair whenever keeping it would break
+//! an invariant: a freed row gets u = 0 and a freed column v = 0, and raising v to 0
+//! frees in turn every row whose reduced cost into that column would turn negative.
+//! The invariants are then those of a solve from scratch, and searches from the
+//! freed rows complete the matching.
 
 use campion_core::Cost;
 
 /// The rows, the columns and the finite costs between them.
 pub(super) trait Choices<C> {
-    fn row_count(&self) -> usize;
-
-    fn column_count(&self) -> usize;
-
     /// Calls `visit` with the column and cost of each finite choice of `row`. A
     /// column may repeat, and the cheapest of its costs is the one that counts.
     fn for_each_choice(&self, row: usize, visit: impl FnMut(usize, C));
+
+    /// Calls `visit` with the row and cost of each finite choice into `column`. A
+    /// row may repeat.
+    fn for_each_choice_in_column(&self, column: usize, visit: impl FnMut(usize, C));
+
+    /// Returns the cheapest finite cost between `row` and `column`, if there is one.
+    fn cheapest_cost(&self, row: usize, column: usize) -> Option<C>;
 }
 
-/// A matching of every row, and the potentials that prove it optimal.
-pub(super) struct Duals<C> {
-    pub row_potentials: Vec<C>,
-    pub column_potentials: Vec<C>,
-    pub column_of_row: Vec<u32>,
-    pub row_of_column: Vec<Option<u32>>,
-    pub scans: u64,
-}
-
-/// Matches every row at least cost. `choices` must be in the range that
-/// [`confirm_range`](super::confirm_range) accepts, so that no value saturates.
-///
-/// Returns the duals, or the rows of the failed search in ascending order.
-pub(super) fn solve<C: Cost>(choices: &impl Choices<C>) -> Result<Duals<C>, Vec<u32>> {
-    let mut search = Search::new(choices.row_count(), choices.column_count());
-    for start in 0..choices.row_count() {
-        let Some(sink) = search.find_sink(choices, start) else {
-            return Err(search.scanned_rows(start));
-        };
-        search.update_potentials(start);
-        search.flip_path(sink);
-        search.clear();
-    }
-    Ok(search.into_duals())
-}
-
-/// The matching and potentials so far, and the state of the current search.
-struct Search<C> {
+/// The matching and potentials so far, and the buffers of the searches. Each
+/// workspace owns one and reuses it between solves.
+#[derive(Debug, Clone)]
+pub(super) struct Search<C> {
     row_potentials: Vec<C>,
     column_potentials: Vec<C>,
     column_of_row: Vec<Option<u32>>,
@@ -76,23 +63,200 @@ struct Search<C> {
     scanned_columns: Vec<usize>,
     /// The distance of the column scanned last.
     lowest: C,
+    /// The rows of the failed search, in ascending order.
+    violator: Vec<u32>,
+    /// The freed columns whose potentials a repair has yet to reset.
+    freed_columns: Vec<usize>,
     scans: u64,
+    searches: u64,
 }
 
-impl<C: Cost> Search<C> {
-    fn new(rows: usize, columns: usize) -> Self {
+impl<C: Cost> Default for Search<C> {
+    fn default() -> Self {
         Self {
-            row_potentials: vec![C::ZERO; rows],
-            column_potentials: vec![C::ZERO; columns],
-            column_of_row: vec![None; rows],
-            row_of_column: vec![None; columns],
-            distances: vec![C::INFINITY; columns],
-            previous_row: vec![0; columns],
-            is_scanned: vec![false; columns],
+            row_potentials: Vec::new(),
+            column_potentials: Vec::new(),
+            column_of_row: Vec::new(),
+            row_of_column: Vec::new(),
+            distances: Vec::new(),
+            previous_row: Vec::new(),
+            is_scanned: Vec::new(),
             reached: Vec::new(),
             scanned_columns: Vec::new(),
             lowest: C::ZERO,
+            violator: Vec::new(),
+            freed_columns: Vec::new(),
             scans: 0,
+            searches: 0,
+        }
+    }
+}
+
+impl<C: Cost> Search<C> {
+    /// Empties the matching and the potentials, and sizes every buffer for `rows`
+    /// and `columns`. Each list reserves its limit, so that a later search or repair
+    /// never grows it.
+    pub fn reset(&mut self, rows: usize, columns: usize) {
+        refill(&mut self.row_potentials, rows, C::ZERO);
+        refill(&mut self.column_potentials, columns, C::ZERO);
+        refill(&mut self.column_of_row, rows, None);
+        refill(&mut self.row_of_column, columns, None);
+        refill(&mut self.distances, columns, C::INFINITY);
+        refill(&mut self.previous_row, columns, 0);
+        refill(&mut self.is_scanned, columns, false);
+        for list in [&mut self.reached, &mut self.scanned_columns, &mut self.freed_columns] {
+            list.clear();
+            list.reserve(columns);
+        }
+        self.violator.clear();
+        self.violator.reserve(rows);
+    }
+
+    /// Runs one search from each free row, in ascending order, and returns whether
+    /// every row is matched. If a search fails, its rows become the
+    /// [`violator`](Self::violator), and it and the later free rows stay free.
+    /// `choices` must be in the range that [`confirm_range`](super::confirm_range)
+    /// accepts, so that no value saturates.
+    pub fn augment_free_rows(&mut self, choices: &impl Choices<C>) -> bool {
+        self.scans = 0;
+        self.searches = 0;
+        self.violator.clear();
+        for start in 0..self.column_of_row.len() {
+            if self.column_of_row[start].is_some() {
+                continue;
+            }
+            self.searches += 1;
+            let Some(sink) = self.find_sink(choices, start) else {
+                self.record_violator(start);
+                self.clear();
+                return false;
+            };
+            self.update_potentials(start);
+            self.flip_path(sink);
+            self.clear();
+        }
+        true
+    }
+
+    /// Repairs the matching and potentials after the costs of `columns` and `rows`
+    /// changed, and then augments, as [`augment_free_rows`](Self::augment_free_rows)
+    /// does. A changed column loses its pair, a changed row gets the highest
+    /// potential that its choices allow, and every pair that is no longer tight is
+    /// freed.
+    pub fn reoptimise(
+        &mut self,
+        choices: &impl Choices<C>,
+        columns: impl Iterator<Item = usize>,
+        rows: impl Iterator<Item = usize>,
+    ) -> bool {
+        for column in columns {
+            self.release_column(choices, column);
+        }
+        for row in rows {
+            self.reprice_row(choices, row);
+        }
+        self.release_loose_pairs(choices);
+        self.augment_free_rows(choices)
+    }
+
+    pub fn row_potentials(&self) -> &[C] {
+        &self.row_potentials
+    }
+
+    pub fn column_potentials(&self) -> &[C] {
+        &self.column_potentials
+    }
+
+    pub fn column_of_row(&self) -> &[Option<u32>] {
+        &self.column_of_row
+    }
+
+    pub fn row_of_column(&self) -> &[Option<u32>] {
+        &self.row_of_column
+    }
+
+    /// Returns the rows of the failed search, in ascending order, or nothing if
+    /// every search of the last augment succeeded.
+    pub fn violator(&self) -> &[u32] {
+        &self.violator
+    }
+
+    /// Returns how many rows the searches of the last augment scanned.
+    pub fn scans(&self) -> u64 {
+        self.scans
+    }
+
+    /// Returns how many searches the last augment ran, whether or not they found a
+    /// path.
+    pub fn searches(&self) -> u64 {
+        self.searches
+    }
+
+    /// Frees `column` and its row, if it has one. The column's potential becomes 0,
+    /// and every row that this leaves with a negative reduced cost into it is freed
+    /// too, along with its column in turn.
+    fn release_column(&mut self, choices: &impl Choices<C>, column: usize) {
+        self.unmatch_column(column);
+        self.freed_columns.push(column);
+        while let Some(column) = self.freed_columns.pop() {
+            self.column_potentials[column] = C::ZERO;
+            choices.for_each_choice_in_column(column, |row, cost| {
+                let Some(matched) = self.column_of_row[row] else {
+                    return;
+                };
+                if cost.minus(self.row_potentials[row]) < C::ZERO {
+                    self.unmatch_column(matched as usize);
+                    self.freed_columns.push(matched as usize);
+                }
+            });
+        }
+    }
+
+    /// Unmatches `column`, if it is matched, and gives its row a potential of 0.
+    fn unmatch_column(&mut self, column: usize) {
+        if let Some(row) = self.row_of_column[column].take() {
+            self.column_of_row[row as usize] = None;
+            self.row_potentials[row as usize] = C::ZERO;
+        }
+    }
+
+    /// Gives a matched row the highest potential that keeps its reduced costs from
+    /// being negative, or frees it if it has no finite choice left. A free row keeps
+    /// its potential of 0.
+    fn reprice_row(&mut self, choices: &impl Choices<C>, row: usize) {
+        let Some(column) = self.column_of_row[row] else {
+            return;
+        };
+        let mut price = C::INFINITY;
+        choices.for_each_choice(row, |column, cost| {
+            let reduced = cost.minus(self.column_potentials[column]);
+            if reduced < price {
+                price = reduced;
+            }
+        });
+        if price.is_infinite() {
+            self.release_column(choices, column as usize);
+        } else {
+            self.row_potentials[row] = price;
+        }
+    }
+
+    /// Frees every matched pair that no longer has a finite choice with a reduced
+    /// cost of 0, as a rise in its cost or a forbidden pair leaves it. Freeing a
+    /// pair changes no potential of a pair that stays matched, so one pass suffices.
+    fn release_loose_pairs(&mut self, choices: &impl Choices<C>) {
+        for row in 0..self.column_of_row.len() {
+            let Some(column) = self.column_of_row[row] else {
+                continue;
+            };
+            let column = column as usize;
+            let potentials = (self.row_potentials[row], self.column_potentials[column]);
+            let is_tight = choices
+                .cheapest_cost(row, column)
+                .is_some_and(|cost| cost.minus(potentials.0).minus(potentials.1) == C::ZERO);
+            if !is_tight {
+                self.release_column(choices, column);
+            }
         }
     }
 
@@ -193,29 +357,20 @@ impl<C: Cost> Search<C> {
         self.reached.clear();
     }
 
-    /// Returns the rows of a search from `start`, in ascending order. Each row but
-    /// `start` is the match of a scanned column.
-    fn scanned_rows(&self, start: usize) -> Vec<u32> {
+    /// Records the rows of a failed search from `start`, in ascending order. Each
+    /// row but `start` is the match of a scanned column.
+    fn record_violator(&mut self, start: usize) {
         let matched = self.scanned_columns.iter().map(|&column| {
             self.row_of_column[column].expect("a search goes on from a scanned column only if it is matched")
         });
-        let mut rows: Vec<u32> = matched.chain([start as u32]).collect();
-        rows.sort_unstable();
-        rows
+        self.violator.clear();
+        self.violator.extend(matched.chain([start as u32]));
+        self.violator.sort_unstable();
     }
+}
 
-    fn into_duals(self) -> Duals<C> {
-        let column_of_row = self
-            .column_of_row
-            .into_iter()
-            .map(|column| column.expect("every search matched its row"))
-            .collect();
-        Duals {
-            row_potentials: self.row_potentials,
-            column_potentials: self.column_potentials,
-            column_of_row,
-            row_of_column: self.row_of_column,
-            scans: self.scans,
-        }
-    }
+/// Empties `values` and fills it with `len` copies of `value`.
+fn refill<T: Clone>(values: &mut Vec<T>, len: usize, value: T) {
+    values.clear();
+    values.resize(len, value);
 }

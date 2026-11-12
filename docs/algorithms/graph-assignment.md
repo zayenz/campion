@@ -24,6 +24,21 @@ There are two forms of input:
 Either way the result is an `AssignmentOutcome`, which is `Optimal` or `Infeasible`.
 Any `Cost` type serves, and costs may be negative.
 
+`assignment::AssignmentWorkspace` and `assignment::DenseAssignmentWorkspace` are the
+same solves for a caller that repeats them. Once a solve has warmed one up, it
+allocates nothing for an instance no larger than one it has seen, and a result
+replaces the one before it. After an infeasible solve only `violator` has meaning.
+Their `reoptimise` solves again from the last matching and potentials after some costs
+changed, in the manner of the dynamic Hungarian algorithm (Mills-Tettey, Stentz and
+Dias, 2007). The instance must have the graph and sides, or the matrix shape, of the
+last solve, and `changed` must name every node with a cost that fell or became finite.
+Rises and newly forbidden pairs need no declaration. The repair frees each pair that a
+change leaves loose and searches only from the freed nodes, so a re-solve after one row
+changed often runs a single search, which `searches` counts. It gives the cost of a
+solve from scratch, with potentials that `check_potentials` accepts, and its range is
+the one below with M taken over every instance since the last solve from scratch. The
+`assignment` module documentation gives the full contract.
+
 The algorithm runs one shortest augmenting path search per node of the smaller side,
 on reduced costs, with no initialisation phase. Each search keeps a list of the
 columns it has reached, so both forms share one loop. For r nodes on the smaller side

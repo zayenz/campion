@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-064"
 key = "assignment-workspace"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -25,11 +25,22 @@ Stage GA of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11) ("
 
 ## Done when
 
-- [ ] Once warm, a solve and each kind of re-solve allocate nothing, shown by a test with a counting allocator.
-- [ ] A differential test applies random sequences of row changes, column changes and newly forbidden pairs to dense and sparse, square and rectangular instances, and every re-solve gives the cost of a solve from scratch with potentials that `check_potentials` accepts.
-- [ ] A re-solve after one row change augments only the freed pairs, shown by a search counter as `MatchingWorkspace::searches` does for matching.
-- [ ] A re-solve that becomes infeasible returns a violator that `check_violator` accepts.
+- [x] Once warm, a solve and each kind of re-solve allocate nothing, shown by a test with a counting allocator.
+- [x] A differential test applies random sequences of row changes, column changes and newly forbidden pairs to dense and sparse, square and rectangular instances, and every re-solve gives the cost of a solve from scratch with potentials that `check_potentials` accepts.
+- [x] A re-solve after one row change augments only the freed pairs, shown by a search counter as `MatchingWorkspace::searches` does for matching.
+- [x] A re-solve that becomes infeasible returns a violator that `check_violator` accepts.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+The assignment solver has reusable dense and sparse workspaces that re-solve after row, column and forbidden-pair changes by repairing the previous matching and potentials, with no allocation once warm. The free functions wrap the workspaces with unchanged results.
+
+Validation:
+
+- just rust passed (stale test binaries reused)
+- cargo clippy --workspace --all-targets --locked -- -D warnings passed in a fresh target directory
+- cargo test -p campion-graph --locked passed in a fresh target directory (assignment 54, assignment_allocation 5, doctests)
+- cargo fmt --all -- --check passed

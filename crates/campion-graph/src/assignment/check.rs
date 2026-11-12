@@ -213,7 +213,8 @@ fn confirm_optimal<C: Cost>(
 /// A saturated slack could pass as zero or as positive, and an infinite potential
 /// cannot be subtracted at all. Costs stay below a sixteenth of the range, so
 /// potentials below a quarter of it are safe. The solver's own always are, because
-/// they stay below 4rM, and four times that is the 16rM that
+/// they stay below 4rM*, with M* the largest magnitude among the instances since the
+/// last solve from scratch, and four times that is the 16rM* that
 /// [`confirm_range`](super::confirm_range) allows.
 fn confirm_potential_range<C: Cost>(potentials: &[C]) -> Result<(), Violation> {
     let is_in_range = |potential: C| {

@@ -108,7 +108,7 @@
 | [pbqp-097](tasks/097-measure-partial-optimality-potential-before-restricted-dee.md) | Measure partial-optimality potential before restricted DEE | — | done | — |
 | [pbqp-098](tasks/098-add-a-fusion-worker-as-lns-over-a-solution-pool.md) | Add a fusion worker as LNS over a solution pool | primal | blocked | pbqp-074, pbqp-072, pbqp-075 |
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
-| [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | blocked | pbqp-086, graph-064 (graph: open), graph-065 (graph: open) |
+| [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | blocked | pbqp-086, graph-064 (graph: done), graph-065 (graph: open) |
 | [pbqp-101](tasks/101-prune-options-by-improving-substitutions.md) | Prune options by improving substitutions | search | blocked | pbqp-097, pbqp-079, pbqp-080 |
 | [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | blocked | graph-044 (graph: open), pbqp-070, pbqp-055, pbqp-078 |
 | [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | done | — |

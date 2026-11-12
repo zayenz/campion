@@ -4,8 +4,9 @@ use std::error::Error;
 
 use campion_core::{CheckError, Cost, Solution, SolutionChecker};
 use campion_graph::assignment::{
-    Assignment, AssignmentError, AssignmentOutcome, DenseAssignment, DenseInstance, Instance, Violation,
-    dense_minimum_assignment, minimum_assignment,
+    Assignment, AssignmentError, AssignmentOutcome, AssignmentStatus, AssignmentWorkspace, DenseAssignment,
+    DenseAssignmentWorkspace, DenseInstance, Instance, UnknownNode, Violation, dense_minimum_assignment,
+    minimum_assignment,
 };
 use campion_graph::brute_force::{BruteForceError, MAX_ASSIGNMENT_NODES, assignment_cost, dense_assignment_cost};
 use campion_graph::{EdgeId, Graph, NodeId, Sides, SidesError};
@@ -1062,4 +1063,296 @@ fn violations_and_errors_explain_themselves() {
         AssignmentError::Overflow.to_string(),
         "the costs are too large, so sums could overflow the cost type"
     );
+}
+
+/// Returns the outcome that a dense workspace holds after a solve that ended in
+/// `status`, in the form of the free function's.
+fn dense_outcome_of(
+    workspace: &DenseAssignmentWorkspace<i64>,
+    status: AssignmentStatus,
+) -> AssignmentOutcome<DenseAssignment<i64>> {
+    match status {
+        AssignmentStatus::Optimal => AssignmentOutcome::Optimal(DenseAssignment {
+            columns: workspace.columns().to_vec(),
+            row_potentials: workspace.row_potentials().to_vec(),
+            column_potentials: workspace.column_potentials().to_vec(),
+            cost: workspace.cost(),
+            scans: workspace.scans(),
+        }),
+        AssignmentStatus::Infeasible => AssignmentOutcome::Infeasible {
+            violator: workspace.violator().to_vec(),
+        },
+    }
+}
+
+fn sparse_outcome_of(
+    workspace: &AssignmentWorkspace<i64>,
+    status: AssignmentStatus,
+) -> AssignmentOutcome<Assignment<i64>> {
+    match status {
+        AssignmentStatus::Optimal => AssignmentOutcome::Optimal(Assignment {
+            edges: workspace.edges().to_vec(),
+            potentials: workspace.potentials().to_vec(),
+            cost: workspace.cost(),
+            scans: workspace.scans(),
+        }),
+        AssignmentStatus::Infeasible => AssignmentOutcome::Infeasible {
+            violator: workspace.violator().to_vec(),
+        },
+    }
+}
+
+/// Asserts that a re-solve of `matrix` that ended in `status` has the outcome kind and
+/// the cost of a solve from scratch, and a certificate that the checker accepts.
+fn assert_dense_resolve_holds(
+    workspace: &DenseAssignmentWorkspace<i64>,
+    status: AssignmentStatus,
+    matrix: &Matrix<i64>,
+) {
+    let instance = matrix.instance();
+    match (status, matrix.solve()) {
+        (AssignmentStatus::Optimal, AssignmentOutcome::Optimal(found)) => {
+            assert_eq!(workspace.cost(), found.cost);
+            assert_eq!(instance.recompute_cost(&workspace.columns().to_vec()), Ok(found.cost));
+            let potentials = (workspace.row_potentials(), workspace.column_potentials());
+            assert_eq!(
+                instance.check_potentials(workspace.columns(), potentials.0, potentials.1),
+                Ok(())
+            );
+        }
+        (AssignmentStatus::Infeasible, AssignmentOutcome::Infeasible { .. }) => {
+            assert_eq!(instance.check_violator(workspace.violator()), Ok(()));
+        }
+        (status, outcome) => panic!("a re-solve gave {status:?} and a solve from scratch {outcome:?}"),
+    }
+}
+
+fn assert_sparse_resolve_holds(workspace: &AssignmentWorkspace<i64>, status: AssignmentStatus, bipartite: &Bipartite) {
+    let instance = Instance::new(&bipartite.graph, &bipartite.sides, &bipartite.costs).unwrap();
+    match (status, bipartite.solve()) {
+        (AssignmentStatus::Optimal, AssignmentOutcome::Optimal(found)) => {
+            assert_eq!(workspace.cost(), found.cost);
+            assert_eq!(instance.recompute_cost(&workspace.edges().to_vec()), Ok(found.cost));
+            assert_eq!(
+                instance.check_potentials(workspace.edges(), workspace.potentials()),
+                Ok(())
+            );
+        }
+        (AssignmentStatus::Infeasible, AssignmentOutcome::Infeasible { .. }) => {
+            assert_eq!(instance.check_violator(workspace.violator()), Ok(()));
+        }
+        (status, outcome) => panic!("a re-solve gave {status:?} and a solve from scratch {outcome:?}"),
+    }
+}
+
+/// Applies the change of `step` to `matrix`: new costs for a row or a column, which
+/// it returns as the node to declare, or a newly forbidden pair, which needs none.
+fn change_matrix(matrix: &mut Matrix<i64>, seed: u64, step: usize) -> Option<NodeId> {
+    let (rows, columns) = (matrix.rows as usize, matrix.columns as usize);
+    let draw = scrambled(seed, 5000 + step);
+    let fresh = |index: usize| cost_from(seed ^ draw, index);
+    match draw % 3 {
+        0 if rows > 0 => {
+            let row = (draw / 3) as usize % rows;
+            for column in 0..columns {
+                matrix.costs[row * columns + column] = fresh(column);
+            }
+            Some(node(row as u32))
+        }
+        1 if columns > 0 => {
+            let column = (draw / 3) as usize % columns;
+            for row in 0..rows {
+                matrix.costs[row * columns + column] = fresh(row);
+            }
+            Some(node((rows + column) as u32))
+        }
+        _ if !matrix.costs.is_empty() => {
+            let position = (draw / 3) as usize % matrix.costs.len();
+            matrix.costs[position] = FORBIDDEN;
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Applies the change of `step` to `bipartite`: new costs for the edges of a node on
+/// either side, which it returns as the node to declare, or a newly forbidden edge.
+fn change_bipartite(bipartite: &mut Bipartite, seed: u64, step: usize) -> Option<NodeId> {
+    let draw = scrambled(seed, 6000 + step);
+    let node_count = bipartite.graph.node_count();
+    if draw.is_multiple_of(3) && !bipartite.costs.is_empty() {
+        let edge = (draw / 3) as usize % bipartite.costs.len();
+        bipartite.costs[edge] = FORBIDDEN;
+        return None;
+    }
+    if node_count == 0 {
+        return None;
+    }
+    let changed = node((draw / 3 % u64::from(node_count)) as u32);
+    for (index, arc) in bipartite.graph.arcs(changed).iter().enumerate() {
+        bipartite.costs[arc.edge().index()] = cost_from(seed ^ draw, index);
+    }
+    Some(changed)
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn dense_resolves_agree_with_solves_from_scratch(seed in any::<u64>()) {
+        let mut matrix = matrix_from(seed);
+        let mut workspace = DenseAssignmentWorkspace::new();
+        workspace.solve(&matrix.instance());
+        for step in 0..8 {
+            let changed = change_matrix(&mut matrix, seed, step);
+            let status = workspace.reoptimise(&matrix.instance(), changed.as_slice()).unwrap();
+            assert_dense_resolve_holds(&workspace, status, &matrix);
+        }
+    }
+
+    #[test]
+    fn sparse_resolves_agree_with_solves_from_scratch(seed in any::<u64>()) {
+        let mut bipartite = bipartite_from(seed);
+        let mut workspace = AssignmentWorkspace::new();
+        workspace.solve(&Instance::new(&bipartite.graph, &bipartite.sides, &bipartite.costs).unwrap());
+        for step in 0..8 {
+            let changed = change_bipartite(&mut bipartite, seed, step);
+            let instance = Instance::new(&bipartite.graph, &bipartite.sides, &bipartite.costs).unwrap();
+            let status = workspace.reoptimise(&instance, changed.as_slice()).unwrap();
+            assert_sparse_resolve_holds(&workspace, status, &bipartite);
+        }
+    }
+
+    #[test]
+    fn a_reused_workspace_returns_what_the_free_function_returns(seed in any::<u64>(), other in any::<u64>()) {
+        let mut dense = DenseAssignmentWorkspace::new();
+        let mut sparse = AssignmentWorkspace::new();
+        for seed in [seed, other, seed] {
+            let matrix = matrix_from(seed);
+            let status = dense.solve(&matrix.instance());
+            prop_assert_eq!(dense_outcome_of(&dense, status), matrix.solve());
+
+            let bipartite = bipartite_from(seed);
+            let instance = Instance::new(&bipartite.graph, &bipartite.sides, &bipartite.costs).unwrap();
+            let status = sparse.solve(&instance);
+            prop_assert_eq!(sparse_outcome_of(&sparse, status), bipartite.solve());
+        }
+    }
+}
+
+/// Keeps the re-solve properties from passing because their changes miss a case.
+#[test]
+fn resolves_reach_every_kind_of_result() {
+    let (mut feasible, mut infeasible, mut displacing) = (0, 0, 0);
+    for index in 0..500 {
+        let seed = scrambled(17, index);
+        let mut matrix = matrix_from(seed);
+        let mut workspace = DenseAssignmentWorkspace::new();
+        workspace.solve(&matrix.instance());
+        for step in 0..8 {
+            let changed = change_matrix(&mut matrix, seed, step);
+            match workspace.reoptimise(&matrix.instance(), changed.as_slice()).unwrap() {
+                AssignmentStatus::Optimal => feasible += 1,
+                AssignmentStatus::Infeasible => infeasible += 1,
+            }
+            displacing += u32::from(workspace.scans() > workspace.searches());
+        }
+    }
+    assert!(
+        feasible > 0 && infeasible > 0 && displacing > 0,
+        "{feasible} {infeasible} {displacing}"
+    );
+}
+
+#[test]
+fn a_resolve_after_one_row_change_searches_once() {
+    let size = 6;
+    let mut costs: Vec<i64> = (0..size * size)
+        .map(|index| if index % (size + 1) == 0 { 0 } else { 100 })
+        .collect();
+    let mut workspace = DenseAssignmentWorkspace::new();
+    workspace.solve(&DenseInstance::new(size as u32, size as u32, &costs).unwrap());
+    assert_eq!(workspace.searches(), size as u64);
+
+    costs[2 * size + 3] = -5;
+    let instance = DenseInstance::new(size as u32, size as u32, &costs).unwrap();
+    assert_eq!(
+        workspace.reoptimise(&instance, &[node(2)]),
+        Ok(AssignmentStatus::Optimal)
+    );
+    assert_eq!(workspace.searches(), 1);
+    assert_eq!(workspace.cost(), 0);
+    let potentials = (workspace.row_potentials(), workspace.column_potentials());
+    assert_eq!(
+        instance.check_potentials(workspace.columns(), potentials.0, potentials.1),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_resolve_that_becomes_infeasible_gives_a_violator() {
+    let mut costs = vec![4, 1, 3, 2, 0, 5, 3, 2, 2];
+    let mut workspace = DenseAssignmentWorkspace::new();
+    workspace.solve(&DenseInstance::new(3, 3, &costs).unwrap());
+
+    // Rows 1 and 2 keep only column 0, which they cannot share. Rises need no
+    // declaration.
+    for position in [4, 5, 7, 8] {
+        costs[position] = FORBIDDEN;
+    }
+    let instance = DenseInstance::new(3, 3, &costs).unwrap();
+    assert_eq!(workspace.reoptimise(&instance, &[]), Ok(AssignmentStatus::Infeasible));
+    assert_eq!(workspace.violator(), nodes(&[1, 2]));
+    assert_eq!(instance.check_violator(workspace.violator()), Ok(()));
+
+    // A re-solve goes on from the state that the failed search left.
+    costs[5] = 1;
+    let instance = DenseInstance::new(3, 3, &costs).unwrap();
+    assert_eq!(
+        workspace.reoptimise(&instance, &[node(1)]),
+        Ok(AssignmentStatus::Optimal)
+    );
+    assert_eq!(workspace.columns(), [Some(1), Some(2), Some(0)]);
+    assert_eq!(workspace.cost(), 5);
+}
+
+#[test]
+fn a_resolve_with_other_sides_or_shape_solves_from_scratch() {
+    let mut dense = DenseAssignmentWorkspace::new();
+    dense.solve(&DenseInstance::new(2, 3, &[1, 2, 3, 4, 5, 6]).unwrap());
+    let tall = Matrix {
+        rows: 3,
+        columns: 2,
+        costs: vec![1, 2, 3, 4, 5, 6],
+    };
+    let status = dense.reoptimise(&tall.instance(), &[]).unwrap();
+    assert_eq!(dense_outcome_of(&dense, status), tall.solve());
+
+    let (graph, sides) = fork();
+    let mut sparse = AssignmentWorkspace::new();
+    sparse.solve(&Instance::new(&graph, &sides, &[5, 1]).unwrap());
+    let (square, square_sides) = square();
+    let costs = [1, 2, 1, 9];
+    let status = sparse
+        .reoptimise(&Instance::new(&square, &square_sides, &costs).unwrap(), &[])
+        .unwrap();
+    assert_eq!(
+        sparse_outcome_of(&sparse, status),
+        minimum_assignment(&square, &square_sides, &costs).unwrap()
+    );
+}
+
+#[test]
+fn a_resolve_naming_an_unknown_node_is_refused_and_keeps_the_result() {
+    let costs = [4, 1, 3, 2, 0, 5, 3, 2, 2];
+    let instance = DenseInstance::new(3, 3, &costs).unwrap();
+    let mut workspace = DenseAssignmentWorkspace::new();
+    workspace.solve(&instance);
+
+    assert_eq!(
+        workspace.reoptimise(&instance, &[node(6)]),
+        Err(UnknownNode { node: node(6) })
+    );
+    assert_eq!(workspace.columns(), [Some(1), Some(0), Some(2)]);
+    assert_eq!(UnknownNode { node: node(6) }.to_string(), "there is no node 6");
 }

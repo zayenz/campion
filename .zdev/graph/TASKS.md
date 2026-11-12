@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 21
-- Blocked: 27
-- Done: 41
+- Ready: 22
+- Blocked: 25
+- Done: 42
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -72,9 +72,9 @@
 | [graph-061](tasks/061-promote-circulation-push-relabel-and-hao-orlin-to-preview.md) | Promote circulation, push-relabel and Hao-Orlin to preview | blocked | graph-057, graph-059, graph-060 |
 | [graph-062](tasks/062-reach-circulation-push-relabel-and-hao-orlin-from-python.md) | Reach circulation, push-relabel and Hao-Orlin from Python | blocked | graph-061 |
 | [graph-063](tasks/063-reach-circulation-push-relabel-and-hao-orlin-from-c.md) | Reach circulation, push-relabel and Hao-Orlin from C++ | blocked | graph-061 |
-| [graph-064](tasks/064-give-the-assignment-solver-a-workspace-and-reoptimisation.md) | Give the assignment solver a workspace and reoptimisation | ready | — |
-| [graph-065](tasks/065-compute-forced-pair-assignment-costs.md) | Compute forced-pair assignment costs | blocked | graph-064 |
-| [graph-066](tasks/066-add-harder-assignment-instances-and-measure-jv-initialisatio.md) | Add harder assignment instances and measure JV initialisation | blocked | graph-064 |
+| [graph-064](tasks/064-give-the-assignment-solver-a-workspace-and-reoptimisation.md) | Give the assignment solver a workspace and reoptimisation | done | — |
+| [graph-065](tasks/065-compute-forced-pair-assignment-costs.md) | Compute forced-pair assignment costs | ready | graph-064 |
+| [graph-066](tasks/066-add-harder-assignment-instances-and-measure-jv-initialisatio.md) | Add harder assignment instances and measure JV initialisation | ready | graph-064 |
 | [graph-067](tasks/067-add-bottleneck-assignment.md) | Add bottleneck assignment | ready | — |
 | [graph-068](tasks/068-add-k-best-assignments-by-murty-s-method.md) | Add k-best assignments by Murty's method | blocked | graph-065 |
 | [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | blocked | graph-066, graph-067, graph-068 |
