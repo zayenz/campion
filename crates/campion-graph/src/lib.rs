@@ -264,6 +264,10 @@
 //! [`transitive::reduction`] picks input edges that keep the same reachability, minimal
 //! on a graph with no cycle. Both build on [`scc::condensation`].
 //!
+//! [`colour_refinement::stable_colouring`] finds the coarsest stable colouring of a
+//! [`Graph`] by colour refinement, and [`colour_refinement::refine`] refines a given
+//! colouring. Both name the colours canonically.
+//!
 //! [`arborescence::minimum_arborescence`] finds the lightest way to reach every node of a
 //! [`Digraph`] from a root, by Tarjan's form of Edmonds' algorithm, or the nodes the root
 //! cannot reach. Weights can be negative. Duals prove the result minimum on `i64`, and on
@@ -299,6 +303,7 @@ mod bipartite;
 pub mod brute_force;
 mod builder;
 pub mod closure;
+pub mod colour_refinement;
 pub mod connectivity;
 pub mod cut;
 pub mod cut_tree;

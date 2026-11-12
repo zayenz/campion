@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-074"
 key = "colour-refinement"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,10 +21,18 @@ Stage G12 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] The result is stable: nodes of one colour have the same number of neighbours of each colour.
-- [ ] The partition equals that of naive iterated refinement on small generated graphs, with and without an initial colouring.
-- [ ] Relabelling the nodes of a graph relabels the colours accordingly and leaves every colour name unchanged.
+- [x] The result is stable: nodes of one colour have the same number of neighbours of each colour.
+- [x] The partition equals that of naive iterated refinement on small generated graphs, with and without an initial colouring.
+- [x] Relabelling the nodes of a graph relabels the colours accordingly and leaves every colour name unchanged.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added colour refinement (1-dimensional Weisfeiler-Leman) to campion-graph with Hopcroft-style splitting in O((n + m) log n) and canonical colour names, via stable_colouring and refine.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, rustdoc -D warnings); colour_refinement proptests cover stability, agreement with naive refinement and canonical names under relabelling.
