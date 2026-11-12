@@ -12,11 +12,12 @@ use std::time::Duration;
 use campion_clique::Problem;
 use campion_clique::runner::BruteForce as CliqueBruteForce;
 use campion_core::{Limits, Status};
-use campion_graph::NodeId;
+use campion_graph::degree::{self, AssortativityError};
 use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
     StoerWagner, Tarjan, WeightedBlossom,
 };
+use campion_graph::{NodeId, Ratio, SimpleGraph};
 use campion_path_search::runner::{
     BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
 };
@@ -27,7 +28,7 @@ use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ProvedExact};
 use campion_runner::{Adapter, CostValue, RunRecord, read, run};
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 const ERROR_EXIT: u8 = 1;
 const INFEASIBLE_EXIT: u8 = 3;
@@ -110,6 +111,9 @@ enum GraphCommand {
     /// Find a minimum spanning arborescence of a directed graph
     #[command(after_help = EXIT_CODES)]
     Arborescence(ArborescenceArgs),
+    /// Compute the degree statistics and degree assortativity of the simple graph
+    /// underneath a graph, which ignores self-loops and counts parallel edges once
+    Statistics(StatisticsArgs),
 }
 
 #[derive(Subcommand)]
@@ -303,6 +307,17 @@ struct ArborescenceArgs {
     root: u32,
 
     /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+struct StatisticsArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
+    /// weights are ignored
+    instance: PathBuf,
+
+    /// Print the values as JSON instead of a summary. This is not a run record
     #[arg(long)]
     json: bool,
 }
@@ -507,6 +522,18 @@ fn main() -> ExitCode {
             };
             solve(&adapter, &args.instance, args.json)
         }
+        Family::Graph {
+            command: GraphCommand::Statistics(args),
+        } => match graph_statistics(&args.instance) {
+            Ok(statistics) => {
+                print_statistics(&statistics, args.json);
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::from(ERROR_EXIT)
+            }
+        },
         Family::PathSearch {
             command: PathSearchCommand::ShortestPaths(args),
         } => {
@@ -643,6 +670,99 @@ fn convert(instance: &Path, output: &Path) -> Result<(), String> {
     let cannot_write = |reason: String| format!("cannot write {}: {reason}", output.display());
     written.map_err(cannot_write)?;
     fs::write(output, bytes).map_err(|error| cannot_write(error.to_string()))
+}
+
+/// The values that `campion graph statistics` prints. Each ratio is exact, with its
+/// value as a float beside it.
+#[derive(Serialize)]
+struct GraphStatistics {
+    nodes: u32,
+    /// The number of distinct pairs of adjacent nodes.
+    edges: u32,
+    degrees: Vec<u32>,
+    histogram: Vec<u32>,
+    /// `None`, like `maximum` and `mean`, for a graph with no nodes.
+    minimum: Option<u32>,
+    maximum: Option<u32>,
+    #[serde(serialize_with = "serialize_ratio")]
+    mean: Option<Ratio>,
+    /// `None` when every end of an edge has the same degree.
+    #[serde(serialize_with = "serialize_ratio")]
+    assortativity: Option<Ratio>,
+}
+
+fn serialize_ratio<S: Serializer>(ratio: &Option<Ratio>, serializer: S) -> Result<S::Ok, S::Error> {
+    ratio.map(ExactRatio::from).serialize(serializer)
+}
+
+/// The JSON form of a [`Ratio`].
+#[derive(Serialize)]
+struct ExactRatio {
+    numerator: i128,
+    denominator: i128,
+    value: f64,
+}
+
+impl From<Ratio> for ExactRatio {
+    fn from(ratio: Ratio) -> Self {
+        Self {
+            numerator: ratio.numerator(),
+            denominator: ratio.denominator(),
+            value: ratio.to_f64(),
+        }
+    }
+}
+
+/// Reads the `p edge` file at `instance` and computes the statistics of its simple
+/// graph. An assortativity that overflows is an error.
+fn graph_statistics(instance: &Path) -> Result<GraphStatistics, String> {
+    // Every `p edge` adapter reads the same format.
+    let graph = read(&Kruskal, instance).map_err(|error| error.to_string())?.graph;
+    let simple = SimpleGraph::new(&graph);
+    let statistics = degree::statistics(&simple);
+    let assortativity = match degree::assortativity(&simple) {
+        Ok(assortativity) => Some(assortativity),
+        Err(AssortativityError::Undefined) => None,
+        Err(error @ AssortativityError::Overflow) => return Err(error.to_string()),
+    };
+    let summary = statistics.summary;
+    Ok(GraphStatistics {
+        nodes: simple.node_count(),
+        edges: simple.edge_count(),
+        degrees: statistics.degrees,
+        histogram: statistics.histogram,
+        minimum: summary.map(|summary| summary.minimum),
+        maximum: summary.map(|summary| summary.maximum),
+        mean: summary.map(|summary| summary.mean),
+        assortativity,
+    })
+}
+
+fn print_statistics(statistics: &GraphStatistics, json: bool) {
+    if json {
+        let json = serde_json::to_string(statistics).expect("the statistics have only JSON-safe values");
+        println!("{json}");
+        return;
+    }
+    let list = |values: &[u32]| values.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ");
+    let optional = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
+    println!("nodes: {}", statistics.nodes);
+    println!("edges: {}", statistics.edges);
+    println!("degrees: {}", list(&statistics.degrees));
+    println!("histogram: {}", list(&statistics.histogram));
+    println!(
+        "minimum: {}",
+        optional(statistics.minimum.map(|minimum| minimum.to_string()))
+    );
+    println!(
+        "maximum: {}",
+        optional(statistics.maximum.map(|maximum| maximum.to_string()))
+    );
+    println!("mean: {}", optional(statistics.mean.map(|mean| mean.to_string())));
+    println!(
+        "assortativity: {}",
+        optional(statistics.assortativity.map(|ratio| ratio.to_string()))
+    );
 }
 
 fn print_summary<T: Display>(record: &RunRecord<Vec<T>>) {

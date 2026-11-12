@@ -316,6 +316,11 @@
 //! after O(n log n) preprocessing, and [`tree::isomorphic`] and [`tree::rooted_isomorphic`]
 //! decide whether two trees are the same up to relabelling, by canonical forms.
 //!
+//! [`SimpleGraph`] and [`SimpleDigraph`] give the simple graph underneath a multigraph,
+//! with each distinct neighbour once and no self-loop, as the network measures count.
+//! [`degree`] computes exact degree statistics and degree assortativity on them, with
+//! ratios as an exact [`Ratio`].
+//!
 //! [`UnionFind`], [`RollbackUnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -336,6 +341,7 @@ pub mod cut;
 pub mod cut_tree;
 mod cycle_basis;
 pub mod cycles;
+pub mod degree;
 mod digraph;
 pub mod dulmage_mendelsohn;
 pub mod feedback_arc_set;
@@ -351,10 +357,12 @@ mod layout;
 mod mask;
 pub mod matching;
 mod random;
+mod ratio;
 mod rollback_union_find;
 #[cfg(feature = "runner")]
 pub mod runner;
 pub mod scc;
+mod simple;
 pub mod spanning;
 pub mod transitive;
 mod traversal;
@@ -370,7 +378,9 @@ pub use graph::Graph;
 pub use heap::FourAryHeap;
 pub use ids::{ArcId, EdgeId, NodeId};
 pub use mask::{Mask, View, ViewError};
+pub use ratio::Ratio;
 pub use rollback_union_find::{Mark, RollbackUnionFind};
+pub use simple::{SimpleDigraph, SimpleGraph};
 pub use traversal::{
     Bfs, Components, Dfs, DfsEvent, Parent, bfs, components, dfs, dfs_visit, directed_bfs, directed_dfs,
     directed_dfs_visit,

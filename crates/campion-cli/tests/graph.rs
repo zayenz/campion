@@ -1,7 +1,7 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
-//! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc` and
-//! `campion graph arborescence` on instance files.
+//! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
+//! `campion graph arborescence` and `campion graph statistics` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -99,6 +99,10 @@ fn global_min_cut(instance: &Path, options: &[&str]) -> Output {
 
 fn cut_tree(instance: &Path, options: &[&str]) -> Output {
     graph_command("cut-tree", instance, options)
+}
+
+fn statistics(instance: &Path, options: &[&str]) -> Output {
+    graph_command("statistics", instance, options)
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -657,4 +661,30 @@ fn arborescence_refuses_a_file_of_another_form() {
     assert_eq!(text(&output.stdout), "");
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+#[test]
+fn statistics_ignore_loops_and_count_parallel_edges_once() {
+    let output = statistics(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let expected = "nodes: 4\nedges: 3\ndegrees: 2 2 0 2\nhistogram: 1 0 3\nminimum: 0\nmaximum: 2\n\
+                    mean: 3/2\nassortativity: none\n";
+    assert_eq!(text(&output.stdout), expected);
+}
+
+#[test]
+fn statistics_json_option_prints_exact_ratios() {
+    let output = statistics(&cut_graph(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let values: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(values["degrees"], json!([2, 4, 3, 3, 3, 3, 4, 2]));
+    assert_eq!(values["histogram"], json!([0, 0, 2, 4, 2]));
+    assert_eq!(
+        values["mean"],
+        json!({ "numerator": 3, "denominator": 1, "value": 3.0 })
+    );
+    let assortativity = json!({ "numerator": -7, "denominator": 17, "value": -7.0 / 17.0 });
+    assert_eq!(values["assortativity"], assortativity);
 }

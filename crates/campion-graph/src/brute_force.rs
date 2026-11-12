@@ -1,7 +1,9 @@
 //! The exhaustive solvers of the crate, which are its oracles.
 //!
 //! They try every candidate answer, so the algorithms and their checkers can be
-//! compared with them on small instances:
+//! compared with them on small instances. The oracles of the network measures, such as
+//! [`simple_adjacency`] and [`degree_assortativity`], compute from the definition
+//! instead, by the plainest means:
 //!
 //! ```
 //! use campion_graph::{EdgeId, Graph, brute_force};
@@ -15,6 +17,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
@@ -22,8 +25,9 @@ use std::iter::zip;
 use campion_core::Cost;
 
 use crate::assignment::{self, AssignmentError, DenseInstance, Model};
+use crate::degree::{DegreeStatistics, DegreeSummary};
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
-use crate::{Digraph, EdgeId, Graph, NodeId, Sides, UnionFind, arborescence, components, cut, flow};
+use crate::{Digraph, EdgeId, Graph, NodeId, Ratio, Sides, UnionFind, arborescence, components, cut, flow};
 
 /// The most candidate edges an oracle agrees to enumerate. For
 /// [`minimum_spanning_forest`], [`minimum_one_tree_weight`], [`maximum_weight_matching`]
@@ -1020,6 +1024,105 @@ impl CompactEnds {
         }
         true
     }
+}
+
+/// Each node's neighbours in the simple graph underneath `graph`, with the meaning of
+/// [`SimpleGraph`](crate::SimpleGraph): a map from each neighbour other than the node
+/// itself to the ascending ids of the edges that join them. It looks at every edge.
+pub fn simple_adjacency(graph: &Graph) -> Vec<BTreeMap<NodeId, Vec<EdgeId>>> {
+    let both_ways = graph
+        .edges()
+        .iter()
+        .flat_map(|&[first, second]| [[first, second], [second, first]]);
+    let edges = (0..graph.edge_count()).flat_map(|edge| [EdgeId::new(edge); 2]);
+    adjacency_of(graph.node_count(), zip(both_ways, edges))
+}
+
+/// Each node's successors in the simple digraph underneath `graph`, as
+/// [`simple_adjacency`] gives neighbours, with the meaning of
+/// [`SimpleDigraph`](crate::SimpleDigraph).
+pub fn simple_out_adjacency(graph: &Digraph) -> Vec<BTreeMap<NodeId, Vec<EdgeId>>> {
+    let edges = (0..graph.edge_count()).map(EdgeId::new);
+    adjacency_of(graph.node_count(), zip(graph.edges().iter().copied(), edges))
+}
+
+/// Each node's predecessors in the simple digraph underneath `graph`, as
+/// [`simple_adjacency`] gives neighbours.
+pub fn simple_in_adjacency(graph: &Digraph) -> Vec<BTreeMap<NodeId, Vec<EdgeId>>> {
+    let reversed = graph.edges().iter().map(|&[source, target]| [target, source]);
+    let edges = (0..graph.edge_count()).map(EdgeId::new);
+    adjacency_of(graph.node_count(), zip(reversed, edges))
+}
+
+/// Gathers the ids of the links from each node to each other node. A link is the ordered
+/// ends of an edge, and its id; links come in ascending id order.
+fn adjacency_of(
+    node_count: u32,
+    links: impl Iterator<Item = ([NodeId; 2], EdgeId)>,
+) -> Vec<BTreeMap<NodeId, Vec<EdgeId>>> {
+    let mut adjacency = vec![BTreeMap::new(); node_count as usize];
+    for ([from, to], edge) in links.filter(|([from, to], _)| from != to) {
+        adjacency[from.index()].entry(to).or_insert_with(Vec::new).push(edge);
+    }
+    adjacency
+}
+
+/// Finds the degree statistics of `graph`, with the meaning of
+/// [`degree::statistics`](crate::degree::statistics), from [`simple_adjacency`], counting
+/// the nodes of each degree one degree at a time.
+pub fn degree_statistics(graph: &Graph) -> DegreeStatistics {
+    statistics_of_degrees(simple_adjacency(graph).iter().map(BTreeMap::len).collect())
+}
+
+/// Finds the statistics of the out-degrees of `graph`, as [`degree_statistics`] does.
+pub fn out_degree_statistics(graph: &Digraph) -> DegreeStatistics {
+    statistics_of_degrees(simple_out_adjacency(graph).iter().map(BTreeMap::len).collect())
+}
+
+/// Finds the statistics of the in-degrees of `graph`, as [`degree_statistics`] does.
+pub fn in_degree_statistics(graph: &Digraph) -> DegreeStatistics {
+    statistics_of_degrees(simple_in_adjacency(graph).iter().map(BTreeMap::len).collect())
+}
+
+fn statistics_of_degrees(degrees: Vec<usize>) -> DegreeStatistics {
+    let (minimum, maximum) = (degrees.iter().min().copied(), degrees.iter().max().copied());
+    let histogram = maximum.map_or(Vec::new(), |maximum| {
+        let count_of = |degree| degrees.iter().filter(|&&other| other == degree).count() as u32;
+        (0..=maximum).map(count_of).collect()
+    });
+    let summary = minimum.zip(maximum).map(|(minimum, maximum)| DegreeSummary {
+        minimum: minimum as u32,
+        maximum: maximum as u32,
+        mean: Ratio::new(degrees.iter().sum::<usize>() as i128, degrees.len() as i128).expect("there is a node"),
+    });
+    DegreeStatistics {
+        degrees: degrees.iter().map(|&degree| degree as u32).collect(),
+        histogram,
+        summary,
+    }
+}
+
+/// Finds the degree assortativity of `graph`, with the meaning of
+/// [`degree::assortativity`](crate::degree::assortativity), as the Pearson correlation
+/// `(N·Σxy − Σx·Σy) / √((N·Σx² − (Σx)²)(N·Σy² − (Σy)²))` of the `N` pairs `(x, y)` of
+/// degrees at the tail and the head of each orientation of each edge of
+/// [`simple_adjacency`]. The pairs are symmetric, so the two factors under the root are
+/// equal and the root is exact. Returns `None` where the correlation divides by zero.
+///
+/// It computes in plain `i128`, which no graph small enough for an oracle overflows.
+pub fn degree_assortativity(graph: &Graph) -> Option<Ratio> {
+    let adjacency = simple_adjacency(graph);
+    let degree = |node: usize| adjacency[node].len() as i128;
+    let pairs: Vec<(i128, i128)> = (adjacency.iter().enumerate())
+        .flat_map(|(tail, heads)| heads.keys().map(move |head| (tail, head.index())))
+        .map(|(tail, head)| (degree(tail), degree(head)))
+        .collect();
+    let count = pairs.len() as i128;
+    let sum_x: i128 = pairs.iter().map(|&(x, _)| x).sum();
+    let sum_y: i128 = pairs.iter().map(|&(_, y)| y).sum();
+    let sum_xy: i128 = pairs.iter().map(|&(x, y)| x * y).sum();
+    let sum_xx: i128 = pairs.iter().map(|&(x, _)| x * x).sum();
+    Ratio::new(count * sum_xy - sum_x * sum_y, count * sum_xx - sum_x * sum_x)
 }
 
 /// The reason the oracle gave no answer.

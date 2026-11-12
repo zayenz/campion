@@ -6,6 +6,11 @@ and compares the recorded value with a reference library's. It compares values, 
 edges, because the libraries break ties differently. Every weight is an integer, so
 NetworkX's matching and SciPy's assignment are exact on these instances.
 
+It then runs `campion graph statistics <file> --json` once on each distinct `p edge`
+instance, and compares the degrees, the histogram, their extremes and mean, and the
+degree assortativity with NetworkX's on the simple graph. The assortativity is exact on
+Campion's side and a float on NetworkX's, so those two agree within a relative 1e-9.
+
 Usage: python crosscheck.py CAMPION CAMPION_BENCH. `just crosscheck` runs it with the
 optional `crosscheck` dependency group. It exits with 1 on any mismatch. It reaches
 every instance, and NetworkX's general matching takes most of the time, about five
@@ -13,11 +18,14 @@ minutes on the largest Edmonds instance.
 """
 
 import json
+import math
 import subprocess
 import sys
 import time
 import tomllib
+import warnings
 from collections.abc import Callable, Iterator
+from fractions import Fraction
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -52,6 +60,15 @@ def read_dimacs(path: Path) -> tuple[int, list[Edge], list[tuple[int, str]]]:
         elif fields[0] == "n":
             designators.append((int(fields[1]), fields[2] if len(fields) > 2 else ""))
     return nodes, edges, designators
+
+
+def problem(path: Path) -> str:
+    """Returns the problem that the file's `p` line names, such as `edge`."""
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if fields and fields[0] == "p":
+            return fields[1]
+    raise ValueError(f"{path} has no p line")
 
 
 def finite(edges: list[Edge]) -> list[Edge]:
@@ -200,13 +217,67 @@ def arborescence(path: Path) -> int:
     return int(nx.minimum_spanning_arborescence(graph).size(weight="weight"))
 
 
-def campion(binary: str, problem: str, path: Path, *flags: str) -> dict[str, Any]:
-    """Runs a graph command and returns its run record, which is infeasible on exit code 3."""
+def unweighted_simple_graph(path: Path) -> Any:
+    """Returns the file's graph without self-loops or parallel edges, ignoring weights."""
+    nodes, edges, _ = read_dimacs(path)
+    graph = nx.Graph()
+    graph.add_nodes_from(range(1, nodes + 1))
+    graph.add_edges_from((u, v) for u, v, _ in edges if u != v)
+    return graph
+
+
+def degree_statistics(path: Path) -> dict[str, Any]:
+    """Returns NetworkX's degrees, histogram and assortativity of the simple graph, with
+    the extremes and exact mean of the degrees. The assortativity is NaN where it is
+    undefined, as on a regular graph."""
+    graph = unweighted_simple_graph(path)
+    degrees = [graph.degree(v) for v in sorted(graph)]
+    with warnings.catch_warnings(), np.errstate(divide="ignore", invalid="ignore"):
+        # NetworkX warns as it divides by zero on a regular graph.
+        warnings.simplefilter("ignore", RuntimeWarning)
+        assortativity = float(nx.degree_assortativity_coefficient(graph))
+    return {
+        "degrees": degrees,
+        "histogram": nx.degree_histogram(graph),
+        "minimum": min(degrees, default=None),
+        "maximum": max(degrees, default=None),
+        "mean": Fraction(sum(degrees), len(degrees)) if degrees else None,
+        "assortativity": assortativity,
+    }
+
+
+def exact(ratio: dict[str, int] | None) -> Fraction | None:
+    return Fraction(ratio["numerator"], ratio["denominator"]) if ratio else None
+
+
+def statistics_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields (what, Campion's value, NetworkX's value) for one `p edge` instance. An
+    undefined assortativity is NaN on both sides."""
+    ours = campion(binary, "statistics", path)
+    theirs = degree_statistics(path)
+    for what in ("degrees", "histogram", "minimum", "maximum"):
+        yield what, ours[what], theirs[what]
+    yield "mean", exact(ours["mean"]), theirs["mean"]
+    assortativity = exact(ours["assortativity"])
+    yield "assortativity", math.nan if assortativity is None else float(assortativity), theirs["assortativity"]
+
+
+def agree(ours: Any, theirs: Any) -> bool:
+    """Compares exactly, except that floats agree within a relative 1e-9, or both NaN."""
+    if isinstance(theirs, float):
+        both_undefined = math.isnan(ours) and math.isnan(theirs)
+        return both_undefined or math.isclose(ours, theirs, rel_tol=1e-9, abs_tol=1e-12)
+    return ours == theirs
+
+
+def campion(binary: str, command: str, path: Path, *flags: str) -> dict[str, Any]:
+    """Runs a graph command with `--json` and returns what it prints: a run record, which
+    is infeasible on exit code 3, or the values of `statistics`."""
     result = subprocess.run(
-        [binary, "graph", problem, str(path), "--json", *flags], check=False, capture_output=True, text=True
+        [binary, "graph", command, str(path), "--json", *flags], check=False, capture_output=True, text=True
     )
     if result.returncode not in (0, 3):
-        raise RuntimeError(f"campion graph {problem} {path} failed: {result.stderr.strip()}")
+        raise RuntimeError(f"campion graph {command} {path} failed: {result.stderr.strip()}")
     return json.loads(result.stdout)
 
 
@@ -253,7 +324,21 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
 
 
 def summary(value: object) -> str:
-    return f"{len(value)} labels" if isinstance(value, list) else str(value)
+    return f"{len(value)} values" if isinstance(value, list) else str(value)
+
+
+def report(section: str, name: str, results: Iterator[tuple[str, Any, Any]]) -> int:
+    """Prints a line per result of one instance and returns the number of mismatches."""
+    mismatches = 0
+    start = time.perf_counter()
+    for what, ours, theirs in results:
+        agrees = agree(ours, theirs)
+        mismatches += not agrees
+        value = summary(ours) if agrees else f"{summary(ours)} != {summary(theirs)}"
+        seconds = time.perf_counter() - start
+        verdict = "ok" if agrees else "MISMATCH"
+        print(f"{verdict:8} {section:22} {name:30} {what:18} {value} ({seconds:.1f}s)", flush=True)
+    return mismatches
 
 
 def main(binary: str, bench: str) -> int:
@@ -261,6 +346,7 @@ def main(binary: str, bench: str) -> int:
     manifests = sorted(Path("benchmarks").glob("graph-*.toml"))
     if not manifests:
         raise SystemExit("no benchmarks/graph-*.toml manifests to compare")
+    edge_instances: dict[Path, str] = {}
     for manifest in manifests:
         spec = tomllib.loads(manifest.read_text())
         if not spec.get("instance"):
@@ -270,16 +356,11 @@ def main(binary: str, bench: str) -> int:
             # campion-bench materialises instances only as it runs them.
             subprocess.run([bench, str(manifest)], check=True, stdout=subprocess.DEVNULL)
         for entry, path in zip(spec["instance"], paths, strict=True):
-            start = time.perf_counter()
-            for what, ours, theirs in checks(binary, spec["solver"], path):
-                agrees = ours == theirs
-                mismatches += not agrees
-                value = summary(ours) if agrees else f"{summary(ours)} != {summary(theirs)}"
-                seconds = time.perf_counter() - start
-                verdict = "ok" if agrees else "MISMATCH"
-                print(
-                    f"{verdict:8} {manifest.stem:22} {entry['name']:30} {what:18} {value} ({seconds:.1f}s)", flush=True
-                )
+            mismatches += report(manifest.stem, entry["name"], checks(binary, spec["solver"], path))
+            if problem(path) == "edge":
+                edge_instances.setdefault(path, entry["name"])
+    for path, name in edge_instances.items():
+        mismatches += report("graph-statistics", name, statistics_checks(binary, path))
     print(f"{mismatches} mismatches")
     return 1 if mismatches else 0
 

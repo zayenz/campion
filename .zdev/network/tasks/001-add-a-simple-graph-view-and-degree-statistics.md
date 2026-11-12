@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-001"
 key = "simple-view"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -26,14 +26,24 @@ This is the area's first task, and every later measure builds on its view. Read 
 
 ## Done when
 
-- [ ] The view of a graph or digraph with self-loops and parallel edges holds each distinct neighbour pair once and no loop, in sorted order, and maps each pair to its input edge ids; tests compare it with a brute-force construction on small generated multigraphs.
-- [ ] Degree sequence, histogram, minimum, maximum and mean degree (the mean as an exact rational) agree with a brute-force oracle, for a `Graph` and for the in- and out-degrees of a `Digraph`, including inputs with loops and parallel edges.
-- [ ] Degree assortativity of a `Graph` is an exact rational with `i128` numerator and denominator and an f64 convenience, agrees with an oracle written from the definition, and reports the undefined case (a zero denominator, as on a regular graph) and `i128` overflow as errors.
-- [ ] A property test shows that relabelling nodes permutes the per-node results and leaves the summary values unchanged, exactly.
-- [ ] Rustdoc on the view states the multigraph semantics the brief settles.
-- [ ] `campion graph statistics` works on a `p edge` file, and `just crosscheck` compares its degree statistics and assortativity with NetworkX, with no mismatch.
+- [x] The view of a graph or digraph with self-loops and parallel edges holds each distinct neighbour pair once and no loop, in sorted order, and maps each pair to its input edge ids; tests compare it with a brute-force construction on small generated multigraphs.
+- [x] Degree sequence, histogram, minimum, maximum and mean degree (the mean as an exact rational) agree with a brute-force oracle, for a `Graph` and for the in- and out-degrees of a `Digraph`, including inputs with loops and parallel edges.
+- [x] Degree assortativity of a `Graph` is an exact rational with `i128` numerator and denominator and an f64 convenience, agrees with an oracle written from the definition, and reports the undefined case (a zero denominator, as on a regular graph) and `i128` overflow as errors.
+- [x] A property test shows that relabelling nodes permutes the per-node results and leaves the summary values unchanged, exactly.
+- [x] Rustdoc on the view states the multigraph semantics the brief settles.
+- [x] `campion graph statistics` works on a `p edge` file, and `just crosscheck` compares its degree statistics and assortativity with NetworkX, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just crosscheck`.
+
+## Result
+
+campion-graph gains SimpleGraph and SimpleDigraph deduplicated adjacency views with edge-id mapping, degree statistics with exact Ratio means, exact degree assortativity with Undefined and Overflow errors, and a campion graph statistics command cross-checked against NetworkX.
+
+Validation:
+
+- just rust exits 0 (fmt check, clippy -D warnings, workspace tests, rustdoc -D warnings).
+- just crosscheck exits 0 with 108 graph-statistics comparisons and 0 mismatches.
+- ruff format --check and ruff check pass on benchmarks/crosscheck.py.
