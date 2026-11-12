@@ -40,6 +40,12 @@
 //! claimed forests. A forest is its own certificate, so the checker needs nothing
 //! else, and it rejects a forest that is not minimum. It accepts any minimum
 //! forest, not only the one the tie rule picks.
+//!
+//! # Related trees
+//!
+//! [`minimum_one_tree`] builds the 1-tree of the Held-Karp bound on Kruskal's
+//! algorithm, with the same weight rules. [`random_spanning_tree`] ignores weights
+//! and draws a spanning tree uniformly at random, by Wilson's algorithm.
 
 use std::cmp::Ordering;
 use std::error::Error;
@@ -51,11 +57,15 @@ use crate::{EdgeId, Graph, UnionFind};
 
 mod check;
 mod filter_kruskal;
+mod one_tree;
 mod prim;
+mod wilson;
 
 pub use check::Violation;
 pub use filter_kruskal::filter_kruskal;
+pub use one_tree::{OneTree, OneTreeError, minimum_one_tree};
 pub use prim::{DenseForestError, ParentForest, dense_prim, prim};
+pub use wilson::{DisconnectedGraph, random_spanning_tree};
 
 /// A minimum spanning forest.
 #[derive(Debug, Clone, PartialEq)]

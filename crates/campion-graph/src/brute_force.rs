@@ -26,8 +26,8 @@ use crate::spanning::{Forest, ForestError, Instance, checked_total};
 use crate::{Digraph, EdgeId, Graph, NodeId, Sides, arborescence, components, cut, flow};
 
 /// The most candidate edges an oracle agrees to enumerate. For
-/// [`minimum_spanning_forest`], [`maximum_weight_matching`] and
-/// [`maximum_cardinality_matching`] a candidate is an edge that is neither a self-loop
+/// [`minimum_spanning_forest`], [`minimum_one_tree_weight`], [`maximum_weight_matching`]
+/// and [`maximum_cardinality_matching`] a candidate is an edge that is neither a self-loop
 /// nor infinite, for [`maximum_matching_size`] an edge that is not a
 /// self-loop, and for [`simple_cycles`] any edge.
 pub const MAX_EDGES: usize = 24;
@@ -115,6 +115,64 @@ fn advance(positions: &mut [usize], candidates: usize) -> bool {
         *position = first + offset;
     }
     true
+}
+
+/// Finds the weight of a minimum 1-tree of `graph` for `special`, with the meaning of
+/// [`spanning::minimum_one_tree`](crate::spanning::minimum_one_tree), by trying every
+/// set of as many candidate edges as `graph` has nodes. A set is a 1-tree when exactly
+/// two of its edges meet `special` and the others have no cycle. Returns `None` if no
+/// set is.
+///
+/// As in [`minimum_spanning_forest`], every candidate is summed before the search, and
+/// [`ForestError::Overflow`] reports a sum that overflows.
+///
+/// Returns [`BruteForceError::TooManyEdges`] without searching if there are more than
+/// [`MAX_EDGES`] candidates. Panics if `special` is not a node of `graph`.
+pub fn minimum_one_tree_weight<C: Cost>(
+    graph: &Graph,
+    weights: &[C],
+    special: NodeId,
+) -> Result<Option<C>, BruteForceError> {
+    assert!(
+        special.index() < graph.node_count() as usize,
+        "the special node is in the graph"
+    );
+    let instance = Instance::new(graph, weights)?;
+    let candidates = instance.candidates();
+    if candidates.len() > MAX_EDGES {
+        return Err(BruteForceError::TooManyEdges {
+            edges: candidates.len(),
+        });
+    }
+    let costs: Vec<C> = candidates.iter().map(|edge| weights[edge.index()]).collect();
+    checked_total(costs.iter().copied()).ok_or(ForestError::Overflow)?;
+    let size = graph.node_count() as usize;
+    if candidates.len() < size {
+        return Ok(None);
+    }
+
+    let meets_special: Vec<bool> = candidates
+        .iter()
+        .map(|&edge| graph.ends(edge).contains(&special))
+        .collect();
+    let ends = CompactEnds::new(graph, &candidates);
+    let mut positions: Vec<usize> = (0..size).collect();
+    let mut lowest: Option<C> = None;
+    loop {
+        let (at_special, others): (Vec<usize>, Vec<usize>) =
+            positions.iter().partition(|&&position| meets_special[position]);
+        if at_special.len() == 2 && ends.is_forest(&others) {
+            let total = positions
+                .iter()
+                .fold(C::ZERO, |sum, &position| sum.plus(costs[position]));
+            if lowest.is_none_or(|lowest| total < lowest) {
+                lowest = Some(total);
+            }
+        }
+        if !advance(&mut positions, candidates.len()) {
+            return Ok(lowest);
+        }
+    }
 }
 
 /// Finds the size of a maximum matching of `graph`, which need not be bipartite,

@@ -36,6 +36,7 @@ use std::fmt::{self, Display, Formatter};
 use std::ops::RangeInclusive;
 
 use crate::builder::MAX_EDGES;
+use crate::random::SplitMix64;
 use crate::{Digraph, Graph, NodeId, Sides};
 
 const EDGE_LIMIT: u64 = MAX_EDGES as u64;
@@ -571,34 +572,7 @@ fn distinct_indices(universe: u64, count: u32, seed: u64) -> Result<BTreeSet<u64
     Ok(indices)
 }
 
-/// The SplitMix64 generator of Steele, Lea and Flood (OOPSLA 2014).
-struct SplitMix64 {
-    state: u64,
-}
-
 impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut mixed = self.state;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
-    }
-
-    /// Returns a value below `bound`, which must not be zero, without bias.
-    /// Bounds here reach past 2^63, where a plain modulo would make low values
-    /// twice as likely, so draws under `2^64 % bound` are thrown away. At most
-    /// half of all draws are, and the stream holds every value, so this ends.
-    fn below(&mut self, bound: u64) -> u64 {
-        let first_accepted = bound.wrapping_neg() % bound;
-        loop {
-            let draw = self.next();
-            if draw >= first_accepted {
-                return draw % bound;
-            }
-        }
-    }
-
     /// Returns a value from zero to `max`, without bias.
     fn at_most(&mut self, max: u64) -> u64 {
         match max.checked_add(1) {

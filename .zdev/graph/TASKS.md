@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 16
+- Ready: 15
 - Blocked: 25
-- Done: 48
+- Done: 49
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@
 | [graph-083](tasks/083-add-a-greedy-feedback-arc-set.md) | Add a greedy feedback arc set | done | — |
 | [graph-084](tasks/084-add-k-best-spanning-trees.md) | Add k-best spanning trees | ready | — |
 | [graph-085](tasks/085-add-k-best-arborescences.md) | Add k-best arborescences | ready | — |
-| [graph-086](tasks/086-add-the-1-tree-and-wilson-s-random-spanning-tree.md) | Add the 1-tree and Wilson's random spanning tree | ready | — |
+| [graph-086](tasks/086-add-the-1-tree-and-wilson-s-random-spanning-tree.md) | Add the 1-tree and Wilson's random spanning tree | done | — |
 | [graph-087](tasks/087-add-lowest-common-ancestors-and-tree-isomorphism.md) | Add lowest common ancestors and tree isomorphism | ready | — |
 | [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add treewidth lower bounds | blocked | graph-041, graph-044 |
 | [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | ready | — |

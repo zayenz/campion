@@ -69,6 +69,8 @@
 //!
 //! [`spanning::filter_kruskal`] and [`spanning::prim`] return the same edges, and
 //! [`spanning::dense_prim`] serves complete graphs given as a cost matrix.
+//! [`spanning::minimum_one_tree`] gives the 1-tree of the Held-Karp bound, and
+//! [`spanning::random_spanning_tree`] a uniformly random spanning tree.
 //!
 //! [`matching::maximum_bipartite_matching`] runs Hopcroft-Karp on a graph split
 //! by [`Sides`], and returns a König cover that proves its matching maximum.
@@ -339,6 +341,7 @@ mod ids;
 mod layout;
 mod mask;
 pub mod matching;
+mod random;
 mod rollback_union_find;
 #[cfg(feature = "runner")]
 pub mod runner;
