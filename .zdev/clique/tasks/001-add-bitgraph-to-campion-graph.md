@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-001"
 key = "bitgraph"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 blocked_by = []
@@ -24,9 +24,18 @@ The brief introduces the bitset graph here, as `campion-graph`'s `BitGraph`, bec
 
 ## Done when
 
-- [ ] `BitGraph` builds from a `Graph`, documents how it treats parallel edges and self-loops, and answers adjacency, degree and neighbourhood-intersection queries over word-sized bitsets.
-- [ ] Tests on generated graphs show its adjacency equals the `Graph`'s simple view, an induced subgraph equals the restriction with ids mapped back, and the complement holds exactly the missing non-loop pairs, so complementing twice gives the original.
+- [x] `BitGraph` builds from a `Graph`, documents how it treats parallel edges and self-loops, and answers adjacency, degree and neighbourhood-intersection queries over word-sized bitsets.
+- [x] Tests on generated graphs show its adjacency equals the `Graph`'s simple view, an induced subgraph equals the restriction with ids mapped back, and the complement holds exactly the missing non-loop pairs, so complementing twice gives the original.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added BitGraph to campion-graph: a u64-word adjacency-row view built from Graph via From<&Graph> (parallel edges collapse, self-loops dropped) with adjacency, degree, neighbourhood, set intersection, induced subgraphs mapping back to original ids, and complement.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests, rustdoc -D warnings)
+- All 7 bit_graph tests passed, including property tests on multigraphs up to 140 nodes

@@ -321,6 +321,9 @@
 //! [`degree`] computes exact degree statistics and degree assortativity on them, with
 //! ratios as an exact [`Ratio`].
 //!
+//! [`BitGraph`] keeps a simple graph as one adjacency bitset row per node, for algorithms
+//! that intersect neighbourhoods, and gives its induced subgraphs and complement.
+//!
 //! [`degeneracy::core_decomposition`] finds every node's core number and a degeneracy order
 //! of a [`Graph`] by Batagelj and Zaveršnik's peeling, and [`degeneracy::Instance`] proves
 //! them correct:
@@ -352,6 +355,7 @@ pub mod arborescence;
 pub mod assignment;
 pub mod biconnectivity;
 mod bipartite;
+mod bit_graph;
 pub mod brute_force;
 mod builder;
 pub mod closure;
@@ -392,6 +396,7 @@ mod union_find;
 pub mod vertex_cover;
 
 pub use bipartite::{OddCycle, Sides, SidesError, two_colour};
+pub use bit_graph::{BitGraph, InducedSubgraph};
 pub use builder::{GraphBuilder, GraphError};
 pub use cycle_basis::fundamental_cycles;
 pub use digraph::Digraph;

@@ -3,13 +3,13 @@
 # Tasks: clique
 
 - Total: 11
-- Ready: 1
+- Ready: 0
 - Blocked: 8
-- Done: 2
+- Done: 3
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
-| [clique-001](tasks/001-add-bitgraph-to-campion-graph.md) | Add BitGraph to campion-graph | ready | — |
+| [clique-001](tasks/001-add-bitgraph-to-campion-graph.md) | Add BitGraph to campion-graph | done | — |
 | [clique-002](tasks/002-add-campion-clique-with-its-model-checker-and-oracle.md) | Add campion-clique with its model, checker and oracle | done | — |
 | [clique-003](tasks/003-read-dimacs-p-col-and-pace-2019-vertex-cover-files.md) | Read DIMACS p col and PACE 2019 vertex cover files | blocked | clique-002, graph-045 (graph: open) |
 | [clique-004](tasks/004-add-rup-pol-and-red-writers-to-campion-proof.md) | Add rup, pol and red writers to campion-proof | done | pbqp-050 (pbqp: done) |
