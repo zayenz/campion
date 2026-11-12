@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-039"
 key = "rollback-union-find"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,9 +21,17 @@ Stage G8 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11); t
 
 ## Done when
 
-- [ ] A differential test agrees with a fresh `UnionFind` built from the surviving unions, on every pair of nodes, after random interleavings of unions, marks and rollbacks.
-- [ ] Rolling back to a mark restores exactly the sets at that mark, including with nested marks.
+- [x] A differential test agrees with a fresh `UnionFind` built from the surviving unions, on every pair of nodes, after random interleavings of unions, marks and rollbacks.
+- [x] Rolling back to a mark restores exactly the sets at that mark, including with nested marks.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added RollbackUnionFind with mark/rollback (union by size, no path compression) next to UnionFind, re-exported from campion-graph, with a property test comparing nested rollbacks against rebuilt UnionFind sets.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests including rollback_agrees_with_rebuilding and doc test, rustdoc -D warnings)

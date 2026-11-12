@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 23
+- Ready: 22
 - Blocked: 28
-- Done: 38
+- Done: 39
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -47,7 +47,7 @@
 | [graph-036](tasks/036-rewrite-the-weighted-blossom-from-a-specification.md) | Rewrite the weighted blossom from a specification | done | graph-022 |
 | [graph-037](tasks/037-add-a-depth-first-search-event-visitor.md) | Add a depth-first search event visitor | done | — |
 | [graph-038](tasks/038-add-bridges-cut-vertices-and-biconnected-components.md) | Add bridges, cut vertices and biconnected components | ready | graph-037 |
-| [graph-039](tasks/039-add-a-union-find-with-rollback.md) | Add a union-find with rollback | ready | — |
+| [graph-039](tasks/039-add-a-union-find-with-rollback.md) | Add a union-find with rollback | done | — |
 | [graph-040](tasks/040-add-k-tree-chordal-and-series-parallel-generators.md) | Add k-tree, chordal and series-parallel generators | ready | — |
 | [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | blocked | graph-040 |
 | [graph-042](tasks/042-add-greedy-colourings.md) | Add greedy colourings | blocked | graph-041 |

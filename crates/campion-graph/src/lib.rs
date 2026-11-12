@@ -280,7 +280,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`UnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
+//! [`UnionFind`], [`RollbackUnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
 //! The default `formats` feature adds [`formats`], which reads and writes the
@@ -307,6 +307,7 @@ mod ids;
 mod layout;
 mod mask;
 pub mod matching;
+mod rollback_union_find;
 #[cfg(feature = "runner")]
 pub mod runner;
 pub mod scc;
@@ -322,6 +323,7 @@ pub use graph::Graph;
 pub use heap::FourAryHeap;
 pub use ids::{ArcId, EdgeId, NodeId};
 pub use mask::{Mask, View, ViewError};
+pub use rollback_union_find::{Mark, RollbackUnionFind};
 pub use traversal::{
     Bfs, Components, Dfs, DfsEvent, Parent, bfs, components, dfs, dfs_visit, directed_bfs, directed_dfs,
     directed_dfs_visit,
