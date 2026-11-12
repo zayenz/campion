@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-037"
 key = "dfs-events"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,12 +25,20 @@ Stage G8 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11) st
 
 ## Done when
 
-- [ ] On generated graphs and digraphs, the discovery order and tree arcs the visitor reports equal the `order` and `parents` of `dfs` and `directed_dfs`.
-- [ ] A test classifies every arc independently from discovery and finish times and agrees with the reported events: each edge of a `Graph` and each arc of a `Digraph` is reported once, back arcs reach a node on the current path, and each node finishes after its descendants.
-- [ ] A parallel edge of a `Graph` is reported as a back arc.
-- [ ] A visitor that asks to stop ends the search at once, and no later event is reported.
-- [ ] A path of a million nodes is searched without overflowing the stack.
+- [x] On generated graphs and digraphs, the discovery order and tree arcs the visitor reports equal the `order` and `parents` of `dfs` and `directed_dfs`.
+- [x] A test classifies every arc independently from discovery and finish times and agrees with the reported events: each edge of a `Graph` and each arc of a `Digraph` is reported once, back arcs reach a node on the current path, and each node finishes after its descendants.
+- [x] A parallel edge of a `Graph` is reported as a back arc.
+- [x] A visitor that asks to stop ends the search at once, and no later event is reported.
+- [x] A path of a million nodes is searched without overflowing the stack.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added dfs_visit and directed_dfs_visit, which report DfsEvent discover, tree, back, forward, cross and finish events in DFS order, can stop early, and now underlie dfs and directed_dfs.
+
+Validation:
+
+- just rust passed (fmt check, Clippy -D warnings, workspace tests and docs); cargo test -p campion-graph --test traversal passed 28 of 28.

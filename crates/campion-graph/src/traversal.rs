@@ -1,3 +1,6 @@
+use std::convert::Infallible;
+use std::ops::ControlFlow;
+
 use crate::{ArcId, Digraph, Graph, NodeId};
 
 /// How a traversal first reached a node.
@@ -30,6 +33,35 @@ pub struct Dfs {
     pub order: Vec<NodeId>,
     /// Each node's parent, or `None` for the source and unreached nodes.
     pub parents: Vec<Option<Parent>>,
+}
+
+/// A step of a depth-first search, as [`dfs_visit`] and [`directed_dfs_visit`]
+/// report it.
+///
+/// Each node is discovered once, and finishes once after all its descendants.
+/// Every arc the search examines is reported once as a tree, back, forward or
+/// cross arc, just after the discovery of its tail and before its tail
+/// finishes; a tree arc is reported just before its head is discovered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DfsEvent {
+    /// The search reached this node for the first time.
+    Discover(NodeId),
+    /// The search follows this arc to its undiscovered head.
+    Tree(ArcId),
+    /// This arc leads to a node on the current path: the tail itself or one of
+    /// its ancestors.
+    Back(ArcId),
+    /// This arc of a [`Digraph`] leads to a finished descendant of its tail.
+    Forward(ArcId),
+    /// This arc of a [`Digraph`] leads to a finished node that is not a
+    /// descendant of its tail.
+    Cross(ArcId),
+    /// The search has examined every arc of `node` and leaves it.
+    Finish {
+        node: NodeId,
+        /// The tree arc that discovered `node`, or `None` for a root.
+        entry: Option<ArcId>,
+    },
 }
 
 /// The connected components of a [`Graph`].
@@ -74,12 +106,9 @@ pub fn directed_bfs(graph: &Digraph, source: NodeId) -> Bfs {
 ///
 /// Panics if the graph has no node `source`.
 pub fn dfs(graph: &Graph, source: NodeId) -> Dfs {
-    depth_first(
-        graph.node_count(),
-        source,
-        |node| graph.arcs(node),
-        |arc| graph.head(arc),
-    )
+    let mut tree = Dfs::empty(graph.node_count());
+    let ControlFlow::Continue(()) = dfs_visit(graph, [source], |event| tree.record(event, |arc| graph.head(arc)));
+    tree
 }
 
 /// Searches `graph` depth-first from `source`, following out-arcs only and
@@ -88,12 +117,94 @@ pub fn dfs(graph: &Graph, source: NodeId) -> Dfs {
 ///
 /// Panics if the graph has no node `source`.
 pub fn directed_dfs(graph: &Digraph, source: NodeId) -> Dfs {
+    let mut tree = Dfs::empty(graph.node_count());
+    let ControlFlow::Continue(()) =
+        directed_dfs_visit(graph, [source], |event| tree.record(event, |arc| graph.head(arc)));
+    tree
+}
+
+/// Searches `graph` depth-first, starting from each of `roots` in turn that is
+/// not yet discovered, and reports each step to `visit`. Each node's arcs are
+/// taken in [`Graph::arcs`] order, and the search keeps its own stack, so a
+/// deep graph cannot overflow the thread's.
+///
+/// Every edge is reported once. The search skips only the reverse of the arc
+/// that entered a node, so a parallel edge to the parent is a [`DfsEvent::Back`]
+/// arc. A self-loop is a back arc too, reported by its forward arc. There are
+/// no forward or cross arcs. Pass every node in ascending order as `roots` to
+/// search the whole graph, restarting at the smallest undiscovered node.
+///
+/// The search stops as soon as `visit` returns [`ControlFlow::Break`], and
+/// returns that break; otherwise it returns [`ControlFlow::Continue`].
+///
+/// Panics if the graph has no node of `roots`.
+pub fn dfs_visit<B>(
+    graph: &Graph,
+    roots: impl IntoIterator<Item = NodeId>,
+    visit: impl FnMut(DfsEvent) -> ControlFlow<B>,
+) -> ControlFlow<B> {
     depth_first(
         graph.node_count(),
-        source,
+        roots,
+        Orientation::Undirected,
+        |node| graph.arcs(node),
+        |arc| graph.head(arc),
+        visit,
+    )
+}
+
+/// Searches `graph` depth-first along its out-arcs, starting from each of
+/// `roots` in turn that is not yet discovered, and reports each step to
+/// `visit`. Each node's out-arcs are taken in [`Digraph::out_arcs`] order, and
+/// the search keeps its own stack, so a deep graph cannot overflow the
+/// thread's.
+///
+/// Every arc is reported once; a self-loop is a [`DfsEvent::Back`] arc. Pass
+/// every node in ascending order as `roots` to search the whole graph,
+/// restarting at the smallest undiscovered node.
+///
+/// The search stops as soon as `visit` returns [`ControlFlow::Break`], and
+/// returns that break; otherwise it returns [`ControlFlow::Continue`].
+///
+/// Panics if the graph has no node of `roots`.
+pub fn directed_dfs_visit<B>(
+    graph: &Digraph,
+    roots: impl IntoIterator<Item = NodeId>,
+    visit: impl FnMut(DfsEvent) -> ControlFlow<B>,
+) -> ControlFlow<B> {
+    depth_first(
+        graph.node_count(),
+        roots,
+        Orientation::Directed,
         |node| graph.out_arcs(node),
         |arc| graph.head(arc),
+        visit,
     )
+}
+
+impl Dfs {
+    fn empty(node_count: u32) -> Self {
+        Self {
+            order: Vec::new(),
+            parents: vec![None; node_count as usize],
+        }
+    }
+
+    /// Adds a discovery or a tree arc to the search result; `head` gives the
+    /// node an arc points to.
+    fn record(&mut self, event: DfsEvent, head: impl Fn(ArcId) -> NodeId) -> ControlFlow<Infallible> {
+        match event {
+            DfsEvent::Discover(node) => self.order.push(node),
+            DfsEvent::Tree(arc) => {
+                self.parents[head(arc).index()] = Some(Parent {
+                    node: head(arc.rev()),
+                    arc,
+                });
+            }
+            DfsEvent::Back(_) | DfsEvent::Forward(_) | DfsEvent::Cross(_) | DfsEvent::Finish { .. } => {}
+        }
+        ControlFlow::Continue(())
+    }
 }
 
 /// Finds the connected components of `graph`. An isolated node is a component
@@ -161,32 +272,103 @@ fn breadth_first<'a>(
     Bfs { order, levels, parents }
 }
 
-fn depth_first<'a>(
+/// Whether a depth-first search runs over a [`Graph`] or a [`Digraph`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Orientation {
+    /// Each edge has an arc in both directions, and is reported once.
+    Undirected,
+    /// Each edge is a single out-arc of its tail.
+    Directed,
+}
+
+/// Where a node stands in a depth-first search.
+#[derive(Clone, Copy)]
+enum NodeState {
+    Undiscovered,
+    OnPath,
+    Finished {
+        /// The node's position in discovery order.
+        rank: u32,
+    },
+}
+
+/// A node on the current path of a depth-first search.
+struct PathStep<'a> {
+    node: NodeId,
+    /// The node's position in discovery order.
+    rank: u32,
+    /// The tree arc that discovered the node, or `None` for a root.
+    entry: Option<ArcId>,
+    /// The node's arcs the search has not followed yet.
+    untried: std::slice::Iter<'a, ArcId>,
+}
+
+/// Searches depth-first from each undiscovered node of `roots`, reporting each
+/// step to `visit` until it asks to stop. `out_arcs` and `head` describe the
+/// graph, and `orientation` says how to report its non-tree arcs.
+fn depth_first<'a, B>(
     node_count: u32,
-    source: NodeId,
+    roots: impl IntoIterator<Item = NodeId>,
+    orientation: Orientation,
     out_arcs: impl Fn(NodeId) -> &'a [ArcId],
     head: impl Fn(ArcId) -> NodeId,
-) -> Dfs {
-    let mut discovered = vec![false; node_count as usize];
-    let mut parents = vec![None; node_count as usize];
-    discovered[source.index()] = true;
-    let mut order = vec![source];
-    // The stack holds, for each node on the current path, the arcs it has not
-    // tried yet, so the search visits nodes as a recursive one would.
-    let mut untried_arcs = vec![out_arcs(source).iter()];
-    while let Some(untried) = untried_arcs.last_mut() {
-        let Some(&arc) = untried.find(|&&arc| !discovered[head(arc).index()]) else {
-            untried_arcs.pop();
-            continue;
-        };
-        let child = head(arc);
-        discovered[child.index()] = true;
-        parents[child.index()] = Some(Parent {
-            node: head(arc.rev()),
-            arc,
+    mut visit: impl FnMut(DfsEvent) -> ControlFlow<B>,
+) -> ControlFlow<B> {
+    let mut states = vec![NodeState::Undiscovered; node_count as usize];
+    // The path keeps, for each node on it, the arcs it has not tried yet, so
+    // the search visits nodes as a recursive one would.
+    let mut path: Vec<PathStep<'a>> = Vec::new();
+    let mut discovered = 0;
+    let mut discover = |node: NodeId, entry: Option<ArcId>, path: &mut Vec<PathStep<'a>>| {
+        path.push(PathStep {
+            node,
+            rank: discovered,
+            entry,
+            untried: out_arcs(node).iter(),
         });
-        order.push(child);
-        untried_arcs.push(out_arcs(child).iter());
+        discovered += 1;
+        DfsEvent::Discover(node)
+    };
+    for root in roots {
+        if !matches!(states[root.index()], NodeState::Undiscovered) {
+            continue;
+        }
+        states[root.index()] = NodeState::OnPath;
+        visit(discover(root, None, &mut path))?;
+        while let Some(step) = path.last_mut() {
+            let Some(&arc) = step.untried.next() else {
+                let PathStep { node, rank, entry, .. } = path.pop().expect("the path has a last step");
+                states[node.index()] = NodeState::Finished { rank };
+                visit(DfsEvent::Finish { node, entry })?;
+                continue;
+            };
+            let (tail, tail_rank, entry) = (step.node, step.rank, step.entry);
+            let target = head(arc);
+            match (states[target.index()], orientation) {
+                (NodeState::Undiscovered, _) => {
+                    visit(DfsEvent::Tree(arc))?;
+                    states[target.index()] = NodeState::OnPath;
+                    visit(discover(target, Some(arc), &mut path))?;
+                }
+                (NodeState::OnPath, Orientation::Directed) => visit(DfsEvent::Back(arc))?,
+                (NodeState::OnPath, Orientation::Undirected) => {
+                    // The entry edge is a tree edge, and a self-loop's arcs
+                    // are each other's reverse: report each edge once.
+                    let is_entry_edge = entry == Some(arc.rev());
+                    let is_second_loop_arc = target == tail && !arc.is_forward();
+                    if !is_entry_edge && !is_second_loop_arc {
+                        visit(DfsEvent::Back(arc))?;
+                    }
+                }
+                (NodeState::Finished { rank }, Orientation::Directed) if rank > tail_rank => {
+                    visit(DfsEvent::Forward(arc))?
+                }
+                (NodeState::Finished { .. }, Orientation::Directed) => visit(DfsEvent::Cross(arc))?,
+                // The finished descendant already reported this edge, as a
+                // tree arc or a back arc.
+                (NodeState::Finished { .. }, Orientation::Undirected) => {}
+            }
+        }
     }
-    Dfs { order, parents }
+    ControlFlow::Continue(())
 }

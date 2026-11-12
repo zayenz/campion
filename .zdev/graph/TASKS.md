@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 22
-- Blocked: 31
-- Done: 36
+- Ready: 24
+- Blocked: 28
+- Done: 37
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -45,8 +45,8 @@
 | [graph-034](tasks/034-reach-directed-algorithms-from-c.md) | Reach directed algorithms from C++ | done | graph-026, graph-030 |
 | [graph-035](tasks/035-cross-check-against-networkx-and-scipy.md) | Cross-check against NetworkX and SciPy | done | graph-009, graph-017, graph-023, graph-026 |
 | [graph-036](tasks/036-rewrite-the-weighted-blossom-from-a-specification.md) | Rewrite the weighted blossom from a specification | done | graph-022 |
-| [graph-037](tasks/037-add-a-depth-first-search-event-visitor.md) | Add a depth-first search event visitor | ready | — |
-| [graph-038](tasks/038-add-bridges-cut-vertices-and-biconnected-components.md) | Add bridges, cut vertices and biconnected components | blocked | graph-037 |
+| [graph-037](tasks/037-add-a-depth-first-search-event-visitor.md) | Add a depth-first search event visitor | done | — |
+| [graph-038](tasks/038-add-bridges-cut-vertices-and-biconnected-components.md) | Add bridges, cut vertices and biconnected components | ready | graph-037 |
 | [graph-039](tasks/039-add-a-union-find-with-rollback.md) | Add a union-find with rollback | ready | — |
 | [graph-040](tasks/040-add-k-tree-chordal-and-series-parallel-generators.md) | Add k-tree, chordal and series-parallel generators | ready | — |
 | [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | blocked | graph-040 |
@@ -58,7 +58,7 @@
 | [graph-047](tasks/047-promote-orders-colouring-and-decompositions-to-preview.md) | Promote orders, colouring and decompositions to preview | blocked | graph-041, graph-042, graph-043, graph-044 |
 | [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | blocked | graph-047 |
 | [graph-049](tasks/049-reach-orders-colouring-and-decompositions-from-c.md) | Reach orders, colouring and decompositions from C++ | blocked | graph-047 |
-| [graph-050](tasks/050-add-dominator-trees-with-a-low-high-certificate.md) | Add dominator trees with a low-high certificate | blocked | graph-037 |
+| [graph-050](tasks/050-add-dominator-trees-with-a-low-high-certificate.md) | Add dominator trees with a low-high certificate | ready | graph-037 |
 | [graph-051](tasks/051-solve-2-sat-over-strongly-connected-components.md) | Solve 2-SAT over strongly connected components | ready | — |
 | [graph-052](tasks/052-add-transitive-closure-and-reduction.md) | Add transitive closure and reduction | ready | — |
 | [graph-053](tasks/053-find-euler-trails-and-circuits.md) | Find Euler trails and circuits | ready | — |
@@ -80,7 +80,7 @@
 | [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | blocked | graph-066, graph-067, graph-068 |
 | [graph-070](tasks/070-reach-the-assignment-extensions-from-python.md) | Reach the assignment extensions from Python | blocked | graph-069 |
 | [graph-071](tasks/071-reach-the-assignment-extensions-from-c.md) | Reach the assignment extensions from C++ | blocked | graph-069 |
-| [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | blocked | graph-037 |
+| [graph-072](tasks/072-test-planarity-with-an-embedding-or-a-kuratowski-witness.md) | Test planarity with an embedding or a Kuratowski witness | ready | graph-037 |
 | [graph-073](tasks/073-enumerate-maximal-cliques.md) | Enumerate maximal cliques | blocked | graph-041 |
 | [graph-074](tasks/074-add-colour-refinement.md) | Add colour refinement | ready | — |
 | [graph-075](tasks/075-add-edge-colouring.md) | Add edge colouring | ready | — |

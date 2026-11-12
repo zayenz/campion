@@ -1,11 +1,12 @@
 //! The public behaviour of the searches, components and the bipartite test.
 
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 use std::thread;
 
 use campion_graph::{
-    ArcId, Components, Digraph, EdgeId, Graph, NodeId, Parent, Sides, SidesError, bfs, components, dfs, directed_bfs,
-    directed_dfs, two_colour,
+    ArcId, Components, DfsEvent, Digraph, EdgeId, Graph, NodeId, Parent, Sides, SidesError, bfs, components, dfs,
+    dfs_visit, directed_bfs, directed_dfs, directed_dfs_visit, two_colour,
 };
 use campion_testkit::property_config;
 use proptest::prelude::*;
@@ -95,6 +96,85 @@ fn a_search_from_an_unknown_node_panics() {
 
     assert!(std::panic::catch_unwind(|| bfs(&graph, node(1))).is_err());
     assert!(std::panic::catch_unwind(|| dfs(&graph, node(1))).is_err());
+}
+
+#[test]
+fn a_parallel_edge_to_the_parent_is_a_back_arc() {
+    // Edges: 0 = {0, 1}, 1 = {1, 0}, 2 = {1, 1}.
+    let graph = Graph::from_edges(2, &[0, 1, 1], &[1, 0, 1]).unwrap();
+
+    let events = graph_events(&graph, [node(0)]);
+
+    let arc = ArcId::new;
+    let finish = |id, entry| DfsEvent::Finish { node: node(id), entry };
+    assert_eq!(
+        events,
+        [
+            DfsEvent::Discover(node(0)),
+            DfsEvent::Tree(arc(0)),
+            DfsEvent::Discover(node(1)),
+            DfsEvent::Back(arc(2)),
+            DfsEvent::Back(arc(4)),
+            finish(1, Some(arc(0))),
+            finish(0, None),
+        ]
+    );
+}
+
+#[test]
+fn a_visitor_that_stops_sees_no_later_event() {
+    // A triangle 0, 1, 2 and a separate edge {3, 4}.
+    let graph = Graph::from_edges(5, &[0, 1, 2, 3], &[1, 2, 0, 4]).unwrap();
+    let digraph = Digraph::from_edges(5, &[0, 1, 2, 3], &[1, 2, 0, 4]).unwrap();
+    let all_nodes = || (0..5).map(NodeId::new);
+    let all_events = graph_events(&graph, all_nodes());
+    let all_directed_events = digraph_events(&digraph, all_nodes());
+
+    assert_stops_after_each_event(&all_events, |visit| dfs_visit(&graph, all_nodes(), visit));
+    assert_stops_after_each_event(&all_directed_events, |visit| {
+        directed_dfs_visit(&digraph, all_nodes(), visit)
+    });
+}
+
+/// Checks that `search`, whose full run reports `all_events`, stops after
+/// whichever event its visitor asks it to.
+fn assert_stops_after_each_event(
+    all_events: &[DfsEvent],
+    search: impl Fn(&mut dyn FnMut(DfsEvent) -> ControlFlow<usize>) -> ControlFlow<usize>,
+) {
+    for stop in 0..all_events.len() {
+        let mut seen = Vec::new();
+        let result = search(&mut |event| {
+            seen.push(event);
+            if seen.len() > stop {
+                ControlFlow::Break(stop)
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+        assert_eq!(result, ControlFlow::Break(stop));
+        assert_eq!(seen, all_events[..=stop]);
+    }
+}
+
+fn graph_events(graph: &Graph, roots: impl IntoIterator<Item = NodeId>) -> Vec<DfsEvent> {
+    let mut events = Vec::new();
+    let flow = dfs_visit(graph, roots, |event| {
+        events.push(event);
+        ControlFlow::<()>::Continue(())
+    });
+    assert_eq!(flow, ControlFlow::Continue(()));
+    events
+}
+
+fn digraph_events(graph: &Digraph, roots: impl IntoIterator<Item = NodeId>) -> Vec<DfsEvent> {
+    let mut events = Vec::new();
+    let flow = directed_dfs_visit(graph, roots, |event| {
+        events.push(event);
+        ControlFlow::<()>::Continue(())
+    });
+    assert_eq!(flow, ControlFlow::Continue(()));
+    events
 }
 
 /// Runs `search` on a thread whose stack is far too small for a recursive
@@ -366,6 +446,93 @@ fn check_parents(sources: &[u32], targets: &[u32], parents: &[Option<Parent>]) -
     Ok(())
 }
 
+/// The discovery order and parents that the events of a search from one
+/// source describe.
+fn tree_of_events(
+    node_count: u32,
+    sources: &[u32],
+    targets: &[u32],
+    events: &[DfsEvent],
+) -> (Vec<NodeId>, Vec<Option<Parent>>) {
+    let mut order = Vec::new();
+    let mut parents = vec![None; node_count as usize];
+    for &event in events {
+        match event {
+            DfsEvent::Discover(node) => order.push(node),
+            DfsEvent::Tree(arc) => {
+                let (tail, head) = arc_ends(sources, targets, arc);
+                parents[head as usize] = Some(Parent { node: node(tail), arc });
+            }
+            _ => {}
+        }
+    }
+    (order, parents)
+}
+
+/// Checks the events of a whole-graph search against the endpoint arrays.
+///
+/// It replays the events with a clock and the current path, and checks that
+/// every node is discovered and finished once, after its descendants, that
+/// each arc event leaves the node on top of the path, and that each arc's kind
+/// follows from its head's discovery and finish times at that moment. It
+/// returns the arcs reported, in order.
+fn check_events(
+    node_count: u32,
+    sources: &[u32],
+    targets: &[u32],
+    events: &[DfsEvent],
+) -> Result<Vec<ArcId>, TestCaseError> {
+    let mut discovered: Vec<Option<usize>> = vec![None; node_count as usize];
+    let mut finished: Vec<Option<usize>> = vec![None; node_count as usize];
+    let mut path: Vec<u32> = Vec::new();
+    let mut reported = Vec::new();
+    for (time, &event) in events.iter().enumerate() {
+        let arc = match event {
+            DfsEvent::Discover(node) => {
+                prop_assert_eq!(discovered[node.index()], None);
+                discovered[node.index()] = Some(time);
+                path.push(node.index() as u32);
+                continue;
+            }
+            DfsEvent::Finish { node, entry } => {
+                prop_assert_eq!(
+                    path.pop(),
+                    Some(node.index() as u32),
+                    "a node finishes after its descendants"
+                );
+                finished[node.index()] = Some(time);
+                match entry {
+                    Some(arc) => {
+                        let (tail, head) = arc_ends(sources, targets, arc);
+                        prop_assert_eq!(head as usize, node.index());
+                        prop_assert_eq!(path.last(), Some(&tail), "the entry arc leaves the parent");
+                    }
+                    None => prop_assert!(path.is_empty(), "only a root has no entry arc"),
+                }
+                continue;
+            }
+            DfsEvent::Tree(arc) | DfsEvent::Back(arc) | DfsEvent::Forward(arc) | DfsEvent::Cross(arc) => arc,
+        };
+        let (tail, head) = arc_ends(sources, targets, arc);
+        prop_assert_eq!(path.last(), Some(&tail), "an arc leaves the node on top of the path");
+        let tail_discovered = discovered[tail as usize].unwrap();
+        let expected = match (discovered[head as usize], finished[head as usize]) {
+            (None, _) => DfsEvent::Tree(arc),
+            (Some(_), None) => DfsEvent::Back(arc),
+            (Some(head_discovered), Some(_)) if head_discovered > tail_discovered => DfsEvent::Forward(arc),
+            (Some(_), Some(_)) => DfsEvent::Cross(arc),
+        };
+        prop_assert_eq!(event, expected);
+        if let DfsEvent::Tree(_) = event {
+            prop_assert_eq!(events.get(time + 1), Some(&DfsEvent::Discover(node(head))));
+        }
+        reported.push(arc);
+    }
+    prop_assert!(path.is_empty());
+    prop_assert!(finished.iter().all(Option::is_some), "every node is searched");
+    Ok(reported)
+}
+
 /// Sparse enough that bipartite graphs and long cycles both turn up.
 fn edge_arrays() -> impl Strategy<Value = (u32, Vec<u32>, Vec<u32>)> {
     (1..=10_u32).prop_flat_map(|node_count| {
@@ -416,6 +583,53 @@ proptest! {
                 prop_assert!(entry.arc.is_forward());
             }
         }
+    }
+
+    #[test]
+    fn visitors_report_the_order_and_parents_of_dfs((node_count, sources, targets) in edge_arrays()) {
+        let graph = Graph::from_edges(node_count, &sources, &targets).unwrap();
+        let digraph = Digraph::from_edges(node_count, &sources, &targets).unwrap();
+
+        for source in 0..node_count {
+            let search = dfs(&graph, node(source));
+            let events = graph_events(&graph, [node(source)]);
+            let (order, parents) = tree_of_events(node_count, &sources, &targets, &events);
+            prop_assert_eq!(order, search.order);
+            prop_assert_eq!(parents, search.parents);
+
+            let search = directed_dfs(&digraph, node(source));
+            let events = digraph_events(&digraph, [node(source)]);
+            let (order, parents) = tree_of_events(node_count, &sources, &targets, &events);
+            prop_assert_eq!(order, search.order);
+            prop_assert_eq!(parents, search.parents);
+        }
+    }
+
+    #[test]
+    fn a_graph_search_reports_every_edge_once_as_a_tree_or_back_arc((node_count, sources, targets) in edge_arrays()) {
+        let graph = Graph::from_edges(node_count, &sources, &targets).unwrap();
+
+        let events = graph_events(&graph, (0..node_count).map(NodeId::new));
+
+        let reported = check_events(node_count, &sources, &targets, &events)?;
+        let mut edges: Vec<u32> = reported.iter().map(|arc| arc.edge().index() as u32).collect();
+        edges.sort_unstable();
+        prop_assert_eq!(edges, (0..sources.len() as u32).collect::<Vec<_>>());
+        for event in events {
+            prop_assert!(!matches!(event, DfsEvent::Forward(_) | DfsEvent::Cross(_)));
+        }
+    }
+
+    #[test]
+    fn a_digraph_search_reports_every_arc_once((node_count, sources, targets) in edge_arrays()) {
+        let graph = Digraph::from_edges(node_count, &sources, &targets).unwrap();
+
+        let events = digraph_events(&graph, (0..node_count).map(NodeId::new));
+
+        let mut reported = check_events(node_count, &sources, &targets, &events)?;
+        reported.sort_unstable();
+        let arcs: Vec<ArcId> = (0..sources.len() as u32).map(|edge| ArcId::new(2 * edge)).collect();
+        prop_assert_eq!(reported, arcs);
     }
 
     #[test]

@@ -26,7 +26,9 @@
 //! ```
 //!
 //! [`bfs`] and [`dfs`] search a [`Graph`], and [`directed_bfs`] and
-//! [`directed_dfs`] search a [`Digraph`] along its out-arcs. [`components`]
+//! [`directed_dfs`] search a [`Digraph`] along its out-arcs. [`dfs_visit`] and
+//! [`directed_dfs_visit`] report each step of a depth-first search as a
+//! [`DfsEvent`], and stop when asked. [`components`]
 //! labels connected components, and [`two_colour`] returns [`Sides`] or an
 //! [`OddCycle`]:
 //!
@@ -315,5 +317,8 @@ pub use graph::Graph;
 pub use heap::FourAryHeap;
 pub use ids::{ArcId, EdgeId, NodeId};
 pub use mask::{Mask, View, ViewError};
-pub use traversal::{Bfs, Components, Dfs, Parent, bfs, components, dfs, directed_bfs, directed_dfs};
+pub use traversal::{
+    Bfs, Components, Dfs, DfsEvent, Parent, bfs, components, dfs, dfs_visit, directed_bfs, directed_dfs,
+    directed_dfs_visit,
+};
 pub use union_find::UnionFind;
