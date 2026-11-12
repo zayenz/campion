@@ -23,3 +23,8 @@ campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-proof = { path = "../campion-proof", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
+
+[dev-dependencies]
+# Turns on `generators` and `runner` for every test run, so that `just rust`
+# covers them.
+campion-flow = { path = ".", features = ["generators", "runner"] }

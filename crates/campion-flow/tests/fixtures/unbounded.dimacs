@@ -1,0 +1,9 @@
+c Node 1 sends 1 unit to node 2, and the infinite arcs between nodes 2 and 3 form
+c a cycle that earns a unit each time round.
+
+p min 3 3
+n 1 1
+n 2 -1
+a 1 2 0 1 1
+a 2 3 0 9223372036854775807 -2
+a 3 2 0 9223372036854775807 1

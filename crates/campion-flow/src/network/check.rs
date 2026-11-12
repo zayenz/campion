@@ -39,6 +39,17 @@ pub struct UnboundedCycle {
     pub cycle: Vec<EdgeId>,
 }
 
+/// The outcome of a solve, with the certificate that the matching check of [`Network`]
+/// confirms: [`check_optimal`](Network::check_optimal),
+/// [`check_infeasible`](Network::check_infeasible) or
+/// [`check_unbounded`](Network::check_unbounded).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FlowOutcome<C> {
+    Optimal(OptimalFlow<C>),
+    Infeasible(InfeasibleCut),
+    Unbounded(UnboundedCycle),
+}
+
 /// Confirms that a flow per edge is feasible, as [`Network::check_flow`] does, and
 /// returns its cost. This does not prove the flow optimal.
 impl<C: FlowCost> SolutionChecker for Network<C> {

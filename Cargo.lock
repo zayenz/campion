@@ -134,6 +134,7 @@ version = "0.0.0"
 dependencies = [
  "campion",
  "campion-clique",
+ "campion-flow",
  "campion-graph",
  "campion-path-search",
  "campion-pbqp",
@@ -215,6 +216,7 @@ name = "campion-flow"
 version = "0.0.0"
 dependencies = [
  "campion-core",
+ "campion-flow",
  "campion-graph",
  "campion-proof",
  "campion-runner",

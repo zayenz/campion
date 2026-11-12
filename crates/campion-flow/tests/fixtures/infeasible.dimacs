@@ -1,0 +1,6 @@
+c Node 2 demands 3 units, but its only arc carries at most 2.
+
+p min 2 1
+n 1 3
+n 2 -3
+a 1 2 0 2 1

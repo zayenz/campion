@@ -46,7 +46,8 @@ checked_modules!(
     campion_path_search::dijkstra,
     campion_path_search::floyd_warshall,
     campion_path_search::johnson,
-    campion_clique::brute_force
+    campion_clique::brute_force,
+    campion_flow::brute_force
 );
 
 #[derive(Deserialize)]

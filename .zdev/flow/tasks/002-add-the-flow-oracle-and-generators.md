@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-002"
 key = "oracle"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,10 +21,19 @@ The brief's "Boundaries and non-goals" allow cycle cancelling as the oracle only
 
 ## Done when
 
-- [ ] Every oracle result on small generated networks, whether optimal, infeasible or unbounded, passes the checker, and each of the three outcomes occurs in the generated set.
-- [ ] The generators are deterministic for a seed, and a NETGEN-like network has the requested node, arc, source and sink counts and is feasible.
-- [ ] `flow.brute_force` has an adapter that reads `p min` files and reports an unbounded network as the contract says, and an experimental entry in `algorithms.toml`; its module is checked in `crates/campion/tests/registry.rs`.
+- [x] Every oracle result on small generated networks, whether optimal, infeasible or unbounded, passes the checker, and each of the three outcomes occurs in the generated set.
+- [x] The generators are deterministic for a seed, and a NETGEN-like network has the requested node, arc, source and sink counts and is feasible.
+- [x] `flow.brute_force` has an adapter that reads `p min` files and reports an unbounded network as the contract says, and an experimental entry in `algorithms.toml`; its module is checked in `crates/campion/tests/registry.rs`.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion_flow::brute_force solves small networks by cycle cancelling with checker-accepted optimal, infeasible and unbounded certificates; seeded small and NETGEN-like generators sit behind the generators feature; flow.brute_force has a p min runner adapter that reports unbounded as an error and an experimental registry entry.
+
+Validation:
+
+- just rust passed, including tests, doctests and cargo doc with warnings as errors
+- Independent verification passed with no findings against snapshot W87698c70f16df9c8

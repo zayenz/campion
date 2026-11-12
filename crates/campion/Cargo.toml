@@ -25,6 +25,7 @@ campion-pbqp = { path = "../campion-pbqp", optional = true }
 # Turns on `clique` for every test run, so that `just rust` covers it.
 campion = { path = ".", features = ["clique"] }
 campion-clique = { path = "../campion-clique" }
+campion-flow = { path = "../campion-flow" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
 campion-pbqp = { path = "../campion-pbqp", default-features = false }

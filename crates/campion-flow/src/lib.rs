@@ -9,14 +9,22 @@
 //!
 //! - [`network`] holds the network, its range rule, the certificates and the checks.
 //! - [`FlowCost`] is the checked arithmetic of costs, on `i64` and `f64`.
+//! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //!
 //! The default `formats` feature converts a network to and from the DIMACS `p min`
-//! files that [`campion_graph::formats::min`] reads and writes.
+//! files that [`campion_graph::formats::min`] reads and writes. The `generators` feature
+//! adds seeded network generators, and the `runner` feature the `campion-runner`
+//! adapters.
 
+pub mod brute_force;
 mod cost;
+#[cfg(feature = "generators")]
+pub mod generators;
 pub mod network;
+#[cfg(feature = "runner")]
+pub mod runner;
 
 pub use cost::FlowCost;
 pub use network::{
-    Arc, INFINITE_CAPACITY, InfeasibleCut, Network, NetworkError, OptimalFlow, UnboundedCycle, Violation,
+    Arc, FlowOutcome, INFINITE_CAPACITY, InfeasibleCut, Network, NetworkError, OptimalFlow, UnboundedCycle, Violation,
 };

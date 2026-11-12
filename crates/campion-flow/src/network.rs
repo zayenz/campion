@@ -103,7 +103,7 @@ use crate::FlowCost;
 
 mod check;
 
-pub use check::{InfeasibleCut, OptimalFlow, UnboundedCycle, Violation};
+pub use check::{FlowOutcome, InfeasibleCut, OptimalFlow, UnboundedCycle, Violation};
 
 /// The capacity of an edge whose flow has no upper limit.
 pub const INFINITE_CAPACITY: i64 = i64::MAX;

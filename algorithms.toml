@@ -198,3 +198,10 @@ family = "clique"
 module = "campion_clique::brute_force"
 maturity = "experimental"
 source = "Exhaustive enumeration of all sets of nodes, written for Campion from the problem definition"
+
+[[algorithm]]
+id = "flow.brute_force"
+family = "flow"
+module = "campion_flow::brute_force"
+maturity = "experimental"
+source = "Cycle cancelling after a feasible flow by augmenting paths, written for Campion from Klein, A primal method for minimal cost flows, 1967"
