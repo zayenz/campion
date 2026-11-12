@@ -51,7 +51,8 @@ distinct points chosen uniformly at random; when n = k, the points themselves.
 ## Schedule
 
 - Epoch budget T may be fractional. Passes: `whole = floor(T)`,
-  `rem = round((T − whole)·n)`. With `whole = 0`, one pass of `rem` rows.
+  `rem = round((T − whole)·n)`, rounding halves to even as Python's `round`
+  does (n = 5, T = 0.5 gives 2 rows). With `whole = 0`, one pass of `rem` rows.
   Otherwise `whole − 1` full passes, then a pass of `rem` rows if `rem > 0`,
   then a final full pass. So T = 2.5 runs passes of n, n/2 and n rows. Each
   pass uses the first `rows` entries of a fresh permutation of all n points.
@@ -64,9 +65,10 @@ distinct points chosen uniformly at random; when n = k, the points themselves.
 ## Scaling laws (code constants)
 
 - Batch size, "throughput" law:
-  `B = 0.035134 · k^0.134749 · n^0.876473 · T^0.813344`, rounded to the nearest
-  power of two (ties round up; values ≤ 1 give 1), then capped at the nearest
-  power of two to n/2.
+  `B = 0.035134 · k^0.134749 · n^0.876473 · T^0.813344`, rounded to a power of
+  two: values ≤ 1 give 1; otherwise, with neighbouring powers `low ≤ v ≤ high`,
+  the result is `low` if `v/low < high/v` and `high` otherwise (the geometric
+  midpoint, ties up; 5.8 gives 8). Then capped at n/2 rounded the same way.
 - Batch size, "quality" law: the same with coefficient 0.00439175 (one eighth),
   rounded the same way, capped at ⌊n/2⌋.
 - In both cases B is finally clamped to [1, n]. The code's `auto` choice uses

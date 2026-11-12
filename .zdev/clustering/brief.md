@@ -61,8 +61,17 @@ Observable success:
 - **Arithmetic for k-means.** Coordinates, centroids and distance kernels use
   `T`. Cluster sums and every reported objective accumulate in `f64`, so an
   `f32` run on a million points does not lose its centroids to rounding. The
-  recorded cost is the sum of squared errors (SSE) as `f64`; the mean squared
-  error is SSE/n.
+  reported and recorded cost is the partition SSE as `f64`: the sum of squared
+  distances from each point to the mean of its cluster, recomputed from the
+  labels. The mean squared error is SSE/n. A result also carries the
+  algorithm's own trained centroids, which for mini-batch and e-means are not
+  the cluster means; wherever both appear, they are named apart. The
+  nearest-final-centroid SSE (each point to its nearest trained centroid) is a
+  different quantity, used only when comparing with other implementations.
+- **Labels for stochastic methods.** Mini-batch and e-means finish with one full
+  assignment pass of every point to the final centroids, so that every object
+  has a label even for a fractional epoch budget or an interrupted run. That
+  pass is reported apart from the training epochs.
 - **Clusterings.** A flat clustering is a label per object in `0..k`, plus
   noise for DBSCAN. A k-means result also carries its centroids; a k-medoids or
   k-center result carries its medoid or centre indices. A dendrogram is n − 1
@@ -102,16 +111,25 @@ Observable success:
     measuring it. Its scaling laws give B and α₀ by default; callers may set
     both, and small tests must.
   - Exact one-dimensional k-means: the O(k·n log n) divide-and-conquer DP of
-    Grønlund et al. (2017), after sorting. It reports `Optimal`.
+    Grønlund et al. (2017), after sorting. It reports `Optimal`. Segment costs
+    must be numerically stable: the raw `Σx² − (Σx)²/m` formula cancels badly
+    for large, close values, so centre the data or use compensated sums, and
+    document what `Optimal` means in floating point.
   - Lloyd, Hamerly, mini-batch and e-means report `Feasible`: they find local
     optima.
 - **k-medoids.** FasterPAM (Schubert and Rousseeuw 2021) with BUILD or random
   initialisation, over `Dissimilarity<C>` with exact `i64` costs. It reports
   `Feasible`.
-- **k-center.** Gonzalez's farthest-first traversal (1985). It also reports the
-  certificate that makes it a 2-approximation: the (k+1)-th chosen object is at
-  distance r from every chosen centre, so the k+1 objects are pairwise at least
-  r apart, and the optimum is at least r/2. The checker verifies that bound.
+- **k-center.** Gonzalez's farthest-first traversal (1985). The 2-approximation
+  and its certificate need the triangle inequality: the (k+1)-th chosen object
+  is at distance r from every chosen centre, so the k+1 objects are pairwise at
+  least r apart, and in a metric the optimum is at least r/2 (for `i64`,
+  ⌈r/2⌉). A `Dissimilarity` records whether it is known to be a metric: one
+  built from points with unrounded Euclidean distance, or from shortest-path
+  distances (pmed files), is; squared Euclidean, Euclidean rounded to integers
+  (rounding can break the triangle inequality) and caller-supplied matrices
+  are not, unless the caller declares it. Only a metric matrix gets the certified bound;
+  the checker verifies the certificate's pairwise distances.
 - **DBSCAN** (Ester et al. 1996): `eps` and `min_points` over a
   `Dissimilarity`, with range queries by scanning the matrix row.
 - **Linkage.** Single linkage by Prim's algorithm on the dense matrix, O(n²)
@@ -128,10 +146,14 @@ Observable success:
   default, runs k-means assignment and the matrix construction on rayon. Work
   is split into chunks of a fixed size that does not depend on the thread
   count, and partial sums are combined in chunk order, so the parallel and
-  serial builds give bit-identical results.
-- **Limits.** Iterative algorithms honour `Limits` (time limit, and an
-  iteration limit counted in iterations or batches) and report `Feasible` with
-  the current clustering when a limit stops them.
+  serial builds give bit-identical results. The serial code uses this chunked
+  reduction from the first k-means task, so adding the feature changes no
+  result.
+- **Limits.** `campion_core::Limits` has `time` and `nodes` only. Iterative
+  algorithms honour `Limits.time`; iteration and batch caps are part of each
+  algorithm's configuration and reach bench runs through the entry's
+  `options`. `Limits.nodes` is not reinterpreted as iterations. A stopped run
+  returns a valid, checker-accepted clustering with status `Feasible`.
 - **Formats.**
   - Points: whitespace-separated text, one point per line, through an Iris
     spec (Fränti's clustering benchmark files use this); and hand-written
@@ -142,6 +164,14 @@ Observable success:
     `i64` matrix. This makes `campion-clustering` depend on
     `campion-path-search`, which the architecture allows between families.
   - Clusterings: one label per line.
+- **Run parameters** (user decision, 2026-11-12). k, the seed, the
+  initialisation, DBSCAN's `eps` and `min_points` and similar settings are not
+  part of the data file, because public files cannot carry them. The command
+  takes them as options. A bench manifest entry takes them in an optional
+  `options` table, for example `options = { k = 15, seed = 1 }`. `campion-bench`
+  builds the adapter from it and the run record stores the options, so a
+  recorded run can be repeated. The table belongs to `campion-bench` and the
+  runner, not to clustering, so later families can use it.
 - **Solver ids.** `clustering.brute_force`, `clustering.kmeans_1d`,
   `clustering.lloyd`, `clustering.hamerly`, `clustering.minibatch`,
   `clustering.e_means`, `clustering.fasterpam`, `clustering.gonzalez`,
@@ -165,8 +195,19 @@ Observable success:
   mini-batch k-means, DBSCAN) and SciPy (linkage) comparisons on generated
   instances. k-means comparisons use fixed initial centroids, so Lloyd's
   iterates match exactly.
-- **Publishing.** The crate stays `publish = false` until its first algorithm
-  reaches preview.
+- **Python input** (user decision, 2026-11-12). The Python bindings take
+  points as NumPy arrays of shape (n, d), `float32` or `float64`, without
+  copying, through the `numpy` crate in `campion-python`. Dissimilarity
+  matrices come in as square NumPy arrays.
+- **Placement and maturity.** As `path-search-001` did for Dijkstra, the
+  classic algorithms live at their public module paths and enter
+  `algorithms.toml` when they land; until `promote`, the crate has
+  `publish = false` and the facade's `clustering` feature is off by default.
+  e-means alone lives in `experimental::`, behind the `experimental` feature,
+  and stays there after the others are promoted.
+- **Zero-copy input.** Solver entry points accept validated borrowed
+  row-major coordinates as well as owned `Points`, so the Python binding can
+  solve straight from a NumPy buffer.
 
 ## Open questions
 
@@ -177,9 +218,6 @@ Observable success:
   probably `campion-clustering` with `campion-network` reusing them. That
   changes another area's task, so it needs the user's decision before a task
   depends on it.
-- **Python input.** The Python bindings could accept NumPy arrays without
-  copying, which means adding the `numpy` crate to `campion-python`. Decide
-  when the binding task is drafted.
 
 ## Testing
 
