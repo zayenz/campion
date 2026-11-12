@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-001"
 key = "project-model"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -25,13 +25,22 @@ Read the [brief](../brief.md): the crate table, "Terms and settled decisions", "
 
 ## Done when
 
-- [ ] A test builds a project with minimum and maximum lags, lags of both signs, several resources, zero-duration activities and a deadline through the public builder, and a maximum lag reads back as the precedence (j, i, −d).
-- [ ] The builder rejects invalid activity references, negative durations, demands above capacity and values whose sums could overflow, each with a typed error.
-- [ ] The checker accepts a hand-checked feasible schedule. It rejects a negative start, a broken minimum lag, a broken maximum lag and an overloaded resource, each with a typed violation naming the activity, lag or resource and the time, and a wrong claimed makespan with `CheckError::WrongCost`.
-- [ ] Seeded generators behind `generators` produce precedence-only projects, projects with maximum lags and resource-constrained projects, and the same seed gives the same project.
-- [ ] The crate is a workspace member with `publish = false`.
+- [x] A test builds a project with minimum and maximum lags, lags of both signs, several resources, zero-duration activities and a deadline through the public builder, and a maximum lag reads back as the precedence (j, i, −d).
+- [x] The builder rejects invalid activity references, negative durations, demands above capacity and values whose sums could overflow, each with a typed error.
+- [x] The checker accepts a hand-checked feasible schedule. It rejects a negative start, a broken minimum lag, a broken maximum lag and an overloaded resource, each with a typed violation naming the activity, lag or resource and the time, and a wrong claimed makespan with `CheckError::WrongCost`.
+- [x] Seeded generators behind `generators` produce precedence-only projects, projects with maximum lags and resource-constrained projects, and the same seed gives the same project.
+- [x] The crate is a workspace member with `publish = false`.
 
 ## Validation
 
 - Run `just rust`.
 - Run `cargo test -p campion-project-scheduling --features generators`.
+
+## Result
+
+Added campion-project-scheduling with the project model, a validating builder with typed errors, an independent schedule checker with typed violations, and seeded generators behind the generators feature.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests, doc -D warnings)
+- cargo test -p campion-project-scheduling --features generators passed

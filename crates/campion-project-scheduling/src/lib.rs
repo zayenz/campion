@@ -1,0 +1,55 @@
+//! Project scheduling for Campion: the critical path method, simple temporal
+//! networks and the resource-constrained project scheduling problem (RCPSP),
+//! including RCPSP/max.
+//!
+//! A [`Project`] has activities with durations, generalised precedences, and
+//! renewable resources that the activities demand. [`ProjectBuilder`] checks a
+//! project as it grows. The model's semantics are:
+//!
+//! - A [`Precedence`] (i, j, l) means S_j ≥ S_i + l for start times S and a
+//!   lag l of either sign, so l = p_i is a plain finish-to-start precedence
+//!   for an activity i of duration p_i. A maximum lag d from i to j is stored
+//!   as the precedence (j, i, −d).
+//! - Start times are at least 0, the time origin.
+//! - An activity holds its demands over the half-open interval [S, S + p), so
+//!   an activity may start exactly when another finishes on the same resource,
+//!   and an activity of duration zero holds nothing.
+//! - An optional deadline bounds every finish.
+//! - The makespan is the largest finish, or 0 for a project without
+//!   activities.
+//!
+//! `Project` implements [`SolutionChecker`](campion_core::SolutionChecker),
+//! which recomputes the makespan of a [`Schedule`] of start times from the
+//! model alone and reports each problem as a [`Violation`]:
+//!
+//! ```
+//! use campion_core::{Solution, SolutionChecker};
+//! use campion_project_scheduling::Project;
+//!
+//! let mut builder = Project::builder();
+//! let machine = builder.add_resource(1)?;
+//! let first = builder.add_activity(3)?;
+//! let second = builder.add_activity(2)?;
+//! builder.set_demand(first, machine, 1)?;
+//! builder.set_demand(second, machine, 1)?;
+//! // The second activity starts at most 4 after the first starts.
+//! builder.add_maximum_lag(first, second, 4)?;
+//! let project = builder.build()?;
+//!
+//! let schedule = Solution::new(vec![0, 3], 5).unwrap();
+//! assert_eq!(project.check(&schedule), Ok(()));
+//! # Ok::<(), campion_project_scheduling::BuildError>(())
+//! ```
+//!
+//! The `generators` feature adds the `generators` module of seeded project
+//! generators.
+
+mod builder;
+mod check;
+#[cfg(feature = "generators")]
+pub mod generators;
+mod model;
+
+pub use builder::{BuildError, ProjectBuilder};
+pub use check::Violation;
+pub use model::{ActivityId, Precedence, PrecedenceId, Project, ResourceId, Schedule};

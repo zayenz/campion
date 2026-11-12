@@ -50,6 +50,7 @@ paths of [Dijkstra](docs/algorithms/path-search-dijkstra.md),
 | `crates/campion-graph` | Graph data structures and graph algorithms |
 | `crates/campion-path-search` | Shortest paths on `campion-graph` graphs |
 | `crates/campion-pbqp` | PBQP model and builder |
+| `crates/campion-project-scheduling` | CPM, temporal networks and RCPSP (unpublished) |
 | `crates/campion-proof` | VeriPB proof logging: OPB models and proof steps |
 | `crates/campion-runner` | Uniform solver runner and JSON run record |
 | `crates/campion-testkit` | Unpublished test helpers shared by the families |

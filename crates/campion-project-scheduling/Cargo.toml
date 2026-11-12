@@ -1,0 +1,21 @@
+[package]
+name = "campion-project-scheduling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CPM, temporal networks and RCPSP for Campion"
+readme = "../../README.md"
+# Unpublished until its first algorithm reaches preview.
+publish = false
+
+[features]
+generators = []
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+
+[dev-dependencies]
+# Turns on `generators` for every test run, so that `just rust` covers it.
+campion-project-scheduling = { path = ".", features = ["generators"] }

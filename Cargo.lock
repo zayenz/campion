@@ -251,6 +251,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-project-scheduling"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "campion-project-scheduling",
+]
+
+[[package]]
 name = "campion-proof"
 version = "0.0.0"
 
