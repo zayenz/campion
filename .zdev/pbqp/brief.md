@@ -941,10 +941,17 @@ These are assumptions about the work on `plan/structure` and
 ### Solver design
 
 6. **State restoration.** Settled on 2026-11-09 in D17, after the study in
-   [state-restoration.md](background/state-restoration.md). Rerun its
-   comparison when EDAC or VAC lands, on real corpora, and before the
-   frontier work. Scheduled after the per-node speed-ups and before
-   sequential HBFS (2026-11-10).
+   [state-restoration.md](background/state-restoration.md). Rerun on
+   2026-11-12 under `pbqp.dfs_bab_wdeg_edac` on both tracks, before
+   sequential HBFS (state-restoration.md §8, pbqp-058). HBFS restores an
+   open node by batched replay of its path from the search root, adapts Z by
+   toulbar2's node-count rule (recomputation 5–10 %, Z ≤ 2¹⁴), and keeps no
+   snapshot cache. Forking the parent, or the nearest snapshot at every 8th
+   level, met the time thresholds, but their snapshots need 1.3–9.3 GB on the
+   largest compiler instance. Replay takes 1–9 % of
+   time on the pairwise track, but 12 % (class median) to 24 % (worst
+   instance) on the compiler track at 10 % recomputation. That is an S3 risk
+   for pbqp-059's benchmark to check. Rerun when VAC lands.
 7. **i64 details.** Settled in D2.
 8. **f64 bound tolerance.** Settled on 2026-11-08: an f64 solve prunes only
    when a bound reaches UB + ε·max(1, |UB|), where ε is a solver parameter

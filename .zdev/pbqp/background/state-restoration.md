@@ -531,4 +531,256 @@ form a later research slice.
   persistent frozen structures, copy-on-write blocks, save-once entries and
   incremental beam replay were not tried.
 - **Rerun the comparison** when EDAC or VAC lands, on real corpora, and
-  before the frontier work in plan item 7.
+  before the frontier work in plan item 7. §8 is the EDAC rerun on real
+  corpora (pbqp-058). VAC remains a rerun trigger.
+
+## 8. Rerun before HBFS (pbqp-058)
+
+This rerun asks how HBFS should restore an open node: by batched replay of
+its path from the search root, by forking a snapshot, or by a mix. It answers
+under the default configuration on both benchmark tracks, before sequential
+HBFS (pbqp-059) is built. Unlike §1–§7, it measures the production
+`SearchState::replay` and `fork` (§5.4), not a prototype policy.
+
+**Provenance.**
+- 2026-11-12, campion commit `97c7ec5`.
+- Probe code on branch `probe/pbqp-058`, never merged: frontier hook,
+  measurement and summary at `8a65e90`, results at `665b202`. The decision
+  criteria were committed first, at `ee02bdd` (17:03), before any timed run.
+- Apple M1 Max, 64 GB, macOS 27.0.1, on AC power. rustc 1.98.1, release
+  build, i64 costs. One process at a time.
+- **Machine load.** Other sessions kept the machine busy throughout, and
+  waiting more than two hours did not bring it quiet. The reported set,
+  `results/final`, takes 14 instances from a run at 20:06–20:14. The four
+  instances a load spike hit then (CELAR6-SUB1, BZ2_compressBlock.2,
+  mpi_miller_rabin, sqlite3GenerateConstraintChecks) come from a rerun at
+  21:52–21:58, once other processes used under 2.5 cores. Every process over
+  0.5 s in the reported set got 0.80–1.00 of a core (CPU time over wall
+  time). The shorter ones ran under a load average of 37–60, with no
+  per-process measure. A first full run under heavy load (one-minute load
+  average 136–259, median 0.65 of a core) is kept in `results/run1`. It
+  inflates the times, up to 4× on sqlite, and is only a partial check: its
+  sqlite replay hit the 120 s guard after one of the three collected samples
+  (64 targets against 256 in `results/final`). The criteria still give the
+  same decision on all three data sets.
+
+**Settings.**
+- `pbqp.dfs_bab_wdeg_edac`: binary branching, dom/wdeg with last-conflict,
+  EDAC with a budget of 10,000 repairs, RII and RM off. The RN_LLVM seed is
+  passed as a warm start, which gives the same incumbent, value order and
+  search: the frontier on regalloc-30-1 is identical. It also keeps RN's
+  allocations out of the measured peak.
+- Limits: 100,001 nodes or 60 s. The frontier is sampled at 100, 1,000,
+  10,000 and 100,000 nodes, whichever are reached. All 18 instances stopped
+  by proof or by the node limit.
+- Instances: every track instance on which pbqp-049's run of the default
+  searched at least 100 nodes. The class sizes are in Table 8.1.
+- Targets: every open node of a sample, up to 64. Above 64, the first 32 in
+  HBFS order (least bound, ties to the greatest depth) and 32 drawn from the
+  rest with seed 58. 919 targets in all.
+- Timing: one warm-up pass, then 3 timed passes in the same order. Each
+  target keeps its median wall time.
+
+**Method.**
+- **Frontier (phase A).** A hook in DFS records every open branch that the
+  incumbent's bound does not prune: the path prefix, the decision, the
+  branch's bound and the parent's c₀. With binary branching each open frame
+  holds one `Remove`, and a freshly opened frame also holds its `Assign`.
+  t_node is DFS µs per node between the first and last sample, or the run's
+  mean when there is only one sample.
+- **Worker (phase B).** A `SearchState` with the same settings propagates the
+  root to its fixpoint at the seed's bound, then drops its root history, as
+  DFS does. Restores prune at the sample's upper bound.
+- **R** replays the whole path on one long-lived worker. Its time includes
+  undoing the previous restore. Decisions replayed = depth.
+- **F** forks the parent's snapshot, applies the decision and propagates.
+  The parent snapshot is prepared untimed, by batched replay of the parent's
+  path and a fork. All of a sample's snapshots are held during its passes and
+  dropped before the next sample. Decisions replayed = 1. Each snapshot
+  serves one child under binary branching, so a real HBFS would move it
+  rather than fork it again. F's time is an upper bound on that, while its
+  memory is a lower bound, since snapshots of nodes pruned before their
+  restore also cost memory.
+- **M8 and M32** fork the deepest snapshot at a depth that is a multiple of
+  k, at or above the parent, then replay the rest of the path on the fork.
+  Decisions replayed = depth − snapshot depth.
+- **Memory.** A byte-counting allocator gives each fork's size as the change
+  in live bytes, and each process's peak after the instance is read. The
+  memory of a policy's store is taken at the largest sample: the path store
+  (distinct prefixes and open-node records) plus snapshots. The snapshot part
+  is the number of distinct snapshot depths that the whole frontier needs ×
+  the mean measured snapshot. Process peak RSS includes the instance and RN's
+  transient, so allocator peaks are the cleaner comparison.
+- **Z.** toulbar2's HBFS counts NodesRecompute += depth per restore and
+  adapts Z to keep NodesRecompute/Nodes in [5 %, 10 %], with Z ≤ 2¹⁴ *(KB:
+  2022-beldjilali-parallel-hybrid-best-first-search, Algorithm 1)*. At a node
+  ratio ρ, a restore at mean depth d̄ is followed by a dive of d̄/ρ nodes.
+  With e_X = t_X / t_node, the cost of a restore in DFS nodes, the share of
+  time spent restoring is s_X(ρ) = e_X / (e_X + d̄/ρ). This is derived from
+  measured costs; HBFS itself was not run.
+
+**Criteria, fixed before the runs** (`probe-058/criteria.md`, `ee02bdd`):
+
+> **Definitions.** Per instance: d̄ is the mean depth (decisions from the
+> search root) of the restored targets. t_node is DFS µs per node from phase
+> A, taken between the first and last sample to exclude setup, or as the
+> run's mean when there is only one sample. t_X is the median restore time of
+> policy X. e_X = t_X / t_node, the cost of a restore in DFS nodes. At the
+> HBFS node-ratio target ρ, the dive length per restore is L = d̄/ρ, so the
+> time share of restoration is s_X(ρ) = e_X / (e_X + d̄/ρ).
+>
+> **C1, replay only.** If the class median of s_R(10%) is at most 10% in
+> every class, and no instance exceeds 20%, HBFS restores by batched replay
+> from the search root, adapts Z by the toulbar2 node-count rule, and keeps
+> no snapshot cache.
+>
+> **C2, cache.** Otherwise, take the first policy in the order M32, M8, F
+> that meets C1's thresholds in every class, with snapshot memory at the
+> largest sample of at most 256 MB per instance. It becomes HBFS's snapshot
+> cache, with replay as the fallback. If none qualifies, choose replay and
+> record the classes where restoration costs more than 10% as an S3 risk.
+>
+> **C3, simplicity.** A policy displaces a simpler one only if it is at
+> least 1.25× faster in some class where the simpler one fails C1. The
+> simplicity order is R, then M32, then M8, then F.
+>
+> **Recorded, not decisive.** Also record: the dive length that time-based
+> adaptation would need, 9·e_R, against the 2^14 cap; how many restores fail
+> under the sample's upper bound; and the fraction where replayed c₀ < stored
+> bound (§5.5 keeps the maximum).
+
+**Table 8.1. Time per restore by class** [meas]. Each cell is the range of
+per-instance medians, in µs. "Replayed" is the mean number of decisions
+replayed; it is d̄ for R and 1 for F.
+
+| class | instances | targets | d̄ | t_node | R | F | M8 | M32 | replayed M8 | replayed M32 |
+|---|---:|---:|---|---|---|---|---|---|---|---|
+| public WCSP | 5 | 76 | 4.7–22.2 | 35–240 | 61–3 135 | 17–1 028 | 18–1 440 | 77–2 861 | 1.0–4.3 | 4.7–14.0 |
+| regalloc | 4 | 64 | 6.5–10.3 | 21–48 | 35–114 | 18–36 | 35–107 | 50–144 | 2.5–4.1 | 6.5–10.3 |
+| grid | 4 | 35 | 4.6–6.6 | 60–70 | 53–106 | 34–57 | 59–121 | 80–122 | 2.6–4.6 | 4.6–6.6 |
+| compiler | 5 | 744 | 10.1–60.5 | 7.4–371 | 101–53 269 | 32–11 922 | 56–13 387 | 146–29 844 | 2.9–4.4 | 10.1–16.0 |
+
+**Table 8.2. Share of time restoring, and memory, by class** [meas, and
+derived for s]. s columns are class medians at ρ = 10 %, except "worst s_R",
+the largest instance value. Memory is the range over instances, in MB:
+"snapshot" is one fork, "store" is a policy's memory at the largest sample,
+and "peak" is the allocator's process peak.
+
+| class | e_R | s_R | s_F | s_M8 | s_M32 | worst s_R | snapshot | F store | M8 store | M32 store | peak DFS | peak R | peak F | peak M8 | peak M32 |
+|---|---|---:|---:|---:|---:|---:|---|---|---|---|---|---|---|---|---|
+| public WCSP | 1.8–13.0 | 2.7 % | 1.0 % | 1.5 % | 3.4 % | 8.9 % | 0.1–4.9 | 0.2–205 | 0.1–29 | 0.1–9.8 | 0.1–7.5 | 0.1–6.2 | 0.5–217 | 0.3–41 | 0.2–21 |
+| regalloc | 1.7–2.6 | 2.5 % | 0.9 % | 2.4 % | 3.3 % | 2.7 % | 0.1 | 0.2–0.7 | 0.1–0.2 | 0.1 | 0.1–0.2 | 0.1–0.2 | 0.3–1.3 | 0.3–0.5 | 0.2–0.4 |
+| grid | 0.8–1.8 | 2.5 % | 1.2 % | 1.9 % | 3.1 % | 3.6 % | 0.1 | 0.5–1.0 | 0.1–0.2 | 0.1 | 0.2–0.3 | 0.1–0.2 | 0.8–1.3 | 0.3–0.5 | 0.3–0.4 |
+| compiler | 6.4–143 | 11.9 % | 4.1 % | 7.3 % | 14.9 % | 23.8 % | 0.2–75 | 1.3–9 341 | 0.6–1 341 | 0.2–373 | 0.3–106 | 0.2–91 | 1.8–4 953 | 1.2–1 436 | 0.6–543 |
+
+R's path store stays under 12 kB on every instance.
+
+**Table 8.3. Per instance** [meas, and derived for e and s]. Times are
+median µs. F gives the fork and the rest (apply and propagate) in
+parentheses; M_k gives the decisions replayed. Store is MB at the largest
+sample.
+
+| instance | samples (open nodes) | d̄ / max | t_node | R med / p90 | F (fork + rest) | M8 (replayed) | M32 (replayed) | snapshot | F / M8 / M32 store | e_R | s_R 10 % / 5 % | s_F / s_M8 / s_M32 | 9·e_R |
+|---|---|---|---:|---|---|---|---|---:|---|---:|---|---|---:|
+| CELAR6-SUB0 | 100(2) | 9.0 / 9 | 198 | 493 / 728 | 483 (20 + 463) | 493 (1.0) | 555 (9.0) | 0.2 | 0.2 / 0.2 / 0.2 | 2.5 | 2.7 / 1.4 | 2.6 / 2.7 / 3.0 | 22 |
+| CELAR7-SUB0 | 100(3) | 4.7 / 11 | 168 | 759 / 1 241 | 75 (22 + 53) | 121 (2.0) | 1 077 (4.7) | 0.3 | 0.8 / 0.5 / 0.3 | 4.5 | 8.9 / 4.6 | 1.0 / 1.5 / 12.1 | 41 |
+| CELAR6-SUB1 | 100(8) … 100k(3) | 22.0 / 63 | 208 | 1 180 / 2 445 | 101 (24 + 78) | 560 (3.3) | 726 (9.8) | 0.3 | 0.6 / 0.6 / 0.6 | 5.7 | 2.5 / 1.3 | 0.2 / 1.2 / 1.6 | 51 |
+| cap131 | 100(43) | 22.2 / 43 | 240 | 3 135 / 3 477 | 1 028 (504 + 511) | 1 440 (4.3) | 2 861 (14.0) | 4.9 | 205 / 29 / 9.8 | 13.0 | 5.6 / 2.9 | 1.9 / 2.6 / 5.1 | 117 |
+| example | 100(7) | 6.4 / 12 | 35 | 61 / 99 | 17 (12 + 4.9) | 18 (3.0) | 77 (6.4) | 0.1 | 0.4 / 0.1 / 0.1 | 1.8 | 2.7 / 1.4 | 0.8 / 0.8 / 3.4 | 16 |
+| regalloc-20-1 | 100(6), 1k(4) | 6.5 / 12 | 21 | 35 / 81 | 20 (13 + 7.0) | 35 (2.5) | 50 (6.5) | 0.1 | 0.2 / 0.1 / 0.1 | 1.7 | 2.5 / 1.3 | 1.5 / 2.5 / 3.5 | 15 |
+| regalloc-20-2 | 100(3) | 9.0 / 13 | 38 | 72 / 80 | 18 (13 + 4.9) | 60 (3.7) | 98 (9.0) | 0.1 | 0.2 / 0.1 / 0.1 | 1.9 | 2.1 / 1.0 | 0.5 / 1.7 / 2.8 | 17 |
+| regalloc-30-1 | 100(11) … 10k(4) | 6.8 / 15 | 48 | 92 / 126 | 36 (24 + 11) | 102 (3.8) | 127 (6.8) | 0.1 | 0.3 / 0.2 / 0.1 | 1.9 | 2.7 / 1.4 | 1.1 / 3.0 / 3.7 | 17 |
+| regalloc-30-2 | 100(8) … 100k(9) | 10.3 / 23 | 45 | 114 / 149 | 35 (21 + 14) | 107 (4.1) | 144 (10.3) | 0.1 | 0.7 / 0.2 / 0.1 | 2.6 | 2.4 / 1.2 | 0.8 / 2.3 / 3.0 | 23 |
+| grid-8x8-1 | 100(7) | 4.9 / 9 | 60 | 106 / 173 | 57 (21 + 36) | 59 (2.6) | 122 (4.9) | 0.1 | 0.5 / 0.2 / 0.1 | 1.8 | 3.5 / 1.8 | 1.9 / 2.0 / 4.0 | 16 |
+| grid-8x8-2 | 100(7) | 4.6 / 8 | 61 | 104 / 197 | 34 (20 + 14) | 121 (4.6) | 119 (4.6) | 0.1 | 0.6 / 0.1 / 0.1 | 1.7 | 3.6 / 1.8 | 1.2 / 4.2 / 4.1 | 15 |
+| grid-9x9-1 | 100(6), 1k(5) | 6.6 / 13 | 64 | 68 / 199 | 53 (26 + 27) | 83 (3.7) | 98 (6.6) | 0.1 | 0.6 / 0.2 / 0.1 | 1.1 | 1.6 / 0.8 | 1.2 / 1.9 / 2.3 | 10 |
+| grid-9x9-2 | 100(10) | 5.6 / 10 | 70 | 53 / 119 | 39 (25 + 13) | 76 (4.0) | 80 (5.6) | 0.1 | 1.0 / 0.2 / 0.1 | 0.8 | 1.3 / 0.7 | 1.0 / 1.9 / 2.0 | 7 |
+| ecjpake_zkp_write | 100(7) … 100k(7) | 10.1 / 27 | 7.4 | 101 / 116 | 32 (25 + 7.3) | 56 (2.9) | 146 (10.1) | 0.2 | 1.3 / 0.6 / 0.2 | 13.6 | 11.9 / 6.3 | 4.1 / 6.9 / 16.3 | 122 |
+| convertToWithoutRowidTable | 100(35) … 100k(39) | 20.5 / 53 | 24 | 883 / 1 011 | 257 (244 + 11) | 393 (4.4) | 1 262 (15.0) | 1.6 | 62 / 12 / 3.3 | 37.1 | 15.3 / 8.3 | 5.0 / 7.5 / 20.5 | 334 |
+| BZ2_compressBlock.2 | 100(101) … 100k(77) | 60.5 / 137 | 193 | 8 660 / 9 143 | 2 679 (2 638 + 34) | 2 976 (4.3) | 4 003 (15.5) | 20 | 1 543 / 241 / 80 | 44.8 | 6.9 / 3.6 | 2.2 / 2.5 / 3.3 | 403 |
+| mpi_miller_rabin | 100(13) … 100k(13) | 10.6 / 27 | 204 | 1 306 / 1 748 | 397 (268 + 127) | 1 715 (4.2) | 1 810 (10.6) | 2.5 | 32 / 9.8 / 2.5 | 6.4 | 5.7 / 2.9 | 1.8 / 7.4 / 7.8 | 58 |
+| sqlite3GenerateConstraintChecks | 100(101) … 100k(125) | 46.0 / 142 | 371 | 53 269 / 85 209 | 11 922 (8 654 + 3 123) | 13 387 (4.4) | 29 844 (16.0) | 75 | 9 341 / 1 341 / 373 | 143.4 | 23.8 / 13.5 | 6.5 / 7.3 / 14.9 | 1 291 |
+
+The full tables, with p90 for every policy, process peak RSS and the
+trailing-DFS baseline, are in `probe-058/results/final/summary.md`.
+
+**Observations.**
+- **The pairwise tracks restore cheaply** [meas]. Replay costs 0.8–13 DFS
+  nodes per restore, and at ρ = 10 % it takes 1.3–8.9 % of time (class
+  medians 2.5–2.7 %). Every policy's store stays at or under 1 MB, except on
+  cap131 (205 MB of forks for 43 open nodes of 4.9 MB each, and 29 MB for
+  M8).
+- **On large compiler graphs replay costs scale with the graph** [meas]. On
+  sqlite3GenerateConstraintChecks (90 MB worker) a replay costs 53 ms, or 143
+  DFS nodes, and on BZ2_compressBlock.2 it costs 8.7 ms. Each extra replayed
+  decision costs about 1.1–1.3 ms on sqlite. This is read off R, M8 and M32,
+  which replay 46, 4.4 and 16 decisions [inf].
+- **Fork time is mostly the copy** [meas]. A fork costs 85–150 µs per MB of
+  snapshot from 0.2 MB upwards (8.7 ms for 75 MB, 2.6 ms for 20 MB), and
+  about 13 µs at minimum. Propagation after it is short, so F is the fastest
+  policy on all 18 instances. But a store of
+  fork snapshots for 77–125 open nodes reaches 1.5 GB (BZ2) and 9.3 GB
+  (sqlite), against peaks of 29 and 106 MB for trailing DFS.
+- **Z fits the cap** [derived]. Time-based adaptation would need dives of
+  9·e_R = 7–1 291 nodes, well under 2¹⁴ everywhere. At ρ = 5 % the compiler
+  class median of s_R falls to 6.3 %, with a worst instance of 13.5 %.
+
+**Diagnostics** [meas].
+- No restore raised an unexpected `StateError` under any policy; the only
+  ones were the `StateError::Failed` refusals described below.
+- 47 of 919 replays fail under the sample's upper bound, so HBFS would prune
+  them on restore. F fails 45 and M8 45. Of F's, 9 (3 of M8's) are refusals
+  to apply a decision to a fork of a failed parent snapshot, counted as
+  failures.
+- In 12 of 872 stable replays, the replayed c₀ is below the stored bound
+  (CELAR6-SUB1 2, regalloc-30-1 1, regalloc-30-2 9), so §5.5's maximum is
+  needed.
+
+**Decision against the criteria.**
+- **C1 fails.** The compiler class median of s_R(10 %) is 11.9 %, and
+  sqlite3GenerateConstraintChecks reaches 23.8 %.
+- **C2: no policy qualifies.**
+  - M32 fails on time (compiler median 14.9 %, convertToWithoutRowidTable
+    20.5 %) and on memory (sqlite 373 MB).
+  - M8 meets the time thresholds (worst instance 7.5 %), but sqlite needs
+    1.34 GB.
+  - F meets them (worst 6.5 %), but BZ2 needs 1.5 GB and sqlite 9.3 GB.
+- **C3 is not reached.**
+- **Outcome: HBFS restores by batched replay of the path from the search
+  root, adapts Z by toulbar2's node-count rule (recomputation 5–10 %,
+  Z ≤ 2¹⁴), and keeps no snapshot cache.** The compiler class is recorded as
+  an S3 risk. Its instances above 10 % are ecjpake_zkp_write (11.9 %),
+  convertToWithoutRowidTable (15.3 %) and sqlite3GenerateConstraintChecks
+  (23.8 %). pbqp-059's benchmark is the real test.
+- **What it changes.** Summary item 4 said frontier strategies need both
+  forms, chosen per strategy. For HBFS the choice is now replay only. In plan
+  item 7, HBFS's snapshot-cache policy is "none". The path-prefix store and
+  common-prefix replay remain, and the fork stays the snapshot primitive for
+  beams and stealing.
+- **If the risk materialises** [inf]: F and M8 meet the time thresholds, so
+  a byte-budgeted snapshot cache is the measured alternative. Cheaper replay
+  on large graphs, or ρ nearer 5 %, would also help. None of these is decided
+  here.
+
+**Limitations.**
+- The frontier is a DFS frontier, the state of HBFS's first dive, not a
+  steady-state HBFS open list. Z is derived from measured costs, not from
+  running HBFS.
+- Snapshots are built by batched replay, not by incremental search, so their
+  states can differ from those a real HBFS would hold.
+- F's memory is a lower bound and its time an upper bound (see Method).
+- One machine, i64 costs only, RII and RM off, VAC absent. Classes hold 4–5
+  instances, and 8 instances give only one sample.
+- The machine was not quiet (see Provenance). The decision is the same on
+  all three data sets, but single times can be off by tens of percent.
+
+**Reproduce.**
+1. `git worktree add /tmp/p058 probe/pbqp-058` in the main checkout.
+2. In `/tmp/p058`, run
+   `cargo build --release -p campion-pbqp --example restore_probe`.
+3. Run `probe-058/run.sh <campion>/target/bench-cache <out> all`, where
+   `<campion>` is the main checkout. An optional fourth argument is a
+   regular expression on instance names.
+4. Run `python3 -I probe-058/restore_probe_summary.py <out>`.
+5. The instance list is `probe-058/instances.tsv`, and the bench-cache files
+   are named by content hash.
