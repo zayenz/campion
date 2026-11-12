@@ -15,10 +15,10 @@ use campion_core::{Limits, Status};
 use campion_flow::runner::Ssp;
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::runner::{
-    BatageljZaversnik, Dinic, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
+    BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
     MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
-use campion_graph::{NodeId, Ratio, SimpleGraph};
+use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_path_search::runner::{
     BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
 };
@@ -117,15 +117,19 @@ enum GraphCommand {
     /// Find a minimum spanning arborescence of a directed graph
     #[command(after_help = EXIT_CODES)]
     Arborescence(ArborescenceArgs),
-    /// Compute the degree statistics and degree assortativity of the simple graph
-    /// underneath a graph, which ignores self-loops and counts parallel edges once
+    /// Compute the degree statistics, degree assortativity, clustering and transitivity
+    /// of the simple graph underneath a graph, which ignores self-loops and counts
+    /// parallel edges once
     Statistics(StatisticsArgs),
     /// Find every node's core number and a degeneracy order
     #[command(after_help = EXIT_CODES)]
-    Degeneracy(DegeneracyArgs),
+    Degeneracy(UnweightedArgs),
     /// Colour a graph greedily, with a greedy clique as a lower bound on the colours
     #[command(after_help = EXIT_CODES)]
     Colouring(ColouringArgs),
+    /// Count the triangles that hold each node of the simple graph underneath a graph
+    #[command(after_help = EXIT_CODES)]
+    Triangles(UnweightedArgs),
 }
 
 #[derive(Subcommand)]
@@ -320,8 +324,9 @@ struct SccArgs {
     json: bool,
 }
 
+/// The arguments of a command that reads a graph and ignores its weights.
 #[derive(Args)]
-struct DegeneracyArgs {
+struct UnweightedArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
     /// weights are ignored
     instance: PathBuf,
@@ -627,6 +632,9 @@ fn main() -> ExitCode {
             };
             solve(&heuristic, &args.instance, args.json)
         }
+        Family::Graph {
+            command: GraphCommand::Triangles(args),
+        } => solve(&EdgeIterator, &args.instance, args.json),
         Family::PathSearch {
             command: PathSearchCommand::ShortestPaths(args),
         } => {
@@ -788,10 +796,26 @@ struct GraphStatistics {
     /// `None` when every end of an edge has the same degree.
     #[serde(serialize_with = "serialize_ratio")]
     assortativity: Option<Ratio>,
+    /// Each node's local clustering coefficient.
+    #[serde(serialize_with = "serialize_ratios")]
+    clustering: Vec<Ratio>,
+    /// The mean of `clustering`, summed as floats in node order, or zero for a graph
+    /// with no nodes.
+    average_clustering: f64,
+    #[serde(serialize_with = "serialize_exact")]
+    transitivity: Ratio,
 }
 
 fn serialize_ratio<S: Serializer>(ratio: &Option<Ratio>, serializer: S) -> Result<S::Ok, S::Error> {
     ratio.map(ExactRatio::from).serialize(serializer)
+}
+
+fn serialize_exact<S: Serializer>(ratio: &Ratio, serializer: S) -> Result<S::Ok, S::Error> {
+    ExactRatio::from(*ratio).serialize(serializer)
+}
+
+fn serialize_ratios<S: Serializer>(ratios: &[Ratio], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(ratios.iter().copied().map(ExactRatio::from))
 }
 
 /// The JSON form of a [`Ratio`].
@@ -825,6 +849,7 @@ fn graph_statistics(instance: &Path) -> Result<GraphStatistics, String> {
         Err(error @ AssortativityError::Overflow) => return Err(error.to_string()),
     };
     let summary = statistics.summary;
+    let clustering = triangles::clustering(&simple);
     Ok(GraphStatistics {
         nodes: simple.node_count(),
         edges: simple.edge_count(),
@@ -834,6 +859,9 @@ fn graph_statistics(instance: &Path) -> Result<GraphStatistics, String> {
         maximum: summary.map(|summary| summary.maximum),
         mean: summary.map(|summary| summary.mean),
         assortativity,
+        clustering: clustering.local,
+        average_clustering: clustering.average,
+        transitivity: clustering.transitivity,
     })
 }
 
@@ -862,6 +890,10 @@ fn print_statistics(statistics: &GraphStatistics, json: bool) {
         "assortativity: {}",
         optional(statistics.assortativity.map(|ratio| ratio.to_string()))
     );
+    let clustering: Vec<String> = statistics.clustering.iter().map(ToString::to_string).collect();
+    println!("clustering: {}", clustering.join(" "));
+    println!("average clustering: {}", statistics.average_clustering);
+    println!("transitivity: {}", statistics.transitivity);
 }
 
 fn print_summary<T: Display>(record: &RunRecord<Vec<T>>) {

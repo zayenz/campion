@@ -19,7 +19,7 @@ use std::process::ExitCode;
 
 use campion_flow::runner::Ssp;
 use campion_graph::runner::{
-    BatageljZaversnik, Dinic, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
+    BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
     MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_path_search::runner::{
@@ -116,6 +116,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.arborescence" => run_entries(&MinimumArborescence::default(), &manifest, &cache, out),
         "graph.degeneracy" => run_entries(&BatageljZaversnik, &manifest, &cache, out),
         "graph.dsatur" => run_entries(&GreedyColouring::Dsatur, &manifest, &cache, out),
+        "graph.triangles" => run_entries(&EdgeIterator, &manifest, &cache, out),
         "path-search.dijkstra" => run_entries(&Dijkstra::default(), &manifest, &cache, out),
         "path-search.bellman_ford" => run_entries(&BellmanFord::default(), &manifest, &cache, out),
         "path-search.dag_paths" => run_entries(&DagPaths::default(), &manifest, &cache, out),

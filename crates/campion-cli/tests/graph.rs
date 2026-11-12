@@ -1,8 +1,8 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
-//! `campion graph arborescence`, `campion graph statistics`, `campion graph degeneracy`
-//! and `campion graph colouring` on instance files.
+//! `campion graph arborescence`, `campion graph statistics`, `campion graph degeneracy`,
+//! `campion graph colouring` and `campion graph triangles` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -92,6 +92,10 @@ fn degeneracy(instance: &Path, options: &[&str]) -> Output {
 
 fn colouring(instance: &Path, options: &[&str]) -> Output {
     graph_command("colouring", instance, options)
+}
+
+fn triangles(instance: &Path, options: &[&str]) -> Output {
+    graph_command("triangles", instance, options)
 }
 
 fn arborescence(instance: &Path, options: &[&str]) -> Output {
@@ -684,6 +688,36 @@ fn colouring_refuses_a_file_of_another_form() {
     assert!(error.starts_with("error: cannot read"), "{error}");
 }
 
+/// `tiny-edge.dimacs` has one triangle, of nodes 0, 1 and 3, through a parallel edge.
+#[test]
+fn triangles_reports_the_count_and_each_node_s_triangles() {
+    let output = triangles(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 1\nassignment: 1 1 0 1\n");
+}
+
+#[test]
+fn a_triangles_json_option_prints_the_run_record() {
+    let output = triangles(&cut_graph(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.triangles");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 4);
+    assert_eq!(record["solution"]["certificate"], json!([1, 2, 1, 2, 2, 1, 2, 1]));
+}
+
+#[test]
+fn triangles_refuses_a_file_of_another_form() {
+    let output = triangles(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
 #[test]
 fn arborescence_starts_from_the_first_node_by_default() {
     let output = arborescence(&tiny_arborescence(), &[]);
@@ -753,7 +787,8 @@ fn statistics_ignore_loops_and_count_parallel_edges_once() {
 
     assert_eq!(output.status.code(), Some(0));
     let expected = "nodes: 4\nedges: 3\ndegrees: 2 2 0 2\nhistogram: 1 0 3\nminimum: 0\nmaximum: 2\n\
-                    mean: 3/2\nassortativity: none\n";
+                    mean: 3/2\nassortativity: none\nclustering: 1 1 0 1\naverage clustering: 0.75\n\
+                    transitivity: 1\n";
     assert_eq!(text(&output.stdout), expected);
 }
 
@@ -771,4 +806,13 @@ fn statistics_json_option_prints_exact_ratios() {
     );
     let assortativity = json!({ "numerator": -7, "denominator": 17, "value": -7.0 / 17.0 });
     assert_eq!(values["assortativity"], assortativity);
+    // serde_json parses a float to within a unit in the last place, so floats compare
+    // within a tolerance.
+    let close = |value: &Value, expected: f64| (value.as_f64().unwrap() - expected).abs() < 1e-15;
+    assert_eq!(values["clustering"][1]["numerator"], 1);
+    assert_eq!(values["clustering"][1]["denominator"], 3);
+    assert!(close(&values["average_clustering"], 7.0 / 12.0));
+    assert_eq!(values["transitivity"]["numerator"], 6);
+    assert_eq!(values["transitivity"]["denominator"], 13);
+    assert!(close(&values["transitivity"]["value"], 6.0 / 13.0));
 }

@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-002"
 key = "triangles"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,16 +21,24 @@ Read "Terms and settled decisions" and "Testing" in the [brief](../brief.md), an
 
 ## Done when
 
-- [ ] Edge-iterator and node-iterator counts agree with each other and with a brute-force oracle over node triples on small generated graphs and digraphs, including self-loops and parallel edges, which change no count.
-- [ ] Local clustering, average clustering and transitivity agree with oracles written from the definitions, and a node of degree below two has clustering zero, as in NetworkX.
-- [ ] A count or recorded cost that would overflow is an error, never a wrap.
-- [ ] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
-- [ ] The counting workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion graph triangles` works on a `p edge` file. An adapter, `benchmarks/graph-triangles.toml` meeting "Benchmarks" in the `graph` [brief](../../graph/brief.md), and `docs/algorithms/graph-triangles.md` exist.
-- [ ] `just crosscheck` compares per-node and total triangle counts with NetworkX's `triangles` on the manifest's instances, and local and average clustering and transitivity from `campion graph statistics` with NetworkX's `clustering`, `average_clustering` and `transitivity`, with no mismatch.
+- [x] Edge-iterator and node-iterator counts agree with each other and with a brute-force oracle over node triples on small generated graphs and digraphs, including self-loops and parallel edges, which change no count.
+- [x] Local clustering, average clustering and transitivity agree with oracles written from the definitions, and a node of degree below two has clustering zero, as in NetworkX.
+- [x] A count or recorded cost that would overflow is an error, never a wrap.
+- [x] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
+- [x] The counting workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion graph triangles` works on a `p edge` file. An adapter, `benchmarks/graph-triangles.toml` meeting "Benchmarks" in the `graph` [brief](../../graph/brief.md), and `docs/algorithms/graph-triangles.md` exist.
+- [x] `just crosscheck` compares per-node and total triangle counts with NetworkX's `triangles` on the manifest's instances, and local and average clustering and transitivity from `campion graph statistics` with NetworkX's `clustering`, `average_clustering` and `transitivity`, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/graph-triangles.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-graph-measures`.
 - Run `just crosscheck`.
+
+## Result
+
+Count triangles per node and in total with the edge iterator over the (degree, id) orientation, with a node iterator as an independent second algorithm, and give exact local clustering and transitivity with an f64 average clustering. Add the EdgeIterator adapter, the campion graph triangles command, clustering and transitivity in campion graph statistics, a graph-triangles manifest, a crosscheck arm and an algorithm page.
+
+Validation:
+
+- just rust passed; just bench benchmarks/graph-triangles.toml exited 0 with no contradictions; just crosscheck exited 0 with 0 mismatches. Independently verified against snapshot Wd687bf926912ad93.

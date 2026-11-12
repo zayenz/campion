@@ -31,6 +31,7 @@
 //!
 //! The degeneracy of `tiny-edge.dimacs` is 2: nodes 0, 1 and 3 form a triangle through a
 //! parallel edge, an infinite one and one with no cost, and node 2 has a self-loop alone.
+//! That triangle is the file's only one.
 //!
 //! The same triangle needs three colours, and node 2 takes the first. The triangle is
 //! also the greedy clique, so the colouring is optimal.
@@ -45,8 +46,8 @@ use std::path::{Path, PathBuf};
 use campion_core::{Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    BatageljZaversnik, BruteForce, Dinic, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
-    MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+    BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield,
+    HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -724,6 +725,27 @@ fn greedy_colouring_refuses_another_form_of_file() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
 
     let error = run(&GreedyColouring::Dsatur, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+#[test]
+fn the_edge_iterator_reports_the_triangles_with_each_node_s_count() {
+    let record = run(&EdgeIterator, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.triangles");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(1));
+    assert_eq!(solution.certificate, [1, 1, 0, 1]);
+}
+
+#[test]
+fn the_edge_iterator_refuses_another_form_of_file() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
+
+    let error = run(&EdgeIterator, &fixture, Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

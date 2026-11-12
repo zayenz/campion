@@ -7,9 +7,11 @@ edges, because the libraries break ties differently. Every weight is an integer,
 NetworkX's matching and SciPy's assignment are exact on these instances.
 
 It then runs `campion graph statistics <file> --json` once on each distinct `p edge`
-instance, and compares the degrees, the histogram, their extremes and mean, and the
-degree assortativity with NetworkX's on the simple graph. The assortativity is exact on
-Campion's side and a float on NetworkX's, so those two agree within a relative 1e-9.
+instance, and compares the degrees, the histogram, their extremes and mean, the degree
+assortativity, each node's clustering, the average clustering and the transitivity with
+NetworkX's on the simple graph. Campion's ratios are exact and NetworkX's are floats, so
+those agree within a relative 1e-9. NetworkX's `average_clustering` refuses a graph
+with no nodes, so that comparison skips one.
 
 Usage: python crosscheck.py CAMPION CAMPION_BENCH. `just crosscheck` runs it with the
 optional `crosscheck` dependency group. It exits with 1 on any mismatch. It reaches
@@ -236,6 +238,14 @@ def colouring_checks(record: dict[str, Any], graph: Any) -> Iterator[tuple[str, 
 
 
 @cache
+def triangles(path: Path) -> list[int]:
+    """Returns the number of triangles that hold each node of the simple graph."""
+    graph = unweighted_simple_graph(path)
+    counts = nx.triangles(graph)
+    return [counts[node] for node in sorted(graph)]
+
+
+@cache
 def arborescence(path: Path) -> int:
     # NetworkX picks its own root, so drop the arcs into node 1, the command's default
     # root. Node 1 is then the only node that can be the root.
@@ -254,15 +264,17 @@ def unweighted_simple_graph(path: Path) -> Any:
 
 
 def degree_statistics(path: Path) -> dict[str, Any]:
-    """Returns NetworkX's degrees, histogram and assortativity of the simple graph, with
-    the extremes and exact mean of the degrees. The assortativity is NaN where it is
-    undefined, as on a regular graph."""
+    """Returns NetworkX's degrees, histogram, assortativity, clustering and transitivity
+    of the simple graph, with the extremes and exact mean of the degrees. The
+    assortativity is NaN where it is undefined, as on a regular graph, and the average
+    clustering is None for a graph with no nodes, on which NetworkX raises."""
     graph = unweighted_simple_graph(path)
     degrees = [graph.degree(v) for v in sorted(graph)]
     with warnings.catch_warnings(), np.errstate(divide="ignore", invalid="ignore"):
         # NetworkX warns as it divides by zero on a regular graph.
         warnings.simplefilter("ignore", RuntimeWarning)
         assortativity = float(nx.degree_assortativity_coefficient(graph))
+    clustering = nx.clustering(graph)
     return {
         "degrees": degrees,
         "histogram": nx.degree_histogram(graph),
@@ -270,6 +282,9 @@ def degree_statistics(path: Path) -> dict[str, Any]:
         "maximum": max(degrees, default=None),
         "mean": Fraction(sum(degrees), len(degrees)) if degrees else None,
         "assortativity": assortativity,
+        "clustering": [float(clustering[v]) for v in sorted(graph)],
+        "average clustering": float(nx.average_clustering(graph)) if degrees else None,
+        "transitivity": float(nx.transitivity(graph)),
     }
 
 
@@ -287,10 +302,17 @@ def statistics_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]
     yield "mean", exact(ours["mean"]), theirs["mean"]
     assortativity = exact(ours["assortativity"])
     yield "assortativity", math.nan if assortativity is None else float(assortativity), theirs["assortativity"]
+    yield "clustering", [float(exact(ratio)) for ratio in ours["clustering"]], theirs["clustering"]
+    if theirs["average clustering"] is not None:
+        yield "average clustering", ours["average_clustering"], theirs["average clustering"]
+    yield "transitivity", float(exact(ours["transitivity"])), theirs["transitivity"]
 
 
 def agree(ours: Any, theirs: Any) -> bool:
-    """Compares exactly, except that floats agree within a relative 1e-9, or both NaN."""
+    """Compares exactly, except that floats agree within a relative 1e-9, or both NaN,
+    and lists agree element by element."""
+    if isinstance(theirs, list) and isinstance(ours, list):
+        return len(ours) == len(theirs) and all(agree(a, b) for a, b in zip(ours, theirs, strict=True))
     if isinstance(theirs, float):
         both_undefined = math.isnan(ours) and math.isnan(theirs)
         return both_undefined or math.isclose(ours, theirs, rel_tol=1e-9, abs_tol=1e-12)
@@ -355,6 +377,11 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
                 record = campion(binary, "colouring", path, "--algorithm", algorithm)
                 for what, ours, theirs in colouring_checks(record, graph):
                     yield f"{algorithm} {what}", ours, theirs
+        case "graph.triangles":
+            record = campion(binary, "triangles", path)
+            expected = triangles(path)
+            yield "triangles", cost(record), sum(expected) // 3
+            yield "node triangles", record["solution"]["certificate"], expected
         case "graph.arborescence":
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
         case _:

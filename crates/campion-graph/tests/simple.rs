@@ -104,4 +104,14 @@ proptest! {
         );
         prop_assert_eq!(simple.edge_count() as usize, outgoing.iter().map(Vec::len).sum::<usize>());
     }
+
+    /// Forgetting directions gives the view of the graph with the same edges.
+    #[test]
+    fn the_underlying_view_of_a_digraph_is_that_of_its_graph((nodes, pairs) in multigraph_pairs(10)) {
+        let (sources, targets) = ends(&pairs);
+        let digraph = Digraph::from_edges(nodes, &sources, &targets).unwrap();
+        let graph = Graph::from_edges(nodes, &sources, &targets).unwrap();
+
+        prop_assert_eq!(SimpleGraph::underlying(&digraph), SimpleGraph::new(&graph));
+    }
 }

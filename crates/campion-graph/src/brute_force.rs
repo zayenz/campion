@@ -2,7 +2,7 @@
 //!
 //! They try every candidate answer, so the algorithms and their checkers can be
 //! compared with them on small instances. The oracles of the network measures, such as
-//! [`simple_adjacency`] and [`degree_assortativity`], compute from the definition
+//! [`simple_adjacency`], [`degree_assortativity`] and [`triangle_counts`], compute from the definition
 //! instead, by the plainest means:
 //!
 //! ```
@@ -27,6 +27,7 @@ use campion_core::Cost;
 use crate::assignment::{self, AssignmentError, DenseInstance, Model};
 use crate::degree::{DegreeStatistics, DegreeSummary};
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
+use crate::triangles::TriangleCounts;
 use crate::{Digraph, EdgeId, Graph, NodeId, Ratio, Sides, UnionFind, arborescence, components, cut, flow};
 
 /// The most candidate edges an oracle agrees to enumerate. For
@@ -1236,6 +1237,69 @@ pub fn degree_assortativity(graph: &Graph) -> Option<Ratio> {
     let sum_xy: i128 = pairs.iter().map(|&(x, y)| x * y).sum();
     let sum_xx: i128 = pairs.iter().map(|&(x, _)| x * x).sum();
     Ratio::new(count * sum_xy - sum_x * sum_y, count * sum_xx - sum_x * sum_x)
+}
+
+/// Counts the triangles of `graph`, with the meaning of
+/// [`triangles::count`](crate::triangles::count), by trying every triple of nodes in
+/// [`simple_adjacency`]. It takes O(n³) time.
+pub fn triangle_counts(graph: &Graph) -> TriangleCounts {
+    let adjacency = simple_adjacency(graph);
+    let adjacent = |first: usize, second: usize| adjacency[first].contains_key(&NodeId::new(second as u32));
+    let nodes = graph.node_count() as usize;
+    let mut per_node = vec![0; nodes];
+    let mut total = 0;
+    for first in 0..nodes {
+        for second in first + 1..nodes {
+            for third in second + 1..nodes {
+                if adjacent(first, second) && adjacent(second, third) && adjacent(first, third) {
+                    for node in [first, second, third] {
+                        per_node[node] += 1;
+                    }
+                    total += 1;
+                }
+            }
+        }
+    }
+    TriangleCounts { per_node, total }
+}
+
+/// Finds each node's local clustering coefficient, with the meaning of
+/// [`triangles::clustering`](crate::triangles::clustering): of every pair of distinct
+/// neighbours in [`simple_adjacency`], the fraction that are adjacent, or zero for a
+/// node with fewer than two neighbours.
+pub fn local_clustering(graph: &Graph) -> Vec<Ratio> {
+    let adjacency = simple_adjacency(graph);
+    let clustering_of = |neighbours: &BTreeMap<NodeId, Vec<EdgeId>>| {
+        let neighbours: Vec<NodeId> = neighbours.keys().copied().collect();
+        let (mut pairs, mut adjacent_pairs) = (0, 0);
+        for (index, first) in neighbours.iter().enumerate() {
+            for second in &neighbours[index + 1..] {
+                pairs += 1;
+                adjacent_pairs += i128::from(adjacency[first.index()].contains_key(second));
+            }
+        }
+        Ratio::new(adjacent_pairs, pairs).unwrap_or(Ratio::from_integer(0))
+    };
+    adjacency.iter().map(clustering_of).collect()
+}
+
+/// Finds the transitivity of `graph`, with the meaning of
+/// [`triangles::clustering`](crate::triangles::clustering): three times the
+/// [`triangle_counts`] total over the number of connected triples, each a node with a
+/// pair of its distinct neighbours in [`simple_adjacency`], counted one by one. It is
+/// zero for a graph with no connected triple.
+pub fn transitivity(graph: &Graph) -> Ratio {
+    let triples: i128 = simple_adjacency(graph)
+        .iter()
+        .map(|neighbours| {
+            let degree = neighbours.len();
+            (0..degree)
+                .flat_map(|first| (first + 1..degree).map(move |second| (first, second)))
+                .count() as i128
+        })
+        .sum();
+    let triangles = i128::from(triangle_counts(graph).total);
+    Ratio::new(3 * triangles, triples).unwrap_or(Ratio::from_integer(0))
 }
 
 /// The reason the oracle gave no answer.

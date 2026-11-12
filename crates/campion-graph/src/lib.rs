@@ -319,7 +319,8 @@
 //! [`SimpleGraph`] and [`SimpleDigraph`] give the simple graph underneath a multigraph,
 //! with each distinct neighbour once and no self-loop, as the network measures count.
 //! [`degree`] computes exact degree statistics and degree assortativity on them, with
-//! ratios as an exact [`Ratio`].
+//! ratios as an exact [`Ratio`]. [`triangles`] counts the triangles that hold each node,
+//! and gives local and average clustering and transitivity, on the same view.
 //!
 //! [`BitGraph`] keeps a simple graph as one adjacency bitset row per node, for algorithms
 //! that intersect neighbourhoods, and gives its induced subgraphs and complement.
@@ -409,6 +410,7 @@ pub mod spanning;
 pub mod transitive;
 mod traversal;
 pub mod tree;
+pub mod triangles;
 mod union_find;
 pub mod vertex_cover;
 

@@ -44,6 +44,13 @@ impl SimpleGraph {
         }
     }
 
+    /// Builds the simple graph underneath `graph` with each edge's direction forgotten:
+    /// two nodes are neighbours when an edge runs either way between them, and opposite
+    /// edges count once. The parallel edges of an entry are the digraph's edge ids.
+    pub fn underlying(graph: &Digraph) -> Self {
+        Self::new(&Graph::from_ends(graph.node_count(), graph.edges().to_vec()))
+    }
+
     /// Returns the number of nodes, which is that of the input graph.
     pub fn node_count(&self) -> u32 {
         self.adjacency.segment_count()

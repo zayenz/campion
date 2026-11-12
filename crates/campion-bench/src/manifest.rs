@@ -887,11 +887,13 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        BatageljZaversnik, Dinic, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
-        MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+        BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp,
+        Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
-    use campion_graph::{ArcId, EdgeId, Graph, NodeId, UnionFind, colouring, degeneracy, directed_bfs, scc};
+    use campion_graph::{
+        ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, colouring, degeneracy, directed_bfs, scc, triangles,
+    };
     use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
@@ -2237,6 +2239,48 @@ mod tests {
                     assert_eq!(record.status, Status::Optimal, "{} has no proof", entry.name);
                 }
                 Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_triangles_manifest_holds_checked_results() {
+        let name = "graph-triangles";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, EdgeIterator.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&EdgeIterator, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let graph = match &entry.source {
+                Source::Gnm(generator) => generator.weighted_graph().unwrap().graph,
+                Source::RingOfCliques(generator) => generator.weighted_graph().unwrap().graph,
+                _ => panic!("{} is not generated", entry.name),
+            };
+            let counts = triangles::count_by_node_iterator(&SimpleGraph::new(&graph));
+            assert_eq!(solution.certificate, counts.per_node, "{}", entry.name);
+            assert_eq!(
+                solution.cost,
+                CostValue::Integer(i64::try_from(counts.total).unwrap()),
+                "{}",
+                entry.name
+            );
+
+            if graph.node_count() <= 16 {
+                assert_eq!(counts, brute_force::triangle_counts(&graph), "{}", entry.name);
+                oracle_checks += 1;
             }
         }
         assert!(oracle_checks > 0);

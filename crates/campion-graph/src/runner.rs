@@ -13,7 +13,7 @@
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
-//! [`GreedyColouring`], `p asn` for
+//! [`GreedyColouring`] and [`EdgeIterator`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
 //! [`MinimumArborescence`]. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. Their certificate is the
@@ -22,10 +22,12 @@
 //! flag per node that is true on the side of the cut without the file's first node, and
 //! [`Gusfield`], whose certificate holds two numbers for each node after the first, in
 //! order: its parent in the tree, counting nodes from zero, and the value of the tree
-//! edge to that parent, [`Tarjan`], whose certificate is each node's component, and
+//! edge to that parent, [`Tarjan`], whose certificate is each node's component,
 //! [`BatageljZaversnik`], whose certificate holds each node's core number and then the
-//! degeneracy order, counting nodes from zero, and [`GreedyColouring`], whose certificate
-//! holds each node's colour and then the nodes of a clique, counting nodes from zero.
+//! degeneracy order, counting nodes from zero, [`GreedyColouring`], whose certificate
+//! holds each node's colour and then the nodes of a clique, counting nodes from zero,
+//! and [`EdgeIterator`], whose certificate is the number of triangles that hold each
+//! node.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
 //! [`Edmonds`] report the matching's size, the problem's objective value, although
@@ -50,7 +52,10 @@
 //! [`BatageljZaversnik`] reports the degeneracy, the largest core number, as a summary,
 //! and ignores each edge's weight in the same way. [`GreedyColouring`] reports the number
 //! of colours, which the problem minimises, and ignores weights too. Its heuristic is in
-//! the record's solver configuration.
+//! the record's solver configuration. [`EdgeIterator`] reports the number of triangles
+//! of the simple graph, as a summary, and ignores weights too. A count too large for a
+//! finite `i64` cost is an error, which the runner reports as a failed solve, and the
+//! library result keeps the full `u64` counts.
 //! [`MinimumArborescence`] reports the arborescence's weight, and an arc with an infinite
 //! cost is absent. Weights out of [range](crate::arborescence#range) and a root the file
 //! does not have are errors, which the runner reports as failed solves. Costs are `i64`,
@@ -61,7 +66,7 @@
 //! is optimal or infeasible, except for [`GreedyColouring`]. Its colouring is a
 //! heuristic's, so it reports feasible with the clique's size as the lower bound, or
 //! optimal when the colouring uses no more colours than the clique has nodes. A spanning forest, an empty matching, a cut tree, strongly
-//! connected components, core numbers and colourings always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
+//! connected components, core numbers, colourings and triangle counts always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, and [`MinimumArborescence`] when the root
@@ -85,7 +90,10 @@ use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{asn, max, sp};
 use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
-use crate::{Digraph, EdgeId, Graph, NodeId, brute_force, colouring, degeneracy, matching, scc, two_colour};
+use crate::{
+    Digraph, EdgeId, Graph, NodeId, SimpleGraph, brute_force, colouring, degeneracy, matching, scc, triangles,
+    two_colour,
+};
 
 /// Defines an adapter that reads `p edge` files and solves them with `$solve`.
 macro_rules! forest_adapter {
@@ -573,6 +581,35 @@ impl Adapter for GreedyColouring {
     }
 }
 
+/// Runs [`triangles::count`], the edge iterator, on `p edge` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EdgeIterator;
+
+impl Adapter for EdgeIterator {
+    type Instance = Graph;
+    type Cost = i64;
+    type Assignment = Vec<u64>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.triangles")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(edge::read(bytes)?.graph)
+    }
+
+    fn digits(&self, _instance: &Graph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<u64>>, FamilyError> {
+        let start = Instant::now();
+        let counts = triangles::count(&SimpleGraph::new(graph));
+        let elapsed = start.elapsed();
+        Ok(optimal_report(counts.per_node, finite_cost(counts.total)?, elapsed))
+    }
+}
+
 /// Runs [`arborescence::minimum_arborescence`] on `p sp` files, from `root`. Validating
 /// the weights counts towards the solve's time.
 #[derive(Debug, Clone, Copy)]
@@ -650,6 +687,15 @@ fn infeasible_report<A>(elapsed: Duration) -> Report<i64, A> {
     }
 }
 
+/// Narrows a count to a finite `i64` cost. `i64::MAX` means infinity, so a count of it
+/// or more is an error, never a wrapped or infinite cost.
+fn finite_cost(count: u64) -> Result<i64, FamilyError> {
+    i64::try_from(count)
+        .ok()
+        .filter(|cost| !cost.is_infinite())
+        .ok_or_else(|| format!("the count {count} does not fit in a finite 64-bit cost").into())
+}
+
 /// Reports `certificate` as a proven optimum of the finite `cost`, from an algorithm
 /// that counts no search nodes.
 fn optimal_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64, A> {
@@ -657,5 +703,19 @@ fn optimal_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64
     Report {
         outcome: Outcome::Optimal(solution),
         statistics: Statistics { nodes: 0, elapsed },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No graph that a test can build has this many triangles, so this narrows the
+    /// counts directly.
+    #[test]
+    fn a_count_beyond_a_finite_cost_is_an_error() {
+        assert_eq!(finite_cost(i64::MAX as u64 - 1).unwrap(), i64::MAX - 1);
+        assert!(finite_cost(i64::MAX as u64).is_err());
+        assert!(finite_cost(u64::MAX).is_err());
     }
 }
