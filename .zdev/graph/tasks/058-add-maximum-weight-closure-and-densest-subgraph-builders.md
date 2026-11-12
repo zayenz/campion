@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-058"
 key = "closure-densest"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,19 @@ Stage G11 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] The closure is closed under the dependency arcs, its weight equals the positive total minus the cut value, and it agrees with a brute-force oracle over node subsets on small generated digraphs.
-- [ ] The densest subgraph's density, edges over nodes as an exact fraction, agrees with a brute-force oracle over node subsets on small generated graphs, and the cut at that density shows that no denser subgraph exists.
-- [ ] Weights whose sums could overflow give an error.
+- [x] The closure is closed under the dependency arcs, its weight equals the positive total minus the cut value, and it agrees with a brute-force oracle over node subsets on small generated digraphs.
+- [x] The densest subgraph's density, edges over nodes as an exact fraction, agrees with a brute-force oracle over node subsets on small generated graphs, and the cut at that density shows that no denser subgraph exists.
+- [x] Weights whose sums could overflow give an error.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add maximum-weight closure via Picard's min-cut network and densest subgraph via Goldberg's reduction with Dinkelbach search in campion-graph, with exact integer densities, overflow checks and brute-force property tests.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests including doctests, rustdoc -D warnings)
+- Independent verification passed against snapshot W00e212e1709f8951

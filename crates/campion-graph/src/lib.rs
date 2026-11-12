@@ -234,6 +234,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`closure`] builds on [`flow`] too, for a heaviest closure of a node-weighted [`Digraph`]
+//! and a densest subgraph of a [`Graph`], each with a minimum cut that proves it.
+//!
 //! [`scc::strongly_connected_components`] finds the strongly connected components of a
 //! [`Digraph`] by Tarjan's algorithm, with no recursion. [`scc::topological_order`] orders
 //! its nodes or returns a cycle, [`scc::condensation`] contracts each component, and
@@ -292,6 +295,7 @@ pub mod assignment;
 mod bipartite;
 pub mod brute_force;
 mod builder;
+pub mod closure;
 pub mod connectivity;
 pub mod cut;
 pub mod cut_tree;
