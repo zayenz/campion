@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-080"
 key = "vertex-cover-approximation"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,10 +21,19 @@ Stage G12 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] Both approximations return covers, checked independently, within twice a brute-force optimum on small generated graphs, weighted where it applies.
-- [ ] Weights whose sums could overflow give an error.
-- [ ] A negative weight gives a typed error.
+- [x] Both approximations return covers, checked independently, within twice a brute-force optimum on small generated graphs, weighted where it applies.
+- [x] Weights whose sums could overflow give an error.
+- [x] A negative weight gives a typed error.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added matching_cover (greedy maximal matching, 2-approximation with matching lower bound) and local_ratio_cover (Bar-Yehuda-Even local ratio with per-edge packing) with typed errors for negative weights, wrong weight counts and weight-sum overflow.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests, rustdoc -D warnings)
+- vertex_cover tests (5) and doctest passed against brute-force optima on generated graphs with self-loops and parallel edges

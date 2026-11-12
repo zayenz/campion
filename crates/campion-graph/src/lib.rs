@@ -294,6 +294,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`vertex_cover::matching_cover`] and [`vertex_cover::local_ratio_cover`] find vertex
+//! covers within twice the smallest size and the least weight, each with a lower bound
+//! that proves it.
+//!
 //! [`UnionFind`], [`RollbackUnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -332,6 +336,7 @@ pub mod spanning;
 pub mod transitive;
 mod traversal;
 mod union_find;
+pub mod vertex_cover;
 
 pub use bipartite::{OddCycle, Sides, SidesError, two_colour};
 pub use builder::{GraphBuilder, GraphError};
