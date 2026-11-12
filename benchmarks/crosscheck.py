@@ -246,6 +246,15 @@ def triangles(path: Path) -> list[int]:
 
 
 @cache
+def chordal(path: Path) -> tuple[bool, int | None]:
+    """Returns whether the simple graph is chordal, and its clique number if it is."""
+    graph = unweighted_simple_graph(path)
+    if not nx.is_chordal(graph):
+        return False, None
+    return True, max((len(clique) for clique in nx.chordal_graph_cliques(graph)), default=0)
+
+
+@cache
 def arborescence(path: Path) -> int:
     # NetworkX picks its own root, so drop the arcs into node 1, the command's default
     # root. Node 1 is then the only node that can be the root.
@@ -382,6 +391,11 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             expected = triangles(path)
             yield "triangles", cost(record), sum(expected) // 3
             yield "node triangles", record["solution"]["certificate"], expected
+        case "graph.chordal":
+            record = campion(binary, "chordal", path)
+            is_chordal, clique_number = chordal(path)
+            yield "chordal", record["status"] == "optimal", is_chordal
+            yield "clique number", cost(record), clique_number
         case "graph.arborescence":
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
         case _:

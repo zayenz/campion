@@ -13,7 +13,7 @@
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
-//! [`GreedyColouring`] and [`EdgeIterator`], `p asn` for
+//! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
 //! [`MinimumArborescence`]. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. Their certificate is the
@@ -26,8 +26,9 @@
 //! [`BatageljZaversnik`], whose certificate holds each node's core number and then the
 //! degeneracy order, counting nodes from zero, [`GreedyColouring`], whose certificate
 //! holds each node's colour and then the nodes of a clique, counting nodes from zero,
-//! and [`EdgeIterator`], whose certificate is the number of triangles that hold each
-//! node.
+//! [`EdgeIterator`], whose certificate is the number of triangles that hold each
+//! node, and [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
+//! order and then the nodes of a maximum clique, counting nodes from zero.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
 //! [`Edmonds`] report the matching's size, the problem's objective value, although
@@ -55,7 +56,9 @@
 //! the record's solver configuration. [`EdgeIterator`] reports the number of triangles
 //! of the simple graph, as a summary, and ignores weights too. A count too large for a
 //! finite `i64` cost is an error, which the runner reports as a failed solve, and the
-//! library result keeps the full `u64` counts.
+//! library result keeps the full `u64` counts. [`MaximumCardinalitySearch`] reports the
+//! size of the largest clique of a chordal graph, which the problem maximises, and
+//! ignores weights too.
 //! [`MinimumArborescence`] reports the arborescence's weight, and an arc with an infinite
 //! cost is absent. Weights out of [range](crate::arborescence#range) and a root the file
 //! does not have are errors, which the runner reports as failed solves. Costs are `i64`,
@@ -69,9 +72,10 @@
 //! connected components, core numbers, colourings and triangle counts always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
-//! when infinite edges connect all the nodes, and [`MinimumArborescence`] when the root
-//! cannot reach a node. The run record has no place for the Hall violator, the barrier,
-//! the path, the infinite edges, the unreachable nodes or the duals, which the library
+//! when infinite edges connect all the nodes, [`MinimumArborescence`] when the root
+//! cannot reach a node, and [`MaximumCardinalitySearch`] when the graph is not chordal.
+//! The run record has no place for the Hall violator, the barrier, the path, the infinite
+//! edges, the unreachable nodes, the duals or the chordless cycle, which the library
 //! returns. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
@@ -83,6 +87,7 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::arborescence::{self, ArborescenceOutcome};
 use crate::assignment::{self, AssignmentOutcome};
+use crate::chordal;
 use crate::cut::{self, CutOutcome};
 use crate::cut_tree;
 use crate::flow::{self, FlowOutcome};
@@ -607,6 +612,47 @@ impl Adapter for EdgeIterator {
         let counts = triangles::count(&SimpleGraph::new(graph));
         let elapsed = start.elapsed();
         Ok(optimal_report(counts.per_node, finite_cost(counts.total)?, elapsed))
+    }
+}
+
+/// Runs [`chordal::recognise`], maximum cardinality search, on `p edge` files, and finds
+/// a maximum clique of a chordal graph. Finding the clique counts towards the solve's
+/// time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MaximumCardinalitySearch;
+
+impl Adapter for MaximumCardinalitySearch {
+    type Instance = Graph;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.chordal")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(edge::read(bytes)?.graph)
+    }
+
+    fn digits(&self, _instance: &Graph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let found = chordal::recognise(graph).map(|order| (order.maximum_clique(), order));
+        let elapsed = start.elapsed();
+        let Ok((clique, order)) = found else {
+            return Ok(infeasible_report(elapsed));
+        };
+        let clique_size = clique.len() as i64;
+        let certificate = order
+            .order()
+            .iter()
+            .chain(&clique)
+            .map(|node| node.index() as u32)
+            .collect();
+        Ok(optimal_report(certificate, clique_size, elapsed))
     }
 }
 

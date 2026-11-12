@@ -1,0 +1,56 @@
+# Generated chordal graphs for maximum cardinality search, `campion graph chordal`.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the size of the largest clique, which the problem maximises. Every
+# instance is chordal, because a graph that is not is infeasible and `Known` treats
+# infeasible as a contradiction. Each optimum is proven:
+#
+# - random-chordal-16-4 has its clique number from the oracle over node subsets,
+#   campion_graph::brute_force::clique_number.
+# - A k-tree's largest cliques have k + 1 nodes.
+# - random-chordal-20000-12 has the solver's own result, accepted by its checker: the
+#   certificate holds a perfect elimination order, and every clique has a first node in
+#   it whose later neighbours hold the rest, so the largest such set is a maximum clique.
+#
+# The manifest test checks every certificate in that way and compares the first entry
+# with the oracle.
+#
+# Every weight is zero, because the solver ignores weights. Each sha256 pins its generator
+# and the output of the `p edge` writer. A change to either must update this file in the
+# same commit, and earlier results are then not comparable. The recorded run belongs to
+# the task that promotes the orders, colouring and decompositions.
+
+solver = "graph.chordal"
+time_limit_seconds = 60
+
+[[instance]]
+name = "random-chordal-16-4.dimacs"
+sha256 = "76b10ed039b548f618623d308bf5c241f55b72dd6fb0eb89c7a6dda87b0fb934"
+known = { optimum = "5" }
+
+[instance.source.random_chordal]
+seed = 1
+nodes = 16
+width = 4
+
+[[instance]]
+name = "k-tree-2000-8.dimacs"
+sha256 = "82bbb6cd12701e03959bc44611d51f6a73ab3bfc6aa8b7d27150d1289c9745b1"
+known = { optimum = "9" }
+
+[instance.source.k_tree]
+seed = 1
+nodes = 2000
+width = 8
+
+[[instance]]
+name = "random-chordal-20000-12.dimacs"
+sha256 = "3320d9f4bf26941af34ae305c2d240883350dcce12e594aff70acf1c651286ed"
+known = { optimum = "9" }
+
+[instance.source.random_chordal]
+seed = 1
+nodes = 20000
+width = 12

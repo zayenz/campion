@@ -47,11 +47,13 @@ use campion_core::{Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
     BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield,
-    HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+    HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
+    Tarjan, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
-    EdgeId, NodeId, arborescence, assignment, colouring, cut, cut_tree, degeneracy, flow, generators, matching, scc,
+    EdgeId, NodeId, arborescence, assignment, chordal, colouring, cut, cut_tree, degeneracy, flow, generators,
+    matching, scc,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
@@ -718,6 +720,45 @@ fn greedy_colouring_reports_feasible_with_the_clique_as_the_bound() {
     assert_eq!(solution.cost(), 3);
     assert_eq!(lower_bound, Some(2));
     assert_eq!(solution.assignment().len(), 5 + 2);
+}
+
+/// The triangle of nodes 0, 1 and 3 in `tiny-edge.dimacs`, which a parallel edge joins
+/// twice, is chordal, and so is node 2, alone with its self-loop.
+#[test]
+fn maximum_cardinality_search_proves_the_largest_clique_of_a_chordal_graph() {
+    let record = run(&MaximumCardinalitySearch, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.chordal");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(3));
+    assert_eq!(solution.certificate, [2, 1, 3, 0, 0, 1, 3]);
+
+    let graph = MaximumCardinalitySearch.read("dimacs", BYTES).unwrap();
+    let (order, clique) = solution.certificate.split_at(graph.node_count() as usize);
+    let order: Vec<NodeId> = order.iter().map(|&node| NodeId::new(node)).collect();
+    let clique: Vec<NodeId> = clique.iter().map(|&node| NodeId::new(node)).collect();
+    assert_eq!(chordal::Instance::new(&graph).check_elimination_order(&order), Ok(()));
+    assert_eq!(colouring::Instance::new(&graph).check_clique(&clique), Ok(()));
+}
+
+#[test]
+fn maximum_cardinality_search_reports_a_graph_with_a_chordless_cycle_infeasible() {
+    let square = generators::cycle(4).unwrap();
+
+    let report = MaximumCardinalitySearch.solve(&square, Limits::default()).unwrap();
+
+    assert!(matches!(report.outcome, Outcome::Infeasible));
+}
+
+#[test]
+fn maximum_cardinality_search_refuses_another_form_of_file() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
+
+    let error = run(&MaximumCardinalitySearch, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
 }
 
 #[test]

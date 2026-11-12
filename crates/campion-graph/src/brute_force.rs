@@ -53,6 +53,10 @@ pub const MAX_CORE_NODES: u32 = 20;
 /// The most nodes that [`chromatic_number`] agrees to enumerate the subsets of.
 pub const MAX_CHROMATIC_NODES: u32 = 16;
 
+/// The most nodes that [`is_chordal`], [`clique_number`] and [`independence_number`] agree
+/// to enumerate the subsets of.
+pub const MAX_INDUCED_NODES: u32 = 16;
+
 /// The most ways to choose an entering arc for every node that
 /// [`minimum_arborescence_weight`] agrees to try.
 pub const MAX_ARBORESCENCE_CHOICES: u64 = 1 << 22;
@@ -859,6 +863,90 @@ pub fn chromatic_number(graph: &Graph) -> Result<u32, BruteForceError> {
     Ok(fewest[sets - 1])
 }
 
+/// Decides whether `graph` is chordal, with the meaning of
+/// [`chordal`](crate::chordal#neighbours), by trying every set of four or more nodes for
+/// a chordless cycle: a connected set in which each node is joined to exactly two others.
+///
+/// ```
+/// use campion_graph::{Graph, brute_force};
+///
+/// let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+/// assert_eq!(brute_force::is_chordal(&square), Ok(false));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyInducedNodes`] without searching if there are more
+/// than [`MAX_INDUCED_NODES`] nodes.
+pub fn is_chordal(graph: &Graph) -> Result<bool, BruteForceError> {
+    let adjacent = induced_adjacency_masks(graph)?;
+    let induces_cycle = |set: u32| {
+        let mut members = (0..adjacent.len()).filter(|&node| set >> node & 1 == 1);
+        members.all(|node| (adjacent[node] & set).count_ones() == 2) && is_connected(&adjacent, set)
+    };
+    Ok(!(1..1_u32 << adjacent.len()).any(|set| set.count_ones() >= 4 && induces_cycle(set)))
+}
+
+/// Finds the most nodes of `graph` that are all joined to each other, with the meaning of
+/// [`chordal`](crate::chordal#neighbours), by trying every set of nodes.
+///
+/// Returns [`BruteForceError::TooManyInducedNodes`] without searching if there are more
+/// than [`MAX_INDUCED_NODES`] nodes.
+pub fn clique_number(graph: &Graph) -> Result<u32, BruteForceError> {
+    let adjacent = induced_adjacency_masks(graph)?;
+    Ok(largest_set(&adjacent, |node, rest| rest & !adjacent[node] == 0))
+}
+
+/// Finds the most nodes of `graph` of which no two are joined, with the meaning of
+/// [`chordal`](crate::chordal#neighbours), by trying every set of nodes.
+///
+/// Returns [`BruteForceError::TooManyInducedNodes`] without searching if there are more
+/// than [`MAX_INDUCED_NODES`] nodes.
+pub fn independence_number(graph: &Graph) -> Result<u32, BruteForceError> {
+    let adjacent = induced_adjacency_masks(graph)?;
+    Ok(largest_set(&adjacent, |node, rest| rest & adjacent[node] == 0))
+}
+
+/// Returns [`adjacency_masks`] for a graph of at most [`MAX_INDUCED_NODES`] nodes.
+fn induced_adjacency_masks(graph: &Graph) -> Result<Vec<u32>, BruteForceError> {
+    let nodes = graph.node_count();
+    if nodes > MAX_INDUCED_NODES {
+        return Err(BruteForceError::TooManyInducedNodes { nodes });
+    }
+    Ok(adjacency_masks(graph))
+}
+
+/// Returns the size of the largest set of nodes in which each node fits with the members
+/// above it, as `fits(node, members_above)` says.
+fn largest_set(adjacent: &[u32], fits: impl Fn(usize, u32) -> bool) -> u32 {
+    let sets = 1_usize << adjacent.len();
+    let mut accepted = vec![true; sets];
+    let mut largest = 0;
+    for set in 1..sets {
+        let lowest = set.trailing_zeros() as usize;
+        let rest = (set & (set - 1)) as u32;
+        accepted[set] = accepted[rest as usize] && fits(lowest, rest);
+        if accepted[set] {
+            largest = largest.max(set.count_ones());
+        }
+    }
+    largest
+}
+
+/// Returns whether the nodes of `set`, which is not empty, are connected among
+/// themselves.
+fn is_connected(adjacent: &[u32], set: u32) -> bool {
+    let mut reached = set & set.wrapping_neg();
+    loop {
+        let grown = (0..adjacent.len())
+            .filter(|&node| reached >> node & 1 == 1)
+            .fold(reached, |grown, node| grown | adjacent[node] & set);
+        if grown == reached {
+            return reached == set;
+        }
+        reached = grown;
+    }
+}
+
 /// Returns per node a mask in which bit `b` says that the node and node `b` are joined,
 /// for a graph of at most 32 nodes. A self-loop sets no bit, and a parallel edge sets one
 /// bit twice.
@@ -1324,6 +1412,8 @@ pub enum BruteForceError {
     TooManyCoreNodes { nodes: u32 },
     /// A graph has more than [`MAX_CHROMATIC_NODES`] nodes.
     TooManyChromaticNodes { nodes: u32 },
+    /// A graph has more than [`MAX_INDUCED_NODES`] nodes.
+    TooManyInducedNodes { nodes: u32 },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -1370,6 +1460,9 @@ impl Display for BruteForceError {
             Self::TooManyChromaticNodes { nodes } => {
                 write!(formatter, "{nodes} nodes exceed the limit of {MAX_CHROMATIC_NODES}")
             }
+            Self::TooManyInducedNodes { nodes } => {
+                write!(formatter, "{nodes} nodes exceed the limit of {MAX_INDUCED_NODES}")
+            }
         }
     }
 }
@@ -1385,7 +1478,8 @@ impl Error for BruteForceError {
             | Self::TooManyReachabilityNodes { .. }
             | Self::TooManyArborescenceChoices { .. }
             | Self::TooManyCoreNodes { .. }
-            | Self::TooManyChromaticNodes { .. } => None,
+            | Self::TooManyChromaticNodes { .. }
+            | Self::TooManyInducedNodes { .. } => None,
         }
     }
 }

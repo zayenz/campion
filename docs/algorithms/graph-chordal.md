@@ -1,0 +1,162 @@
+# Chordal recognition
+
+Maturity: on its way to preview. The module is `campion_graph::chordal`, which is its
+final path, and its id in run records is `graph.chordal`. A later task records its
+benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
+The facade reaches it as `campion::graph::chordal`. It has no Python or C++ interface
+yet.
+
+## What it does
+
+A graph is chordal when every cycle of four or more nodes has a chord, an edge between
+two nodes of the cycle that are not next to each other. Equivalently, it has a perfect
+elimination order: an order of its nodes in which each node's neighbours after it are
+joined to each other.
+
+`chordal::recognise` decides whether a `Graph` is chordal. It returns a
+`PerfectEliminationOrder` if it is, or a `ChordlessCycle` that proves it is not. The
+cycle's `nodes` are four or more distinct nodes in walking order, each joined to the
+next and the last to the first, with no other two joined.
+
+On a chordal graph the order gives three results that are NP-hard on graphs in general:
+
+- `PerfectEliminationOrder::maximum_clique` returns a largest clique: the node with the
+  most neighbours after it in the order, and those neighbours.
+- `PerfectEliminationOrder::colouring` colours greedily in the reverse of the order, so
+  each node takes a colour that none of its later neighbours has. It uses as many colours
+  as the largest clique has nodes, which is optimal. It returns the `Colouring` of the
+  `colouring` module.
+- `PerfectEliminationOrder::maximum_independent_set` takes each node in the order that no
+  earlier choice is joined to, by Gavril's algorithm (SIAM Journal on Computing 1(2),
+  1972). Each choice and its later neighbours form a clique that holds no other choice,
+  and these cliques cover the graph, so no independent set is larger.
+
+`PerfectEliminationOrder::order` returns the order itself, which tree decompositions use
+on fill graphs.
+
+## The algorithm
+
+Tarjan and Yannakakis (SIAM Journal on Computing 13(3), 1984, with an addendum in 14(1),
+1985) give both steps. Maximum cardinality search visits next the unvisited node with
+the most visited neighbours, and the reverse of its visits is a perfect elimination
+order exactly when the graph is chordal. A `BucketQueue` holds the unvisited nodes at
+their count of visited neighbours. Their zero fill-in test then checks the order: each
+node's later neighbours must all be joined to the first of them. Both steps take
+O(n + m) time for n nodes and m edges, and so do the clique, colouring and independent
+set.
+
+When the test fails, the witness starts at the node `v` latest in the order whose later
+neighbours are not a clique. The nodes after `v` induce a chordal graph, so every
+chordless cycle among `v` and those nodes passes through `v`. It finds a group of nodes
+after `v`, connected among themselves and none of them a neighbour of `v`, whose
+neighbours next to `v` are not a clique. A shortest path through the group between two of
+those neighbours that are not joined closes a chordless cycle with `v`. This takes
+O(m log n) time.
+
+## Neighbours and ties
+
+Recognition sees the simple graph underneath. A self-loop is inert and parallel edges
+join two nodes once, so neither changes whether a graph is chordal. Every result depends
+only on which pairs of nodes are joined, so permuting the input edges changes no result.
+
+The search starts at node 0. The bucket queue hands out the node that reached its count
+last, so of nodes that start at the same count, the lowest id comes first. The clique is
+the first node in the order with the most later neighbours, with those neighbours. The
+clique and the independent set list their nodes in ascending order.
+
+## Checking a result
+
+`chordal::Instance` borrows a `Graph`. It reads the graph alone and shares nothing with
+the algorithm:
+
+- `Instance::check_elimination_order` confirms that an order holds every node once and
+  that each node's later neighbours are joined to each other. It compares them with the
+  first of them only, which suffices: working back from the end, that first neighbour's
+  own later neighbours are a clique by then.
+- `Instance::check_chordless_cycle` confirms that a cycle holds four or more distinct
+  nodes, each joined to the next and the last to the first, and that no other two are
+  joined.
+- `Instance::check_independent_set` confirms that a set holds distinct nodes and that no
+  edge other than a self-loop joins two of them.
+
+They reject a claim with `chordal::Violation`. `colouring::Instance` checks the clique and
+the colouring. With a valid order, no clique is larger than the largest set of a node and
+its later neighbours, because every clique has a first node in the order whose later
+neighbours hold the rest.
+
+## The oracles
+
+`campion_graph::brute_force::is_chordal` tries every set of four or more nodes for a
+chordless cycle: a connected set in which each node is joined to exactly two others.
+`brute_force::clique_number` and `brute_force::independence_number` try every set of
+nodes. Above `MAX_INDUCED_NODES`, which is 16 nodes, they return `TooManyInducedNodes`
+without searching. Tests check that the verdict agrees with `is_chordal` on small
+generated multigraphs, and that on chordal ones the clique, the colour count and the
+independent set match `clique_number`, `chromatic_number` and `independence_number`.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph chordal crates/campion-graph/tests/fixtures/tiny-edge.dimacs
+```
+
+```text
+status: Optimal
+cost: 3
+assignment: 2 1 3 0 0 1 3
+```
+
+`campion graph chordal` reads a DIMACS `p edge` file, which may be compressed as `.gz`,
+`.xz` or `.zst`, and ignores each edge's weight, so an infinite weight is an edge like
+any other. The file needs an extension, but any extension will do. The `cost` line is
+the size of the largest clique. The `assignment` line gives the perfect elimination
+order, then the nodes of the clique, with nodes counted from zero. Here nodes 0, 1 and 3
+form a triangle through a parallel edge, and node 2 has only a self-loop.
+
+A graph that is not chordal is infeasible: the command prints `status: Infeasible` and
+exits with code 3. The run record has no place for the chordless cycle, which the library
+returns. `--json` prints the run record instead of the summary, and `--help` lists the
+exit codes. An instance that cannot be read prints an error and exits with code 1.
+`statistics.nodes` is zero, because it does not search.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`graph` feature.
+
+```rust
+use campion_graph::chordal::{Instance, recognise};
+use campion_graph::{Graph, NodeId};
+
+// Two triangles that share the edge between nodes 1 and 2.
+let graph = Graph::from_edges(4, &[0, 1, 2, 1, 2], &[1, 2, 0, 3, 3])?;
+
+let order = recognise(&graph).unwrap();
+assert_eq!(Instance::new(&graph).check_elimination_order(order.order()), Ok(()));
+assert_eq!(order.maximum_clique().len(), 3);
+assert_eq!(order.colouring().colour_count, 3);
+assert_eq!(order.maximum_independent_set(), [NodeId::new(0), NodeId::new(3)]);
+
+// A four-cycle has no chord.
+let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+let cycle = recognise(&square).unwrap_err();
+assert_eq!(Instance::new(&square).check_chordless_cycle(&cycle.nodes), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/graph-chordal.toml` measures maximum cardinality search on three generated
+chordal graphs, because a graph that is not chordal is infeasible and a manifest's
+instances must be feasible. Every optimum is proven: the first entry's by the clique
+oracle, the k-tree's by its structure, because its largest cliques have k + 1 nodes, and
+the large random chordal graph's by its certificate, a perfect elimination order with a
+clique as large as the largest that the order gives. The task that promotes the orders,
+colouring and decompositions records their figures here. To run them:
+
+```sh
+just bench benchmarks/graph-chordal.toml > target/graph-chordal.jsonl
+```
+
+`just crosscheck` runs the command on the same instances and compares the verdict with
+NetworkX's `is_chordal`, and the clique size with the largest of
+`chordal_graph_cliques`.

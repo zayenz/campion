@@ -250,7 +250,7 @@ pub fn greedy_clique(graph: &Graph) -> Vec<NodeId> {
 
 /// Colours the nodes of `order`, every node once, each with the lowest colour that none of
 /// its earlier neighbours has.
-fn colour_in_order(simple: &SimpleGraph, order: &[NodeId]) -> Colouring {
+pub(crate) fn colour_in_order(simple: &SimpleGraph, order: &[NodeId]) -> Colouring {
     let mut colours = vec![None; simple.node_count() as usize];
     let mut free = FreeColours::new(simple);
     for &node in order {

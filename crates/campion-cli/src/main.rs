@@ -16,7 +16,7 @@ use campion_flow::runner::Ssp;
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
-    MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+    MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_path_search::runner::{
@@ -130,6 +130,10 @@ enum GraphCommand {
     /// Count the triangles that hold each node of the simple graph underneath a graph
     #[command(after_help = EXIT_CODES)]
     Triangles(UnweightedArgs),
+    /// Decide whether a graph is chordal, and find a perfect elimination order and a
+    /// maximum clique if it is
+    #[command(after_help = EXIT_CODES)]
+    Chordal(UnweightedArgs),
 }
 
 #[derive(Subcommand)]
@@ -636,6 +640,9 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::Triangles(args),
         } => solve(&EdgeIterator, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::Chordal(args),
+        } => solve(&MaximumCardinalitySearch, &args.instance, args.json),
         Family::PathSearch {
             command: PathSearchCommand::ShortestPaths(args),
         } => {

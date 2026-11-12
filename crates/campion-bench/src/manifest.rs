@@ -817,7 +817,11 @@ pub struct GeneratedRandomChordal {
 impl GeneratedRandomChordal {
     /// Generates the graph and returns its file, as [`GeneratedKTree::generate`] does.
     pub fn generate(&self) -> Result<Vec<u8>, String> {
-        unweighted_edge_file(random_chordal(self.nodes, self.width, self.seed))
+        unweighted_edge_file(self.graph())
+    }
+
+    fn graph(&self) -> Result<Graph, GeneratorError> {
+        random_chordal(self.nodes, self.width, self.seed)
     }
 }
 
@@ -903,11 +907,13 @@ mod tests {
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
         BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp,
-        Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+        Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan,
+        WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
-        ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, colouring, degeneracy, directed_bfs, scc, triangles,
+        ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, directed_bfs, scc,
+        triangles,
     };
     use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
@@ -2245,6 +2251,78 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Each certificate must hold a perfect elimination order and a clique as large as the
+    /// largest that the order gives, which proves it maximum, and the small entry must
+    /// meet the oracle.
+    #[test]
+    fn the_chordal_manifest_holds_proven_optima() {
+        let name = "graph-chordal";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = MaximumCardinalitySearch;
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(record.status, Status::Optimal, "{}", entry.name);
+
+            // The checksum ties this graph to the file, and it saves reading a large file a
+            // second time, which takes seconds in a debug build.
+            let graph = match &entry.source {
+                Source::KTree(generator) => generator.graph().unwrap(),
+                Source::RandomChordal(generator) => generator.graph().unwrap(),
+                _ => panic!("{} has no generator here", entry.name),
+            };
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            let to_nodes = |ids: &[u32]| -> Vec<NodeId> { ids.iter().map(|&node| NodeId::new(node)).collect() };
+            let (order, clique) = solution.certificate.split_at(graph.node_count() as usize);
+            let (order, clique) = (to_nodes(order), to_nodes(clique));
+            assert_eq!(chordal::Instance::new(&graph).check_elimination_order(&order), Ok(()));
+            assert_eq!(colouring::Instance::new(&graph).check_clique(&clique), Ok(()));
+            assert_eq!(cost, clique.len() as i64);
+            // Every clique has a first node in the order, whose later neighbours hold the
+            // rest, so no clique is larger than the largest of these sets.
+            assert_eq!(clique.len(), largest_later_clique(&graph, &order), "{}", entry.name);
+
+            match brute_force::clique_number(&graph) {
+                Ok(clique_number) => {
+                    assert_eq!(known.to_string(), format!("optimum {clique_number}"), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyInducedNodes { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns the most nodes that a node of a perfect elimination order and its
+    /// neighbours after it hold.
+    fn largest_later_clique(graph: &Graph, order: &[NodeId]) -> usize {
+        let mut positions = vec![0; order.len()];
+        for (position, node) in order.iter().enumerate() {
+            positions[node.index()] = position;
+        }
+        let simple = SimpleGraph::new(graph);
+        let later_count = |node: &NodeId| {
+            let neighbours = simple.neighbours(*node).iter();
+            neighbours
+                .filter(|other| positions[other.index()] > positions[node.index()])
+                .count()
+        };
+        order.iter().map(|node| later_count(node) + 1).max().unwrap_or(0)
     }
 
     /// Every optimum in the manifest must be proven, so a run that matches it must prove it

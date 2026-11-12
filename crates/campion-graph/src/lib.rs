@@ -361,6 +361,24 @@
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
 //!
+//! [`chordal::recognise`] decides whether a [`Graph`] is chordal, with a perfect elimination
+//! order or a chordless cycle as proof. On a chordal graph the order gives a maximum clique,
+//! an optimal colouring and a maximum independent set:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_graph::chordal::recognise;
+//!
+//! // A four-cycle with the chord between nodes 0 and 2.
+//! let graph = Graph::from_edges(4, &[0, 1, 2, 3, 0], &[1, 2, 3, 0, 2])?;
+//!
+//! let order = recognise(&graph).unwrap();
+//! assert_eq!(order.maximum_clique().len(), 3);
+//! assert_eq!(order.colouring().colour_count, 3);
+//! assert_eq!(order.maximum_independent_set().len(), 2);
+//! # Ok::<(), campion_graph::GraphError>(())
+//! ```
+//!
 //! [`UnionFind`], [`RollbackUnionFind`], [`FourAryHeap`] and [`BucketQueue`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -375,6 +393,7 @@ mod bipartite;
 mod bit_graph;
 pub mod brute_force;
 mod builder;
+pub mod chordal;
 pub mod closure;
 pub mod colour_refinement;
 pub mod colouring;

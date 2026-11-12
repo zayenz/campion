@@ -2,7 +2,8 @@
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
 //! `campion graph arborescence`, `campion graph statistics`, `campion graph degeneracy`,
-//! `campion graph colouring` and `campion graph triangles` on instance files.
+//! `campion graph colouring`, `campion graph triangles` and `campion graph chordal` on
+//! instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -96,6 +97,10 @@ fn colouring(instance: &Path, options: &[&str]) -> Output {
 
 fn triangles(instance: &Path, options: &[&str]) -> Output {
     graph_command("triangles", instance, options)
+}
+
+fn chordal(instance: &Path, options: &[&str]) -> Output {
+    graph_command("chordal", instance, options)
 }
 
 fn arborescence(instance: &Path, options: &[&str]) -> Output {
@@ -712,6 +717,50 @@ fn a_triangles_json_option_prints_the_run_record() {
 #[test]
 fn triangles_refuses_a_file_of_another_form() {
     let output = triangles(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+/// `tiny-edge.dimacs` is a triangle of nodes 0, 1 and 3, through a parallel edge, and node
+/// 2 with a self-loop, so it is chordal. The elimination order fills the assignment's first
+/// four entries, and the triangle follows.
+#[test]
+fn chordal_reports_the_order_and_the_largest_clique() {
+    let output = chordal(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 3\nassignment: 2 1 3 0 0 1 3\n"
+    );
+}
+
+/// Nodes 1, 2, 6 and 5 of `cut-edge.dimacs`, counting from zero, form a cycle with no
+/// chord.
+#[test]
+fn a_graph_that_is_not_chordal_exits_as_infeasible() {
+    let output = chordal(&cut_graph(), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn a_chordal_json_option_prints_the_run_record() {
+    let output = chordal(&tiny(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.chordal");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 3);
+}
+
+#[test]
+fn chordal_refuses_a_file_of_another_form() {
+    let output = chordal(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);

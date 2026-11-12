@@ -4,8 +4,8 @@
 
 - Total: 89
 - Ready: 15
-- Blocked: 21
-- Done: 53
+- Blocked: 20
+- Done: 54
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -51,8 +51,8 @@
 | [graph-040](tasks/040-add-k-tree-chordal-and-series-parallel-generators.md) | Add k-tree, chordal and series-parallel generators | done | — |
 | [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | done | graph-040 |
 | [graph-042](tasks/042-add-greedy-colourings.md) | Add greedy colourings | done | graph-041 |
-| [graph-043](tasks/043-recognise-chordal-graphs.md) | Recognise chordal graphs | ready | graph-041 |
-| [graph-044](tasks/044-add-min-fill-and-min-degree-tree-decompositions.md) | Add min-fill and min-degree tree decompositions | blocked | graph-043 |
+| [graph-043](tasks/043-recognise-chordal-graphs.md) | Recognise chordal graphs | done | graph-041 |
+| [graph-044](tasks/044-add-min-fill-and-min-degree-tree-decompositions.md) | Add min-fill and min-degree tree decompositions | ready | graph-043 |
 | [graph-045](tasks/045-read-and-write-pace-tree-decompositions.md) | Read and write PACE tree decompositions | blocked | graph-044 |
 | [graph-046](tasks/046-add-mcs-m-minimal-elimination-orders.md) | Add MCS-M minimal elimination orders | blocked | graph-044 |
 | [graph-047](tasks/047-promote-orders-colouring-and-decompositions-to-preview.md) | Promote orders, colouring and decompositions to preview | blocked | graph-041, graph-042, graph-043, graph-044 |

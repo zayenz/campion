@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-043"
 key = "chordal"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,14 +21,24 @@ Stage G9 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11); t
 
 ## Done when
 
-- [ ] An independent checker confirms a perfect elimination order and a chordless cycle, and refuses deliberately wrong ones.
-- [ ] The verdict agrees with a brute-force search for chordless cycles on small generated graphs, and every random chordal graph and k-tree is recognised.
-- [ ] On chordal graphs the clique, colouring and independent set pass a checker, the colour count equals the clique size, and both sizes agree with brute force on small graphs.
-- [ ] A property test shows that permuting the input edges leaves the verdict and the clique number unchanged.
-- [ ] `campion graph chordal` works on a `p edge` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] An independent checker confirms a perfect elimination order and a chordless cycle, and refuses deliberately wrong ones.
+- [x] The verdict agrees with a brute-force search for chordless cycles on small generated graphs, and every random chordal graph and k-tree is recognised.
+- [x] On chordal graphs the clique, colouring and independent set pass a checker, the colour count equals the clique size, and both sizes agree with brute force on small graphs.
+- [x] A property test shows that permuting the input edges leaves the verdict and the clique number unchanged.
+- [x] `campion graph chordal` works on a `p edge` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-chordal.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Add chordal graph recognition by maximum cardinality search with a perfect elimination order or chordless cycle certificate, a graph-only checker, optimal clique, colouring and independent set on chordal graphs, the graph.chordal adapter, the campion graph chordal command, a benchmark manifest, documentation and a NetworkX crosscheck.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy -D warnings, workspace tests, docs)
+- just bench benchmarks/graph-chordal.toml exited 0 with 3 optimal graph.chordal records
+- just crosscheck exited 0 with 0 mismatches
