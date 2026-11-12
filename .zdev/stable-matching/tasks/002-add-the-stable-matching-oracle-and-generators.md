@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-002"
 key = "oracle"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,11 +21,20 @@ The oracle enumerates matchings and keeps those that the checker from `model` ac
 
 ## Done when
 
-- [ ] On hand-made instances from the literature with known sets of stable matchings, the oracle finds exactly those sets.
-- [ ] Every matching the oracle returns on small generated instances passes the checker.
-- [ ] The generators are deterministic for a seed and give symmetric acceptability, and small generated roommates instances include some without a stable matching.
-- [ ] `stable.brute_force` has an adapter and an experimental entry in `algorithms.toml`, and its module is checked in `crates/campion/tests/registry.rs`.
+- [x] On hand-made instances from the literature with known sets of stable matchings, the oracle finds exactly those sets.
+- [x] Every matching the oracle returns on small generated instances passes the checker.
+- [x] The generators are deterministic for a seed and give symmetric acceptability, and small generated roommates instances include some without a stable matching.
+- [x] `stable.brute_force` has an adapter and an experimental entry in `algorithms.toml`, and its module is checked in `crates/campion/tests/registry.rs`.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added the brute-force stable matching oracle for two-sided (marriage/hospitals) and roommates instances, deterministic instance generators, and the stable.brute_force registry adapter, with literature-instance and generated-instance tests.
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, workspace tests including new oracle, generator and runner tests, doctests, doc build
+- clippy on campion-stable-matching with --no-default-features --features generators passed

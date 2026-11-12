@@ -1,0 +1,7 @@
+# Gale and Shapley's roommates without a stable matching: agents 1 to 3 rank
+# each other in a cycle, and everyone ranks agent 4 last.
+roommates 4
+agent 1 2 3 4 0
+agent 2 3 1 4 0
+agent 3 1 2 4 0
+agent 4 1 2 3 0

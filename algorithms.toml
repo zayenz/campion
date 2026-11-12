@@ -205,3 +205,10 @@ family = "flow"
 module = "campion_flow::brute_force"
 maturity = "experimental"
 source = "Cycle cancelling after a feasible flow by augmenting paths, written for Campion from Klein, A primal method for minimal cost flows, 1967"
+
+[[algorithm]]
+id = "stable.brute_force"
+family = "stable-matching"
+module = "campion_stable_matching::brute_force"
+maturity = "experimental"
+source = "Exhaustive enumeration of matchings, each confirmed by the stability checker, written for Campion from Gale and Shapley, College admissions and the stability of marriage, 1962"

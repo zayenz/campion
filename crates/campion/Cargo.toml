@@ -31,5 +31,6 @@ campion-flow = { path = "../campion-flow" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
 campion-pbqp = { path = "../campion-pbqp", default-features = false }
+campion-stable-matching = { path = "../campion-stable-matching", default-features = false }
 serde = { version = "1", features = ["derive"] }
 toml = "1"

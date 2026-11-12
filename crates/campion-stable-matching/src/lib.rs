@@ -34,11 +34,20 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`formats`] reads and writes both kinds in Campion's text format.
+//! - [`formats`] reads and writes both kinds in Campion's text format.
+//! - [`brute_force`] holds the oracle that tests compare the algorithms with.
+//! - `generators` holds seeded instance generators, behind the `generators`
+//!   feature, and `runner` the `campion-runner` adapters, behind the `runner`
+//!   feature.
 
+pub mod brute_force;
 pub mod check;
 #[cfg(feature = "formats")]
 pub mod formats;
+#[cfg(feature = "generators")]
+pub mod generators;
 mod model;
+#[cfg(feature = "runner")]
+pub mod runner;
 
 pub use model::{Agent, AgentId, ModelError, Roommates, TwoSided};

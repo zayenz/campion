@@ -23,3 +23,8 @@ campion-core = { path = "../campion-core" }
 campion-proof = { path = "../campion-proof", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
 gecode-iris = { version = "0.1.0", optional = true }
+
+[dev-dependencies]
+# Turns on `generators` and `runner` for every test run, so that `just rust`
+# covers them.
+campion-stable-matching = { path = ".", features = ["generators", "runner"] }
