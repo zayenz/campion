@@ -3,8 +3,8 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 13
-- Blocked: 25
+- Ready: 14
+- Blocked: 24
 - Done: 51
 
 | ID | Task | State | Blocked by |
@@ -65,7 +65,7 @@
 | [graph-054](tasks/054-promote-dominators-2-sat-and-euler-trails-to-preview.md) | Promote dominators, 2-SAT and Euler trails to preview | blocked | graph-050, graph-051, graph-053 |
 | [graph-055](tasks/055-reach-dominators-2-sat-and-euler-trails-from-python.md) | Reach dominators, 2-SAT and Euler trails from Python | blocked | graph-054 |
 | [graph-056](tasks/056-reach-dominators-2-sat-and-euler-trails-from-c.md) | Reach dominators, 2-SAT and Euler trails from C++ | blocked | graph-054 |
-| [graph-057](tasks/057-find-feasible-circulations-and-b-flows-with-lower-bounds.md) | Find feasible circulations and b-flows with lower bounds | blocked | flow-001 (flow: open) |
+| [graph-057](tasks/057-find-feasible-circulations-and-b-flows-with-lower-bounds.md) | Find feasible circulations and b-flows with lower bounds | ready | flow-001 (flow: done) |
 | [graph-058](tasks/058-add-maximum-weight-closure-and-densest-subgraph-builders.md) | Add maximum-weight closure and densest subgraph builders | done | — |
 | [graph-059](tasks/059-add-push-relabel-maximum-flow.md) | Add push-relabel maximum flow | ready | — |
 | [graph-060](tasks/060-add-the-hao-orlin-directed-global-minimum-cut.md) | Add the Hao-Orlin directed global minimum cut | blocked | graph-059 |

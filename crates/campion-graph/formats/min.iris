@@ -1,0 +1,26 @@
+# The DIMACS `p min` layout of the network flow challenge. An `n ID SUPPLY` line
+# gives a node its supply, and each arc has a lower bound, a capacity and a cost.
+#
+# Ids are 1-based, and the limits and the open-ended arcs are those of edge.iris.
+# As in asn.iris, each line is one row of the columns below, where id 0 marks the
+# fields that the other kind of line does not have, and `n` lines may also follow
+# arcs. Bounds and capacities may not be negative; supplies and costs may.
+format dimacs-min
+
+comment "c"
+
+line "p min {node_count:0..268435456} {edge_count:0..2147483647}"
+
+repeat until eof {
+  let node = 0
+  let supply = 0
+  let tail = 0
+  let head = 0
+  let lower = 0
+  let capacity = 0
+  let cost = 0
+  sections {
+    "n {node:1..node_count} {supply:int}" optional last
+    "a {tail:1..node_count} {head:1..node_count} {lower:0..} {capacity:0..} {cost:int}" optional last
+  }
+}

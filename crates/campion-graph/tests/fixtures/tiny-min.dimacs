@@ -1,0 +1,10 @@
+c Three nodes: node 1 sends 3 units to node 3, partly through node 2.
+
+p min 3 4
+n 1 3
+n 3 -3
+a 1 2 1 2 4
+a 2 3 0 9223372036854775807 -2
+c A parallel arc with no room at all.
+a 1 3 0 0 7
+a 1 3 0 5 6

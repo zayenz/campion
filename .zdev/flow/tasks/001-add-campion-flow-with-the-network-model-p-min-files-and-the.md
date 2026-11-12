@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-001"
 key = "network"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -33,14 +33,23 @@ The checker matters most here: later solvers are trusted only through it, so tes
 
 ## Done when
 
-- [ ] A tiny `p min` fixture reads to the expected network, and writing then reading a network with lower bounds, an infinite capacity and negative costs gives the same network.
-- [ ] A wrong arc count, a node id out of range and a malformed `n` or `a` line each give a read error with its line number.
-- [ ] The builder rejects supplies that do not sum to zero, a lower bound above its capacity, and input outside the documented range contract, each as its own error.
-- [ ] The checker recomputes the flow cost from the input with checked products, and accepts a hand-built optimal flow with potentials, an infeasibility cut, including one for a zero-supply network that is infeasible only through a lower bound, and an unboundedness certificate.
-- [ ] The checker rejects a flow that breaks a bound or conservation, potentials that leave a residual arc with negative reduced cost, a cut that fails the inequality above or has an infinite arc entering it, and a cycle that is not closed, not negative or uses a finite-capacity arc.
-- [ ] The checker rejects an infinite negative cycle offered with a base flow that does not meet the supplies, including on a network whose supplies cannot be met at all.
-- [ ] `crates/campion-flow/Cargo.toml` has `publish = false` and the family features from `docs/architecture.md`.
+- [x] A tiny `p min` fixture reads to the expected network, and writing then reading a network with lower bounds, an infinite capacity and negative costs gives the same network.
+- [x] A wrong arc count, a node id out of range and a malformed `n` or `a` line each give a read error with its line number.
+- [x] The builder rejects supplies that do not sum to zero, a lower bound above its capacity, and input outside the documented range contract, each as its own error.
+- [x] The checker recomputes the flow cost from the input with checked products, and accepts a hand-built optimal flow with potentials, an infeasibility cut, including one for a zero-supply network that is infeasible only through a lower bound, and an unboundedness certificate.
+- [x] The checker rejects a flow that breaks a bound or conservation, potentials that leave a residual arc with negative reduced cost, a cut that fails the inequality above or has an infinite arc entering it, and a cycle that is not closed, not negative or uses a finite-capacity arc.
+- [x] The checker rejects an infinite negative cycle offered with a base flow that does not meet the supplies, including on a network whose supplies cannot be met at all.
+- [x] `crates/campion-flow/Cargo.toml` has `publish = false` and the family features from `docs/architecture.md`.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added the DIMACS p min reader and writer in campion-graph and the campion-flow crate with a validated Network builder (range contracts for amounts and costs) and a certificate checker for feasibility, optimality via potentials, Hoffman infeasibility cuts and unbounded negative infinite-capacity cycles.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy -D warnings, workspace tests, docs -D warnings)
+- Independent verification pass against snapshot Wec6ba170f15f08a9: flow tests check.rs 17, network.rs 9, 6 doc-tests, dimacs_formats 34 passed

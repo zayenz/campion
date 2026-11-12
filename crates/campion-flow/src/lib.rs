@@ -1,0 +1,22 @@
+//! Minimum-cost flow on the directed graphs of `campion-graph`.
+//!
+//! [`network`] holds the problem: a [`Network`] of supplies, and of lower bounds,
+//! capacities and costs per edge, built by [`Network::new`], its range contract, and
+//! the checks that confirm each outcome from its certificate without trusting a
+//! solver. An optimal flow comes with node potentials, an infeasible network with a
+//! cut, and an unbounded one with a feasible flow and a negative cycle of infinite
+//! edges.
+//!
+//! - [`network`] holds the network, its range rule, the certificates and the checks.
+//! - [`FlowCost`] is the checked arithmetic of costs, on `i64` and `f64`.
+//!
+//! The default `formats` feature converts a network to and from the DIMACS `p min`
+//! files that [`campion_graph::formats::min`] reads and writes.
+
+mod cost;
+pub mod network;
+
+pub use cost::FlowCost;
+pub use network::{
+    Arc, INFINITE_CAPACITY, InfeasibleCut, Network, NetworkError, OptimalFlow, UnboundedCycle, Violation,
+};

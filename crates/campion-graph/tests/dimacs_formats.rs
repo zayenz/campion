@@ -1,8 +1,9 @@
-//! The public behaviour of the DIMACS `p asn`, `p max` and `p sp` readers and
+//! The public behaviour of the DIMACS `p asn`, `p max`, `p min` and `p sp` readers and
 //! writers, and of the reader that follows the `p` line.
 
 use campion_graph::formats::asn::{self, Assignment};
 use campion_graph::formats::max::{self, FlowNetwork};
+use campion_graph::formats::min::{self, CostNetwork};
 use campion_graph::formats::sp::{self, WeightedDigraph};
 use campion_graph::formats::{self, Instance, ReadError, ReadErrorKind, WriteError, edge};
 use campion_graph::generators::{directed_gnm, fill_weights, random_bipartite};
@@ -46,6 +47,12 @@ fn written_asn(instance: &Assignment) -> Vec<u8> {
     out
 }
 
+fn written_min(network: &CostNetwork) -> Vec<u8> {
+    let mut out = Vec::new();
+    min::write(network, &mut out).unwrap();
+    out
+}
+
 fn sp_line(input: &str) -> Option<usize> {
     sp::read(input.as_bytes()).unwrap_err().line
 }
@@ -56,6 +63,10 @@ fn max_line(input: &str) -> Option<usize> {
 
 fn asn_line(input: &str) -> Option<usize> {
     asn::read(input.as_bytes()).unwrap_err().line
+}
+
+fn min_line(input: &str) -> Option<usize> {
+    min::read(input.as_bytes()).unwrap_err().line
 }
 
 #[test]
@@ -91,6 +102,25 @@ fn the_asn_fixture_reads_to_its_graph_sides_and_costs() {
 }
 
 #[test]
+fn the_min_fixture_reads_to_its_network() {
+    let read = min::read(include_bytes!("fixtures/tiny-min.dimacs")).unwrap();
+
+    assert_eq!(read.graph.node_count(), 3);
+    assert_eq!(digraph_ends(&read.graph), [(0, 1), (1, 2), (0, 2), (0, 2)]);
+    assert_eq!(read.supplies, [3, 0, -3]);
+    assert_eq!(read.lower_bounds, [1, 0, 0, 0]);
+    assert_eq!(read.capacities, [2, i64::MAX, 0, 5]);
+    assert_eq!(read.costs, [4, -2, 7, 6]);
+}
+
+#[test]
+fn min_n_lines_may_follow_arcs_and_nodes_without_one_have_no_supply() {
+    let read = min::read(b"p min 3 1\na 1 2 0 1 1\nn 2 -4\n").unwrap();
+
+    assert_eq!(read.supplies, [0, -4, 0]);
+}
+
+#[test]
 fn asn_n_lines_may_follow_arcs_and_arcs_keep_their_order() {
     let read = asn::read(b"p asn 4 2\nn 1\na 1 3 5\nn 2\na 2 4 6\n").unwrap();
 
@@ -102,6 +132,7 @@ fn instances_can_be_empty() {
     assert_eq!(sp::read(b"p sp 0 0\n").unwrap().graph.node_count(), 0);
     assert_eq!(asn::read(b"p asn 0 0\n").unwrap().graph.node_count(), 0);
     assert_eq!(max::read(b"p max 2 0\nn 1 s\nn 2 t\n").unwrap().graph.edge_count(), 0);
+    assert_eq!(min::read(b"p min 0 0\n").unwrap().graph.node_count(), 0);
 }
 
 #[test]
@@ -142,6 +173,10 @@ fn a_wrong_arc_count_is_reported_at_the_p_line() {
         asn::read(b"c header\np asn 2 2\nn 1\na 1 2 3\n"),
         Err(wrong_count(2, 1))
     );
+    assert_eq!(
+        min::read(b"c header\np min 2 2\nn 1 1\nn 2 -1\na 1 2 0 1 3\n"),
+        Err(wrong_count(2, 1))
+    );
 }
 
 #[test]
@@ -154,11 +189,15 @@ fn node_ids_out_of_range_are_reported_at_their_line() {
         ("p max 3 1\nn 1 s\nn 2 t\na 1 4 1\n", 4),
         ("p asn 3 0\nn 4\n", 2),
         ("p asn 3 1\nn 1\na 1 4 1\n", 3),
+        ("p min 3 0\nn 4 1\n", 2),
+        ("p min 3 1\nn 1 0\na 1 4 0 1 1\n", 3),
+        ("p min 3 1\n\na 0 1 0 1 1\n", 3),
     ] {
         let line = Some(line);
         let found = match &input[..5] {
             "p sp " => sp_line(input),
             "p max" => max_line(input),
+            "p min" => min_line(input),
             _ => asn_line(input),
         };
         assert_eq!(found, line, "{input}");
@@ -168,6 +207,28 @@ fn node_ids_out_of_range_are_reported_at_their_line() {
 #[test]
 fn a_capacity_below_zero_is_reported_at_its_line() {
     assert_eq!(max_line("p max 2 1\nn 1 s\nn 2 t\na 1 2 -1\n"), Some(4));
+}
+
+#[test]
+fn malformed_min_lines_are_reported_at_their_line() {
+    for (input, line) in [
+        ("p min 2 0\nn 1\n", 2),
+        ("p min 2 0\nn 1 2 3\n", 2),
+        ("p min 2 0\nn 1 x\n", 2),
+        ("p min 2 1\nc comment\na 1 2 0 1\n", 3),
+        ("p min 2 1\na 1 2 0 1 1 1\n", 2),
+        ("p min 2 1\na 1 2 -1 1 1\n", 2),
+        ("p min 2 1\na 1 2 0 -1 1\n", 2),
+        ("p min 2 1\na 1 2 0 1 x\n", 2),
+        ("p min 2 1\ne 1 2 0 1 1\n", 2),
+    ] {
+        assert_eq!(min_line(input), Some(line), "{input}");
+    }
+}
+
+#[test]
+fn a_repeated_min_node_is_reported_at_its_line() {
+    assert_eq!(min_line("p min 2 0\nn 1 1\nc comment\nn 1 -1\n"), Some(4));
 }
 
 #[test]
@@ -221,6 +282,7 @@ fn read_follows_the_p_line() {
     assert!(matches!(read(b"c header\n\n p  edge 2 1\ne 1 2\n"), Instance::Edge(_)));
     assert!(matches!(read(b"p\tasn 2 1\nn 1\na 1 2 3\n"), Instance::Assignment(_)));
     assert!(matches!(read(b"p max 2 0\nn 1 s\nn 2 t\n"), Instance::MaxFlow(_)));
+    assert!(matches!(read(b"p min 2 0\n"), Instance::MinCostFlow(_)));
     assert!(matches!(read(b"p sp 2 1\na 1 2 3\n"), Instance::ShortestPath(_)));
 }
 
@@ -238,7 +300,7 @@ fn read_refuses_a_file_with_no_known_p_line() {
     for (input, line) in [
         ("", 1),
         ("c only a comment\n", 2),
-        ("c header\n\np min 3 2\n", 3),
+        ("c header\n\np cut 3 2\n", 3),
         ("p\n", 1),
         ("a 1 2 3\n", 1),
     ] {
@@ -259,7 +321,7 @@ fn writers_use_one_based_ids_and_the_form_of_their_p_line() {
     assert_eq!(String::from_utf8(sp_file).unwrap(), "p sp 3 2\na 3 1 5\na 1 1 -1\n");
 
     let max_file = written_max(&FlowNetwork {
-        graph: digraph,
+        graph: digraph.clone(),
         capacities: vec![5, 0],
         source: NodeId::new(2),
         sink: NodeId::new(1),
@@ -267,6 +329,18 @@ fn writers_use_one_based_ids_and_the_form_of_their_p_line() {
     assert_eq!(
         String::from_utf8(max_file).unwrap(),
         "p max 3 2\nn 3 s\nn 2 t\na 3 1 5\na 1 1 0\n"
+    );
+
+    let min_file = written_min(&CostNetwork {
+        graph: digraph.clone(),
+        supplies: vec![-2, 0, 2],
+        lower_bounds: vec![1, 0],
+        capacities: vec![i64::MAX, 3],
+        costs: vec![-5, 0],
+    });
+    assert_eq!(
+        String::from_utf8(min_file).unwrap(),
+        "p min 3 2\nn 1 -2\nn 3 2\na 3 1 1 9223372036854775807 -5\na 1 1 0 3 0\n"
     );
 
     let graph = Graph::from_edges(3, &[1], &[2]).unwrap();
@@ -310,6 +384,44 @@ fn max_write_refuses_what_a_read_would_refuse_and_writes_nothing() {
     }
     let error = max::write(&graph, &[1, -1], first, second, &mut out).unwrap_err();
     assert!(matches!(error, WriteError::NegativeCapacity { edge } if edge == EdgeId::new(1)));
+    assert!(out.is_empty());
+}
+
+#[test]
+fn min_write_refuses_what_a_read_would_refuse_and_writes_nothing() {
+    let network = CostNetwork {
+        graph: Digraph::from_edges(2, &[0, 1], &[1, 0]).unwrap(),
+        supplies: vec![0, 0],
+        lower_bounds: vec![0, 0],
+        capacities: vec![1, 1],
+        costs: vec![0, 0],
+    };
+    let mut out = Vec::new();
+
+    let short_supplies = CostNetwork {
+        supplies: vec![0],
+        ..network.clone()
+    };
+    let error = min::write(&short_supplies, &mut out).unwrap_err();
+    assert!(matches!(error, WriteError::SupplyCount { nodes: 2, supplies: 1 }));
+    let short_costs = CostNetwork {
+        costs: vec![0],
+        ..network.clone()
+    };
+    let error = min::write(&short_costs, &mut out).unwrap_err();
+    assert!(matches!(error, WriteError::WeightCount { edges: 2, weights: 1 }));
+    let negative_lower = CostNetwork {
+        lower_bounds: vec![0, -1],
+        ..network.clone()
+    };
+    let error = min::write(&negative_lower, &mut out).unwrap_err();
+    assert!(matches!(error, WriteError::NegativeLowerBound { edge } if edge == EdgeId::new(1)));
+    let negative_capacity = CostNetwork {
+        capacities: vec![-1, 1],
+        ..network
+    };
+    let error = min::write(&negative_capacity, &mut out).unwrap_err();
+    assert!(matches!(error, WriteError::NegativeCapacity { edge } if edge == EdgeId::new(0)));
     assert!(out.is_empty());
 }
 
@@ -424,13 +536,33 @@ proptest! {
     }
 
     #[test]
+    fn written_cost_networks_read_back_equal(
+        original in digraphs(0..=i64::MAX),
+        seed in any::<u64>(),
+    ) {
+        let edges = original.graph.edge_count();
+        let mut supplies = weights(original.graph.node_count(), i64::MIN..=i64::MAX, seed);
+        // A node with no supply has no `n` line.
+        supplies[0] = 0;
+        let network = CostNetwork {
+            supplies,
+            lower_bounds: original.weights.iter().map(|capacity| capacity / 2).collect(),
+            costs: weights(edges, i64::MIN..=i64::MAX, seed ^ 1),
+            capacities: original.weights,
+            graph: original.graph,
+        };
+
+        prop_assert_eq!(min::read(&written_min(&network)).unwrap(), network);
+    }
+
+    #[test]
     fn written_assignments_read_back_equal(original in assignments()) {
         prop_assert_eq!(asn::read(&written_asn(&original)).unwrap(), original);
     }
 
     #[test]
     fn malformed_text_gives_an_error_rather_than_a_panic(
-        input in "(p sp |p max |p asn |n |a |s |t |c |[0-9]{1,22} |-|\n| ){0,30}",
+        input in "(p sp |p max |p min |p asn |n |a |s |t |c |[0-9]{1,22} |-|\n| ){0,30}",
     ) {
         let _ = formats::read(input.as_bytes());
     }

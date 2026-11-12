@@ -46,8 +46,8 @@ use std::io;
 use gecode_iris::{Data, Params, iris};
 
 use super::{
-    ReadError, ReadErrorKind, WriteError, at_problem_line, check_edge_count, check_weight_count, column, data_line,
-    int, layout_error, write_arcs,
+    ReadError, ReadErrorKind, WriteError, at_problem_line, check_edge_count, check_weight_count, column, int,
+    layout_error, row_error, write_arcs,
 };
 use crate::{EdgeId, Graph, NodeId, Sides};
 
@@ -118,14 +118,6 @@ fn arc_ends(input: &[u8], data: &Data, arc_rows: &[usize], is_right: &[bool]) ->
         targets.push(target as u32);
     }
     Ok([sources, targets])
-}
-
-/// Builds a layout error at the line of `row`, which follows the `p` line.
-fn row_error(input: &[u8], row: usize, message: String) -> ReadError {
-    ReadError {
-        line: data_line(input, row + 1),
-        kind: ReadErrorKind::Layout { message },
-    }
 }
 
 /// Writes an instance. `costs` has one cost per edge, indexed by [`EdgeId`]. A

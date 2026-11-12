@@ -28,6 +28,7 @@ use crate::{Digraph, EdgeId, GraphError, NodeId};
 pub mod asn;
 pub mod edge;
 pub mod max;
+pub mod min;
 pub mod sp;
 
 /// The bytes that separate tokens in Iris.
@@ -45,6 +46,8 @@ pub enum Instance {
     Assignment(asn::Assignment),
     /// A `p max` file.
     MaxFlow(max::FlowNetwork),
+    /// A `p min` file.
+    MinCostFlow(min::CostNetwork),
     /// A `p sp` file.
     ShortestPath(sp::WeightedDigraph),
 }
@@ -61,11 +64,12 @@ pub fn read(input: &[u8]) -> Result<Instance, ReadError> {
         Some("edge") => edge::read(input).map(Instance::Edge),
         Some("asn") => asn::read(input).map(Instance::Assignment),
         Some("max") => max::read(input).map(Instance::MaxFlow),
+        Some("min") => min::read(input).map(Instance::MinCostFlow),
         Some("sp") => sp::read(input).map(Instance::ShortestPath),
         _ => Err(ReadError {
             line: Some(first_line.map_or(text.split('\n').count(), |(line, _)| line)),
             kind: ReadErrorKind::Layout {
-                message: "expected a `p` line for edge, asn, max or sp".to_owned(),
+                message: "expected a `p` line for edge, asn, max, min or sp".to_owned(),
             },
         }),
     }
@@ -127,10 +131,14 @@ impl Error for ReadError {}
 pub enum WriteError {
     /// The weights do not pair up with the edges.
     WeightCount { edges: usize, weights: usize },
+    /// The supplies do not pair up with the nodes.
+    SupplyCount { nodes: usize, supplies: usize },
     /// The source and sink are not two different nodes of the graph.
     Terminals { source: NodeId, sink: NodeId },
     /// `edge` has a capacity below zero.
     NegativeCapacity { edge: EdgeId },
+    /// `edge` has a lower bound below zero.
+    NegativeLowerBound { edge: EdgeId },
     /// `edge` does not run from the left side to the right.
     EdgeDirection { edge: EdgeId },
     /// The output failed.
@@ -143,6 +151,9 @@ impl Display for WriteError {
             Self::WeightCount { edges, weights } => {
                 write!(formatter, "{weights} weights do not pair up with {edges} edges")
             }
+            Self::SupplyCount { nodes, supplies } => {
+                write!(formatter, "{supplies} supplies do not pair up with {nodes} nodes")
+            }
             Self::Terminals { source, sink } => {
                 let (source, sink) = (source.index(), sink.index());
                 write!(
@@ -151,6 +162,9 @@ impl Display for WriteError {
                 )
             }
             Self::NegativeCapacity { edge } => write!(formatter, "edge {} has a negative capacity", edge.index()),
+            Self::NegativeLowerBound { edge } => {
+                write!(formatter, "edge {} has a negative lower bound", edge.index())
+            }
             Self::EdgeDirection { edge } => {
                 write!(
                     formatter,
@@ -214,6 +228,14 @@ fn at_problem_line(input: &[u8], kind: ReadErrorKind) -> ReadError {
     ReadError {
         line: data_line(input, 0),
         kind,
+    }
+}
+
+/// Builds a layout error at the line of `row`, which follows the `p` line.
+fn row_error(input: &[u8], row: usize, message: String) -> ReadError {
+    ReadError {
+        line: data_line(input, row + 1),
+        kind: ReadErrorKind::Layout { message },
     }
 }
 

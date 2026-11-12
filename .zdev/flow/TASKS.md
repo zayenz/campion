@@ -4,13 +4,13 @@
 
 - Total: 10
 - Ready: 1
-- Blocked: 9
-- Done: 0
+- Blocked: 8
+- Done: 1
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
-| [flow-001](tasks/001-add-campion-flow-with-the-network-model-p-min-files-and-the.md) | Add campion-flow with the network model, p min files and the checker | ready | — |
-| [flow-002](tasks/002-add-the-flow-oracle-and-generators.md) | Add the flow oracle and generators | blocked | flow-001 |
+| [flow-001](tasks/001-add-campion-flow-with-the-network-model-p-min-files-and-the.md) | Add campion-flow with the network model, p min files and the checker | done | — |
+| [flow-002](tasks/002-add-the-flow-oracle-and-generators.md) | Add the flow oracle and generators | ready | flow-001 |
 | [flow-003](tasks/003-add-successive-shortest-paths.md) | Add successive shortest paths | blocked | flow-002 |
 | [flow-004](tasks/004-add-transportation-b-matching-and-semi-assignment-builders.md) | Add transportation, b-matching and semi-assignment builders | blocked | flow-003 |
 | [flow-005](tasks/005-add-network-simplex.md) | Add network simplex | blocked | flow-003 |

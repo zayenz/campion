@@ -201,6 +201,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-flow"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "campion-graph",
+ "campion-proof",
+ "campion-runner",
+]
+
+[[package]]
 name = "campion-graph"
 version = "0.0.0"
 dependencies = [

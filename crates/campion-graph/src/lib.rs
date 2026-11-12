@@ -320,7 +320,7 @@
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
 //! The default `formats` feature adds [`formats`], which reads and writes the
-//! DIMACS `p edge`, `p asn`, `p max` and `p sp` forms. The `generators` feature adds seeded graph and weight
+//! DIMACS `p edge`, `p asn`, `p max`, `p min` and `p sp` forms. The `generators` feature adds seeded graph and weight
 //! generators. The `runner` feature adds the `campion-runner` adapters.
 
 pub mod arborescence;

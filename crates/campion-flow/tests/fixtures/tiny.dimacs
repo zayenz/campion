@@ -1,0 +1,9 @@
+c Node 1 sends 4 units to node 3. The arc into node 2 must carry one unit, and
+c the arc out of it has no upper limit and a negative cost.
+
+p min 3 3
+n 1 4
+n 3 -4
+a 1 2 1 3 2
+a 2 3 0 9223372036854775807 -1
+a 1 3 0 4 5

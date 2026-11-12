@@ -1,0 +1,25 @@
+[package]
+name = "campion-flow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Minimum-cost flow on Campion graphs"
+readme = "../../README.md"
+# Unpublished until its first solver reaches preview.
+publish = false
+
+[features]
+default = ["formats"]
+formats = ["campion-graph/formats"]
+generators = []
+proof = ["dep:campion-proof"]
+runner = ["dep:campion-runner", "formats"]
+experimental = []
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+campion-graph = { path = "../campion-graph", default-features = false }
+campion-proof = { path = "../campion-proof", optional = true }
+campion-runner = { path = "../campion-runner", optional = true }
