@@ -254,6 +254,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`transitive::closure`] answers which nodes of a [`Digraph`] reach which, and
+//! [`transitive::reduction`] picks input edges that keep the same reachability, minimal
+//! on a graph with no cycle. Both build on [`scc::condensation`].
+//!
 //! [`arborescence::minimum_arborescence`] finds the lightest way to reach every node of a
 //! [`Digraph`] from a root, by Tarjan's form of Edmonds' algorithm, or the nodes the root
 //! cannot reach. Weights can be negative. Duals prove the result minimum on `i64`, and on
@@ -307,6 +311,7 @@ pub mod matching;
 pub mod runner;
 pub mod scc;
 pub mod spanning;
+pub mod transitive;
 mod traversal;
 mod union_find;
 

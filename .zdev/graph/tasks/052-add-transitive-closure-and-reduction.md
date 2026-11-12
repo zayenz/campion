@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-052"
 key = "transitive-closure"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,18 @@ Stage G10 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11); 
 
 ## Done when
 
-- [ ] The closure agrees with a reachability oracle (BFS from every node) on small generated digraphs, with and without cycles.
-- [ ] Every arc of the reduction is an input arc, the closure of the reduction equals the closure of the input, and on DAGs removing any arc of the reduction changes its closure.
-- [ ] A property test shows that permuting the input edges leaves the closure unchanged.
+- [x] The closure agrees with a reachability oracle (BFS from every node) on small generated digraphs, with and without cycles.
+- [x] Every arc of the reduction is an input arc, the closure of the reduction equals the closure of the input, and on DAGs removing any arc of the reduction changes its closure.
+- [x] A property test shows that permuting the input edges leaves the closure unchanged.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added campion_graph::transitive with closure (reachability bitset rows over the SCC condensation) and reduction (kept condensation arcs plus in- and out-trees inside each component), as a building block with no registry entry.
+
+Validation:
+
+- just rust passed; tests/transitive.rs 8 of 8; independent verifier pass on snapshot W69b85150d850c44a
