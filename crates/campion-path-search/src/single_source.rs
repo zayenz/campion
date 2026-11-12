@@ -482,8 +482,9 @@ pub struct LongestPaths<C> {
     pub parents: Vec<Option<EdgeId>>,
 }
 
-/// A cycle of edges of finite weight, which shows that the graph has no topological
-/// order. The source need not reach it.
+/// A cycle of edges, from its start. [`dag_paths`](crate::dag_paths) returns one of edges
+/// of finite weight, which shows that the graph has no topological order, and the source
+/// need not reach it. [`girth`](crate::girth) returns a shortest one, which reuses no edge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cycle {
     /// The node where the cycle starts and ends.

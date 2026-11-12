@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-011"
 key = "girth"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,11 +21,19 @@ The brief's "Additions" make girth a building block, so it has no registry entry
 
 ## Done when
 
-- [ ] The girth equals a brute-force cycle enumeration's on small generated graphs and digraphs.
-- [ ] A test checks from the input that the witness is a cycle of the reported length that reuses no edge.
-- [ ] A forest or a DAG gives no cycle.
-- [ ] A property test shows that permuting the edges leaves the girth unchanged.
+- [x] The girth equals a brute-force cycle enumeration's on small generated graphs and digraphs.
+- [x] A test checks from the input that the witness is a cycle of the reported length that reuses no edge.
+- [x] A forest or a DAG gives no cycle.
+- [x] A property test shows that permuting the edges leaves the girth unchanged.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added shortest_cycle and shortest_directed_cycle girth searches with witnesses, using a BFS from every node in O(nm) with documented multigraph rules, plus brute-force girth oracles and property tests.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, docs); all 9 tests in tests/girth.rs and the girth doctest passed; independent verification passed.

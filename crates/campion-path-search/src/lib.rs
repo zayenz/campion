@@ -37,6 +37,9 @@
 //! that prove no cycle has a lower mean. [`min_ratio_cycle`] finds a cycle of least weight
 //! over transit time, of which the mean is the case with every time one.
 //!
+//! [`girth`] finds a shortest cycle of a [`Graph`](campion_graph::Graph) or a
+//! [`Digraph`](campion_graph::Digraph), whose number of edges is the girth.
+//!
 //! - [`single_source`] holds the instance, the result, the range rule and the checks.
 //! - [`dijkstra`] holds Dijkstra's algorithm and its reusable workspace.
 //! - [`bellman_ford`] holds the Bellman-Ford algorithm.
@@ -50,6 +53,7 @@
 //!   and the checks of its results.
 //! - [`min_ratio_cycle`] holds the minimum ratio cycle problem and the checks of its
 //!   results.
+//! - [`girth`] holds the shortest cycle of a graph or digraph.
 //! - `formats` holds the `p ratio` file form, a weight and a transit time per arc, with
 //!   the `formats` feature.
 //! - [`brute_force`] holds the oracles that tests compare the algorithms with.
@@ -69,6 +73,7 @@ pub mod dijkstra;
 pub mod floyd_warshall;
 #[cfg(feature = "formats")]
 pub mod formats;
+pub mod girth;
 mod howard;
 pub mod johnson;
 pub mod min_mean_cycle;

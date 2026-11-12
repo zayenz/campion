@@ -20,14 +20,17 @@
 //!
 //! [`minimum_cycle_ratio`] tries every simple cycle, so it serves on small digraphs, where
 //! it checks [`min_ratio_cycle`]: Karp's theorem holds for unit times only.
+//!
+//! [`girth`] and [`directed_girth`] try every simple cycle, so they serve on small graphs,
+//! where they check [`girth`](crate::girth).
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ops::ControlFlow;
 
 use campion_core::Cost;
-use campion_graph::NodeId;
 use campion_graph::cycles::simple_cycles;
+use campion_graph::{Digraph, EdgeId, Graph, NodeId};
 
 use crate::min_mean_cycle::{self, Mean};
 use crate::min_ratio_cycle::{self, Ratio};
@@ -194,6 +197,57 @@ pub fn minimum_cycle_ratio(instance: &min_ratio_cycle::Instance<'_>) -> Option<R
         unreachable!("the visit never stops");
     };
     least
+}
+
+/// Finds the girth of `graph`, the number of edges of a shortest cycle that reuses no
+/// edge, as [`girth`](crate::girth#cycles) defines it, or `None` if it has no cycle.
+///
+/// It enumerates with [`simple_cycles`] the cycles of a digraph with an arc each way per
+/// edge, and one per self-loop, leaving out the cycles of two arcs of one edge. So it
+/// serves on small graphs only.
+pub fn girth(graph: &Graph) -> Option<usize> {
+    let mut owners: Vec<EdgeId> = Vec::new();
+    let (mut sources, mut targets) = (Vec::new(), Vec::new());
+    for (position, &[first, second]) in graph.edges().iter().enumerate() {
+        let edge = EdgeId::new(position as u32);
+        let directions: &[[NodeId; 2]] = if first == second {
+            &[[first, second]]
+        } else {
+            &[[first, second], [second, first]]
+        };
+        for &[from, to] in directions {
+            owners.push(edge);
+            sources.push(from.index() as u32);
+            targets.push(to.index() as u32);
+        }
+    }
+    let arcs = Digraph::from_edges(graph.node_count(), &sources, &targets).expect("the ends come from a graph");
+    shortest_simple_cycle(
+        &arcs,
+        |cycle| !matches!(cycle, [there, back] if owners[there.index()] == owners[back.index()]),
+    )
+}
+
+/// Finds the girth of `graph`, the number of edges of a shortest cycle, or `None` if it
+/// has no cycle, by enumerating every simple cycle with [`simple_cycles`]. So it serves
+/// on small digraphs only.
+pub fn directed_girth(graph: &Digraph) -> Option<usize> {
+    shortest_simple_cycle(graph, |_| true)
+}
+
+/// Returns the number of edges of the shortest simple cycle of `graph` that `is_cycle`
+/// accepts, or `None` if it accepts none.
+fn shortest_simple_cycle(graph: &Digraph, is_cycle: impl Fn(&[EdgeId]) -> bool) -> Option<usize> {
+    let mut shortest: Option<usize> = None;
+    let ControlFlow::Continue(()) = simple_cycles(graph, |cycle| {
+        if is_cycle(cycle) {
+            shortest = Some(shortest.map_or(cycle.len(), |shortest| shortest.min(cycle.len())));
+        }
+        ControlFlow::<()>::Continue(())
+    }) else {
+        unreachable!("the visit never stops");
+    };
+    shortest
 }
 
 /// The end of the current path, with the position in its search arcs of the next arc to
