@@ -308,6 +308,10 @@
 //! covers within twice the smallest size and the least weight, each with a lower bound
 //! that proves it.
 //!
+//! [`tree::LowestCommonAncestors`] answers lowest common ancestor queries in constant time
+//! after O(n log n) preprocessing, and [`tree::isomorphic`] and [`tree::rooted_isomorphic`]
+//! decide whether two trees are the same up to relabelling, by canonical forms.
+//!
 //! [`UnionFind`], [`RollbackUnionFind`] and [`FourAryHeap`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -349,6 +353,7 @@ pub mod scc;
 pub mod spanning;
 pub mod transitive;
 mod traversal;
+pub mod tree;
 mod union_find;
 pub mod vertex_cover;
 

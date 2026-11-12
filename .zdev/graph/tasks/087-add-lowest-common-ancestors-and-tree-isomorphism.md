@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-087"
 key = "trees-lca-isomorphism"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,9 +21,18 @@ Stage G12 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] LCA answers agree with walking parent pointers on generated trees, and a path of a million nodes is preprocessed without overflowing the stack.
-- [ ] Isomorphism agrees with brute force over node permutations on small trees, and every relabelled random tree is isomorphic to its original.
+- [x] LCA answers agree with walking parent pointers on generated trees, and a path of a million nodes is preprocessed without overflowing the stack.
+- [x] Isomorphism agrees with brute force over node permutations on small trees, and every relabelled random tree is isomorphic to its original.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added rooted-tree utilities to campion-graph: constant-time lowest common ancestor queries over an O(n log n) sparse table, and AHU rooted and unrooted tree isomorphism with canonical forms.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests, doc -D warnings)
+- cargo test -p campion-graph --test tree passed (5 of 5), including brute-force isomorphism checks and a million-node path LCA test
