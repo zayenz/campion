@@ -1,0 +1,36 @@
+# The layout of Campion's native project format. project.md specifies the
+# format. campion-project-scheduling hands the values to its project builder,
+# which refuses negative durations, capacities, demands and deadlines, demands
+# above a capacity, self-precedences, and times too large to add up.
+#
+# The header gives the record counts. The deadline line follows, then one record
+# per resource and per activity, in id order from 0, and one line per
+# precedence. An activity record holds one demand per resource.
+format campion-project
+
+comment "#"
+
+line "project {activity_count:0..2147483647} {resource_count:0..2147483647} {precedence_count:0..2147483647}"
+
+# `deadline none` leaves `deadline` undefined.
+sections {
+  "deadline none" optional last
+  "deadline {deadline:int}" optional last
+}
+
+repeat resource_count {
+  expect "resource"
+  index 0
+  capacity: int
+}
+
+repeat activity_count {
+  expect "activity"
+  index 0
+  duration: int
+  demand[resource_count]: int
+}
+
+repeat precedence_count {
+  line "precedence {from:0..<activity_count} {to:0..<activity_count} {lag:int}"
+}

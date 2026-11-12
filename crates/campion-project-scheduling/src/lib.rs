@@ -41,11 +41,14 @@
 //! # Ok::<(), campion_project_scheduling::BuildError>(())
 //! ```
 //!
-//! The `generators` feature adds the `generators` module of seeded project
-//! generators.
+//! The default `formats` feature adds the [`formats`] module, which reads and
+//! writes Campion's native project format. The `generators` feature adds the
+//! `generators` module of seeded project generators.
 
 mod builder;
 mod check;
+#[cfg(feature = "formats")]
+pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod model;
