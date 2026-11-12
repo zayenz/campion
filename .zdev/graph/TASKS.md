@@ -4,8 +4,8 @@
 
 - Total: 89
 - Ready: 22
-- Blocked: 28
-- Done: 39
+- Blocked: 27
+- Done: 40
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -48,8 +48,8 @@
 | [graph-037](tasks/037-add-a-depth-first-search-event-visitor.md) | Add a depth-first search event visitor | done | — |
 | [graph-038](tasks/038-add-bridges-cut-vertices-and-biconnected-components.md) | Add bridges, cut vertices and biconnected components | ready | graph-037 |
 | [graph-039](tasks/039-add-a-union-find-with-rollback.md) | Add a union-find with rollback | done | — |
-| [graph-040](tasks/040-add-k-tree-chordal-and-series-parallel-generators.md) | Add k-tree, chordal and series-parallel generators | ready | — |
-| [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | blocked | graph-040 |
+| [graph-040](tasks/040-add-k-tree-chordal-and-series-parallel-generators.md) | Add k-tree, chordal and series-parallel generators | done | — |
+| [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | ready | graph-040 |
 | [graph-042](tasks/042-add-greedy-colourings.md) | Add greedy colourings | blocked | graph-041 |
 | [graph-043](tasks/043-recognise-chordal-graphs.md) | Recognise chordal graphs | blocked | graph-041 |
 | [graph-044](tasks/044-add-min-fill-and-min-degree-tree-decompositions.md) | Add min-fill and min-degree tree decompositions | blocked | graph-043 |

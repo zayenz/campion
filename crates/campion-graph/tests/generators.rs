@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campion_graph::generators::{
     GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, grid_digraph,
-    grid_network, path, random_bipartite, random_dag, random_tree, ring_of_cliques, rooted_gnm, star,
+    grid_network, k_tree, partial_k_tree, path, random_bipartite, random_chordal, random_dag, random_tree,
+    ring_of_cliques, rooted_gnm, series_parallel, star,
 };
 use campion_graph::{Digraph, Graph, NodeId, components, directed_bfs, two_colour};
 use campion_testkit::property_config;
@@ -608,4 +609,190 @@ fn a_ring_of_cliques_refuses_what_cannot_exist() {
             requested: 2 * u64::from(u32::MAX)
         })
     );
+}
+
+/// The neighbours of each node that has not been deleted.
+type Adjacency = BTreeMap<u32, BTreeSet<u32>>;
+
+fn adjacency(graph: &Graph) -> Adjacency {
+    let mut adjacency: Adjacency = (0..graph.node_count()).map(|node| (node, BTreeSet::new())).collect();
+    for (first, second) in pairs_of(graph) {
+        adjacency.get_mut(&first).unwrap().insert(second);
+        adjacency.get_mut(&second).unwrap().insert(first);
+    }
+    adjacency
+}
+
+fn is_simplicial(adjacency: &Adjacency, node: u32) -> bool {
+    let neighbours = &adjacency[&node];
+    neighbours.iter().all(|first| {
+        neighbours
+            .iter()
+            .all(|second| first == second || adjacency[first].contains(second))
+    })
+}
+
+/// Deletes nodes that `is_deletable` accepts, one at a time, until it accepts
+/// none or `remaining` nodes are left.
+fn delete_while(adjacency: &mut Adjacency, remaining: usize, is_deletable: impl Fn(&Adjacency, u32) -> bool) {
+    while adjacency.len() > remaining {
+        let Some(node) = adjacency.keys().copied().find(|&node| is_deletable(adjacency, node)) else {
+            return;
+        };
+        for neighbour in adjacency.remove(&node).unwrap() {
+            adjacency.get_mut(&neighbour).unwrap().remove(&node);
+        }
+    }
+}
+
+/// Applies series reductions to the nodes other than terminals 0 and 1, with
+/// parallel edges merged as they arise, and returns the edges left.
+fn reduce_series_parallel(graph: &Graph) -> BTreeSet<(u32, u32)> {
+    let mut adjacency = adjacency(graph);
+    let is_reducible = |adjacency: &Adjacency, node: u32| node > 1 && adjacency[&node].len() == 2;
+    while let Some(node) = adjacency.keys().copied().find(|&node| is_reducible(&adjacency, node)) {
+        let neighbours: Vec<u32> = adjacency.remove(&node).unwrap().into_iter().collect();
+        let [first, second] = neighbours[..] else {
+            unreachable!()
+        };
+        for (end, other) in [(first, second), (second, first)] {
+            let ends = adjacency.get_mut(&end).unwrap();
+            ends.remove(&node);
+            ends.insert(other);
+        }
+    }
+    adjacency
+        .iter()
+        .flat_map(|(&node, neighbours)| {
+            neighbours
+                .iter()
+                .filter(move |&&other| node < other)
+                .map(move |&other| (node, other))
+        })
+        .collect()
+}
+
+#[test]
+fn treewidth_families_refuse_too_few_nodes() {
+    let too_few = |requested, minimum| GeneratorError::TooFewNodes { requested, minimum };
+
+    assert_eq!(k_tree(2, 2, 1).unwrap_err(), too_few(2, 3));
+    assert_eq!(k_tree(0, 0, 1).unwrap_err(), too_few(0, 1));
+    assert_eq!(k_tree(5, u32::MAX, 1).unwrap_err(), too_few(5, 1 << 32));
+    assert_eq!(partial_k_tree(3, 3, 0, 1).unwrap_err(), too_few(3, 4));
+    assert_eq!(series_parallel(1, 1).unwrap_err(), too_few(1, 2));
+}
+
+#[test]
+fn treewidth_families_refuse_too_many_edges() {
+    assert_eq!(
+        partial_k_tree(5, 2, 8, 1).unwrap_err(),
+        GeneratorError::TooManyEdges { requested: 8, limit: 7 }
+    );
+    let too_many = |requested| GeneratorError::TooManyEdges {
+        requested,
+        limit: EDGE_LIMIT,
+    };
+    assert_eq!(k_tree(u32::MAX, 1, 1).unwrap_err(), too_many(u64::from(u32::MAX) - 1));
+    assert_eq!(
+        random_chordal(u32::MAX, 1, 1).unwrap_err(),
+        too_many(u64::from(u32::MAX) - 1)
+    );
+    assert_eq!(
+        series_parallel(u32::MAX, 1).unwrap_err(),
+        too_many(2 * u64::from(u32::MAX) - 3)
+    );
+}
+
+#[test]
+fn treewidth_families_have_small_cases() {
+    assert_eq!(pairs_of(&k_tree(3, 2, 1).unwrap()), [(0, 1), (0, 2), (1, 2)]);
+    assert_eq!(k_tree(4, 0, 1).unwrap().edge_count(), 0);
+    assert_eq!(random_chordal(0, 3, 1).unwrap().node_count(), 0);
+    assert_eq!(random_chordal(6, 0, 1).unwrap().edge_count(), 0);
+    assert_eq!(pairs_of(&series_parallel(2, 1).unwrap()), [(0, 1)]);
+}
+
+#[test]
+fn treewidth_families_follow_their_seed() {
+    assert_eq!(k_tree(30, 3, 1).unwrap(), k_tree(30, 3, 1).unwrap());
+    assert_ne!(k_tree(30, 3, 1).unwrap(), k_tree(30, 3, 2).unwrap());
+    assert_eq!(
+        partial_k_tree(30, 3, 40, 1).unwrap(),
+        partial_k_tree(30, 3, 40, 1).unwrap()
+    );
+    assert_ne!(
+        partial_k_tree(30, 3, 40, 1).unwrap(),
+        partial_k_tree(30, 3, 40, 2).unwrap()
+    );
+    assert_eq!(random_chordal(30, 3, 1).unwrap(), random_chordal(30, 3, 1).unwrap());
+    assert_ne!(random_chordal(30, 3, 1).unwrap(), random_chordal(30, 3, 2).unwrap());
+    assert_eq!(series_parallel(30, 1).unwrap(), series_parallel(30, 1).unwrap());
+    assert_ne!(series_parallel(30, 1).unwrap(), series_parallel(30, 2).unwrap());
+}
+
+fn nodes_and_width() -> impl Strategy<Value = (u32, u32)> {
+    (0..6_u32).prop_flat_map(|width| (width + 1..width + 30, Just(width)))
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn a_k_tree_deletes_down_to_its_first_clique((nodes, width) in nodes_and_width(), seed: u64) {
+        let graph = k_tree(nodes, width, seed).unwrap();
+        let mut adjacency = adjacency(&graph);
+        let clique_size = width as usize + 1;
+
+        delete_while(&mut adjacency, clique_size, |adjacency, node| {
+            adjacency[&node].len() == width as usize && is_simplicial(adjacency, node)
+        });
+
+        prop_assert!(is_simple(&graph));
+        prop_assert_eq!(
+            u64::from(graph.edge_count()),
+            u64::from(width * (width + 1) / 2 + (nodes - width - 1) * width)
+        );
+        prop_assert_eq!(adjacency.len(), clique_size);
+        prop_assert!(adjacency.values().all(|neighbours| neighbours.len() == width as usize));
+    }
+
+    #[test]
+    fn a_partial_k_tree_is_part_of_its_k_tree(
+        (nodes, width) in nodes_and_width(),
+        kept_percent in 0..=100_u32,
+        seed: u64,
+    ) {
+        let tree = k_tree(nodes, width, seed).unwrap();
+        let edges = tree.edge_count() * kept_percent / 100;
+        let partial = partial_k_tree(nodes, width, edges, seed).unwrap();
+        let tree_edges: BTreeSet<_> = pairs_of(&tree).into_iter().collect();
+
+        prop_assert_eq!((partial.node_count(), partial.edge_count()), (nodes, edges));
+        prop_assert!(pairs_of(&partial).iter().all(|pair| tree_edges.contains(pair)));
+    }
+
+    #[test]
+    fn a_random_chordal_graph_deletes_simplicial_nodes_to_nothing(
+        nodes in 0..40_u32,
+        width in 0..6_u32,
+        seed: u64,
+    ) {
+        let graph = random_chordal(nodes, width, seed).unwrap();
+        let mut adjacency = adjacency(&graph);
+
+        delete_while(&mut adjacency, 0, is_simplicial);
+
+        prop_assert!(is_simple(&graph));
+        prop_assert!(adjacency.is_empty());
+        prop_assert!(width == 0 || nodes == 0 || is_connected(&graph));
+    }
+
+    #[test]
+    fn a_series_parallel_graph_reduces_to_one_edge(nodes in 2..60_u32, seed: u64) {
+        let graph = series_parallel(nodes, seed).unwrap();
+
+        prop_assert!(is_simple(&graph));
+        prop_assert_eq!(reduce_series_parallel(&graph), BTreeSet::from([(0, 1)]));
+    }
 }

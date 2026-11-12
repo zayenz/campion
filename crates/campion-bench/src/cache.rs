@@ -62,6 +62,10 @@ impl Cache {
             Source::RootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RootedDag(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::GridDigraph(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::KTree(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::PartialKTree(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::RandomChordal(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::SeriesParallel(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

@@ -58,10 +58,11 @@ use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
 use campion_graph::formats::{asn, sp};
 use campion_graph::generators::{
-    RandomBipartite, directed_gnm, fill_weights, gnm, grid_digraph, grid_network, random_bipartite, random_dag,
-    random_tree, ring_of_cliques, rooted_gnm,
+    GeneratorError, RandomBipartite, directed_gnm, fill_weights, gnm, grid_digraph, grid_network, k_tree,
+    partial_k_tree, random_bipartite, random_chordal, random_dag, random_tree, ring_of_cliques, rooted_gnm,
+    series_parallel,
 };
-use campion_graph::{Digraph, NodeId};
+use campion_graph::{Digraph, Graph, NodeId};
 use campion_pbqp::Instance;
 use campion_pbqp::formats;
 use campion_pbqp::generators::{Grid, Isel, Pairwise, Regalloc, Uniform, grid, isel, regalloc, uniform};
@@ -180,6 +181,14 @@ pub enum Source {
     RootedDag(GeneratedRootedDag),
     /// The output of [`grid_digraph`] with weights from [`fill_weights`].
     GridDigraph(GeneratedGridDigraph),
+    /// The output of [`k_tree`], with no weights.
+    KTree(GeneratedKTree),
+    /// The output of [`partial_k_tree`], with no weights.
+    PartialKTree(GeneratedPartialKTree),
+    /// The output of [`random_chordal`], with no weights.
+    RandomChordal(GeneratedRandomChordal),
+    /// The output of [`series_parallel`], with no weights.
+    SeriesParallel(GeneratedSeriesParallel),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -695,6 +704,78 @@ impl GeneratedRingOfCliques {
     }
 }
 
+/// The seed and parameters of a [`k_tree`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedKTree {
+    seed: u64,
+    nodes: u32,
+    width: u32,
+}
+
+impl GeneratedKTree {
+    /// Generates the graph and returns its `p edge` file, with no weights, or the
+    /// reason the parameters give no graph.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        unweighted_edge_file(k_tree(self.nodes, self.width, self.seed))
+    }
+}
+
+/// The seed and parameters of a [`partial_k_tree`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedPartialKTree {
+    seed: u64,
+    nodes: u32,
+    width: u32,
+    edges: u32,
+}
+
+impl GeneratedPartialKTree {
+    /// Generates the graph and returns its file, as [`GeneratedKTree::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        unweighted_edge_file(partial_k_tree(self.nodes, self.width, self.edges, self.seed))
+    }
+}
+
+/// The seed and parameters of a [`random_chordal`] graph.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedRandomChordal {
+    seed: u64,
+    nodes: u32,
+    width: u32,
+}
+
+impl GeneratedRandomChordal {
+    /// Generates the graph and returns its file, as [`GeneratedKTree::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        unweighted_edge_file(random_chordal(self.nodes, self.width, self.seed))
+    }
+}
+
+/// The seed and parameters of a [`series_parallel`] graph.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedSeriesParallel {
+    seed: u64,
+    nodes: u32,
+}
+
+impl GeneratedSeriesParallel {
+    /// Generates the graph and returns its file, as [`GeneratedKTree::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        unweighted_edge_file(series_parallel(self.nodes, self.seed))
+    }
+}
+
+fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>, String> {
+    let graph = graph.map_err(|error| error.to_string())?;
+    let mut file = Vec::new();
+    edge::write_unweighted(&graph, &mut file).expect("writing to a vector cannot fail");
+    Ok(file)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
@@ -769,6 +850,67 @@ mod tests {
         assert!(toml::from_str::<Manifest>(&manifest("{ url = \"file:///a\" }")).is_ok());
         assert!(toml::from_str::<Manifest>(&manifest(&format!("{{ {uniform} }}"))).is_ok());
         assert!(toml::from_str::<Manifest>(&manifest(&format!("{{ url = \"file:///a\", {uniform} }}"))).is_err());
+    }
+
+    #[test]
+    fn treewidth_generators_are_sources() {
+        let manifest = r#"
+            solver = "s"
+            time_limit_seconds = 1
+            [[instance]]
+            name = "k.dimacs"
+            sha256 = "DIGEST"
+            source.k_tree = { seed = 1, nodes = 8, width = 2 }
+            [[instance]]
+            name = "partial.dimacs"
+            sha256 = "DIGEST"
+            source.partial_k_tree = { seed = 1, nodes = 8, width = 2, edges = 5 }
+            [[instance]]
+            name = "chordal.dimacs"
+            sha256 = "DIGEST"
+            source.random_chordal = { seed = 1, nodes = 8, width = 3 }
+            [[instance]]
+            name = "series-parallel.dimacs"
+            sha256 = "DIGEST"
+            source.series_parallel = { seed = 1, nodes = 8 }
+        "#
+        .replace("DIGEST", DIGEST);
+        let file_of = |graph: Graph| {
+            let mut file = Vec::new();
+            edge::write_unweighted(&graph, &mut file).unwrap();
+            file
+        };
+        let expected = [
+            file_of(k_tree(8, 2, 1).unwrap()),
+            file_of(partial_k_tree(8, 2, 5, 1).unwrap()),
+            file_of(random_chordal(8, 3, 1).unwrap()),
+            file_of(series_parallel(8, 1).unwrap()),
+        ];
+
+        let manifest: Manifest = toml::from_str(&manifest).unwrap();
+        let files: Vec<Vec<u8>> = manifest
+            .instances
+            .iter()
+            .map(|entry| match &entry.source {
+                Source::KTree(generator) => generator.generate(),
+                Source::PartialKTree(generator) => generator.generate(),
+                Source::RandomChordal(generator) => generator.generate(),
+                Source::SeriesParallel(generator) => generator.generate(),
+                other => panic!("unexpected source {other:?}"),
+            })
+            .collect::<Result<_, _>>()
+            .unwrap();
+
+        assert_eq!(files, expected);
+        assert!(
+            GeneratedKTree {
+                seed: 1,
+                nodes: 2,
+                width: 2
+            }
+            .generate()
+            .is_err()
+        );
     }
 
     #[test]

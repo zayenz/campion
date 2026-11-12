@@ -10,7 +10,12 @@
 //! [`grid_network`] and [`grid_digraph`] have antiparallel arcs, an arc each way between
 //! two nodes, but no parallel ones. A
 //! request that no graph can satisfy is a
-//! [`GeneratorError`]. Zero nodes give an empty graph.
+//! [`GeneratorError`]. Zero nodes give an empty graph, except for [`k_tree`],
+//! [`partial_k_tree`] and [`series_parallel`], which need more.
+//!
+//! [`k_tree`], [`partial_k_tree`], [`random_chordal`] and [`series_parallel`] give
+//! graphs of known treewidth, as oracles for elimination orders and tree
+//! decompositions.
 //!
 //! ```
 //! use campion_graph::generators::{fill_weights, gnm};
@@ -63,10 +68,7 @@ pub fn star(nodes: u32) -> Result<Graph, GeneratorError> {
 /// their second end.
 pub fn complete(nodes: u32) -> Result<Graph, GeneratorError> {
     check_edge_count(unordered_pair_count(nodes), EDGE_LIMIT)?;
-    let ends = (0..nodes)
-        .flat_map(|first| (first + 1..nodes).map(move |second| edge(first, second)))
-        .collect();
-    Ok(Graph::from_ends(nodes, ends))
+    Ok(Graph::from_ends(nodes, clique_ends(nodes)))
 }
 
 /// Generates a grid, with its nodes numbered row by row. Each node joins the
@@ -222,6 +224,120 @@ pub fn random_tree(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
     Ok(Graph::from_ends(nodes, ends))
 }
 
+/// Generates a random k-tree of treewidth `width`: a clique of the first
+/// `width + 1` nodes, then each later node joined to a `width`-clique of the
+/// nodes before it.
+///
+/// A node picks its clique by taking a uniformly chosen earlier
+/// `(width + 1)`-clique, the first one or one that a node formed with its
+/// neighbours, and leaving out one of its nodes uniformly. The graph has
+/// `width * (width + 1) / 2 + (nodes - width - 1) * width` edges: those of the
+/// first clique, in the order of [`complete`], then those of each later node in
+/// id order, each to its earlier neighbours in id order.
+///
+/// Returns [`GeneratorError::TooFewNodes`] if `nodes` is at most `width`.
+pub fn k_tree(nodes: u32, width: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    check_node_count(nodes, u64::from(width) + 1)?;
+    check_edge_count(bounded_width_edge_count(nodes, width), EDGE_LIMIT)?;
+    let clique_size = width as usize + 1;
+    let mut random = SplitMix64 { state: seed };
+    let mut ends = clique_ends(width + 1);
+    // The (width + 1)-cliques, one after another, each in id order: the first
+    // clique, then each later node after its earlier neighbours.
+    let mut cliques: Vec<u32> = (0..=width).collect();
+    for node in width + 1..nodes {
+        let start = random.below((cliques.len() / clique_size) as u64) as usize * clique_size;
+        let left_out = start + random.below(clique_size as u64) as usize;
+        let neighbours: Vec<u32> = (start..start + clique_size)
+            .filter(|&position| position != left_out)
+            .map(|position| cliques[position])
+            .collect();
+        ends.extend(neighbours.iter().map(|&neighbour| edge(neighbour, node)));
+        cliques.extend(neighbours);
+        cliques.push(node);
+    }
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a partial k-tree: `edges` edges drawn uniformly from those of the
+/// [`k_tree`] with the same `nodes`, `width` and `seed`, in their order there.
+/// Its treewidth is at most `width`.
+///
+/// Returns the errors of [`k_tree`], and [`GeneratorError::TooManyEdges`] if
+/// `edges` exceeds the k-tree's edges.
+pub fn partial_k_tree(nodes: u32, width: u32, edges: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    let tree = k_tree(nodes, width, seed)?;
+    let kept = distinct_indices(u64::from(tree.edge_count()), edges, seed.wrapping_add(1))?;
+    let ends = kept.into_iter().map(|index| tree.edges()[index as usize]).collect();
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a random chordal graph of treewidth at most `width`, connected
+/// unless `width` is zero. Reversed id order is a perfect elimination order.
+///
+/// Each node after the first takes a uniformly chosen earlier node and that
+/// node's earlier neighbours, which form a clique. It joins a uniformly chosen
+/// subset of them, of a size drawn uniformly from 1 to `width` or to all of them
+/// if there are fewer. With `width` zero, no node joins any other. Each edge has its lower end first, and edges are sorted
+/// by higher end, then lower.
+///
+/// Returns [`GeneratorError::TooManyEdges`] if a [`k_tree`] of this size could
+/// exceed the edge limit.
+pub fn random_chordal(nodes: u32, width: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    check_edge_count(bounded_width_edge_count(nodes, width), EDGE_LIMIT)?;
+    let mut random = SplitMix64 { state: seed };
+    let mut earlier_neighbours: Vec<Vec<u32>> = Vec::with_capacity(nodes as usize);
+    let mut ends = Vec::new();
+    for node in 0..nodes {
+        let mut neighbours = Vec::new();
+        if node > 0 {
+            let anchor = random.below(u64::from(node)) as u32;
+            neighbours.extend_from_slice(&earlier_neighbours[anchor as usize]);
+            neighbours.push(anchor);
+            let most = neighbours.len().min(width as usize);
+            let count = if most == 0 {
+                0
+            } else {
+                1 + random.below(most as u64) as usize
+            };
+            keep_random_subset(&mut neighbours, count, &mut random);
+        }
+        ends.extend(neighbours.iter().map(|&neighbour| edge(neighbour, node)));
+        earlier_neighbours.push(neighbours);
+    }
+    Ok(Graph::from_ends(nodes, ends))
+}
+
+/// Generates a random series-parallel graph with terminals 0 and 1, so of
+/// treewidth at most 2.
+///
+/// It starts from the edge between the terminals. Each later node takes a
+/// uniformly chosen edge and, with even odds, either subdivides it, a series
+/// step, or joins both its ends, a parallel step that keeps the graph simple.
+/// Subdividing edge `[first, second]` makes it `[first, node]` and appends
+/// `[node, second]`, and joining its ends appends `[first, node]`, then
+/// `[node, second]`.
+///
+/// Returns [`GeneratorError::TooFewNodes`] if `nodes` is below 2.
+pub fn series_parallel(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
+    check_node_count(nodes, 2)?;
+    check_edge_count(2 * u64::from(nodes) - 3, EDGE_LIMIT)?;
+    let mut random = SplitMix64 { state: seed };
+    let mut ends = vec![edge(0, 1)];
+    for node in 2..nodes {
+        let index = random.below(ends.len() as u64) as usize;
+        let [first, second] = ends[index];
+        let is_series = random.below(2) == 0;
+        if is_series {
+            ends[index] = [first, NodeId::new(node)];
+        } else {
+            ends.push([first, NodeId::new(node)]);
+        }
+        ends.push([NodeId::new(node), second]);
+    }
+    Ok(Graph::from_ends(nodes, ends))
+}
+
 /// Generates a simple undirected graph drawn uniformly from those with `nodes`
 /// nodes and exactly `edges` edges, the G(n, m) model.
 ///
@@ -337,6 +453,8 @@ pub fn fill_weights(weights: &mut [i64], range: RangeInclusive<i64>, seed: u64) 
 pub enum GeneratorError {
     /// The graph would need `requested` nodes, more than a `u32` can count.
     TooManyNodes { requested: u64 },
+    /// The family needs at least `minimum` nodes, and `requested` were asked for.
+    TooFewNodes { requested: u64, minimum: u64 },
     /// The graph would need `requested` edges, and it can have at most `limit`.
     TooManyEdges { requested: u64, limit: u64 },
     /// A weight range holds no values, because `min` is above `max`.
@@ -348,6 +466,9 @@ impl Display for GeneratorError {
         match self {
             Self::TooManyNodes { requested } => {
                 write!(formatter, "{requested} nodes do not fit in 32 bits")
+            }
+            Self::TooFewNodes { requested, minimum } => {
+                write!(formatter, "{requested} nodes are fewer than the {minimum} needed")
             }
             Self::TooManyEdges { requested, limit } => {
                 write!(formatter, "{requested} edges exceed the limit of {limit}")
@@ -371,8 +492,46 @@ fn check_edge_count(requested: u64, available: u64) -> Result<(), GeneratorError
     Ok(())
 }
 
+fn check_node_count(requested: u32, minimum: u64) -> Result<(), GeneratorError> {
+    let requested = u64::from(requested);
+    if requested < minimum {
+        return Err(GeneratorError::TooFewNodes { requested, minimum });
+    }
+    Ok(())
+}
+
 fn unordered_pair_count(nodes: u32) -> u64 {
     u64::from(nodes) * u64::from(nodes.saturating_sub(1)) / 2
+}
+
+/// Returns the most edges a graph on `nodes` nodes of treewidth at most `width`
+/// can have, which a k-tree reaches. The total stays below `nodes * width`, so
+/// it fits in a `u64`.
+fn bounded_width_edge_count(nodes: u32, width: u32) -> u64 {
+    if nodes <= width {
+        return unordered_pair_count(nodes);
+    }
+    let (wide_nodes, wide_width) = (u64::from(nodes), u64::from(width));
+    unordered_pair_count(width + 1) + (wide_nodes - wide_width - 1) * wide_width
+}
+
+/// Returns the edges of a clique on the first `nodes` nodes, in order of their
+/// first and then their second end.
+fn clique_ends(nodes: u32) -> Vec<[NodeId; 2]> {
+    (0..nodes)
+        .flat_map(|first| (first + 1..nodes).map(move |second| edge(first, second)))
+        .collect()
+}
+
+/// Keeps a uniformly chosen subset of `count` of `items`, sorted, by a partial
+/// Fisher-Yates shuffle.
+fn keep_random_subset(items: &mut Vec<u32>, count: usize, random: &mut SplitMix64) {
+    for position in 0..count {
+        let pick = position + random.below((items.len() - position) as u64) as usize;
+        items.swap(position, pick);
+    }
+    items.truncate(count);
+    items.sort_unstable();
 }
 
 /// Draws `edges` distinct pairs of nodes, each with its lower node first, sorted
