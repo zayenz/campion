@@ -1,0 +1,25 @@
+[package]
+name = "campion-stable-matching"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Stable matching under preferences for Campion"
+readme = "../../README.md"
+# Stays unpublished until its first algorithm reaches preview.
+publish = false
+
+[features]
+default = ["formats"]
+formats = ["dep:gecode-iris"]
+generators = []
+runner = ["dep:campion-runner", "formats"]
+proof = ["dep:campion-proof"]
+experimental = []
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+campion-proof = { path = "../campion-proof", optional = true }
+campion-runner = { path = "../campion-runner", optional = true }
+gecode-iris = { version = "0.1.0", optional = true }

@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-001"
 key = "model"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,12 +21,21 @@ This is the crate's first task. Read "Terms and settled decisions" and "Boundari
 
 ## Done when
 
-- [ ] The builder rejects asymmetric acceptability, an agent listed twice in one list, an id out of range and an invalid capacity, each as its own error.
-- [ ] A fixture of each kind reads to the expected instance, writing then reading an instance gives the same instance, and malformed lines give read errors with their line numbers.
-- [ ] The checker accepts hand-built stable matchings for marriage, hospitals/residents and roommates, including incomplete lists with an unmatched agent.
-- [ ] The checker rejects a matching with a blocking pair, naming the pair, including a pair in which one or both agents are unmatched, and one with an unacceptable pair, an agent matched twice or a hospital over capacity.
-- [ ] `crates/campion-stable-matching/Cargo.toml` has `publish = false` and the family features from `docs/architecture.md`.
+- [x] The builder rejects asymmetric acceptability, an agent listed twice in one list, an id out of range and an invalid capacity, each as its own error.
+- [x] A fixture of each kind reads to the expected instance, writing then reading an instance gives the same instance, and malformed lines give read errors with their line numbers.
+- [x] The checker accepts hand-built stable matchings for marriage, hospitals/residents and roommates, including incomplete lists with an unmatched agent.
+- [x] The checker rejects a matching with a blocking pair, naming the pair, including a pair in which one or both agents are unmatched, and one with an unacceptable pair, an agent matched twice or a hospital over capacity.
+- [x] `crates/campion-stable-matching/Cargo.toml` has `publish = false` and the family features from `docs/architecture.md`.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added campion-stable-matching with the stable marriage, hospitals/residents and roommates model, its validating builder, the .stable file reader and writer with line-numbered errors, and the stability checker that names blocking pairs.
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, workspace tests and rustdoc -D warnings
+- Independent verification passed against snapshot Wb8692e66189d2c81 with no findings

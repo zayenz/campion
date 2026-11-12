@@ -4,13 +4,13 @@
 
 - Total: 10
 - Ready: 1
-- Blocked: 9
-- Done: 0
+- Blocked: 8
+- Done: 1
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
-| [stable-matching-001](tasks/001-add-campion-stable-matching-with-the-model-its-file-format-a.md) | Add campion-stable-matching with the model, its file format and the stability checker | ready | — |
-| [stable-matching-002](tasks/002-add-the-stable-matching-oracle-and-generators.md) | Add the stable matching oracle and generators | blocked | stable-matching-001 |
+| [stable-matching-001](tasks/001-add-campion-stable-matching-with-the-model-its-file-format-a.md) | Add campion-stable-matching with the model, its file format and the stability checker | done | — |
+| [stable-matching-002](tasks/002-add-the-stable-matching-oracle-and-generators.md) | Add the stable matching oracle and generators | ready | stable-matching-001 |
 | [stable-matching-003](tasks/003-add-gale-shapley.md) | Add Gale-Shapley | blocked | stable-matching-002 |
 | [stable-matching-004](tasks/004-add-irving-s-stable-roommates.md) | Add Irving's stable roommates | blocked | stable-matching-003 |
 | [stable-matching-005](tasks/005-add-the-rotation-poset-of-stable-marriage.md) | Add the rotation poset of stable marriage | blocked | stable-matching-003 |

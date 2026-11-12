@@ -1,0 +1,60 @@
+# The layout of Campion's stable matching format. `campion_stable_matching::formats`
+# documents the format, and campion-stable-matching checks what spans records:
+# acceptability that is not mutual, an agent listed twice, and the weights.
+#
+# The header line names the kind of instance. Each agent has one record, in id
+# order from 1: its keyword, its id, for a hospitals receiver its capacity, then
+# its preference list from best to worst, ended by 0. Weight lines may follow.
+#
+# The largest agent count is 2^28, because a short header can declare agents
+# that a model allocates for.
+format campion-stable
+
+comment "#"
+
+let capacity_bound = 1
+sections {
+  "marriage {proposer_count:0..268435456} {receiver_count:0..268435456}" optional last {
+    let kind = "two-sided"
+    let agent_count = 0
+  }
+  "hospitals {proposer_count:0..268435456} {receiver_count:0..268435456}" optional last {
+    let kind = "two-sided"
+    let agent_count = 0
+    let capacity_bound = 2147483647
+  }
+  "roommates {agent_count:0..268435456}" optional last {
+    let kind = "roommates"
+    let proposer_count = 0
+    let receiver_count = 0
+  }
+}
+check defined(kind) "a file must start with a marriage, hospitals or roommates line"
+
+repeat proposer_count {
+  expect "proposer"
+  index 1
+  list proposer_list: 1..receiver_count until 0
+}
+
+repeat receiver_count {
+  expect "receiver"
+  index 1
+  if capacity_bound > 1 {
+    capacity: 1..capacity_bound
+  } else {
+    let capacity = 1
+  }
+  list receiver_list: 1..proposer_count until 0
+}
+
+repeat agent_count {
+  expect "agent"
+  index 1
+  list agent_list: 1..agent_count until 0
+}
+
+# A two-sided weight line names a proposer, then a receiver.
+repeat until eof {
+  line "weight {first:1..max(proposer_count, agent_count)} {second:1..max(receiver_count, agent_count)} {weight:int}"
+}

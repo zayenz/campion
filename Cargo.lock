@@ -287,6 +287,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-stable-matching"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "campion-proof",
+ "campion-runner",
+ "gecode-iris",
+]
+
+[[package]]
 name = "campion-testkit"
 version = "0.0.0"
 dependencies = [

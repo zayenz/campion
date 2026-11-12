@@ -1,5 +1,5 @@
 [workspace]
-members = ["bindings/cpp", "bindings/python", "crates/campion", "crates/campion-bench", "crates/campion-cli", "crates/campion-clique", "crates/campion-core", "crates/campion-flow", "crates/campion-graph", "crates/campion-path-search", "crates/campion-pbqp", "crates/campion-project-scheduling", "crates/campion-proof", "crates/campion-runner", "crates/campion-testkit"]
+members = ["bindings/cpp", "bindings/python", "crates/campion", "crates/campion-bench", "crates/campion-cli", "crates/campion-clique", "crates/campion-core", "crates/campion-flow", "crates/campion-graph", "crates/campion-path-search", "crates/campion-pbqp", "crates/campion-project-scheduling", "crates/campion-proof", "crates/campion-runner", "crates/campion-stable-matching", "crates/campion-testkit"]
 resolver = "3"
 
 [workspace.package]
