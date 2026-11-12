@@ -1,0 +1,12 @@
+# The layout of a QAPLIB instance: the size n, then the n by n matrices A and
+# B, each in row-major order. The format is a stream of tokens, so nothing here
+# depends on line breaks, and a row may wrap.
+format qaplib
+
+size: 1..2147483647
+repeat size {
+  flow[size]: int
+}
+repeat size {
+  distance[size]: int
+}

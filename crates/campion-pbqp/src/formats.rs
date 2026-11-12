@@ -18,6 +18,7 @@ mod cost;
 pub mod papa;
 pub mod pbqp;
 pub mod pbqpgraph;
+pub mod qaplib;
 pub mod uai;
 pub mod wcsp;
 

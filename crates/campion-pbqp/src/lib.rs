@@ -43,7 +43,9 @@
 //! [`formats::pbqpgraph`] (LLVM dumps) and [`formats::papa`] (pbqp-papa JSON),
 //! [`formats::wcsp`] and [`formats::cfn`], which read and write toulbar2's
 //! pairwise `.wcsp` and `.cfn` files, and [`formats::uai`], which reads pairwise
-//! UAI files and converts their probabilities to costs.
+//! UAI files and converts their probabilities to costs, and
+//! [`formats::qaplib`], which reads QAPLIB quadratic assignment instances as
+//! dense PBQP.
 //!
 //! The `proof` feature adds the `proof` module, which writes an `i64`
 //! instance as an OPB model in the local-polytope encoding and runs the exact

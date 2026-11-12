@@ -30,8 +30,8 @@ use crate::heuristic::{self, Config};
 use crate::{Assignment, Instance, brute_force};
 
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
-/// reads: `pbqp`, `pbqpgraph`, pbqp-papa `json`, `wcsp`, `cfn` and `uai`.
-/// Each reader keeps its default digits.
+/// reads: `pbqp`, `pbqpgraph`, pbqp-papa `json`, `wcsp`, `cfn`, `uai` and
+/// QAPLIB `dat`. Each reader keeps its default digits.
 #[derive(Debug, Clone, Copy)]
 pub struct BruteForce<C>(PhantomData<C>);
 
@@ -304,6 +304,7 @@ fn read<C: FileCost>(format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyEr
         "wcsp" => Ok(formats::wcsp::read(bytes)?),
         "cfn" => Ok(formats::cfn::read(bytes)?),
         "uai" => Ok(formats::uai::read(bytes)?),
+        "dat" => Ok(formats::qaplib::read(bytes)?),
         other => Err(format!("the PBQP adapter cannot read the format '{other}'").into()),
     }
 }

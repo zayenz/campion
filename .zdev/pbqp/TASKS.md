@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 105
-- Ready: 3
+- Ready: 2
 - Blocked: 43
-- Done: 59
+- Done: 60
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -111,6 +111,6 @@
 | [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | blocked | pbqp-086, graph-064 (graph: open), graph-065 (graph: open) |
 | [pbqp-101](tasks/101-prune-options-by-improving-substitutions.md) | Prune options by improving substitutions | search | blocked | pbqp-097, pbqp-079, pbqp-080 |
 | [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | blocked | graph-044 (graph: open), pbqp-070, pbqp-055, pbqp-078 |
-| [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | ready | — |
+| [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | done | — |
 | [pbqp-104](tasks/104-make-dfs-removal-proof-steps-cheap-to-check.md) | Make DFS removal proof steps cheap to check | proofs | done | pbqp-053 |
 | [pbqp-105](tasks/105-encode-pure-constraint-pairs-as-clauses.md) | Encode pure-constraint pairs as clauses | proofs | done | pbqp-051, pbqp-104 |

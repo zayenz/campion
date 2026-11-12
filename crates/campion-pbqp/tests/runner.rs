@@ -123,6 +123,7 @@ fn every_format_solves_and_checks() {
         ("tiny.wcsp", "wcsp"),
         ("tiny.cfn", "cfn"),
         ("tiny.uai", "uai"),
+        ("tiny.dat", "dat"),
     ] {
         let record = run(&adapter, &fixture(name), Limits::default()).unwrap();
         assert_eq!(record.instance.format, format, "{name}");

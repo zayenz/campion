@@ -1,0 +1,7 @@
+# The layout of a QAPLIB solution: the size n, the cost, then the location of
+# each facility, counted from one. The format is a stream of tokens.
+format qaplib_solution
+
+size: 1..2147483647
+cost: word
+locations[size]: 1..size

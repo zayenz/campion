@@ -122,7 +122,7 @@ enum PathSearchCommand {
 #[derive(Args)]
 struct SolveArgs {
     /// The instance file (`.pbqp`, `.pbqpgraph`, pbqp-papa `.json`, `.wcsp`,
-    /// `.cfn` or `.uai`), which may be compressed as `.gz`, `.xz` or `.zst`
+    /// `.cfn`, `.uai` or QAPLIB `.dat`), which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
     /// The algorithm to run, by default `dfs-bab-wdeg-edac`: depth-first

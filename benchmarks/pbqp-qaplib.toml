@@ -1,0 +1,106 @@
+# QAPLIB quadratic assignment instances for the default exact configuration,
+# pbqp.dfs_bab_wdeg_edac, read as dense PBQP (campion_pbqp::formats::qaplib).
+#
+# campion-bench fetches each file into target/bench-cache, which is ignored, and
+# checks its sha256 there. The files are never committed (D11 in the brief of
+# .zdev/pbqp). Each URL pins commit 932cd8e of the Cost Function Library
+# (https://forge.inrae.fr/thomas.schiex/cost-function-library), qaplib/:
+#
+# - data/*.dat are the QAPLIB files, byte for byte the same as the copies at
+#   https://coral.ise.lehigh.edu/wp-content/uploads/2014/07/data.d/ (checked
+#   for chr12a and nug12).
+# - instances/wcsp/*.wcsp.xz are the library's own pairwise encodings of the
+#   same instances, made by its qap2wcsp.awk with ALLDIFF=0. The _alldiff,
+#   _invalldiff, _invgcc and kpge variants add a cost function over all
+#   variables, so they are not pairwise and are left out, as are the .opb and
+#   .lp encodings. Each .wcsp gives the QAPLIB .sln permutation its .sln cost.
+#
+# The set keeps to the smallest QAPLIB instances that have a .sln file, so the
+# default exact configuration can attempt each within the limit: the five of
+# size 12, and esc16a. On 12 November 2026 it proved chr12a and scr12 optimal
+# in under a second and found solutions for the rest within 30 s. tai12a
+# has no .sln at COR@L and is left out.
+#
+# Known values are the .sln costs at
+# https://coral.ise.lehigh.edu/wp-content/uploads/2014/07/soln.d/. Every one
+# is a known optimum, because QAPLIB marks each as (OPT) in its instance
+# listing: R.E. Burkard, S.E. Karisch and F. Rendl, "QAPLIB - A Quadratic
+# Assignment Problem Library", J. Global Optim. 10 (1997) 391-403, as updated
+# at https://coral.ise.lehigh.edu/data-sets/qaplib/qaplib-problem-instances-and-solutions/
+# (archived at https://web.archive.org/web/2020/http://anjos.mgi.polymtl.ca/qaplib/inst.html).
+# A value QAPLIB does not mark (OPT) would be a known.best_bound instead.
+
+solver = "pbqp.dfs_bab_wdeg_edac"
+time_limit_seconds = 30
+
+[[instance]]
+name = "chr12a.dat"
+sha256 = "fcfa6ecd04a8d54590677755d0a463f020a3bda1137f3bd62020a19bcedcbfb1"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/chr12a.dat" }
+known = { optimum = "9552" }
+
+[[instance]]
+name = "had12.dat"
+sha256 = "f449f4e5af533a23ae5170c8781cdd92ddfec6fdf8f648115e2608349c078be7"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/had12.dat" }
+known = { optimum = "1652" }
+
+[[instance]]
+name = "nug12.dat"
+sha256 = "15ad1047d3d39e2820466349dc75ce8cc560443e125c4f67ff06223d735f47b6"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/nug12.dat" }
+known = { optimum = "578" }
+
+[[instance]]
+name = "rou12.dat"
+sha256 = "3f3f465b80a8b684d146e3e2cf6f315bf70d102ef110e0fe2a42866c070987a2"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/rou12.dat" }
+known = { optimum = "235528" }
+
+[[instance]]
+name = "scr12.dat"
+sha256 = "794f032e7ed99ce9c5f356c5fce9e409d463733c481648f28e90448e8986b6b7"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/scr12.dat" }
+known = { optimum = "31410" }
+
+[[instance]]
+name = "esc16a.dat"
+sha256 = "43d87cba944821dd094f4e49ad0b465077406df9dfe2ffcfc3528d573f43dfc9"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/esc16a.dat" }
+known = { optimum = "68" }
+
+[[instance]]
+name = "chr12a.wcsp.xz"
+sha256 = "b3b11a949362d0ec76896e4bb2841fda29bffcca9f77c8a1e05bfbbfa73ad003"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/instances/wcsp/chr12a.wcsp.xz" }
+known = { optimum = "9552" }
+
+[[instance]]
+name = "had12.wcsp.xz"
+sha256 = "97f383ecb1940b348cfc561fac18b62ddab9c3c85bcbb97bfa01db927182c663"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/instances/wcsp/had12.wcsp.xz" }
+known = { optimum = "1652" }
+
+[[instance]]
+name = "nug12.wcsp.xz"
+sha256 = "9492b4f97d3e48160b27d012f6e56c19dc6d805572d63a540fd73b06006d85b2"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/instances/wcsp/nug12.wcsp.xz" }
+known = { optimum = "578" }
+
+[[instance]]
+name = "rou12.wcsp.xz"
+sha256 = "665815e0349fd0caaad155f3eb4ccd25acdd6eacf003ca93c91f3504073125fd"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/instances/wcsp/rou12.wcsp.xz" }
+known = { optimum = "235528" }
+
+[[instance]]
+name = "scr12.wcsp.xz"
+sha256 = "b8a5341ff88ff6ef9b94b0d5fe3c5316a96d4b838edfda61b845548eff85a1ce"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/instances/wcsp/scr12.wcsp.xz" }
+known = { optimum = "31410" }
+
+[[instance]]
+name = "esc16a.wcsp.xz"
+sha256 = "b6326779a3fcb834c760a71fb37447b0e67c4f713b2aa9662adf6b5a14d1ecb4"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/instances/wcsp/esc16a.wcsp.xz" }
+known = { optimum = "68" }
