@@ -11,6 +11,8 @@
 //! - [`FlowCost`] is the checked arithmetic of costs, on `i64` and `f64`.
 //! - [`ssp`] solves by successive shortest paths, with a workspace that repeats a solve
 //!   without allocating and starts warm from earlier potentials.
+//! - [`bipartite`] builds transportation, b-matching and semi-assignment problems as
+//!   networks, solves them with [`ssp`], and reads the flow back in their own terms.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //!
 //! The default `formats` feature converts a network to and from the DIMACS `p min`
@@ -18,6 +20,7 @@
 //! adds seeded network generators, and the `runner` feature the `campion-runner`
 //! adapters.
 
+pub mod bipartite;
 pub mod brute_force;
 mod cost;
 #[cfg(feature = "generators")]

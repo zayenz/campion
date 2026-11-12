@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-004"
 key = "builders"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,13 +27,22 @@ The problems are settled as follows:
 
 ## Done when
 
-- [ ] Each builder's result agrees with the oracle on small generated instances, and its solution read back (shipments, chosen edges or assigned columns) meets the problem's constraints and has the reported cost.
-- [ ] One hand-made example per builder tells its definition from the nearby variant: a transportation instance where shipping less than a demand would be cheaper, a b-matching instance whose cheapest degree-bounded matching is not perfect, and a semi-assignment instance whose column lower quota forces a dearer assignment.
-- [ ] Transportation with unit supplies and demands, and semi-assignment with unit quotas, give the same cost as `campion_graph::assignment` on generated square instances.
-- [ ] Unbalanced transportation totals give a typed error, and an instance with no solution gives an infeasible outcome with its cut.
-- [ ] A property test shows that permuting rows and columns leaves the optimal cost unchanged.
-- [ ] The SSP documentation page describes the builders.
+- [x] Each builder's result agrees with the oracle on small generated instances, and its solution read back (shipments, chosen edges or assigned columns) meets the problem's constraints and has the reported cost.
+- [x] One hand-made example per builder tells its definition from the nearby variant: a transportation instance where shipping less than a demand would be cheaper, a b-matching instance whose cheapest degree-bounded matching is not perfect, and a semi-assignment instance whose column lower quota forces a dearer assignment.
+- [x] Transportation with unit supplies and demands, and semi-assignment with unit quotas, give the same cost as `campion_graph::assignment` on generated square instances.
+- [x] Unbalanced transportation totals give a typed error, and an instance with no solution gives an infeasible outcome with its cut.
+- [x] A property test shows that permuting rows and columns leaves the optimal cost unchanged.
+- [x] The SSP documentation page describes the builders.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add transportation, b-matching and semi-assignment builders on the SSP network, with read-backs of shipments, chosen links and columns, optimality and infeasibility certificates, and documentation in flow-ssp.md
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, workspace tests including all 10 tests in crates/campion-flow/tests/bipartite.rs and the module doctest, rustdoc -D warnings
+- Independent verification against snapshot W82ce2b4c84746194 passed with no findings

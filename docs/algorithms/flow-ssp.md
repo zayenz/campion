@@ -114,6 +114,48 @@ A warm solve gives the same outcome and optimal cost as a cold one. Tests show t
 changes of costs, capacities and supplies, and from potentials that are wrong, of the wrong
 length or out of range.
 
+## Transportation, b-matching and semi-assignment
+
+`campion_flow::bipartite` builds three problems over a `Network` and solves them with
+successive shortest paths. They have no solver id, command or manifest of their own. Each
+problem has rows and columns, and a `Link` per row and column pair that it may use, with a
+cost per unit:
+
+- **Transportation.** Each row has a supply and each column a demand, with equal totals.
+  Shipments of at least zero along the links meet every supply and demand exactly, at least
+  cost. Unequal totals are the error `BuildError::Unbalanced`. The solution is a shipment per
+  link.
+- **Bipartite b-matching.** Each row and column has a degree b. A perfect b-matching is a set
+  of links on which each row and column lies exactly b times. The solution is the chosen
+  links. If no perfect b-matching exists, the outcome is infeasible, also when the row and
+  column degrees have different totals.
+- **Semi-assignment.** Each row is assigned to exactly one column along a link, and each
+  column's count of rows lies within its `Quota` of a lower and an upper bound. The solution
+  is a column per row. This is the core of a global cardinality constraint with costs.
+
+`solve` returns an `Outcome`: the solution, its cost and the `OptimalFlow` of the network that
+proves it, or the `InfeasibleCut` that proves there is none. A cost that does not fit the cost
+type is the error `CostOverflow`. For R rows, row r is node r of the network and column c is
+node R + c, and edge i is link i, from its row to its column:
+
+- Transportation gives each row its supply and each column its demand as a negative supply,
+  and each link an infinite capacity.
+- b-matching and semi-assignment form a circulation through a hub, the last node, with every
+  supply zero. Each link has capacity 1. An edge from the hub to each row fixes the row's
+  degree, or 1, by equal lower bound and capacity, and an edge from each column back to the
+  hub fixes its degree or bounds it by its quota.
+
+No cycle of these networks is made of infinite edges, so none is unbounded. `network` exposes
+the network, so a caller can solve it with its own `SspWorkspace`, warm or cold, and read the
+flow back with `shipments`, `chosen_links` or `columns`.
+
+Tests compare the builders with the oracle on small generated problems, b-matching and
+semi-assignment also with exhaustive search, and transportation with unit supplies and
+demands and semi-assignment with unit quotas with `campion_graph::assignment` on square
+problems. Each solution read back meets its problem and has the reported cost. A property
+test shows that permuting the rows, the columns and the links leaves the optimal cost
+unchanged.
+
 ## Checking a result
 
 The checks of `Network` confirm each outcome from the network alone, and share no code with

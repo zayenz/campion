@@ -3,16 +3,16 @@
 # Tasks: flow
 
 - Total: 10
-- Ready: 3
+- Ready: 2
 - Blocked: 4
-- Done: 3
+- Done: 4
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [flow-001](tasks/001-add-campion-flow-with-the-network-model-p-min-files-and-the.md) | Add campion-flow with the network model, p min files and the checker | done | — |
 | [flow-002](tasks/002-add-the-flow-oracle-and-generators.md) | Add the flow oracle and generators | done | flow-001 |
 | [flow-003](tasks/003-add-successive-shortest-paths.md) | Add successive shortest paths | done | flow-002 |
-| [flow-004](tasks/004-add-transportation-b-matching-and-semi-assignment-builders.md) | Add transportation, b-matching and semi-assignment builders | ready | flow-003 |
+| [flow-004](tasks/004-add-transportation-b-matching-and-semi-assignment-builders.md) | Add transportation, b-matching and semi-assignment builders | done | flow-003 |
 | [flow-005](tasks/005-add-network-simplex.md) | Add network simplex | ready | flow-003 |
 | [flow-006](tasks/006-solve-the-chinese-postman-problem.md) | Solve the Chinese postman problem | ready | flow-003, path-search-004 (path-search: done), graph-022 (graph: done) |
 | [flow-007](tasks/007-promote-min-cost-flow-to-preview.md) | Promote min-cost flow to preview | blocked | flow-003, flow-005, flow-006 |
