@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 14
+- Ready: 13
 - Blocked: 25
-- Done: 50
+- Done: 51
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -46,7 +46,7 @@
 | [graph-035](tasks/035-cross-check-against-networkx-and-scipy.md) | Cross-check against NetworkX and SciPy | done | graph-009, graph-017, graph-023, graph-026 |
 | [graph-036](tasks/036-rewrite-the-weighted-blossom-from-a-specification.md) | Rewrite the weighted blossom from a specification | done | graph-022 |
 | [graph-037](tasks/037-add-a-depth-first-search-event-visitor.md) | Add a depth-first search event visitor | done | — |
-| [graph-038](tasks/038-add-bridges-cut-vertices-and-biconnected-components.md) | Add bridges, cut vertices and biconnected components | ready | graph-037 |
+| [graph-038](tasks/038-add-bridges-cut-vertices-and-biconnected-components.md) | Add bridges, cut vertices and biconnected components | done | graph-037 |
 | [graph-039](tasks/039-add-a-union-find-with-rollback.md) | Add a union-find with rollback | done | — |
 | [graph-040](tasks/040-add-k-tree-chordal-and-series-parallel-generators.md) | Add k-tree, chordal and series-parallel generators | done | — |
 | [graph-041](tasks/041-add-the-k-core-decomposition-and-degeneracy-order.md) | Add the k-core decomposition and degeneracy order | ready | graph-040 |

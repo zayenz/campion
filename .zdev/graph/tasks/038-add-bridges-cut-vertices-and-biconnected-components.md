@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-038"
 key = "biconnectivity"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,13 +21,22 @@ Stage G8 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11); t
 
 ## Done when
 
-- [ ] An independent checker confirms that removing a reported bridge disconnects its ends (by BFS) and that every non-bridge lies on a cycle the result provides, and it refuses deliberately wrong results.
-- [ ] Bridges, cut vertices and both component partitions agree with a brute-force oracle that deletes each edge or node and counts components, on small generated graphs with parallel edges and self-loops.
-- [ ] Every edge of a random tree is a bridge, and doubling an edge removes it from the bridges.
-- [ ] In the block-cut tree, adjacent nodes are a block and a cut vertex it contains, each cut vertex lies in at least two blocks, and the tree is a forest.
-- [ ] A property test shows that permuting the input edges maps the bridges through the inverse edge permutation to the original bridges, leaves the cut vertices unchanged, and leaves both partitions unchanged as sets of members, independent of numeric labels.
-- [ ] A path of a million nodes runs without overflowing the stack.
+- [x] An independent checker confirms that removing a reported bridge disconnects its ends (by BFS) and that every non-bridge lies on a cycle the result provides, and it refuses deliberately wrong results.
+- [x] Bridges, cut vertices and both component partitions agree with a brute-force oracle that deletes each edge or node and counts components, on small generated graphs with parallel edges and self-loops.
+- [x] Every edge of a random tree is a bridge, and doubling an edge removes it from the bridges.
+- [x] In the block-cut tree, adjacent nodes are a block and a cut vertex it contains, each cut vertex lies in at least two blocks, and the tree is a forest.
+- [x] A property test shows that permuting the input edges maps the bridges through the inverse edge permutation to the original bridges, leaves the cut vertices unchanged, and leaves both partitions unchanged as sets of members, independent of numeric labels.
+- [x] A path of a million nodes runs without overflowing the stack.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added bridges, cut vertices, biconnected components, 2-edge-connected components and the block-cut tree via Hopcroft-Tarjan low points, with an independent Schmidt-chain checker, brute-force oracles and property tests.
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, workspace tests and docs
+- Independent verification passed against snapshot Wb9019a023c61860a

@@ -245,6 +245,10 @@
 //! [`closure`] builds on [`flow`] too, for a heaviest closure of a node-weighted [`Digraph`]
 //! and a densest subgraph of a [`Graph`], each with a minimum cut that proves it.
 //!
+//! [`biconnectivity::decompose`] finds the bridges, cut vertices, biconnected and
+//! 2-edge-connected components and block-cut tree of a [`Graph`], with chains that let
+//! [`biconnectivity::Instance`] prove the bridges exact.
+//!
 //! [`scc::strongly_connected_components`] finds the strongly connected components of a
 //! [`Digraph`] by Tarjan's algorithm, with no recursion. [`scc::topological_order`] orders
 //! its nodes or returns a cycle, [`scc::condensation`] contracts each component, and
@@ -321,6 +325,7 @@
 
 pub mod arborescence;
 pub mod assignment;
+pub mod biconnectivity;
 mod bipartite;
 pub mod brute_force;
 mod builder;

@@ -23,7 +23,7 @@ use campion_core::Cost;
 
 use crate::assignment::{self, AssignmentError, DenseInstance, Model};
 use crate::spanning::{Forest, ForestError, Instance, checked_total};
-use crate::{Digraph, EdgeId, Graph, NodeId, Sides, arborescence, components, cut, flow};
+use crate::{Digraph, EdgeId, Graph, NodeId, Sides, UnionFind, arborescence, components, cut, flow};
 
 /// The most candidate edges an oracle agrees to enumerate. For
 /// [`minimum_spanning_forest`], [`minimum_one_tree_weight`], [`maximum_weight_matching`]
@@ -602,6 +602,117 @@ pub fn vertex_connectivity(graph: &Graph) -> Result<u32, BruteForceError> {
 /// a graph that is not strongly connected.
 pub fn directed_vertex_connectivity(graph: &Digraph) -> Result<u32, BruteForceError> {
     fewest_removed_nodes(graph.node_count(), graph.edges())
+}
+
+/// Lists, in ascending order, the bridges of `graph`, with the meaning of
+/// [`biconnectivity`](crate::biconnectivity), by removing each edge in turn and asking
+/// whether its ends are still joined.
+pub fn bridges(graph: &Graph) -> Vec<EdgeId> {
+    (0..graph.edge_count())
+        .map(EdgeId::new)
+        .filter(|&edge| {
+            let [first, second] = graph.ends(edge);
+            let mut joined = joined_without(graph, Some(edge), None);
+            joined.find(first) != joined.find(second)
+        })
+        .collect()
+}
+
+/// Lists, in ascending order, the cut vertices of `graph`, with the meaning of
+/// [`biconnectivity`](crate::biconnectivity), by removing each node in turn and asking
+/// whether its other neighbours are still joined.
+pub fn cut_vertices(graph: &Graph) -> Vec<NodeId> {
+    (0..graph.node_count())
+        .map(NodeId::new)
+        .filter(|&node| {
+            let mut joined = joined_without(graph, None, Some(node));
+            let mut neighbours = graph.neighbours(node).iter().filter(|&&neighbour| neighbour != node);
+            let Some(&first) = neighbours.next() else {
+                return false;
+            };
+            let first_set = joined.find(first);
+            neighbours.any(|&neighbour| joined.find(neighbour) != first_set)
+        })
+        .collect()
+}
+
+/// Labels each edge of `graph` with its block, numbered as
+/// [`biconnectivity`](crate::biconnectivity) numbers them, and each self-loop `None`. Two
+/// edges share a block when removing no single node separates what remains of them, which
+/// this tries for every node.
+pub fn block_labels(graph: &Graph) -> Vec<Option<u32>> {
+    let mut joined_without_node: Vec<UnionFind> = (0..graph.node_count())
+        .map(|node| joined_without(graph, None, Some(NodeId::new(node))))
+        .collect();
+    let mut shares_block = |edge: EdgeId, other: EdgeId| {
+        (0..graph.node_count()).map(NodeId::new).all(|removed| {
+            let kept_end = |edge: EdgeId| match graph.ends(edge) {
+                [first, second] if first == removed => second,
+                [first, _] => first,
+            };
+            let joined = &mut joined_without_node[removed.index()];
+            joined.find(kept_end(edge)) == joined.find(kept_end(other))
+        })
+    };
+    let mut labels: Vec<Option<u32>> = vec![None; graph.edge_count() as usize];
+    let mut count = 0;
+    for edge in (0..graph.edge_count()).map(EdgeId::new) {
+        let [first, second] = graph.ends(edge);
+        if first == second {
+            continue;
+        }
+        let earlier =
+            (0..edge.index()).find(|&other| labels[other].is_some() && shares_block(edge, EdgeId::new(other as u32)));
+        labels[edge.index()] = Some(match earlier {
+            Some(other) => labels[other].expect("only labelled edges are compared"),
+            None => {
+                count += 1;
+                count - 1
+            }
+        });
+    }
+    labels
+}
+
+/// Labels each node of `graph` with its 2-edge-connected component, numbered as
+/// [`biconnectivity`](crate::biconnectivity) numbers them. Two nodes share a component
+/// when they stay joined after removing any single edge, which this tries for every edge.
+pub fn two_edge_component_labels(graph: &Graph) -> Vec<u32> {
+    let mut joined_without_edge: Vec<UnionFind> = (0..graph.edge_count())
+        .map(|edge| joined_without(graph, Some(EdgeId::new(edge)), None))
+        .collect();
+    let mut joined = joined_without(graph, None, None);
+    let mut labels = vec![0; graph.node_count() as usize];
+    let mut count = 0;
+    for node in (0..graph.node_count()).map(NodeId::new) {
+        let mut stays_joined = |other: NodeId| {
+            joined.find(node) == joined.find(other)
+                && joined_without_edge
+                    .iter_mut()
+                    .all(|sets| sets.find(node) == sets.find(other))
+        };
+        labels[node.index()] = match (0..node.index()).find(|&other| stays_joined(NodeId::new(other as u32))) {
+            Some(other) => labels[other],
+            None => {
+                count += 1;
+                count - 1
+            }
+        };
+    }
+    labels
+}
+
+/// Joins the ends of each edge of `graph` but `removed_edge` and those touching
+/// `removed_node`.
+fn joined_without(graph: &Graph, removed_edge: Option<EdgeId>, removed_node: Option<NodeId>) -> UnionFind {
+    let mut joined = UnionFind::new(graph.node_count());
+    for (edge, &[first, second]) in (0..).map(EdgeId::new).zip(graph.edges()) {
+        let touches_removed = removed_node.is_some_and(|node| node == first || node == second);
+        if Some(edge) != removed_edge && !touches_removed {
+            joined.union(first, second);
+        }
+    }
+    joined
 }
 
 /// Labels each node of `graph` with its strongly connected component, from the closure
