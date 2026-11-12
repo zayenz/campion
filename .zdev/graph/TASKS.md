@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 89
-- Ready: 21
+- Ready: 20
 - Blocked: 25
-- Done: 43
+- Done: 44
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -87,7 +87,7 @@
 | [graph-076](tasks/076-promote-planarity-maximal-cliques-and-edge-colouring-to-prev.md) | Promote planarity, maximal cliques and edge colouring to preview | blocked | graph-072, graph-073, graph-075 |
 | [graph-077](tasks/077-reach-planarity-maximal-cliques-and-edge-colouring-from-pyth.md) | Reach planarity, maximal cliques and edge colouring from Python | blocked | graph-076 |
 | [graph-078](tasks/078-reach-planarity-maximal-cliques-and-edge-colouring-from-c.md) | Reach planarity, maximal cliques and edge colouring from C++ | blocked | graph-076 |
-| [graph-079](tasks/079-add-the-dulmage-mendelsohn-decomposition.md) | Add the Dulmage-Mendelsohn decomposition | ready | — |
+| [graph-079](tasks/079-add-the-dulmage-mendelsohn-decomposition.md) | Add the Dulmage-Mendelsohn decomposition | done | — |
 | [graph-080](tasks/080-add-vertex-cover-approximations.md) | Add vertex cover approximations | ready | — |
 | [graph-081](tasks/081-add-a-fundamental-cycle-basis.md) | Add a fundamental cycle basis | ready | — |
 | [graph-082](tasks/082-enumerate-simple-cycles-by-johnson-s-algorithm.md) | Enumerate simple cycles by Johnson's algorithm | ready | — |

@@ -260,6 +260,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`dulmage_mendelsohn::decompose`] splits a graph divided by [`Sides`] into the parts that
+//! every maximum matching treats alike, and so says which edges some maximum matching
+//! contains, as an alldifferent propagator needs.
+//!
 //! [`transitive::closure`] answers which nodes of a [`Digraph`] reach which, and
 //! [`transitive::reduction`] picks input edges that keep the same reachability, minimal
 //! on a graph with no cycle. Both build on [`scc::condensation`].
@@ -308,6 +312,7 @@ pub mod connectivity;
 pub mod cut;
 pub mod cut_tree;
 mod digraph;
+pub mod dulmage_mendelsohn;
 pub mod flow;
 #[cfg(feature = "formats")]
 pub mod formats;
