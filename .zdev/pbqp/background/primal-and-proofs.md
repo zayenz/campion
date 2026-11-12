@@ -79,6 +79,56 @@ propagators *(KB: 2023-mcilree-proof-logging-for-smart-extensional-constraints)*
 - **OPB `=` gets two ids**, the ≥ half first and then the ≤ half
   *(Measured, pbqp-051)*. Campion's encoder writes two `>=` lines anyway.
 
+## Measured proof overhead (pbqp-054)
+
+*(Measured, pbqp-054)*: one `just proof-check` run over
+`benchmarks/pbqp-proof.toml` at commit 16a19c2 from a clean checkout, on an
+M1 Max with nothing else heavy running; rustc 1.98.1, VeriPB 3.0.2, 600 s
+VeriPB timeout. All 18 proofs were accepted. Times are wall-clock seconds;
+"solve" is without proofs, "logged" with them. Proof and OPB sizes are on
+disk in `target/proofs`; the OPB is the same for both solvers.
+
+| Instance | Solver | Status | Solve s | Logged s | Proof | OPB | VeriPB s |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| warehouse.wcsp | dfs-bab | optimal | 0.21 | 0.01 | 6.2 KB | 30.6 KB | 0.01 |
+| warehouse.wcsp | wdeg-edac | optimal | 0.01 | 0.01 | 3.2 KB | 30.6 KB | 0.01 |
+| example.wcsp | dfs-bab | feasible (10 s limit) | 10.01 | 10.02 | 655.8 MB | 99.7 KB | 22.63 |
+| example.wcsp | wdeg-edac | optimal | 0.04 | 0.09 | 3.4 MB | 99.7 KB | 0.21 |
+| smallLibfirmGraph.json | dfs-bab | optimal | 0.01 | 0.01 | 0.7 KB | 396.6 KB | 0.01 |
+| smallLibfirmGraph.json | wdeg-edac | optimal | 0.01 | 0.01 | 0.7 KB | 396.6 KB | 0.01 |
+| problematic.json | dfs-bab | optimal | 0.01 | 0.01 | 0.6 KB | 274.2 KB | 0.01 |
+| problematic.json | wdeg-edac | optimal | 0.01 | 0.01 | 0.6 KB | 274.2 KB | 0.01 |
+| CELAR6-SUB0.wcsp | dfs-bab | optimal | 0.61 | 3.19 | 141.1 MB | 5.7 MB | 111.37 |
+| CELAR6-SUB0.wcsp | wdeg-edac | optimal | 0.26 | 0.36 | 2.1 MB | 5.7 MB | 65.41 |
+| regalloc-10-1.pbqp | dfs-bab | optimal | 0.01 | 0.01 | 97.3 KB | 12.9 KB | 0.01 |
+| regalloc-10-1.pbqp | wdeg-edac | optimal | 0.01 | 0.01 | 9.9 KB | 12.9 KB | 0.01 |
+| uniform-16-1.pbqp | dfs-bab | optimal | 0.01 | 0.01 | 17.6 KB | 22.2 KB | 0.01 |
+| uniform-16-1.pbqp | wdeg-edac | optimal | 0.01 | 0.01 | 9.2 KB | 22.2 KB | 0.01 |
+| grid-4x4-1.pbqp | dfs-bab | optimal | 0.01 | 0.01 | 11.4 KB | 15.9 KB | 0.01 |
+| grid-4x4-1.pbqp | wdeg-edac | optimal | 0.00 | 0.01 | 1.9 KB | 15.9 KB | 0.00 |
+| isel-12-1.pbqp | dfs-bab | optimal | 0.00 | 0.01 | 5.8 KB | 12.2 KB | 0.00 |
+| isel-12-1.pbqp | wdeg-edac | optimal | 0.00 | 0.01 | 1.5 KB | 12.2 KB | 0.00 |
+
+"wdeg-edac" is `pbqp.dfs_bab_wdeg_edac`; "dfs-bab" is `pbqp.dfs_bab`. Node
+counts with and without proofs match on every instance that finished.
+
+- **Logging.** Most instances finish in about 10 ms either way, below the
+  timer's resolution. The two instances with real search pay more than the
+  published under 14%: CELAR6-SUB0 is 5.2× slower with dfs-bab (0.61 →
+  3.19 s, 141 MB of proof) and 1.4× with wdeg-edac (0.26 → 0.36 s);
+  example.wcsp wdeg-edac is about 2×, at small absolute times. That is
+  within the 2–10× reported for smart-table CP propagators.
+- **Time-limited case.** example.wcsp dfs-bab stops at its 10 s limit either
+  way. It explores 924,580 nodes without proofs and 201,032 with them, so
+  logging cuts the node rate by about 78% (4.6×), and writes 656 MB of proof
+  that VeriPB checks in 22.6 s.
+- **Checking.** VeriPB time grows with proof and OPB size, not with solve
+  time. CELAR6-SUB0 takes 111 s for dfs-bab (180× the plain solve) and 65 s
+  for wdeg-edac, whose proof is only 2.1 MB, so the 5.7 MB OPB dominates
+  there. That is far above the 1.4× reported for graph colouring. Apart from
+  CELAR6-SUB0 and the time-limited example.wcsp dfs-bab run above, every
+  proof checks in well under a second.
+
 ## Q1. Encoding PBQP in pseudo-Boolean form
 
 **(a) Local-polytope encoding.** This is the tuple encoding with which CPLEX
