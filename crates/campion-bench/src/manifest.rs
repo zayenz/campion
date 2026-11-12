@@ -802,7 +802,10 @@ mod tests {
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
     use campion_path_search::contraction_hierarchy::{self, ContractionHierarchy as Hierarchy};
-    use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
+    use campion_path_search::min_mean_cycle::{self, MinMeanCycleOutcome};
+    use campion_path_search::runner::{
+        BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
+    };
     use campion_path_search::single_source::{self, ShortestPaths};
     use campion_path_search::{dag_paths, dijkstra, floyd_warshall, johnson};
     use campion_pbqp::runner::BruteForce;
@@ -1748,6 +1751,54 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_min_mean_cycle_manifest_holds_checked_results() {
+        let name = "path-search-min-mean-cycle";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = MinMeanCycle;
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            // The checksum ties this graph to the file, as in the Dijkstra manifest test.
+            let Source::RootedGnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            assert!(
+                weights.iter().any(|&weight| weight < 0),
+                "{} has no negative weight",
+                entry.name
+            );
+            let components = scc::strongly_connected_components(&graph).count;
+            assert!(components > 1, "{} has one component", entry.name);
+            let instance = min_mean_cycle::Instance::new(&graph, &weights).unwrap();
+            let MinMeanCycleOutcome::Optimal(found) = min_mean_cycle::solve(&instance) else {
+                panic!("{} has no cycle", entry.name);
+            };
+            let edges: Vec<usize> = found.cycle.edges.iter().map(|edge| edge.index()).collect();
+            assert_eq!(record.solution.unwrap().certificate, edges, "{}", entry.name);
+            assert_eq!(instance.check_mean_cycle(&found), Ok(()), "{}", entry.name);
+
+            // Karp takes O(nm) time, which on the largest graph is too slow for a debug build.
+            if graph.node_count() <= 2000 {
+                let oracle = campion_path_search::brute_force::minimum_cycle_mean(&instance);
+                assert_eq!(oracle, Some(found.mean), "{}", entry.name);
+                oracle_checks += 1;
+            }
+        }
+        assert!(oracle_checks > 1);
         fs::remove_dir_all(directory).unwrap();
     }
 

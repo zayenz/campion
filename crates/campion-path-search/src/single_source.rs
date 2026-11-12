@@ -74,6 +74,9 @@
 //! The factor 4 rather than 2 is what keeps the bound on `f64` rigorous, and one rule
 //! serves both types. For weights that are not negative, W is the largest weight.
 //!
+//! [`min_mean_cycle`](crate::min_mean_cycle#range) extends this rule to the weights it
+//! scales by a cycle's length: it applies the rule with 2nW in place of W.
+//!
 //! The sum of the distances, which [`distance_sum`] gives, can reach about n²W / 2 in
 //! magnitude, which this rule does not bound. So it is checked after a solve rather than
 //! refused on entry, and [`distance_sum`] returns `None` if it overflows.
@@ -268,16 +271,8 @@ impl<'a, C: Cost> Instance<'a, C> {
     /// Builds the instance once [`confirm_weights`] has passed, applying the range rule.
     fn with_valid_weights(network: Network<'a>, weights: &'a [C], source: NodeId) -> Result<Self, PathError> {
         let edge_at = |position: usize| EdgeId::new(position as u32);
-        let nodes = network.node_count();
-        let largest = weights
-            .iter()
-            .filter(|weight| !weight.is_infinite())
-            .map(|&weight| magnitude(weight))
-            .fold(
-                C::ZERO,
-                |largest, weight| if weight > largest { weight } else { largest },
-            );
-        let distance_limit = distance_limit(largest, nodes).ok_or(PathError::Overflow)?;
+        let distance_limit =
+            distance_limit(largest_magnitude(weights), network.node_count()).ok_or(PathError::Overflow)?;
         Ok(Self {
             network,
             weights,
@@ -354,6 +349,18 @@ fn confirm_weights<C: Cost>(network: Network<'_>, weights: &[C]) -> Result<(), P
 /// infinity, which the range rule then refuses.
 pub(crate) fn magnitude<C: Cost>(cost: C) -> C {
     if cost < C::ZERO { C::ZERO.minus(cost) } else { cost }
+}
+
+/// Returns W, the largest magnitude of a finite weight, or zero if no weight is finite.
+pub(crate) fn largest_magnitude<C: Cost>(weights: &[C]) -> C {
+    weights
+        .iter()
+        .filter(|weight| !weight.is_infinite())
+        .map(|&weight| magnitude(weight))
+        .fold(
+            C::ZERO,
+            |largest, weight| if weight > largest { weight } else { largest },
+        )
 }
 
 /// Returns L = kW / 2 for the largest finite weight magnitude W of a graph of `nodes`

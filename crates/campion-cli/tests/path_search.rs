@@ -1,5 +1,6 @@
 //! Runs `campion path-search shortest-paths`, `campion path-search dag-paths`,
-//! `campion path-search all-pairs` and `campion path-search hierarchy` on instance files.
+//! `campion path-search all-pairs`, `campion path-search hierarchy` and
+//! `campion path-search min-mean-cycle` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -350,4 +351,56 @@ fn a_hierarchy_target_beyond_the_file_a_negative_weight_and_overflow_cannot_be_s
         assert_fails_with(&output, "error: cannot solve");
         assert!(text(&output.stderr).trim_end().ends_with(reason), "{reason}");
     }
+}
+
+fn min_mean_cycle(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["path-search", "min-mean-cycle"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_min_mean_cycle_prints_the_mean_to_six_digits_and_the_edges() {
+    let output = min_mean_cycle(&path_search_fixture("negative-cycle-sp"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: -0.500000\nassignment: 1 2\n"
+    );
+}
+
+#[test]
+fn the_min_mean_cycle_records_six_digits() {
+    let output = min_mean_cycle(&tiny(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "path-search.min_mean_cycle");
+    assert_eq!(record["costs"]["digits"], 6);
+    assert_eq!(record["solution"]["cost"], 1_000_000);
+    assert_eq!(record["solution"]["certificate"], json!([0, 3, 4]));
+}
+
+#[test]
+fn a_digraph_with_no_cycle_has_no_min_mean_cycle() {
+    let output = min_mean_cycle(&path_search_fixture("dag-sp"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn the_min_mean_cycle_refuses_weights_out_of_range() {
+    let output = min_mean_cycle(&fixture("tests/fixtures/overflow-sp.dimacs"), &[]);
+
+    assert_fails_with(&output, "error: cannot solve");
+    assert!(
+        text(&output.stderr)
+            .trim_end()
+            .ends_with("the weights could overflow the cost type")
+    );
 }

@@ -1,7 +1,6 @@
-//! The exhaustive solvers of the crate, which are its oracles.
+//! The oracles of the crate, which the algorithms and their checkers are compared with.
 //!
-//! They try every candidate answer, so the algorithms and their checkers can be compared
-//! with them on small instances:
+//! [`shortest_distances`] tries every simple path, so it serves on small instances:
 //!
 //! ```
 //! use campion_graph::{Digraph, NodeId};
@@ -14,6 +13,10 @@
 //! assert_eq!(shortest_distances(&instance)?, [0, 1, 2]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`minimum_cycle_mean`] is Karp's characterisation of the least mean of a cycle, which
+//! shares nothing with Howard's policy iteration in
+//! [`min_mean_cycle`], and takes O(nm) time.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -21,6 +24,7 @@ use std::fmt::{self, Display, Formatter};
 use campion_core::Cost;
 use campion_graph::NodeId;
 
+use crate::min_mean_cycle::{self, Mean};
 use crate::single_source::Instance;
 
 /// The most arcs that [`shortest_distances`] agrees to examine.
@@ -106,6 +110,59 @@ pub fn shortest_distances<C: Cost>(instance: &Instance<'_, C>) -> Result<Vec<C>,
         });
     }
     Ok(distances)
+}
+
+/// Finds the least mean of a cycle of edges of finite weight in the instance by Karp's
+/// theorem, or `None` if they close no cycle.
+///
+/// Let D_k(v) be the least weight of a walk of exactly k arcs that ends at v, starting
+/// anywhere, so that D_0 is zero everywhere. Karp proved that the least mean is the least,
+/// over the nodes v with a walk of n arcs, of the greatest (D_n(v) − D_k(v)) / (n − k)
+/// over the k below n with a walk of k arcs. A walk of n arcs exists only if there is a
+/// cycle. The search computes each D_k from the one before, in O(m) time, once to reach
+/// D_n and again to compare every D_k with it, so it takes O(nm) time and O(n) space.
+/// Every D_k is a sum of at most n weights, so the instance's range rule keeps it, and each
+/// difference, in range.
+///
+/// - R. M. Karp, A characterization of the minimum cycle mean in a digraph, Discrete
+///   Mathematics 23, 1978.
+pub fn minimum_cycle_mean(instance: &min_mean_cycle::Instance<'_>) -> Option<Mean> {
+    let nodes = instance.graph().node_count();
+    let mut walks = vec![Some(0); nodes as usize];
+    for _ in 0..nodes {
+        walks = longer_walks(instance, &walks);
+    }
+    let longest = walks;
+    let mut greatest: Vec<Option<Mean>> = vec![None; nodes as usize];
+    let mut walks = vec![Some(0); nodes as usize];
+    for arcs in 0..nodes {
+        for (node, (&longest, &shorter)) in longest.iter().zip(&walks).enumerate() {
+            let (Some(longest), Some(shorter)) = (longest, shorter) else {
+                continue;
+            };
+            let mean = Mean::new(longest - shorter, nodes - arcs).expect("k is below n");
+            greatest[node] = greatest[node].max(Some(mean));
+        }
+        walks = longer_walks(instance, &walks);
+    }
+    greatest.into_iter().flatten().min()
+}
+
+/// Returns D_{k+1} from `walks`, D_k, as [`minimum_cycle_mean`] defines them: per node,
+/// the least weight of a walk one arc longer, or `None` if there is none.
+fn longer_walks(instance: &min_mean_cycle::Instance<'_>, walks: &[Option<i64>]) -> Vec<Option<i64>> {
+    let mut longer: Vec<Option<i64>> = vec![None; walks.len()];
+    for (&[from, to], &weight) in instance.graph().edges().iter().zip(instance.weights()) {
+        let Some(walk) = walks[from.index()] else { continue };
+        if weight == i64::MAX {
+            continue;
+        }
+        let candidate = walk + weight;
+        if longer[to.index()].is_none_or(|least| candidate < least) {
+            longer[to.index()] = Some(candidate);
+        }
+    }
+    longer
 }
 
 /// The end of the current path, with the position in its search arcs of the next arc to

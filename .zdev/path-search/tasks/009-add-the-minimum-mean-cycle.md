@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-009"
 key = "min-mean-cycle"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -27,14 +27,24 @@ The library result keeps the exact rational. The run record cannot: the adapter'
 
 ## Done when
 
-- [ ] Howard's mean equals Karp's on generated digraphs with negative weights, self-loops, parallel arcs and several strongly connected components.
-- [ ] The certificate check accepts every result, and rejects a cycle that is not closed or has another mean, and tampered potentials.
-- [ ] An acyclic digraph gives an infeasible outcome with a witness that a test checks, and weights that could overflow once scaled give an error.
-- [ ] A property test shows that permuting the arcs leaves the mean unchanged.
-- [ ] The adapter records the mean rounded half-to-even to six decimal digits with `digits` 6, and a test covers means that lie exactly halfway: a cycle of 128 arcs and weight 1 has mean 1/128, recorded as 7812, and weight 3 gives 3/128, recorded as 23438.
-- [ ] `campion path-search min-mean-cycle` works on a `p sp` file, and the manifest meets the `graph` brief's rule for manifests and runs through `campion-bench`. The documentation page exists.
+- [x] Howard's mean equals Karp's on generated digraphs with negative weights, self-loops, parallel arcs and several strongly connected components.
+- [x] The certificate check accepts every result, and rejects a cycle that is not closed or has another mean, and tampered potentials.
+- [x] An acyclic digraph gives an infeasible outcome with a witness that a test checks, and weights that could overflow once scaled give an error.
+- [x] A property test shows that permuting the arcs leaves the mean unchanged.
+- [x] The adapter records the mean rounded half-to-even to six decimal digits with `digits` 6, and a test covers means that lie exactly halfway: a cycle of 128 arcs and weight 1 has mean 1/128, recorded as 7812, and weight 3 gives 3/128, recorded as 23438.
+- [x] `campion path-search min-mean-cycle` works on a `p sp` file, and the manifest meets the `graph` brief's rule for manifests and runs through `campion-bench`. The documentation page exists.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/path-search-min-mean-cycle.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-cycles`.
+
+## Result
+
+Add the minimum mean cycle solver: Howard policy iteration per strongly connected component, checked against Karp's oracle, with an exact rational certificate checker, combined potentials, acyclic infeasibility, overflow range rule, the campion path-search min-mean-cycle command, a benchmark manifest and the documentation page.
+
+Validation:
+
+- just rust exits 0 (fmt, clippy -D warnings, workspace tests, doctests, rustdoc -D warnings)
+- just bench benchmarks/path-search-min-mean-cycle.toml exits 0 with no contradictions
+- git diff --check is clean

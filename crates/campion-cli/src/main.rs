@@ -17,7 +17,9 @@ use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
     StoerWagner, Tarjan, WeightedBlossom,
 };
-use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
+use campion_path_search::runner::{
+    BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
+};
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
 use campion_pbqp::proof::write_opb;
@@ -58,7 +60,7 @@ enum Family {
         #[command(subcommand)]
         command: GraphCommand,
     },
-    /// Shortest paths
+    /// Shortest paths and minimum mean cycles
     PathSearch {
         #[command(subcommand)]
         command: PathSearchCommand,
@@ -124,6 +126,9 @@ enum PathSearchCommand {
     /// Find a shortest path between two nodes through a contraction hierarchy
     #[command(after_help = EXIT_CODES)]
     Hierarchy(HierarchyArgs),
+    /// Find a cycle of least mean weight, recorded to six decimal digits
+    #[command(after_help = EXIT_CODES)]
+    MinMeanCycle(MinMeanCycleArgs),
 }
 
 #[derive(Subcommand)]
@@ -371,6 +376,16 @@ struct HierarchyArgs {
 }
 
 #[derive(Args)]
+struct MinMeanCycleArgs {
+    /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct CliqueSolveArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
     /// costs are ignored
@@ -525,6 +540,9 @@ fn main() -> ExitCode {
             };
             solve(&adapter, &args.instance, args.json)
         }
+        Family::PathSearch {
+            command: PathSearchCommand::MinMeanCycle(args),
+        } => solve(&MinMeanCycle, &args.instance, args.json),
         Family::Clique {
             command: CliqueCommand::Solve(args),
         } => solve_clique(&args),

@@ -21,7 +21,9 @@ use campion_graph::runner::{
     Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim, ShortestAugmentingPath,
     StoerWagner, Tarjan, WeightedBlossom,
 };
-use campion_path_search::runner::{BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson};
+use campion_path_search::runner::{
+    BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
+};
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
@@ -117,6 +119,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.floyd_warshall" => run_entries(&FloydWarshall, &manifest, &cache, out),
         "path-search.johnson" => run_entries(&Johnson, &manifest, &cache, out),
         "path-search.contraction_hierarchy" => run_entries(&ContractionHierarchy::default(), &manifest, &cache, out),
+        "path-search.min_mean_cycle" => run_entries(&MinMeanCycle, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),

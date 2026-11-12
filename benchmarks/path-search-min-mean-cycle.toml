@@ -1,0 +1,68 @@
+# Generated rooted digraphs with signed weights for Howard's minimum mean cycle.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the least mean of a cycle, its weight over its number of arcs. The
+# library keeps that mean as an exact rational, but the run record cannot, so the adapter's
+# digits is 6 and the cost is the mean rounded half-to-even to six decimal digits, that is
+# round(mean × 10⁶) as an i64. The certificate is the cycle's edge ids. Every known optimum
+# comes from the oracle, Karp's algorithm in campion_path_search::brute_force, rounded the
+# same way. Karp takes O(nm) time, so it serves the largest entry too, in seconds in a
+# release build. The manifest test checks every result's cycle and potentials, and compares
+# the two smaller entries with Karp again.
+#
+# Each graph is a random tree from node 0 with four extra arcs per node, or two on the
+# smallest, and weights from -1000 to 1000. The arcs between the strongly connected
+# components lie on no cycle, and the manifest test asserts that every graph has several
+# components. weight_seed is the seed plus two, because rooted_gnm draws from the seed and
+# the next one.
+#
+# Each sha256 pins rooted_gnm, fill_weights and the output of the `p sp` writer. A change
+# to any of them must update this file in the same commit, and earlier results are then
+# not comparable.
+#
+# Every instance is feasible, because each has a cycle. The recorded run belongs to the
+# task that promotes the cycle algorithms.
+
+solver = "path-search.min_mean_cycle"
+time_limit_seconds = 60
+
+[[instance]]
+name = "rooted-gnm-signed-10-2.dimacs"
+sha256 = "9f19fb8d6a96c1f383903249d39824a5c3e9634bc6f9d23db28db30e82679486"
+known = { optimum = "-870" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 10
+extra_edges = 20
+min_weight = -1000
+max_weight = 1000
+
+[[instance]]
+name = "rooted-gnm-signed-2000-2.dimacs"
+sha256 = "d88ab14d2cda6143277565971f99154aebf4fc3e830cc909daf948f24b1a7208"
+known = { optimum = "-867.777778" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 2000
+extra_edges = 8000
+min_weight = -1000
+max_weight = 1000
+
+[[instance]]
+name = "rooted-gnm-signed-20000-2.dimacs"
+sha256 = "f964c08bf7ae602e22bba8bb3cb9513e16ca2107ff99ffba22525622fa48c2a2"
+known = { optimum = "-866.571429" }
+
+[instance.source.rooted_gnm]
+seed = 2
+weight_seed = 4
+nodes = 20000
+extra_edges = 80000
+min_weight = -1000
+max_weight = 1000

@@ -32,6 +32,10 @@
 //! then answers repeated queries between two nodes much faster than Dijkstra's algorithm,
 //! with the same distances and a path of original edges.
 //!
+//! [`min_mean_cycle`] finds a cycle of least mean weight in a
+//! [`Digraph`](campion_graph::Digraph) by Howard's policy iteration, with potentials
+//! that prove no cycle has a lower mean.
+//!
 //! - [`single_source`] holds the instance, the result, the range rule and the checks.
 //! - [`dijkstra`] holds Dijkstra's algorithm and its reusable workspace.
 //! - [`bellman_ford`] holds the Bellman-Ford algorithm.
@@ -41,7 +45,9 @@
 //! - [`johnson`] holds Johnson's algorithm.
 //! - [`contraction_hierarchy`] holds contraction hierarchies, their query workspace and
 //!   the check of a query.
-//! - [`brute_force`] holds the oracle that tests compare the algorithms with.
+//! - [`min_mean_cycle`] holds the minimum mean cycle problem, Howard's policy iteration
+//!   and the checks of its results.
+//! - [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
 //! An infinite weight makes its edge absent, and a node the source cannot reach has an
 //! infinite distance. The `runner` feature adds the `campion-runner` adapters, which read
@@ -57,6 +63,7 @@ pub mod dag_paths;
 pub mod dijkstra;
 pub mod floyd_warshall;
 pub mod johnson;
+pub mod min_mean_cycle;
 #[cfg(feature = "runner")]
 pub mod runner;
 pub mod single_source;

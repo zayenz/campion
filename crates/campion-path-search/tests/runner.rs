@@ -15,14 +15,17 @@
 //!
 //! In `tiny-sp.dimacs` the shortest path from the first node to node 3 takes edges 0 and
 //! 3, counting from zero, at distance 3, and node 4 is unreachable.
+//!
+//! The least mean cycle of `tiny-sp.dimacs` takes edges 0, 3 and 4, of weight 3 over three
+//! arcs, and that of `negative-cycle-sp.dimacs` edges 1 and 2, of weight −1 over two.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
-use campion_graph::NodeId;
 use campion_graph::formats::sp;
+use campion_graph::{Digraph, NodeId};
 use campion_path_search::runner::{
-    BellmanFord, BruteForce, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson,
+    BellmanFord, BruteForce, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
@@ -263,5 +266,76 @@ fn the_hierarchy_refuses_a_negative_weight_and_an_unknown_target() {
     assert!(
         unknown.to_string().ends_with("the graph has 4 nodes and no node 8"),
         "{unknown}"
+    );
+}
+
+#[test]
+fn the_min_mean_cycle_records_the_mean_to_six_digits() {
+    for (name, cost, certificate) in [
+        ("tiny-sp", 1_000_000, vec![0, 3, 4]),
+        ("negative-cycle-sp", -500_000, vec![1, 2]),
+    ] {
+        let record = run(&MinMeanCycle, &named_fixture(name), Limits::default()).unwrap();
+
+        assert_eq!(record.solver.id, "path-search.min_mean_cycle");
+        assert!(record.solver.configuration.is_empty());
+        assert_eq!(record.costs.digits, 6);
+        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(
+            record.solution,
+            Some(RecordedSolution {
+                cost: CostValue::Integer(cost),
+                certificate
+            }),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_digraph_with_no_cycle_has_no_min_mean_cycle() {
+    let record = run(&MinMeanCycle, &named_fixture("dag-sp"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+/// A cycle through `nodes` nodes whose first arc has weight `weight` and the rest zero.
+fn cycle_file(nodes: u32, weight: i64) -> sp::WeightedDigraph {
+    let sources: Vec<u32> = (0..nodes).collect();
+    let targets: Vec<u32> = (0..nodes).map(|node| (node + 1) % nodes).collect();
+    let mut weights = vec![0; nodes as usize];
+    weights[0] = weight;
+    sp::WeightedDigraph {
+        graph: Digraph::from_edges(nodes, &sources, &targets).unwrap(),
+        weights,
+    }
+}
+
+#[test]
+fn a_mean_exactly_halfway_rounds_to_even() {
+    // 1 / 128 is 0.0078125 and 3 / 128 is 0.0234375, so their seventh digit is a 5.
+    for (weight, cost) in [(1, 7812), (3, 23438), (-1, -7812), (-3, -23438)] {
+        let file = cycle_file(128, weight);
+        let report = MinMeanCycle.solve(&file, Limits::default()).unwrap();
+
+        assert_eq!(MinMeanCycle.digits(&file), 6);
+        assert_eq!(
+            report.outcome.solution().map(|solution| solution.cost()),
+            Some(cost),
+            "{weight}"
+        );
+    }
+}
+
+#[test]
+fn a_mean_too_large_for_six_digits_cannot_be_solved() {
+    let error = MinMeanCycle
+        .solve(&cycle_file(1, 1 << 59), Limits::default())
+        .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "the mean, scaled to six decimal digits, overflows i64"
     );
 }

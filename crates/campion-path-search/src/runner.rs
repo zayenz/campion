@@ -46,6 +46,16 @@
 //! range are errors. Its elapsed time includes preprocessing, which dominates it, so it
 //! does not measure a query.
 //!
+//! [`MinMeanCycle`] finds a cycle of least mean weight. Its certificate is the cycle's edge
+//! ids, counting from zero in file order, from its start back to it. The library keeps the
+//! exact rational mean, which the run record cannot, so its `digits` is 6 and its cost is
+//! the mean rounded half-to-even to six decimal digits: round(mean × 10⁶) as an `i64`. So
+//! a cycle of 128 arcs and weight 1 records 7812 and one of weight 3 records 23438. A
+//! scaled mean that does not fit in an `i64`, or lands on `i64::MAX`, which is infinity,
+//! is an error, and so are weights out of the [scaled range](crate::min_mean_cycle#range).
+//! A digraph with no cycle is infeasible, and the run record has no place for the
+//! topological order that the library returns. It takes no source.
+//!
 //! These algorithms run to completion, so they ignore [`Limits`]. The outcome is optimal,
 //! with distances infinite or not, unless the source reaches a cycle of negative total
 //! weight, or, for [`DagPaths`], the graph has any cycle, or, for [`FloydWarshall`] and
@@ -56,6 +66,7 @@
 //! [`DagPaths`], `shortest` or `longest`. The run record has no place for the parents either. No adapter
 //! counts search nodes, so `statistics.nodes` is zero.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -68,6 +79,7 @@ use crate::all_pairs::{self, AllPairsError};
 use crate::bellman_ford::{self, ShortestPathsOutcome};
 use crate::brute_force::{self, BruteForceError};
 use crate::contraction_hierarchy::{self, QueryWorkspace};
+use crate::min_mean_cycle::{self, Mean, MinMeanCycleOutcome};
 use crate::single_source::{Instance, distance_sum};
 use crate::{dag_paths, dijkstra, floyd_warshall, johnson};
 
@@ -256,7 +268,7 @@ impl Adapter for FloydWarshall {
     type Assignment = Vec<CostValue>;
 
     fn solver(&self) -> SolverInfo {
-        all_pairs_solver_info("path-search.floyd_warshall")
+        sourceless_solver_info("path-search.floyd_warshall")
     }
 
     fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
@@ -282,7 +294,7 @@ impl Adapter for Johnson {
     type Assignment = Vec<CostValue>;
 
     fn solver(&self) -> SolverInfo {
-        all_pairs_solver_info("path-search.johnson")
+        sourceless_solver_info("path-search.johnson")
     }
 
     fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
@@ -362,7 +374,69 @@ impl Adapter for ContractionHierarchy {
     }
 }
 
-fn all_pairs_solver_info(id: &str) -> SolverInfo {
+/// Runs [`min_mean_cycle::solve`] on `p sp` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MinMeanCycle;
+
+impl MinMeanCycle {
+    /// The decimal digits of a recorded mean.
+    const DIGITS: u32 = 6;
+}
+
+impl Adapter for MinMeanCycle {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        sourceless_solver_info("path-search.min_mean_cycle")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
+        Self::DIGITS
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let instance = min_mean_cycle::Instance::new(&file.graph, &file.weights)?;
+        let outcome = match min_mean_cycle::solve(&instance) {
+            MinMeanCycleOutcome::Optimal(found) => {
+                let cost = rounded_mean(found.mean, Self::DIGITS)
+                    .ok_or("the mean, scaled to six decimal digits, overflows i64")?;
+                let edges = found.cycle.edges.iter().map(|edge| edge.index()).collect();
+                Outcome::Optimal(Solution::new(edges, cost).expect("a rounded mean is finite"))
+            }
+            MinMeanCycleOutcome::Infeasible { .. } => Outcome::Infeasible,
+        };
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// Returns `mean` × 10^`digits` rounded half-to-even, or `None` if that does not fit in
+/// an `i64` or is `i64::MAX`, which is infinity.
+fn rounded_mean(mean: Mean, digits: u32) -> Option<i64> {
+    let scaled = i128::from(mean.weight()) * 10_i128.pow(digits);
+    let arcs = i128::from(mean.arcs());
+    let (floor, remainder) = (scaled.div_euclid(arcs), scaled.rem_euclid(arcs));
+    let rounded = match (2 * remainder).cmp(&arcs) {
+        Ordering::Less => floor,
+        Ordering::Equal => floor + floor.rem_euclid(2),
+        Ordering::Greater => floor + 1,
+    };
+    i64::try_from(rounded).ok().filter(|&cost| cost != i64::MAX)
+}
+
+fn sourceless_solver_info(id: &str) -> SolverInfo {
     SolverInfo {
         id: id.to_owned(),
         configuration: BTreeMap::new(),
