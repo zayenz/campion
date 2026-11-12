@@ -33,6 +33,11 @@ def read_graph(path: Path, cost_of: Callable[[str], Any], dtype: Any) -> pbqp.Gr
     return builder.build()
 
 
+def scaled_cost(token: str) -> int:
+    """Returns a decimal cost of the fixture in millionths, which int64 costs hold exactly."""
+    return int(Decimal(token) * 10**6)
+
+
 def float_builder() -> pbqp.GraphBuilder:
     """Returns a builder with nodes 0 and 1, each with two options, and `float64` costs."""
     builder = pbqp.GraphBuilder()
@@ -178,6 +183,50 @@ def test_exact_solve_refuses_invalid_inputs(assumptions: list[pbqp.Assumption], 
 def test_only_the_exact_solver_takes_incremental_arguments(config: Any):
     with pytest.raises(ValueError):
         pbqp.solve(float_builder().build(), config=config, warm_start=[0, 0])
+
+
+@pytest.mark.parametrize("config", EXACT_CONFIGS)
+def test_exact_solve_writes_a_proof_for_int64_costs(config: pbqp.Config, tmp_path: Path):
+    graph = read_graph(TINY_FIXTURE, scaled_cost, np.int64)
+    files = pbqp.ProofFiles(tmp_path / "model.opb", tmp_path / "solve.pbp")
+
+    result = pbqp.solve(graph, config=config, assumptions=[pbqp.Remove(1, 0)], proof=files)
+
+    assert result.status == pbqp.Status.Optimal
+    assert result.cost == 1_750_000
+    assert Path(files.opb).read_text().startswith("* #variable=")
+    assert Path(files.proof).read_text().startswith("pseudo-Boolean proof version")
+
+
+@pytest.mark.parametrize(
+    ("graph", "config", "options"),
+    [
+        (float_builder().build(), "dfs_bab", {}),
+        (read_graph(TINY_FIXTURE, scaled_cost, np.int64), "dfs_bab", {"on_bound": print}),
+        (read_graph(TINY_FIXTURE, scaled_cost, np.int64), "dfs_bab", {"assumptions": [pbqp.Assign(2, 0)]}),
+        (read_graph(TINY_FIXTURE, scaled_cost, np.int64), "brute_force", {}),
+    ],
+)
+def test_a_refused_proof_leaves_the_files_untouched(graph: Any, config: Any, options: Any, tmp_path: Path):
+    existing = tmp_path / "model.opb"
+    existing.write_text("kept")
+    missing = tmp_path / "solve.pbp"
+
+    with pytest.raises(ValueError):
+        pbqp.solve(graph, config=config, proof=pbqp.ProofFiles(existing, missing), **options)
+
+    assert existing.read_text() == "kept"
+    assert not missing.exists()
+
+
+def test_a_proof_needs_two_different_files(tmp_path: Path):
+    graph = read_graph(TINY_FIXTURE, scaled_cost, np.int64)
+    shared = tmp_path / "both"
+
+    with pytest.raises(ValueError):
+        pbqp.solve(graph, proof=pbqp.ProofFiles(shared, shared))
+
+    assert not shared.exists()
 
 
 def test_inf_is_the_int64_sentinel():

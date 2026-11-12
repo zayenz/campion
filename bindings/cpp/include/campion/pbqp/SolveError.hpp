@@ -31,6 +31,9 @@ inline campion::pbqp::SolveError campion::pbqp::SolveError::FromFFI(campion::pbq
         case campion::pbqp::capi::SolveError_InvalidAssumption:
         case campion::pbqp::capi::SolveError_InvalidWarmStart:
         case campion::pbqp::capi::SolveError_WarmStartOutsideAssumption:
+        case campion::pbqp::capi::SolveError_InexactCosts:
+        case campion::pbqp::capi::SolveError_Io:
+        case campion::pbqp::capi::SolveError_SameProofFile:
         case campion::pbqp::capi::SolveError_Panic:
             return static_cast<campion::pbqp::SolveError::Value>(c_enum);
         default:

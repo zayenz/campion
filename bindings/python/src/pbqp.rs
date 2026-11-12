@@ -1,13 +1,17 @@
 //! The `campion._campion.pbqp` module, which `campion.pbqp` wraps.
 
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write};
 use std::mem;
 use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use campion_core::{Cost, Limits, Report};
 use campion_pbqp::brute_force::{self, TooManyAssignments};
 use campion_pbqp::exact::{self, Decision, Inputs};
 use campion_pbqp::heuristic::{self, Config};
+use campion_pbqp::proof::{self, ProofCost, ProofError};
 use campion_pbqp::{Assignment, Instance, InstanceBuilder, Node, NodeId};
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
@@ -218,6 +222,68 @@ fn exact_solve_error(error: exact::SolveError) -> PyErr {
     PyValueError::new_err(error.to_string())
 }
 
+fn proof_error(error: ProofError) -> PyErr {
+    match error {
+        ProofError::InexactCosts => PyValueError::new_err(error.to_string()),
+        ProofError::Solve(error) => exact_solve_error(error),
+        ProofError::Io(error) => error.into(),
+    }
+}
+
+/// Runs the exact solve that writes the OPB model to `opb` and its proof to
+/// `proof`. Each file is created or truncated only once writing begins.
+fn solve_with_proof<C: ProofCost>(
+    instance: &Instance<C>,
+    config: exact::Config,
+    inputs: &Inputs,
+    opb: &Path,
+    proof: &Path,
+) -> Result<Report<C, Assignment>, ProofError> {
+    let mut opb = LazyFile::new(opb);
+    let mut proof = LazyFile::new(proof);
+    let solved = proof::solve_exact(instance, config, inputs, &mut opb, &mut proof)?;
+    opb.flush()?;
+    proof.flush()?;
+    Ok(solved.report)
+}
+
+/// A file that is created, or truncated, only when the first bytes reach it,
+/// so a solve that refuses its inputs leaves the destination untouched.
+struct LazyFile<'a> {
+    path: &'a Path,
+    file: Option<BufWriter<File>>,
+}
+
+impl<'a> LazyFile<'a> {
+    fn new(path: &'a Path) -> Self {
+        Self { path, file: None }
+    }
+}
+
+impl Write for LazyFile<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let file = match &mut self.file {
+            Some(file) => file,
+            None => self.file.insert(BufWriter::new(File::create(self.path)?)),
+        };
+        file.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.as_mut().map_or(Ok(()), Write::flush)
+    }
+}
+
+/// Returns whether two paths name the same file: equal as written, or, when
+/// both exist, after resolving links and relative parts.
+fn same_destination(first: &Path, second: &Path) -> bool {
+    first == second
+        || matches!(
+            (fs::canonicalize(first), fs::canonicalize(second)),
+            (Ok(first), Ok(second)) if first == second
+        )
+}
+
 /// How a solve ended.
 #[pyclass(eq, frozen, module = "campion.pbqp")]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -349,8 +415,10 @@ macro_rules! bind_cost_type {
 
             /// Runs the exact configuration `config` names without the GIL,
             /// which each callback takes back for its call. An exception in
-            /// a callback stops the solve and is raised here.
-            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None))]
+            /// a callback stops the solve and is raised here. With `proof`,
+            /// the paths of the OPB model and the proof, the solve writes both
+            /// and takes no callbacks.
+            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None, proof=None))]
             #[expect(clippy::too_many_arguments, reason = "the arguments are the keyword arguments of `solve`")]
             fn solve_exact(
                 &self,
@@ -361,6 +429,7 @@ macro_rules! bind_cost_type {
                 warm_start: Option<Assignment>,
                 on_solution: Option<Py<PyAny>>,
                 on_bound: Option<Py<PyAny>>,
+                proof: Option<(PathBuf, PathBuf)>,
             ) -> PyResult<$result> {
                 let config = exact_config(config)?;
                 let inputs = Inputs {
@@ -368,6 +437,18 @@ macro_rules! bind_cost_type {
                     warm_start,
                     limits: limits(time_limit)?,
                 };
+                if let Some((opb, proof)) = proof {
+                    if on_solution.is_some() || on_bound.is_some() {
+                        return Err(PyValueError::new_err("a solve with a proof takes no callbacks"));
+                    }
+                    if same_destination(&opb, &proof) {
+                        return Err(PyValueError::new_err("the model and the proof need different files"));
+                    }
+                    let report = py
+                        .detach(|| solve_with_proof(&self.0, config, &inputs, &opb, &proof))
+                        .map_err(proof_error)?;
+                    return Ok(report.into());
+                }
                 let mut callbacks = Callbacks {
                     on_solution,
                     on_bound,

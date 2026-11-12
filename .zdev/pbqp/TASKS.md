@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 105
-- Ready: 1
-- Blocked: 43
-- Done: 61
+- Ready: 2
+- Blocked: 41
+- Done: 62
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -65,11 +65,11 @@
 | [pbqp-054](tasks/054-measure-proof-overhead-and-cakepb-checking.md) | Measure proof overhead | proofs | done | pbqp-053, pbqp-104 |
 | [pbqp-055](tasks/055-log-red-proofs-for-rii.md) | Log red proofs for RII | proofs | done | pbqp-053, pbqp-051, clique-004 (clique: done), pbqp-105 |
 | [pbqp-056](tasks/056-log-red-proofs-for-rm.md) | Log red proofs for RM | proofs | done | pbqp-055 |
-| [pbqp-057](tasks/057-expose-proof-logging-in-python-and-c.md) | Expose proof logging in Python and C++ | proofs | ready | pbqp-053 |
-| [pbqp-058](tasks/058-rerun-the-restoration-comparison-before-hbfs.md) | Rerun the restoration comparison before HBFS | parallel | blocked | pbqp-049, pbqp-056, pbqp-054, pbqp-057 |
+| [pbqp-057](tasks/057-expose-proof-logging-in-python-and-c.md) | Expose proof logging in Python and C++ | proofs | done | pbqp-053 |
+| [pbqp-058](tasks/058-rerun-the-restoration-comparison-before-hbfs.md) | Rerun the restoration comparison before HBFS | parallel | ready | pbqp-049, pbqp-056, pbqp-054, pbqp-057 |
 | [pbqp-059](tasks/059-add-sequential-hbfs.md) | Add sequential HBFS | parallel | blocked | pbqp-058, pbqp-053 |
 | [pbqp-060](tasks/060-log-proofs-for-sequential-hbfs.md) | Log proofs for sequential HBFS | parallel | blocked | pbqp-059 |
-| [pbqp-061](tasks/061-add-a-restart-policy-to-dfs.md) | Add a restart policy to DFS | parallel | blocked | pbqp-053, pbqp-056, pbqp-054, pbqp-057 |
+| [pbqp-061](tasks/061-add-a-restart-policy-to-dfs.md) | Add a restart policy to DFS | parallel | ready | pbqp-053, pbqp-056, pbqp-054, pbqp-057 |
 | [pbqp-062](tasks/062-measure-hbfs-and-restarts-across-orderings.md) | Measure HBFS and restarts across orderings | parallel | blocked | pbqp-059, pbqp-061 |
 | [pbqp-063](tasks/063-run-a-portfolio-of-workers-sharing-the-incumbent.md) | Run a portfolio of workers sharing the incumbent | parallel | blocked | pbqp-059, pbqp-061 |
 | [pbqp-064](tasks/064-decide-how-a-live-search-takes-in-shared-root-removals.md) | Decide how a live search takes in shared root removals | parallel | blocked | pbqp-063 |

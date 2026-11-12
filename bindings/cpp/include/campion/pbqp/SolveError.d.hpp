@@ -20,7 +20,10 @@ namespace capi {
       SolveError_InvalidAssumption = 2,
       SolveError_InvalidWarmStart = 3,
       SolveError_WarmStartOutsideAssumption = 4,
-      SolveError_Panic = 5,
+      SolveError_InexactCosts = 5,
+      SolveError_Io = 6,
+      SolveError_SameProofFile = 7,
+      SolveError_Panic = 8,
     };
 
     typedef struct SolveError_option {union { SolveError ok; }; bool is_ok; } SolveError_option;
@@ -59,9 +62,21 @@ public:
          */
         WarmStartOutsideAssumption = 4,
         /**
+         * A proof was requested for `double` costs, which are not exact.
+         */
+        InexactCosts = 5,
+        /**
+         * A proof file could not be written, or its path is not valid UTF-8.
+         */
+        Io = 6,
+        /**
+         * The model and the proof were given the same file.
+         */
+        SameProofFile = 7,
+        /**
          * Campion panicked, which is a bug. Discard this graph.
          */
-        Panic = 5,
+        Panic = 8,
     };
 
     SolveError(): value(Value::TooManyAssignments) {}

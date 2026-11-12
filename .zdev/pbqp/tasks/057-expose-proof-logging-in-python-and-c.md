@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-057"
 key = "proof-bindings"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -27,9 +27,17 @@ D13 in `brief.md` gives Python and C++ the same solve semantics as Rust. The exa
 
 ## Done when
 
-- [ ] Python and C++ can request proof files for an int64 exact solve, and their docs and the `.pyi` stubs say so.
-- [ ] pytest and ctest cover writing the files and the refusals for float64 and an unsupported configuration.
+- [x] Python and C++ can request proof files for an int64 exact solve, and their docs and the `.pyi` stubs say so.
+- [x] pytest and ctest cover writing the files and the refusals for float64 and an unsupported configuration.
 
 ## Validation
 
 - Run `just ffi-generate`, then `just check`, and confirm the regenerated headers are committed.
+
+## Result
+
+Python's solve takes proof=ProofFiles(opb, proof) and C++ gains pbqp::solve_exact_with_proof for int64 exact solves, writing the OPB and proof files through the Rust proof solve. Refusals match Rust and happen before either file is opened (writers open lazily); float64 maps to ValueError / SolveError::InexactCosts, I/O to OSError / SolveError::Io, and identical destinations are refused (ValueError / SolveError::SameProofFile). Proofs take no callbacks. Docs, .pyi stubs and regenerated Diplomat headers updated.
+
+Validation:
+
+- just check passed (515 pytest, 6 ctest, header freshness); one-off VeriPB check accepted a proof written through Python; independent Codex verifier PASS after one rework round (refuse before writing, reject identical destinations).

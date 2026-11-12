@@ -1,11 +1,15 @@
 //! The `campion::pbqp` part of the bridge.
 
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write};
 use std::ops::ControlFlow;
+use std::path::Path;
 use std::time::Duration;
 
 use campion_core::{Limits, Report};
 use campion_pbqp::exact::{self, Decision, ExactCost, Inputs};
 use campion_pbqp::heuristic::{self, Config};
+use campion_pbqp::proof::{self, ProofCost, ProofError};
 use campion_pbqp::{Assignment, Instance, NodeId, brute_force};
 
 impl From<campion_pbqp::BuildError> for ffi::BuildError {
@@ -45,6 +49,22 @@ impl From<exact::SolveError> for ffi::SolveError {
             exact::SolveError::InvalidWarmStart(_) => Self::InvalidWarmStart,
             exact::SolveError::WarmStartOutsideAssumption(_) => Self::WarmStartOutsideAssumption,
         }
+    }
+}
+
+impl From<ProofError> for ffi::SolveError {
+    fn from(error: ProofError) -> Self {
+        match error {
+            ProofError::InexactCosts => Self::InexactCosts,
+            ProofError::Solve(error) => error.into(),
+            ProofError::Io(_) => Self::Io,
+        }
+    }
+}
+
+impl From<io::Error> for ffi::SolveError {
+    fn from(_: io::Error) -> Self {
+        Self::Io
     }
 }
 
@@ -147,6 +167,70 @@ fn run_exact<C: ExactCost>(
     Ok(exact::solve_observed(instance, config.into(), inputs, &mut closures)?.report)
 }
 
+/// Runs the exact configuration `config` names under the inputs, writing the
+/// OPB model to the file at `opb` and its proof to the file at `proof`. Each
+/// file is created or truncated only once writing begins.
+fn run_exact_with_proof<C: ProofCost>(
+    instance: &Instance<C>,
+    config: ffi::ExactConfig,
+    inputs: &Inputs,
+    opb: &[u8],
+    proof: &[u8],
+) -> Result<Report<C, Assignment>, ffi::SolveError> {
+    let (opb, proof) = (Path::new(utf8_path(opb)?), Path::new(utf8_path(proof)?));
+    if same_destination(opb, proof) {
+        return Err(ffi::SolveError::SameProofFile);
+    }
+    let mut opb = LazyFile::new(opb);
+    let mut proof = LazyFile::new(proof);
+    let solved = proof::solve_exact(instance, config.into(), inputs, &mut opb, &mut proof)?;
+    opb.flush()?;
+    proof.flush()?;
+    Ok(solved.report)
+}
+
+/// A file that is created, or truncated, only when the first bytes reach it,
+/// so a solve that refuses its inputs leaves the destination untouched.
+struct LazyFile<'a> {
+    path: &'a Path,
+    file: Option<BufWriter<File>>,
+}
+
+impl<'a> LazyFile<'a> {
+    fn new(path: &'a Path) -> Self {
+        Self { path, file: None }
+    }
+}
+
+impl Write for LazyFile<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let file = match &mut self.file {
+            Some(file) => file,
+            None => self.file.insert(BufWriter::new(File::create(self.path)?)),
+        };
+        file.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.as_mut().map_or(Ok(()), Write::flush)
+    }
+}
+
+/// Returns whether two paths name the same file: equal as written, or, when
+/// both exist, after resolving links and relative parts.
+fn same_destination(first: &Path, second: &Path) -> bool {
+    first == second
+        || matches!(
+            (fs::canonicalize(first), fs::canonicalize(second)),
+            (Ok(first), Ok(second)) if first == second
+        )
+}
+
+/// Reads a path from C++, whose strings can hold any bytes.
+fn utf8_path(path: &[u8]) -> Result<&str, ffi::SolveError> {
+    str::from_utf8(path).map_err(|_| ffi::SolveError::Io)
+}
+
 /// Returns the inputs of an exact solve from its C++ arguments.
 fn exact_inputs(
     time_limit: Option<f64>,
@@ -181,7 +265,7 @@ pub mod ffi {
     use campion_pbqp::{Assignment, Instance, InstanceBuilder, NodeId};
     use diplomat_runtime::{DiplomatStr, DiplomatStrSlice};
 
-    use super::{exact_inputs, owned_label, run_exact, run_solver};
+    use super::{exact_inputs, owned_label, run_exact, run_exact_with_proof, run_solver};
     use crate::guarded;
 
     /// How a solve ended.
@@ -254,6 +338,12 @@ pub mod ffi {
         InvalidWarmStart,
         /// The warm start breaks an assumption.
         WarmStartOutsideAssumption,
+        /// A proof was requested for `double` costs, which are not exact.
+        InexactCosts,
+        /// A proof file could not be written, or its path is not valid UTF-8.
+        Io,
+        /// The model and the proof were given the same file.
+        SameProofFile,
         /// Campion panicked, which is a bug. Discard this graph.
         Panic,
     }
@@ -340,7 +430,8 @@ pub mod ffi {
             $result:ident,
             $solve:ident,
             $solve_exact:ident,
-            $solve_exact_with_config:ident
+            $solve_exact_with_config:ident,
+            $solve_exact_with_proof:ident
         ) => {
             /// Collects the nodes and edges of a graph.
             #[diplomat::opaque_mut]
@@ -500,6 +591,34 @@ pub mod ffi {
                     )?)))
                 })
             }
+
+            /// Solves `graph` like `solve_exact` above, without callbacks,
+            /// and writes the OPB model of `graph` under `assumptions` to the
+            /// file at `opb_path` and a VeriPB proof of the result's bounds to
+            /// the file at `proof_path`, creating or truncating both.
+            ///
+            /// Only `int64_t` costs are exact: `double` costs give
+            /// `InexactCosts`, and the same file for both gives
+            /// `SameProofFile`. Refused inputs leave both files untouched.
+            /// A file that cannot be written gives `Io`, after which discard
+            /// both files.
+            #[diplomat::attr(cpp, rename = "solve_exact_with_proof")]
+            pub fn $solve_exact_with_proof(
+                graph: &$graph,
+                config: ExactConfig,
+                time_limit: Option<f64>,
+                assumptions: &[Assumption],
+                warm_start: Option<&[usize]>,
+                opb_path: &DiplomatStr,
+                proof_path: &DiplomatStr,
+            ) -> Result<Box<$result>, SolveError> {
+                guarded(SolveError::Panic, || {
+                    let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
+                    Ok(Box::new($result(run_exact_with_proof(
+                        &graph.0, config, &inputs, opb_path, proof_path,
+                    )?)))
+                })
+            }
         };
     }
 
@@ -510,7 +629,8 @@ pub mod ffi {
         Int64Result,
         solve_int64,
         solve_exact_int64,
-        solve_exact_with_config_int64
+        solve_exact_with_config_int64,
+        solve_exact_with_proof_int64
     );
     bind_cost_type!(
         f64,
@@ -519,6 +639,7 @@ pub mod ffi {
         Float64Result,
         solve_float64,
         solve_exact_float64,
-        solve_exact_with_config_float64
+        solve_exact_with_config_float64,
+        solve_exact_with_proof_float64
     );
 }

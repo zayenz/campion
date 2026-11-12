@@ -17,9 +17,14 @@ large number.
 config is named. The brute-force solver, the RN heuristic configurations and
 the exact solver configurations are preview algorithms, so their API may still
 change.
+
+For an `int64` graph, an exact config can also write a VeriPB proof of the
+result's bounds, with `solve(graph, proof=ProofFiles(opb, proof))`.
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from os import PathLike
 from typing import Any, Literal, TypeAlias, overload
 
 import numpy as np
@@ -51,6 +56,7 @@ TooManyAssignmentsError = _native.TooManyAssignmentsError
 Config: TypeAlias = Literal["brute_force", "rn_llvm", "rn_early_llvm", "rn_early_ratio", "dfs_bab", "dfs_bab_wdeg_edac"]
 Assumption: TypeAlias = Assign | Remove
 CostArray: TypeAlias = npt.NDArray[np.int64] | npt.NDArray[np.float64]
+_StrPath: TypeAlias = str | PathLike[str]
 Graph: TypeAlias = Int64Graph | Float64Graph
 Result: TypeAlias = Int64Result | Float64Result
 
@@ -74,6 +80,7 @@ __all__ = [
     "InvalidCostError",
     "MatrixShapeError",
     "OptionLabelCountError",
+    "ProofFiles",
     "Remove",
     "Result",
     "SelfEdgeError",
@@ -83,6 +90,14 @@ __all__ = [
     "UnknownNodeError",
     "solve",
 ]
+
+
+@dataclass(frozen=True)
+class ProofFiles:
+    """Where an exact solve writes its OPB model and the VeriPB proof of its result."""
+
+    opb: _StrPath
+    proof: _StrPath
 
 
 class GraphBuilder:
@@ -167,6 +182,7 @@ def solve(
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[int, list[int]], object] | None = None,
     on_bound: Callable[[int], object] | None = None,
+    proof: ProofFiles | None = None,
 ) -> Int64Result: ...
 @overload
 def solve(
@@ -178,6 +194,7 @@ def solve(
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[float, list[int]], object] | None = None,
     on_bound: Callable[[float], object] | None = None,
+    proof: ProofFiles | None = None,
 ) -> Float64Result: ...
 def solve(
     graph: Graph,
@@ -188,6 +205,7 @@ def solve(
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[Any, list[int]], object] | None = None,
     on_bound: Callable[[Any], object] | None = None,
+    proof: ProofFiles | None = None,
 ) -> Result:
     """Solves `graph` with the preview solver that `config` names.
 
@@ -206,6 +224,12 @@ def solve(
     - `on_solution(cost, assignment)`: called for each solution cheaper than
       every one before.
     - `on_bound(bound)`: called each time the lower bound rises.
+    - `proof`: the files, created or truncated, to which the solve writes
+      the OPB model of the graph under the assumptions and a VeriPB proof of
+      the result's bounds. The two files must differ. Only `int64` graphs
+      have exact costs and take it, and a solve with a proof takes no
+      callbacks. A refused solve leaves both files untouched; after an
+      `OSError`, discard both.
 
     The solve releases the GIL, and takes it back for each callback, which
     runs on the calling thread. An exception in a callback stops the solve,
@@ -234,13 +258,15 @@ def solve(
     graph has more than 2^30 assignments. Every config raises `ValueError`
     for an unknown `config` or a negative, NaN or infinite `time_limit`.
     The exact configs raise `ValueError` for an assumption outside the graph
-    or an invalid warm start, and the other configs raise it if they get an
-    incremental argument.
+    or an invalid warm start, and for a proof with a `float64` graph, with
+    callbacks or with the same file for both. The other configs raise it if
+    they get an incremental argument or a proof. Writing a proof raises `OSError` if a file cannot be written.
     """
     if config in ("dfs_bab", "dfs_bab_wdeg_edac"):
-        return graph.solve_exact(config, time_limit, assumptions, warm_start, on_solution, on_bound)
-    if assumptions or warm_start is not None or on_solution is not None or on_bound is not None:
-        raise ValueError(f"config {config!r} takes no assumptions, warm start or callbacks")
+        files = None if proof is None else (proof.opb, proof.proof)
+        return graph.solve_exact(config, time_limit, assumptions, warm_start, on_solution, on_bound, files)
+    if assumptions or warm_start is not None or on_solution is not None or on_bound is not None or proof is not None:
+        raise ValueError(f"config {config!r} takes no assumptions, warm start, callbacks or proof")
     if config == "brute_force":
         return graph.solve_brute_force(time_limit)
     return graph.solve_heuristic(config, time_limit)

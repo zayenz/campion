@@ -76,6 +76,12 @@ namespace capi {
     typedef struct campion_pbqp_solve_exact_with_config_int64_result {union {campion::pbqp::capi::Int64Result* ok; campion::pbqp::capi::SolveError err;}; bool is_ok;} campion_pbqp_solve_exact_with_config_int64_result;
     campion_pbqp_solve_exact_with_config_int64_result campion_pbqp_solve_exact_with_config_int64(const campion::pbqp::capi::Int64Graph* graph, campion::pbqp::capi::ExactConfig config, campion::diplomat::capi::OptionF64 time_limit, campion::pbqp::capi::DiplomatAssumptionView assumptions, campion::diplomat::capi::OptionUsizeView warm_start, DiplomatCallback_campion_pbqp_solve_exact_with_config_int64_on_solution on_solution_cb_wrap, DiplomatCallback_campion_pbqp_solve_exact_with_config_int64_on_bound on_bound_cb_wrap);
 
+    typedef struct campion_pbqp_solve_exact_with_proof_float64_result {union {campion::pbqp::capi::Float64Result* ok; campion::pbqp::capi::SolveError err;}; bool is_ok;} campion_pbqp_solve_exact_with_proof_float64_result;
+    campion_pbqp_solve_exact_with_proof_float64_result campion_pbqp_solve_exact_with_proof_float64(const campion::pbqp::capi::Float64Graph* graph, campion::pbqp::capi::ExactConfig config, campion::diplomat::capi::OptionF64 time_limit, campion::pbqp::capi::DiplomatAssumptionView assumptions, campion::diplomat::capi::OptionUsizeView warm_start, campion::diplomat::capi::DiplomatStringView opb_path, campion::diplomat::capi::DiplomatStringView proof_path);
+
+    typedef struct campion_pbqp_solve_exact_with_proof_int64_result {union {campion::pbqp::capi::Int64Result* ok; campion::pbqp::capi::SolveError err;}; bool is_ok;} campion_pbqp_solve_exact_with_proof_int64_result;
+    campion_pbqp_solve_exact_with_proof_int64_result campion_pbqp_solve_exact_with_proof_int64(const campion::pbqp::capi::Int64Graph* graph, campion::pbqp::capi::ExactConfig config, campion::diplomat::capi::OptionF64 time_limit, campion::pbqp::capi::DiplomatAssumptionView assumptions, campion::diplomat::capi::OptionUsizeView warm_start, campion::diplomat::capi::DiplomatStringView opb_path, campion::diplomat::capi::DiplomatStringView proof_path);
+
     typedef struct campion_pbqp_solve_float64_result {union {campion::pbqp::capi::Float64Result* ok; campion::pbqp::capi::SolveError err;}; bool is_ok;} campion_pbqp_solve_float64_result;
     campion_pbqp_solve_float64_result campion_pbqp_solve_float64(const campion::pbqp::capi::Float64Graph* graph, campion::pbqp::capi::Config config, campion::diplomat::capi::OptionF64 time_limit);
 
@@ -124,6 +130,26 @@ inline campion::diplomat::result<std::unique_ptr<campion::pbqp::Int64Result>, ca
         warm_start.has_value() ? (campion::diplomat::capi::OptionUsizeView{ { {warm_start.value().data(), warm_start.value().size()} }, true }) : (campion::diplomat::capi::OptionUsizeView{ {}, false }),
         {new decltype(on_solution)(std::move(on_solution)), campion::diplomat::fn_traits(on_solution).c_run_callback, campion::diplomat::fn_traits(on_solution).c_delete},
         {new decltype(on_bound)(std::move(on_bound)), campion::diplomat::fn_traits(on_bound).c_run_callback, campion::diplomat::fn_traits(on_bound).c_delete});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::pbqp::Int64Result>, campion::pbqp::SolveError>(campion::diplomat::Ok<std::unique_ptr<campion::pbqp::Int64Result>>(std::unique_ptr<campion::pbqp::Int64Result>(campion::pbqp::Int64Result::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::pbqp::Int64Result>, campion::pbqp::SolveError>(campion::diplomat::Err<campion::pbqp::SolveError>(campion::pbqp::SolveError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::pbqp::Float64Result>, campion::pbqp::SolveError> solve_exact_with_proof(const campion::pbqp::Float64Graph& graph, campion::pbqp::ExactConfig config, std::optional<double> time_limit, campion::diplomat::span<const campion::pbqp::Assumption> assumptions, std::optional<campion::diplomat::span<const size_t>> warm_start, std::string_view opb_path, std::string_view proof_path) {
+    auto result = campion::pbqp::capi::campion_pbqp_solve_exact_with_proof_float64(graph.AsFFI(),
+        config.AsFFI(),
+        time_limit.has_value() ? (campion::diplomat::capi::OptionF64{ { time_limit.value() }, true }) : (campion::diplomat::capi::OptionF64{ {}, false }),
+        {reinterpret_cast<const campion::pbqp::capi::Assumption*>(assumptions.data()), assumptions.size()},
+        warm_start.has_value() ? (campion::diplomat::capi::OptionUsizeView{ { {warm_start.value().data(), warm_start.value().size()} }, true }) : (campion::diplomat::capi::OptionUsizeView{ {}, false }),
+        {opb_path.data(), opb_path.size()},
+        {proof_path.data(), proof_path.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::pbqp::Float64Result>, campion::pbqp::SolveError>(campion::diplomat::Ok<std::unique_ptr<campion::pbqp::Float64Result>>(std::unique_ptr<campion::pbqp::Float64Result>(campion::pbqp::Float64Result::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::pbqp::Float64Result>, campion::pbqp::SolveError>(campion::diplomat::Err<campion::pbqp::SolveError>(campion::pbqp::SolveError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::pbqp::Int64Result>, campion::pbqp::SolveError> solve_exact_with_proof(const campion::pbqp::Int64Graph& graph, campion::pbqp::ExactConfig config, std::optional<double> time_limit, campion::diplomat::span<const campion::pbqp::Assumption> assumptions, std::optional<campion::diplomat::span<const size_t>> warm_start, std::string_view opb_path, std::string_view proof_path) {
+    auto result = campion::pbqp::capi::campion_pbqp_solve_exact_with_proof_int64(graph.AsFFI(),
+        config.AsFFI(),
+        time_limit.has_value() ? (campion::diplomat::capi::OptionF64{ { time_limit.value() }, true }) : (campion::diplomat::capi::OptionF64{ {}, false }),
+        {reinterpret_cast<const campion::pbqp::capi::Assumption*>(assumptions.data()), assumptions.size()},
+        warm_start.has_value() ? (campion::diplomat::capi::OptionUsizeView{ { {warm_start.value().data(), warm_start.value().size()} }, true }) : (campion::diplomat::capi::OptionUsizeView{ {}, false }),
+        {opb_path.data(), opb_path.size()},
+        {proof_path.data(), proof_path.size()});
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::pbqp::Int64Result>, campion::pbqp::SolveError>(campion::diplomat::Ok<std::unique_ptr<campion::pbqp::Int64Result>>(std::unique_ptr<campion::pbqp::Int64Result>(campion::pbqp::Int64Result::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::pbqp::Int64Result>, campion::pbqp::SolveError>(campion::diplomat::Err<campion::pbqp::SolveError>(campion::pbqp::SolveError::FromFFI(result.err)));
 }
 inline campion::diplomat::result<std::unique_ptr<campion::pbqp::Float64Result>, campion::pbqp::SolveError> solve(const campion::pbqp::Float64Graph& graph, campion::pbqp::Config config, std::optional<double> time_limit) {

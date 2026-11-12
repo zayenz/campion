@@ -1,10 +1,13 @@
 from collections.abc import Callable, Sequence
+from os import PathLike
 from typing import ClassVar, Final, Literal, Never, TypeAlias, final
 
 INF: Final[int]
 
 # `campion.pbqp.solve` runs "dfs_bab_wdeg_edac" when no config is named.
 _ExactConfig: TypeAlias = Literal["dfs_bab", "dfs_bab_wdeg_edac"]
+# The OPB model and proof paths of a solve that writes a proof.
+_ProofPaths: TypeAlias = tuple[str | PathLike[str], str | PathLike[str]]
 
 class BuildError(ValueError): ...
 class EmptyDomainError(BuildError): ...
@@ -74,6 +77,7 @@ class Int64Graph:
         warm_start: Sequence[int] | None = None,
         on_solution: Callable[[int, list[int]], object] | None = None,
         on_bound: Callable[[int], object] | None = None,
+        proof: _ProofPaths | None = None,
     ) -> Int64Result: ...
 
 @final
@@ -116,6 +120,7 @@ class Float64Graph:
         warm_start: Sequence[int] | None = None,
         on_solution: Callable[[float, list[int]], object] | None = None,
         on_bound: Callable[[float], object] | None = None,
+        proof: _ProofPaths | None = None,
     ) -> Float64Result: ...
 
 @final

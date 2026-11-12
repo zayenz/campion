@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -361,6 +362,51 @@ void solve_panic_is_returned_as_an_error() {
 
 } // namespace
 
+/// Returns the first line of the file at `path`.
+std::string first_line(const std::filesystem::path &path) {
+    std::ifstream file(path);
+    std::string line;
+    std::getline(file, line);
+    return line;
+}
+
+void exact_solve_writes_a_proof_for_int64_costs() {
+    const auto directory = std::filesystem::temp_directory_path() / "campion-smoke-proof";
+    std::filesystem::create_directories(directory);
+    const auto opb = (directory / "model.opb").string();
+    const auto proof = (directory / "solve.pbp").string();
+    const std::array assumptions{pbqp::Assumption{.kind = pbqp::AssumptionKind::Remove, .node = 1, .option = 0}};
+
+    const auto result = value_of(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE),
+                                                              pbqp::ExactConfig::DfsBabWdegEdac, std::nullopt,
+                                                              assumptions, std::nullopt, opb, proof));
+    expect(result->status() == Status::Optimal);
+    expect(result->cost() == 1'750'000);
+    expect(first_line(opb).starts_with("* #variable="));
+    expect(first_line(proof).starts_with("pseudo-Boolean proof version"));
+
+    // A refused solve leaves an existing file as it was and creates no other.
+    std::ofstream(opb) << "kept";
+    std::filesystem::remove(proof);
+    const std::array missing{pbqp::Assumption{.kind = pbqp::AssumptionKind::Assign, .node = 2, .option = 0}};
+    expect(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE), pbqp::ExactConfig::DfsBab,
+                                        std::nullopt, missing, std::nullopt, opb, proof)
+               .err() == SolveError::InvalidAssumption);
+    expect(pbqp::solve_exact_with_proof(*read_graph<double>(CAMPION_TINY_FIXTURE), pbqp::ExactConfig::DfsBab,
+                                        std::nullopt, {}, std::nullopt, opb, proof)
+               .err() == SolveError::InexactCosts);
+    expect(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE), pbqp::ExactConfig::DfsBab,
+                                        std::nullopt, {}, std::nullopt, opb, opb)
+               .err() == SolveError::SameProofFile);
+    expect(first_line(opb) == "kept");
+    expect(!std::filesystem::exists(proof));
+    expect(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE), pbqp::ExactConfig::DfsBab,
+                                        std::nullopt, {}, std::nullopt, (directory / "missing" / "model.opb").string(),
+                                        proof)
+               .err() == SolveError::Io);
+    std::filesystem::remove_all(directory);
+}
+
 int main() try {
     expect(campion::version() == CAMPION_EXPECTED_VERSION);
 
@@ -373,6 +419,7 @@ int main() try {
     exact_solve_reports_progress_and_the_lower_bound<double>(1.75);
     exact_solve_takes_assumptions_and_a_warm_start();
     exact_solve_takes_a_configuration();
+    exact_solve_writes_a_proof_for_int64_costs();
 
     forbidden_cost_excludes_an_option_pair<int64_t>();
     forbidden_cost_excludes_an_option_pair<double>();
