@@ -7,8 +7,10 @@
 //! `campion-bench manifest.toml > results.jsonl` stores the results.
 //! Diagnostics go to standard error.
 //!
-//! All instances are fetched and verified before the first solve, so that a
-//! bad checksum stops the run early and no download sits between timed solves.
+//! Every entry's adapter is built from its options before anything is fetched,
+//! and all instances are fetched and verified before the first solve, so that
+//! a bad option or checksum stops the run early and no download sits between
+//! timed solves.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -28,16 +30,19 @@ use campion_path_search::runner::{
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
+use serde::Deserialize;
 
 use cache::Cache;
 use environment::{Commit, Hardware};
 use manifest::Manifest;
+use options::Options;
 use record::BenchRecord;
 
 mod cache;
 mod environment;
 mod known;
 mod manifest;
+mod options;
 mod record;
 
 const ERROR_EXIT: u8 = 1;
@@ -78,54 +83,58 @@ fn main() -> ExitCode {
 /// Runs the solver that the manifest names and writes one line per entry to
 /// `out`. Returns how many results contradict the manifest.
 ///
-/// To add a solver, add an arm to the `match` below that maps its id to its
-/// adapter, whose [`Adapter::solver`] reports the same id. The adapter's cost must
-/// be `i64`, and a new family's crate must become a dependency of this one. If
-/// the solver's instances are generated, add a generator to
-/// [`Source`](manifest::Source) too.
+/// To add a solver, add an arm to the `match` below that maps its id to a run
+/// of its adapter, whose [`Adapter::solver`] reports the same id. A solver
+/// without settings passes its adapter to [`run_fixed`]. A solver with settings
+/// passes [`run_entries`] a builder that reads an entry's [`Options`] with
+/// [`Options::parse`] into a struct with `#[serde(deny_unknown_fields)]`, which
+/// declares the keys it accepts, and an adapter that reports the settings it
+/// uses in its [`SolverInfo`](campion_runner::SolverInfo). A new family's crate
+/// must become a dependency of this one. If the solver's instances are generated, add a
+/// generator to [`Source`](manifest::Source) too.
 fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     let manifest = Manifest::load(&cli.manifest)?;
     let cache = Cache::new(cli.cache.clone());
     match manifest.solver.as_str() {
-        "pbqp.brute_force" => run_entries(&BruteForce::<i64>::default(), &manifest, &cache, out),
-        "pbqp.rn_llvm" => run_entries(&Heuristic::<i64>::RN_LLVM, &manifest, &cache, out),
-        "pbqp.rn_early_llvm" => run_entries(&Heuristic::<i64>::RN_EARLY_LLVM, &manifest, &cache, out),
-        "pbqp.rn_early_ratio" => run_entries(&Heuristic::<i64>::RN_EARLY_RATIO, &manifest, &cache, out),
-        "pbqp.dfs_bab" => run_entries(&Exact::<i64>::DFS_BAB, &manifest, &cache, out),
-        "pbqp.dfs_bab_rii" => run_entries(&Exact::<i64>::DFS_BAB_RII, &manifest, &cache, out),
-        "pbqp.dfs_bab_wdeg" => run_entries(&Exact::<i64>::DFS_BAB_WDEG, &manifest, &cache, out),
-        "pbqp.dfs_bab_fdac" => run_entries(&Exact::<i64>::DFS_BAB_FDAC, &manifest, &cache, out),
-        "pbqp.dfs_bab_edac" => run_entries(&Exact::<i64>::DFS_BAB_EDAC, &manifest, &cache, out),
-        "pbqp.dfs_bab_ratio" => run_entries(&Exact::<i64>::DFS_BAB_RATIO, &manifest, &cache, out),
-        "pbqp.dfs_bab_max_degree" => run_entries(&Exact::<i64>::DFS_BAB_MAX_DEGREE, &manifest, &cache, out),
-        "pbqp.dfs_bab_wdeg_fdac" => run_entries(&Exact::<i64>::DFS_BAB_WDEG_FDAC, &manifest, &cache, out),
-        "pbqp.dfs_bab_wdeg_edac" => run_entries(&Exact::<i64>::DFS_BAB_WDEG_EDAC, &manifest, &cache, out),
-        "pbqp.dfs_bab_wdeg_fdac_rii" => run_entries(&Exact::<i64>::DFS_BAB_WDEG_FDAC_RII, &manifest, &cache, out),
-        "pbqp.dfs_bab_wdeg_edac_rii" => run_entries(&Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, &manifest, &cache, out),
-        "graph.kruskal" => run_entries(&Kruskal, &manifest, &cache, out),
-        "graph.filter_kruskal" => run_entries(&FilterKruskal, &manifest, &cache, out),
-        "graph.prim" => run_entries(&Prim, &manifest, &cache, out),
-        "graph.hopcroft_karp" => run_entries(&HopcroftKarp, &manifest, &cache, out),
-        "graph.edmonds" => run_entries(&Edmonds, &manifest, &cache, out),
-        "graph.weighted_blossom" => run_entries(&WeightedBlossom::default(), &manifest, &cache, out),
-        "graph.assignment" => run_entries(&ShortestAugmentingPath, &manifest, &cache, out),
-        "graph.dinic" => run_entries(&Dinic, &manifest, &cache, out),
-        "graph.stoer_wagner" => run_entries(&StoerWagner, &manifest, &cache, out),
-        "graph.cut_tree" => run_entries(&Gusfield, &manifest, &cache, out),
-        "graph.scc" => run_entries(&Tarjan, &manifest, &cache, out),
-        "graph.arborescence" => run_entries(&MinimumArborescence::default(), &manifest, &cache, out),
-        "graph.degeneracy" => run_entries(&BatageljZaversnik, &manifest, &cache, out),
-        "graph.dsatur" => run_entries(&GreedyColouring::Dsatur, &manifest, &cache, out),
-        "graph.triangles" => run_entries(&EdgeIterator, &manifest, &cache, out),
-        "path-search.dijkstra" => run_entries(&Dijkstra::default(), &manifest, &cache, out),
-        "path-search.bellman_ford" => run_entries(&BellmanFord::default(), &manifest, &cache, out),
-        "path-search.dag_paths" => run_entries(&DagPaths::default(), &manifest, &cache, out),
-        "path-search.floyd_warshall" => run_entries(&FloydWarshall, &manifest, &cache, out),
-        "path-search.johnson" => run_entries(&Johnson, &manifest, &cache, out),
-        "path-search.contraction_hierarchy" => run_entries(&ContractionHierarchy::default(), &manifest, &cache, out),
-        "path-search.min_mean_cycle" => run_entries(&MinMeanCycle, &manifest, &cache, out),
-        "path-search.min_ratio_cycle" => run_entries(&MinRatioCycle, &manifest, &cache, out),
-        "flow.ssp" => run_entries(&Ssp, &manifest, &cache, out),
+        "pbqp.brute_force" => run_fixed(BruteForce::<i64>::default(), &manifest, &cache, out),
+        "pbqp.rn_llvm" => run_fixed(Heuristic::<i64>::RN_LLVM, &manifest, &cache, out),
+        "pbqp.rn_early_llvm" => run_fixed(Heuristic::<i64>::RN_EARLY_LLVM, &manifest, &cache, out),
+        "pbqp.rn_early_ratio" => run_fixed(Heuristic::<i64>::RN_EARLY_RATIO, &manifest, &cache, out),
+        "pbqp.dfs_bab" => run_fixed(Exact::<i64>::DFS_BAB, &manifest, &cache, out),
+        "pbqp.dfs_bab_rii" => run_fixed(Exact::<i64>::DFS_BAB_RII, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg" => run_fixed(Exact::<i64>::DFS_BAB_WDEG, &manifest, &cache, out),
+        "pbqp.dfs_bab_fdac" => run_fixed(Exact::<i64>::DFS_BAB_FDAC, &manifest, &cache, out),
+        "pbqp.dfs_bab_edac" => run_fixed(Exact::<i64>::DFS_BAB_EDAC, &manifest, &cache, out),
+        "pbqp.dfs_bab_ratio" => run_fixed(Exact::<i64>::DFS_BAB_RATIO, &manifest, &cache, out),
+        "pbqp.dfs_bab_max_degree" => run_fixed(Exact::<i64>::DFS_BAB_MAX_DEGREE, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg_fdac" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_FDAC, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg_edac" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg_fdac_rii" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_FDAC_RII, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg_edac_rii" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, &manifest, &cache, out),
+        "graph.kruskal" => run_fixed(Kruskal, &manifest, &cache, out),
+        "graph.filter_kruskal" => run_fixed(FilterKruskal, &manifest, &cache, out),
+        "graph.prim" => run_fixed(Prim, &manifest, &cache, out),
+        "graph.hopcroft_karp" => run_fixed(HopcroftKarp, &manifest, &cache, out),
+        "graph.edmonds" => run_fixed(Edmonds, &manifest, &cache, out),
+        "graph.weighted_blossom" => run_fixed(WeightedBlossom::default(), &manifest, &cache, out),
+        "graph.assignment" => run_fixed(ShortestAugmentingPath, &manifest, &cache, out),
+        "graph.dinic" => run_fixed(Dinic, &manifest, &cache, out),
+        "graph.stoer_wagner" => run_fixed(StoerWagner, &manifest, &cache, out),
+        "graph.cut_tree" => run_fixed(Gusfield, &manifest, &cache, out),
+        "graph.scc" => run_fixed(Tarjan, &manifest, &cache, out),
+        "graph.arborescence" => run_fixed(MinimumArborescence::default(), &manifest, &cache, out),
+        "graph.degeneracy" => run_fixed(BatageljZaversnik, &manifest, &cache, out),
+        "graph.dsatur" => run_fixed(GreedyColouring::Dsatur, &manifest, &cache, out),
+        "graph.triangles" => run_fixed(EdgeIterator, &manifest, &cache, out),
+        "path-search.dijkstra" => run_fixed(Dijkstra::default(), &manifest, &cache, out),
+        "path-search.bellman_ford" => run_fixed(BellmanFord::default(), &manifest, &cache, out),
+        "path-search.dag_paths" => run_fixed(DagPaths::default(), &manifest, &cache, out),
+        "path-search.floyd_warshall" => run_fixed(FloydWarshall, &manifest, &cache, out),
+        "path-search.johnson" => run_fixed(Johnson, &manifest, &cache, out),
+        "path-search.contraction_hierarchy" => run_fixed(ContractionHierarchy::default(), &manifest, &cache, out),
+        "path-search.min_mean_cycle" => run_fixed(MinMeanCycle, &manifest, &cache, out),
+        "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
+        "flow.ssp" => run_fixed(Ssp, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),
@@ -133,19 +142,16 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     }
 }
 
-/// Runs `adapter` on every entry of the manifest and writes one line each to
-/// `out`. Returns how many results contradict the manifest.
-fn run_entries<A: Adapter<Cost = i64>>(
-    adapter: &A,
+/// Runs every entry of the manifest with the adapter that `build` makes from
+/// the entry's options, and writes one line each to `out`. Returns how many
+/// results contradict the manifest.
+fn run_entries<A: Adapter>(
+    build: impl Fn(&Options) -> Result<A, String>,
     manifest: &Manifest,
     cache: &Cache,
     out: &mut impl Write,
 ) -> Result<usize, BenchError> {
-    assert_eq!(
-        adapter.solver().id,
-        manifest.solver,
-        "an arm of `bench` names the wrong adapter"
-    );
+    let adapters = build_adapters(build, manifest)?;
     let paths = manifest
         .instances
         .iter()
@@ -158,7 +164,7 @@ fn run_entries<A: Adapter<Cost = i64>>(
 
     let limits = manifest.limits();
     let mut contradictions = 0;
-    for (entry, path) in zip(&manifest.instances, &paths) {
+    for (entry, (adapter, path)) in zip(&manifest.instances, zip(&adapters, &paths)) {
         let record = run(adapter, path, limits).map_err(|source| BenchError::Run {
             name: entry.name.clone(),
             source,
@@ -173,6 +179,49 @@ fn run_entries<A: Adapter<Cost = i64>>(
         }
     }
     Ok(contradictions)
+}
+
+/// Runs every entry with the one `adapter`, as [`run_entries`] does, for a
+/// solver that takes no options. An entry with options is refused.
+fn run_fixed<A: Adapter + Clone>(
+    adapter: A,
+    manifest: &Manifest,
+    cache: &Cache,
+    out: &mut impl Write,
+) -> Result<usize, BenchError> {
+    /// The settings of a solver that has none.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct NoOptions {}
+
+    let build = |options: &Options| {
+        options.parse::<NoOptions>()?;
+        Ok(adapter.clone())
+    };
+    run_entries(build, manifest, cache, out)
+}
+
+/// Builds the adapter of every entry, in order, before any entry runs.
+fn build_adapters<A: Adapter>(
+    build: impl Fn(&Options) -> Result<A, String>,
+    manifest: &Manifest,
+) -> Result<Vec<A>, BenchError> {
+    manifest
+        .instances
+        .iter()
+        .map(|entry| {
+            let adapter = build(&entry.options).map_err(|reason| BenchError::Options {
+                name: entry.name.clone(),
+                reason,
+            })?;
+            assert_eq!(
+                adapter.solver().id,
+                manifest.solver,
+                "an arm of `bench` names the wrong adapter"
+            );
+            Ok(adapter)
+        })
+        .collect()
 }
 
 fn warn_about(commit: Option<&Commit>) {
@@ -190,6 +239,8 @@ enum BenchError {
     Manifest { path: PathBuf, reason: String },
     /// A file of the cache could not be read or written.
     Cache { path: PathBuf, source: io::Error },
+    /// The options of an entry give no adapter.
+    Options { name: String, reason: String },
     /// The source of an entry could not be fetched.
     Fetch { name: String, reason: String },
     /// The parameters of a generated entry give no instance.
@@ -220,6 +271,7 @@ impl Display for BenchError {
                 write!(formatter, "cannot load the manifest {}: {reason}", path.display())
             }
             Self::Cache { path, source } => write!(formatter, "cannot use the cache at {}: {source}", path.display()),
+            Self::Options { name, reason } => write!(formatter, "invalid options for {name}: {reason}"),
             Self::Fetch { name, reason } => write!(formatter, "cannot fetch {name}: {reason}"),
             Self::Generate { name, reason } => write!(formatter, "cannot generate {name}: {reason}"),
             Self::Checksum { name, expected, actual } => {
@@ -250,10 +302,170 @@ impl Error for BenchError {
             Self::Cache { source, .. } | Self::Output(source) => Some(source),
             Self::Run { source, .. } => Some(source),
             Self::Manifest { .. }
+            | Self::Options { .. }
             | Self::Fetch { .. }
             | Self::Generate { .. }
             | Self::Checksum { .. }
             | Self::CachedChecksum { .. } => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::{env, fs, process};
+
+    use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+    use campion_runner::{FamilyError, SolverInfo};
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const TINY_GZ_DIGEST: &str = "bf9ab5d802ad4b834ed9da78dad79c18c8bbf0bb6e597131e93e762207aa2f3f";
+
+    /// An adapter with `f64` costs that solves any file to the cost and status
+    /// its options give.
+    #[derive(Clone, Copy, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Echo {
+        cost: f64,
+        optimal: bool,
+    }
+
+    impl Adapter for Echo {
+        type Instance = ();
+        type Cost = f64;
+        type Assignment = ();
+
+        fn solver(&self) -> SolverInfo {
+            SolverInfo {
+                id: "test.echo".to_owned(),
+                configuration: [("cost".to_owned(), self.cost.to_string())].into(),
+                seed: None,
+            }
+        }
+
+        fn read(&self, _format: &str, _bytes: &[u8]) -> Result<(), FamilyError> {
+            Ok(())
+        }
+
+        fn digits(&self, _instance: &()) -> u32 {
+            0
+        }
+
+        fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<f64, ()>, FamilyError> {
+            let solution = Solution::new((), self.cost).expect("the test costs are finite");
+            let outcome = if self.optimal {
+                Outcome::Optimal(solution)
+            } else {
+                Outcome::Feasible {
+                    solution,
+                    lower_bound: None,
+                }
+            };
+            Ok(Report {
+                outcome,
+                statistics: Statistics::default(),
+            })
+        }
+    }
+
+    fn echo(options: &Options) -> Result<Echo, String> {
+        options.parse()
+    }
+
+    /// An entry for the tiny fixture, under `name`, with the given TOML lines.
+    fn entry(name: &str, url: &str, lines: &str) -> String {
+        format!(
+            "[[instance]]\nname = \"{name}\"\nsha256 = \"{TINY_GZ_DIGEST}\"\nsource = {{ url = \"{url}\" }}\n{lines}\n"
+        )
+    }
+
+    fn tiny_url() -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-pbqp/tests/fixtures/tiny.pbqp.gz");
+        format!("file://{}", path.display())
+    }
+
+    fn echo_manifest(entries: &str) -> Manifest {
+        toml::from_str(&format!("solver = \"test.echo\"\ntime_limit_seconds = 60\n{entries}")).unwrap()
+    }
+
+    /// Runs the echo adapter over the manifest with a cache of its own, and
+    /// returns the result and the lines written.
+    fn run_echo(test: &str, manifest: &Manifest) -> (Result<usize, BenchError>, Vec<Value>) {
+        let directory = env::temp_dir().join(format!("campion-bench-{test}-{}", process::id()));
+        let mut out = Vec::new();
+        let result = run_entries(echo, manifest, &Cache::new(directory.clone()), &mut out);
+        if directory.exists() {
+            fs::remove_dir_all(directory).unwrap();
+        }
+        let lines = str::from_utf8(&out)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        (result, lines)
+    }
+
+    #[test]
+    fn options_build_the_entry_adapter_and_reach_the_record() {
+        let manifest = echo_manifest(&entry(
+            "tiny.pbqp.gz",
+            &tiny_url(),
+            "options = { cost = 1.75, optimal = true }",
+        ));
+
+        let (result, lines) = run_echo("options", &manifest);
+
+        assert_eq!(result.unwrap(), 0);
+        let line = &lines[0];
+        assert_eq!(line["options"], json!({ "cost": 1.75, "optimal": true }));
+        assert_eq!(line["run"]["solver"]["configuration"], json!({ "cost": "1.75" }));
+        assert_eq!(line["run"]["costs"]["type"], "f64");
+        assert_eq!(line["run"]["solution"]["cost"], 1.75);
+    }
+
+    #[test]
+    fn f64_results_are_checked_against_known_values_with_the_tolerance() {
+        let url = tiny_url();
+        let entries = [
+            entry(
+                "inside.pbqp.gz",
+                &url,
+                "known = { optimum = \"1.75\" }\noptions = { cost = 1.7500000005, optimal = true }",
+            ),
+            entry(
+                "outside.pbqp.gz",
+                &url,
+                "known = { optimum = \"1.75\" }\noptions = { cost = 1.7500001, optimal = true }",
+            ),
+        ];
+        let manifest = echo_manifest(&entries.concat());
+
+        let (result, lines) = run_echo("tolerance", &manifest);
+
+        assert_eq!(result.unwrap(), 1);
+        assert_eq!(lines[0]["contradiction"], Value::Null);
+        let message = lines[1]["contradiction"].as_str().unwrap();
+        assert!(message.contains("above the optimum 1.75"), "{message}");
+    }
+
+    #[test]
+    fn an_unknown_option_stops_the_run_before_any_fetch() {
+        let manifest = echo_manifest(&entry(
+            "missing.pbqp.gz",
+            "file:///nonexistent/missing.pbqp.gz",
+            "options = { cost = 1.75, optimal = true, k = 3 }",
+        ));
+
+        let (result, lines) = run_echo("unknown-option", &manifest);
+
+        let Err(BenchError::Options { name, reason }) = result else {
+            panic!("expected an options error, got {result:?}");
+        };
+        assert_eq!(name, "missing.pbqp.gz");
+        assert!(reason.contains("unknown field `k`"), "{reason}");
+        assert!(lines.is_empty());
     }
 }

@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-002"
 key = "run-options"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,11 +26,20 @@ Read "Run parameters" in the [brief](../brief.md) and "Benchmarking" in `docs/ar
 
 ## Done when
 
-- [ ] An entry's `options` reach the adapter built for it and appear in its run record; an unknown key is refused before any run; every existing committed manifest still loads.
-- [ ] `run_entries` accepts an `f64`-cost adapter; tests show `f64` results inside and outside the documented tolerance classified correctly under the existing contradiction rules, and `i64` comparisons unchanged.
-- [ ] The manifest documentation in `crates/campion-bench/src/manifest.rs` and "Benchmarking" in `docs/architecture.md` describe `options` and the `f64` tolerance.
+- [x] An entry's `options` reach the adapter built for it and appear in its run record; an unknown key is refused before any run; every existing committed manifest still loads.
+- [x] `run_entries` accepts an `f64`-cost adapter; tests show `f64` results inside and outside the documented tolerance classified correctly under the existing contradiction rules, and `i64` comparisons unchanged.
+- [x] The manifest documentation in `crates/campion-bench/src/manifest.rs` and "Benchmarking" in `docs/architecture.md` describe `options` and the `f64` tolerance.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/path-search-dijkstra.toml` to show an existing manifest still runs.
+
+## Result
+
+Bench entries carry a per-entry options table, validated against each adapter before any fetch and recorded as written, and the runner compares f64 costs with known values under a 1e-9 relative tolerance.
+
+Validation:
+
+- just rust exits 0 (fmt, clippy -D warnings, all tests, docs)
+- just bench benchmarks/path-search-dijkstra.toml exits 0 with 3 optimal lines, each with options: {} and no contradiction

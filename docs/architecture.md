@@ -305,13 +305,22 @@ One changelog has a section per family.
 - **Known values** are decimal strings holding the real cost, because a TOML
   float would round them. `best_bound` is the cost of the best known solution,
   which is an upper bound on the optimum of a minimising family. A result that
-  contradicts a known value is reported, and the run exits with code 3.
+  contradicts a known value is reported, and the run exits with code 3. An
+  `i64` cost is compared with it exactly, and an `f64` cost matches it within
+  a relative tolerance of 1e-9, so that rounding is no contradiction.
+- **Options** are an entry's optional table of scalar settings, such as
+  `options = { k = 15, seed = 1 }`, for settings that an instance file cannot
+  carry. `campion-bench` builds the entry's adapter from them. Each solver
+  declares the keys it accepts, and an unknown key or a mistyped value stops
+  the run before any instance is fetched or solved. A result line stores the
+  table as written, so the run can be repeated, and the run record's solver
+  fields show the settings the adapter used.
 - **Instances** are fetched or materialised into a local cache,
   `target/bench-cache` by default, and never committed, apart from tiny test
   instances. A file reaches the cache only after its checksum passes.
 - **Results** are JSON lines, compared between commits. Each line wraps the run
-  record with the entry's name, its known value, any contradiction, the commit
-  and the hardware. Results are evidence, so they stay out of the repository.
+  record with the entry's name, its known value, its options, any
+  contradiction, the commit and the hardware. Results are evidence, so they stay out of the repository.
   Run from a clean checkout, so that each line names a commit exactly, and write
   `just bench` output somewhere ignored, such as `target/`. A documentation page
   states the measured figures and their commit, and its manifest reproduces them.

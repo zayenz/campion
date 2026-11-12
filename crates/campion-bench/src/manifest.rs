@@ -10,6 +10,7 @@
 //! name = "uniform-12-1.pbqp"
 //! sha256 = "9712ae86923f9ae17ccc2e22d5028c1f4c594db8acedd0847eade6e0c873a310"
 //! known = { optimum = "-267" }
+//! options = { k = 15, seed = 1 }
 //!
 //! [instance.source.uniform]
 //! seed = 1
@@ -42,7 +43,15 @@
 //!   decompressed bytes instead, so the two differ for a compressed file.
 //! - `source` is a `url` or a generator. `curl` fetches a URL, which may be a
 //!   `file://` one.
-//! - `known` is optional, and [`Known`] defines it.
+//! - `known` is optional, and [`Known`] defines it, including the tolerance
+//!   with which an `f64` cost matches it.
+//! - `options` is optional, and configures the adapter that runs the entry. Its
+//!   values are TOML integers, finite floats, booleans or strings. Each solver
+//!   declares the keys it accepts, as [`Options`] describes, and
+//!   `campion-bench` refuses an unknown key or a mistyped value before it
+//!   fetches, generates or solves anything. The bench record stores the table as
+//!   written, so a recorded run can be repeated. No current solver takes an
+//!   option.
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
@@ -75,6 +84,7 @@ use serde::Deserialize;
 
 use crate::BenchError;
 use crate::known::Known;
+use crate::options::Options;
 
 /// A set of instances and the limit to run them with.
 #[derive(Debug, Deserialize)]
@@ -125,10 +135,13 @@ pub struct Entry {
     pub source: Source,
     /// What is known about the instance's cost.
     pub known: Option<Known>,
+    /// The settings of the adapter that runs the entry.
+    #[serde(default)]
+    pub options: Options,
 }
 
 impl Entry {
-    /// Checks the fields that form a path in the cache.
+    /// Checks the fields that form a path in the cache, and the options.
     fn validate(&self) -> Result<(), String> {
         if Path::new(&self.name).file_name() != Some(self.name.as_ref()) {
             return Err(format!("'{}' is not a plain file name", self.name));
@@ -141,7 +154,9 @@ impl Entry {
         if !is_digest {
             return Err(format!("the sha256 of {} is not 64 lower-case hex digits", self.name));
         }
-        Ok(())
+        self.options
+            .validate()
+            .map_err(|reason| format!("{} has an invalid option: {reason}", self.name))
     }
 }
 
@@ -919,6 +934,7 @@ mod tests {
             sha256: sha256.to_owned(),
             source: Source::Url("file:///unused".to_owned()),
             known: None,
+            options: Options::default(),
         }
     }
 
@@ -950,6 +966,50 @@ mod tests {
         assert!(toml::from_str::<Manifest>(&manifest("{ url = \"file:///a\" }")).is_ok());
         assert!(toml::from_str::<Manifest>(&manifest(&format!("{{ {uniform} }}"))).is_ok());
         assert!(toml::from_str::<Manifest>(&manifest(&format!("{{ url = \"file:///a\", {uniform} }}"))).is_err());
+    }
+
+    #[test]
+    fn options_hold_finite_scalars_only() {
+        let manifest = |options: &str| {
+            format!(
+                "solver = \"s\"\ntime_limit_seconds = 1\n[[instance]]\nname = \"a.pbqp\"\nsha256 = \"{DIGEST}\"\n\
+                 source = {{ url = \"file:///a\" }}\noptions = {options}\n"
+            )
+        };
+
+        let scalars = manifest("{ k = 15, eps = 0.5, fast = true, seeding = \"plus\" }");
+        let parsed = toml::from_str::<Manifest>(&scalars).unwrap();
+        assert!(parsed.instances[0].validate().is_ok());
+        for options in ["{ eps = nan }", "{ eps = -inf }"] {
+            let parsed = toml::from_str::<Manifest>(&manifest(options)).unwrap();
+            let message = parsed.instances[0].validate().unwrap_err();
+            assert!(message.contains("'eps' is not a finite number"), "{message}");
+        }
+        for options in ["{ k = [1, 2] }", "{ k = { a = 1 } }", "{ k = 1979-05-27 }"] {
+            assert!(toml::from_str::<Manifest>(&manifest(options)).is_err(), "{options}");
+        }
+    }
+
+    #[test]
+    fn every_committed_manifest_loads_without_options() {
+        // This file pins the inputs of the corpus build and is no manifest.
+        let corpus_inputs = "pbqp-llvm-corpus.toml";
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks");
+        let paths: Vec<PathBuf> = fs::read_dir(directory)
+            .unwrap()
+            .map(|file| file.unwrap().path())
+            .filter(|path| path.extension() == Some("toml".as_ref()) && !path.ends_with(corpus_inputs))
+            .collect();
+
+        assert!(!paths.is_empty());
+        for path in paths {
+            let manifest = Manifest::load(&path).unwrap();
+            let have_no_options = manifest
+                .instances
+                .iter()
+                .all(|entry| entry.options == Options::default());
+            assert!(have_no_options, "{}", path.display());
+        }
     }
 
     #[test]

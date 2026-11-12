@@ -6,6 +6,7 @@ use serde::Serialize;
 use crate::environment::{Commit, Hardware};
 use crate::known::Known;
 use crate::manifest::Entry;
+use crate::options::Options;
 
 /// The schema version that every [`BenchRecord`] carries. It changes whenever
 /// the JSON changes in a way that a reader of the old schema would
@@ -30,6 +31,7 @@ const SCHEMA_VERSION: u32 = 1;
 ///     "memory_bytes": 17179869184
 ///   },
 ///   "known": { "optimum": "-267" },
+///   "options": {},
 ///   "contradiction": null,
 ///   "run": { "schema_version": 1, "instance": { "...": "..." } }
 /// }
@@ -46,6 +48,11 @@ const SCHEMA_VERSION: u32 = 1;
 ///   the `cpu` model, the `logical_cores` and the `memory_bytes`.
 /// - `known` is the entry's `optimum` or `best_bound`, as a string with the
 ///   manifest's real cost.
+/// - `options` is the entry's `options` table as the manifest writes it, and
+///   `{}` for an entry without one, so copying it into a manifest repeats the
+///   run. The settings the adapter actually used, including its defaults, are
+///   in `run.solver.configuration` and `run.solver.seed`, as each adapter
+///   documents.
 /// - `contradiction` says how the run contradicts `known`.
 /// - `run` is the [`RunRecord`], with its own schema version. It stays nested
 ///   because the two versions would otherwise clash.
@@ -61,6 +68,7 @@ pub struct BenchRecord<'a, A> {
     commit: Option<&'a Commit>,
     hardware: &'a Hardware,
     known: Option<&'a Known>,
+    options: &'a Options,
     contradiction: Option<&'a str>,
     run: &'a RunRecord<A>,
 }
@@ -79,6 +87,7 @@ impl<'a, A> BenchRecord<'a, A> {
             commit,
             hardware,
             known: entry.known.as_ref(),
+            options: &entry.options,
             contradiction,
             run,
         }

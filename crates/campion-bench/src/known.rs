@@ -11,8 +11,19 @@ use serde::{Deserialize, Serialize};
 /// instance can have.
 const MAX_FRACTION_DIGITS: usize = 18;
 
+/// The relative difference within which an `f64` cost equals a known value.
+/// It is far above the rounding error of summing benchmark-sized `f64` costs,
+/// and far below a difference in solution quality worth reporting.
+const F64_RELATIVE_TOLERANCE: f64 = 1e-9;
+
 /// What a manifest knows about the cost of an instance. Both kinds hold a real
 /// cost, so the check divides a record's costs by the record's scale first.
+///
+/// An `i64` cost is compared with the value exactly. An `f64` cost equals the
+/// value when they differ by at most 1e-9 relative to the larger magnitude, so
+/// that rounding in the solver's arithmetic is no contradiction. An `f64`
+/// known value is best written with at least ten significant digits, so that
+/// the value itself is not rounded beyond the tolerance.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Known {
@@ -69,17 +80,25 @@ impl Display for Known {
 fn compare(cost: CostValue, digits: u32, value: Decimal) -> Ordering {
     match cost {
         CostValue::Integer(mantissa) => Decimal { mantissa, digits }.compare(value),
+        CostValue::Float(cost) => compare_float(cost, value.to_f64()),
         CostValue::Infinite => Ordering::Greater,
-        CostValue::Float(_) => unreachable!("the harness solves with i64 costs"),
     }
+}
+
+/// Compares two finite floats, which are equal within [`F64_RELATIVE_TOLERANCE`].
+fn compare_float(cost: f64, value: f64) -> Ordering {
+    if (cost - value).abs() <= F64_RELATIVE_TOLERANCE * cost.abs().max(value.abs()) {
+        return Ordering::Equal;
+    }
+    cost.partial_cmp(&value).expect("recorded and known costs are finite")
 }
 
 /// Returns the real value of a recorded cost at the scale `digits`.
 fn real_cost(cost: CostValue, digits: u32) -> String {
     match cost {
         CostValue::Integer(mantissa) => Decimal { mantissa, digits }.to_string(),
+        CostValue::Float(cost) => cost.to_string(),
         CostValue::Infinite => "inf".to_owned(),
-        CostValue::Float(_) => unreachable!("the harness solves with i64 costs"),
     }
 }
 
@@ -102,6 +121,11 @@ impl Decimal {
 
     fn scaled_to(self, digits: u32) -> i128 {
         i128::from(self.mantissa) * 10_i128.pow(digits - self.digits)
+    }
+
+    /// Returns the nearest `f64`, which parsing the decimal text gives.
+    fn to_f64(self) -> f64 {
+        self.to_string().parse().expect("a decimal's text is a float")
     }
 }
 
@@ -159,7 +183,7 @@ mod tests {
     use std::path::Path;
 
     use campion_core::{Limits, Outcome, Report, Solution, Statistics};
-    use campion_runner::{Adapter, FamilyError, SolverInfo, run};
+    use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, run};
 
     use super::*;
 
@@ -220,12 +244,15 @@ mod tests {
         );
     }
 
-    /// An adapter whose solve returns a fixed outcome, at two digits.
-    struct Fixed(Outcome<i64, ()>);
+    /// An adapter whose solve returns a fixed outcome at fixed digits.
+    struct Fixed<C> {
+        outcome: Outcome<C, ()>,
+        digits: u32,
+    }
 
-    impl Adapter for Fixed {
+    impl<C: RecordedCost> Adapter for Fixed<C> {
         type Instance = ();
-        type Cost = i64;
+        type Cost = C;
         type Assignment = ();
 
         fn solver(&self) -> SolverInfo {
@@ -241,27 +268,37 @@ mod tests {
         }
 
         fn digits(&self, _instance: &()) -> u32 {
-            2
+            self.digits
         }
 
-        fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<i64, ()>, FamilyError> {
+        fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<C, ()>, FamilyError> {
             Ok(Report {
-                outcome: self.0.clone(),
+                outcome: self.outcome.clone(),
                 statistics: Statistics::default(),
             })
         }
     }
 
+    /// Records an `i64` outcome at two digits.
     fn record(outcome: Outcome<i64, ()>) -> RunRecord<()> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-pbqp/tests/fixtures/tiny.pbqp");
-        run(&Fixed(outcome), &path, Limits::default()).unwrap()
+        record_at(outcome, 2)
     }
 
-    fn solution(cost: i64) -> Solution<i64, ()> {
+    /// Records an `f64` outcome, which always has zero digits.
+    fn float_record(outcome: Outcome<f64, ()>) -> RunRecord<()> {
+        record_at(outcome, 0)
+    }
+
+    fn record_at<C: RecordedCost>(outcome: Outcome<C, ()>, digits: u32) -> RunRecord<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-pbqp/tests/fixtures/tiny.pbqp");
+        run(&Fixed { outcome, digits }, &path, Limits::default()).unwrap()
+    }
+
+    fn solution<C: RecordedCost>(cost: C) -> Solution<C, ()> {
         Solution::new((), cost).unwrap()
     }
 
-    fn feasible(cost: i64, lower_bound: Option<i64>) -> Outcome<i64, ()> {
+    fn feasible<C: RecordedCost>(cost: C, lower_bound: Option<C>) -> Outcome<C, ()> {
         Outcome::Feasible {
             solution: solution(cost),
             lower_bound,
@@ -337,5 +374,57 @@ mod tests {
             assert_eq!(OPTIMUM.contradiction(run), None);
             assert_eq!(BEST_BOUND.contradiction(run), None);
         }
+    }
+
+    /// 1.75 off by `relative_error` times its magnitude.
+    fn near_value(relative_error: f64) -> f64 {
+        1.75 * (1.0 + relative_error)
+    }
+
+    #[test]
+    fn an_f64_optimum_within_the_tolerance_contradicts_nothing() {
+        for error in [0.0, 5e-10, -5e-10] {
+            let run = float_record(Outcome::Optimal(solution(near_value(error))));
+            assert_eq!(OPTIMUM.contradiction(&run), None, "{error}");
+            assert_eq!(BEST_BOUND.contradiction(&run), None, "{error}");
+        }
+    }
+
+    #[test]
+    fn an_f64_optimum_beyond_the_tolerance_above_contradicts_either_kind() {
+        let run = float_record(Outcome::Optimal(solution(near_value(1e-8))));
+        for known in [OPTIMUM, BEST_BOUND] {
+            let message = known.contradiction(&run).unwrap();
+            assert!(message.contains("above the"), "{message}");
+        }
+    }
+
+    #[test]
+    fn an_f64_cost_beyond_the_tolerance_below_contradicts_only_an_optimum() {
+        let run = float_record(feasible(near_value(-1e-8), None));
+        let message = OPTIMUM.contradiction(&run).unwrap();
+        assert!(message.contains("below the"), "{message}");
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
+
+        let run = float_record(feasible(near_value(-5e-10), None));
+        assert_eq!(OPTIMUM.contradiction(&run), None);
+    }
+
+    #[test]
+    fn a_worse_f64_heuristic_cost_is_no_contradiction() {
+        let run = float_record(feasible(9.5, None));
+        assert_eq!(OPTIMUM.contradiction(&run), None);
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
+    }
+
+    #[test]
+    fn an_f64_lower_bound_counts_only_beyond_the_tolerance() {
+        let run = float_record(feasible(9.5, Some(near_value(1e-8))));
+        let message = OPTIMUM.contradiction(&run).unwrap();
+        assert!(message.contains("lower bound"), "{message}");
+
+        let run = float_record(feasible(9.5, Some(near_value(5e-10))));
+        assert_eq!(OPTIMUM.contradiction(&run), None);
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
     }
 }

@@ -114,6 +114,7 @@ fn runs_url_and_generated_entries_offline() {
     assert_eq!(fetched["schema_version"], 1);
     assert_eq!(fetched["name"], "tiny.pbqp.gz");
     assert_eq!(fetched["known"], json!({ "optimum": "1.75" }));
+    assert_eq!(fetched["options"], json!({}));
     assert_eq!(fetched["contradiction"], Value::Null);
     assert_eq!(fetched["run"]["status"], "optimal");
     assert_eq!(fetched["run"]["limits"]["time_seconds"], 60.0);
@@ -185,6 +186,21 @@ fn an_unknown_solver_stops_the_run_before_any_instance_is_generated() {
         error.contains("manifest.toml: the solver 'pbqp.missing' is unknown"),
         "{error}"
     );
+    assert!(!directory.join("cache").exists());
+}
+
+#[test]
+fn an_unknown_option_stops_the_run_before_any_instance_is_generated() {
+    let directory = scratch("unknown-option");
+    let entries = generated_entry(GENERATED_DIGEST, "options = { k = 1 }");
+
+    let output = bench(&directory, &entries).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.contains("invalid options for generated.pbqp"), "{error}");
+    assert!(error.contains("unknown field `k`"), "{error}");
     assert!(!directory.join("cache").exists());
 }
 
