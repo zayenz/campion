@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "normal"
 slice = "proofs"
-blocked_by = ["pbqp-053", "pbqp-051", "clique-004"]
+blocked_by = ["pbqp-053", "pbqp-051", "clique-004", "pbqp-105"]
 +++
 # Log red proofs for RII
 

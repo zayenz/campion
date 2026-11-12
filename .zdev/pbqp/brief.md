@@ -757,6 +757,12 @@ The S6 encoding is the local-polytope (tuple) encoding:
 - one literal per option, with exactly-one per node;
 - one literal per finite matrix entry, with marginal constraints;
 - forbidden pairs simply have no literal;
+- a pure-constraint pair, whose finite entries all cost the same (0/∞ on
+  the compiler track), is written instead as one binary clause per forbidden
+  pair, with no entry literals or marginals. A proof introduces the pair's
+  entry literals and marginals by `red` when a Δ or an elimination first
+  touches it (user, 2026-11-12; pbqp-051 measured the compiler track at
+  1.69 GB without this and 34 MB with it);
 - the objective is written from the caller's original tables.
 
 Each solver step is justified as follows:
@@ -939,10 +945,9 @@ These are assumptions about the work on `plan/structure` and
       at about 60 bytes per finite entry (5.7–37 MB). On the compiler track
       every pair is 0/∞: the D19 encoding is 1.69 GB, and its largest
       instance takes VeriPB 8.5 GB just to load. Encoding those pairs as
-      clauses cuts the track to 34 MB. Recommendation to the user: amend D19
-      so that proof mode encodes pure-constraint pairs as clauses and
-      introduces their y literals by `red` only when needed. D19 stands
-      until the user decides.
+      clauses cuts the track to 34 MB. The user amended D19
+      accordingly (2026-11-12): pure-constraint pairs are clauses, and
+      their y literals come by `red` only when needed (pbqp-105).
     - VeriPB's arithmetic is arbitrary precision, so Campion's own writer
       types (i64 OPB coefficients, u128 `pol` factors, i128 terms and
       bounds) are the limits. The tier-2 check proves costs of
