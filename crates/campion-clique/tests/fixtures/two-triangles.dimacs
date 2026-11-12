@@ -1,0 +1,11 @@
+c Two triangles joined by an edge, with a self-loop on node 1 and a parallel edge.
+p edge 6 9
+e 1 2
+e 2 3
+e 3 1
+e 3 4
+e 4 5
+e 5 6
+e 6 4
+e 1 1
+e 2 1 7

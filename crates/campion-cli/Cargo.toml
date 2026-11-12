@@ -15,6 +15,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
+campion-clique = { path = "../campion-clique", features = ["runner"] }
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", features = ["runner"] }
 campion-path-search = { path = "../campion-path-search", features = ["runner"] }

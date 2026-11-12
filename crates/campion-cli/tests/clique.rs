@@ -1,0 +1,83 @@
+//! Runs `campion clique solve` on `p edge` files.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+const ERROR_EXIT: i32 = 1;
+
+fn fixture(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
+}
+
+/// Two triangles joined by an edge, as `crates/campion-clique/tests/runner.rs` describes.
+fn two_triangles() -> PathBuf {
+    fixture("../campion-clique/tests/fixtures/two-triangles.dimacs")
+}
+
+fn solve(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["clique", "solve"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+fn text(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn solve_finds_a_maximum_clique_by_default() {
+    let output = solve(&two_triangles(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 0 1 2\n");
+}
+
+#[test]
+fn solve_takes_each_problem() {
+    let cases = [
+        ("max-clique", "cost: 3\nassignment: 0 1 2\n"),
+        ("max-independent-set", "cost: 2\nassignment: 0 3\n"),
+        ("min-vertex-cover", "cost: 4\nassignment: 0 1 3 4\n"),
+    ];
+    for (problem, summary) in cases {
+        let output = solve(&two_triangles(), &["--problem", problem, "--algorithm", "brute-force"]);
+
+        assert_eq!(output.status.code(), Some(0), "{problem}");
+        assert_eq!(text(&output.stdout), format!("status: Optimal\n{summary}"));
+    }
+}
+
+#[test]
+fn the_json_option_prints_the_run_record() {
+    let output = solve(
+        &two_triangles(),
+        &["--problem", "min-vertex-cover", "--time-limit", "60", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "clique.brute_force");
+    assert_eq!(record["solver"]["configuration"]["problem"], "min-vertex-cover");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["certificate"], json!([0, 1, 3, 4]));
+}
+
+#[test]
+fn a_graph_too_large_for_brute_force_cannot_be_solved() {
+    let output = solve(&fixture("tests/fixtures/thirty-three-nodes.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(
+        error
+            .trim_end()
+            .ends_with("33 nodes are more than the 32 that brute force takes"),
+        "{error}"
+    );
+}

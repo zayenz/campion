@@ -59,7 +59,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-machine-scheduling` | family | Single-machine, parallel-machine and fixed-interval scheduling (planned) | yes |
 | `campion-shop-scheduling` | family | Flow, job and open shops (planned) | yes |
 | `campion-stable-matching` | family | Stable marriage, hospitals/residents and roommates (planned) | yes |
-| `campion-clique` | family | Maximum clique, independent set and vertex cover (planned) | yes |
+| `campion-clique` | family | Maximum clique, independent set and vertex cover | yes |
 | `campion` | facade | Re-exports each family as `campion::<family>` behind a Cargo feature | yes |
 | `campion-runner` | tools | The uniform runner adapter and run record | yes |
 | `campion-cli` | tools | The `campion` binary | yes |
@@ -379,6 +379,7 @@ crates/
   campion-pbqp/
     formats/            Iris reader specs
   campion-path-search/
+  campion-clique/
   campion/              facade
   campion-runner/
   campion-cli/          binary `campion`

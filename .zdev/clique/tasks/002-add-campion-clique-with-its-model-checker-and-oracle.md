@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-002"
 key = "crate"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -25,11 +25,20 @@ This is the area's tracer. Read the [brief](../brief.md), `docs/architecture.md`
 
 ## Done when
 
-- [ ] The checker accepts cliques, independent sets and vertex covers, rejects non-cliques, non-independent sets, non-covers and out-of-range or repeated vertices, and recomputes the size from the graph alone.
-- [ ] `clique.brute_force` solves each of the three problems on small graphs and honours `Limits`, and a property test shows permuting vertex ids leaves its optimum unchanged.
-- [ ] Fixed-seed tests pin the G(n,p) generator's output behind the `generators` feature.
-- [ ] `campion clique solve` runs the oracle on a `p edge` file for each problem, `algorithms.toml` and the registry test know the crate, and its `Cargo.toml` has `publish = false`.
+- [x] The checker accepts cliques, independent sets and vertex covers, rejects non-cliques, non-independent sets, non-covers and out-of-range or repeated vertices, and recomputes the size from the graph alone.
+- [x] `clique.brute_force` solves each of the three problems on small graphs and honours `Limits`, and a property test shows permuting vertex ids leaves its optimum unchanged.
+- [x] Fixed-seed tests pin the G(n,p) generator's output behind the `generators` feature.
+- [x] `campion clique solve` runs the oracle on a `p edge` file for each problem, `algorithms.toml` and the registry test know the crate, and its `Cargo.toml` has `publish = false`.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added the campion-clique family crate with the clique, independent set and vertex cover model and checker, the clique.brute_force oracle honouring Limits, a G(n,p) generator, a runner adapter, and the campion clique solve CLI on DIMACS p edge files.
+
+Validation:
+
+- just rust passed: fmt --check, clippy -D warnings, workspace tests and rustdoc -D warnings
+- Clique suites passed: model 6, brute_force 8, generators 3, runner 3, doc-tests 5, CLI clique 4

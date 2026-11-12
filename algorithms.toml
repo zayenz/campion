@@ -191,3 +191,10 @@ family = "path-search"
 module = "campion_path_search::brute_force"
 maturity = "experimental"
 source = "Exhaustive enumeration of simple paths, written for Campion from the problem definition"
+
+[[algorithm]]
+id = "clique.brute_force"
+family = "clique"
+module = "campion_clique::brute_force"
+maturity = "experimental"
+source = "Exhaustive enumeration of all sets of nodes, written for Campion from the problem definition"

@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use campion_clique::Problem;
+use campion_clique::runner::BruteForce as CliqueBruteForce;
 use campion_core::{Limits, Status};
 use campion_graph::NodeId;
 use campion_graph::runner::{
@@ -60,6 +62,11 @@ enum Family {
     PathSearch {
         #[command(subcommand)]
         command: PathSearchCommand,
+    },
+    /// Maximum clique, maximum independent set and minimum vertex cover
+    Clique {
+        #[command(subcommand)]
+        command: CliqueCommand,
     },
 }
 
@@ -117,6 +124,13 @@ enum PathSearchCommand {
     /// Find a shortest path between two nodes through a contraction hierarchy
     #[command(after_help = EXIT_CODES)]
     Hierarchy(HierarchyArgs),
+}
+
+#[derive(Subcommand)]
+enum CliqueCommand {
+    /// Solve a problem on a graph with the chosen algorithm
+    #[command(after_help = EXIT_CODES)]
+    Solve(CliqueSolveArgs),
 }
 
 #[derive(Args)]
@@ -356,6 +370,42 @@ struct HierarchyArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct CliqueSolveArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
+    /// costs are ignored
+    instance: PathBuf,
+
+    /// The problem to solve
+    #[arg(long, value_enum, default_value_t = CliqueProblem::MaxClique)]
+    problem: CliqueProblem,
+
+    /// The algorithm to run. Brute force tries every set of nodes, so it takes graphs of
+    /// at most 32 nodes
+    #[arg(long, value_enum, default_value_t = CliqueAlgorithm::BruteForce)]
+    algorithm: CliqueAlgorithm,
+
+    /// Stop the solve after this many seconds, with the best solution found
+    #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
+    time_limit: Option<Duration>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliqueProblem {
+    MaxClique,
+    MaxIndependentSet,
+    MinVertexCover,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CliqueAlgorithm {
+    BruteForce,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum PbqpAlgorithm {
     BruteForce,
@@ -474,6 +524,26 @@ fn main() -> ExitCode {
                 target: args.target.map(|target| NodeId::new(target - 1)),
             };
             solve(&adapter, &args.instance, args.json)
+        }
+        Family::Clique {
+            command: CliqueCommand::Solve(args),
+        } => solve_clique(&args),
+    }
+}
+
+fn solve_clique(args: &CliqueSolveArgs) -> ExitCode {
+    let limits = Limits {
+        time: args.time_limit,
+        ..Limits::default()
+    };
+    let problem = match args.problem {
+        CliqueProblem::MaxClique => Problem::MaxClique,
+        CliqueProblem::MaxIndependentSet => Problem::MaxIndependentSet,
+        CliqueProblem::MinVertexCover => Problem::MinVertexCover,
+    };
+    match args.algorithm {
+        CliqueAlgorithm::BruteForce => {
+            solve_with_limits(&CliqueBruteForce { problem }, &args.instance, limits, args.json)
         }
     }
 }

@@ -3,14 +3,14 @@
 # Tasks: clique
 
 - Total: 11
-- Ready: 2
+- Ready: 1
 - Blocked: 8
-- Done: 1
+- Done: 2
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [clique-001](tasks/001-add-bitgraph-to-campion-graph.md) | Add BitGraph to campion-graph | ready | — |
-| [clique-002](tasks/002-add-campion-clique-with-its-model-checker-and-oracle.md) | Add campion-clique with its model, checker and oracle | ready | — |
+| [clique-002](tasks/002-add-campion-clique-with-its-model-checker-and-oracle.md) | Add campion-clique with its model, checker and oracle | done | — |
 | [clique-003](tasks/003-read-dimacs-p-col-and-pace-2019-vertex-cover-files.md) | Read DIMACS p col and PACE 2019 vertex cover files | blocked | clique-002, graph-045 (graph: open) |
 | [clique-004](tasks/004-add-rup-pol-and-red-writers-to-campion-proof.md) | Add rup, pol and red writers to campion-proof | done | pbqp-050 (pbqp: done) |
 | [clique-005](tasks/005-add-maximum-clique-branch-and-bound.md) | Add maximum clique branch and bound | blocked | clique-001, clique-002, graph-041 (graph: open), graph-042 (graph: open) |

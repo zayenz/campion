@@ -1,6 +1,7 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
-//! `pbqp`, `graph` and `path-search` are default features.
+//! `pbqp`, `graph` and `path-search` are default features. `clique` is off by default
+//! until its algorithms reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -48,3 +49,21 @@ pub use campion_graph as graph;
 /// ```
 #[cfg(feature = "path-search")]
 pub use campion_path_search as path_search;
+
+/// Maximum clique, maximum independent set and minimum vertex cover on `campion-graph`
+/// graphs, from `campion-clique`.
+///
+/// ```
+/// use campion::clique::brute_force::solve;
+/// use campion::clique::{Instance, Problem};
+/// use campion::graph::Graph;
+///
+/// let triangle = Graph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+/// let instance = Instance::new(&triangle, Problem::MaxClique);
+/// let report = solve(&instance, Default::default())?;
+///
+/// assert_eq!(report.outcome.solution().map(|clique| clique.cost()), Some(3));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "clique")]
+pub use campion_clique as clique;

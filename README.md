@@ -44,6 +44,7 @@ paths of [Dijkstra](docs/algorithms/path-search-dijkstra.md),
 | `crates/campion` | Facade that re-exports each family behind a Cargo feature |
 | `crates/campion-bench` | The `campion-bench` benchmark harness |
 | `crates/campion-cli` | The `campion` binary |
+| `crates/campion-clique` | Maximum clique, independent set and vertex cover (unpublished) |
 | `crates/campion-core` | Rust core library |
 | `crates/campion-graph` | Graph data structures and graph algorithms |
 | `crates/campion-path-search` | Shortest paths on `campion-graph` graphs |

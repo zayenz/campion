@@ -1,0 +1,61 @@
+//! The adapter through `campion-runner`, on a `p edge` file with hand-checked optima.
+//!
+//! `two-triangles.dimacs` holds the triangles 1, 2, 3 and 4, 5, 6 of the file, joined by
+//! the edge 3-4, with a self-loop and a parallel edge with a cost. Counting nodes from zero,
+//! the first largest clique is 0, 1, 2, the first largest independent set 0, 3 and the
+//! first smallest vertex cover 0, 1, 3, 4.
+
+use std::path::{Path, PathBuf};
+
+use campion_clique::Problem;
+use campion_clique::runner::BruteForce;
+use campion_core::{Limits, Status};
+use campion_runner::{Adapter, CostValue, RecordedSolution, run};
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-triangles.dimacs")
+}
+
+fn solution(nodes: &[usize]) -> Option<RecordedSolution<Vec<usize>>> {
+    Some(RecordedSolution {
+        cost: CostValue::Integer(nodes.len() as i64),
+        certificate: nodes.to_vec(),
+    })
+}
+
+#[test]
+fn brute_force_solves_each_problem() {
+    let cases = [
+        (Problem::MaxClique, "max-clique", vec![0, 1, 2]),
+        (Problem::MaxIndependentSet, "max-independent-set", vec![0, 3]),
+        (Problem::MinVertexCover, "min-vertex-cover", vec![0, 1, 3, 4]),
+    ];
+    for (problem, name, nodes) in cases {
+        let record = run(&BruteForce { problem }, &fixture(), Limits::default()).unwrap();
+
+        assert_eq!(record.solver.id, "clique.brute_force");
+        assert_eq!(record.solver.configuration["problem"], name);
+        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(record.solution, solution(&nodes));
+        assert_eq!(record.statistics.nodes, 1 << 6);
+    }
+}
+
+#[test]
+fn brute_force_honours_a_node_limit() {
+    let limits = Limits {
+        nodes: Some(2),
+        ..Limits::default()
+    };
+
+    let record = run(&BruteForce::default(), &fixture(), limits).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.solution, solution(&[0]));
+    assert_eq!(record.lower_bound, None);
+}
+
+#[test]
+fn brute_force_defaults_to_maximum_clique() {
+    assert_eq!(BruteForce::default().solver().configuration["problem"], "max-clique");
+}

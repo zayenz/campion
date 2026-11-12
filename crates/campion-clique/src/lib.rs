@@ -1,0 +1,41 @@
+//! Maximum clique, maximum independent set and minimum vertex cover on the graphs of
+//! `campion-graph`.
+//!
+//! The three are one problem class: a clique of a graph is an independent set of its
+//! complement, and the nodes outside an independent set are a vertex cover. [`model`]
+//! holds the [`Instance`], which pairs a [`Graph`](campion_graph::Graph) with a
+//! [`Problem`], and the checker that confirms a set of nodes from the graph alone.
+//!
+//! ```
+//! use campion_clique::brute_force::solve;
+//! use campion_clique::{Instance, Problem};
+//! use campion_core::{Limits, SolutionChecker};
+//! use campion_graph::Graph;
+//!
+//! // A path 0, 1, 2, 3.
+//! let graph = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
+//! let instance = Instance::new(&graph, Problem::MinVertexCover);
+//!
+//! let cover = solve(&instance, Limits::default())?.outcome;
+//! let cover = cover.solution().unwrap();
+//! assert_eq!(cover.cost(), 2);
+//! assert_eq!(instance.check(cover), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! - [`model`] holds the problems, the instance and the checker.
+//! - [`brute_force`] holds the oracle that tests compare the solvers with.
+//! - `generators` holds the seeded G(n, p) generator, behind the `generators` feature.
+//!
+//! Unlike the polynomial graph algorithms, the solvers honour
+//! [`Limits`](campion_core::Limits). The `runner` feature adds the `campion-runner`
+//! adapters, which read DIMACS `p edge` files through `campion-graph`.
+
+pub mod brute_force;
+#[cfg(feature = "generators")]
+pub mod generators;
+pub mod model;
+#[cfg(feature = "runner")]
+pub mod runner;
+
+pub use model::{Instance, Problem, Violation};

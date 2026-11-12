@@ -10,16 +10,21 @@ readme = "../../README.md"
 
 [features]
 default = ["graph", "path-search", "pbqp"]
+clique = ["dep:campion-clique", "graph"]
 graph = ["dep:campion-graph"]
 path-search = ["dep:campion-path-search", "graph"]
 pbqp = ["dep:campion-pbqp"]
 
 [dependencies]
+campion-clique = { path = "../campion-clique", optional = true }
 campion-graph = { path = "../campion-graph", optional = true }
 campion-path-search = { path = "../campion-path-search", optional = true }
 campion-pbqp = { path = "../campion-pbqp", optional = true }
 
 [dev-dependencies]
+# Turns on `clique` for every test run, so that `just rust` covers it.
+campion = { path = ".", features = ["clique"] }
+campion-clique = { path = "../campion-clique" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
 campion-pbqp = { path = "../campion-pbqp", default-features = false }
