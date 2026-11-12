@@ -17,14 +17,20 @@
 //! [`minimum_cycle_mean`] is Karp's characterisation of the least mean of a cycle, which
 //! shares nothing with Howard's policy iteration in
 //! [`min_mean_cycle`], and takes O(nm) time.
+//!
+//! [`minimum_cycle_ratio`] tries every simple cycle, so it serves on small digraphs, where
+//! it checks [`min_ratio_cycle`]: Karp's theorem holds for unit times only.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::ops::ControlFlow;
 
 use campion_core::Cost;
 use campion_graph::NodeId;
+use campion_graph::cycles::simple_cycles;
 
 use crate::min_mean_cycle::{self, Mean};
+use crate::min_ratio_cycle::{self, Ratio};
 use crate::single_source::Instance;
 
 /// The most arcs that [`shortest_distances`] agrees to examine.
@@ -163,6 +169,31 @@ fn longer_walks(instance: &min_mean_cycle::Instance<'_>, walks: &[Option<i64>]) 
         }
     }
     longer
+}
+
+/// Finds the least ratio of a cycle of edges of finite weight in the instance, its total
+/// weight over its total time, by enumerating every simple cycle of the digraph with
+/// [`simple_cycles`], or `None` if they close no cycle.
+///
+/// Every cycle has a simple cycle of no greater ratio among those it is made of, so the
+/// least over simple cycles is the least of all. A digraph can have exponentially many
+/// simple cycles, so this serves on small instances only. The instance has no cycle of
+/// zero total time, and its range rule keeps each sum in range.
+pub fn minimum_cycle_ratio(instance: &min_ratio_cycle::Instance<'_>) -> Option<Ratio> {
+    let (weights, times) = (instance.weights(), instance.times());
+    let mut least: Option<Ratio> = None;
+    let ControlFlow::Continue(()) = simple_cycles(instance.graph(), |cycle| {
+        if cycle.iter().all(|edge| weights[edge.index()] != i64::MAX) {
+            let weight = cycle.iter().map(|edge| weights[edge.index()]).sum();
+            let time = cycle.iter().map(|edge| times[edge.index()]).sum();
+            let ratio = Ratio::new(weight, time).expect("the instance has no cycle of zero total time");
+            least = Some(least.map_or(ratio, |least| least.min(ratio)));
+        }
+        ControlFlow::<()>::Continue(())
+    }) else {
+        unreachable!("the visit never stops");
+    };
+    least
 }
 
 /// The end of the current path, with the position in its search arcs of the next arc to

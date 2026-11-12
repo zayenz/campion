@@ -1,0 +1,9 @@
+c Three nodes. Nodes 1 and 2 form a cycle of weight 2 over time 3, nodes 2 and 3 one
+c of weight 2 over time 2, and node 3 has a self-loop of weight 5 over time 2.
+
+p ratio 3 5
+a 1 2 1 2
+a 2 1 1 1
+a 2 3 4 0
+a 3 2 -2 2
+a 3 3 5 2

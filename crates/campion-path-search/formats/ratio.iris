@@ -1,0 +1,16 @@
+# Campion's `p ratio` layout for cycle ratios, in the style of the DIMACS `p sp`
+# layout: each arc has a weight, which may be negative, and a transit time, which
+# may not.
+#
+# Ids are 1-based, and the limits and the open-ended arcs are those of
+# campion-graph's edge.iris: the arcs run until the end of the file, so that
+# campion-path-search can report a wrong count in its own terms.
+format campion-ratio
+
+comment "c"
+
+line "p ratio {node_count:0..268435456} {edge_count:0..2147483647}"
+
+repeat until eof {
+  line "a {tail:1..node_count} {head:1..node_count} {weight:int} {time:0..}"
+}

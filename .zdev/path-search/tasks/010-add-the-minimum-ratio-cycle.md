@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-010"
 key = "min-ratio-cycle"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,14 +25,25 @@ This extends `min-mean-cycle`, whose mean is the ratio with every transit time o
 
 ## Done when
 
-- [ ] The ratio equals the oracle's on small generated digraphs, and equals the minimum mean when every transit time is one.
-- [ ] The certificate check accepts every result and rejects tampered cycles and potentials.
-- [ ] A digraph with a cycle of zero total transit time gives the typed error, an acyclic digraph gives the no-cycle outcome, and an ordinary digraph gives the optimal ratio; weights or times that could overflow once scaled give an error.
-- [ ] Writing then reading a generated instance in the new file form gives the same instance, and malformed lines give read errors with their line numbers.
-- [ ] A property test shows that permuting the arcs leaves the ratio unchanged.
-- [ ] `campion path-search min-ratio-cycle` works on a file in the new form, and `benchmarks/path-search-min-ratio-cycle.toml` and `docs/algorithms/path-search-min-ratio-cycle.md` exist.
+- [x] The ratio equals the oracle's on small generated digraphs, and equals the minimum mean when every transit time is one.
+- [x] The certificate check accepts every result and rejects tampered cycles and potentials.
+- [x] A digraph with a cycle of zero total transit time gives the typed error, an acyclic digraph gives the no-cycle outcome, and an ordinary digraph gives the optimal ratio; weights or times that could overflow once scaled give an error.
+- [x] Writing then reading a generated instance in the new file form gives the same instance, and malformed lines give read errors with their line numbers.
+- [x] A property test shows that permuting the arcs leaves the ratio unchanged.
+- [x] `campion path-search min-ratio-cycle` works on a file in the new form, and `benchmarks/path-search-min-ratio-cycle.toml` and `docs/algorithms/path-search-min-ratio-cycle.md` exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/path-search-min-ratio-cycle.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-cycles`.
+
+## Result
+
+Added the minimum cost-to-time ratio cycle through a shared Howard engine, with a simple-cycle oracle, certificate checks, typed zero-time and infeasible outcomes, an Iris file form, the min-ratio-cycle CLI command, a benchmark manifest and an algorithm page.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, rustdoc)
+- just bench benchmarks/path-search-min-ratio-cycle.toml solved all 3 entries optimally with no contradictions
+- cargo check -p campion-path-search with and without --features formats is clean
+- Independent read-only verification passed every done-when item, including naming and decomposition

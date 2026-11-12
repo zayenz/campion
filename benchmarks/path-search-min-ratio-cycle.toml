@@ -1,0 +1,85 @@
+# Generated rooted digraphs with signed weights and transit times for Howard's minimum
+# ratio cycle.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the least ratio of a cycle, its weight over its transit time. The
+# library keeps that ratio as an exact rational, but the run record cannot, so the
+# adapter's digits is 6 and the cost is the ratio rounded half-to-even to six decimal
+# digits, that is round(ratio × 10⁶) as an i64. The certificate is the cycle's edge ids.
+#
+# The oracle, campion_path_search::brute_force::minimum_cycle_ratio, enumerates simple
+# cycles, so it reaches the smallest entry only, whose known optimum it gives, rounded the
+# same way. The known optima of the two larger entries come from Howard's result with its
+# certificate checked: the cycle has the ratio, and the potentials prove that no cycle has
+# a lower one. The manifest test checks every result's cycle and potentials, and compares
+# the smallest entry with the oracle again.
+#
+# Each graph is a random tree from node 0 with four extra arcs per node, or two on the
+# smallest, weights from -1000 to 1000 and times from 1 to 5, or from 0 to 4 on the
+# smallest, which has no cycle of zero total time. The range rule of
+# campion_path_search::min_ratio_cycle bounds 4kn²WT², which with 20,000 nodes and
+# weights to 1000 keeps the times to 5. The arcs between the strongly connected
+# components lie on no cycle, and the manifest test asserts that every graph has several
+# components. weight_seed is the seed plus two, because rooted_gnm draws from the seed and
+# the next one, and time_seed the seed plus three.
+#
+# The files are in Campion's `p ratio` form, which campion_path_search::formats defines,
+# and use the .dimacs extension of the other generated graphs. Each sha256 pins
+# rooted_gnm, fill_weights and the output of the `p ratio` writer. A change to any of them
+# must update this file in the same commit, and earlier results are then not comparable.
+#
+# Every instance is feasible, because each has a cycle. The recorded run belongs to the
+# task that promotes the cycle algorithms.
+
+solver = "path-search.min_ratio_cycle"
+time_limit_seconds = 60
+
+[[instance]]
+name = "rooted-gnm-timed-10-2.dimacs"
+sha256 = "19581c0d2283aa4b24c174e2395e73a6a923b85edc918bf72c51a520297f4a9e"
+known = { optimum = "-374.777778" }
+
+[instance.source.timed_rooted_gnm]
+seed = 2
+weight_seed = 4
+time_seed = 5
+nodes = 10
+extra_edges = 20
+min_weight = -1000
+max_weight = 1000
+min_time = 0
+max_time = 4
+
+[[instance]]
+name = "rooted-gnm-timed-2000-2.dimacs"
+sha256 = "1aa4fd1e71076a057862c4581771f9800259de3894046378b13f635b39111b19"
+known = { optimum = "-477.066667" }
+
+[instance.source.timed_rooted_gnm]
+seed = 2
+weight_seed = 4
+time_seed = 5
+nodes = 2000
+extra_edges = 8000
+min_weight = -1000
+max_weight = 1000
+min_time = 1
+max_time = 5
+
+[[instance]]
+name = "rooted-gnm-timed-20000-2.dimacs"
+sha256 = "a6385e6583cdbd0ab51f74b4b94a9bd9f7f6e161c56be880ea7943c8acbda8cc"
+known = { optimum = "-488.95" }
+
+[instance.source.timed_rooted_gnm]
+seed = 2
+weight_seed = 4
+time_seed = 5
+nodes = 20000
+extra_edges = 80000
+min_weight = -1000
+max_weight = 1000
+min_time = 1
+max_time = 5

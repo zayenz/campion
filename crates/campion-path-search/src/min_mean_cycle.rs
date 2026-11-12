@@ -127,17 +127,15 @@
 
 use std::cmp::Ordering;
 
-use campion_graph::scc::SccWorkspace;
-use campion_graph::{Digraph, EdgeId, Mask, NodeId, View};
+use campion_graph::{Digraph, NodeId};
 
+use crate::howard::{self, CycleNetwork};
+use crate::min_ratio_cycle::{MinRatioCycleOutcome, Ratio, RatioCycle};
 use crate::single_source::{self, Cycle, Network, PathError};
 
 mod check;
-mod howard;
 
 pub use check::Violation;
-
-use howard::{Policy, PolicyCycle};
 
 /// A digraph with validated weights, which is what a solve takes and what a claimed result
 /// is checked against. It borrows both.
@@ -167,20 +165,18 @@ impl<'a> Instance<'a> {
         self.graph
     }
 
-    /// Returns the weight of each edge, indexed by [`EdgeId`].
+    /// Returns the weight of each edge, indexed by [`EdgeId`](campion_graph::EdgeId).
     pub fn weights(&self) -> &'a [i64] {
         self.paths.weights()
     }
 
-    /// Returns whether `edge` has a finite weight, which makes it present.
-    fn is_present(&self, edge: EdgeId) -> bool {
-        self.weights()[edge.index()] != i64::MAX
-    }
-
-    /// Returns q·w − p for the weight w of `edge` and the mean p / q, which the
-    /// [range rule](self#range) keeps in range for any mean of a cycle.
-    fn scaled_weight(&self, edge: EdgeId, mean: Mean) -> i64 {
-        self.weights()[edge.index()] * i64::from(mean.arcs) - mean.weight
+    /// Returns the digraph and weights with every edge taking time one.
+    fn network(&self) -> CycleNetwork<'a> {
+        CycleNetwork {
+            graph: self.graph,
+            weights: self.weights(),
+            times: None,
+        }
     }
 }
 
@@ -198,6 +194,18 @@ impl Mean {
     /// Returns the mean of `weight` over `arcs`, or `None` if `arcs` is zero.
     pub fn new(weight: i64, arcs: u32) -> Option<Self> {
         (arcs > 0).then_some(Self { weight, arcs })
+    }
+
+    /// Returns the mean that `ratio` is when every edge takes time one, so that its time
+    /// counts arcs, at most n.
+    fn of_unit_times(ratio: Ratio) -> Self {
+        let arcs = u32::try_from(ratio.time()).expect("a cycle has at most n arcs");
+        Self::new(ratio.weight(), arcs).expect("a ratio takes a positive time")
+    }
+
+    /// Returns the same rational as a ratio of weight over time.
+    fn as_ratio(self) -> Ratio {
+        Ratio::new(self.weight, i64::from(self.arcs)).expect("a mean has at least one arc")
     }
 
     /// Returns the total weight p of the mean p / q.
@@ -226,10 +234,9 @@ impl PartialOrd for Mean {
 }
 
 impl Ord for Mean {
-    /// Compares p₁ / q₁ with p₂ / q₂ as p₁q₂ with p₂q₁, which `i128` holds exactly.
+    /// Compares the means as rationals, as [`Ratio`] does.
     fn cmp(&self, other: &Self) -> Ordering {
-        let cross = |mean: &Self, by: &Self| i128::from(mean.weight) * i128::from(by.arcs);
-        cross(self, other).cmp(&cross(other, self))
+        self.as_ratio().cmp(&other.as_ratio())
     }
 }
 
@@ -259,157 +266,16 @@ pub enum MinMeanCycleOutcome {
 /// Finds a cycle of least mean in the instance, or a topological order if the edges of
 /// finite weight close no cycle, by [the algorithm](self#the-algorithm) of the module.
 pub fn solve(instance: &Instance<'_>) -> MinMeanCycleOutcome {
-    let components = Components::new(instance);
-    let mut policy = Policy::new(instance, &components.labels);
-    let mut means: Vec<Option<Mean>> = vec![None; components.count()];
-    let mut best: Option<PolicyCycle> = None;
-    for (component, own_mean) in means.iter_mut().enumerate() {
-        if !components.has_cycle(instance, component) {
-            continue;
-        }
-        let least = policy.minimise(component as u32, components.nodes(component));
-        *own_mean = Some(least.mean);
-        if best.is_none_or(|best| least.mean < best.mean) {
-            best = Some(least);
-        }
+    match howard::solve(&instance.network()) {
+        MinRatioCycleOutcome::Optimal(RatioCycle {
+            ratio,
+            cycle,
+            potentials,
+        }) => MinMeanCycleOutcome::Optimal(MeanCycle {
+            mean: Mean::of_unit_times(ratio),
+            cycle,
+            potentials,
+        }),
+        MinRatioCycleOutcome::Infeasible { order } => MinMeanCycleOutcome::Infeasible { order },
     }
-    let Some(PolicyCycle { mean, root }) = best else {
-        return MinMeanCycleOutcome::Infeasible {
-            order: components.grouped_nodes,
-        };
-    };
-    let potentials = combined_potentials(instance, &components, &means, policy.distances(), mean);
-    MinMeanCycleOutcome::Optimal(MeanCycle {
-        mean,
-        cycle: policy.cycle_from(root),
-        potentials,
-    })
-}
-
-/// The strongly connected components of the edges of finite weight.
-struct Components {
-    /// Each node's component, numbered in a topological order of the condensation.
-    labels: Vec<u32>,
-    /// The nodes in order of their component.
-    grouped_nodes: Vec<NodeId>,
-    /// Where each component's nodes start in `grouped_nodes`, and their end last.
-    starts: Vec<usize>,
-}
-
-impl Components {
-    fn new(instance: &Instance<'_>) -> Self {
-        let graph = instance.graph();
-        let mut shown_edges = Mask::showing_all(graph.edge_count());
-        for position in 0..graph.edge_count() as usize {
-            if !instance.is_present(EdgeId::new(position as u32)) {
-                shown_edges.hide(position);
-            }
-        }
-        let view = View {
-            nodes: None,
-            edges: Some(&shown_edges),
-        };
-        let mut workspace = SccWorkspace::new();
-        workspace
-            .solve_in(graph, view)
-            .expect("the mask has one flag per edge of the graph");
-        let labels: Vec<u32> = workspace
-            .labels()
-            .iter()
-            .map(|label| label.expect("every node is shown"))
-            .collect();
-        let grouped_nodes = workspace.grouped_nodes().to_vec();
-        let mut starts = vec![0; workspace.count() as usize + 1];
-        for &node in &grouped_nodes {
-            starts[labels[node.index()] as usize + 1] += 1;
-        }
-        for component in 0..workspace.count() as usize {
-            starts[component + 1] += starts[component];
-        }
-        Self {
-            labels,
-            grouped_nodes,
-            starts,
-        }
-    }
-
-    fn count(&self) -> usize {
-        self.starts.len() - 1
-    }
-
-    fn nodes(&self, component: usize) -> &[NodeId] {
-        &self.grouped_nodes[self.starts[component]..self.starts[component + 1]]
-    }
-
-    /// Returns whether the component has a cycle: two nodes or more, or a self-loop of
-    /// finite weight.
-    fn has_cycle(&self, instance: &Instance<'_>, component: usize) -> bool {
-        match self.nodes(component) {
-            &[node] => instance
-                .graph()
-                .out_arcs(node)
-                .iter()
-                .any(|&arc| instance.graph().head(arc) == node && instance.is_present(arc.edge())),
-            _ => true,
-        }
-    }
-}
-
-/// Combines each component's distances to its policy root into potentials for the least
-/// mean `mean`, as [the algorithm](self#the-algorithm) describes. `means` holds each
-/// component's own least mean, or `None` for a component with no cycle.
-fn combined_potentials(
-    instance: &Instance<'_>,
-    components: &Components,
-    means: &[Option<Mean>],
-    distances: &[i64],
-    mean: Mean,
-) -> Vec<i64> {
-    let local = local_potentials(components, means, distances, mean);
-    offset_potentials(instance, components, &local, mean)
-}
-
-/// Returns potentials that certify `mean` along the arcs inside each component: each
-/// component's distances, negated, scaled by q / q_c and rounded down, then shifted so that
-/// the highest is zero. The nodes of a component with no cycle take zero.
-fn local_potentials(components: &Components, means: &[Option<Mean>], distances: &[i64], mean: Mean) -> Vec<i64> {
-    let mut local = vec![0; distances.len()];
-    for (component, own_mean) in means.iter().enumerate() {
-        let Some(own_mean) = own_mean else { continue };
-        let nodes = components.nodes(component);
-        for &node in nodes {
-            // A distance to the root is the negation of a potential.
-            let scaled = -i128::from(distances[node.index()]) * i128::from(mean.arcs);
-            local[node.index()] = i64::try_from(scaled.div_euclid(i128::from(own_mean.arcs)))
-                .expect("the range rule bounds a scaled potential");
-        }
-        let highest = nodes.iter().map(|node| local[node.index()]).max().unwrap_or(0);
-        for &node in nodes {
-            local[node.index()] -= highest;
-        }
-    }
-    local
-}
-
-/// Adds to each component's `local` potentials an offset, at most zero, that satisfies the
-/// arcs into it from earlier components, taking the components in their topological
-/// numbering so that every such arc has been seen first.
-fn offset_potentials(instance: &Instance<'_>, components: &Components, local: &[i64], mean: Mean) -> Vec<i64> {
-    let graph = instance.graph();
-    let mut offsets = vec![0; components.count()];
-    let mut potentials = vec![0; local.len()];
-    for &node in &components.grouped_nodes {
-        let component = components.labels[node.index()] as usize;
-        potentials[node.index()] = local[node.index()] + offsets[component];
-        for &arc in graph.out_arcs(node) {
-            let head = graph.head(arc);
-            let later = components.labels[head.index()] as usize;
-            if later == component || !instance.is_present(arc.edge()) {
-                continue;
-            }
-            let allowed = potentials[node.index()] + instance.scaled_weight(arc.edge(), mean) - local[head.index()];
-            offsets[later] = offsets[later].min(allowed);
-        }
-    }
-    potentials
 }

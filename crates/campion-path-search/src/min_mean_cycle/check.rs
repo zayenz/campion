@@ -1,10 +1,10 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::iter::zip;
 
 use campion_graph::{EdgeId, NodeId};
 
 use super::{Instance, Mean, MeanCycle};
+use crate::howard::Fault;
 use crate::single_source::CycleViolation;
 
 impl Instance<'_> {
@@ -13,66 +13,21 @@ impl Instance<'_> {
     /// gives. It is exact for any claim.
     pub fn check_mean_cycle(&self, found: &MeanCycle) -> Result<(), Violation> {
         self.paths.check_cycle(&found.cycle).map_err(Violation::Cycle)?;
-        // A checked cycle has at most n edges of finite weight, so the range rule keeps
-        // their sum below nW.
-        let weight = found.cycle.edges.iter().map(|edge| self.weights()[edge.index()]).sum();
-        let arcs = found.cycle.edges.len() as u32;
-        if Mean::new(weight, arcs) != Some(found.mean) {
+        let network = self.network();
+        let ratio = network
+            .ratio_of(&found.cycle.edges)
+            .expect("a checked cycle has an arc");
+        if Mean::of_unit_times(ratio) != found.mean {
             return Err(Violation::WrongMean);
         }
-        self.confirm_potentials(&found.potentials, found.mean)
+        Ok(network.confirm_potentials(&found.potentials, found.mean.as_ratio())?)
     }
 
     /// Checks that `order` holds every node once, with every edge of finite weight from an
     /// earlier node to a later one, which proves that no such edges close a cycle. It uses
     /// no arithmetic, so it is exact.
     pub fn check_acyclic(&self, order: &[NodeId]) -> Result<(), Violation> {
-        let nodes = self.graph().node_count();
-        if order.len() != nodes as usize {
-            return Err(Violation::OrderLength {
-                nodes,
-                order: order.len(),
-            });
-        }
-        let mut positions = vec![None; nodes as usize];
-        for (position, &node) in order.iter().enumerate() {
-            match positions.get_mut(node.index()) {
-                None => return Err(Violation::UnknownNode { node }),
-                Some(Some(_)) => return Err(Violation::RepeatedNode { node }),
-                Some(slot) => *slot = Some(position),
-            }
-        }
-        for (position, &[from, to]) in self.graph().edges().iter().enumerate() {
-            let edge = EdgeId::new(position as u32);
-            if self.is_present(edge) && positions[from.index()] >= positions[to.index()] {
-                return Err(Violation::BackwardEdge { edge });
-            }
-        }
-        Ok(())
-    }
-
-    /// Confirms a potential per node, under which every edge of finite weight has a reduced
-    /// weight q·w − p + d(u) − d(v) that is not negative, computed in `i128`.
-    fn confirm_potentials(&self, potentials: &[i64], mean: Mean) -> Result<(), Violation> {
-        let nodes = self.graph().node_count();
-        if potentials.len() != nodes as usize {
-            return Err(Violation::PotentialCount {
-                nodes,
-                potentials: potentials.len(),
-            });
-        }
-        let potential = |node: NodeId| i128::from(potentials[node.index()]);
-        for (position, (&[from, to], &weight)) in zip(self.graph().edges(), self.weights()).enumerate() {
-            let edge = EdgeId::new(position as u32);
-            if !self.is_present(edge) {
-                continue;
-            }
-            let scaled = i128::from(weight) * i128::from(mean.arcs()) - i128::from(mean.weight());
-            if scaled + potential(from) - potential(to) < 0 {
-                return Err(Violation::NegativeReducedWeight { edge });
-            }
-        }
-        Ok(())
+        Ok(self.network().check_acyclic(order)?)
     }
 }
 
@@ -120,3 +75,16 @@ impl Display for Violation {
 }
 
 impl Error for Violation {}
+
+impl From<Fault> for Violation {
+    fn from(fault: Fault) -> Self {
+        match fault {
+            Fault::PotentialCount { nodes, potentials } => Self::PotentialCount { nodes, potentials },
+            Fault::NegativeReducedWeight { edge } => Self::NegativeReducedWeight { edge },
+            Fault::OrderLength { nodes, order } => Self::OrderLength { nodes, order },
+            Fault::UnknownNode { node } => Self::UnknownNode { node },
+            Fault::RepeatedNode { node } => Self::RepeatedNode { node },
+            Fault::BackwardEdge { edge } => Self::BackwardEdge { edge },
+        }
+    }
+}

@@ -34,7 +34,8 @@
 //!
 //! [`min_mean_cycle`] finds a cycle of least mean weight in a
 //! [`Digraph`](campion_graph::Digraph) by Howard's policy iteration, with potentials
-//! that prove no cycle has a lower mean.
+//! that prove no cycle has a lower mean. [`min_ratio_cycle`] finds a cycle of least weight
+//! over transit time, of which the mean is the case with every time one.
 //!
 //! - [`single_source`] holds the instance, the result, the range rule and the checks.
 //! - [`dijkstra`] holds Dijkstra's algorithm and its reusable workspace.
@@ -47,11 +48,15 @@
 //!   the check of a query.
 //! - [`min_mean_cycle`] holds the minimum mean cycle problem, Howard's policy iteration
 //!   and the checks of its results.
+//! - [`min_ratio_cycle`] holds the minimum ratio cycle problem and the checks of its
+//!   results.
+//! - `formats` holds the `p ratio` file form, a weight and a transit time per arc, with
+//!   the `formats` feature.
 //! - [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
 //! An infinite weight makes its edge absent, and a node the source cannot reach has an
 //! infinite distance. The `runner` feature adds the `campion-runner` adapters, which read
-//! DIMACS `p sp` files through `campion-graph`.
+//! DIMACS `p sp` files through `campion-graph`, and `p ratio` files through `formats`.
 //!
 //! [`Instance`]: single_source::Instance
 
@@ -62,8 +67,12 @@ pub mod contraction_hierarchy;
 pub mod dag_paths;
 pub mod dijkstra;
 pub mod floyd_warshall;
+#[cfg(feature = "formats")]
+pub mod formats;
+mod howard;
 pub mod johnson;
 pub mod min_mean_cycle;
+pub mod min_ratio_cycle;
 #[cfg(feature = "runner")]
 pub mod runner;
 pub mod single_source;

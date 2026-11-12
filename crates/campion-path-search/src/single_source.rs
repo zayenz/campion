@@ -76,6 +76,8 @@
 //!
 //! [`min_mean_cycle`](crate::min_mean_cycle#range) extends this rule to the weights it
 //! scales by a cycle's length: it applies the rule with 2nW in place of W.
+//! [`min_ratio_cycle`](crate::min_ratio_cycle#range) applies it with 4n²WT² in place of W,
+//! for the largest transit time T.
 //!
 //! The sum of the distances, which [`distance_sum`] gives, can reach about n²W / 2 in
 //! magnitude, which this rule does not bound. So it is checked after a solve rather than

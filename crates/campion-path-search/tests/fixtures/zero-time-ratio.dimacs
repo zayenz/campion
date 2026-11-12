@@ -1,0 +1,6 @@
+c Nodes 2 and 3 form a cycle that takes zero total time, so it has no ratio.
+
+p ratio 3 3
+a 1 2 1 1
+a 2 3 1 0
+a 3 2 -4 0

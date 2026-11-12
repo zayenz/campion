@@ -46,7 +46,7 @@
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
-//! DIMACS `p max` or DIMACS `p sp`. A change to either must update the manifests and their known
+//! DIMACS `p max`, DIMACS `p sp` or Campion's `p ratio`. A change to either must update the manifests and their known
 //! values in the same commit, and makes earlier results incomparable.
 
 use std::fs;
@@ -63,6 +63,8 @@ use campion_graph::generators::{
     series_parallel,
 };
 use campion_graph::{Digraph, Graph, NodeId};
+use campion_path_search::formats::{self as path_formats, TimedDigraph};
+use campion_path_search::min_ratio_cycle;
 use campion_pbqp::Instance;
 use campion_pbqp::formats;
 use campion_pbqp::generators::{Grid, Isel, Pairwise, Regalloc, Uniform, grid, isel, regalloc, uniform};
@@ -176,6 +178,8 @@ pub enum Source {
     /// The output of [`rooted_gnm`] with weights from [`fill_weights`], which
     /// potentials can turn negative.
     RootedGnm(GeneratedRootedGnm),
+    /// The output of [`rooted_gnm`] with weights and times from [`fill_weights`].
+    TimedRootedGnm(GeneratedTimedRootedGnm),
     /// A [`random_tree`] and a [`random_dag`] on the same nodes, with weights from
     /// [`fill_weights`], relabelled and shuffled.
     RootedDag(GeneratedRootedDag),
@@ -446,6 +450,45 @@ impl GeneratedRootedGnm {
             }
         }
         Ok(sp::WeightedDigraph { graph, weights })
+    }
+}
+
+/// The seeds and parameters of a [`rooted_gnm`] graph with a weight and a transit time per
+/// edge. The graph, its weights and its times have a seed each, because they would
+/// otherwise share one random stream.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedTimedRootedGnm {
+    seed: u64,
+    weight_seed: u64,
+    time_seed: u64,
+    nodes: u32,
+    extra_edges: u32,
+    min_weight: i64,
+    max_weight: i64,
+    min_time: i64,
+    max_time: i64,
+}
+
+impl GeneratedTimedRootedGnm {
+    /// Generates the graph and returns its `p ratio` file, or the reason the parameters
+    /// give no graph or one that [`min_ratio_cycle::Instance::new`] refuses.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let TimedDigraph { graph, weights, times } = self.timed_digraph()?;
+        let instance = min_ratio_cycle::Instance::new(&graph, &weights, &times).map_err(|error| error.to_string())?;
+        let mut file = Vec::new();
+        path_formats::write(&instance, &mut file).expect("writing to a vector cannot fail");
+        Ok(file)
+    }
+
+    fn timed_digraph(&self) -> Result<TimedDigraph, String> {
+        let graph = rooted_gnm(self.nodes, self.extra_edges, self.seed).map_err(|error| error.to_string())?;
+        let mut weights = vec![0; graph.edge_count() as usize];
+        fill_weights(&mut weights, self.min_weight..=self.max_weight, self.weight_seed)
+            .map_err(|error| error.to_string())?;
+        let mut times = vec![0; graph.edge_count() as usize];
+        fill_weights(&mut times, self.min_time..=self.max_time, self.time_seed).map_err(|error| error.to_string())?;
+        Ok(TimedDigraph { graph, weights, times })
     }
 }
 
@@ -803,8 +846,9 @@ mod tests {
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
     use campion_path_search::contraction_hierarchy::{self, ContractionHierarchy as Hierarchy};
     use campion_path_search::min_mean_cycle::{self, MinMeanCycleOutcome};
+    use campion_path_search::min_ratio_cycle::MinRatioCycleOutcome;
     use campion_path_search::runner::{
-        BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
+        BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
     };
     use campion_path_search::single_source::{self, ShortestPaths};
     use campion_path_search::{dag_paths, dijkstra, floyd_warshall, johnson};
@@ -1799,6 +1843,49 @@ mod tests {
             }
         }
         assert!(oracle_checks > 1);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_min_ratio_cycle_manifest_holds_checked_results() {
+        let name = "path-search-min-ratio-cycle";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = MinRatioCycle;
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            // The checksum ties this graph to the file, as in the Dijkstra manifest test.
+            let Source::TimedRootedGnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let TimedDigraph { graph, weights, times } = generator.timed_digraph().unwrap();
+            let components = scc::strongly_connected_components(&graph).count;
+            assert!(components > 1, "{} has one component", entry.name);
+            let instance = min_ratio_cycle::Instance::new(&graph, &weights, &times).unwrap();
+            let MinRatioCycleOutcome::Optimal(found) = min_ratio_cycle::solve(&instance) else {
+                panic!("{} has no cycle", entry.name);
+            };
+            let edges: Vec<usize> = found.cycle.edges.iter().map(|edge| edge.index()).collect();
+            assert_eq!(record.solution.unwrap().certificate, edges, "{}", entry.name);
+            assert_eq!(instance.check_ratio_cycle(&found), Ok(()), "{}", entry.name);
+
+            // The oracle enumerates simple cycles, which only the smallest graph allows.
+            if graph.node_count() <= 10 {
+                let oracle = campion_path_search::brute_force::minimum_cycle_ratio(&instance);
+                assert_eq!(oracle, Some(found.ratio), "{}", entry.name);
+                oracle_checks += 1;
+            }
+        }
+        assert_eq!(oracle_checks, 1);
         fs::remove_dir_all(directory).unwrap();
     }
 

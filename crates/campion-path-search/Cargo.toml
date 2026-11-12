@@ -9,12 +9,14 @@ description = "Shortest paths on Campion graphs"
 readme = "../../README.md"
 
 [features]
-runner = ["dep:campion-runner", "campion-graph/formats"]
+formats = ["dep:gecode-iris", "campion-graph/formats"]
+runner = ["dep:campion-runner", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-runner = { path = "../campion-runner", optional = true }
+gecode-iris = { version = "0.1.0", optional = true }
 
 [dev-dependencies]
 # Turns on `runner` for every test run, so that `just rust` covers it.

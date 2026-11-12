@@ -19,7 +19,7 @@ use campion_graph::runner::{
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph};
 use campion_path_search::runner::{
-    BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
+    BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
 };
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
@@ -61,7 +61,7 @@ enum Family {
         #[command(subcommand)]
         command: GraphCommand,
     },
-    /// Shortest paths and minimum mean cycles
+    /// Shortest paths and minimum mean and ratio cycles
     PathSearch {
         #[command(subcommand)]
         command: PathSearchCommand,
@@ -136,6 +136,9 @@ enum PathSearchCommand {
     /// Find a cycle of least mean weight, recorded to six decimal digits
     #[command(after_help = EXIT_CODES)]
     MinMeanCycle(MinMeanCycleArgs),
+    /// Find a cycle of least weight over transit time, recorded to six decimal digits
+    #[command(after_help = EXIT_CODES)]
+    MinRatioCycle(MinRatioCycleArgs),
 }
 
 #[derive(Subcommand)]
@@ -415,6 +418,17 @@ struct MinMeanCycleArgs {
 }
 
 #[derive(Args)]
+struct MinRatioCycleArgs {
+    /// The `p ratio` file, a weight and a transit time per arc, which may be compressed as
+    /// `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct CliqueSolveArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
     /// costs are ignored
@@ -587,6 +601,9 @@ fn main() -> ExitCode {
         Family::PathSearch {
             command: PathSearchCommand::MinMeanCycle(args),
         } => solve(&MinMeanCycle, &args.instance, args.json),
+        Family::PathSearch {
+            command: PathSearchCommand::MinRatioCycle(args),
+        } => solve(&MinRatioCycle, &args.instance, args.json),
         Family::Clique {
             command: CliqueCommand::Solve(args),
         } => solve_clique(&args),

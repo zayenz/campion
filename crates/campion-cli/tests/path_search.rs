@@ -1,6 +1,7 @@
 //! Runs `campion path-search shortest-paths`, `campion path-search dag-paths`,
-//! `campion path-search all-pairs`, `campion path-search hierarchy` and
-//! `campion path-search min-mean-cycle` on instance files.
+//! `campion path-search all-pairs`, `campion path-search hierarchy`,
+//! `campion path-search min-mean-cycle` and `campion path-search min-ratio-cycle` on
+//! instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -402,5 +403,45 @@ fn the_min_mean_cycle_refuses_weights_out_of_range() {
         text(&output.stderr)
             .trim_end()
             .ends_with("the weights could overflow the cost type")
+    );
+}
+
+fn min_ratio_cycle(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["path-search", "min-ratio-cycle"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_min_ratio_cycle_records_the_ratio_to_six_digits() {
+    let output = min_ratio_cycle(&path_search_fixture("tiny-ratio"), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "path-search.min_ratio_cycle");
+    assert_eq!(record["costs"]["digits"], 6);
+    assert_eq!(record["solution"]["cost"], 666_667);
+}
+
+#[test]
+fn a_digraph_with_no_cycle_has_no_min_ratio_cycle() {
+    let output = min_ratio_cycle(&path_search_fixture("dag-ratio"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn the_min_ratio_cycle_refuses_a_cycle_of_zero_total_time() {
+    let output = min_ratio_cycle(&path_search_fixture("zero-time-ratio"), &[]);
+
+    assert_fails_with(&output, "error: cannot solve");
+    assert!(
+        text(&output.stderr)
+            .trim_end()
+            .ends_with("a cycle of 2 edges through node 1 takes zero total time")
     );
 }

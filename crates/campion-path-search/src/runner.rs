@@ -56,6 +56,13 @@
 //! A digraph with no cycle is infeasible, and the run record has no place for the
 //! topological order that the library returns. It takes no source.
 //!
+//! [`MinRatioCycle`] finds a cycle of least weight over transit time, and reads Campion's
+//! `p ratio` files, which [`formats`] describes, instead of `p sp`. Its
+//! certificate and cost are those of [`MinMeanCycle`], with the ratio in place of the mean.
+//! Weights and times out of the [scaled range](crate::min_ratio_cycle#range), a cycle of
+//! zero total time and a ratio that does not fit once scaled are errors, and a digraph with
+//! no cycle is infeasible. It takes no source either.
+//!
 //! These algorithms run to completion, so they ignore [`Limits`]. The outcome is optimal,
 //! with distances infinite or not, unless the source reaches a cycle of negative total
 //! weight, or, for [`DagPaths`], the graph has any cycle, or, for [`FloydWarshall`] and
@@ -79,7 +86,9 @@ use crate::all_pairs::{self, AllPairsError};
 use crate::bellman_ford::{self, ShortestPathsOutcome};
 use crate::brute_force::{self, BruteForceError};
 use crate::contraction_hierarchy::{self, QueryWorkspace};
-use crate::min_mean_cycle::{self, Mean, MinMeanCycleOutcome};
+use crate::formats::{self, TimedDigraph};
+use crate::min_mean_cycle::{self, MinMeanCycleOutcome};
+use crate::min_ratio_cycle::{self, MinRatioCycleOutcome};
 use crate::single_source::{Instance, distance_sum};
 use crate::{dag_paths, dijkstra, floyd_warshall, johnson};
 
@@ -374,14 +383,12 @@ impl Adapter for ContractionHierarchy {
     }
 }
 
+/// The decimal digits of a recorded mean or ratio.
+const CYCLE_DIGITS: u32 = 6;
+
 /// Runs [`min_mean_cycle::solve`] on `p sp` files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MinMeanCycle;
-
-impl MinMeanCycle {
-    /// The decimal digits of a recorded mean.
-    const DIGITS: u32 = 6;
-}
 
 impl Adapter for MinMeanCycle {
     type Instance = sp::WeightedDigraph;
@@ -397,7 +404,7 @@ impl Adapter for MinMeanCycle {
     }
 
     fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
-        Self::DIGITS
+        CYCLE_DIGITS
     }
 
     fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
@@ -405,7 +412,8 @@ impl Adapter for MinMeanCycle {
         let instance = min_mean_cycle::Instance::new(&file.graph, &file.weights)?;
         let outcome = match min_mean_cycle::solve(&instance) {
             MinMeanCycleOutcome::Optimal(found) => {
-                let cost = rounded_mean(found.mean, Self::DIGITS)
+                let mean = found.mean;
+                let cost = rounded_quotient(mean.weight(), i64::from(mean.arcs()), CYCLE_DIGITS)
                     .ok_or("the mean, scaled to six decimal digits, overflows i64")?;
                 let edges = found.cycle.edges.iter().map(|edge| edge.index()).collect();
                 Outcome::Optimal(Solution::new(edges, cost).expect("a rounded mean is finite"))
@@ -422,13 +430,57 @@ impl Adapter for MinMeanCycle {
     }
 }
 
-/// Returns `mean` × 10^`digits` rounded half-to-even, or `None` if that does not fit in
-/// an `i64` or is `i64::MAX`, which is infinity.
-fn rounded_mean(mean: Mean, digits: u32) -> Option<i64> {
-    let scaled = i128::from(mean.weight()) * 10_i128.pow(digits);
-    let arcs = i128::from(mean.arcs());
-    let (floor, remainder) = (scaled.div_euclid(arcs), scaled.rem_euclid(arcs));
-    let rounded = match (2 * remainder).cmp(&arcs) {
+/// Runs [`min_ratio_cycle::solve`] on `p ratio` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MinRatioCycle;
+
+impl Adapter for MinRatioCycle {
+    type Instance = TimedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        sourceless_solver_info("path-search.min_ratio_cycle")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<TimedDigraph, FamilyError> {
+        Ok(formats::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &TimedDigraph) -> u32 {
+        CYCLE_DIGITS
+    }
+
+    fn solve(&self, file: &TimedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let instance = min_ratio_cycle::Instance::new(&file.graph, &file.weights, &file.times)?;
+        let outcome = match min_ratio_cycle::solve(&instance) {
+            MinRatioCycleOutcome::Optimal(found) => {
+                let ratio = found.ratio;
+                let cost = rounded_quotient(ratio.weight(), ratio.time(), CYCLE_DIGITS)
+                    .ok_or("the ratio, scaled to six decimal digits, overflows i64")?;
+                let edges = found.cycle.edges.iter().map(|edge| edge.index()).collect();
+                Outcome::Optimal(Solution::new(edges, cost).expect("a rounded ratio is finite"))
+            }
+            MinRatioCycleOutcome::Infeasible { .. } => Outcome::Infeasible,
+        };
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// Returns `weight` / `divisor` × 10^`digits` rounded half-to-even, or `None` if that does
+/// not fit in an `i64` or is `i64::MAX`, which is infinity. `divisor` must be positive.
+fn rounded_quotient(weight: i64, divisor: i64, digits: u32) -> Option<i64> {
+    let scaled = i128::from(weight) * 10_i128.pow(digits);
+    let divisor = i128::from(divisor);
+    let (floor, remainder) = (scaled.div_euclid(divisor), scaled.rem_euclid(divisor));
+    let rounded = match (2 * remainder).cmp(&divisor) {
         Ordering::Less => floor,
         Ordering::Equal => floor + floor.rem_euclid(2),
         Ordering::Greater => floor + 1,

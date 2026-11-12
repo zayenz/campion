@@ -244,6 +244,7 @@ dependencies = [
  "campion-runner",
  "campion-testkit",
  "divan",
+ "gecode-iris",
  "proptest",
 ]
 

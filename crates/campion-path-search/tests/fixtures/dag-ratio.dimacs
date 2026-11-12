@@ -1,0 +1,5 @@
+c A chain of three nodes closes no cycle.
+
+p ratio 3 2
+a 1 2 4 1
+a 2 3 -1 0

@@ -1,4 +1,5 @@
-//! The adapters through `campion-runner`, on `p sp` files with hand-computed distances.
+//! The adapters through `campion-runner`, on `p sp` files with hand-computed distances, and
+//! on `p ratio` files with hand-computed ratios.
 //!
 //! In `tiny-sp.dimacs` the first node reaches node 2 directly, and node 3 more cheaply
 //! through node 2 and the lighter of two parallel arcs, so its distances are 0, 2, 3 and
@@ -18,6 +19,9 @@
 //!
 //! The least mean cycle of `tiny-sp.dimacs` takes edges 0, 3 and 4, of weight 3 over three
 //! arcs, and that of `negative-cycle-sp.dimacs` edges 1 and 2, of weight −1 over two.
+//!
+//! The least ratio cycle of `tiny-ratio.dimacs` takes edges 0 and 1, of weight 2 over time
+//! 3, `zero-time-ratio.dimacs` has a cycle of zero total time, and `dag-ratio.dimacs` none.
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +30,7 @@ use campion_graph::formats::sp;
 use campion_graph::{Digraph, NodeId};
 use campion_path_search::runner::{
     BellmanFord, BruteForce, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
+    MinRatioCycle,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
@@ -337,5 +342,40 @@ fn a_mean_too_large_for_six_digits_cannot_be_solved() {
     assert_eq!(
         error.to_string(),
         "the mean, scaled to six decimal digits, overflows i64"
+    );
+}
+
+#[test]
+fn the_min_ratio_cycle_records_the_ratio_to_six_digits() {
+    let record = run(&MinRatioCycle, &named_fixture("tiny-ratio"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "path-search.min_ratio_cycle");
+    assert!(record.solver.configuration.is_empty());
+    assert_eq!(record.costs.digits, 6);
+    assert_eq!(record.status, Status::Optimal);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(666_667));
+    let mut edges = solution.certificate;
+    edges.sort_unstable();
+    assert_eq!(edges, [0, 1]);
+}
+
+#[test]
+fn a_digraph_with_no_cycle_has_no_min_ratio_cycle() {
+    let record = run(&MinRatioCycle, &named_fixture("dag-ratio"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn a_cycle_of_zero_total_time_cannot_be_solved() {
+    let error = run(&MinRatioCycle, &named_fixture("zero-time-ratio"), Limits::default()).unwrap_err();
+
+    assert!(
+        error
+            .to_string()
+            .ends_with("a cycle of 2 edges through node 1 takes zero total time"),
+        "{error}"
     );
 }

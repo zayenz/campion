@@ -60,6 +60,7 @@ impl Cache {
             Source::RingOfCliques(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::TimedRootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RootedDag(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::GridDigraph(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::KTree(generator) => materialise(generator.generate(), &entry.name, &part)?,
