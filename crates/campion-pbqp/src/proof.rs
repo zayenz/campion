@@ -116,11 +116,16 @@
 //! its proof claims no more than the solver.
 //!
 //! A proof covers RN seeds, warm starts, assumptions, negative costs,
-//! forbidden entries and both branching modes. It cannot yet log RII or RM,
-//! which need red steps, and the solve refuses them with
-//! [`ProofError::Unsupported`]. Exact search runs RM in no configuration, so
-//! only RII is refused in practice. Bounds and costs are in the caller's
-//! scale: the objective's.
+//! forbidden entries, both branching modes and RII. For each elimination of a
+//! node i between j and k, it introduces the literals of {j, k} if no edge
+//! of the instance gave them, defines a triple literal t ⇔ y_ij ∧ x_k for
+//! each option triple, and derives the facts that sum the triples to each
+//! `y` and `z` of the triangle. D takes in multiples of these facts that
+//! carry the created edge's costs, and an entry the created edge forbids
+//! gets the clause ¬P ∨ ¬z. Unlike the steps above, the facts are kept for
+//! the whole proof. It cannot log RM, which exact search runs in no
+//! configuration, and refuses it with [`ProofError::Unsupported`]. Bounds
+//! and costs are in the caller's scale: the objective's.
 //!
 //! # Example
 //!
@@ -185,6 +190,27 @@ pub enum Variable {
         first_option: usize,
         second_option: usize,
     },
+    /// True when nodes `first` < `second`, which no edge of the instance
+    /// joins, take this pair of options. A proof introduces these when RII
+    /// joins the two nodes. Displayed as
+    /// `z{first}_{second}_{first_option}_{second_option}`.
+    Product {
+        first: NodeId,
+        second: NodeId,
+        first_option: usize,
+        second_option: usize,
+    },
+    /// True when the entry `options[0]`, `options[1]` of the node pair of
+    /// `eliminated` and `first` is true and `second` takes `options[2]`: the
+    /// three nodes take these options. A proof introduces these when RII
+    /// eliminates `eliminated` between `first` < `second`. Displayed as
+    /// `t{eliminated}_{first}_{second}_{a}_{b}_{c}`.
+    Triple {
+        eliminated: NodeId,
+        first: NodeId,
+        second: NodeId,
+        options: [usize; 3],
+    },
 }
 
 impl Display for Variable {
@@ -196,6 +222,29 @@ impl Display for Variable {
                 first_option,
                 second_option,
             } => write!(formatter, "y{}_{first_option}_{second_option}", edge.index()),
+            Self::Product {
+                first,
+                second,
+                first_option,
+                second_option,
+            } => write!(
+                formatter,
+                "z{}_{}_{first_option}_{second_option}",
+                first.index(),
+                second.index()
+            ),
+            Self::Triple {
+                eliminated,
+                first,
+                second,
+                options: [a, b, c],
+            } => write!(
+                formatter,
+                "t{}_{}_{}_{a}_{b}_{c}",
+                eliminated.index(),
+                first.index(),
+                second.index()
+            ),
         }
     }
 }
@@ -318,8 +367,6 @@ pub fn write_opb<C: ProofCost>(instance: &Instance<C>, out: impl Write) -> Resul
 /// A feature of the exact solver that proofs cannot log yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unsupported {
-    /// RII, the degree-two reduction, which [`Config::rii`] enables.
-    Rii,
     /// RM, the merge reduction. Exact search does not run it, and the log
     /// refuses it should that change.
     Rm,
@@ -328,7 +375,6 @@ pub enum Unsupported {
 impl Display for Unsupported {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         let reduction = match self {
-            Self::Rii => "RII",
             Self::Rm => "RM",
         };
         write!(formatter, "{reduction} needs red steps, which proofs do not log yet")
@@ -344,8 +390,7 @@ pub enum ProofError {
     /// The instance has `f64` costs, which are not exact. Nothing was
     /// written.
     InexactCosts,
-    /// The solve needed a step that proofs cannot log. Nothing was written
-    /// if the configuration asked for it, as [`Config::rii`] does.
+    /// The solve needed a step that proofs cannot log.
     Unsupported(Unsupported),
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
@@ -391,9 +436,9 @@ impl From<io::Error> for ProofError {
 ///
 /// Returns [`ProofError::InexactCosts`] for `f64` costs and
 /// [`ProofError::Solve`] for inputs that [`exact::solve`] refuses, both before
-/// writing anything. Returns [`ProofError::Unsupported`] if `config` enables
-/// RII, also before writing anything, and [`ProofError::Io`] if writing
-/// fails. After an error, discard what the writers hold.
+/// writing anything. Returns [`ProofError::Unsupported`] if the solve needs
+/// a step that proofs cannot log, and [`ProofError::Io`] if writing fails.
+/// After an error, discard what the writers hold.
 pub fn solve_exact<C: ProofCost>(
     instance: &Instance<C>,
     config: Config,
@@ -411,9 +456,6 @@ fn solve_with_proof(
     opb: impl Write,
     proof: impl Write,
 ) -> Result<Solved<i64>, ProofError> {
-    if config.rii {
-        return Err(ProofError::Unsupported(Unsupported::Rii));
-    }
     exact::validate(instance, inputs).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);
     encoding.write(opb)?;

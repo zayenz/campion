@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Solves each instance of a PBQP manifest with both proof-logging solvers and checks every proof with VeriPB.
+"""Solves each instance of a PBQP manifest with the proof-logging solvers and checks every proof with VeriPB.
 
 This is an opt-in Tier 2 check in docs/architecture.md. It runs `campion-bench` on the
 manifest, which fetches or generates each instance into target/bench-cache. Then, for each
@@ -43,8 +43,9 @@ from pathlib import Path
 
 CACHE = Path("target/bench-cache")
 PROOFS = Path("target/proofs")
-# The solvers that log proofs, by their names on the command line.
-ALGORITHMS = ["dfs-bab", "dfs-bab-wdeg-edac"]
+# The solvers that log proofs, by their names on the command line, each followed by
+# its variant with RII during search.
+ALGORITHMS = ["dfs-bab", "dfs-bab-rii", "dfs-bab-wdeg-edac", "dfs-bab-wdeg-edac-rii"]
 # The exit codes of `campion pbqp solve` that come with a result, and with a proof
 # in proof mode: a solution, an infeasible instance, or a stop without either.
 RESULT_EXITS = {0, 3, 4}
@@ -108,19 +109,19 @@ def check(
     logged = solve(binary, instance, algorithm, limit, ["--opb", str(opb), "--proof", str(proof)])
     if isinstance(plain, str) or isinstance(logged, str):
         error = plain if isinstance(plain, str) else logged
-        print(f"{'error':8} {name:24} {algorithm:18} {error}", flush=True)
+        print(f"{'error':8} {name:24} {algorithm:21} {error}", flush=True)
         return "error", True
     runs = f"{logged.status:10} {plain.nodes:>9} {logged.nodes:>9} {plain.seconds:>8.2f} {logged.seconds:>8.2f}"
     megabytes = proof.stat().st_size / 1e6
     if plain.status in FINISHED and logged.status in FINISHED and plain.nodes != logged.nodes:
         print(
-            f"{'error':8} {name:24} {algorithm:18} {runs} {megabytes:>8.1f} {'-':>8}  the node counts differ",
+            f"{'error':8} {name:24} {algorithm:21} {runs} {megabytes:>8.1f} {'-':>8}  the node counts differ",
             flush=True,
         )
         return "error", True
     verdict, seconds, last = verify(veripb, opb, proof, timeout)
     shown = conclusion(proof) if verdict == "accepted" else last
-    print(f"{verdict:8} {name:24} {algorithm:18} {runs} {megabytes:>8.1f} {seconds:>8.2f}  {shown}", flush=True)
+    print(f"{verdict:8} {name:24} {algorithm:21} {runs} {megabytes:>8.1f} {seconds:>8.2f}  {shown}", flush=True)
     fails = verdict == "rejected" or (verdict != "accepted" and logged.status in FINISHED)
     return verdict, fails
 
@@ -133,7 +134,7 @@ def main(binary: str, bench: str, veripb: str, manifest: str, timeout: str) -> i
     verdicts = Counter()
     failed = False
     print(
-        f"{'verdict':8} {'instance':24} {'solver':18} {'status':10} {'nodes':>9} {'proof':>9} "
+        f"{'verdict':8} {'instance':24} {'solver':21} {'status':10} {'nodes':>9} {'proof':>9} "
         f"{'solve s':>8} {'proof s':>8} {'proof MB':>8} {'veripb s':>8}  conclusion",
         flush=True,
     )

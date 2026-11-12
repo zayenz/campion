@@ -371,6 +371,43 @@ for the PBQP form.
   (*Inference*: it behaves the same). Hint lists for these `rup` steps are
   left to pbqp-055; hint-free RUP will be slow on large databases (pbqp-053,
   pbqp-104).
+- **Logged RII (pbqp-055).** The proof log uses the y-form t ⇔ y_ij ∧ x_k,
+  and a z_bc ⇔ x_jb ∧ x_kc only where {j, k} has no pair; if it has one, that
+  pair's literals serve as z. The facts are cached per (i, j, k) and reused
+  by every later elimination of the same triangle. They are the definitions,
+  Eq2 (Σ_c t = y_ij), Eq3 (Σ_b t = y_ik) and Eq4 (Σₐ t = z), all with hints.
+  One elimination adds, read before any is added: row a's at-most marginal
+  × r̂(a), Eq2 × (r̂(a) + R(y_ij)), Eq3 × R(y_ik) and Eq4 × M′(b, c). Here
+  M′ is the finite matrix cost less R(z_bc), and r̂(a) is the largest
+  M′ − R(y_ij) − R(y_ik) over a's triples, or 0. An entry at ∞ gets a
+  hinted RUP clause ¬P ∨ ¬z_bc. A later step that needs it as a support
+  hints it, and if r̂(a) would exceed R(x_ia) for a live a, it first takes
+  in the excess. Supports for a created edge come from its endpoints'
+  literal set. The log no longer deletes the previous solution's bound:
+  a core deletion is checked against the whole core, which took about
+  300 s once CELAR's t definitions were in core.
+- **Measured cost of logged RII (pbqp-055, M1 Max, VeriPB 3.0.2).** Under
+  the manifest's 10 s limit, `just proof-check` accepts all 52 proofs.
+  These rows compare each RII config against the same config without RII:
+
+  | Instance | Config | Proof MB | VeriPB s |
+  |---|---|---|---|
+  | example.wcsp | wdeg-edac → +rii | 3.4 → 24.4 | 0.20 → 0.84 |
+  | psa_crypto (compiler) | dfs-bab → +rii | 14.1 → 47.4 | 0.43 → 1.36 |
+  | generateSortTail (compiler) | dfs-bab → +rii | 0.7 → 30.2 | 0.03 → 1.01 |
+  | CELAR6-SUB0, stopped at 10 s | dfs-bab → +rii | 141.1 → 1282.5 | 99 → 406 |
+  | CELAR6-SUB0, stopped at 10 s | wdeg-edac → +rii | 2.1 → 1326.2 | 59 → 426 |
+
+  - Without proofs, both RII configs finish CELAR6-SUB0 in under a second.
+    With proofs they stop at 10 s: dfs-bab-rii after 115 of the 5701 nodes
+    it needs, so their proofs show only the root bound 0.
+  - Finished CELAR6-SUB0 runs, with no limit, do not fit in 600 s.
+    wdeg-edac-rii writes 1.71 GB in 13.1 s, and dfs-bab-rii writes 3.91 GB
+    in 36.9 s. VeriPB times out on both at 600 s, at 13.7 GB and 13.0 GB
+    RSS. A facts-only wdeg-edac-rii proof checked in 253 s.
+  - Most triangles recur: about 45 eliminations reuse each of CELAR's 144
+    triangles, so introducing the facts lazily would still need nearly
+    every triple.
 - **RM** is the same, except that missing (∞) tuples make i functionally
   determined by j, so the implications are RUP.
 - **Elimination is a lower-bound chain** (f ≥ f_reduced), not an `obju`

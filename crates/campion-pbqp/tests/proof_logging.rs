@@ -1,7 +1,8 @@
 //! Tier 1: the proofs of `proof::solve_exact`, replayed by a minimal checker
 //! on small generated instances that brute force can solve, with assumptions,
-//! negative costs and forbidden entries, under both branching modes. The
-//! checker must reject a proof whose removal step is mutated.
+//! negative costs and forbidden entries, under both branching modes and with
+//! RII, also over the edges it created. The checker must reject a proof
+//! whose removal step or triple definition is mutated.
 
 mod mutation;
 mod proof_check;
@@ -10,7 +11,7 @@ use campion_core::{Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{Branching, Config, Decision, Inputs, SolveError, Solved};
 use campion_pbqp::generators::{Uniform, uniform};
 use campion_pbqp::heuristic;
-use campion_pbqp::proof::{ProofError, Unsupported, solve_exact};
+use campion_pbqp::proof::{ProofError, solve_exact};
 use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_testkit::property_config;
 use proptest::prelude::*;
@@ -18,9 +19,16 @@ use std::iter;
 
 const FORBIDDEN: i64 = i64::MAX;
 
-/// Every exact configuration that proofs support, all but those with RII,
-/// which branch binarily, and d-way variants of two of them.
-const CONFIGS: [Config; 10] = [
+/// The exact configurations with RII.
+const RII_CONFIGS: [Config; 3] = [
+    Config::DFS_BAB_RII,
+    Config::DFS_BAB_WDEG_FDAC_RII,
+    Config::DFS_BAB_WDEG_EDAC_RII,
+];
+
+/// Every exact configuration, and d-way variants of two configurations
+/// without RII.
+const CONFIGS: [Config; 13] = [
     Config::DFS_BAB,
     Config::DFS_BAB_WDEG,
     Config::DFS_BAB_FDAC,
@@ -29,6 +37,9 @@ const CONFIGS: [Config; 10] = [
     Config::DFS_BAB_MAX_DEGREE,
     Config::DFS_BAB_WDEG_FDAC,
     Config::DFS_BAB_WDEG_EDAC,
+    Config::DFS_BAB_RII,
+    Config::DFS_BAB_WDEG_FDAC_RII,
+    Config::DFS_BAB_WDEG_EDAC_RII,
     d_way(Config::DFS_BAB),
     d_way(Config::DFS_BAB_WDEG_EDAC),
 ];
@@ -112,35 +123,106 @@ fn instances() -> impl Strategy<Value = (Instance<i64>, Vec<Decision>)> {
             let assumptions = prop::collection::vec(assumption, 0..=2);
             (Just(domains), node_costs, edges, assumptions)
         })
-        .prop_map(|(domains, node_costs, edges, assumptions)| {
-            let mut builder = Instance::builder();
-            let nodes: Vec<NodeId> = node_costs
-                .into_iter()
-                .map(|costs| builder.add_node(costs).unwrap())
-                .collect();
-            for (first, second, costs) in edges {
-                if first == second {
-                    continue;
+        .prop_map(|(domains, node_costs, edges, assumptions)| build(&domains, node_costs, edges, assumptions))
+}
+
+/// Uniform instances of 6 nodes with up to 3 options, half the edges and some
+/// forbidden entries, drawn by seed, with up to 2 assumptions. They are
+/// dense enough to need search and sparse enough that RII eliminates nodes
+/// at the root, during search and over the edges it created.
+fn rii_instances() -> impl Strategy<Value = (Instance<i64>, Vec<Decision>)> {
+    let parameters = Uniform {
+        nodes: 6,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 15,
+        max_magnitude: 9,
+    };
+    let assumption = (0..6_usize, 0..3_usize, any::<bool>());
+    (any::<u64>(), prop::collection::vec(assumption, 0..=2)).prop_map(move |(seed, assumptions)| {
+        let instance = uniform(&parameters, seed, |draw| draw).unwrap();
+        let assumptions = assumptions
+            .into_iter()
+            .map(|(node, option, assign)| {
+                let node = NodeId::new(node);
+                let option = option % instance.domain_size(node);
+                if assign {
+                    Decision::Assign { node, option }
+                } else {
+                    Decision::Remove { node, option }
                 }
-                let entries = domains[first] * domains[second];
-                let matrix = builder
-                    .add_matrix(domains[first], domains[second], costs[..entries].to_vec())
-                    .unwrap();
-                builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
+            })
+            .collect();
+        (instance, assumptions)
+    })
+}
+
+/// Builds an instance from its node costs and its edges, each as its two
+/// nodes and a prefix of `costs`, skipping loops, with `assumptions`, each as
+/// its node, an option that wraps around the domain, and whether it assigns.
+fn build(
+    domains: &[usize],
+    node_costs: Vec<Vec<i64>>,
+    edges: impl IntoIterator<Item = (usize, usize, Vec<i64>)>,
+    assumptions: Vec<(usize, usize, bool)>,
+) -> (Instance<i64>, Vec<Decision>) {
+    let mut builder = Instance::builder();
+    let nodes: Vec<NodeId> = node_costs
+        .into_iter()
+        .map(|costs| builder.add_node(costs).unwrap())
+        .collect();
+    for (first, second, costs) in edges {
+        if first == second {
+            continue;
+        }
+        let entries = domains[first] * domains[second];
+        let matrix = builder
+            .add_matrix(domains[first], domains[second], costs[..entries].to_vec())
+            .unwrap();
+        builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
+    }
+    let assumptions = assumptions
+        .into_iter()
+        .map(|(node, option, assign)| {
+            let (node, option) = (NodeId::new(node), option % domains[node]);
+            if assign {
+                Decision::Assign { node, option }
+            } else {
+                Decision::Remove { node, option }
             }
-            let assumptions = assumptions
-                .into_iter()
-                .map(|(node, option, assign)| {
-                    let (node, option) = (NodeId::new(node), option % domains[node]);
-                    if assign {
-                        Decision::Assign { node, option }
-                    } else {
-                        Decision::Remove { node, option }
-                    }
-                })
-                .collect();
-            (builder.build().unwrap(), assumptions)
         })
+        .collect();
+    (builder.build().unwrap(), assumptions)
+}
+
+/// Checks that the proof of each finished solve of `configs` proves the
+/// optimum under `assumptions`, which the solve finds, and is the same from
+/// run to run.
+fn check_finished(instance: &Instance<i64>, assumptions: &[Decision], configs: &[Config]) -> Result<(), TestCaseError> {
+    let optimum = optimum(instance, assumptions);
+    let inputs = Inputs {
+        assumptions: assumptions.to_vec(),
+        ..Inputs::default()
+    };
+    for &config in configs {
+        let (solved, opb, proof) = solve_logged(instance, config, &inputs);
+        let (lower, upper) = proof_check::check(&opb, &proof)
+            .map_err(|error| TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}")))?;
+
+        // A finished solve proves the optimum, or infeasibility as INF : INF.
+        let cost = solved
+            .report
+            .outcome
+            .solution()
+            .map(|solution| i128::from(solution.cost()));
+        prop_assert_eq!(cost, optimum.map(i128::from), "{:?}", config);
+        prop_assert_eq!((lower, upper), (cost, cost), "{:?}", config);
+
+        let (_, opb_again, proof_again) = solve_logged(instance, config, &inputs);
+        prop_assert_eq!(&opb, &opb_again);
+        prop_assert_eq!(&proof, &proof_again);
+    }
+    Ok(())
 }
 
 proptest! {
@@ -148,34 +230,27 @@ proptest! {
 
     #[test]
     fn every_proof_checks_and_bounds_the_optimum((instance, assumptions) in instances()) {
-        let optimum = optimum(&instance, &assumptions);
-        let inputs = Inputs { assumptions: assumptions.clone(), ..Inputs::default() };
-        for config in CONFIGS {
-            let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
-            let (lower, upper) = proof_check::check(&opb, &proof).map_err(|error| {
-                TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}"))
-            })?;
-
-            // A finished solve proves the optimum, or infeasibility as
-            // INF : INF.
-            let cost = solved.report.outcome.solution().map(|solution| i128::from(solution.cost()));
-            prop_assert_eq!(cost, optimum.map(i128::from), "{:?}", config);
-            prop_assert_eq!((lower, upper), (cost, cost), "{:?}", config);
-
-            let (_, opb_again, proof_again) = solve_logged(&instance, config, &inputs);
-            prop_assert_eq!(&opb, &opb_again);
-            prop_assert_eq!(&proof, &proof_again);
-        }
+        check_finished(&instance, &assumptions, &CONFIGS)?;
     }
 
     #[test]
-    fn a_stopped_solve_proves_no_more_than_it_reports((instance, assumptions) in instances(), nodes in 0..4_u64) {
+    fn every_rii_proof_checks_and_bounds_the_optimum((instance, assumptions) in rii_instances()) {
+        // Without the seed, more of the solve happens below the root.
+        let unseeded = RII_CONFIGS.map(|config| Config { seed: None, ..config });
+        check_finished(&instance, &assumptions, &unseeded)?;
+    }
+
+    #[test]
+    fn a_stopped_solve_proves_no_more_than_it_reports(
+        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+        nodes in 0..4_u64,
+    ) {
         let inputs = Inputs {
             assumptions,
             limits: Limits { nodes: Some(nodes), ..Limits::default() },
             ..Inputs::default()
         };
-        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB)] {
+        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB), Config::DFS_BAB_RII] {
             let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
             let (lower, upper) = proof_check::check(&opb, &proof).map_err(|error| {
                 TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}"))
@@ -187,12 +262,18 @@ proptest! {
             match outcome {
                 Outcome::Optimal(_) | Outcome::Infeasible => prop_assert_eq!(lower, upper, "{:?}", config),
                 Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
-                    // The root's bound, or the offset before the root.
-                    let root = solved.certificate.as_ref().map_or(0, |certificate| certificate.bound());
-                    let expected = i128::from(root) + i128::from(instance.offset());
-                    prop_assert_eq!(lower, Some(expected), "{:?}", config);
+                    // The root's bound, or the offset before the root. RII
+                    // at the root leaves no certificate, but the proof
+                    // still proves the root's bound.
+                    let offset = i128::from(instance.offset());
+                    let lower = lower.expect("a stopped solve proves a finite lower bound");
+                    match &solved.certificate {
+                        Some(certificate) => prop_assert_eq!(lower, i128::from(certificate.bound()) + offset, "{:?}", config),
+                        None if config.rii => prop_assert!(offset <= lower, "{:?}: {} below the offset", config, lower),
+                        None => prop_assert_eq!(lower, offset, "{:?}", config),
+                    }
                     if let Some(reported) = lower_bound {
-                        prop_assert!(expected <= i128::from(*reported), "{:?}: {} above {}", config, expected, reported);
+                        prop_assert!(lower <= i128::from(*reported), "{:?}: {} above {}", config, lower, reported);
                     }
                 }
             }
@@ -231,7 +312,7 @@ fn proofs_of_searches_that_prune_branches_check() {
     for seed in 0..20 {
         let instance = pruning_instance(seed);
         let optimum = optimum(&instance, &[]).map(i128::from);
-        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB)] {
+        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB), Config::DFS_BAB_RII] {
             let config = Config { seed: None, ..config };
             let (_, opb, proof) = solve_logged(&instance, config, &Inputs::default());
 
@@ -324,6 +405,56 @@ fn pruning_instance(seed: u64) -> Instance<i64> {
         max_magnitude: 9,
     };
     uniform(&parameters, seed, |draw| draw).unwrap()
+}
+
+/// An instance and an assumption on which [`Config::DFS_BAB_RII`] without the
+/// seed eliminates nodes over edges that RII created, during search, where
+/// an entry at ∞ between live options rests on the clause of an earlier
+/// entry, in either neighbour's set, and an option loses its support on a
+/// created edge.
+fn chained_rii() -> (Instance<i64>, Vec<Decision>, Config) {
+    let parameters = Uniform {
+        nodes: 6,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 15,
+        max_magnitude: 9,
+    };
+    let instance = uniform(&parameters, 163, |draw| draw).unwrap();
+    let assumption = Decision::Remove {
+        node: NodeId::new(2),
+        option: 2,
+    };
+    let config = Config {
+        seed: None,
+        ..Config::DFS_BAB_RII
+    };
+    (instance, vec![assumption], config)
+}
+
+#[test]
+fn a_chained_rii_entry_death_checks() {
+    let (instance, assumptions, config) = chained_rii();
+
+    check_finished(&instance, &assumptions, &[config]).unwrap();
+}
+
+#[test]
+fn the_checker_rejects_a_mutated_triple_definition() {
+    let (instance, assumptions, config) = chained_rii();
+    let inputs = Inputs {
+        assumptions,
+        ..Inputs::default()
+    };
+    let (_, opb, proof) = solve_logged(&instance, config, &inputs);
+    proof_check::check(&opb, &proof).unwrap();
+
+    // Mapping t to 1 in its first definition, ¬t ∨ y, leaves y unproved.
+    let definition = proof.lines().find(|line| line.starts_with("red 1 ~t")).unwrap();
+    let mutated = proof.replacen(definition, &definition.replace("-> 0 ;", "-> 1 ;"), 1);
+
+    let error = proof_check::check(&opb, &mutated).unwrap_err();
+    assert!(error.contains("does not follow under the witness"), "{error}");
 }
 
 #[test]
@@ -460,29 +591,6 @@ fn f64_costs_are_refused_before_writing() {
 
     assert!(matches!(result, Err(ProofError::InexactCosts)), "{result:?}");
     assert!(opb.is_empty() && proof.is_empty());
-}
-
-#[test]
-fn rii_is_refused_before_writing() {
-    let (mut opb, mut proof) = (Vec::new(), Vec::new());
-
-    let result = solve_exact(
-        &two_nodes(),
-        Config::DFS_BAB_RII,
-        &Inputs::default(),
-        &mut opb,
-        &mut proof,
-    );
-
-    assert!(
-        matches!(result, Err(ProofError::Unsupported(Unsupported::Rii))),
-        "{result:?}"
-    );
-    assert!(opb.is_empty() && proof.is_empty());
-    assert_eq!(
-        ProofError::Unsupported(Unsupported::Rii).to_string(),
-        "RII needs red steps, which proofs do not log yet"
-    );
 }
 
 #[test]

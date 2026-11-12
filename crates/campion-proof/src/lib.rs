@@ -164,6 +164,11 @@ impl ConstraintId {
     pub const fn new(number: u64) -> Self {
         Self(number)
     }
+
+    /// Returns the constraint's number, counting from 1.
+    pub const fn number(self) -> u64 {
+        self.0
+    }
 }
 
 impl Display for ConstraintId {

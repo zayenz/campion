@@ -5,9 +5,10 @@
 //! at its cost, and reject one that logs an infeasible assignment. It must
 //! accept every proof that `proof::solve_exact` writes for the fixtures, for
 //! seeded generated instances, with and without assumptions, under both
-//! branching modes and node limits, for an instance that search proves
-//! infeasible, and for clause pairs that a proof introduces before its
-//! normalisation step and at a cost move. A finished solve's proof must
+//! branching modes, with RII and under node limits, for RII over the edges
+//! it created, for an instance that search proves infeasible, and for
+//! clause pairs that a proof introduces before its normalisation step and at
+//! a cost move. A finished solve's proof must
 //! prove its result, and a proof
 //! with a mutated removal step must fail. At the ends of the i64 cost range,
 //! VeriPB must accept proofs whose `pol` sums leave i64 and reject one whose
@@ -201,8 +202,8 @@ fn veripb_accepts_the_optimum_and_rejects_an_infeasible_assignment() {
     assert!(rejections > 0, "no instance had an infeasible assignment");
 }
 
-/// The exact configurations that proofs support, all but those with RII.
-const CONFIGS: [Config; 8] = [
+/// Every exact configuration.
+const CONFIGS: [Config; 11] = [
     Config::DFS_BAB,
     Config::DFS_BAB_WDEG,
     Config::DFS_BAB_FDAC,
@@ -211,6 +212,9 @@ const CONFIGS: [Config; 8] = [
     Config::DFS_BAB_MAX_DEGREE,
     Config::DFS_BAB_WDEG_FDAC,
     Config::DFS_BAB_WDEG_EDAC,
+    Config::DFS_BAB_RII,
+    Config::DFS_BAB_WDEG_FDAC_RII,
+    Config::DFS_BAB_WDEG_EDAC_RII,
 ];
 
 /// The bounds that VeriPB verified, as it prints them, `INF` included.
@@ -290,6 +294,8 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_the_fixtures() {
         for (config_name, config) in [
             ("dfs-bab", Config::DFS_BAB),
             ("dfs-bab-wdeg-edac", Config::DFS_BAB_WDEG_EDAC),
+            ("dfs-bab-rii", Config::DFS_BAB_RII),
+            ("dfs-bab-wdeg-edac-rii", Config::DFS_BAB_WDEG_EDAC_RII),
         ] {
             let free = Inputs::default();
             assert_proof_accepted(
@@ -325,10 +331,15 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_generated_instances() {
     for seed in 0..200_u64 {
         let instance = uniform(&parameters, seed, |draw| draw).unwrap();
         let config = CONFIGS[seed as usize % CONFIGS.len()];
-        // Odd seeds branch d-way. Every third solve runs without the RN
-        // seed, so the root has no upper bound to prune with, every fifth
-        // under an assumption, and every seventh stops after three nodes.
-        let config = if seed % 2 == 1 { d_way(config) } else { config };
+        // Odd seeds branch d-way, unless the configuration runs RII, which
+        // branches binarily. Every third solve runs without the RN seed, so
+        // the root has no upper bound to prune with, every fifth under an
+        // assumption, and every seventh stops after three nodes.
+        let config = if seed % 2 == 1 && !config.rii {
+            d_way(config)
+        } else {
+            config
+        };
         let config = if seed % 3 == 0 {
             Config { seed: None, ..config }
         } else {
@@ -360,6 +371,35 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_generated_instances() {
             &inputs,
         );
     }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_a_proof_of_rii_over_created_edges() {
+    // Under the assumption, RII eliminates nodes over edges that it created,
+    // where an entry at ∞ between live options rests on the clause of an
+    // earlier entry.
+    let parameters = Uniform {
+        nodes: 6,
+        max_options: 3,
+        edge_percent: 50,
+        forbidden_percent: 15,
+        max_magnitude: 9,
+    };
+    let instance = uniform(&parameters, 163, |draw| draw).unwrap();
+    let inputs = Inputs {
+        assumptions: vec![Decision::Remove {
+            node: NodeId::new(2),
+            option: 2,
+        }],
+        ..Inputs::default()
+    };
+    let config = Config {
+        seed: None,
+        ..Config::DFS_BAB_RII
+    };
+    let directory = directory("veripb-chained-rii");
+    assert_proof_accepted(&veripb(), &directory, "chained", &instance, config, &inputs);
 }
 
 #[test]

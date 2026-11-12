@@ -279,7 +279,7 @@ One changelog has a section per family.
   solve times of both. `just veripb` installs the pinned VeriPB into
   `target/tools` and checks the OPB encodings of the PBQP fixtures and
   campion-proof's hand-written proofs with it. `just proof-check` solves a
-  manifest's PBQP instances with both proof-logging solvers, by default
+  manifest's PBQP instances with the four proof-logging solvers, by default
   `benchmarks/pbqp-proof.toml`, with and without proof mode, and reports the
   solve times, proof sizes and VeriPB times, and the proofs that VeriPB
   accepts, rejects or times out on.
@@ -346,8 +346,11 @@ One changelog has a section per family.
   root: a RUP clause for each removal by the bound and each search node that
   fails, completes or closes. A finished solve proves optimality or
   infeasibility; a stopped one proves the root's lower bound and the last
-  solution's cost. RII and RM need red steps, so proof mode refuses them with
-  a typed error.
+  solution's cost. RII is logged with `red` steps: each elimination of a
+  node between two neighbours defines a triple literal for each option
+  triple, kept with its facts for the whole proof, and its multiples carry
+  the created edge's costs into the bound. RM needs steps of its own, so
+  proof mode refuses it with a typed error; exact search does not run it.
 
 ## Relation to vallmo
 

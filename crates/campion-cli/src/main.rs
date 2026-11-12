@@ -126,9 +126,10 @@ struct SolveArgs {
     instance: PathBuf,
 
     /// The algorithm to run, by default `dfs-bab-wdeg-edac`: depth-first
-    /// branch and bound with dom/wdeg ordering and EDAC. Both branch-and-bound
-    /// solvers and brute force prove optimality, and the RN heuristics find a
-    /// solution fast without proving it optimal
+    /// branch and bound with dom/wdeg ordering and EDAC. The branch-and-bound
+    /// solvers, of which the `-rii` ones also run RII during search, and
+    /// brute force prove optimality, and the RN heuristics find a solution
+    /// fast without proving it optimal
     #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
     algorithm: PbqpAlgorithm,
 
@@ -142,8 +143,8 @@ struct SolveArgs {
 
     /// Write a VeriPB proof of the result's bounds, with `--opb`. The proof
     /// logs every solution found and the search. A finished solve proves its
-    /// result; a stopped one proves the root's lower bound. Only `dfs-bab`
-    /// and `dfs-bab-wdeg-edac` write proofs.
+    /// result; a stopped one proves the root's lower bound. Only the
+    /// `dfs-bab` algorithms write proofs.
     /// Both files are removed if the solve fails
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,
@@ -363,6 +364,8 @@ enum PbqpAlgorithm {
     RnEarlyRatio,
     DfsBab,
     DfsBabWdegEdac,
+    DfsBabRii,
+    DfsBabWdegEdacRii,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -485,11 +488,10 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         let exact = match args.algorithm {
             PbqpAlgorithm::DfsBab => Exact::<i64>::DFS_BAB,
             PbqpAlgorithm::DfsBabWdegEdac => Exact::<i64>::DFS_BAB_WDEG_EDAC,
+            PbqpAlgorithm::DfsBabRii => Exact::<i64>::DFS_BAB_RII,
+            PbqpAlgorithm::DfsBabWdegEdacRii => Exact::<i64>::DFS_BAB_WDEG_EDAC_RII,
             _ => Cli::command()
-                .error(
-                    ErrorKind::ArgumentConflict,
-                    "only dfs-bab and dfs-bab-wdeg-edac write proofs",
-                )
+                .error(ErrorKind::ArgumentConflict, "only the dfs-bab algorithms write proofs")
                 .exit(),
         };
         return solve_with_limits(&ProvedExact::new(exact, opb, proof), instance, limits, json);
@@ -501,6 +503,10 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         PbqpAlgorithm::RnEarlyRatio => solve_with_limits(&Heuristic::<i64>::RN_EARLY_RATIO, instance, limits, json),
         PbqpAlgorithm::DfsBab => solve_with_limits(&Exact::<i64>::DFS_BAB, instance, limits, json),
         PbqpAlgorithm::DfsBabWdegEdac => solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC, instance, limits, json),
+        PbqpAlgorithm::DfsBabRii => solve_with_limits(&Exact::<i64>::DFS_BAB_RII, instance, limits, json),
+        PbqpAlgorithm::DfsBabWdegEdacRii => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, instance, limits, json)
+        }
     }
 }
 

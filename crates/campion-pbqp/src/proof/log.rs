@@ -16,10 +16,10 @@
 //!   objective minus D, kept while D and S stay the same.
 //!
 //! Each D is clean: no variable that the node's decisions P leave unassigned
-//! has a negative residual. Only a removed option, or a `y` of one, can go
-//! negative, so the `pol` of each D also takes in cancellations, multiples of
-//! the marginals, exactly-ones and removal clauses that set it false, which
-//! [`residuals`] tracks. Then C alone conflicts when c₀ reaches the top, and
+//! has a negative residual. Only a removed option, a `y` of one, or a
+//! literal whose entry a created edge forbids can go negative, so the `pol`
+//! of each D also takes in cancellations, multiples of the marginals,
+//! exactly-ones and clauses that set it false, which [`residuals`] tracks. Then C alone conflicts when c₀ reaches the top, and
 //! sets false every live option that c₀ plus its residual prices at the top.
 //! The root's D proves the root bound. Each step is a RUP whose hints name
 //! the constraints that propagate it, so VeriPB propagates over few:
@@ -27,9 +27,13 @@
 //! - a removal by the bound, ¬P ∨ ¬x with C as its hint, a unit at the root;
 //! - a removal by an ∞ support, ¬P ∨ ¬x, a unit at the root, from the
 //!   option's `at_least` marginal and, for each partner, its `at_most`
-//!   marginal and why the partner is false, or, in a clause pair, from the
-//!   clause of each forbidden partner, why each other partner is false and
-//!   the partner node's `at_least` exactly-one;
+//!   marginal and why the partner is false, or, for a live partner on a
+//!   created edge, the clause of their entry, or, in a clause pair of the
+//!   instance, from the clause of each forbidden partner, why each other
+//!   partner is false and the partner node's `at_least` exactly-one;
+//! - an entry that a created edge forbids between live options, ¬P ∨ ¬z, a
+//!   unit at the root, from the triangle fact that z needs a triple, and why
+//!   each triple is false;
 //! - a node that fails, ¬P, from C when c₀ reached the top, or from the
 //!   wiped-out node's `at_least` exactly-one and why each of its options is
 //!   false;
@@ -43,6 +47,17 @@
 //! them for the rest of the proof: before D₀ if D₀ subtracts the pair's
 //! excess over its shift, and otherwise at the first move on the pair, so
 //! every move and cancellation finds them.
+//!
+//! RII eliminates a node i between its neighbours j < k into a created edge,
+//! which [`literals`] maps to the literal set of {j, k}: their pair of the
+//! instance, or a z-set of new literals if they had none. [`triangle`]
+//! derives the facts of i, j and k the first time an elimination needs them,
+//! and keeps them for the whole proof. D takes in multiples of the facts, by
+//! [`State::take_in_created_edge`], that leave the residuals of z at the created
+//! edge's costs, so that later moves on the edge are moves on its set, and
+//! each entry at ∞ gets its clause, which the node keeps like its removal
+//! clauses. A logged solution fixes every new literal through its definition
+//! in the core.
 //!
 //! The root's own ¬P is the empty clause, which ends the proof. Removals for
 //! other reasons need no step below the root, since a decision's literal or
@@ -66,19 +81,24 @@ use campion_proof::{Bound, Conclusion, ConstraintId, Literal, Pol, ProofWriter};
 
 use super::encoding::{Encoding, Equality, Layout, shift};
 use super::{ProofError, Unsupported, Variable};
-use crate::model::{Assignment, NodeId};
+use crate::model::{Assignment, Matrix, NodeId};
 use crate::search::Decision;
 use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
 use crate::working::{
-    CostMove, EdgeEvidence, EliminationRule, Event, EventKind, Explanation, GraphEdge, Observer, Side, Support,
+    Adjacent, CostMove, EdgeEvidence, EliminationRule, Event, EventKind, Explanation, GraphEdge, Observer, Side,
+    Support,
 };
 use introduction::Introduced;
+use literals::{LiteralSets, Oriented};
 use residuals::{Death, Deaths, Residuals, Trail};
 use search::{Frame, Held, Scope, refutation};
+use triangle::{Roles, Triangle};
 
 mod introduction;
+mod literals;
 mod residuals;
 mod search;
+mod triangle;
 
 /// The proof log of one solve, shared by reference between the search graph's
 /// kernel, as its [`Observer`], and the search, as its [`SearchObserver`].
@@ -173,8 +193,13 @@ struct State<'a, W: Write> {
     /// D₀, objective minus the normalised costs ≥ offset, which every other
     /// step builds on and the log never deletes.
     normalisation: ConstraintId,
-    /// The clause pairs whose marginals the proof introduced.
+    /// The literal sets of the node pairs that steps name.
+    sets: LiteralSets,
+    /// What the proof introduced or derived for the literal sets.
     introduced: Introduced,
+    /// The facts of every triangle that RII eliminated a node of, by its
+    /// nodes i, j and k.
+    triangles: BTreeMap<[NodeId; 3], Triangle>,
     solution: Option<LoggedSolution>,
     /// The moves since the propagating node's D was derived.
     moves: Moves,
@@ -207,8 +232,9 @@ impl<'a, W: Write> State<'a, W> {
             .iter()
             .map(|node| i128::from(shift(instance.vector(node.original_costs()))))
             .collect();
+        let sets = LiteralSets::new(encoding);
         let mut introduced = Introduced::new(encoding);
-        let normalisation = write_normalisation(&mut proof, encoding, &node_shifts, &mut introduced)?;
+        let normalisation = write_normalisation(&mut proof, encoding, &node_shifts, &sets, &mut introduced)?;
         let mut trail = Trail::default();
         let mut deaths = Deaths::new(encoding);
         for (node, option, unit) in encoding.layout.forbidden_units() {
@@ -219,7 +245,9 @@ impl<'a, W: Write> State<'a, W> {
             proof,
             offset: i128::from(instance.offset()),
             normalisation,
+            sets,
             introduced,
+            triangles: BTreeMap::new(),
             solution: None,
             moves: Moves::default(),
             residuals: Residuals::new(encoding, &node_shifts),
@@ -246,14 +274,12 @@ impl<'a, W: Write> State<'a, W> {
     fn observe_kernel(&mut self, event: Event<'_, i64>) -> Result<(), ProofError> {
         match event.kind {
             EventKind::CostMoved(cost_move) => {
-                let (multiplied, amount) = Multiplied::of(cost_move);
+                let (multiplied, amount) = self.multiplied(cost_move);
                 if let (Phase::Root { constant }, Multiplied::ExactlyOne { .. }) = (&mut self.phase, multiplied) {
                     *constant += amount;
                 }
-                if let Multiplied::Marginal { pair, .. } = multiplied
-                    && self.introduced.is_missing(self.encoding, pair)
-                {
-                    self.introduced.introduce(&mut self.proof, self.encoding, pair)?;
+                if let Multiplied::Marginal { set, .. } = multiplied {
+                    self.ensure_introduced(set)?;
                 }
                 self.moves.add(multiplied, amount);
                 self.residuals.record(multiplied, amount, &mut self.trail);
@@ -271,9 +297,16 @@ impl<'a, W: Write> State<'a, W> {
                 }
                 self.log_removal(node, option, &explanation, constant.plus(unary))?;
             }
-            EventKind::NodeEliminated { elimination, .. } => match elimination.rule {
+            EventKind::NodeEliminated {
+                elimination, produced, ..
+            } => match elimination.rule {
                 EliminationRule::DegreeZero | EliminationRule::DegreeOne { .. } => {}
-                EliminationRule::DegreeTwo { .. } => return Err(ProofError::Unsupported(Unsupported::Rii)),
+                EliminationRule::DegreeTwo {
+                    used, produced: edge, ..
+                } => {
+                    let matrix = produced.iter().next().expect("RII creates one edge").matrix;
+                    self.log_degree_two(elimination.node, used, edge, matrix)?;
+                }
                 EliminationRule::Merge { .. } => return Err(ProofError::Unsupported(Unsupported::Rm)),
                 EliminationRule::LateDecision { .. } | EliminationRule::EarlyDecision { .. } => {
                     unreachable!("exact search runs no RN step")
@@ -281,10 +314,295 @@ impl<'a, W: Write> State<'a, W> {
             },
             // Only RII and RM create edges, and the elimination that each
             // creation belongs to follows it before any move, so the log
-            // refuses it there.
+            // maps it, or refuses RM, there.
             EventKind::EdgeCreated { .. } | EventKind::EdgeDisconnected { .. } | EventKind::HistoryDropped { .. } => {}
         }
         Ok(())
+    }
+
+    /// Logs RII's elimination of `node` over `used` into the created `edge`
+    /// with costs `matrix`: the triangle's facts unless an earlier
+    /// elimination derived them, the clause of every entry that the matrix
+    /// forbids, and the multiples of the facts that take the matrix into D.
+    fn log_degree_two(
+        &mut self,
+        node: NodeId,
+        used: [Adjacent; 2],
+        edge: GraphEdge,
+        matrix: &Matrix<i64>,
+    ) -> io::Result<()> {
+        let roles = self.roles(node, used, edge)?;
+        let triangle = self.triangle(roles)?;
+        let result = self.take_in_created_edge(&triangle, matrix);
+        self.triangles.insert(roles.nodes, triangle);
+        result
+    }
+
+    /// Takes the created edge of `triangle`'s elimination, with costs
+    /// `matrix`, into the pending moves of D, as the [module
+    /// documentation](self) describes.
+    ///
+    /// D is first made clean. For an option a of i, r̂(a) is the largest
+    /// M′(b, c) − R(y_ij(a, b)) − R(y_ik(a, c)) over the triples with an M′,
+    /// or 0. D then takes row a's `at_most` marginal in {i, j} times r̂(a),
+    /// Eq2(a, b) times r̂(a) + R(y_ij(a, b)), Eq3(a, c) times R(y_ik(a, c))
+    /// and Eq4(b, c) times M′(b, c), all read before any is added. That
+    /// empties the residuals of the triples' `y`, leaves each triple literal
+    /// a non-negative one, and raises each z_bc's to the matrix's cost.
+    fn take_in_created_edge(&mut self, triangle: &Triangle, matrix: &Matrix<i64>) -> io::Result<()> {
+        let cancellations = self
+            .residuals
+            .cancellations(self.moves.touched(), &self.deaths, &mut self.trail);
+        for (multiplied, amount) in cancellations {
+            self.moves.add(multiplied, amount);
+        }
+        let surpluses = self.surpluses(triangle, matrix)?;
+        self.raise_dead_entries(triangle, &surpluses);
+        let roles = triangle.roles;
+        let i = roles.nodes[0];
+        let [di, dj, dk] = triangle.sizes;
+        let entry = |set: usize, entry| {
+            self.residuals
+                .entry(set, entry)
+                .expect("a triple's entries have literals")
+        };
+        let mut raises = vec![0; di];
+        for triple @ [a, b, c] in triangle.triples() {
+            if let Some(surplus) = surpluses[b * dk + c] {
+                let raise = surplus
+                    - entry(roles.to_first.set, roles.to_first.entry(a, b))
+                    - entry(roles.to_second.set, roles.to_second.entry(a, c));
+                raises[triple[0]] = raises[triple[0]].max(raise);
+            }
+        }
+        let mut terms = Vec::new();
+        let mut entries = Vec::new();
+        for (a, &raise) in raises.iter().enumerate() {
+            debug_assert!(
+                self.deaths.get(i, a).is_some() || raise <= self.residuals.option(i, a),
+                "r̂ keeps a live option's residual non-negative"
+            );
+            for b in (0..dj).filter(|&b| triangle.eq2(a, b).is_some()) {
+                let (set, at) = (roles.to_first.set, roles.to_first.entry(a, b));
+                let residual = entry(set, at);
+                terms.push((triangle.eq2(a, b), raise + residual));
+                entries.push((set, at, -residual - raise));
+            }
+            for c in (0..dk).filter(|&c| triangle.eq3(a, c).is_some()) {
+                let (set, at) = (roles.to_second.set, roles.to_second.entry(a, c));
+                let residual = entry(set, at);
+                terms.push((triangle.eq3(a, c), residual));
+                entries.push((set, at, -residual));
+            }
+        }
+        for (b, c) in (0..dj).flat_map(|b| (0..dk).map(move |c| (b, c))) {
+            if let Some(surplus) = surpluses[b * dk + c] {
+                terms.push((triangle.eq4(b, c), surplus));
+                entries.push((roles.between, (b, c), surplus));
+            }
+        }
+        for (a, &raise) in raises.iter().enumerate() {
+            let row = Multiplied::Marginal {
+                set: roles.to_first.set,
+                side: roles.to_first.own_side(),
+                option: a,
+            };
+            self.moves.add(row, -raise);
+            self.residuals.record(row, -raise, &mut self.trail);
+        }
+        for (set, at, amount) in entries {
+            self.residuals.raise_entry(set, at, amount, &mut self.trail);
+        }
+        for (id, amount) in terms {
+            let id = id.expect("each term's fact exists");
+            self.moves.add(Multiplied::Constraint { id }, amount);
+        }
+        Ok(())
+    }
+
+    /// Returns M′(b, c) by b·dₖ + c for live options b of j and c of k whose
+    /// z_bc exists and costs finitely in `matrix`: the cost less the residual
+    /// of z_bc, `None` otherwise. Writes the clause ¬P ∨ ¬z_bc of each entry
+    /// at ∞ that no earlier step set false.
+    fn surpluses(&mut self, triangle: &Triangle, matrix: &Matrix<i64>) -> io::Result<Vec<Option<i128>>> {
+        let roles = triangle.roles;
+        let [_, j, k] = roles.nodes;
+        let [_, dj, dk] = triangle.sizes;
+        let between = self.sets.get(self.encoding, roles.between);
+        let mut surpluses = vec![None; dj * dk];
+        for (b, c) in (0..dj).flat_map(|b| (0..dk).map(move |c| (b, c))) {
+            let Some(residual) = self.residuals.entry(roles.between, (b, c)) else {
+                continue;
+            };
+            if self.deaths.get(j, b).is_some() || self.deaths.get(k, c).is_some() {
+                continue;
+            }
+            let cost = matrix.cost(b, c);
+            if !cost.is_infinite() {
+                let surplus = i128::from(cost) - residual;
+                debug_assert!(surplus >= 0, "the matrix's cost is at least the residual of z");
+                surpluses[b * dk + c] = Some(surplus);
+            } else if self.deaths.entry(roles.between, (b, c)).is_none() {
+                let hints = self.entry_death_hints(triangle, [b, c]);
+                let variable = between.entry(b, c).expect("the entry has a literal");
+                let clause = self.log_clause(Some(Literal::negative(variable)), hints)?;
+                self.deaths.record_entry(roles.between, (b, c), clause, &mut self.trail);
+            }
+        }
+        Ok(surpluses)
+    }
+
+    /// Raises the residuals that would let r̂(a) exceed R(x_ia) for a live
+    /// option a of i, by the clauses that set them false.
+    ///
+    /// For a live a, the kernel's costs bound M′(b, c) by R(x_ia) plus the
+    /// residuals of y_ij(a, b) and y_ik(a, c), unless one of them is at ∞
+    /// through an earlier RII's clause, which then takes in the excess.
+    fn raise_dead_entries(&mut self, triangle: &Triangle, surpluses: &[Option<i128>]) {
+        let roles = triangle.roles;
+        let i = roles.nodes[0];
+        let dk = triangle.sizes[2];
+        for [a, b, c] in triangle.triples().filter(|&[a, ..]| self.deaths.get(i, a).is_none()) {
+            let Some(surplus) = surpluses[b * dk + c] else {
+                continue;
+            };
+            let first = (roles.to_first.set, roles.to_first.entry(a, b));
+            let second = (roles.to_second.set, roles.to_second.entry(a, c));
+            let residual = |(set, entry)| {
+                self.residuals
+                    .entry(set, entry)
+                    .expect("a triple's entries have literals")
+            };
+            let excess = surplus - residual(first) - residual(second) - self.residuals.option(i, a);
+            if excess <= 0 {
+                continue;
+            }
+            let ((set, entry), id) = [first, second]
+                .into_iter()
+                .find_map(|(set, entry)| Some(((set, entry), self.deaths.entry(set, entry)?)))
+                .expect("a live option's triple at ∞ has a literal that an earlier RII set false");
+            self.residuals.raise_entry(set, entry, excess, &mut self.trail);
+            self.moves.add(Multiplied::Constraint { id }, excess);
+        }
+    }
+
+    /// Returns the hints of the clause ¬P ∨ ¬z_bc for live options b of j and
+    /// c of k whose entry the matrix of `triangle`'s elimination forbids:
+    /// Eq4(b, c), and for each triple (a, b, c) why it is false: F1, row a's
+    /// implication of x_ia and why x_ia is false for a removed a, or else F1
+    /// or F4 and the clause that set y_ij(a, b) or y_ik(a, c) false.
+    fn entry_death_hints(&self, triangle: &Triangle, [b, c]: [usize; 2]) -> Vec<ConstraintId> {
+        let roles = triangle.roles;
+        let i = roles.nodes[0];
+        let layout = &self.encoding.layout;
+        let mut hints = vec![triangle.eq4(b, c).expect("the entry has a literal")];
+        for a in (0..triangle.sizes[0]).filter(|&a| triangle.contains([a, b, c])) {
+            let triple = [a, b, c];
+            let (to_first, to_second) = (roles.to_first.entry(a, b), roles.to_second.entry(a, c));
+            if let Some(death) = self.deaths.get(i, a) {
+                let (row, col) = to_first;
+                let side = roles.to_first.own_side();
+                hints.push(triangle.to_first(triple));
+                hints.push(self.introduced.implication(layout, roles.to_first.set, row, col, side));
+                hints.extend(death.reason(layout));
+            } else if let Some(clause) = self.deaths.entry(roles.to_first.set, to_first) {
+                hints.extend([triangle.to_first(triple), clause]);
+            } else {
+                let clause = self
+                    .deaths
+                    .entry(roles.to_second.set, to_second)
+                    .expect("a live option's triple at ∞ has a literal that an earlier RII set false");
+                hints.extend([triangle.to_second(triple), clause]);
+            }
+        }
+        hints
+    }
+
+    /// Returns the roles of RII's elimination of `node` over `used`, with the
+    /// lower neighbour first, into the created edge `produced`. Maps the
+    /// created edge to the set of the neighbours, which it adds if they have
+    /// none, and introduces the three sets.
+    fn roles(&mut self, node: NodeId, used: [Adjacent; 2], produced: GraphEdge) -> io::Result<Roles> {
+        let [to_first, to_second] = used;
+        let (first, second) = (to_first.neighbour, to_second.neighbour);
+        let (between, is_new) = self.sets.between(first, second);
+        if is_new {
+            self.residuals.add_product(&self.sets.get(self.encoding, between));
+        }
+        self.sets.map_created(produced, between);
+        let oriented = |sets: &LiteralSets, adjacent: Adjacent| Oriented {
+            set: sets.of_edge(adjacent.edge),
+            is_swapped: node > adjacent.neighbour,
+        };
+        let roles = Roles {
+            nodes: [node, first, second],
+            to_first: oriented(&self.sets, to_first),
+            to_second: oriented(&self.sets, to_second),
+            between,
+        };
+        for set in [roles.to_first.set, roles.to_second.set, between] {
+            self.ensure_introduced(set)?;
+        }
+        Ok(roles)
+    }
+
+    /// Returns the facts of the triangle of `roles`, which it derives unless
+    /// an earlier elimination did. The caller puts them back.
+    fn triangle(&mut self, roles: Roles) -> io::Result<Triangle> {
+        if let Some(triangle) = self.triangles.remove(&roles.nodes) {
+            return Ok(triangle);
+        }
+        let mut context = triangle::Context {
+            proof: &mut self.proof,
+            encoding: self.encoding,
+            sets: &self.sets,
+            introduced: &mut self.introduced,
+        };
+        triangle::derive(&mut context, roles)
+    }
+
+    /// Introduces the literals and marginals of `set` unless the model or the
+    /// proof has them.
+    fn ensure_introduced(&mut self, set: usize) -> io::Result<()> {
+        let literals = self.sets.get(self.encoding, set);
+        if self.introduced.is_missing(set, &literals) {
+            self.introduced
+                .introduce(&mut self.proof, self.encoding, set, &literals)?;
+        }
+        Ok(())
+    }
+
+    /// Returns the constraint that `cost_move` multiplies and by how much:
+    /// the amount moved into c₀, or the change of a Δ.
+    fn multiplied(&self, cost_move: CostMove<i64>) -> (Multiplied, i128) {
+        let marginal = |edge: GraphEdge, side, option| {
+            let side = match side {
+                Side::First => 0,
+                Side::Second => 1,
+            };
+            Multiplied::Marginal {
+                set: self.sets.of_edge(edge),
+                side,
+                option,
+            }
+        };
+        match cost_move {
+            CostMove::UnaryProjected { node, amount } => {
+                (Multiplied::ExactlyOne { node: node.index() }, i128::from(amount))
+            }
+            CostMove::EdgeProjected {
+                edge,
+                side,
+                option,
+                amount,
+            } => (marginal(edge, side, option), i128::from(amount)),
+            CostMove::EdgeExtended {
+                edge,
+                side,
+                option,
+                amount,
+            } => (marginal(edge, side, option), -i128::from(amount)),
+        }
     }
 
     /// Records the removal of `option` of `node`, whose c₀ plus
@@ -336,12 +654,18 @@ impl<'a, W: Write> State<'a, W> {
         option: usize,
         hints: Vec<ConstraintId>,
     ) -> io::Result<ConstraintId> {
-        let removal = Literal::negative(Variable::Node { node, option });
         // An assigned option's ¬x is in ¬P already.
         let is_assigned = self.path.contains(&Decision::Assign { node, option });
-        let extra = (!is_assigned).then_some((1, removal));
+        let removal = (!is_assigned).then_some(Literal::negative(Variable::Node { node, option }));
+        self.log_clause(removal, hints)
+    }
+
+    /// Writes the clause ¬P ∨ `literal`, ¬P alone without one, by RUP over
+    /// `hints`, and keeps it while the node is open. The root's clauses are
+    /// units, or empty, and stay for the whole proof.
+    fn log_clause(&mut self, literal: Option<Literal<Variable>>, hints: Vec<ConstraintId>) -> io::Result<ConstraintId> {
+        let extra = literal.map(|literal| (1, literal));
         let clause = self.proof.rup_hinted(refutation(&self.path).chain(extra), 1, hints)?;
-        // The root's units stay for the whole proof.
         if !matches!(self.phase, Phase::Root { .. }) {
             self.node.as_mut().expect(PROPAGATING).clauses.push(clause);
         }
@@ -349,43 +673,51 @@ impl<'a, W: Write> State<'a, W> {
     }
 
     /// Returns the hints that refute `option` of `node` when it has no
-    /// support in `support`'s pair: for a tuple pair, its row's or column's
-    /// `at_least` marginal, which needs a true `y`, and for each partner at
-    /// finite cost with it the partner's `at_most` marginal and the reason
-    /// why the partner is false; for a clause pair, the clause of each
-    /// forbidden partner, the reason of each other partner, and the
-    /// partner node's `at_least` exactly-one. A clause pair's hints need no
-    /// `y`, so they serve whether the proof introduced it or not.
+    /// support on `support`'s edge: in its literal set, the option's line's
+    /// `at_least` marginal, which needs a true literal, and for each partner
+    /// with a literal on the line, the partner's `at_most` marginal and why
+    /// the partner is false, or, for a live partner, the clause that set the
+    /// literal false when RII created the edge with ∞ there. A clause pair of
+    /// the instance gets the [`clause_support_hints`](Self::clause_support_hints)
+    /// instead, which need no `y`, so they serve whether the proof introduced
+    /// it or not.
     fn support_hints(&self, node: NodeId, option: usize, support: &Support<'_, i64>) -> Vec<ConstraintId> {
-        let EdgeEvidence::Setup(edge) = support.edge else {
-            unreachable!("only RII and RM create edges, and the log refuses both")
+        let set = match &support.edge {
+            EdgeEvidence::Setup(edge) if self.encoding.pairs[edge.index()].is_clause_pair() => {
+                return self.clause_support_hints(node, option, edge.index());
+            }
+            EdgeEvidence::Setup(edge) => edge.index(),
+            EdgeEvidence::Created(edge) => {
+                let (first, second) = edge.endpoints();
+                self.sets.of_nodes(first, second)
+            }
         };
-        let index = edge.index();
-        let pair = &self.encoding.pairs[index];
-        if pair.is_clause_pair() {
-            return self.clause_support_hints(node, option, index);
-        }
+        let literals = self.sets.get(self.encoding, set);
         let layout = &self.encoding.layout;
-        let (own, partners): (Equality, Vec<usize>) = if node == pair.first {
-            let partners = (0..pair.cols()).filter(|&col| pair.finite_entry(option, col).is_some());
-            (layout.row(index, option), partners.collect())
-        } else {
-            let partners = (0..pair.rows()).filter(|&row| pair.finite_entry(row, option).is_some());
-            (layout.column(index, option), partners.collect())
-        };
-        let mut hints = vec![own.at_least];
-        for partner in partners {
-            let (marginal, partner_node) = if node == pair.first {
-                (layout.column(index, partner), pair.second)
+        let side = usize::from(node != literals.first);
+        let partner_node = literals.node(1 - side);
+        let partners = if side == 0 { literals.cols } else { literals.rows };
+        let mut hints = vec![self.introduced.marginal(layout, set, side, option).at_least];
+        for partner in 0..partners {
+            let entry = if side == 0 {
+                (option, partner)
             } else {
-                (layout.row(index, partner), pair.first)
+                (partner, option)
             };
-            let death = self
-                .deaths
-                .get(partner_node, partner)
-                .expect("an option loses its support only once its finite partners are removed");
-            hints.push(marginal.at_most);
-            hints.extend(death.reason(layout));
+            if literals.entry(entry.0, entry.1).is_none() {
+                continue;
+            }
+            match self.deaths.get(partner_node, partner) {
+                Some(death) => {
+                    hints.push(self.introduced.marginal(layout, set, 1 - side, partner).at_most);
+                    hints.extend(death.reason(layout));
+                }
+                None => hints.push(
+                    self.deaths
+                        .entry(set, entry)
+                        .expect("an option loses its support only once its partners are removed or at ∞"),
+                ),
+            }
         }
         hints
     }
@@ -485,8 +817,11 @@ impl<'a, W: Write> State<'a, W> {
 
     /// Logs a solution of `cost`, in the caller's scale, unless it does not
     /// improve on the last one: after a warm start the incumbent reports an
-    /// equal-cost replacement, which `soli` would refuse. The previous
-    /// solution and every C that rests on it are deleted.
+    /// equal-cost replacement, which `soli` would refuse. Every C that rests
+    /// on the previous solution is deleted, but not the previous solution's
+    /// objective ≤ cost − 1: it is in the core, and VeriPB checks a core
+    /// deletion against the whole core, which takes minutes once RII has
+    /// moved millions of triple definitions there.
     fn log_solution(&mut self, cost: i64, assignment: &[usize]) -> io::Result<()> {
         let cost = i128::from(cost);
         if self.solution.is_some_and(|solution| cost >= solution.cost) {
@@ -499,14 +834,13 @@ impl<'a, W: Write> State<'a, W> {
             })
         });
         let id = self.proof.log_improving_solution(literals, cost)?;
-        let previous = self.solution.replace(LoggedSolution { cost, id });
+        self.solution = Some(LoggedSolution { cost, id });
         let scopes = self
             .node
             .iter_mut()
             .chain(self.frames.iter_mut().map(|frame| &mut frame.scope));
         let stale: Vec<ConstraintId> = scopes.filter_map(Scope::forget_bound_step).collect();
-        self.proof
-            .delete(previous.map(|solution| solution.id).into_iter().chain(stale))
+        self.proof.delete(stale)
     }
 
     fn end_root(&mut self, outcome: RootOutcome) -> io::Result<()> {
@@ -581,6 +915,7 @@ fn write_normalisation(
     proof: &mut ProofWriter<impl Write>,
     encoding: &Encoding<'_>,
     node_shifts: &[i128],
+    sets: &LiteralSets,
     introduced: &mut Introduced,
 ) -> io::Result<ConstraintId> {
     let layout = &encoding.layout;
@@ -597,7 +932,7 @@ fn write_normalisation(
         let multiplier = match pair.excess() {
             None => -i128::from(pair.shift()),
             Some(excess) if excess > 0 => {
-                introduced.introduce(proof, encoding, index)?;
+                introduced.introduce(proof, encoding, index, &sets.get(encoding, index))?;
                 excess
             }
             Some(_) => 0,
@@ -623,51 +958,18 @@ fn write_normalisation(
 }
 
 /// Which constraint one term of a D multiplies: an exactly-one or a marginal,
-/// for a cost move or a cancellation, or a removal's clause or unit, for a
-/// cancellation.
+/// for a cost move, a cancellation or RII, or another constraint, for a
+/// cancellation or RII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Multiplied {
     /// The node's exactly-one, by the amount moved into c₀.
     ExactlyOne { node: usize },
-    /// The marginal of `option` at `side` of `pair`, by its Δ.
-    Marginal { pair: usize, side: usize, option: usize },
-    /// The clause or unit `id`, ¬P ∨ ¬x, by the deficit of x it cancels.
-    Reason { id: ConstraintId },
-}
-
-impl Multiplied {
-    /// Returns the constraint that `cost_move` multiplies and by how much:
-    /// the amount moved into c₀, or the change of a Δ. The kernel numbers
-    /// its setup edges by node pair in the encoding's order, so an edge's
-    /// index is its pair's.
-    fn of(cost_move: CostMove<i64>) -> (Self, i128) {
-        let marginal = |edge: GraphEdge, side, option| {
-            let side = match side {
-                Side::First => 0,
-                Side::Second => 1,
-            };
-            Self::Marginal {
-                pair: edge.index(),
-                side,
-                option,
-            }
-        };
-        match cost_move {
-            CostMove::UnaryProjected { node, amount } => (Self::ExactlyOne { node: node.index() }, i128::from(amount)),
-            CostMove::EdgeProjected {
-                edge,
-                side,
-                option,
-                amount,
-            } => (marginal(edge, side, option), i128::from(amount)),
-            CostMove::EdgeExtended {
-                edge,
-                side,
-                option,
-                amount,
-            } => (marginal(edge, side, option), -i128::from(amount)),
-        }
-    }
+    /// The marginal of `option` at `side` of the literal set `set`, by its
+    /// Δ.
+    Marginal { set: usize, side: usize, option: usize },
+    /// The constraint `id`, by a positive amount: a removal's clause or unit
+    /// by the deficit it cancels, or a triangle fact of RII.
+    Constraint { id: ConstraintId },
 }
 
 /// The net multiplier of each constraint over the moves since the
@@ -698,9 +1000,9 @@ impl Moves {
             .map(|(multiplied, amount)| {
                 let equality: Equality = match multiplied {
                     Multiplied::ExactlyOne { node } => layout.exactly_one(NodeId::new(node)),
-                    Multiplied::Marginal { pair, side, option } => introduced.marginal(layout, pair, side, option),
-                    Multiplied::Reason { id } => {
-                        debug_assert!(amount > 0, "a cancellation adds a reason");
+                    Multiplied::Marginal { set, side, option } => introduced.marginal(layout, set, side, option),
+                    Multiplied::Constraint { id } => {
+                        debug_assert!(amount > 0, "a constraint is added, never subtracted");
                         return (id, amount.unsigned_abs());
                     }
                 };
@@ -723,7 +1025,7 @@ impl Moves {
 mod tests {
     use super::*;
     use crate::model::Instance;
-    use crate::reduction::{determining_edge, eliminate_degree_two, merge_into_neighbour};
+    use crate::reduction::{determining_edge, merge_into_neighbour};
     use crate::working::{WorkerId, WorkingGraph};
 
     const INF: i64 = i64::MAX;
@@ -757,23 +1059,6 @@ mod tests {
         reduce(&mut graph);
         drop(graph);
         log.finish()
-    }
-
-    #[test]
-    fn the_log_refuses_rii() {
-        let path = build(
-            &[vec![0, 1], vec![1, 0], vec![0, 2]],
-            &[(0, 1, vec![0, 3, 3, 0]), (1, 2, vec![0, 3, 3, 0])],
-        );
-
-        let result = log_reduction(&path, |graph| {
-            eliminate_degree_two(graph, NodeId::new(1)).unwrap();
-        });
-
-        assert!(
-            matches!(result, Err(ProofError::Unsupported(Unsupported::Rii))),
-            "{result:?}"
-        );
     }
 
     #[test]

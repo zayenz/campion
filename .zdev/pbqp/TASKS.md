@@ -4,8 +4,8 @@
 
 - Total: 105
 - Ready: 4
-- Blocked: 45
-- Done: 56
+- Blocked: 44
+- Done: 57
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -63,8 +63,8 @@
 | [pbqp-052](tasks/052-log-root-bounds-and-solutions-as-veripb-proofs.md) | Log root bounds and solutions as VeriPB proofs | proofs | done | pbqp-050, clique-004 (clique: done) |
 | [pbqp-053](tasks/053-log-dfs-branch-and-bound-proofs.md) | Log DFS branch-and-bound proofs | proofs | done | pbqp-052, clique-004 (clique: done) |
 | [pbqp-054](tasks/054-measure-proof-overhead-and-cakepb-checking.md) | Measure proof overhead | proofs | done | pbqp-053, pbqp-104 |
-| [pbqp-055](tasks/055-log-red-proofs-for-rii.md) | Log red proofs for RII | proofs | ready | pbqp-053, pbqp-051, clique-004 (clique: done), pbqp-105 |
-| [pbqp-056](tasks/056-log-red-proofs-for-rm.md) | Log red proofs for RM | proofs | blocked | pbqp-055 |
+| [pbqp-055](tasks/055-log-red-proofs-for-rii.md) | Log red proofs for RII | proofs | done | pbqp-053, pbqp-051, clique-004 (clique: done), pbqp-105 |
+| [pbqp-056](tasks/056-log-red-proofs-for-rm.md) | Log red proofs for RM | proofs | ready | pbqp-055 |
 | [pbqp-057](tasks/057-expose-proof-logging-in-python-and-c.md) | Expose proof logging in Python and C++ | proofs | ready | pbqp-053 |
 | [pbqp-058](tasks/058-rerun-the-restoration-comparison-before-hbfs.md) | Rerun the restoration comparison before HBFS | parallel | blocked | pbqp-049, pbqp-056, pbqp-054, pbqp-057 |
 | [pbqp-059](tasks/059-add-sequential-hbfs.md) | Add sequential HBFS | parallel | blocked | pbqp-058, pbqp-053 |

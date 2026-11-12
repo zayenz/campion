@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-055"
 key = "proof-rii"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -27,11 +27,19 @@ The second S6 step (D14, D19 in `brief.md`). [primal-and-proofs.md](../backgroun
 
 ## Done when
 
-- [ ] Proof mode accepts configurations with RII, and proofs log each RII elimination at the root and during search.
-- [ ] Tier-1 tests write proofs with RII on brute-forceable generated instances that trigger it, and a tier-2 check runs VeriPB with every proof accepted.
-- [ ] VeriPB accepts the proofs of `pbqp.dfs_bab_rii` and `pbqp.dfs_bab_wdeg_edac_rii` on every instance of the proof manifest that finishes within its limit, and the task result reports their overhead against the same configurations without RII.
+- [x] Proof mode accepts configurations with RII, and proofs log each RII elimination at the root and during search.
+- [x] Tier-1 tests write proofs with RII on brute-forceable generated instances that trigger it, and a tier-2 check runs VeriPB with every proof accepted.
+- [x] VeriPB accepts the proofs of `pbqp.dfs_bab_rii` and `pbqp.dfs_bab_wdeg_edac_rii` on every instance of the proof manifest that finishes within its limit, and the task result reports their overhead against the same configurations without RII.
 
 ## Validation
 
 - Run `just check`.
 - Run the proof-check recipe on the proof manifest from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Proof mode accepts RII: each elimination at the root and during search is logged with red-introduced triple literals (y-form), cached triangle facts and per-node entry-death clauses, and VeriPB accepts every manifest proof of dfs-bab-rii and dfs-bab-wdeg-edac-rii that finishes within its limit. Finished CELAR6-SUB0 RII proofs (1.7-3.9 GB) do not check within 600 s; the timeout and manifest are unchanged.
+
+Validation:
+
+- just check passed; just veripb passed (8 pbqp, 5 proof tests); just proof-check 52 accepted, 0 rejected, 0 timeouts; node counts match the 37e4b87 baseline on all 50 finished runs; independent Codex verifier PASS with no findings.

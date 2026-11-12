@@ -1,5 +1,6 @@
-# Instances for `just proof-check`, which solves each with both proof-logging
-# solvers, with and without proof logging, and checks every proof with VeriPB.
+# Instances for `just proof-check`, which solves each with the four proof-logging
+# solvers, dfs-bab and dfs-bab-wdeg-edac with and without RII, with and without
+# proof logging, and checks every proof with VeriPB.
 #
 # Five public instances of benchmarks/pbqp-gap.toml, whose sources, checksums and
 # optima are copied from there, four generated instances of
@@ -8,8 +9,8 @@
 # pair of a compiler-track instance is a clause pair, and the four are those whose
 # proofs introduce the most clause pairs or have a nonzero optimum, among the
 # instances that both solvers finish at the root within a second. The
-# solver only selects what campion-bench materialises: the script runs both
-# proof-logging solvers whatever it names. A run that stops at the limit
+# solver only selects what campion-bench materialises: the script runs every
+# proof-logging solver whatever it names. A run that stops at the limit
 # still writes a proof of the root's bound, which grows with the nodes it
 # searched, so the limit is short: dfs-bab does not finish example.wcsp, and
 # every other run finishes within a second without proof logging.

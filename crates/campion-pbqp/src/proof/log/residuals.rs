@@ -10,13 +10,16 @@
 //! only hint.
 //!
 //! The kernel keeps every reparametrised cost over live options
-//! non-negative, so only a removed option, or a `y` with a removed option, can
-//! go negative. Before each new D, [`Residuals::cancellations`] adds the
+//! non-negative, so only a removed option, a literal with a removed option,
+//! or an entry that a created edge forbids although its set has a literal,
+//! can go negative. Before each new D, [`Residuals::cancellations`] adds the
 //! constraint multiples that make those residuals non-negative again:
 //!
 //! - a removed option's row or column, raised by its `at_most` marginal
 //!   times the row's largest deficit, which lowers the option's own residual
 //!   by as much;
+//! - each forbidden entry of a created edge with a deficit, by the clause
+//!   ¬P ∨ ¬y that RII derived for it times its deficit;
 //! - then each removed option with a deficit, by its [`Death`]: nothing if
 //!   P sets it false, its node's `at_most` exactly-one times the largest
 //!   deficit among the options that an assignment of the node removed, and
@@ -37,6 +40,7 @@ use campion_core::Cost;
 use campion_proof::ConstraintId;
 
 use super::Multiplied;
+use super::literals::LiteralSet;
 use crate::model::NodeId;
 use crate::proof::encoding::{Encoding, Layout};
 
@@ -66,42 +70,73 @@ impl Death {
     }
 }
 
-/// The death of every removed option, `None` for a live one.
-pub(super) struct Deaths(Vec<Vec<Option<Death>>>);
+/// The death of every removed option, `None` for a live one, and the clause
+/// ¬P' ∨ ¬y, P' ⊆ P, of every entry with live options and a literal that a
+/// created edge forbids.
+pub(super) struct Deaths {
+    options: Vec<Vec<Option<Death>>>,
+    /// The clauses by set, row and column.
+    entries: BTreeMap<(usize, usize, usize), ConstraintId>,
+}
 
 impl Deaths {
     pub(super) fn new(encoding: &Encoding<'_>) -> Self {
         let instance = encoding.instance;
         let nodes = (0..instance.node_count()).map(|node| vec![None; instance.domain_size(NodeId::new(node))]);
-        Self(nodes.collect())
+        Self {
+            options: nodes.collect(),
+            entries: BTreeMap::new(),
+        }
     }
 
     pub(super) fn get(&self, node: NodeId, option: usize) -> Option<Death> {
-        self.0[node.index()][option]
+        self.options[node.index()][option]
     }
 
     /// Records that `option` of `node` was removed, which `trail` undoes.
     pub(super) fn record(&mut self, node: NodeId, option: usize, death: Death, trail: &mut Trail) {
-        let slot = &mut self.0[node.index()][option];
+        let slot = &mut self.options[node.index()][option];
         debug_assert!(slot.is_none(), "an option is removed once");
         *slot = Some(death);
         trail.0.push(Undo::Death { node, option });
     }
 
+    /// Returns the clause that sets the entry of `set` false, if a created
+    /// edge forbids it.
+    pub(super) fn entry(&self, set: usize, (row, col): (usize, usize)) -> Option<ConstraintId> {
+        self.entries.get(&(set, row, col)).copied()
+    }
+
+    /// Records `clause`, which sets the entry of `set` false, which `trail`
+    /// undoes.
+    pub(super) fn record_entry(
+        &mut self,
+        set: usize,
+        (row, col): (usize, usize),
+        clause: ConstraintId,
+        trail: &mut Trail,
+    ) {
+        let previous = self.entries.insert((set, row, col), clause);
+        debug_assert!(previous.is_none(), "an entry dies once");
+        trail.0.push(Undo::EntryDeath { set, row, col });
+    }
+
     /// Returns whether every option of `node` is removed.
     pub(super) fn is_wiped_out(&self, node: NodeId) -> bool {
-        self.0[node.index()].iter().all(Option::is_some)
+        self.options[node.index()].iter().all(Option::is_some)
     }
 
     /// Returns the deaths of the options of `node`, `None` for a live one.
     pub(super) fn of(&self, node: NodeId) -> impl Iterator<Item = Option<Death>> + '_ {
-        self.0[node.index()].iter().copied()
+        self.options[node.index()].iter().copied()
     }
 }
 
-/// The residual of every variable in D, kept in i128 like D itself.
+/// The residual of every variable in D but RII's triple literals, kept in
+/// i128 like D itself.
 pub(super) struct Residuals {
-    pairs: Vec<PairResiduals>,
+    /// The residuals of each literal set's literals, by set id.
+    sets: Vec<SetResiduals>,
     /// Each option's residual before what its node moved into c₀: its cost
     /// less its node's shift, 0 for a forbidden option, plus its Δ and its
     /// clause's cancellations.
@@ -126,12 +161,23 @@ impl Residuals {
             })
             .collect();
         Self {
-            pairs: (0..encoding.pairs.len())
-                .map(|index| PairResiduals::new(encoding, index))
+            sets: (0..encoding.pairs.len())
+                .map(|index| SetResiduals::of_pair(encoding, index))
                 .collect(),
             options,
             projected: vec![0; instance.node_count()],
         }
+    }
+
+    /// Adds the residuals of `literals`, a z-set whose id follows every set
+    /// so far. Its literals are in neither the objective nor D.
+    pub(super) fn add_product(&mut self, literals: &LiteralSet<'_>) {
+        self.sets.push(SetResiduals {
+            nodes: [literals.first, literals.second],
+            cols: literals.cols,
+            entries: vec![Some(0); literals.rows * literals.cols],
+            deltas: [vec![0; literals.rows], vec![0; literals.cols]],
+        });
     }
 
     /// Takes in a kernel move of `amount` on `multiplied`, which `trail`
@@ -145,14 +191,11 @@ impl Residuals {
                 });
                 self.projected[node] += amount;
             }
-            Multiplied::Marginal { pair, side, option } => {
-                let residuals = self
-                    .pairs
-                    .get_mut(pair)
-                    .expect("only RII and RM create edges, and the log refuses both before any move");
+            Multiplied::Marginal { set, side, option } => {
+                let residuals = &mut self.sets[set];
                 let node = residuals.nodes[side];
                 trail.0.push(Undo::Delta {
-                    pair,
+                    set,
                     side,
                     option,
                     old: residuals.deltas[side][option],
@@ -160,8 +203,24 @@ impl Residuals {
                 residuals.deltas[side][option] += amount;
                 self.raise_option(node, option, amount, trail);
             }
-            Multiplied::Reason { .. } => unreachable!("a move multiplies a model constraint"),
+            Multiplied::Constraint { .. } => unreachable!("a move multiplies a marginal or an exactly-one"),
         }
+    }
+
+    /// Returns the residual of the entry of `set`, or `None` if it has no
+    /// literal.
+    pub(super) fn entry(&self, set: usize, (row, col): (usize, usize)) -> Option<i128> {
+        self.sets[set].residual(row, col)
+    }
+
+    /// Raises the residual of the entry of `set`, which has a literal, by
+    /// `amount`, which `trail` undoes.
+    pub(super) fn raise_entry(&mut self, set: usize, (row, col): (usize, usize), amount: i128, trail: &mut Trail) {
+        let residuals = &mut self.sets[set];
+        let index = row * residuals.cols + col;
+        let base = residuals.entries[index].as_mut().expect("the entry has a literal");
+        trail.0.push(Undo::Entry { set, index, old: *base });
+        *base += amount;
     }
 
     /// Returns the cancellations that make D clean again after the moves on
@@ -174,15 +233,29 @@ impl Residuals {
         deaths: &Deaths,
         trail: &mut Trail,
     ) -> Vec<(Multiplied, i128)> {
-        let (lines, mut options) = self.candidates(touched, deaths);
+        let Candidates {
+            lines,
+            entries,
+            mut options,
+        } = self.candidates(touched, deaths);
         let mut terms = Vec::new();
-        for (pair, side, option) in lines {
-            let lowest = self.pairs[pair].line(side, option).map(|(_, residual)| residual).min();
+        for (set, side, option) in lines {
+            let lowest = self.sets[set].line(side, option).map(|(_, residual)| residual).min();
             if let Some(lowest) = lowest.filter(|&lowest| lowest < 0) {
-                let multiplied = Multiplied::Marginal { pair, side, option };
+                let multiplied = Multiplied::Marginal { set, side, option };
                 self.record(multiplied, lowest, trail);
                 terms.push((multiplied, lowest));
-                options.insert((self.pairs[pair].nodes[side], option));
+                options.insert((self.sets[set].nodes[side], option));
+            }
+        }
+        for (set, row, col) in entries {
+            let deficit = -self
+                .entry(set, (row, col))
+                .expect("a forbidden entry of a created edge has a literal");
+            if deficit > 0 {
+                let id = deaths.entry(set, (row, col)).expect("the candidate entry has a clause");
+                self.raise_entry(set, (row, col), deficit, trail);
+                terms.push((Multiplied::Constraint { id }, deficit));
             }
         }
         // Decision siblings share their node's exactly-one, so each node
@@ -204,7 +277,7 @@ impl Residuals {
                 }
                 Death::Clause(id) => {
                     self.raise_option(node, option, deficit, trail);
-                    terms.push((Multiplied::Reason { id }, deficit));
+                    terms.push((Multiplied::Constraint { id }, deficit));
                 }
             }
         }
@@ -217,14 +290,17 @@ impl Residuals {
         terms
     }
 
-    /// Returns the rows and columns of removed options and the removed
-    /// options, whose residuals a move on `touched` may have made negative.
-    fn candidates(
-        &self,
-        touched: impl IntoIterator<Item = Multiplied>,
-        deaths: &Deaths,
-    ) -> (BTreeSet<Line>, BTreeSet<(NodeId, usize)>) {
-        let (mut lines, mut options) = (BTreeSet::new(), BTreeSet::new());
+    /// Returns the rows and columns of removed options, the forbidden entries
+    /// of created edges and the removed options, whose residuals a move on
+    /// `touched` may have made negative. A constraint that RII or a
+    /// cancellation multiplies lowers no residual that needs one.
+    fn candidates(&self, touched: impl IntoIterator<Item = Multiplied>, deaths: &Deaths) -> Candidates {
+        let mut candidates = Candidates::default();
+        let Candidates {
+            lines,
+            entries,
+            options,
+        } = &mut candidates;
         for multiplied in touched {
             match multiplied {
                 Multiplied::ExactlyOne { node } => {
@@ -232,34 +308,38 @@ impl Residuals {
                     let removed = deaths.of(node).enumerate().filter(|(_, death)| death.is_some());
                     options.extend(removed.map(|(option, _)| (node, option)));
                 }
-                Multiplied::Marginal { pair, side, option } => {
-                    let residuals = &self.pairs[pair];
+                Multiplied::Marginal { set, side, option } => {
+                    let residuals = &self.sets[set];
                     let node = residuals.nodes[side];
                     if deaths.get(node, option).is_some() {
-                        lines.insert((pair, side, option));
+                        lines.insert((set, side, option));
                         options.insert((node, option));
                     }
                     let partner = residuals.nodes[1 - side];
                     for (other, _) in residuals.line(side, option) {
                         if deaths.get(partner, other).is_some() {
-                            lines.insert((pair, 1 - side, other));
+                            lines.insert((set, 1 - side, other));
+                        }
+                        let (row, col) = if side == 0 { (option, other) } else { (other, option) };
+                        if !deaths.entries.is_empty() && deaths.entry(set, (row, col)).is_some() {
+                            entries.insert((set, row, col));
                         }
                     }
                 }
-                Multiplied::Reason { .. } => unreachable!("only the cancellations multiply a reason"),
+                Multiplied::Constraint { .. } => {}
             }
         }
-        (lines, options)
+        candidates
     }
 
     /// Returns the residual of `option` of `node`.
-    fn option(&self, node: NodeId, option: usize) -> i128 {
+    pub(super) fn option(&self, node: NodeId, option: usize) -> i128 {
         self.options[node.index()][option] - self.projected[node.index()]
     }
 
     /// Raises the residual of `option` of `node` by `amount`, which `trail`
     /// undoes.
-    fn raise_option(&mut self, node: NodeId, option: usize, amount: i128, trail: &mut Trail) {
+    pub(super) fn raise_option(&mut self, node: NodeId, option: usize, amount: i128, trail: &mut Trail) {
         let residual = &mut self.options[node.index()][option];
         trail.0.push(Undo::Option {
             node,
@@ -273,9 +353,9 @@ impl Residuals {
     /// has a non-negative residual.
     fn is_clean(&self, deaths: &Deaths) -> bool {
         let entries = self
-            .pairs
+            .sets
             .iter()
-            .all(|pair| (0..pair.deltas[0].len()).all(|row| pair.line(0, row).all(|(_, residual)| residual >= 0)));
+            .all(|set| (0..set.deltas[0].len()).all(|row| set.line(0, row).all(|(_, residual)| residual >= 0)));
         let options = self.options.iter().enumerate().all(|(node, options)| {
             let node = NodeId::new(node);
             (0..options.len())
@@ -285,23 +365,33 @@ impl Residuals {
     }
 }
 
-/// A row or column of a pair: the pair, the side of its node and the option.
+/// A row or column of a set: the set, the side of its node and the option.
 type Line = (usize, usize, usize);
 
-/// The residuals of one node pair's `y` variables.
-struct PairResiduals {
-    /// The pair's first and second node.
+/// What [`Residuals::cancellations`] may need to cancel.
+#[derive(Default)]
+struct Candidates {
+    lines: BTreeSet<Line>,
+    /// Forbidden entries of created edges, by set, row and column.
+    entries: BTreeSet<(usize, usize, usize)>,
+    options: BTreeSet<(NodeId, usize)>,
+}
+
+/// The residuals of one literal set's literals.
+struct SetResiduals {
+    /// The set's first and second node.
     nodes: [NodeId; 2],
     cols: usize,
-    /// The summed table less its shift, row-major, `None` where the pair is
-    /// forbidden.
-    costs: Vec<Option<i128>>,
-    /// The Δ of the pair at its first and its second node, per option.
+    /// Each literal's residual before the Δ, row-major, `None` for an entry
+    /// without one: a pair's summed cost less its shift, or 0 in a z-set,
+    /// changed by RII's steps.
+    entries: Vec<Option<i128>>,
+    /// The Δ of the set at its first and its second node, per option.
     deltas: [Vec<i128>; 2],
 }
 
-impl PairResiduals {
-    fn new(encoding: &Encoding<'_>, index: usize) -> Self {
+impl SetResiduals {
+    fn of_pair(encoding: &Encoding<'_>, index: usize) -> Self {
         let pair = &encoding.pairs[index];
         let shift = i128::from(pair.shift());
         let costs = (0..pair.rows())
@@ -314,20 +404,25 @@ impl PairResiduals {
         Self {
             nodes: [pair.first, pair.second],
             cols: pair.cols(),
-            costs,
+            entries: costs,
             deltas: [vec![0; pair.rows()], vec![0; pair.cols()]],
         }
     }
 
-    /// Returns the finite entries of the row (side 0) or column (side 1) of
-    /// `option`, each as the partner's option and the entry's residual,
-    /// C̃ − Δ₁(a) − Δ₂(b).
+    /// Returns the residual of the entry, or `None` if it has no literal.
+    fn residual(&self, row: usize, col: usize) -> Option<i128> {
+        let base = self.entries[row * self.cols + col]?;
+        Some(base - self.deltas[0][row] - self.deltas[1][col])
+    }
+
+    /// Returns the entries with literals of the row (side 0) or column
+    /// (side 1) of `option`, each as the partner's option and the entry's
+    /// residual.
     fn line(&self, side: usize, option: usize) -> impl Iterator<Item = (usize, i128)> + '_ {
         let partners = self.deltas[1 - side].len();
         (0..partners).filter_map(move |other| {
             let (row, col) = if side == 0 { (option, other) } else { (other, option) };
-            let cost = self.costs[row * self.cols + col]?;
-            Some((other, cost - self.deltas[0][row] - self.deltas[1][col]))
+            Some((other, self.residual(row, col)?))
         })
     }
 }
@@ -344,7 +439,7 @@ pub(super) struct Mark(usize);
 /// One change to undo, with the value it overwrote.
 enum Undo {
     Delta {
-        pair: usize,
+        set: usize,
         side: usize,
         option: usize,
         old: i128,
@@ -358,9 +453,19 @@ enum Undo {
         node: usize,
         old: i128,
     },
+    Entry {
+        set: usize,
+        index: usize,
+        old: i128,
+    },
     Death {
         node: NodeId,
         option: usize,
+    },
+    EntryDeath {
+        set: usize,
+        row: usize,
+        col: usize,
     },
 }
 
@@ -373,15 +478,14 @@ impl Trail {
     pub(super) fn undo_to(&mut self, mark: Mark, residuals: &mut Residuals, deaths: &mut Deaths) {
         for undo in self.0.drain(mark.0..).rev() {
             match undo {
-                Undo::Delta {
-                    pair,
-                    side,
-                    option,
-                    old,
-                } => residuals.pairs[pair].deltas[side][option] = old,
+                Undo::Delta { set, side, option, old } => residuals.sets[set].deltas[side][option] = old,
                 Undo::Option { node, option, old } => residuals.options[node.index()][option] = old,
                 Undo::Projected { node, old } => residuals.projected[node] = old,
-                Undo::Death { node, option } => deaths.0[node.index()][option] = None,
+                Undo::Entry { set, index, old } => residuals.sets[set].entries[index] = Some(old),
+                Undo::Death { node, option } => deaths.options[node.index()][option] = None,
+                Undo::EntryDeath { set, row, col } => {
+                    deaths.entries.remove(&(set, row, col));
+                }
             }
         }
     }
