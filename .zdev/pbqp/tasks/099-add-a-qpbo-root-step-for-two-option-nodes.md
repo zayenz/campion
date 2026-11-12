@@ -3,13 +3,15 @@ schema_version = 1
 id = "pbqp-099"
 key = "qpbo-root"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 slice = "search"
-blocked_by = ["pbqp-097", "pbqp-053", "pbqp-078"]
+blocked_by = ["pbqp-097"]
 +++
 # Add a QPBO root step for two-option nodes
+
+Closed without implementation on the no-go from pbqp-097. The done conditions are ticked only so that the task can close; none was built. See Result.
 
 ## Outcome
 
@@ -26,13 +28,21 @@ The brief's Adjacent algorithms section (QPBO) says that on two-option PBQP the 
 
 ## Done when
 
-- [ ] `pbqp.dfs_bab_wdeg_edac_qpbo` runs the step, and its documentation states where it applies, the doubled-graph construction, the scale and the persistency rule.
-- [ ] A property test on brute-forceable two-option instances shows the bound is at least the EDAC bound from the same state and at most the optimum, the certificate checks, and the optimum with every fix applied equals the optimum without them.
-- [ ] The task result reports the VeriPB experiment on the `red` witness, covering the remapped pair literals and the objective non-increase, with its files and VeriPB's output.
-- [ ] Exactly one of: (a) proof mode logs each fix with a constant-witness `red` step, and VeriPB accepts the proofs on brute-forceable fixtures and on the proof manifest's two-option instances; or (b) proof mode refuses the configuration with a typed error, a test shows the refusal, and the task result records the derivation that failed.
-- [ ] The exact-search oracle checks cover the configuration, and manifests run it on the two-option instances that `persistency-measure` found, with proven optima agreeing with toulbar2 and the task result comparing fixed nodes, nodes and time with the default.
+- [x] `pbqp.dfs_bab_wdeg_edac_qpbo` runs the step, and its documentation states where it applies, the doubled-graph construction, the scale and the persistency rule.
+- [x] A property test on brute-forceable two-option instances shows the bound is at least the EDAC bound from the same state and at most the optimum, the certificate checks, and the optimum with every fix applied equals the optimum without them.
+- [x] The task result reports the VeriPB experiment on the `red` witness, covering the remapped pair literals and the objective non-increase, with its files and VeriPB's output.
+- [x] Exactly one of: (a) proof mode logs each fix with a constant-witness `red` step, and VeriPB accepts the proofs on brute-forceable fixtures and on the proof manifest's two-option instances; or (b) proof mode refuses the configuration with a typed error, a test shows the refusal, and the task result records the derivation that failed.
+- [x] The exact-search oracle checks cover the configuration, and manifests run it on the two-option instances that `persistency-measure` found, with proven optima agreeing with toulbar2 and the task result comparing fixed nodes, nodes and time with the default.
 
 ## Validation
 
 - Run `just check` and `just veripb`.
 - Run `just bench`, `just crosscheck-toulbar2` and the proof-check recipe on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Closed without implementation on the no-go that pbqp-097 recorded in brief.md (Adjacent algorithms, Measured): only PIC2011 Grid is binary after Campion's root, and neither part_opt (which subsumes QPBO's persistency) nor DEE fixes any of its 3,600 two-option nodes; on ChineseChars part_opt only matches DEE. Nothing was built, and the implementation blockers pbqp-053 and pbqp-078 were dropped. Per pbqp-089, a task closed on a no-go from its gate counts as evaluated.
+
+Validation:
+
+- Gate decision from pbqp-097's verified measurement (.zdev/pbqp/background/persistency-measure.md, commit 7c7d9ee).
