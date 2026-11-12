@@ -1,0 +1,63 @@
+# Generated graphs for Brélaz's DSATUR, the default heuristic of `campion graph colouring`.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the number of colours, which the problem minimises. A heuristic's
+# own count is never an optimum here, because the next heuristic could do better. Each
+# optimum is proven instead:
+#
+# - gnm-16-1 has its chromatic number from the oracle over node subsets,
+#   campion_graph::brute_force::chromatic_number. It is a random graph with four edges per
+#   node, half of all pairs, so it needs several colours.
+# - A k-tree is chordal and its largest cliques have k + 1 nodes, so its chromatic number
+#   is k + 1. The greedy clique finds such a clique, and the run proves the optimum itself
+#   when its colouring uses that many colours.
+#
+# The manifest test checks every certificate, compares the first entry with the oracle,
+# and requires the larger entries to come out optimal, so a run proves each of their
+# optima. Largest-first, smallest-last and RLF are modes of the same solver, which tests
+# cover and this manifest does not measure.
+#
+# Every weight is zero, because the solver ignores weights. Each sha256 pins its generator
+# and the output of the `p edge` writer. A change to either must update this file in the
+# same commit, and earlier results are then not comparable.
+#
+# Every instance is feasible, because a colouring always exists. The recorded run belongs
+# to the task that promotes the orders, colouring and decompositions.
+
+solver = "graph.dsatur"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "5" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "k-tree-1000-8.dimacs"
+sha256 = "93185bf8ae51fabc7d53fac86aecfa2c9b339eb2f1db928de4cc26c13badbad3"
+known = { optimum = "9" }
+
+[instance.source.k_tree]
+seed = 1
+nodes = 1000
+width = 8
+
+[[instance]]
+name = "k-tree-20000-10.dimacs"
+sha256 = "8c461c2052d2673464854d6a098a15de453cd6e02efbc74c33db41b03bc6cb8e"
+known = { optimum = "11" }
+
+[instance.source.k_tree]
+seed = 1
+nodes = 20000
+width = 10

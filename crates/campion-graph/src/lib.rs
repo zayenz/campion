@@ -344,6 +344,22 @@
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
 //!
+//! [`colouring`] colours a [`Graph`] greedily by DSATUR, largest-first, smallest-last or
+//! recursive largest first, and [`colouring::greedy_clique`] bounds the number of colours
+//! from below:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_graph::colouring::{dsatur, greedy_clique};
+//!
+//! // A five-cycle, which needs three colours, though its largest clique has two nodes.
+//! let graph = Graph::from_edges(5, &[0, 1, 2, 3, 4], &[1, 2, 3, 4, 0])?;
+//!
+//! assert_eq!(dsatur(&graph).colour_count, 3);
+//! assert_eq!(greedy_clique(&graph).len(), 2);
+//! # Ok::<(), campion_graph::GraphError>(())
+//! ```
+//!
 //! [`UnionFind`], [`RollbackUnionFind`], [`FourAryHeap`] and [`BucketQueue`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
@@ -360,6 +376,7 @@ pub mod brute_force;
 mod builder;
 pub mod closure;
 pub mod colour_refinement;
+pub mod colouring;
 pub mod connectivity;
 pub mod cut;
 pub mod cut_tree;

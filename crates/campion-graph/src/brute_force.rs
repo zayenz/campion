@@ -49,6 +49,9 @@ pub const MAX_REACHABILITY_NODES: u32 = 64;
 /// The most nodes that [`core_numbers`] agrees to enumerate the subsets of.
 pub const MAX_CORE_NODES: u32 = 20;
 
+/// The most nodes that [`chromatic_number`] agrees to enumerate the subsets of.
+pub const MAX_CHROMATIC_NODES: u32 = 16;
+
 /// The most ways to choose an entering arc for every node that
 /// [`minimum_arborescence_weight`] agrees to try.
 pub const MAX_ARBORESCENCE_CHOICES: u64 = 1 << 22;
@@ -784,15 +787,7 @@ pub fn core_numbers(graph: &Graph) -> Result<Vec<u32>, BruteForceError> {
     if nodes > MAX_CORE_NODES {
         return Err(BruteForceError::TooManyCoreNodes { nodes });
     }
-    // Bit `b` of a node's entry says that the node and node `b` are joined. A self-loop
-    // sets no bit, and a parallel edge sets one bit twice.
-    let mut adjacent = vec![0_u32; nodes as usize];
-    for &[first, second] in graph.edges() {
-        if first != second {
-            adjacent[first.index()] |= 1 << second.index();
-            adjacent[second.index()] |= 1 << first.index();
-        }
-    }
+    let adjacent = adjacency_masks(graph);
     let members = |set: u32| (0..nodes as usize).filter(move |&node| set >> node & 1 == 1);
     let mut core_numbers = vec![0; nodes as usize];
     for set in 1..1_u64 << nodes {
@@ -806,6 +801,75 @@ pub fn core_numbers(graph: &Graph) -> Result<Vec<u32>, BruteForceError> {
         }
     }
     Ok(core_numbers)
+}
+
+/// Finds the chromatic number of `graph`, the fewest colours in which no edge joins two
+/// nodes of one colour, with the meaning of [`colouring`](crate::colouring#neighbours):
+/// a self-loop is inert. It tries every set of nodes: the fewest colours for a set is one
+/// more than the fewest for what remains after taking out an independent subset that holds
+/// the set's lowest node.
+///
+/// ```
+/// use campion_graph::{Graph, brute_force};
+///
+/// // A five-cycle needs three colours.
+/// let graph = Graph::from_edges(5, &[0, 1, 2, 3, 4], &[1, 2, 3, 4, 0])?;
+///
+/// assert_eq!(brute_force::chromatic_number(&graph), Ok(3));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyChromaticNodes`] without searching if there are more
+/// than [`MAX_CHROMATIC_NODES`] nodes.
+pub fn chromatic_number(graph: &Graph) -> Result<u32, BruteForceError> {
+    let nodes = graph.node_count();
+    if nodes > MAX_CHROMATIC_NODES {
+        return Err(BruteForceError::TooManyChromaticNodes { nodes });
+    }
+    let adjacent = adjacency_masks(graph);
+    let sets = 1_usize << nodes;
+    // Whether no edge joins two nodes of the set: the set without its lowest node is
+    // independent, and the lowest node is joined to none of the rest.
+    let mut independent = vec![true; sets];
+    for set in 1..sets {
+        let lowest = set.trailing_zeros() as usize;
+        let rest = set & (set - 1);
+        independent[set] = independent[rest] && adjacent[lowest] as usize & rest == 0;
+    }
+    let mut fewest = vec![0_u32; sets];
+    for set in 1..sets {
+        let lowest = set & set.wrapping_neg();
+        let rest = set ^ lowest;
+        let mut best = u32::MAX;
+        // Every subset of `rest`, from `rest` itself down to the empty set.
+        let mut subset = rest;
+        loop {
+            let class = subset | lowest;
+            if independent[class] {
+                best = best.min(fewest[set ^ class] + 1);
+            }
+            if subset == 0 {
+                break;
+            }
+            subset = (subset - 1) & rest;
+        }
+        fewest[set] = best;
+    }
+    Ok(fewest[sets - 1])
+}
+
+/// Returns per node a mask in which bit `b` says that the node and node `b` are joined,
+/// for a graph of at most 32 nodes. A self-loop sets no bit, and a parallel edge sets one
+/// bit twice.
+fn adjacency_masks(graph: &Graph) -> Vec<u32> {
+    let mut adjacent = vec![0_u32; graph.node_count() as usize];
+    for &[first, second] in graph.edges() {
+        if first != second {
+            adjacent[first.index()] |= 1 << second.index();
+            adjacent[second.index()] |= 1 << first.index();
+        }
+    }
+    adjacent
 }
 
 /// Lists the simple cycles of `graph`, with the meaning of
@@ -1194,6 +1258,8 @@ pub enum BruteForceError {
     TooManyArborescenceChoices { choices: u64 },
     /// A graph has more than [`MAX_CORE_NODES`] nodes.
     TooManyCoreNodes { nodes: u32 },
+    /// A graph has more than [`MAX_CHROMATIC_NODES`] nodes.
+    TooManyChromaticNodes { nodes: u32 },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -1237,6 +1303,9 @@ impl Display for BruteForceError {
             Self::TooManyCoreNodes { nodes } => {
                 write!(formatter, "{nodes} nodes exceed the limit of {MAX_CORE_NODES}")
             }
+            Self::TooManyChromaticNodes { nodes } => {
+                write!(formatter, "{nodes} nodes exceed the limit of {MAX_CHROMATIC_NODES}")
+            }
         }
     }
 }
@@ -1251,7 +1320,8 @@ impl Error for BruteForceError {
             | Self::TooManyCutNodes { .. }
             | Self::TooManyReachabilityNodes { .. }
             | Self::TooManyArborescenceChoices { .. }
-            | Self::TooManyCoreNodes { .. } => None,
+            | Self::TooManyCoreNodes { .. }
+            | Self::TooManyChromaticNodes { .. } => None,
         }
     }
 }

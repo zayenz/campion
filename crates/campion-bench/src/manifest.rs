@@ -760,7 +760,11 @@ impl GeneratedKTree {
     /// Generates the graph and returns its `p edge` file, with no weights, or the
     /// reason the parameters give no graph.
     pub fn generate(&self) -> Result<Vec<u8>, String> {
-        unweighted_edge_file(k_tree(self.nodes, self.width, self.seed))
+        unweighted_edge_file(self.graph())
+    }
+
+    fn graph(&self) -> Result<Graph, GeneratorError> {
+        k_tree(self.nodes, self.width, self.seed)
     }
 }
 
@@ -836,11 +840,11 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        BatageljZaversnik, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
-        ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+        BatageljZaversnik, Dinic, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
+        MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
-    use campion_graph::{ArcId, EdgeId, Graph, NodeId, UnionFind, degeneracy, directed_bfs, scc};
+    use campion_graph::{ArcId, EdgeId, Graph, NodeId, UnionFind, colouring, degeneracy, directed_bfs, scc};
     use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
@@ -2082,6 +2086,64 @@ mod tests {
                     oracle_checks += 1;
                 }
                 Err(BruteForceError::TooManyCoreNodes { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Every optimum in the manifest must be proven, so a run that matches it must prove it
+    /// too, with a clique as large as the colouring, or meet the oracle.
+    #[test]
+    fn the_dsatur_manifest_holds_proven_optima() {
+        let name = "graph-dsatur";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = GreedyColouring::Dsatur;
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            // The checksum ties this graph to the file, and it saves reading a large file a
+            // second time, which takes seconds in a debug build.
+            let graph = match &entry.source {
+                Source::Gnm(generator) => generator.weighted_graph().unwrap().graph,
+                Source::KTree(generator) => generator.graph().unwrap(),
+                _ => panic!("{} has no generator here", entry.name),
+            };
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            let colour_count = u32::try_from(cost).unwrap();
+            let (colours, clique) = solution.certificate.split_at(graph.node_count() as usize);
+            let clique: Vec<NodeId> = clique.iter().map(|&node| NodeId::new(node)).collect();
+            let instance = colouring::Instance::new(&graph);
+            assert_eq!(instance.check_colouring(colours, colour_count), Ok(()));
+            assert_eq!(instance.check_clique(&clique), Ok(()));
+            assert_eq!(record.lower_bound, Some(CostValue::Integer(clique.len() as i64)));
+
+            match brute_force::chromatic_number(&graph) {
+                Ok(chromatic_number) => {
+                    assert_eq!(
+                        known.to_string(),
+                        format!("optimum {chromatic_number}"),
+                        "{}",
+                        entry.name
+                    );
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyChromaticNodes { .. }) => {
+                    assert_eq!(record.status, Status::Optimal, "{} has no proof", entry.name);
+                }
                 Err(error) => panic!("{}: {error}", entry.name),
             }
         }

@@ -27,6 +27,7 @@ import warnings
 from collections.abc import Callable, Iterator
 from fractions import Fraction
 from functools import cache
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -216,6 +217,24 @@ def core_numbers(path: Path) -> list[int]:
     return [cores[node] for node in range(1, graph.number_of_nodes() + 1)]
 
 
+def colouring_checks(record: dict[str, Any], graph: Any) -> Iterator[tuple[str, Any, Any]]:
+    """Yields what NetworkX confirms of a colouring record: the colouring is proper, uses
+    the reported number of colours and at most the maximum degree plus one, and the nodes
+    after the colours form a clique. Counts depend on tie-breaking, so no count is
+    compared with `greedy_color`'s."""
+    certificate = record["solution"]["certificate"]
+    nodes = graph.number_of_nodes()
+    # Campion counts nodes from zero and the graph from one.
+    colours = {node + 1: colour for node, colour in enumerate(certificate[:nodes])}
+    clique = [node + 1 for node in certificate[nodes:]]
+    yield "proper", all(colours[u] != colours[v] for u, v in graph.edges), True
+    yield "colour count", cost(record), len(set(colours.values()))
+    yield "within degree + 1", cost(record) <= max((degree for _, degree in graph.degree), default=0) + 1, True
+    is_clique = len(set(clique)) == len(clique) and all(graph.has_edge(u, v) for u, v in combinations(clique, 2))
+    yield "clique", is_clique, True
+    yield "clique bound", record["lower_bound"], len(clique)
+
+
 @cache
 def arborescence(path: Path) -> int:
     # NetworkX picks its own root, so drop the arcs into node 1, the command's default
@@ -330,6 +349,12 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             expected = core_numbers(path)
             yield "degeneracy", cost(record), max(expected, default=0)
             yield "core numbers", record["solution"]["certificate"][: len(expected)], expected
+        case "graph.dsatur":
+            graph = simple_graph(path, max)
+            for algorithm in ("dsatur", "largest-first", "smallest-last", "rlf"):
+                record = campion(binary, "colouring", path, "--algorithm", algorithm)
+                for what, ours, theirs in colouring_checks(record, graph):
+                    yield f"{algorithm} {what}", ours, theirs
         case "graph.arborescence":
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
         case _:

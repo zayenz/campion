@@ -269,6 +269,17 @@ impl BucketQueue {
         self.link(item, priority);
     }
 
+    /// Takes the queued `item` out of the queue in O(1) time.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `item` is not in the queue.
+    pub fn remove(&mut self, item: u32) {
+        assert!(self.priority(item).is_some(), "item {item} is not queued");
+        self.unlink(item);
+        self.len -= 1;
+    }
+
     /// Removes and returns an item of the lowest priority, with that priority, or `None`
     /// if the queue is empty.
     pub fn pop_min(&mut self) -> Option<(u32, u32)> {

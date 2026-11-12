@@ -42,6 +42,7 @@ fn a_bucket_queue_pops_the_last_item_to_reach_a_priority_first() {
 #[derive(Debug, Clone)]
 enum Operation {
     Push { item: u32, priority: u32 },
+    Remove { item: u32 },
     PopMin,
     PopMax,
 }
@@ -52,6 +53,7 @@ const MAX_PRIORITY: u32 = 8;
 fn operations() -> impl Strategy<Value = Vec<Operation>> {
     let operation = prop_oneof![
         3 => (0..ITEMS, 0..=MAX_PRIORITY).prop_map(|(item, priority)| Operation::Push { item, priority }),
+        1 => (0..ITEMS).prop_map(|item| Operation::Remove { item }),
         1 => Just(Operation::PopMin),
         1 => Just(Operation::PopMax),
     ];
@@ -71,7 +73,8 @@ fn take_last_arrival(arrivals: &mut Vec<(u32, u32)>, priority: u32) -> (u32, u32
 proptest! {
     #![proptest_config(property_config())]
 
-    /// A push of a queued item moves it instead. A list of (priority, item) pairs in the
+    /// A push of a queued item moves it instead, and a removal of an item outside the
+    /// queue does nothing. A list of (priority, item) pairs in the
     /// order they reached their priority predicts every result: a pop takes the last pair
     /// of the end's priority.
     #[test]
@@ -89,6 +92,13 @@ proptest! {
                     }
                     arrivals.retain(|&(_, other)| other != item);
                     arrivals.push((priority, item));
+                }
+                Operation::Remove { item } => {
+                    if queue.priority(item).is_some() {
+                        queue.remove(item);
+                    }
+                    arrivals.retain(|&(_, other)| other != item);
+                    prop_assert_eq!(queue.priority(item), None);
                 }
                 Operation::PopMin => {
                     let lowest = arrivals.iter().map(|&(priority, _)| priority).min();

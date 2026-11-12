@@ -12,7 +12,8 @@
 //! ```
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
-//! forests, the matchings, [`StoerWagner`], [`Gusfield`] and [`BatageljZaversnik`], `p asn` for
+//! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
+//! [`GreedyColouring`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
 //! [`MinimumArborescence`]. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. Their certificate is the
@@ -23,7 +24,8 @@
 //! order: its parent in the tree, counting nodes from zero, and the value of the tree
 //! edge to that parent, [`Tarjan`], whose certificate is each node's component, and
 //! [`BatageljZaversnik`], whose certificate holds each node's core number and then the
-//! degeneracy order, counting nodes from zero.
+//! degeneracy order, counting nodes from zero, and [`GreedyColouring`], whose certificate
+//! holds each node's colour and then the nodes of a clique, counting nodes from zero.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
 //! [`Edmonds`] report the matching's size, the problem's objective value, although
@@ -46,7 +48,9 @@
 //! of components, which is a summary, because the problem has no objective. It ignores
 //! each arc's weight, so an arc with an infinite cost is an arc like any other.
 //! [`BatageljZaversnik`] reports the degeneracy, the largest core number, as a summary,
-//! and ignores each edge's weight in the same way.
+//! and ignores each edge's weight in the same way. [`GreedyColouring`] reports the number
+//! of colours, which the problem minimises, and ignores weights too. Its heuristic is in
+//! the record's solver configuration.
 //! [`MinimumArborescence`] reports the arborescence's weight, and an arc with an infinite
 //! cost is absent. Weights out of [range](crate::arborescence#range) and a root the file
 //! does not have are errors, which the runner reports as failed solves. Costs are `i64`,
@@ -54,8 +58,10 @@
 //! from one as in the file, although its certificate counts edges from zero.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
-//! is optimal or infeasible. A spanning forest, an empty matching, a cut tree, strongly
-//! connected components and core numbers always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
+//! is optimal or infeasible, except for [`GreedyColouring`]. Its colouring is a
+//! heuristic's, so it reports feasible with the clique's size as the lower bound, or
+//! optimal when the colouring uses no more colours than the clique has nodes. A spanning forest, an empty matching, a cut tree, strongly
+//! connected components, core numbers and colourings always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, and [`MinimumArborescence`] when the root
@@ -79,7 +85,7 @@ use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{asn, max, sp};
 use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
-use crate::{Digraph, EdgeId, Graph, NodeId, brute_force, degeneracy, matching, scc, two_colour};
+use crate::{Digraph, EdgeId, Graph, NodeId, brute_force, colouring, degeneracy, matching, scc, two_colour};
 
 /// Defines an adapter that reads `p edge` files and solves them with `$solve`.
 macro_rules! forest_adapter {
@@ -492,6 +498,78 @@ impl Adapter for BatageljZaversnik {
         let order = cores.order.iter().map(|node| node.index() as u32);
         let certificate = cores.core_numbers.iter().copied().chain(order).collect();
         Ok(optimal_report(certificate, i64::from(cores.degeneracy), elapsed))
+    }
+}
+
+/// Runs a greedy [`colouring`] heuristic on `p edge` files, and [`colouring::greedy_clique`]
+/// for a lower bound. Its id is `graph.dsatur` whatever the heuristic, and the record's
+/// solver configuration holds the heuristic. Finding the clique counts towards the
+/// solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum GreedyColouring {
+    /// Runs [`colouring::dsatur`].
+    #[default]
+    Dsatur,
+    /// Runs [`colouring::largest_first`].
+    LargestFirst,
+    /// Runs [`colouring::smallest_last`].
+    SmallestLast,
+    /// Runs [`colouring::rlf`].
+    Rlf,
+}
+
+impl Adapter for GreedyColouring {
+    type Instance = Graph;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        let heuristic = match self {
+            Self::Dsatur => "dsatur",
+            Self::LargestFirst => "largest_first",
+            Self::SmallestLast => "smallest_last",
+            Self::Rlf => "rlf",
+        };
+        SolverInfo {
+            configuration: BTreeMap::from([("algorithm".to_owned(), heuristic.to_owned())]),
+            ..solver_info("graph.dsatur")
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(edge::read(bytes)?.graph)
+    }
+
+    fn digits(&self, _instance: &Graph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let found = match self {
+            Self::Dsatur => colouring::dsatur(graph),
+            Self::LargestFirst => colouring::largest_first(graph),
+            Self::SmallestLast => colouring::smallest_last(graph),
+            Self::Rlf => colouring::rlf(graph),
+        };
+        let clique = colouring::greedy_clique(graph);
+        let elapsed = start.elapsed();
+
+        let lower_bound = clique.len() as i64;
+        let colour_count = i64::from(found.colour_count);
+        let clique_nodes = clique.iter().map(|node| node.index() as u32);
+        let certificate = found.colours.into_iter().chain(clique_nodes).collect();
+        if colour_count == lower_bound {
+            return Ok(optimal_report(certificate, colour_count, elapsed));
+        }
+        let solution = Solution::new(certificate, colour_count).expect("a count is finite");
+        Ok(Report {
+            outcome: Outcome::Feasible {
+                solution,
+                lower_bound: Some(lower_bound),
+            },
+            statistics: Statistics { nodes: 0, elapsed },
+        })
     }
 }
 

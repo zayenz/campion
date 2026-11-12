@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-042"
 key = "greedy-colouring"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,16 +21,27 @@ Stage G9 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). S
 
 ## Done when
 
-- [ ] A checker refuses an improper colouring, a wrong colour count and a clique that is not a clique.
-- [ ] Every algorithm returns a proper colouring with at most maximum degree + 1 colours on generated graphs, and smallest-last uses at most degeneracy + 1.
-- [ ] DSATUR colours every bipartite graph with at most two colours.
-- [ ] On small generated graphs, no colour count is below a brute-force chromatic number and no clique bound above it.
-- [ ] A property test shows that permuting the input edges leaves each algorithm's colouring unchanged.
-- [ ] `campion graph colouring` works on a `p edge` file, with `--algorithm` selecting each heuristic. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
-- [ ] Manifest `known.optimum` values are proven: from the brute-force oracle, from a published chromatic number, or where the greedy clique meets the colour count; a heuristic's own colour count is never recorded as an optimum.
+- [x] A checker refuses an improper colouring, a wrong colour count and a clique that is not a clique.
+- [x] Every algorithm returns a proper colouring with at most maximum degree + 1 colours on generated graphs, and smallest-last uses at most degeneracy + 1.
+- [x] DSATUR colours every bipartite graph with at most two colours.
+- [x] On small generated graphs, no colour count is below a brute-force chromatic number and no clique bound above it.
+- [x] A property test shows that permuting the input edges leaves each algorithm's colouring unchanged.
+- [x] `campion graph colouring` works on a `p edge` file, with `--algorithm` selecting each heuristic. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] Manifest `known.optimum` values are proven: from the brute-force oracle, from a published chromatic number, or where the greedy clique meets the colour count; a heuristic's own colour count is never recorded as an optimum.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-dsatur.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Add vertex colouring: colouring checker, DSATUR, largest-first, smallest-last and RLF heuristics with a greedy clique lower bound, BucketQueue::remove, a brute-force chromatic number oracle, the graph.dsatur adapter and CLI command, the graph-dsatur benchmark manifest with proven optima, its algorithm page and a NetworkX crosscheck case.
+
+Validation:
+
+- just rust: pass (colouring, runner, CLI and manifest tests)
+- just bench benchmarks/graph-dsatur.toml: all three instances optimal
+- just crosscheck: 0 mismatches
+- git diff --check: clean

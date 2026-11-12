@@ -14,8 +14,8 @@ use campion_clique::runner::BruteForce as CliqueBruteForce;
 use campion_core::{Limits, Status};
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::runner::{
-    BatageljZaversnik, Dinic, Edmonds, FilterKruskal, Gusfield, HopcroftKarp, Kruskal, MinimumArborescence, Prim,
-    ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+    BatageljZaversnik, Dinic, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
+    MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph};
 use campion_path_search::runner::{
@@ -117,6 +117,9 @@ enum GraphCommand {
     /// Find every node's core number and a degeneracy order
     #[command(after_help = EXIT_CODES)]
     Degeneracy(DegeneracyArgs),
+    /// Colour a graph greedily, with a greedy clique as a lower bound on the colours
+    #[command(after_help = EXIT_CODES)]
+    Colouring(ColouringArgs),
 }
 
 #[derive(Subcommand)]
@@ -315,6 +318,22 @@ struct DegeneracyArgs {
 }
 
 #[derive(Args)]
+struct ColouringArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
+    /// weights are ignored
+    instance: PathBuf,
+
+    /// The heuristic to run. Each uses at most the maximum degree plus one colours, and
+    /// smallest-last at most the degeneracy plus one
+    #[arg(long, value_enum, default_value_t = ColouringAlgorithm::Dsatur)]
+    algorithm: ColouringAlgorithm,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct ArborescenceArgs {
     /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
@@ -489,6 +508,14 @@ enum PathAlgorithm {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum ColouringAlgorithm {
+    Dsatur,
+    LargestFirst,
+    SmallestLast,
+    Rlf,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum SpanningAlgorithm {
     Kruskal,
     FilterKruskal,
@@ -565,6 +592,17 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::Degeneracy(args),
         } => solve(&BatageljZaversnik, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::Colouring(args),
+        } => {
+            let heuristic = match args.algorithm {
+                ColouringAlgorithm::Dsatur => GreedyColouring::Dsatur,
+                ColouringAlgorithm::LargestFirst => GreedyColouring::LargestFirst,
+                ColouringAlgorithm::SmallestLast => GreedyColouring::SmallestLast,
+                ColouringAlgorithm::Rlf => GreedyColouring::Rlf,
+            };
+            solve(&heuristic, &args.instance, args.json)
+        }
         Family::PathSearch {
             command: PathSearchCommand::ShortestPaths(args),
         } => {

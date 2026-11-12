@@ -1,8 +1,8 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
-//! `campion graph arborescence`, `campion graph statistics` and `campion graph degeneracy`
-//! on instance files.
+//! `campion graph arborescence`, `campion graph statistics`, `campion graph degeneracy`
+//! and `campion graph colouring` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -88,6 +88,10 @@ fn scc(instance: &Path, options: &[&str]) -> Output {
 
 fn degeneracy(instance: &Path, options: &[&str]) -> Output {
     graph_command("degeneracy", instance, options)
+}
+
+fn colouring(instance: &Path, options: &[&str]) -> Output {
+    graph_command("colouring", instance, options)
 }
 
 fn arborescence(instance: &Path, options: &[&str]) -> Output {
@@ -632,6 +636,48 @@ fn a_degeneracy_json_option_prints_the_run_record() {
 #[test]
 fn degeneracy_refuses_a_file_of_another_form() {
     let output = degeneracy(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+/// The triangle of `tiny-edge.dimacs` needs three colours, and isolated node 2 takes the
+/// first. The triangle is also the greedy clique, which ends the assignment.
+#[test]
+fn colouring_runs_dsatur_by_default_and_proves_the_triangle_optimal() {
+    let output = colouring(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 3\nassignment: 0 1 0 2 0 1 3\n"
+    );
+}
+
+#[test]
+fn a_colouring_algorithm_option_selects_each_heuristic() {
+    for (algorithm, configuration) in [
+        ("dsatur", "dsatur"),
+        ("largest-first", "largest_first"),
+        ("smallest-last", "smallest_last"),
+        ("rlf", "rlf"),
+    ] {
+        let output = colouring(&tiny(), &["--algorithm", algorithm, "--json"]);
+
+        assert_eq!(output.status.code(), Some(0), "{algorithm}");
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["solver"]["id"], "graph.dsatur");
+        assert_eq!(record["solver"]["configuration"]["algorithm"], configuration);
+        assert_eq!(record["status"], "optimal");
+        assert_eq!(record["solution"]["cost"], 3);
+        assert_eq!(record["lower_bound"], 3);
+    }
+}
+
+#[test]
+fn colouring_refuses_a_file_of_another_form() {
+    let output = colouring(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
