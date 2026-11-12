@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "clustering"
+title = "Clustering"
+objective = "Add campion-clustering: k-means (seeding, Lloyd, Hamerly, mini-batch, exact 1-D DP, experimental e-means), k-medoids, k-center, DBSCAN and hierarchical linkage, each checked against an oracle or an independent checker."
+mode = "trunk"
+lifecycle = "open"

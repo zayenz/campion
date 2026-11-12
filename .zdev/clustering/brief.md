@@ -1,0 +1,245 @@
+# Clustering
+
+This brief records the plan discussed with the user on 2026-11-12. It is the
+authoritative synthesis for the area. Follow
+[docs/architecture.md](../../docs/architecture.md) for the family rules
+(oracle, checker, generators, runner adapter, command, manifests, maturity
+gates).
+
+## Objective
+
+Add `campion-clustering`, a family crate for partitioning points or objects
+into clusters. It covers k-means, k-medoids, k-center, DBSCAN and hierarchical
+linkage, and the recent e-means mini-batch method as an experimental algorithm.
+
+Observable success:
+
+- From Rust, a caller clusters a point set with k-means: random, k-means++ or
+  greedy k-means++ seeding, then Lloyd, Hamerly, Sculley mini-batch or
+  e-means. Points may be `f32` or `f64`. Results are deterministic for a seed.
+- One-dimensional k-means is solved to optimality by dynamic programming.
+- From a dissimilarity matrix, a caller gets k-medoids by FasterPAM,
+  k-center by Gonzalez's farthest-first traversal with its lower bound,
+  DBSCAN clusters and noise, and single, complete, average or Ward linkage
+  dendrograms.
+- Every result passes an independent checker, and the exact solvers agree
+  with a brute-force oracle on small instances.
+- With the `parallel` feature, the k-means assignment step runs on rayon and
+  gives bit-identical results to the serial build.
+- The classic algorithms reach preview: a command, manifests with recorded
+  results, documentation pages and bindings. e-means stays experimental until
+  its measurements are in, and a later decision promotes it.
+
+## Boundaries and non-goals
+
+- Algorithms in scope (user decision, 2026-11-12): the k-means core,
+  k-medoids, k-center, DBSCAN and hierarchical linkage.
+- No GPU code, low-precision (BF16, FP8, INT8) assignment, approximate (IVF)
+  assignment, distributed or sharded training. Those are what make e-means
+  fast at 10^9 points; Campion implements the algorithm, not that system.
+- No spatial index (k-d tree, ball tree, grid). DBSCAN and the
+  dissimilarity-based algorithms work on an explicit n×n matrix, so they are
+  for up to tens of thousands of objects.
+- No exact k-means beyond one dimension (column generation, branch and bound).
+- No HDBSCAN, OPTICS, spectral or Gaussian-mixture clustering.
+- No kernel or spherical k-means, and no weighted points, in the first version.
+- Partition-comparison metrics (ARI, NMI) are not part of this area; see Open
+  questions.
+
+## Terms and settled decisions
+
+- **Two models.**
+  - `Points<T>`: n points in d dimensions, row-major, with `T` either `f32` or
+    `f64` through a sealed coordinate trait (user decision, 2026-11-12). The
+    builder rejects NaN and infinite coordinates, n = 0 and d = 0.
+  - `Dissimilarity<C: Cost>`: a symmetric n×n matrix with a zero diagonal,
+    stored as its upper triangle. `C` is `i64` (exact, the primary choice) or
+    `f64`. `Points` builds one with Euclidean or squared Euclidean distance.
+  k-means works on `Points`; k-medoids, k-center, DBSCAN and linkage work on
+  `Dissimilarity`. Ward linkage needs squared Euclidean distances, so it takes
+  `Points` or a matrix that the caller declares squared Euclidean.
+- **Arithmetic for k-means.** Coordinates, centroids and distance kernels use
+  `T`. Cluster sums and every reported objective accumulate in `f64`, so an
+  `f32` run on a million points does not lose its centroids to rounding. The
+  recorded cost is the sum of squared errors (SSE) as `f64`; the mean squared
+  error is SSE/n.
+- **Clusterings.** A flat clustering is a label per object in `0..k`, plus
+  noise for DBSCAN. A k-means result also carries its centroids; a k-medoids or
+  k-center result carries its medoid or centre indices. A dendrogram is n − 1
+  merges `(a, b, height, size)` in SciPy's linkage-matrix convention, so it
+  compares directly with `scipy.cluster.hierarchy.linkage`; it can be cut into
+  k flat clusters.
+- **Checkers.** Each objective has an independent checker through the core
+  checking trait. It recomputes the cost from the labels and the data, not from
+  the solver's state:
+  - k-means SSE from labels, with centroids recomputed as cluster means;
+  - k-medoids: the sum of each object's dissimilarity to its nearest medoid;
+  - k-center: the largest dissimilarity to the nearest centre;
+  - DBSCAN: core points have at least `min_points` objects (themselves
+    included) within `eps`; clusters are the connected components of core
+    points under the `eps` relation; each border point is in the cluster of
+    some core point within `eps`; noise has no core point within `eps`. Any
+    valid border assignment passes, because DBSCAN's is order-dependent;
+  - linkage: each merge joins a closest pair of current clusters under the
+    linkage, recomputed from the definition. Any tie-breaking passes.
+- **Brute-force oracle** (`clustering.brute_force`). For k-means, every
+  partition of n objects into exactly k non-empty clusters (n ≤ 10 or so). For
+  k-medoids and k-center, every set of k medoids or centres. Exact k-means and
+  the DP agree with it on one-dimensional instances.
+- **k-means algorithms.**
+  - Seeding: uniform without replacement, k-means++ (Arthur and Vassilvitskii
+    2007), and greedy k-means++ with 2 + ⌊ln k⌋ candidates per step, as in
+    scikit-learn.
+  - Lloyd: stops when no assignment changes, or at an iteration limit. An
+    empty cluster takes the point with the largest squared distance to its
+    current centroid, lowest index first on ties.
+  - Hamerly (2010): the same iterates as Lloyd, with distance bounds that skip
+    computations. Tests compare it with Lloyd step by step.
+  - Mini-batch (Sculley 2010): per-centre step 1/count, a fixed batch size and
+    an iteration limit.
+  - e-means (experimental): follows Faiss's reference code. Read
+    [background/e-means.md](background/e-means.md) before implementing or
+    measuring it. Its scaling laws give B and α₀ by default; callers may set
+    both, and small tests must.
+  - Exact one-dimensional k-means: the O(k·n log n) divide-and-conquer DP of
+    Grønlund et al. (2017), after sorting. It reports `Optimal`.
+  - Lloyd, Hamerly, mini-batch and e-means report `Feasible`: they find local
+    optima.
+- **k-medoids.** FasterPAM (Schubert and Rousseeuw 2021) with BUILD or random
+  initialisation, over `Dissimilarity<C>` with exact `i64` costs. It reports
+  `Feasible`.
+- **k-center.** Gonzalez's farthest-first traversal (1985). It also reports the
+  certificate that makes it a 2-approximation: the (k+1)-th chosen object is at
+  distance r from every chosen centre, so the k+1 objects are pairwise at least
+  r apart, and the optimum is at least r/2. The checker verifies that bound.
+- **DBSCAN** (Ester et al. 1996): `eps` and `min_points` over a
+  `Dissimilarity`, with range queries by scanning the matrix row.
+- **Linkage.** Single linkage by Prim's algorithm on the dense matrix, O(n²)
+  time and O(n) extra space. Complete, average and Ward linkage by the
+  nearest-neighbour chain algorithm with Lance-Williams updates (Müllner 2011),
+  O(n²). Single and complete linkage are generic over `Cost`; average and Ward
+  divide, so they use `f64`. Single-linkage heights are tested against the
+  sorted weights of `campion-graph`'s minimum spanning forest.
+- **Randomness.** Randomised algorithms take a `u64` seed and use a small
+  documented generator inside the crate, so a seed gives the same result across
+  dependency upgrades and platforms. Tests use the `campion-testkit` seed
+  conventions.
+- **Parallelism** (user decision, 2026-11-12). A `parallel` feature, off by
+  default, runs k-means assignment and the matrix construction on rayon. Work
+  is split into chunks of a fixed size that does not depend on the thread
+  count, and partial sums are combined in chunk order, so the parallel and
+  serial builds give bit-identical results.
+- **Limits.** Iterative algorithms honour `Limits` (time limit, and an
+  iteration limit counted in iterations or batches) and report `Feasible` with
+  the current clustering when a limit stops them.
+- **Formats.**
+  - Points: whitespace-separated text, one point per line, through an Iris
+    spec (Fränti's clustering benchmark files use this); and hand-written
+    readers for TEXMEX `.fvecs`/`.bvecs` and the `.fbin` format of the
+    big-ann-benchmarks DEEP files. Writers for text and `.fvecs`.
+  - Dissimilarities: OR-Library p-median files, read as a graph whose all-pairs
+    shortest distances, from `campion-path-search`'s Floyd-Warshall, form the
+    `i64` matrix. This makes `campion-clustering` depend on
+    `campion-path-search`, which the architecture allows between families.
+  - Clusterings: one label per line.
+- **Solver ids.** `clustering.brute_force`, `clustering.kmeans_1d`,
+  `clustering.lloyd`, `clustering.hamerly`, `clustering.minibatch`,
+  `clustering.e_means`, `clustering.fasterpam`, `clustering.gonzalez`,
+  `clustering.dbscan` and `clustering.linkage`. Seeding is an option of the
+  k-means solvers, not a solver.
+- **Benchmarks.**
+  - Fränti's clustering basic benchmark (S1–S4, A1–A3, Unbalance, Birch,
+    DIM-sets), https://cs.uef.fi/sipu/datasets/, with best known SSE values
+    from the literature (*Unverified*: confirm each value and its source before
+    a manifest records it).
+  - SIFT1M (TEXMEX) and DEEP subsets with k between 4√n and 32√n, as in the
+    e-means paper. They are fetched only, never committed.
+  - OR-Library pmed1–40 for k-medoids, with Beasley's known optima; the same
+    instances for k-center (published p-center optima are *Unverified*).
+  - Generated one-dimensional instances, with DP optima as known values.
+- **e-means evidence.** e-means is promoted only on measured evidence:
+  epochs and wall time to match Lloyd@25's SSE on SIFT and DEEP subsets, over
+  several seeds, plus an opt-in Tier 2 comparison of SSE with Faiss's
+  `NumpyEmeans` through a new `emeans` Python dependency group (`faiss-cpu`).
+- **Cross-checks.** `just crosscheck` gains scikit-learn (k-means,
+  mini-batch k-means, DBSCAN) and SciPy (linkage) comparisons on generated
+  instances. k-means comparisons use fixed initial centroids, so Lloyd's
+  iterates match exactly.
+- **Publishing.** The crate stays `publish = false` until its first algorithm
+  reaches preview.
+
+## Open questions
+
+- **ARI and NMI.** Task `network-009` plans ARI and NMI inside
+  `campion-network`, on graph partitions. They depend only on two label
+  vectors. If clustering benchmarks should report agreement with ground-truth
+  labels (Fränti's sets have them), the metrics should live in one place,
+  probably `campion-clustering` with `campion-network` reusing them. That
+  changes another area's task, so it needs the user's decision before a task
+  depends on it.
+- **Python input.** The Python bindings could accept NumPy arrays without
+  copying, which means adding the `numpy` crate to `campion-python`. Decide
+  when the binding task is drafted.
+
+## Testing
+
+Broader regression coverage, because k-means variants differ by small
+numerical choices that only cross-checks expose:
+
+- checkers tested against wrong costs, invalid labels and invalid DBSCAN or
+  dendrogram outputs;
+- every exact solver against the brute-force oracle on small generated
+  instances, and the one-dimensional DP against the oracle on 1-D data;
+- every heuristic's result accepted by its checker, and never better than the
+  oracle's optimum;
+- Hamerly against Lloyd, iterate by iterate, in `f32` and `f64`;
+- serial against parallel builds, bit for bit;
+- property tests over permuted objects: the oracle's optimum and the
+  checkers' costs do not change;
+- e-means: the schedule, the scaling laws and revival tested against values
+  computed by hand from the background file, and quality checked against Lloyd
+  on generated Gaussian mixtures;
+- Tier 2 cross-checks against scikit-learn, SciPy and Faiss as above.
+
+Generators, behind the `generators` feature: Gaussian mixtures, uniform
+points, one-dimensional points, and random integer dissimilarity matrices,
+following `crates/campion-graph/src/generators.rs`.
+
+## Validation
+
+Run `just rust` for changes confined to Rust, and `just check` for changes that
+reach the bindings. Run `just crosscheck` for cross-check changes. For records,
+run `git diff --check` and `zdev check --format json`.
+
+## Background
+
+- [background/e-means.md](background/e-means.md): the e-means update,
+  schedule, scaling-law constants, revival and finalisation, as the paper and
+  Faiss's code give them. Read it for any e-means task.
+
+## Sources
+
+- Arthur and Vassilvitskii, "k-means++: the advantages of careful seeding",
+  SODA 2007.
+- Hamerly, "Making k-means even faster", SDM 2010.
+- Sculley, "Web-scale k-means clustering", WWW 2010.
+- Grønlund, Larsen, Mathiasen, Nielsen, Schneider and Song, "Fast exact
+  k-means, k-medians and Bregman divergence clustering in 1D",
+  https://arxiv.org/abs/1701.07204.
+- Wang and Song, "Ckmeans.1d.dp: optimal k-means clustering in one dimension
+  by dynamic programming", The R Journal 3(2), 2011.
+- Schubert and Rousseeuw, "Fast and eager k-medoids clustering: O(k) runtime
+  improvement of the PAM, CLARA, and CLARANS algorithms", Information Systems
+  101, 2021.
+- Gonzalez, "Clustering to minimize the maximum intercluster distance",
+  Theoretical Computer Science 38, 1985.
+- Ester, Kriegel, Sander and Xu, "A density-based algorithm for discovering
+  clusters in large spatial databases with noise", KDD 1996.
+- Müllner, "Modern hierarchical, agglomerative clustering algorithms",
+  https://arxiv.org/abs/1109.2378.
+- Bessa et al., "e-means: outperforming k-means (in one-tenth the epochs)",
+  https://arxiv.org/abs/2611.09501, and Faiss `contrib/e_means`.
+- Fränti and Sieranoja, "K-means properties on six clustering benchmark
+  datasets", Applied Intelligence 48, 2018.
+- Beasley, OR-Library p-median instances,
+  http://people.brunel.ac.uk/~mastjjb/jeb/orlib/pmedinfo.html.
