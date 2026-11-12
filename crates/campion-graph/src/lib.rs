@@ -271,6 +271,9 @@
 //! [`transitive::reduction`] picks input edges that keep the same reachability, minimal
 //! on a graph with no cycle. Both build on [`scc::condensation`].
 //!
+//! [`cycles::simple_cycles`] streams every simple cycle of a [`Digraph`] to a callback
+//! that can stop it, by Johnson's algorithm on top of [`scc`].
+//!
 //! [`colour_refinement::stable_colouring`] finds the coarsest stable colouring of a
 //! [`Graph`] by colour refinement, and [`colour_refinement::refine`] refines a given
 //! colouring. Both name the colours canonically.
@@ -319,6 +322,7 @@ pub mod connectivity;
 pub mod cut;
 pub mod cut_tree;
 mod cycle_basis;
+pub mod cycles;
 mod digraph;
 pub mod dulmage_mendelsohn;
 pub mod flow;
