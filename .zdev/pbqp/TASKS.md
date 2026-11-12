@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 105
-- Ready: 4
+- Ready: 3
 - Blocked: 44
-- Done: 57
+- Done: 58
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -105,7 +105,7 @@
 | [pbqp-094](tasks/094-decide-whether-listener-based-reuse-across-edits-is-needed.md) | Decide whether listener-based reuse across edits is needed | later | blocked | pbqp-090 |
 | [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Measure TRW-S or LP bounds at the root | later | blocked | pbqp-081, pbqp-090 |
 | [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | blocked | pbqp-049, pbqp-090 |
-| [pbqp-097](tasks/097-measure-partial-optimality-potential-before-restricted-dee.md) | Measure partial-optimality potential before restricted DEE | — | ready | — |
+| [pbqp-097](tasks/097-measure-partial-optimality-potential-before-restricted-dee.md) | Measure partial-optimality potential before restricted DEE | — | done | — |
 | [pbqp-098](tasks/098-add-a-fusion-worker-as-lns-over-a-solution-pool.md) | Add a fusion worker as LNS over a solution pool | primal | blocked | pbqp-074, pbqp-072, pbqp-075 |
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | blocked | pbqp-097, pbqp-053, pbqp-078 |
 | [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | blocked | pbqp-086, graph-064 (graph: open), graph-065 (graph: open) |

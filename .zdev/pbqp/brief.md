@@ -802,6 +802,29 @@ checked earlier proposals against sources. The decisions:
   open decision 7 of
   [flows-and-cuts.md](../graph/background/flows-and-cuts.md): QPBO only if the
   measurement shows binary instances matter.
+- **Measured (pbqp-097, 2026-11-12)** in
+  [persistency-measure.md](background/persistency-measure.md). Family
+  medians of the options removed beyond Campion's root after EDAC:
+  - part_opt: ProteinDesign 96.6%, OpenGM order-2 53.2%, CELAR 0%, PIC2011
+    Grid 0%;
+  - toulbar2 DEE=1: 14.4%, 40.6%, 0% and 0%;
+  - toulbar2 DEE=2: 42.0%, 41.7%, 2.0% and 0%.
+
+  Four of 15 instances are binary after the root: the three Grid instances
+  and ChineseChars.
+  - **`qpbo-root`: no-go.** On Grid, the one binary family, neither part_opt
+    nor DEE fixes any of the 3,600 two-option nodes. On ChineseChars
+    part_opt fixes 84.7%, the same as DEE.
+  - **`substitution-pruning`: go, as the criteria are written.**
+    ProteinDesign leads the better DEE level by 54.6 points. OpenGM leads by
+    11.6 points, just over the 10-point margin, and trails on 2BE6. The
+    median time is 0.10 s. The soundness checks passed wherever an optimum
+    could be proved, which excludes only ChineseChars.
+  - DEE=2 (soft neighbourhood substitutability) removes far more than DEE=1
+    on ProteinDesign, 2BE6 and cap131, so pbqp-079 should include it.
+  - toulbar2's plain EDAC already removes options beyond Campion's root (27%
+    on 5000194). Its bound is higher on every instance with a nonzero bound
+    except warehouse, so Campion's EDAC fixpoint trails toulbar2's.
 - **Fusion moves** (Lempitsky et al., TPAMI 2010) need no QPBO here. Restrict
   each node to {aᵢ, bᵢ} with D7 assumptions and run exact search with a node
   cap; this is fusion done as LNS. Two colourings that differ by a register
@@ -1054,6 +1077,11 @@ Read only the file whose question you are working on.
 - [toulbar2-gap.md](background/toulbar2-gap.md): the measured gap between
   the S2 solver and toulbar2, split by toulbar2 feature and by campion's
   node ordering. Read it for S5a, variable ordering and roadmap order.
+- [persistency-measure.md](background/persistency-measure.md): the measured
+  options that Shekhovtsov's improving substitutions (part_opt) and
+  toulbar2's DEE remove beyond Campion's root after EDAC, and the binary
+  instances. Read it for restricted DEE (pbqp-079), `qpbo-root` and
+  `substitution-pruning`.
 - [instances-and-formats.md](background/instances-and-formats.md): formats
   to convert, benchmark families that are pairwise, and the sourcing of
   compiler instances. Read it for S0b, D8, D11 and the harness.

@@ -42,9 +42,12 @@ that could not be checked.
   directories `biqmaclib, crafted, qaplib, qplib, random, real, tsplib`.
   `real/` includes CELAR, ProteinDesign (`protein`), SPOT5, pedigree and
   linkage. A 2024 citable dataset release exists.
-- **Hurley et al. 2016** collection: 3026 instances in 5 formats at
-  `genoweb.toulouse.inra.fr/~degivry/evalgm`. **Unverified** whether the site
-  is still available.
+- **Hurley et al. 2016** collection: 3026 instances in 5 formats, available
+  (checked 2026-11-12) at `genoweb.toulouse.inrae.fr/~degivry/evalgm`.
+  Campion refuses its ProteinDesign `.wcsp` files, whose upper bound equals
+  the cost sum, so use the UAI files. `CVPR/CVPR_uai.tar.xz` holds the
+  OpenGM order-2 sets as UAI, which needs no HDF5
+  ([persistency-measure.md](persistency-measure.md)).
 - **Pairwise families, usable directly as PBQP**, per Hurley et al.'s
   arity table:
   - CFN: CELAR (d=44), ProteinDesign (d=198, complete graphs), Auction,

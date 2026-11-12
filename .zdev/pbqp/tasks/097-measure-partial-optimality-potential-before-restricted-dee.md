@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-097"
 key = "persistency-measure"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 blocked_by = []
@@ -26,12 +26,20 @@ The brief's Adjacent algorithms section (2026-11-11) puts this measurement befor
 
 ## Done when
 
-- [ ] The go/no-go criteria for `qpbo-root` and `substitution-pruning` are written down before the runs.
-- [ ] A background record gives, per family and instance, the labels eliminated (count and share of live options) and the time of Shekhovtsov's method, toulbar2 `-dee` and Campion's root after EDAC, with commit, machine, tool versions, settings, the cost representation each tool consumed, the instrumentation patch and how to reproduce it.
-- [ ] The record counts the instances with two options per node after Campion's root reductions, and the share of such nodes per family.
-- [ ] `brief.md`'s Adjacent algorithms section records the result and, with its evidence, a go or no-go for `qpbo-root` and for `substitution-pruning`, and the task result states each verdict so the coordinator can close a task on no-go.
+- [x] The go/no-go criteria for `qpbo-root` and `substitution-pruning` are written down before the runs.
+- [x] A background record gives, per family and instance, the labels eliminated (count and share of live options) and the time of Shekhovtsov's method, toulbar2 `-dee` and Campion's root after EDAC, with commit, machine, tool versions, settings, the cost representation each tool consumed, the instrumentation patch and how to reproduce it.
+- [x] The record counts the instances with two options per node after Campion's root reductions, and the share of such nodes per family.
+- [x] `brief.md`'s Adjacent algorithms section records the result and, with its evidence, a go or no-go for `qpbo-root` and for `substitution-pruning`, and the task result states each verdict so the coordinator can close a task on no-go.
 
 ## Validation
 
 - Run `git diff --check` and `zdev check pbqp --format json`.
 - Measure from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Measured on 15 pairwise instances (CELAR, ProteinDesign, PIC2011 Grid, OpenGM order-2 incl. ProteinFolding) plus two extras: Shekhovtsov's part_opt, toulbar2 DEE 0/1/2 and Campion's root after EDAC, with criteria written before the runs. qpbo-root: no-go (only Grid is binary after the root and no tool fixes any of its 3,600 two-option nodes; on ChineseChars part_opt equals DEE). substitution-pruning: go (part_opt median beyond Campion 96.6% on ProteinDesign and 53.2% on OpenGM, leading the better DEE level by 54.6 and 11.6 points; median 0.10 s). toulbar2 DEE=2 removes far more than DEE=1, so pbqp-079 should include soft neighbourhood substitutability.
+
+Validation:
+
+- git diff --check and zdev check pbqp passed; soundness check passed on every instance with a proved optimum (ChineseChars unproved; excluding it raises the OpenGM margin to 23.1 points); independent Codex verifier PASS after two record fixes (exact counts, DEE=0 shares).
