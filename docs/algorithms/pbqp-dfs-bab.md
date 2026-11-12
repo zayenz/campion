@@ -194,7 +194,8 @@ EDAC as `pbqp.dfs_bab_edac`, all described below. The default-configuration
 study adds the benchmark ids `pbqp.dfs_bab_ratio`, `pbqp.dfs_bab_max_degree`,
 `pbqp.dfs_bab_wdeg_fdac`, `pbqp.dfs_bab_wdeg_edac`,
 `pbqp.dfs_bab_wdeg_fdac_rii` and `pbqp.dfs_bab_wdeg_edac_rii`, named by the
-rule in the rustdoc of `exact::Config::id`. On both tracks it chose
+rule in the rustdoc of `exact::Config::id`, and hybrid best-first search adds
+`pbqp.hbfs_wdeg_edac`. On both tracks it chose
 `pbqp.dfs_bab_wdeg_edac`, now registered at preview and the default exact
 solver. [Its page](pbqp-dfs-bab-wdeg-edac.md) has its measured results and
 the gap to toulbar2 as rerun by the study;
@@ -291,3 +292,42 @@ just toulbar2-reference benchmarks/pbqp-gap.toml --lc-level 4 --configuration ba
 
 The last command measures toulbar2's plain depth-first search with EDAC*, the
 closest toulbar2 configuration.
+
+## Hybrid best-first search
+
+`exact::Config::HBFS_WDEG_EDAC`, with the id `pbqp.hbfs_wdeg_edac` in run
+records, is `pbqp.dfs_bab_wdeg_edac` searched by hybrid best-first search
+(`exact::Strategy::Hbfs`; Allouche et al. 2015) in place of plain depth-first
+search. The search dives depth first, as `pbqp.dfs_bab_wdeg_edac` does, but
+each dive may backtrack at most Z times. When it would backtrack once more,
+it leaves every branch still open for a list of open nodes, each kept as its
+path of decisions and the lower bound of its region. It then jumps to the open
+node with the least bound, rebuilds it by replaying its path from the root,
+and dives again below it. Z adapts so that the replayed decisions stay
+between 5 % and 10 % of the search nodes.
+
+Every region not yet closed is either in the open list, on the stack of the
+current dive or abandoned at a limit, so the minimum of the incumbent cost and
+the bounds of those regions is a lower bound on the whole problem. The open
+list keeps this bound close to its least open bound, so the search reports a
+rising global lower bound while it runs, where the bound of depth-first search
+rises only as the open regions of its earliest branches close. It is reported
+only when it rises. dom/wdeg weights carry across jumps. The rustdoc of `exact::Strategy::Hbfs` states the node
+order, what counts as a backtrack, the Z rule and how the lower bound is
+computed. Proof mode refuses it with `ProofError::Unsupported`, since HBFS has
+no proof logging yet.
+
+It is a benchmark id for comparing search strategies, not a registered
+algorithm, so the command line and the bindings do not offer it. Its manifests
+list the same instances as `benchmarks/pbqp-gap.toml`, `pbqp-mid.toml` and
+`pbqp-compiler.toml`:
+
+```sh
+just bench benchmarks/pbqp-gap-hbfs.toml > target/pbqp-gap-hbfs.jsonl
+just bench benchmarks/pbqp-mid-hbfs.toml > target/pbqp-mid-hbfs.jsonl
+just bench benchmarks/pbqp-compiler-hbfs.toml > target/pbqp-compiler-hbfs.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-hbfs.toml benchmarks/pbqp-mid-hbfs.toml benchmarks/pbqp-compiler-hbfs.toml
+```
+
+The cross-check reports an instance either solver leaves unproved within the
+limit as UNPROVEN, and exits non-zero while any does.

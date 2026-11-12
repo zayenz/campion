@@ -24,6 +24,13 @@
 //! cost, the bounds of the open regions and those of the abandoned ones,
 //! because a region pruned under an earlier, higher cutoff holds nothing
 //! cheaper than the incumbent. Reported bounds never decrease.
+//!
+//! **Dives.** The search is also the dive engine of hybrid best-first search
+//! ([`hbfs`](super::hbfs)). [`Dfs::dive`] explores with at most a given
+//! number of backtracks, and [`Dfs::suspend`] then hands the branches still
+//! open to the caller's open list. [`Dfs::restore`] rebuilds an open node by
+//! replay from the root, and the regions held outside the stack join the
+//! lower bound. DFS itself is one dive without a backtrack limit.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -40,7 +47,7 @@ use crate::certificate::Certificate;
 use crate::exact::{Branching, ExactCost, Solved};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::Stop;
-use crate::working::{Observer, WorkerId};
+use crate::working::{GraphEdge, Observer, WorkerId};
 
 /// The worker of a sequential search.
 const WORKER: WorkerId = WorkerId(0);
@@ -80,19 +87,18 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     observer: &mut O,
     kernel: K,
 ) -> Solved<C> {
-    let mut search = Dfs {
-        state: SearchState::with_observer(instance, setup.settings, WORKER, kernel, assumptions),
-        view,
-        observer,
-        order,
-        setup,
-        budget,
-        nodes: 0,
-        stack: Vec::new(),
-        abandoned: C::INFINITY,
-        reported: None,
+    let mut search = Dfs::new(instance, setup, order, assumptions, budget, view, observer, kernel);
+    let Some(Started { certificate, .. }) = search.start() else {
+        return Solved {
+            report: search.finish(End::BeforeRoot),
+            certificate: None,
+        };
     };
-    let (end, certificate) = search.explore();
+    let end = match search.dive(u64::MAX) {
+        DiveEnd::Exhausted => End::Exhausted,
+        DiveEnd::Stopped => End::Stopped,
+        DiveEnd::Suspended => unreachable!("a dive without a backtrack limit is never suspended"),
+    };
     let report = search.finish(end);
     Solved { report, certificate }
 }
@@ -204,7 +210,7 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
 }
 
 /// One search, with the services it reports to.
-struct Dfs<'s, 'a, C, S, O, K> {
+pub(super) struct Dfs<'s, 'a, C, S, O, K> {
     state: SearchState<'a, C, K>,
     view: &'s mut IncumbentView<'a, C>,
     observer: &'s mut O,
@@ -217,13 +223,20 @@ struct Dfs<'s, 'a, C, S, O, K> {
     stack: Vec<Frame<C>>,
     /// The lowest bound of a region that the search abandoned, or ∞.
     abandoned: C,
+    /// The lowest bound of the regions that a frontier search holds outside
+    /// the stack, or ∞.
+    elsewhere: C,
+    /// The bound that every branch's bound is raised to: the bound of the
+    /// open node that the current dive restored, whose region holds every
+    /// branch below it, or 0.
+    floor: C,
     /// The highest lower bound reported, normalised.
     reported: Option<C>,
 }
 
 /// How exploration ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum End {
+pub(super) enum End {
     /// A limit or the observer stopped the search before the root
     /// propagated.
     BeforeRoot,
@@ -231,6 +244,36 @@ enum End {
     Stopped,
     /// Every region is closed or abandoned.
     Exhausted,
+}
+
+/// What a search that propagated its root starts from.
+pub(super) struct Started {
+    /// The root certificate, for a certified cost type.
+    pub(super) certificate: Option<Certificate>,
+    /// The checkpoint of the root, below which the search never undoes.
+    pub(super) root: Checkpoint,
+}
+
+/// How a dive ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DiveEnd {
+    /// Every region on the stack is closed or abandoned.
+    Exhausted,
+    /// A limit or the observer stopped the search with regions still open.
+    Stopped,
+    /// The dive used its backtracks, and its next branch would be one more.
+    /// The stack is unchanged, ready for [`Dfs::suspend`].
+    Suspended,
+}
+
+/// A branch that [`Dfs::suspend`] took off the stack.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Suspended<C> {
+    /// How many decisions lead to the search node it branches from.
+    pub(super) depth: usize,
+    pub(super) decision: Decision,
+    /// The lower bound of its region, normalised.
+    pub(super) bound: C,
 }
 
 /// A search node on the stack.
@@ -244,6 +287,9 @@ struct Frame<C> {
     ancestors_bound: C,
     /// The node's c₀ when it opened, normalised.
     constant: C,
+    /// Whether a branch of the node has been explored, so that exploring
+    /// another is a backtrack.
+    has_explored: bool,
 }
 
 /// One branch of a search node, with the lower bound of its region in the
@@ -265,51 +311,224 @@ impl<C: Cost> Frame<C> {
     }
 }
 
+impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'s, 'a, C, S, O, K> {
+    /// Returns the search of `instance` under `assumptions`, which has not
+    /// propagated its root. The arguments are those of [`run`].
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is a separate service of the search; a struct would only regroup them"
+    )]
+    pub(super) fn new(
+        instance: &'a Instance<C>,
+        setup: Setup,
+        order: S,
+        assumptions: &[Decision],
+        budget: Budget,
+        view: &'s mut IncumbentView<'a, C>,
+        observer: &'s mut O,
+        kernel: K,
+    ) -> Self {
+        Self {
+            state: SearchState::with_observer(instance, setup.settings, WORKER, kernel, assumptions),
+            view,
+            observer,
+            order,
+            setup,
+            budget,
+            nodes: 0,
+            stack: Vec::new(),
+            abandoned: C::INFINITY,
+            elsewhere: C::INFINITY,
+            floor: C::ZERO,
+            reported: None,
+        }
+    }
+}
+
 impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '_, C, S, O, K> {
-    /// Propagates the root, then explores until every region is closed or
-    /// abandoned or a limit or the observer stops the search. Returns how it ended and the
-    /// root certificate.
+    /// Propagates the root to its fixpoint, checkpoints it, and branches on
+    /// it, offers its leaf or fails. Returns the root's certificate and
+    /// checkpoint, or `None` if a limit or the observer stopped the search
+    /// before the root propagated.
     ///
     /// The proof log mirrors the stack from the search events, so their
     /// order is a contract: `Open` pushes a frame and `Close` pops it,
     /// `Branch` comes after the undo to its frame's checkpoint, and `Fail`
     /// or `Leaf` ends a search node that does not open.
-    fn explore(&mut self) -> (End, Option<Certificate>) {
+    pub(super) fn start(&mut self) -> Option<Started> {
         if self.must_stop() {
-            return (End::BeforeRoot, None);
+            return None;
         }
         // The root always reaches its fixpoint, so it can be checkpointed and
         // gives the strongest root bound and certificate.
-        let root = match self.propagate(Stop::AtFixpoint) {
+        let outcome = match self.propagate(Stop::AtFixpoint) {
             Outcome::Stable => RootOutcome::Stable,
             Outcome::Failed { .. } => RootOutcome::Failed,
             Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
         };
-        self.observer.observe_root(root);
+        self.observer.observe_root(outcome);
         let certificate = C::root_certificate(self.state.graph());
-        match root {
-            RootOutcome::Stable => {
-                // The certificate holds the root baseline, and search never
-                // undoes past the root, so its history goes before the root
-                // checkpoint.
-                self.state
-                    .drop_root_history()
-                    .expect("a stable root holds only its assumptions");
-                self.expand();
-            }
+        if outcome == RootOutcome::Stable {
+            // The certificate holds the root baseline, and search never
+            // undoes past the root, so its history goes before the root
+            // checkpoint.
+            self.state
+                .drop_root_history()
+                .expect("a stable root holds only its assumptions");
+        }
+        let root = self.state.checkpoint().expect("a propagated root takes a checkpoint");
+        match outcome {
+            RootOutcome::Stable => self.expand(),
             RootOutcome::Failed => self.emit_fail(),
         }
         self.report_lower_bound();
+        Some(Started { certificate, root })
+    }
+
+    /// Explores from the stack until every region on it is closed or
+    /// abandoned, a limit or the observer stops the search, or the next
+    /// branch would be a backtrack beyond the first `limit`.
+    ///
+    /// A backtrack is the exploration of a branch of a search node that has
+    /// already explored one. A branch that the incumbent's bound prunes is
+    /// not explored, and so is not a backtrack (Allouche et al. 2015).
+    pub(super) fn dive(&mut self, limit: u64) -> DiveEnd {
+        let mut backtracks = 0;
         while self.close_exhausted_frames() {
             // Checked before a branch leaves its frame, so that a stopped
             // search keeps it in the frontier.
             if self.must_stop() {
-                return (End::Stopped, certificate);
+                return DiveEnd::Stopped;
             }
-            self.explore_next_branch();
+            let frame = self.stack.last_mut().expect("a frame remains");
+            let branch = frame.branches.pop().expect("the top frame has a branch left");
+            if self.is_pruned(branch.bound) {
+                self.emit_prune(branch);
+            } else {
+                let frame = self.stack.last_mut().expect("a frame remains");
+                if frame.has_explored {
+                    if backtracks == limit {
+                        frame.branches.push(branch);
+                        return DiveEnd::Suspended;
+                    }
+                    backtracks += 1;
+                }
+                frame.has_explored = true;
+                self.explore(branch);
+            }
             self.report_lower_bound();
         }
-        (End::Exhausted, certificate)
+        DiveEnd::Exhausted
+    }
+
+    /// Empties the stack after a suspended dive, and passes each branch still
+    /// open to `each`, the frames from the top and each frame's branches
+    /// with the next one to explore last. A frame leaves without `Close`,
+    /// since its region is not closed, and each branch with `Suspend`.
+    pub(super) fn suspend(&mut self, mut each: impl FnMut(Suspended<C>)) {
+        let upper_bound = self.view.upper_bound();
+        while let Some(frame) = self.stack.pop() {
+            let path = &self.state.path()[..frame.depth];
+            for branch in frame.branches {
+                emit(
+                    self.observer,
+                    SearchEventKind::Suspend {
+                        path,
+                        decision: branch.decision,
+                        bound: branch.bound,
+                        constant: frame.constant,
+                        upper_bound,
+                    },
+                );
+                each(Suspended {
+                    depth: frame.depth,
+                    decision: branch.decision,
+                    bound: branch.bound,
+                });
+            }
+        }
+    }
+
+    /// Rebuilds the open node at `path`, whose region has lower bound
+    /// `bound`, by batched replay from `root`, the root's checkpoint, and
+    /// counts it as a search node. The stack must be empty. The node then
+    /// branches, offers its leaf or fails like an explored branch, or its
+    /// region is abandoned if propagation stops.
+    ///
+    /// Replay may reach a weaker c₀ than the stored bound, and the larger of
+    /// the two holds (state-restoration.md §5.5), so it becomes the floor of
+    /// every branch below.
+    pub(super) fn restore(&mut self, root: &Checkpoint, path: &[Decision], bound: C) {
+        debug_assert!(self.stack.is_empty(), "a restore starts a new dive");
+        let (&decision, prefix) = path.split_last().expect("an open node is below the root");
+        self.view.refresh();
+        let upper_bound = self.view.upper_bound();
+        emit(
+            self.observer,
+            SearchEventKind::Restore {
+                path: prefix,
+                decision,
+                bound,
+                upper_bound,
+            },
+        );
+        // Undoing to the root also discards a partial state, which replay
+        // refuses, and the checkpoints of the last dive.
+        self.state
+            .undo_to(root)
+            .expect("search never undoes past the root, so its checkpoint stays valid");
+        self.nodes += 1;
+        self.view.refresh();
+        let outcome = self
+            .state
+            .replay(path, self.view.upper_bound(), self.setup.stop)
+            .expect("an open path starts at the root and decides live nodes, under a cutoff that only tightens");
+        match outcome {
+            Outcome::Stable => {
+                self.floor = higher(bound, self.state.graph().constant());
+                self.expand();
+            }
+            Outcome::Failed { blamed } => self.record_failure(decision, blamed),
+            Outcome::Partial => self.abandoned = lower(self.abandoned, bound),
+        }
+    }
+
+    /// Emits `Discard` for the open node at `path`, whose `bound` reached the
+    /// pruning top.
+    pub(super) fn discard(&mut self, path: &[Decision], bound: C) {
+        let (&decision, prefix) = path.split_last().expect("an open node is below the root");
+        let upper_bound = self.view.upper_bound();
+        emit(
+            self.observer,
+            SearchEventKind::Discard {
+                path: prefix,
+                decision,
+                bound,
+                upper_bound,
+            },
+        );
+    }
+
+    /// Sets the lowest bound of the regions held outside the stack.
+    pub(super) fn set_elsewhere(&mut self, bound: C) {
+        self.elsewhere = bound;
+    }
+
+    /// Returns the decisions of the current search node after the
+    /// assumptions.
+    pub(super) fn path(&self) -> &[Decision] {
+        self.state.path()
+    }
+
+    /// Returns how many decisions lead to the deepest search node on the
+    /// stack, or `None` if the stack is empty.
+    pub(super) fn open_depth(&self) -> Option<usize> {
+        self.stack.last().map(|frame| frame.depth)
+    }
+
+    /// Returns the search nodes propagated so far, the root included.
+    pub(super) fn nodes(&self) -> u64 {
+        self.nodes
     }
 
     /// Pops the frames on top of the stack that have no branch left, and
@@ -335,30 +554,28 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         false
     }
 
-    /// Takes the next branch of the top frame and explores it, unless the
-    /// incumbent's bound prunes it. A failed branch is reported to the
-    /// ordering; a pruned or abandoned one is not.
-    fn explore_next_branch(&mut self) {
-        let frame = self.stack.last_mut().expect("a frame remains");
-        let branch = frame.branches.pop().expect("the top frame has a branch left");
-        self.view.refresh();
+    /// Reports `branch` of the top frame as pruned by the incumbent's bound.
+    fn emit_prune(&mut self, branch: Branch<C>) {
         let frame = self.stack.last().expect("a frame remains");
-        if branch.bound >= self.pruning_top() {
-            let path = &self.state.path()[..frame.depth];
-            let constant = frame.constant;
-            let upper_bound = self.view.upper_bound();
-            emit(
-                self.observer,
-                SearchEventKind::Prune {
-                    path,
-                    decision: branch.decision,
-                    bound: branch.bound,
-                    constant,
-                    upper_bound,
-                },
-            );
-            return;
-        }
+        let path = &self.state.path()[..frame.depth];
+        let constant = frame.constant;
+        let upper_bound = self.view.upper_bound();
+        emit(
+            self.observer,
+            SearchEventKind::Prune {
+                path,
+                decision: branch.decision,
+                bound: branch.bound,
+                constant,
+                upper_bound,
+            },
+        );
+    }
+
+    /// Explores `branch` of the top frame. A failed branch is reported to the
+    /// ordering; an abandoned one is not.
+    fn explore(&mut self, branch: Branch<C>) {
+        let frame = self.stack.last().expect("a frame remains");
         self.state
             .undo_to(&frame.checkpoint)
             .expect("the checkpoint of a frame on the stack is valid");
@@ -380,16 +597,20 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .expect("a stable state takes a decision on a live node");
         match self.propagate(self.setup.stop) {
             Outcome::Stable => self.expand(),
-            Outcome::Failed { blamed } => {
-                let failure = Failure {
-                    node: decision.node(),
-                    blamed,
-                };
-                self.order.record_failure(self.state.graph(), failure);
-                self.emit_fail();
-            }
+            Outcome::Failed { blamed } => self.record_failure(decision, blamed),
             Outcome::Partial => self.abandoned = lower(self.abandoned, branch.bound),
         }
+    }
+
+    /// Reports the failure of the search node that `decision` led to, blamed
+    /// on `blamed`, to the ordering and the observer.
+    fn record_failure(&mut self, decision: Decision, blamed: Option<GraphEdge>) {
+        let failure = Failure {
+            node: decision.node(),
+            blamed,
+        };
+        self.order.record_failure(self.state.graph(), failure);
+        self.emit_fail();
     }
 
     /// Counts a search node and propagates it under `stop`, pruning with the
@@ -423,6 +644,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             branches,
             ancestors_bound,
             constant,
+            has_explored: false,
         });
         let path = self.state.path();
         let upper_bound = self.view.upper_bound();
@@ -436,8 +658,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         );
     }
 
-    /// Returns the branches on `node`, the first to explore last. Values
-    /// come in order: the incumbent's option first, then by child bound.
+    /// Returns the branches on `node`, the first to explore last, with bounds
+    /// raised to the floor. Values come in order: the incumbent's option
+    /// first, then by child bound.
     fn branches(&self, node: NodeId) -> Vec<Branch<C>> {
         let preferred = self.view.option_of(node);
         let mut values: Vec<(usize, C)> = self
@@ -459,7 +682,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         });
         let assign = |&(option, bound): &(usize, C)| Branch {
             decision: Decision::Assign { node, option },
-            bound,
+            bound: higher(bound, self.floor),
         };
         match self.setup.branching {
             Branching::DWay => values.iter().rev().map(assign).collect(),
@@ -467,7 +690,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 let (first, rest) = values.split_first().expect("a branching node has live options");
                 let remove = Branch {
                     decision: Decision::Remove { node, option: first.0 },
-                    bound: rest.iter().map(|&(_, bound)| bound).fold(C::INFINITY, lower),
+                    bound: higher(
+                        rest.iter().map(|&(_, bound)| bound).fold(C::INFINITY, lower),
+                        self.floor,
+                    ),
                 };
                 vec![remove, assign(first)]
             }
@@ -514,7 +740,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Reports the frontier bound if it rose above every reported bound.
-    fn report_lower_bound(&mut self) {
+    pub(super) fn report_lower_bound(&mut self) {
         self.view.refresh();
         let bound = self.frontier_bound();
         if self.reported.is_some_and(|reported| bound <= reported) {
@@ -527,17 +753,21 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Returns the lowest of the incumbent's bound and the bounds of the open
-    /// and abandoned regions, normalised. It bounds the optimum only after a
-    /// refresh that follows the search's last offer: a closed leaf's region
-    /// is as cheap as its solution, which only the incumbent may know.
+    /// regions, on the stack and elsewhere, and the abandoned ones,
+    /// normalised. It bounds the optimum only after a refresh that follows
+    /// the search's last offer: a closed leaf's region is as cheap as its
+    /// solution, which only the incumbent may know.
     fn frontier_bound(&self) -> C {
-        let open = self.stack.last().map_or(C::INFINITY, Frame::open_bound);
+        let stack = self.stack.last().map_or(C::INFINITY, Frame::open_bound);
+        let open = lower(stack, self.elsewhere);
         lower(lower(self.view.upper_bound(), open), self.abandoned)
     }
 
-    /// Returns the top that a branch's bound must stay below to be explored.
-    fn pruning_top(&self) -> C {
-        C::pruning_top(self.view.upper_bound(), self.setup.settings.epsilon)
+    /// Returns whether the incumbent's bound, adopted now, prunes a region
+    /// with lower bound `bound`: whether `bound` reached the pruning top.
+    pub(super) fn is_pruned(&mut self, bound: C) -> bool {
+        self.view.refresh();
+        bound >= C::pruning_top(self.view.upper_bound(), self.setup.settings.epsilon)
     }
 
     fn statistics(&self) -> Statistics {
@@ -549,13 +779,13 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Returns whether a limit is reached or the observer asks the search to
     /// stop.
-    fn must_stop(&self) -> bool {
+    pub(super) fn must_stop(&self) -> bool {
         self.budget.limits.is_reached_by(&self.statistics()) || self.observer.is_stop_requested()
     }
 
     /// Returns the report of a search that ended with `end`. Its solution is
     /// the incumbent's.
-    fn finish(mut self, end: End) -> Report<C, Assignment> {
+    pub(super) fn finish(mut self, end: End) -> Report<C, Assignment> {
         let solution = self.view.best().map(|best| {
             CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs")
         });

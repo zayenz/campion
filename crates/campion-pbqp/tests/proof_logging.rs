@@ -11,7 +11,7 @@ use campion_core::{Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{Branching, Config, Decision, Inputs, SolveError, Solved};
 use campion_pbqp::generators::{Uniform, uniform};
 use campion_pbqp::heuristic;
-use campion_pbqp::proof::{ProofError, solve_exact};
+use campion_pbqp::proof::{ProofError, Unsupported, solve_exact};
 use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_testkit::property_config;
 use proptest::prelude::*;
@@ -638,6 +638,25 @@ fn f64_costs_are_refused_before_writing() {
     let result = solve_exact(&instance, Config::DFS_BAB, &Inputs::default(), &mut opb, &mut proof);
 
     assert!(matches!(result, Err(ProofError::InexactCosts)), "{result:?}");
+    assert!(opb.is_empty() && proof.is_empty());
+}
+
+#[test]
+fn hbfs_is_refused_before_writing() {
+    let (mut opb, mut proof) = (Vec::new(), Vec::new());
+
+    let result = solve_exact(
+        &two_nodes(),
+        Config::HBFS_WDEG_EDAC,
+        &Inputs::default(),
+        &mut opb,
+        &mut proof,
+    );
+
+    assert!(
+        matches!(result, Err(ProofError::Unsupported(Unsupported::Hbfs))),
+        "{result:?}"
+    );
     assert!(opb.is_empty() && proof.is_empty());
 }
 

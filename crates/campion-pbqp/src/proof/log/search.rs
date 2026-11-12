@@ -164,6 +164,9 @@ impl<W: Write> State<'_, W> {
             } => self.fail(path, constant, upper_bound),
             SearchEventKind::Leaf { path, upper_bound, .. } => self.leaf(path, upper_bound),
             SearchEventKind::Close { path, .. } => self.close(path),
+            SearchEventKind::Suspend { .. } | SearchEventKind::Restore { .. } | SearchEventKind::Discard { .. } => {
+                unreachable!("proof mode refuses HBFS")
+            }
             SearchEventKind::Solution { .. } | SearchEventKind::LowerBound { .. } => unreachable!("handled above"),
         }
     }

@@ -9,9 +9,11 @@
 //!
 //! **Scales.** Path events ([`Open`](SearchEventKind::Open),
 //! [`Branch`](SearchEventKind::Branch), [`Prune`](SearchEventKind::Prune),
-//! [`Fail`](SearchEventKind::Fail), [`Leaf`](SearchEventKind::Leaf) and
-//! [`Close`](SearchEventKind::Close)) carry c₀ and the upper bound in the
-//! normalised scale, like kernel events. [`Solution`](SearchEventKind::Solution)
+//! [`Fail`](SearchEventKind::Fail), [`Leaf`](SearchEventKind::Leaf),
+//! [`Close`](SearchEventKind::Close), and the frontier events
+//! [`Suspend`](SearchEventKind::Suspend), [`Restore`](SearchEventKind::Restore)
+//! and [`Discard`](SearchEventKind::Discard)) carry their costs and the upper
+//! bound in the normalised scale, like kernel events. [`Solution`](SearchEventKind::Solution)
 //! and [`LowerBound`](SearchEventKind::LowerBound) carry costs in the caller's
 //! scale, like the result.
 
@@ -112,6 +114,39 @@ pub(crate) enum SearchEventKind<'e, C> {
         constant: C,
         upper_bound: C,
     },
+    /// The branch `decision` of the node at `path`, whose region has lower
+    /// bound `bound`, leaves the node for the open list of a frontier search
+    /// without being explored. `constant` is the c₀ the node opened with and
+    /// `upper_bound` the cutoff in force, all normalised. A node whose
+    /// remaining branches are all suspended leaves the search without a
+    /// `Close`, since its region is not closed.
+    Suspend {
+        path: &'e [Decision],
+        decision: Decision,
+        bound: C,
+        constant: C,
+        upper_bound: C,
+    },
+    /// A frontier search takes the open node that applies `decision` below
+    /// `path`, with lower bound `bound`, and rebuilds its state from the root.
+    /// The rebuild is the node's one counted search node, and it ends like a
+    /// branch: with `Open`, `Fail` or `Leaf`, or abandoned. `upper_bound` is
+    /// the cutoff in force, all normalised.
+    Restore {
+        path: &'e [Decision],
+        decision: Decision,
+        bound: C,
+        upper_bound: C,
+    },
+    /// A frontier search drops the open node that applies `decision` below
+    /// `path`, because its `bound` reached the pruning top of `upper_bound`,
+    /// all normalised.
+    Discard {
+        path: &'e [Decision],
+        decision: Decision,
+        bound: C,
+        upper_bound: C,
+    },
     /// The search found a solution that improved on every solution it
     /// reported before, and the incumbent accepted it. `cost` is in the
     /// caller's scale.
@@ -168,6 +203,25 @@ pub(crate) enum RecordedSearch<C> {
     Close {
         path: Vec<Decision>,
         constant: C,
+        upper_bound: C,
+    },
+    Suspend {
+        path: Vec<Decision>,
+        decision: Decision,
+        bound: C,
+        constant: C,
+        upper_bound: C,
+    },
+    Restore {
+        path: Vec<Decision>,
+        decision: Decision,
+        bound: C,
+        upper_bound: C,
+    },
+    Discard {
+        path: Vec<Decision>,
+        decision: Decision,
+        bound: C,
         upper_bound: C,
     },
     Solution {
@@ -241,6 +295,41 @@ impl<C: Copy> SearchObserver<C> for SearchRecorder<C> {
             } => RecordedSearch::Close {
                 path: path.to_vec(),
                 constant,
+                upper_bound,
+            },
+            SearchEventKind::Suspend {
+                path,
+                decision,
+                bound,
+                constant,
+                upper_bound,
+            } => RecordedSearch::Suspend {
+                path: path.to_vec(),
+                decision,
+                bound,
+                constant,
+                upper_bound,
+            },
+            SearchEventKind::Restore {
+                path,
+                decision,
+                bound,
+                upper_bound,
+            } => RecordedSearch::Restore {
+                path: path.to_vec(),
+                decision,
+                bound,
+                upper_bound,
+            },
+            SearchEventKind::Discard {
+                path,
+                decision,
+                bound,
+                upper_bound,
+            } => RecordedSearch::Discard {
+                path: path.to_vec(),
+                decision,
+                bound,
                 upper_bound,
             },
             SearchEventKind::Solution { cost, assignment } => RecordedSearch::Solution {

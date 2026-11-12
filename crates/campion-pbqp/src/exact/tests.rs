@@ -5,6 +5,8 @@ use campion_core::{Outcome, Status};
 use campion_testkit::{assert_claims_hold, lowest_accepted_cost, property_config, proven_optimum};
 use proptest::prelude::*;
 use proptest::sample::Index;
+// Explicit, so that it wins over the glob import of exact::Strategy.
+use proptest::strategy::Strategy;
 use proptest::test_runner::TestCaseError;
 
 use super::*;
@@ -24,6 +26,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         rii: false,
         rm: false,
         consistency: Consistency::AcStar,
+        strategy: super::Strategy::Dfs,
     }
 }
 
@@ -41,11 +44,19 @@ const fn with_edac(config: Config, budget: u64) -> Config {
     }
 }
 
+const fn with_hbfs(config: Config) -> Config {
+    Config {
+        strategy: super::Strategy::Hbfs,
+        ..config
+    }
+}
+
 /// Both branching modes under every ordering without a seed, so that the
 /// search does the work, both modes under FDAC and under EDAC, one of them
 /// with a budget of one repair so that EAC falls back to FDAC during search,
-/// and the named configurations, some of them with RII during search.
-const CONFIGS: [Config; 23] = [
+/// the named configurations, some of them with RII during search, and HBFS
+/// in both branching modes.
+const CONFIGS: [Config; 26] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -69,7 +80,13 @@ const CONFIGS: [Config; 23] = [
     Config::DFS_BAB_WDEG_EDAC,
     Config::DFS_BAB_WDEG_FDAC_RII,
     Config::DFS_BAB_WDEG_EDAC_RII,
+    Config::HBFS_WDEG_EDAC,
+    with_hbfs(unseeded(Branching::Binary, Order::WeightedDegree)),
+    with_hbfs(with_edac(unseeded(Branching::DWay, Order::Rule(Selection::Llvm)), 1)),
 ];
+
+/// The configurations searched by HBFS.
+const HBFS: [Config; 3] = [CONFIGS[23], CONFIGS[24], CONFIGS[25]];
 
 /// The configurations ordered by dom/wdeg, whose ordering keeps state across
 /// the search.
@@ -209,69 +226,100 @@ fn solutions<C: Copy>(events: &[RecordedSearch<C>]) -> Vec<(C, Assignment)> {
         .collect()
 }
 
-/// Returns the c₀ and cutoff that a path event carries, or `None` for
-/// another event.
-fn path_costs<C: Copy>(event: &RecordedSearch<C>) -> Option<(C, C)> {
+/// Returns the cutoff that a path event carries, or `None` for another
+/// event.
+fn cutoff<C: Copy>(event: &RecordedSearch<C>) -> Option<C> {
     match event {
-        RecordedSearch::Open {
-            constant, upper_bound, ..
-        }
-        | RecordedSearch::Branch {
-            constant, upper_bound, ..
-        }
-        | RecordedSearch::Prune {
-            constant, upper_bound, ..
-        }
-        | RecordedSearch::Fail {
-            constant, upper_bound, ..
-        }
-        | RecordedSearch::Leaf {
-            constant, upper_bound, ..
-        }
-        | RecordedSearch::Close {
-            constant, upper_bound, ..
-        } => Some((*constant, *upper_bound)),
+        RecordedSearch::Open { upper_bound, .. }
+        | RecordedSearch::Branch { upper_bound, .. }
+        | RecordedSearch::Prune { upper_bound, .. }
+        | RecordedSearch::Fail { upper_bound, .. }
+        | RecordedSearch::Leaf { upper_bound, .. }
+        | RecordedSearch::Close { upper_bound, .. }
+        | RecordedSearch::Suspend { upper_bound, .. }
+        | RecordedSearch::Restore { upper_bound, .. }
+        | RecordedSearch::Discard { upper_bound, .. } => Some(*upper_bound),
         RecordedSearch::Solution { .. } | RecordedSearch::LowerBound { .. } => None,
     }
 }
 
-/// Checks that each branch, prune and close carries the c₀ of the node that
-/// opened at its path, that a pruned branch's bound reached the cutoff, and
+/// Checks that each branch, prune, close and suspended branch carries the c₀
+/// of the node that opened at its path, that a pruned branch's or discarded
+/// open node's bound reached the cutoff while a restored one's did not, and
 /// that the cutoffs of path events never rise.
 fn check_path_costs(events: &[RecordedSearch<i64>]) -> Result<(), TestCaseError> {
     let mut opened: Vec<(&[Decision], i64)> = Vec::new();
-    let mut cutoff = INF;
+    let mut last_cutoff = INF;
     for event in events {
-        let Some((constant, upper_bound)) = path_costs(event) else {
+        let Some(upper_bound) = cutoff(event) else {
             continue;
         };
-        prop_assert!(upper_bound <= cutoff, "the cutoff rose in {event:?}");
-        cutoff = upper_bound;
+        prop_assert!(upper_bound <= last_cutoff, "the cutoff rose in {event:?}");
+        last_cutoff = upper_bound;
+        let opened_with = |path: &[Decision]| opened.iter().rev().find(|(open, _)| *open == path).map(|&(_, c)| c);
         match event {
-            RecordedSearch::Open { path, .. } => {
+            RecordedSearch::Open { path, constant, .. } => {
                 opened.retain(|(open, _)| open.len() < path.len());
-                opened.push((path, constant));
+                opened.push((path, *constant));
             }
-            RecordedSearch::Branch { path, .. } | RecordedSearch::Close { path, .. } => {
-                let open = opened.iter().rev().find(|(open, _)| open == path);
-                prop_assert_eq!(open.map(|&(_, constant)| constant), Some(constant), "{:?}", event);
+            RecordedSearch::Branch { path, constant, .. }
+            | RecordedSearch::Close { path, constant, .. }
+            | RecordedSearch::Suspend { path, constant, .. } => {
+                prop_assert_eq!(opened_with(path), Some(*constant), "{:?}", event);
             }
-            RecordedSearch::Prune { path, bound, .. } => {
-                let open = opened.iter().rev().find(|(open, _)| open == path);
-                prop_assert_eq!(open.map(|&(_, constant)| constant), Some(constant), "{:?}", event);
+            RecordedSearch::Prune {
+                path, bound, constant, ..
+            } => {
+                prop_assert_eq!(opened_with(path), Some(*constant), "{:?}", event);
                 prop_assert!(*bound >= upper_bound, "{:?}", event);
             }
+            RecordedSearch::Restore { bound, .. } => prop_assert!(*bound < upper_bound, "{:?}", event),
+            RecordedSearch::Discard { bound, .. } => prop_assert!(*bound >= upper_bound, "{:?}", event),
             _ => {}
         }
     }
     Ok(())
 }
 
-fn branch_count<C>(events: &[RecordedSearch<C>]) -> usize {
+/// Returns the search nodes below the root that the events show: each
+/// branch and each restored open node.
+fn nodes_below_root<C>(events: &[RecordedSearch<C>]) -> usize {
     events
         .iter()
-        .filter(|event| matches!(event, RecordedSearch::Branch { .. }))
+        .filter(|event| matches!(event, RecordedSearch::Branch { .. } | RecordedSearch::Restore { .. }))
         .count()
+}
+
+/// Checks the open nodes of an exhausted search: each suspended branch is
+/// restored or discarded exactly once, and only suspended branches are, in
+/// order of non-decreasing bound.
+fn check_open_nodes<C: Copy + PartialOrd + std::fmt::Debug>(events: &[RecordedSearch<C>]) -> Result<(), TestCaseError> {
+    let mut open: Vec<(&[Decision], Decision)> = Vec::new();
+    let mut last_restored: Option<C> = None;
+    for event in events {
+        match event {
+            RecordedSearch::Suspend { path, decision, .. } => open.push((path, *decision)),
+            RecordedSearch::Restore {
+                path, decision, bound, ..
+            }
+            | RecordedSearch::Discard {
+                path, decision, bound, ..
+            } => {
+                let index = open.iter().position(|&(open, held)| open == path && held == *decision);
+                let Some(index) = index else {
+                    return Err(TestCaseError::fail(format!("{event:?} was never suspended")));
+                };
+                open.swap_remove(index);
+                if matches!(event, RecordedSearch::Restore { .. }) {
+                    prop_assert!(last_restored.is_none_or(|last| last <= *bound), "{:?}", event);
+                    last_restored = Some(*bound);
+                }
+            }
+            _ => {}
+        }
+    }
+    prop_assert!(open.is_empty(), "never restored or discarded: {:?}", open);
+    Ok(())
 }
 
 /// Checks that every configuration proves the brute-force optimum, and that
@@ -316,8 +364,9 @@ fn check_events(instance: &Instance<i64>, config: Config) -> Result<(), TestCase
     let optimum = optimum(instance);
     let (solved, events) = solve_recorded(instance, config, Stop::AtFixpoint, &Inputs::default());
     let report = &solved.report;
-    prop_assert_eq!(branch_count(&events) as u64, report.statistics.nodes - 1);
+    prop_assert_eq!(nodes_below_root(&events) as u64, report.statistics.nodes - 1);
     check_path_costs(&events)?;
+    check_open_nodes(&events)?;
 
     let solutions = solutions(&events);
     prop_assert!(solutions.windows(2).all(|pair| pair[1].0 < pair[0].0));
@@ -464,7 +513,7 @@ fn check_external_offer(
     prop_assert_eq!(reported.assignment(), &solution);
     let adopted_bound = cost - instance.offset();
     for event in &events[offered_after..] {
-        if let Some((_, upper_bound)) = path_costs(event) {
+        if let Some(upper_bound) = cutoff(event) {
             prop_assert_eq!(upper_bound, adopted_bound, "{:?}", event);
         }
     }
@@ -498,7 +547,8 @@ proptest! {
     fn node_limits_give_a_sound_partial_result(instance in instances(|draw| draw)) {
         let optimum = optimum(&instance);
         let configs = [CONFIGS[3], Config::DFS_BAB, CONFIGS[9], Config::DFS_BAB_WDEG];
-        for config in configs.into_iter().chain([CONFIGS[12], Config::DFS_BAB_FDAC, CONFIGS[15], Config::DFS_BAB_EDAC]) {
+        let directional = [CONFIGS[12], Config::DFS_BAB_FDAC, CONFIGS[15], Config::DFS_BAB_EDAC];
+        for config in configs.into_iter().chain(directional).chain(HBFS) {
             let nodes = solve_default(&instance, config).report.statistics.nodes;
             let mut limits = vec![1, nodes / 2, nodes.saturating_sub(1)];
             limits.retain(|&limit| (1..nodes).contains(&limit));
@@ -536,6 +586,23 @@ proptest! {
     }
 
     #[test]
+    fn hbfs_repeats_its_search_under_a_node_limit(instance in instances(|draw| draw)) {
+        for config in HBFS {
+            let full = solve_default(&instance, config).report.statistics.nodes;
+            for limit in [(full / 2).max(1), 1] {
+                let inputs = Inputs {
+                    limits: Limits { nodes: Some(limit), ..Limits::default() },
+                    ..Inputs::default()
+                };
+                let limited = solve(&instance, config, &inputs).unwrap().report;
+                let repeat = solve(&instance, config, &inputs).unwrap().report;
+                prop_assert_eq!(&repeat.outcome, &limited.outcome);
+                prop_assert_eq!(repeat.statistics.nodes, limited.statistics.nodes);
+            }
+        }
+    }
+
+    #[test]
     fn assumptions_restrict_the_solution(
         instance in generated(|draw| draw),
         draws in proptest::collection::vec(any::<(Index, Index, bool)>(), 1..=3),
@@ -549,7 +616,7 @@ proptest! {
         let expected = lowest_accepted_cost(&instance, &allowed);
         let inputs = Inputs { assumptions: assumptions.clone(), ..Inputs::default() };
         // The named configuration seeds with RN, which ignores assumptions.
-        for config in [Config::DFS_BAB, CONFIGS[4]] {
+        for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[24]] {
             let outcome = solve(&instance, config, &inputs).unwrap().report.outcome;
             prop_assert_eq!(proven_optimum(&instance, &outcome), expected);
             if let Some(solution) = outcome.solution() {
@@ -576,7 +643,7 @@ proptest! {
 
     #[test]
     fn observer_sees_branches_improving_solutions_and_rising_bounds(instance in instances(|draw| draw)) {
-        for config in UNSEEDED {
+        for config in UNSEEDED.into_iter().chain(HBFS) {
             check_events(&instance, config)?;
         }
     }
@@ -584,7 +651,7 @@ proptest! {
     #[test]
     fn root_certificate_checks(instance in instances(|draw| draw)) {
         let finite = finite_assignments(&instance);
-        for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[11], Config::DFS_BAB_FDAC, CONFIGS[14], CONFIGS[15], Config::DFS_BAB_EDAC] {
+        for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[11], Config::DFS_BAB_FDAC, CONFIGS[14], CONFIGS[15], Config::DFS_BAB_EDAC, Config::HBFS_WDEG_EDAC] {
             let certificate = solve_default(&instance, config).certificate;
             let certificate = certificate.expect("an i64 solve without RII or RM has a certificate");
             prop_assert_eq!(certificate.check(&instance), Ok(()));
@@ -620,7 +687,7 @@ proptest! {
     fn a_step_budget_keeps_claims_sound(instance in instances(|draw| draw), steps in 1..=4_u64) {
         let optimum = optimum(&instance);
         let configs = [CONFIGS[0], CONFIGS[4], Config::DFS_BAB, Config::DFS_BAB_RII, CONFIGS[9], Config::DFS_BAB_WDEG];
-        for config in configs.into_iter().chain(DIRECTIONAL) {
+        for config in configs.into_iter().chain(DIRECTIONAL).chain(HBFS) {
             let (solved, _) = solve_recorded(&instance, config, Stop::AfterSteps(steps), &Inputs::default());
             let outcome = &solved.report.outcome;
             check_partial_claims(&instance, outcome, optimum)?;
@@ -659,7 +726,7 @@ fn observer_sees_a_solution_and_a_branch_on_a_fixed_instance() {
     let instance = soft_k4();
     for config in UNSEEDED {
         let (_, events) = solve_recorded(&instance, config, Stop::AtFixpoint, &Inputs::default());
-        assert!(branch_count(&events) > 0);
+        assert!(nodes_below_root(&events) > 0);
         assert!(!solutions(&events).is_empty());
         assert!(lower_bounds(&events).len() > 1, "the bound never rose: {events:?}");
         check_events(&instance, config).unwrap();
@@ -699,11 +766,7 @@ fn a_better_offer_after_an_adopted_one_is_adopted() {
     for config in UNSEEDED {
         let (events, offered_after) = check_external_offer(&instance, config, Trigger::FirstBranch, &inputs).unwrap();
         let offered_after = offered_after.expect("the search branched");
-        let before: Vec<i64> = events[..offered_after]
-            .iter()
-            .filter_map(path_costs)
-            .map(|(_, upper_bound)| upper_bound)
-            .collect();
+        let before: Vec<i64> = events[..offered_after].iter().filter_map(cutoff).collect();
         assert!(
             !before.is_empty() && before.iter().all(|&bound| bound == worst.cost - instance.offset()),
             "{config:?} did not adopt the warm start before the offer: {events:?}"
@@ -866,7 +929,9 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::DFS_BAB_WDEG_EDAC.id(), Some("pbqp.dfs_bab_wdeg_edac"));
     assert_eq!(Config::DFS_BAB_WDEG_FDAC_RII.id(), Some("pbqp.dfs_bab_wdeg_fdac_rii"));
     assert_eq!(Config::DFS_BAB_WDEG_EDAC_RII.id(), Some("pbqp.dfs_bab_wdeg_edac_rii"));
+    assert_eq!(Config::HBFS_WDEG_EDAC.id(), Some("pbqp.hbfs_wdeg_edac"));
     assert_eq!(CONFIGS[11].id(), None);
+    assert_eq!(CONFIGS[24].id(), None);
     let other_budget = Config {
         consistency: Consistency::Edac { budget: 1 },
         ..Config::DFS_BAB
@@ -874,4 +939,32 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(other_budget.id(), None);
     assert_eq!(CONFIGS[0].id(), None);
     assert_eq!(CONFIGS[8].id(), None);
+}
+
+/// An HBFS search whose incumbent comes to prune an open node: the node is
+/// discarded, with its bound at the cutoff, and the search proves the optimum.
+#[test]
+fn hbfs_discards_an_open_node_that_the_incumbent_prunes() {
+    let parameters = Regalloc {
+        nodes: 8,
+        program_points: 10,
+        max_live_range: 5,
+        registers: 2,
+        single_percent: 50,
+        remat_percent: 30,
+        coalesce_percent: 20,
+        max_cost: 9,
+    };
+    let instance = regalloc(&parameters, 79, |draw| draw).unwrap();
+    let config = Config::HBFS_WDEG_EDAC;
+    let (solved, events) = solve_recorded(&instance, config, Stop::AtFixpoint, &Inputs::default());
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, RecordedSearch::Discard { .. })),
+        "{events:?}"
+    );
+    assert_eq!(solved.report.outcome.status(), Status::Optimal);
+    assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
+    check_events(&instance, config).unwrap();
 }

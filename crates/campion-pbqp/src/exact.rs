@@ -1,7 +1,8 @@
-//! Exact solving by depth-first branch and bound (D5, D7, D17).
+//! Exact solving by branch and bound (D5, D7, D17).
 //!
 //! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
-//! searches. Each search node propagates hard ∞ constraints, the reductions
+//! searches depth first or, under [`Strategy::Hbfs`], by hybrid best-first
+//! search. Each search node propagates hard ∞ constraints, the reductions
 //! R0, RE and RI, with RII if the configuration asks for it, and AC*, FDAC or
 //! EDAC, as [`Config::consistency`] selects, then
 //! branches on the node that the [`Order`] picks, either on each option
@@ -87,7 +88,8 @@ use crate::propagation::{Classes, Stop};
 pub use crate::search::Decision;
 use crate::search::dfs::{self, Budget, IncumbentView, Setup};
 use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
-use crate::search::ordering::WeightedDegree;
+use crate::search::hbfs;
+use crate::search::ordering::{NodeOrder, WeightedDegree};
 use crate::search::{Incumbent, Settings};
 use crate::working::{self, NoObserver};
 
@@ -262,6 +264,47 @@ pub enum Consistency {
     },
 }
 
+/// How the search explores the tree of search nodes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strategy {
+    /// Depth-first branch and bound, which restores search nodes by
+    /// trailing.
+    Dfs,
+    /// Hybrid best-first search (Allouche et al. 2015): depth-first dives of
+    /// at most Z backtracks, between which the search jumps to the open node
+    /// of least bound.
+    ///
+    /// - **Open nodes.** When a dive would backtrack once more, every branch
+    ///   still open on its stack becomes an open node: the decisions that
+    ///   lead to it and the lower bound of its region. The search then takes
+    ///   the open node of least bound, ties to the greatest depth and then to
+    ///   the node suspended last, which is the branch that DFS would take
+    ///   next. An open node whose bound reaches the incumbent's is dropped.
+    /// - **Backtracks.** A backtrack is the exploration of a branch of a
+    ///   search node that has already explored one. A branch pruned by its
+    ///   bound is not explored, and so is not a backtrack.
+    /// - **Z.** Z starts at 1. After each dive it doubles while the
+    ///   recomputation, the decisions that restores replay, exceeds 10 % of
+    ///   the search nodes, and halves while it stays under 5 %, within 1 to
+    ///   2¹⁴, as in toulbar2.
+    /// - **Restoration.** The search rebuilds an open node by replaying its
+    ///   decisions from the root in one batch of propagation, which counts as
+    ///   one search node. Replay can reach a different state from the one the
+    ///   dive left, and the node's bound is the larger of its stored bound and
+    ///   the replayed c₀. A replay that fails counts as a failed branch for
+    ///   [`Order::WeightedDegree`].
+    /// - **Lower bound.** The optimum is at least the least of the
+    ///   incumbent's cost, the least bound in the open list, the bounds of
+    ///   the regions open in the current dive and those abandoned. The search
+    ///   reports it only when it rises, so reported bounds increase
+    ///   strictly, as under DFS.
+    /// - **Ordering.** dom/wdeg weights and the last conflict persist across
+    ///   jumps.
+    ///
+    /// Proof mode refuses it ([`ProofError::Unsupported`](crate::proof::ProofError::Unsupported)).
+    Hbfs,
+}
+
 /// A configuration of [`solve`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
@@ -282,6 +325,8 @@ pub struct Config {
     pub rm: bool,
     /// The soft arc consistency that each search node enforces.
     pub consistency: Consistency,
+    /// How the search explores the tree.
+    pub strategy: Strategy,
 }
 
 impl Config {
@@ -294,6 +339,7 @@ impl Config {
         rii: false,
         rm: false,
         consistency: Consistency::AcStar,
+        strategy: Strategy::Dfs,
     };
 
     /// [`DFS_BAB`](Self::DFS_BAB) with RII during search:
@@ -378,15 +424,24 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) searched by hybrid
+    /// best-first search ([`Strategy::Hbfs`]): `pbqp.hbfs_wdeg_edac`. It is a
+    /// benchmark id for measuring the strategy, not a registered algorithm.
+    pub const HBFS_WDEG_EDAC: Self = Self {
+        strategy: Strategy::Hbfs,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab` and `pbqp.dfs_bab_wdeg_edac`; the others are
     /// benchmark ids.
     ///
-    /// The benchmark ids follow `pbqp.dfs_bab[_ORDER][_CONSISTENCY][_rii]`,
-    /// each part naming a change from [`DFS_BAB`](Self::DFS_BAB): `ORDER` is
-    /// `ratio`, `max_degree` or `wdeg`, `CONSISTENCY` is `fdac`, or `edac`
-    /// with a budget of 10,000 repairs, and `_rii` turns on RII during search.
+    /// The benchmark ids follow `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_rii]`,
+    /// each part naming a change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY`
+    /// is `dfs_bab`, or `hbfs` for [`Strategy::Hbfs`], `ORDER` is `ratio`,
+    /// `max_degree` or `wdeg`, `CONSISTENCY` is `fdac`, or `edac` with a
+    /// budget of 10,000 repairs, and `_rii` turns on RII during search.
     /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         match self {
@@ -401,6 +456,7 @@ impl Config {
             Self::DFS_BAB_WDEG_EDAC => Some("pbqp.dfs_bab_wdeg_edac"),
             Self::DFS_BAB_WDEG_FDAC_RII => Some("pbqp.dfs_bab_wdeg_fdac_rii"),
             Self::DFS_BAB_WDEG_EDAC_RII => Some("pbqp.dfs_bab_wdeg_edac_rii"),
+            Self::HBFS_WDEG_EDAC => Some("pbqp.hbfs_wdeg_edac"),
             _ => None,
         }
     }
@@ -560,7 +616,10 @@ impl<C, O: Observer<C> + ?Sized> SearchObserver<C> for ObserverAdapter<'_, O> {
             | SearchEventKind::Prune { .. }
             | SearchEventKind::Fail { .. }
             | SearchEventKind::Leaf { .. }
-            | SearchEventKind::Close { .. } => return,
+            | SearchEventKind::Close { .. }
+            | SearchEventKind::Suspend { .. }
+            | SearchEventKind::Restore { .. }
+            | SearchEventKind::Discard { .. } => return,
         };
         self.is_stopped |= flow.is_break();
     }
@@ -594,17 +653,35 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Obser
         settings: Settings::new(search_classes(config)),
         stop,
     };
+    let strategy = config.strategy;
     let assumptions = &inputs.assumptions;
     // Static dispatch on the ordering (D6).
     let view = &mut view;
     Ok(match config.order {
-        Order::Rule(Selection::Llvm) => {
-            dfs::run(instance, setup, LlvmRule, assumptions, budget, view, observer, kernel)
-        }
-        Order::Rule(Selection::Ratio) => {
-            dfs::run(instance, setup, RatioRule, assumptions, budget, view, observer, kernel)
-        }
-        Order::Rule(Selection::MaxDegree) => dfs::run(
+        Order::Rule(Selection::Llvm) => search(
+            strategy,
+            instance,
+            setup,
+            LlvmRule,
+            assumptions,
+            budget,
+            view,
+            observer,
+            kernel,
+        ),
+        Order::Rule(Selection::Ratio) => search(
+            strategy,
+            instance,
+            setup,
+            RatioRule,
+            assumptions,
+            budget,
+            view,
+            observer,
+            kernel,
+        ),
+        Order::Rule(Selection::MaxDegree) => search(
+            strategy,
             instance,
             setup,
             MaxDegreeRule,
@@ -614,7 +691,8 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Obser
             observer,
             kernel,
         ),
-        Order::WeightedDegree => dfs::run(
+        Order::WeightedDegree => search(
+            strategy,
             instance,
             setup,
             WeightedDegree::default(),
@@ -625,6 +703,28 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Obser
             kernel,
         ),
     })
+}
+
+/// Runs the search of `strategy`, with static dispatch on it (D6).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate service of the search; a struct would only regroup them"
+)]
+fn search<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: working::Observer<C>>(
+    strategy: Strategy,
+    instance: &'a Instance<C>,
+    setup: Setup,
+    order: S,
+    assumptions: &[Decision],
+    budget: Budget,
+    view: &mut IncumbentView<'a, C>,
+    observer: &mut O,
+    kernel: K,
+) -> Solved<C> {
+    match strategy {
+        Strategy::Dfs => dfs::run(instance, setup, order, assumptions, budget, view, observer, kernel),
+        Strategy::Hbfs => hbfs::run(instance, setup, order, assumptions, budget, view, observer, kernel),
+    }
 }
 
 /// Returns the propagator classes of a search under `config`.

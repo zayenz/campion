@@ -4,8 +4,8 @@
 
 - Total: 105
 - Ready: 2
-- Blocked: 40
-- Done: 63
+- Blocked: 39
+- Done: 64
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -67,8 +67,8 @@
 | [pbqp-056](tasks/056-log-red-proofs-for-rm.md) | Log red proofs for RM | proofs | done | pbqp-055 |
 | [pbqp-057](tasks/057-expose-proof-logging-in-python-and-c.md) | Expose proof logging in Python and C++ | proofs | done | pbqp-053 |
 | [pbqp-058](tasks/058-rerun-the-restoration-comparison-before-hbfs.md) | Rerun the restoration comparison before HBFS | parallel | done | pbqp-049, pbqp-056, pbqp-054, pbqp-057 |
-| [pbqp-059](tasks/059-add-sequential-hbfs.md) | Add sequential HBFS | parallel | ready | pbqp-058, pbqp-053 |
-| [pbqp-060](tasks/060-log-proofs-for-sequential-hbfs.md) | Log proofs for sequential HBFS | parallel | blocked | pbqp-059 |
+| [pbqp-059](tasks/059-add-sequential-hbfs.md) | Add sequential HBFS | parallel | done | pbqp-058, pbqp-053 |
+| [pbqp-060](tasks/060-log-proofs-for-sequential-hbfs.md) | Log proofs for sequential HBFS | parallel | ready | pbqp-059 |
 | [pbqp-061](tasks/061-add-a-restart-policy-to-dfs.md) | Add a restart policy to DFS | parallel | ready | pbqp-053, pbqp-056, pbqp-054, pbqp-057 |
 | [pbqp-062](tasks/062-measure-hbfs-and-restarts-across-orderings.md) | Measure HBFS and restarts across orderings | parallel | blocked | pbqp-059, pbqp-061 |
 | [pbqp-063](tasks/063-run-a-portfolio-of-workers-sharing-the-incumbent.md) | Run a portfolio of workers sharing the incumbent | parallel | blocked | pbqp-059, pbqp-061 |

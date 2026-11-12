@@ -784,3 +784,17 @@ trailing-DFS baseline, are in `probe-058/results/final/summary.md`.
 4. Run `python3 -I probe-058/restore_probe_summary.py <out>`.
 5. The instance list is `probe-058/instances.tsv`, and the bench-cache files
    are named by content hash.
+
+**Outcome in pbqp-059.** Sequential HBFS (`pbqp.hbfs_wdeg_edac`) restores by
+batched replay from the root, as decided above. On the three compiler
+instances flagged here (ecjpake_zkp_write, convertToWithoutRowidTable and
+sqlite3GenerateConstraintChecks), neither HBFS nor
+`pbqp.dfs_bab_wdeg_edac` proves the optimum within 60 s. Both end with the
+same bound and incumbent, so solved count, PAR2 and bounds are unaffected.
+HBFS explores 1.4× fewer nodes on ecjpake and 3.8–4.5× fewer on the two
+sqlite instances. A 20 s `sample` profile of HBFS on
+convertToWithoutRowidTable puts `SearchState::replay` at 0.8 % and `undo_to`
+at 2.9 %; dives take 99 %, almost all of it propagation. The replay risk
+therefore did not materialise. The slowdown comes from best-first order
+picking shallow nodes with large residual problems, which a snapshot cache
+would not change.

@@ -129,6 +129,10 @@
 //! so the created edge's costs are the least cost through i. Bounds and
 //! costs are in the caller's scale: the objective's.
 //!
+//! Proofs cover depth-first search only. A configuration with
+//! [`Strategy::Hbfs`] is refused with
+//! [`ProofError::Unsupported`] before anything is written.
+//!
 //! # Example
 //!
 //! ```
@@ -170,7 +174,7 @@ use std::io::{self, Write};
 
 use campion_core::SolutionChecker;
 
-use crate::exact::{self, Config, Inputs, SolveError, Solved};
+use crate::exact::{self, Config, Inputs, SolveError, Solved, Strategy};
 use crate::model::{EdgeId, Instance, NodeId};
 use crate::propagation::Stop;
 use crate::search::Incumbent;
@@ -366,6 +370,24 @@ pub fn write_opb<C: ProofCost>(instance: &Instance<C>, out: impl Write) -> Resul
     Ok(())
 }
 
+/// A feature of the exact solver that proofs cannot log yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsupported {
+    /// Hybrid best-first search, [`Strategy::Hbfs`].
+    Hbfs,
+}
+
+impl Display for Unsupported {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Hbfs => write!(
+                formatter,
+                "HBFS has no proof logging yet; proof mode supports depth-first search only"
+            ),
+        }
+    }
+}
+
 /// Why [`solve_exact`] returned no result.
 ///
 /// After an error, what the writers hold is no proof: the caller discards
@@ -377,6 +399,9 @@ pub enum ProofError {
     InexactCosts,
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
+    /// The configuration needs a feature that proofs cannot log yet.
+    /// Nothing was written.
+    Unsupported(Unsupported),
     /// Writing failed.
     Io(io::Error),
 }
@@ -386,6 +411,7 @@ impl Display for ProofError {
         match self {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
             Self::Solve(error) => write!(formatter, "{error}"),
+            Self::Unsupported(unsupported) => write!(formatter, "{unsupported}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
     }
@@ -396,7 +422,7 @@ impl Error for ProofError {
         match self {
             Self::Solve(error) => Some(error),
             Self::Io(error) => Some(error),
-            Self::InexactCosts => None,
+            Self::InexactCosts | Self::Unsupported(_) => None,
         }
     }
 }
@@ -416,9 +442,11 @@ impl From<io::Error> for ProofError {
 ///
 /// # Errors
 ///
-/// Returns [`ProofError::InexactCosts`] for `f64` costs and
-/// [`ProofError::Solve`] for inputs that [`exact::solve`] refuses, both before
-/// writing anything. Returns [`ProofError::Io`] if writing fails.
+/// Returns [`ProofError::InexactCosts`] for `f64` costs,
+/// [`ProofError::Unsupported`] for a configuration that proofs cannot log,
+/// and [`ProofError::Solve`] for inputs that [`exact::solve`] refuses, all
+/// before writing anything, in that order. Returns [`ProofError::Io`] if
+/// writing fails.
 /// After an error, discard what the writers hold.
 pub fn solve_exact<C: ProofCost>(
     instance: &Instance<C>,
@@ -437,6 +465,9 @@ fn solve_with_proof(
     opb: impl Write,
     proof: impl Write,
 ) -> Result<Solved<i64>, ProofError> {
+    if config.strategy == Strategy::Hbfs {
+        return Err(ProofError::Unsupported(Unsupported::Hbfs));
+    }
     exact::validate(instance, inputs).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);
     encoding.write(opb)?;

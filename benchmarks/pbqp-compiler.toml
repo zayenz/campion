@@ -28,10 +28,10 @@
 # The cross-check reports an instance either solver does not prove as UNPROVEN, so
 # it exits non-zero while any instance times out.
 #
-# pbqp-compiler-rn-llvm.toml, pbqp-compiler-wdeg.toml, pbqp-compiler-fdac.toml and
-# pbqp-compiler-edac.toml list the same instances for pbqp.rn_llvm,
-# pbqp.dfs_bab_wdeg, pbqp.dfs_bab_fdac and pbqp.dfs_bab_edac, so keep the five in
-# step.
+# pbqp-compiler-rn-llvm.toml, pbqp-compiler-wdeg.toml, pbqp-compiler-fdac.toml,
+# pbqp-compiler-edac.toml and pbqp-compiler-hbfs.toml list the same instances for
+# pbqp.rn_llvm, pbqp.dfs_bab_wdeg, pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac and
+# pbqp.hbfs_wdeg_edac, so keep the six in step.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

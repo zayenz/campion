@@ -951,7 +951,12 @@ These are assumptions about the work on `plan/structure` and
    largest compiler instance. Replay takes 1–9 % of
    time on the pairwise track, but 12 % (class median) to 24 % (worst
    instance) on the compiler track at 10 % recomputation. That is an S3 risk
-   for pbqp-059's benchmark to check. Rerun when VAC lands.
+   for pbqp-059's benchmark to check. pbqp-059 found that it did not
+   materialise: replay took 0.8 % and undo 2.9 % of an HBFS profile on
+   convertToWithoutRowidTable. HBFS explores 3.8–4.5× fewer nodes than DFS on
+   the two sqlite instances, because best-first order picks shallower nodes
+   that cost more propagation, which a snapshot cache would not change
+   (state-restoration.md §8). Rerun when VAC lands.
 7. **i64 details.** Settled in D2.
 8. **f64 bound tolerance.** Settled on 2026-11-08: an f64 solve prunes only
    when a bound reaches UB + ε·max(1, |UB|), where ε is a solver parameter

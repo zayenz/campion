@@ -100,6 +100,8 @@
 mod decision;
 pub(crate) mod dfs;
 pub(crate) mod events;
+mod frontier;
+pub(crate) mod hbfs;
 mod incumbent;
 pub(crate) mod ordering;
 mod replay;
@@ -375,13 +377,6 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         &self.graph
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "only replay uses it until S3; rustc 1.88 counts that use and newer rustc does not, so `expect` fails on one of them"
-        )
-    )]
     pub(crate) fn assumptions(&self) -> &[Decision] {
         &self.decisions[..self.assumption_count]
     }

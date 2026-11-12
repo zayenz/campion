@@ -19,9 +19,10 @@
 # `just crosscheck-toulbar2 benchmarks/pbqp-gap.toml` reports the unproved instances
 # as UNPROVEN and fails until pbqp.dfs_bab proves them.
 #
-# pbqp-gap-wdeg.toml, pbqp-gap-fdac.toml and pbqp-gap-edac.toml list the same
-# instances for pbqp.dfs_bab_wdeg, pbqp.dfs_bab_fdac and pbqp.dfs_bab_edac, so
-# keep the four in step.
+# pbqp-gap-wdeg.toml, pbqp-gap-fdac.toml, pbqp-gap-edac.toml and
+# pbqp-gap-hbfs.toml list the same instances for pbqp.dfs_bab_wdeg,
+# pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac and pbqp.hbfs_wdeg_edac, so keep the five
+# in step.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60
