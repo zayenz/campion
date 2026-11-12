@@ -1,0 +1,6 @@
+c The supplies sum to 1 rather than zero, so the network is invalid input.
+
+p min 2 1
+n 1 3
+n 2 -2
+a 1 2 0 5 1

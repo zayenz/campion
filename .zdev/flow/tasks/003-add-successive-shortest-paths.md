@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-003"
 key = "ssp"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -23,16 +23,27 @@ Follow the path `path-search-001` set for a crate's first solver: an adapter, a 
 
 ## Done when
 
-- [ ] SSP agrees with the oracle on outcome and optimal cost over small generated networks with lower bounds, infinite capacities and negative costs, including infeasible and unbounded ones, and every SSP result passes the checker.
-- [ ] A network with zero supplies and a finite-capacity negative self-loop or cycle gives an optimum that sends flow round it, the mixed cycle above (a→b ∞ cost −2, b→a capacity 1 cost +1) gives optimum −1, and a network of disconnected components solves each component.
-- [ ] A property test shows that permuting the arcs leaves the optimal cost unchanged.
-- [ ] A solve warm-started after a change of costs, capacities or supplies gives the same optimal cost as a cold solve, also from deliberately wrong potentials.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] With `f64` costs equal to integer ones, SSP gives the same optimal cost as with `i64`, and input outside the range contract gives an error.
-- [ ] `campion flow min-cost` works on a `p min` file, reports an unbounded network as an error with the same exit code and JSON error shape as invalid input, and `benchmarks/flow-ssp.toml` holds feasible, bounded NETGEN-like generated instances, meets the graph brief's rule for manifests and runs through `campion-bench`.
-- [ ] `docs/algorithms/flow-ssp.md` exists, and `campion::flow` reaches the crate with its feature on.
+- [x] SSP agrees with the oracle on outcome and optimal cost over small generated networks with lower bounds, infinite capacities and negative costs, including infeasible and unbounded ones, and every SSP result passes the checker.
+- [x] A network with zero supplies and a finite-capacity negative self-loop or cycle gives an optimum that sends flow round it, the mixed cycle above (a→b ∞ cost −2, b→a capacity 1 cost +1) gives optimum −1, and a network of disconnected components solves each component.
+- [x] A property test shows that permuting the arcs leaves the optimal cost unchanged.
+- [x] A solve warm-started after a change of costs, capacities or supplies gives the same optimal cost as a cold solve, also from deliberately wrong potentials.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] With `f64` costs equal to integer ones, SSP gives the same optimal cost as with `i64`, and input outside the range contract gives an error.
+- [x] `campion flow min-cost` works on a `p min` file, reports an unbounded network as an error with the same exit code and JSON error shape as invalid input, and `benchmarks/flow-ssp.toml` holds feasible, bounded NETGEN-like generated instances, meets the graph brief's rule for manifests and runs through `campion-bench`.
+- [x] `docs/algorithms/flow-ssp.md` exists, and `campion::flow` reaches the crate with its feature on.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/flow-ssp.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-flow`.
+
+## Result
+
+Added successive shortest path min-cost flow (campion::flow behind the non-default flow feature) with oracle-checked tests, zero-allocation repeated solves, the campion flow min-cost CLI command, the flow-ssp benchmark manifest and docs/algorithms/flow-ssp.md.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, docs)
+- just bench benchmarks/flow-ssp.toml: all three instances optimal, no contradiction with known optima
+- git diff --check clean
+- Independent verification passed against snapshot Wef6e5c559530c853

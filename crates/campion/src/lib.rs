@@ -1,7 +1,7 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
-//! `pbqp`, `graph` and `path-search` are default features. `clique` is off by default
-//! until its algorithms reach preview.
+//! `pbqp`, `graph` and `path-search` are default features. `clique` and `flow` are off
+//! by default until their algorithms reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -67,3 +67,20 @@ pub use campion_path_search as path_search;
 /// ```
 #[cfg(feature = "clique")]
 pub use campion_clique as clique;
+
+/// Minimum-cost flow on `campion-graph` digraphs, from `campion-flow`.
+///
+/// ```
+/// use campion::flow::ssp::solve;
+/// use campion::flow::{Arc, FlowOutcome, Network};
+/// use campion::graph::Digraph;
+///
+/// let graph = Digraph::from_edges(2, &[0], &[1])?;
+/// let network = Network::new(graph, vec![2, -2], vec![Arc { lower: 0, capacity: 3, cost: 4 }])?;
+///
+/// let FlowOutcome::Optimal(optimal) = solve(&network)? else { panic!("the network is feasible") };
+/// assert_eq!(network.check_optimal(&optimal), Ok(8));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "flow")]
+pub use campion_flow as flow;

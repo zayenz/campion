@@ -1,0 +1,72 @@
+# Generated NETGEN-like networks for minimum-cost flow by successive shortest paths.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and campion_flow::generators::Netgen
+# the networks: sources first and sinks last, each with a supply or demand of at least 1, a
+# skeleton of n - 1 arcs of the highest cost that carries any flow, and random arcs with costs
+# from min_cost to max_cost and capacities from 1 to max_capacity. Cheaper routes than the
+# skeleton are worth finding, and their capacities make a solve take several paths.
+#
+# The recorded cost is the total cost of the flow. The first optimum comes from the oracle,
+# campion_flow::brute_force. The other two are too large for it, so they are the solver's own
+# results accepted by its checker. They catch regressions, and the manifest test proves each
+# optimum from its potentials when it solves each instance again.
+#
+# Each sha256 pins Netgen and the output of the `p min` writer. A change to either must update
+# this file in the same commit, and earlier results are then not comparable.
+#
+# Every instance is feasible, because the skeleton can carry the whole supply, and bounded,
+# because no capacity is infinite. An unbounded network is an error of the solver adapter, not
+# an outcome a run record holds, so no manifest has one. The recorded run belongs to the task
+# that promotes the minimum-cost flow algorithms.
+
+solver = "flow.ssp"
+time_limit_seconds = 60
+
+[[instance]]
+name = "netgen-20-60-1.dimacs"
+sha256 = "29f7951ede819a988bfe54c8e61d2bc54cf565790393e6fb084e41f828bf2571"
+known = { optimum = "13224" }
+
+[instance.source.netgen]
+seed = 1
+nodes = 20
+arcs = 60
+sources = 3
+sinks = 4
+supply = 100
+min_cost = 1
+max_cost = 100
+max_capacity = 30
+
+[[instance]]
+name = "netgen-2000-10000-1.dimacs"
+sha256 = "c712dfa4091cc976b5372263012eb09ddb2a3083e6c2ff0f9b1fa3b755f22e71"
+known = { optimum = "842603" }
+
+[instance.source.netgen]
+seed = 1
+nodes = 2000
+arcs = 10000
+sources = 20
+sinks = 20
+supply = 500
+min_cost = 1
+max_cost = 1000
+max_capacity = 100
+
+[[instance]]
+name = "netgen-20000-100000-1.dimacs"
+sha256 = "ca122b8abf0711115374d1c9ca4fe0ca63fcc9c8b0e862040477a9d61a814e2a"
+known = { optimum = "989581" }
+
+[instance.source.netgen]
+seed = 1
+nodes = 20000
+arcs = 100000
+sources = 20
+sinks = 20
+supply = 500
+min_cost = 1
+max_cost = 1000
+max_capacity = 1000

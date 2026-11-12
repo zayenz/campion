@@ -67,6 +67,7 @@ impl Cache {
             Source::PartialKTree(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RandomChordal(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::SeriesParallel(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::Netgen(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

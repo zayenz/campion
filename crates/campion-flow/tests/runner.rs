@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
-use campion_flow::runner::{BruteForce, Unbounded};
+use campion_flow::runner::{BruteForce, Ssp, Unbounded};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -42,4 +42,37 @@ fn brute_force_reports_an_unbounded_network_as_an_error() {
     };
     assert!(source.downcast_ref::<Unbounded>().is_some());
     assert!(source.to_string().starts_with("unbounded"));
+}
+
+#[test]
+fn ssp_finds_the_optimal_flow() {
+    let record = run(&Ssp, &fixture("tiny.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "flow.ssp");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(8),
+            certificate: vec![3, 3, 1],
+        })
+    );
+}
+
+#[test]
+fn ssp_reports_an_infeasible_network() {
+    let record = run(&Ssp, &fixture("infeasible.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn ssp_reports_an_unbounded_network_as_an_error() {
+    let error = run(&Ssp, &fixture("unbounded.dimacs"), Limits::default()).unwrap_err();
+
+    let RunError::Solve { source, .. } = error else {
+        panic!("an unbounded network is a failed solve, not {error}")
+    };
+    assert!(source.downcast_ref::<Unbounded>().is_some());
 }

@@ -9,6 +9,8 @@
 //!
 //! - [`network`] holds the network, its range rule, the certificates and the checks.
 //! - [`FlowCost`] is the checked arithmetic of costs, on `i64` and `f64`.
+//! - [`ssp`] solves by successive shortest paths, with a workspace that repeats a solve
+//!   without allocating and starts warm from earlier potentials.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //!
 //! The default `formats` feature converts a network to and from the DIMACS `p min`
@@ -23,6 +25,7 @@ pub mod generators;
 pub mod network;
 #[cfg(feature = "runner")]
 pub mod runner;
+pub mod ssp;
 
 pub use cost::FlowCost;
 pub use network::{

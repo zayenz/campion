@@ -17,6 +17,7 @@ doc = false
 [dependencies]
 campion-clique = { path = "../campion-clique", features = ["runner"] }
 campion-core = { path = "../campion-core" }
+campion-flow = { path = "../campion-flow", features = ["runner"] }
 campion-graph = { path = "../campion-graph", features = ["runner"] }
 campion-path-search = { path = "../campion-path-search", features = ["runner"] }
 campion-pbqp = { path = "../campion-pbqp", features = ["proof", "runner"] }

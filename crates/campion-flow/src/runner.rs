@@ -4,9 +4,9 @@
 //! use std::path::Path;
 //!
 //! use campion_core::Limits;
-//! use campion_flow::runner::BruteForce;
+//! use campion_flow::runner::Ssp;
 //!
-//! let record = campion_runner::run(&BruteForce, Path::new("instance.dimacs"), Limits::default())?;
+//! let record = campion_runner::run(&Ssp, Path::new("instance.dimacs"), Limits::default())?;
 //! println!("{:?}", record.status);
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
@@ -34,8 +34,46 @@ use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::formats::min;
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
-use crate::brute_force;
 use crate::network::{FlowOutcome, Network};
+use crate::{brute_force, ssp};
+
+/// Runs [`ssp::solve`] on `p min` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Ssp;
+
+impl Adapter for Ssp {
+    type Instance = Network<i64>;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "flow.ssp".to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Network<i64>, FamilyError> {
+        Ok(Network::try_from(min::read(bytes)?)?)
+    }
+
+    fn digits(&self, _network: &Network<i64>) -> u32 {
+        0
+    }
+
+    fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let outcome = recorded_outcome(network, ssp::solve(network)?)?;
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
 
 /// Runs [`brute_force::solve`] on `p min` files.
 #[derive(Debug, Clone, Copy, Default)]

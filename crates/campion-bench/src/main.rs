@@ -17,6 +17,7 @@ use std::iter::zip;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use campion_flow::runner::Ssp;
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
     MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
@@ -123,6 +124,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.contraction_hierarchy" => run_entries(&ContractionHierarchy::default(), &manifest, &cache, out),
         "path-search.min_mean_cycle" => run_entries(&MinMeanCycle, &manifest, &cache, out),
         "path-search.min_ratio_cycle" => run_entries(&MinRatioCycle, &manifest, &cache, out),
+        "flow.ssp" => run_entries(&Ssp, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),

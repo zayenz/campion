@@ -46,17 +46,20 @@
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
-//! DIMACS `p max`, DIMACS `p sp` or Campion's `p ratio`. A change to either must update the manifests and their known
-//! values in the same commit, and makes earlier results incomparable.
+//! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min` or Campion's `p ratio`. A change to either
+//! must update the manifests and their known values in the same commit, and makes earlier
+//! results incomparable.
 
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
 use campion_core::Limits;
+use campion_flow::Network;
+use campion_flow::generators::Netgen;
 use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
-use campion_graph::formats::{asn, sp};
+use campion_graph::formats::{asn, min, sp};
 use campion_graph::generators::{
     GeneratorError, RandomBipartite, directed_gnm, fill_weights, gnm, grid_digraph, grid_network, k_tree,
     partial_k_tree, random_bipartite, random_chordal, random_dag, random_tree, ring_of_cliques, rooted_gnm,
@@ -193,6 +196,8 @@ pub enum Source {
     RandomChordal(GeneratedRandomChordal),
     /// The output of [`series_parallel`], with no weights.
     SeriesParallel(GeneratedSeriesParallel),
+    /// The output of [`Netgen::generate`].
+    Netgen(GeneratedNetgen),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -816,6 +821,46 @@ impl GeneratedSeriesParallel {
     }
 }
 
+/// The seed and parameters of a [`Netgen`] network.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedNetgen {
+    seed: u64,
+    nodes: u32,
+    arcs: u32,
+    sources: u32,
+    sinks: u32,
+    supply: i64,
+    min_cost: i64,
+    max_cost: i64,
+    max_capacity: i64,
+}
+
+impl GeneratedNetgen {
+    /// Generates the network and returns its `p min` file, or the reason the parameters
+    /// give no network.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let network = self.network()?;
+        let mut file = Vec::new();
+        min::write(&network.to_dimacs(), &mut file).expect("a network has a column per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    fn network(&self) -> Result<Network<i64>, String> {
+        let netgen = Netgen {
+            nodes: self.nodes,
+            arcs: self.arcs,
+            sources: self.sources,
+            sinks: self.sinks,
+            supply: self.supply,
+            min_cost: self.min_cost,
+            max_cost: self.max_cost,
+            max_capacity: self.max_capacity,
+        };
+        netgen.generate(self.seed).map_err(|error| error.to_string())
+    }
+}
+
 fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>, String> {
     let graph = graph.map_err(|error| error.to_string())?;
     let mut file = Vec::new();
@@ -831,6 +876,8 @@ mod tests {
     use std::process;
 
     use campion_core::{Solution, SolutionChecker, Status};
+    use campion_flow::brute_force::BruteForceError::TooManyArcSteps;
+    use campion_flow::runner::Ssp;
     use campion_graph::arborescence::{self, ArborescenceOutcome};
     use campion_graph::assignment::{self, AssignmentOutcome};
     use campion_graph::brute_force::{self, BruteForceError};
@@ -1504,6 +1551,51 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_ssp_manifest_holds_checked_results() {
+        let name = "flow-ssp";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Ssp.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Ssp, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this network to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::Netgen(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let network = generator.network().unwrap();
+            let campion_flow::FlowOutcome::Optimal(optimal) = campion_flow::ssp::solve(&network).unwrap() else {
+                panic!("{} is feasible and bounded", entry.name);
+            };
+            assert_eq!(optimal.flows, solution.certificate, "{}", entry.name);
+            assert_eq!(network.check_optimal(&optimal), Ok(cost), "{}", entry.name);
+
+            match campion_flow::brute_force::solve(&network) {
+                Ok(campion_flow::FlowOutcome::Optimal(oracle)) => {
+                    assert_eq!(network.check_optimal(&oracle), Ok(cost), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyArcSteps) => {}
+                Ok(outcome) => panic!("{}: the oracle gave {outcome:?}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
     }
 

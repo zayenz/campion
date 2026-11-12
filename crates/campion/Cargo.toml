@@ -11,19 +11,21 @@ readme = "../../README.md"
 [features]
 default = ["graph", "path-search", "pbqp"]
 clique = ["dep:campion-clique", "graph"]
+flow = ["dep:campion-flow", "graph"]
 graph = ["dep:campion-graph"]
 path-search = ["dep:campion-path-search", "graph"]
 pbqp = ["dep:campion-pbqp"]
 
 [dependencies]
 campion-clique = { path = "../campion-clique", optional = true }
+campion-flow = { path = "../campion-flow", optional = true }
 campion-graph = { path = "../campion-graph", optional = true }
 campion-path-search = { path = "../campion-path-search", optional = true }
 campion-pbqp = { path = "../campion-pbqp", optional = true }
 
 [dev-dependencies]
-# Turns on `clique` for every test run, so that `just rust` covers it.
-campion = { path = ".", features = ["clique"] }
+# Turns on `clique` and `flow` for every test run, so that `just rust` covers them.
+campion = { path = ".", features = ["clique", "flow"] }
 campion-clique = { path = "../campion-clique" }
 campion-flow = { path = "../campion-flow" }
 campion-graph = { path = "../campion-graph", default-features = false }

@@ -147,6 +147,7 @@ name = "campion-bench"
 version = "0.0.0"
 dependencies = [
  "campion-core",
+ "campion-flow",
  "campion-graph",
  "campion-path-search",
  "campion-pbqp",
@@ -163,6 +164,7 @@ version = "0.0.0"
 dependencies = [
  "campion-clique",
  "campion-core",
+ "campion-flow",
  "campion-graph",
  "campion-path-search",
  "campion-pbqp",
@@ -220,6 +222,8 @@ dependencies = [
  "campion-graph",
  "campion-proof",
  "campion-runner",
+ "campion-testkit",
+ "proptest",
 ]
 
 [[package]]

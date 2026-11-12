@@ -1,0 +1,75 @@
+//! Runs `campion flow min-cost` on `p min` files.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+const ERROR_EXIT: i32 = 1;
+const INFEASIBLE_EXIT: i32 = 3;
+
+fn flow_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../campion-flow/tests/fixtures/{name}.dimacs"))
+}
+
+fn min_cost(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["flow", "min-cost"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+fn text(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn min_cost_prints_the_optimal_flow() {
+    let output = min_cost(&flow_fixture("tiny"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 8\nassignment: 3 3 1\n");
+}
+
+#[test]
+fn the_json_option_prints_the_run_record() {
+    let output = min_cost(&flow_fixture("tiny"), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "flow.ssp");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 8);
+    assert_eq!(record["solution"]["certificate"], json!([3, 3, 1]));
+}
+
+#[test]
+fn an_infeasible_network_exits_with_its_code() {
+    let output = min_cost(&flow_fixture("infeasible"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+/// An unbounded network fails as invalid input does: exit code 1, nothing on standard
+/// output, even with `--json`, and one error line on standard error.
+#[test]
+fn an_unbounded_network_is_an_error_shaped_like_invalid_input() {
+    let invalid = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/unbalanced-min.dimacs");
+    for options in [&[][..], &["--json"]] {
+        let unbounded = min_cost(&flow_fixture("unbounded"), options);
+        let refused = min_cost(&invalid, options);
+
+        for output in [&unbounded, &refused] {
+            assert_eq!(output.status.code(), Some(ERROR_EXIT));
+            assert_eq!(text(&output.stdout), "");
+            assert_eq!(text(&output.stderr).lines().count(), 1);
+        }
+        let error = text(&unbounded.stderr);
+        assert!(error.starts_with("error: cannot solve"), "{error}");
+        assert!(error.contains("unbounded"), "{error}");
+        assert!(text(&refused.stderr).starts_with("error: cannot read"));
+    }
+}

@@ -1,0 +1,255 @@
+# Successive shortest paths
+
+Maturity: on its way to preview. The module is `campion_flow::ssp`, which is its final path,
+and its id in run records is `flow.ssp`. A later task records its benchmark results and adds
+its registry entry, so `algorithms.toml` does not list it yet. The facade reaches it as
+`campion::flow::ssp` with the `flow` feature, which is not a default feature. It has no
+Python or C++ interface yet.
+
+## What it does
+
+Successive shortest paths finds a minimum-cost flow: given a `campion_flow::Network`, it
+sends each node's supply to the nodes that demand it, keeping every edge's flow between its
+lower bound and its capacity, at the least total cost. It keeps node potentials under which
+no residual arc has a negative reduced cost, and sends flow along a shortest residual path
+from a node with supply left to a node with demand left, one path at a time, until every
+supply is met.
+
+The network, its range rule, the certificates and the checks belong to
+`campion_flow::network`, which every solver of the crate shares. `ssp::solve` takes a network
+with `i64` or `f64` costs and returns a `FlowOutcome`, or `ssp::Rounding`, which only `f64`
+can give. A solve takes these steps:
+
+1. Every flow starts at its lower bound, which leaves each node an excess still to send or a
+   deficit still to receive.
+2. Bellman-Ford over the infinite edges alone fits the potentials to them, or finds a
+   negative cycle of infinite edges.
+3. Every finite edge with a negative reduced cost is saturated.
+4. Each phase runs Dijkstra's algorithm over the residual arcs with reduced costs, from every
+   node with excess until the first node with a deficit settles, and sends as much as the
+   path allows. The heap is `campion-graph`'s `FourAryHeap`, with lazy deletion.
+5. For an unbounded network, a cost-blind search for any feasible flow replaces step 4.
+
+At the end the potentials are recentred: each becomes the least cost of a residual path that
+ends at its node, which a final search from every node computes.
+
+Each phase sends at least one unit, so there are at most as many phases as there are units
+of excess after step 3, each in O(m log m) time for m edges. That suits networks that need
+few paths. The solve runs to completion, so it takes no limits.
+
+## Negative costs, infinite capacities, lower bounds and self-loops
+
+- **Negative costs.** Step 3 pays for them up front: an edge whose reduced cost is negative
+  is filled to its capacity, and its excess moves from its tail to its head, for step 4 to
+  send on or back.
+- **Infinite capacities.** An infinite edge is residual whatever its flow, so step 3 cannot
+  fill it. Step 2 runs Bellman-Ford over the infinite edges alone, from a virtual source
+  joined to every node at distance zero, and lowers each potential by its distance. That
+  leaves every infinite edge a reduced cost of at least zero, unless a cycle of them is
+  negative.
+- **Mixed cycles.** A negative cycle can mix infinite and finite edges. With no supplies, an
+  infinite edge from a to b of cost −2 and an edge back of capacity 1 and cost 1 make the
+  optimum −1: step 2 gives b the potential −2, under which the edge back has reduced cost
+  −1, so step 3 fills it, and step 4 sends that unit on from a to b.
+- **Lower bounds.** Step 1 sends them up front. A network can be infeasible through its lower
+  bounds alone.
+- **Self-loops.** A self-loop with a negative reduced cost is filled and moves no excess, so
+  flow goes round it. Parallel edges are kept, each with its own flow.
+- **Disconnected parts.** Each part solves on its own, and the potentials of a part that
+  sends nothing do not move during step 4.
+
+A network of no nodes has the empty optimal flow.
+
+## Outcomes and certificates
+
+Each outcome carries the certificate that the network's checks confirm:
+
+- **Optimal.** `OptimalFlow` holds a flow per edge and a potential per node under which no
+  residual arc has a negative reduced cost.
+- **Infeasible.** When a search of step 4 or 5 runs out before reaching a deficit, the nodes
+  it did not reach form an `InfeasibleCut`: every arc into them is saturated, so none is
+  infinite, every arc out of them is at its lower bound, and they hold every remaining
+  deficit, so their net demand exceeds what can enter them.
+- **Unbounded.** `UnboundedCycle` holds a feasible flow and a negative cycle of infinite
+  edges. The cycle comes from step 2. It does not depend on the flow, but it proves nothing
+  alone, so step 5 looks for a feasible flow: from the lower bounds, it sends each excess
+  along the fewest residual arcs, as Edmonds and Karp's maximum flow does. If that fails,
+  the network is infeasible, and the outcome is the cut, as for step 4.
+
+The optimal cost is a function of the input, so permuting the edges leaves the outcome and
+the optimal cost unchanged. The flow and the potentials can change, because ties among paths
+are broken by node id and the graph's arc order.
+
+## Unbounded networks on the command line and in benchmarks
+
+The library returns an unbounded network as its own outcome, with its certificate.
+`campion_core::Status` has no place for it and the run record none for its cycle, so the
+runner adapter, `campion_flow::runner::Ssp`, reports it as a failed solve with the error
+`campion_flow::runner::Unbounded`. `campion flow min-cost` then exits with code 1 and prints
+one error line, just as for a file it cannot read, and `--json` prints nothing on standard
+output. Manifests hold no unbounded instances.
+
+## The workspace and warm starts
+
+`ssp::SspWorkspace` holds the buffers and the potentials of its last solve. Once it has
+solved a network, a solve of a network with no more nodes and no more edges allocates
+nothing. Its result is an `SspOutcome`, which borrows the workspace's buffers until its next
+call, and `SspOutcome::to_outcome` copies it into a `FlowOutcome`. A test with a counting
+allocator shows this, over NETGEN-like networks and small networks of every outcome.
+
+`solve` starts from zero potentials. `solve_warm` starts from the potentials the workspace
+holds: those of its last solve, or those that `set_potentials` copied in. That is for a
+caller that solves many close networks, such as a cost-based global cardinality constraint
+that filters a domain at a time. Warm potentials are never trusted:
+
+- They are used only if there is one per node and each is finite and lies in [−(n − 1)C, 0],
+  for C the largest magnitude of a cost of the network being solved. Otherwise the solve
+  starts from zeros. Recentred potentials always lie in that range, so the potentials of a
+  solve serve the next one on a network of the same nodes and no smaller costs.
+- Steps 2 and 3 repair them for the new network, whatever changed among the costs,
+  capacities and supplies. Saturating the edges whose reduced cost is negative under the old
+  potentials puts flow where the old optimum had it.
+
+A warm solve gives the same outcome and optimal cost as a cold one. Tests show this after
+changes of costs, capacities and supplies, and from potentials that are wrong, of the wrong
+length or out of range.
+
+## Checking a result
+
+The checks of `Network` confirm each outcome from the network alone, and share no code with
+the solve. `check_optimal` confirms the flow and its potentials, `check_infeasible` the cut
+and `check_unbounded` the flow and the cycle. `Network` also implements
+`campion_core::SolutionChecker`, with a flow per edge as the assignment, which confirms that
+the flow is feasible and recomputes its cost. The solve does not run the checks itself,
+because they allocate. Tests check every result.
+
+## `f64`
+
+On `i64` every step is exact and each check is a proof. On `f64` each operation rounds, so a
+search counts a reduced cost that rounding made negative as zero, and the results are optimal
+in the arithmetic of `f64`, which is what the checks confirm on `f64`. They are exact when
+the costs are integers and every sum stays within 2⁵³: tests show that integer `f64` costs
+give the `i64` optimum.
+
+Rounding can make a cycle of infinite edges seem negative in step 2. The check sums a cycle's
+costs from zero in cycle order, and a solve that finds a cycle whose sum in that order is not
+negative returns `ssp::Rounding`.
+
+Only successive shortest paths takes `f64` costs. The command, the adapter and the manifests
+use `i64`.
+
+## Range
+
+`Network::new` refuses amounts and costs that could overflow a solve, as the module
+documentation of `campion_flow::network` describes. For costs, kC must stay finite, for C
+the largest magnitude of a cost and k the power of two at or above 4n. With 6 nodes, k is
+32, so the largest `i64` cost accepted is (2⁶³ − 1) / 32.
+
+Let P = (n − 1)C, the most that a simple path can cost in magnitude. The module
+documentation of `campion_flow::ssp` shows that every potential, reduced cost and distance of
+a solve stays within nC + 3P, which is below 4nC, so no sum saturates:
+
+- Starting potentials lie in [−P, 0], and step 2 leaves them in [−2P, 0]. Its Bellman-Ford
+  relaxes each round from the distances of the round before, so a distance is the reduced
+  cost of a walk of at most n arcs, which telescopes to the walk's cost plus a difference
+  of potentials.
+- Before step 4 the potentials are recentred if one lies below −P. Recentred potentials lie
+  in [−P, 0].
+- Step 4 searches from a virtual source whose potential falls by the distance of the deficit
+  reached in each phase. A deficit's potential never changes, which keeps the virtual
+  source at or above −2P, so every potential stays in [−3P, 0].
+
+Flows and excesses stay within the 2B margin of the network's range. A test solves a network
+with costs at the edge of the range, a finite negative cycle, an infinite negative edge,
+several phases and an isolated node, warm and cold.
+
+## The oracle
+
+`campion_flow::brute_force::solve` finds a feasible flow by augmenting paths, then cancels
+negative residual cycles found by Bellman-Ford until none is left. It shares no code with
+successive shortest paths, and above `MAX_ARC_STEPS`, which is 2²⁴ arcs examined, it returns
+`TooManyArcSteps`. Its registry entry is `flow.brute_force`, at experimental level.
+
+Tests compare the two on 600 small generated networks with lower bounds, infinite capacities,
+negative costs, self-loops, parallel edges and disconnected parts, which give every outcome.
+They agree on the outcome and the optimal cost, and every result passes its check. A
+property test permutes the edges.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- flow min-cost crates/campion-flow/tests/fixtures/tiny.dimacs
+```
+
+```text
+status: Optimal
+cost: 8
+assignment: 3 3 1
+```
+
+`campion flow min-cost` reads a DIMACS `p min` file, which may be compressed as `.gz`, `.xz`
+or `.zst`. The file needs an extension, but any extension will do. The `assignment` line
+gives each edge's flow in file order, and the `cost` line the total cost of the flow.
+Supplies, bounds, capacities and costs are `i64`, and a capacity of 9223372036854775807,
+which is `i64::MAX`, is infinite.
+
+`--json` prints the run record instead of the summary, and `--help` lists the exit codes. An
+infeasible network exits with code 3. A file that cannot be read, a network that
+`Network::new` refuses, a total cost that overflows `i64` and an unbounded network print an
+error and exit with code 1. `statistics.nodes` is zero, because the solve counts no search
+nodes. The run record has no place for the potentials or the cut, which the library returns.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with the `flow`
+feature.
+
+```rust
+use campion_flow::ssp::{SspOutcome, SspWorkspace, solve};
+use campion_flow::{Arc, FlowOutcome, Network};
+use campion_graph::Digraph;
+
+// Node 0 sends 2 units to node 2, directly or more cheaply through node 1, whose arcs carry
+// one unit each.
+let graph = Digraph::from_edges(3, &[0, 1, 0], &[1, 2, 2])?;
+let arc = |capacity, cost| Arc { lower: 0, capacity, cost };
+let network = Network::new(graph.clone(), vec![2, 0, -2], vec![arc(1, 1), arc(1, 1), arc(5, 3)])?;
+
+let FlowOutcome::Optimal(optimal) = solve(&network)? else { panic!("the network is feasible") };
+assert_eq!(optimal.flows, [1, 1, 1]);
+assert_eq!(network.check_optimal(&optimal), Ok(5));
+
+// A workspace repeats the solve without allocating, and a warm solve starts from the
+// potentials of the last one.
+let mut workspace = SspWorkspace::new();
+workspace.solve(&network)?;
+let cheaper = Network::new(graph, vec![2, 0, -2], vec![arc(1, 1), arc(1, 1), arc(5, 1)])?;
+let SspOutcome::Optimal { flows, .. } = workspace.solve_warm(&cheaper)? else { panic!("feasible") };
+assert_eq!(flows, [0, 0, 2]);
+```
+
+## Benchmarks
+
+`benchmarks/flow-ssp.toml` holds three generated networks from `campion_flow::generators::Netgen`
+of 20, 2,000 and 20,000 nodes, in the manner of NETGEN: sources and sinks, a skeleton of
+expensive arcs that keeps the network feasible, and random arcs with costs and capacities
+that make cheaper routes worth finding. Every instance is feasible and bounded. The manifest
+test solves each instance again, proves its optimum from the potentials, and compares the
+smallest with the oracle. Results are not committed. The task that promotes the minimum-cost
+flow algorithms records their figures here. To run them:
+
+```sh
+just bench benchmarks/flow-ssp.toml > target/flow-ssp.jsonl
+```
+
+## References
+
+- R. G. Busacker and P. J. Gowen, A procedure for determining a family of minimum-cost
+  network flow patterns, ORO technical paper 15, 1961.
+- N. Tomizawa, On some techniques useful for solution of transportation network problems,
+  Networks 1, 1971.
+- J. Edmonds and R. M. Karp, Theoretical improvements in algorithmic efficiency for network
+  flow problems, Journal of the ACM 19, 1972.
+- P. Kovács, Minimum-cost flow algorithms: an experimental evaluation, Optimization Methods
+  and Software 30, 2015, and its preprint with Z. Király,
+  [arXiv:1207.6381](https://arxiv.org/abs/1207.6381).

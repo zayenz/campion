@@ -12,6 +12,7 @@ use std::time::Duration;
 use campion_clique::Problem;
 use campion_clique::runner::BruteForce as CliqueBruteForce;
 use campion_core::{Limits, Status};
+use campion_flow::runner::Ssp;
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
@@ -70,6 +71,11 @@ enum Family {
     Clique {
         #[command(subcommand)]
         command: CliqueCommand,
+    },
+    /// Minimum-cost flow
+    Flow {
+        #[command(subcommand)]
+        command: FlowCommand,
     },
 }
 
@@ -142,6 +148,14 @@ enum PathSearchCommand {
     /// Find a cycle of least weight over transit time, recorded to six decimal digits
     #[command(after_help = EXIT_CODES)]
     MinRatioCycle(MinRatioCycleArgs),
+}
+
+#[derive(Subcommand)]
+enum FlowCommand {
+    /// Find a minimum-cost flow, or report the network infeasible. An unbounded network
+    /// is an error
+    #[command(after_help = EXIT_CODES)]
+    MinCost(MinCostArgs),
 }
 
 #[derive(Subcommand)]
@@ -448,6 +462,16 @@ struct MinRatioCycleArgs {
 }
 
 #[derive(Args)]
+struct MinCostArgs {
+    /// The DIMACS `p min` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct CliqueSolveArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
     /// costs are ignored
@@ -645,6 +669,9 @@ fn main() -> ExitCode {
         Family::Clique {
             command: CliqueCommand::Solve(args),
         } => solve_clique(&args),
+        Family::Flow {
+            command: FlowCommand::MinCost(args),
+        } => solve(&Ssp, &args.instance, args.json),
     }
 }
 
