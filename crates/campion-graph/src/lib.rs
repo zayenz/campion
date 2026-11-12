@@ -270,6 +270,8 @@
 //! [`transitive::closure`] answers which nodes of a [`Digraph`] reach which, and
 //! [`transitive::reduction`] picks input edges that keep the same reachability, minimal
 //! on a graph with no cycle. Both build on [`scc::condensation`].
+//! [`feedback_arc_set::greedy`] picks edges whose removal leaves no cycle, by the greedy
+//! order of Eades, Lin and Smyth.
 //!
 //! [`cycles::simple_cycles`] streams every simple cycle of a [`Digraph`] to a callback
 //! that can stop it, by Johnson's algorithm on top of [`scc`].
@@ -325,6 +327,7 @@ mod cycle_basis;
 pub mod cycles;
 mod digraph;
 pub mod dulmage_mendelsohn;
+pub mod feedback_arc_set;
 pub mod flow;
 #[cfg(feature = "formats")]
 pub mod formats;
