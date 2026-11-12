@@ -184,6 +184,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-clustering"
+version = "0.0.0"
+dependencies = [
+ "campion-clustering",
+ "campion-core",
+ "campion-testkit",
+ "proptest",
+]
+
+[[package]]
 name = "campion-core"
 version = "0.0.0"
 

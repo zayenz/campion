@@ -1,0 +1,23 @@
+[package]
+name = "campion-clustering"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "k-means and other clustering of points for Campion"
+readme = "../../README.md"
+# Unpublished until its first algorithm reaches preview.
+publish = false
+
+[features]
+generators = []
+
+[dependencies]
+campion-core = { path = "../campion-core" }
+
+[dev-dependencies]
+# Turns on `generators` for every test run, so that `just rust` covers it.
+campion-clustering = { path = ".", features = ["generators"] }
+campion-testkit = { path = "../campion-testkit" }
+proptest = "1"

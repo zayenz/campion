@@ -1,0 +1,43 @@
+//! Clustering of points into groups.
+//!
+//! [`Points`] holds n points in d dimensions with `f32` or `f64` coordinates, and
+//! [`PointsView`] the same over a borrowed buffer. A [`kmeans::Instance`] asks for k
+//! clusters of least partition SSE, the sum of squared distances from each point to the
+//! mean of its cluster. [`lloyd::solve`] finds a local optimum, and the instance's
+//! checker confirms its cost from the labels alone:
+//!
+//! ```
+//! use campion_clustering::kmeans::Instance;
+//! use campion_clustering::{Points, lloyd};
+//! use campion_core::{Limits, SolutionChecker};
+//!
+//! // Two pairs of points, one around (0, 0.5) and one around (10, 10.5).
+//! let points = Points::new(vec![0.0, 0.0, 0.0, 1.0, 10.0, 10.0, 10.0, 11.0], 4, 2)?;
+//! let instance = Instance::new(points.view(), 2)?;
+//!
+//! let report = lloyd::solve(&instance, lloyd::Options::default(), Limits::default())?;
+//! let clustering = report.outcome.solution().unwrap();
+//! assert_eq!(clustering.cost(), 1.0);
+//! assert_eq!(instance.check(clustering), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! - [`points`] holds the point sets and their validation.
+//! - [`kmeans`] holds the k-means instance, its result, the seeding methods and the
+//!   checker.
+//! - [`lloyd`] holds Lloyd's algorithm.
+//! - [`brute_force`] holds the oracle that tests compare the algorithms with.
+//! - `generators` holds seeded point generators, behind the `generators` feature.
+//!
+//! Randomised methods take a `u64` seed and use the crate's own generator, so a seed
+//! gives the same result on every platform and in every release.
+
+pub mod brute_force;
+#[cfg(feature = "generators")]
+pub mod generators;
+pub mod kmeans;
+pub mod lloyd;
+pub mod points;
+mod random;
+
+pub use points::{Coordinate, Points, PointsError, PointsView};

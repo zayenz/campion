@@ -45,6 +45,7 @@ paths of [Dijkstra](docs/algorithms/path-search-dijkstra.md),
 | `crates/campion-bench` | The `campion-bench` benchmark harness |
 | `crates/campion-cli` | The `campion` binary |
 | `crates/campion-clique` | Maximum clique, independent set and vertex cover (unpublished) |
+| `crates/campion-clustering` | k-means clustering of points (unpublished) |
 | `crates/campion-core` | Rust core library |
 | `crates/campion-flow` | Minimum-cost flow on `campion-graph` digraphs |
 | `crates/campion-graph` | Graph data structures and graph algorithms |

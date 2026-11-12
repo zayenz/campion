@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-001"
 key = "lloyd"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,15 +26,25 @@ This is the crate's library tracer. Read the [brief](../brief.md) in full, then 
 
 ## Done when
 
-- [ ] Lloyd's result is accepted by the checker and is never below the oracle's optimum on small generated instances, in `f32` and `f64`; on well-separated Gaussian mixtures it reaches the oracle's optimum.
-- [ ] The checker recomputes partition SSE from labels and points alone and rejects a wrong cost, a label out of range and a wrong number of labels.
-- [ ] The oracle enumerates partitions into exactly k non-empty clusters; a test checks its optimum against a hand-computed instance, and a property test shows that permuting the points leaves its optimum unchanged.
-- [ ] Every seeding method deterministically selects k distinct point indices for a seed; duplicate and all-identical coordinates work, including the zero-total-weight case in k-means++ and greedy k-means++; and k-means++ picks far points more often than near ones in a test over many seeds.
-- [ ] Empty-cluster repair follows the brief's farthest-point rule, keeps already non-empty clusters non-empty, and breaks ties deterministically as documented; constructed duplicate and all-identical inputs with k > 1 terminate without an iteration cap and return valid clusterings.
-- [ ] An iteration cap and an already-expired time limit each stop Lloyd with a checker-accepted `Feasible` clustering.
-- [ ] `Points` and the borrowed view reject NaN, infinite coordinates, n = 0, d = 0, a buffer length that is not n·d, and k = 0 or k > n, with typed errors; a solve from a borrowed buffer gives the same result as from owned `Points`.
-- [ ] Extreme finite inputs in both coordinate types either give a finite, checker-accepted result or a typed numeric-range error without panic, exercising overflow in squared distances and in the reported SSE.
+- [x] Lloyd's result is accepted by the checker and is never below the oracle's optimum on small generated instances, in `f32` and `f64`; on well-separated Gaussian mixtures it reaches the oracle's optimum.
+- [x] The checker recomputes partition SSE from labels and points alone and rejects a wrong cost, a label out of range and a wrong number of labels.
+- [x] The oracle enumerates partitions into exactly k non-empty clusters; a test checks its optimum against a hand-computed instance, and a property test shows that permuting the points leaves its optimum unchanged.
+- [x] Every seeding method deterministically selects k distinct point indices for a seed; duplicate and all-identical coordinates work, including the zero-total-weight case in k-means++ and greedy k-means++; and k-means++ picks far points more often than near ones in a test over many seeds.
+- [x] Empty-cluster repair follows the brief's farthest-point rule, keeps already non-empty clusters non-empty, and breaks ties deterministically as documented; constructed duplicate and all-identical inputs with k > 1 terminate without an iteration cap and return valid clusterings.
+- [x] An iteration cap and an already-expired time limit each stop Lloyd with a checker-accepted `Feasible` clustering.
+- [x] `Points` and the borrowed view reject NaN, infinite coordinates, n = 0, d = 0, a buffer length that is not n·d, and k = 0 or k > n, with typed errors; a solve from a borrowed buffer gives the same result as from owned `Points`.
+- [x] Extreme finite inputs in both coordinate types either give a finite, checker-accepted result or a typed numeric-range error without panic, exercising overflow in squared distances and in the reported SSE.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added campion-clustering with validated points, a Lloyd k-means solver using uniform, k-means++ and greedy k-means++ seeding with deterministic empty-cluster repair, an f64 SSE checker, an exhaustive oracle and generators behind a feature
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests and doctests, rustdoc -D warnings)
+- git diff --check clean
+- Independent verification against snapshot W414b0909d8f63dab passed

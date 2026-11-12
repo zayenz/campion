@@ -3,13 +3,13 @@
 # Tasks: clustering
 
 - Total: 20
-- Ready: 2
+- Ready: 1
 - Blocked: 18
-- Done: 0
+- Done: 1
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
-| [clustering-001](tasks/001-add-campion-clustering-with-lloyd-s-k-means.md) | Add campion-clustering with Lloyd's k-means | ready | — |
+| [clustering-001](tasks/001-add-campion-clustering-with-lloyd-s-k-means.md) | Add campion-clustering with Lloyd's k-means | done | — |
 | [clustering-002](tasks/002-carry-per-entry-options-and-float-costs-through-the-runner-a.md) | Carry per-entry options and float costs through the runner and bench | ready | — |
 | [clustering-003](tasks/003-run-lloyd-and-the-oracle-from-the-command-line-and-from-mani.md) | Run Lloyd and the oracle from the command line and from manifests | blocked | clustering-001, clustering-002 |
 | [clustering-004](tasks/004-add-hamerly-s-accelerated-k-means.md) | Add Hamerly's accelerated k-means | blocked | clustering-003 |

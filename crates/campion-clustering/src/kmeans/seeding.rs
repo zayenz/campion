@@ -1,0 +1,185 @@
+//! The choice of initial centres for the k-means algorithms.
+//!
+//! Each method picks k distinct points as centres and is deterministic for a seed:
+//!
+//! ```
+//! use campion_clustering::Points;
+//! use campion_clustering::kmeans::Instance;
+//! use campion_clustering::kmeans::seeding::{Seeding, initial_centres};
+//!
+//! let points = Points::new(vec![0.0, 1.0, 10.0, 11.0], 4, 1)?;
+//! let instance = Instance::new(points.view(), 2)?;
+//! let centres = initial_centres(&instance, Seeding::KMeansPlusPlus, 7)?;
+//! assert_eq!(centres.len(), 2);
+//! assert_ne!(centres[0], centres[1]);
+//! assert_eq!(centres, initial_centres(&instance, Seeding::KMeansPlusPlus, 7)?);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use super::kernel::squared_distance;
+use super::{Instance, NumericRangeError};
+use crate::points::{Coordinate, PointsView};
+use crate::random::SplitMix64;
+
+/// A method of choosing initial centres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seeding {
+    /// k points uniformly at random, without replacement.
+    Uniform,
+    /// k-means++ (Arthur and Vassilvitskii, SODA 2007): the first centre uniformly at
+    /// random, and each further one with a chance proportional to its squared distance
+    /// to the nearest centre chosen so far.
+    KMeansPlusPlus,
+    /// Greedy k-means++, as in scikit-learn: at each step after the first, 2 + ⌊ln k⌋
+    /// candidates drawn as by k-means++, of which it keeps the one that leaves the least
+    /// total squared distance to the nearest centre, the first drawn on ties.
+    GreedyKMeansPlusPlus,
+}
+
+/// Returns k distinct point indices as initial centres, in the order chosen.
+///
+/// The squared distances that weight the k-means++ draws are computed in the coordinate
+/// type and summed in `f64` in point order. A point at distance zero from the chosen
+/// centres, the chosen centres included, is never drawn while some point is farther.
+/// When every point is at distance zero, as with identical coordinates, the next centre
+/// is drawn uniformly from the points not yet chosen. Returns [`NumericRangeError`] if a
+/// distance or a total is not finite.
+pub fn initial_centres<T: Coordinate>(
+    instance: &Instance<'_, T>,
+    seeding: Seeding,
+    seed: u64,
+) -> Result<Vec<usize>, NumericRangeError> {
+    let mut random = SplitMix64 { state: seed };
+    match seeding {
+        Seeding::Uniform => Ok(uniform(instance, &mut random)),
+        Seeding::KMeansPlusPlus => k_means_plus_plus(instance, 1, &mut random),
+        Seeding::GreedyKMeansPlusPlus => {
+            let trials = 2 + (instance.clusters() as f64).ln().floor() as usize;
+            k_means_plus_plus(instance, trials, &mut random)
+        }
+    }
+}
+
+/// Draws k indices by a partial Fisher-Yates shuffle of all point indices.
+fn uniform<T: Coordinate>(instance: &Instance<'_, T>, random: &mut SplitMix64) -> Vec<usize> {
+    let points = instance.points().point_count();
+    let mut indices: Vec<usize> = (0..points).collect();
+    for chosen in 0..instance.clusters() {
+        let pick = chosen + random.below(points - chosen);
+        indices.swap(chosen, pick);
+    }
+    indices.truncate(instance.clusters());
+    indices
+}
+
+/// Runs k-means++ with `trials` candidates per step after the first, which is plain
+/// k-means++ for one trial.
+fn k_means_plus_plus<T: Coordinate>(
+    instance: &Instance<'_, T>,
+    trials: usize,
+    random: &mut SplitMix64,
+) -> Result<Vec<usize>, NumericRangeError> {
+    let points = instance.points();
+    let point_count = points.point_count();
+    let first = random.below(point_count);
+    let mut centres = vec![first];
+    let mut is_centre = vec![false; point_count];
+    is_centre[first] = true;
+    let mut weights = vec![f64::INFINITY; point_count];
+    lower_weights(&mut weights, points, first)?;
+    while centres.len() < instance.clusters() {
+        let total = finite_sum(&weights)?;
+        let centre = if total == 0.0 {
+            uniform_unchosen(&is_centre, random)
+        } else if trials == 1 {
+            weighted_draw(&weights, total, random)
+        } else {
+            best_candidate(&weights, total, points, trials, random)?
+        };
+        centres.push(centre);
+        is_centre[centre] = true;
+        lower_weights(&mut weights, points, centre)?;
+    }
+    Ok(centres)
+}
+
+/// Draws `trials` candidates by their weights, whose sum `total` must be positive, and
+/// returns the first that leaves the least total weight.
+fn best_candidate<T: Coordinate>(
+    weights: &[f64],
+    total: f64,
+    points: PointsView<'_, T>,
+    trials: usize,
+    random: &mut SplitMix64,
+) -> Result<usize, NumericRangeError> {
+    let mut best: Option<(usize, f64)> = None;
+    for _ in 0..trials {
+        let candidate = weighted_draw(weights, total, random);
+        let mut lowered = weights.to_vec();
+        lower_weights(&mut lowered, points, candidate)?;
+        let potential = finite_sum(&lowered)?;
+        if best.is_none_or(|(_, least)| potential < least) {
+            best = Some((candidate, potential));
+        }
+    }
+    let (candidate, _) = best.expect("there is at least one trial");
+    Ok(candidate)
+}
+
+/// Lowers each point's weight to its squared distance to `centre` where that is less.
+fn lower_weights<T: Coordinate>(
+    weights: &mut [f64],
+    points: PointsView<'_, T>,
+    centre: usize,
+) -> Result<(), NumericRangeError> {
+    let centre = points.point(centre);
+    for (index, weight) in weights.iter_mut().enumerate() {
+        let distance = squared_distance(points.point(index), centre).to_f64();
+        if !distance.is_finite() {
+            return Err(NumericRangeError);
+        }
+        *weight = weight.min(distance);
+    }
+    Ok(())
+}
+
+/// Returns the sum of `weights` in point order, if it is finite.
+fn finite_sum(weights: &[f64]) -> Result<f64, NumericRangeError> {
+    let total: f64 = weights.iter().sum();
+    if total.is_finite() {
+        Ok(total)
+    } else {
+        Err(NumericRangeError)
+    }
+}
+
+/// Returns the first index whose running weight sum exceeds a uniform draw below
+/// `total`, the weights' sum in point order. If rounding leaves none, it returns the
+/// last index of positive weight. Either way the weight is positive.
+fn weighted_draw(weights: &[f64], total: f64, random: &mut SplitMix64) -> usize {
+    let threshold = random.unit_f64() * total;
+    let mut running = 0.0;
+    for (index, &weight) in weights.iter().enumerate() {
+        running += weight;
+        if running > threshold {
+            return index;
+        }
+    }
+    weights
+        .iter()
+        .rposition(|&weight| weight > 0.0)
+        .expect("a positive total has a positive weight")
+}
+
+/// Draws uniformly from the indices that are not yet centres.
+fn uniform_unchosen(is_centre: &[bool], random: &mut SplitMix64) -> usize {
+    let unchosen = is_centre.iter().filter(|&&is_centre| !is_centre).count();
+    let pick = random.below(unchosen);
+    is_centre
+        .iter()
+        .enumerate()
+        .filter(|&(_, &is_centre)| !is_centre)
+        .nth(pick)
+        .map(|(index, _)| index)
+        .expect("there are fewer centres than points")
+}
