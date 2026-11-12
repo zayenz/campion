@@ -24,6 +24,8 @@
 //! ```
 //!
 //! - [`model`] holds the problems, the instance and the checker.
+//! - [`max_clique`] holds the exact maximum clique solver, a branch and bound with greedy
+//!   colouring bounds over bitsets.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //! - `generators` holds the seeded G(n, p) generator, behind the `generators` feature.
 //!
@@ -34,6 +36,7 @@
 pub mod brute_force;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod max_clique;
 pub mod model;
 #[cfg(feature = "runner")]
 pub mod runner;

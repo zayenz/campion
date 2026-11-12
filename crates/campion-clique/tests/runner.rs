@@ -2,13 +2,13 @@
 //!
 //! `two-triangles.dimacs` holds the triangles 1, 2, 3 and 4, 5, 6 of the file, joined by
 //! the edge 3-4, with a self-loop and a parallel edge with a cost. Counting nodes from zero,
-//! the first largest clique is 0, 1, 2, the first largest independent set 0, 3 and the
-//! first smallest vertex cover 0, 1, 3, 4.
+//! the largest cliques are 0, 1, 2 and 3, 4, 5, the first of them 0, 1, 2. The first
+//! largest independent set is 0, 3 and the first smallest vertex cover 0, 1, 3, 4.
 
 use std::path::{Path, PathBuf};
 
 use campion_clique::Problem;
-use campion_clique::runner::BruteForce;
+use campion_clique::runner::{BruteForce, MaxClique};
 use campion_core::{Limits, Status};
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
@@ -53,6 +53,17 @@ fn brute_force_honours_a_node_limit() {
     assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.solution, solution(&[0]));
     assert_eq!(record.lower_bound, None);
+}
+
+#[test]
+fn max_clique_finds_a_largest_clique() {
+    let record = run(&MaxClique, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "clique.max_clique");
+    assert_eq!(record.solver.configuration["problem"], "max-clique");
+    assert_eq!(record.status, Status::Optimal);
+    let triangles = [solution(&[0, 1, 2]), solution(&[3, 4, 5])];
+    assert!(triangles.contains(&record.solution), "{:?}", record.solution);
 }
 
 #[test]

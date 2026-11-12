@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 use serde_json::{Value, json};
 
 const ERROR_EXIT: i32 = 1;
+const USAGE_EXIT: i32 = 2;
 
 fn fixture(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
@@ -65,6 +66,28 @@ fn the_json_option_prints_the_run_record() {
     assert_eq!(record["solver"]["configuration"]["problem"], "min-vertex-cover");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["solution"]["certificate"], json!([0, 1, 3, 4]));
+}
+
+#[test]
+fn branch_and_bound_finds_a_maximum_clique() {
+    let output = solve(&two_triangles(), &["--algorithm", "branch-and-bound", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "clique.max_clique");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 3);
+}
+
+#[test]
+fn branch_and_bound_solves_only_max_clique() {
+    let output = solve(
+        &two_triangles(),
+        &["--algorithm", "branch-and-bound", "--problem", "min-vertex-cover"],
+    );
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("branch-and-bound solves only max-clique so far"));
 }
 
 #[test]

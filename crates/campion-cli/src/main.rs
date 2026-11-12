@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_clique::Problem;
-use campion_clique::runner::BruteForce as CliqueBruteForce;
+use campion_clique::runner::{BruteForce as CliqueBruteForce, MaxClique};
 use campion_core::{Limits, Status};
 use campion_flow::runner::Ssp;
 use campion_graph::degree::{self, AssortativityError};
@@ -487,7 +487,7 @@ struct CliqueSolveArgs {
     problem: CliqueProblem,
 
     /// The algorithm to run. Brute force tries every set of nodes, so it takes graphs of
-    /// at most 32 nodes
+    /// at most 32 nodes. Branch and bound solves only max-clique so far
     #[arg(long, value_enum, default_value_t = CliqueAlgorithm::BruteForce)]
     algorithm: CliqueAlgorithm,
 
@@ -510,6 +510,7 @@ enum CliqueProblem {
 #[derive(Clone, Copy, ValueEnum)]
 enum CliqueAlgorithm {
     BruteForce,
+    BranchAndBound,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -693,10 +694,19 @@ fn solve_clique(args: &CliqueSolveArgs) -> ExitCode {
         CliqueProblem::MaxIndependentSet => Problem::MaxIndependentSet,
         CliqueProblem::MinVertexCover => Problem::MinVertexCover,
     };
-    match args.algorithm {
-        CliqueAlgorithm::BruteForce => {
+    match (args.algorithm, problem) {
+        (CliqueAlgorithm::BruteForce, problem) => {
             solve_with_limits(&CliqueBruteForce { problem }, &args.instance, limits, args.json)
         }
+        (CliqueAlgorithm::BranchAndBound, Problem::MaxClique) => {
+            solve_with_limits(&MaxClique, &args.instance, limits, args.json)
+        }
+        (CliqueAlgorithm::BranchAndBound, Problem::MaxIndependentSet | Problem::MinVertexCover) => Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "branch-and-bound solves only max-clique so far",
+            )
+            .exit(),
     }
 }
 

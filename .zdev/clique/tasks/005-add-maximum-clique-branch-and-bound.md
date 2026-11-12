@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-005"
 key = "max-clique"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 blocked_by = ["clique-001", "clique-002", "graph-041", "graph-042"]
@@ -25,10 +25,19 @@ The brief settles the solver: branch and bound with greedy colouring bounds over
 
 ## Done when
 
-- [ ] `clique.max_clique` agrees with `clique.brute_force` on G(n,p) graphs at several densities, every result passes the checker, and a property test over permuted vertex ids leaves the optimum unchanged.
-- [ ] Tests show a node limit stopping the search at the same point on every run with `Feasible` or `Unknown`, and a time limit stopping it.
-- [ ] The runner adapter and `campion clique solve` reach it, and its documentation states the initial order, the colouring bound, the branching rule and the pruning.
+- [x] `clique.max_clique` agrees with `clique.brute_force` on G(n,p) graphs at several densities, every result passes the checker, and a property test over permuted vertex ids leaves the optimum unchanged.
+- [x] Tests show a node limit stopping the search at the same point on every run with `Feasible` or `Unknown`, and a time limit stopping it.
+- [x] The runner adapter and `campion clique solve` reach it, and its documentation states the initial order, the colouring bound, the branching rule and the pruning.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added the BBMC-style branch-and-bound maximum clique solver (clique.max_clique) with k-core filtering, greedy colouring bounds, node and time limits, a runner adapter, and CLI access via 'campion clique solve --algorithm branch-and-bound'.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests including oracle agreement with clique.brute_force on G(n,p) graphs, limit tests and CLI tests, docs -D warnings)
+- Independent verification of snapshot W33d1b4fc43202dd9 passed with no findings

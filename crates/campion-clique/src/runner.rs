@@ -13,6 +13,9 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
+//! [`BruteForce`] runs the oracle on any of the three problems, and [`MaxClique`] runs
+//! [`max_clique::solve`].
+//!
 //! The adapters read DIMACS `p edge` files, whatever the file's extension, and ignore the
 //! edges' costs. The runner still needs an extension to exist, so generated instances use
 //! `.dimacs`. The problem is in the record's solver configuration, as `max-clique`,
@@ -31,8 +34,8 @@ use campion_graph::NodeId;
 use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
-use crate::brute_force;
 use crate::model::{Instance, Problem};
+use crate::{brute_force, max_clique};
 
 /// Runs [`brute_force::solve`] on `p edge` files.
 #[derive(Debug, Clone, Copy)]
@@ -69,6 +72,32 @@ impl Adapter for BruteForce {
     fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
         let report = brute_force::solve(&Instance::new(&file.graph, self.problem), limits)?;
         Ok(with_node_indices(report))
+    }
+}
+
+/// Runs [`max_clique::solve`] on `p edge` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MaxClique;
+
+impl Adapter for MaxClique {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("clique.max_clique", Problem::MaxClique)
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        Ok(with_node_indices(max_clique::solve(&file.graph, limits)))
     }
 }
 

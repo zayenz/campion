@@ -1,0 +1,257 @@
+//! An exact maximum clique solver: branch and bound with greedy colouring bounds over
+//! bitsets, in the style of MCS and BBMC.
+//!
+//! ```
+//! use campion_clique::max_clique::solve;
+//! use campion_clique::{Instance, Problem};
+//! use campion_core::{Limits, Outcome, SolutionChecker};
+//! use campion_graph::{Graph, NodeId};
+//!
+//! // A triangle 0, 1, 2 with a pendant node 3 on node 2.
+//! let graph = Graph::from_edges(4, &[0, 1, 2, 2], &[1, 2, 0, 3])?;
+//! let report = solve(&graph, Limits::default());
+//!
+//! let Outcome::Optimal(clique) = report.outcome else { unreachable!() };
+//! assert_eq!(clique.assignment(), &[NodeId::new(0), NodeId::new(1), NodeId::new(2)]);
+//! assert_eq!(Instance::new(&graph, Problem::MaxClique).check(&clique), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # The algorithm
+//!
+//! **Initial incumbent and bound.** The search starts from the greedy clique of
+//! [`colouring::greedy_clique`] as its incumbent, the best clique so far. Every clique
+//! needs a colour per node, so the colours that [`colouring::dsatur`] uses bound the
+//! largest clique from above. When the two meet, the incumbent is optimal and no search is
+//! needed, which settles graphs with no nodes, edgeless graphs and complete graphs.
+//!
+//! **Initial order.** A clique of more than k nodes lies in the k-core, so the search
+//! drops each node whose core number is below the incumbent's size. It numbers the rest
+//! in the reverse of the degeneracy order of [`degeneracy::core_decomposition`], the last
+//! node peeled first, as MCS does, and works on a [`BitGraph`] of them in that order.
+//!
+//! **Colouring bound.** At each search node, the candidates are the nodes joined to every
+//! node of the current clique. They are coloured greedily as BBMC does: colour 1 takes the
+//! lowest-numbered candidate, then the lowest not joined to it, and so on, and the next
+//! colour starts over on the candidates left. Nodes of one colour are pairwise apart, so a
+//! candidate of colour c and the candidates before it hold no clique of more than c
+//! nodes. This version leaves out MCS's recolouring (Re-NUMBER).
+//!
+//! **Branching.** Candidates are taken from the highest colour down. Each one first joins
+//! the clique, and the search goes on with its neighbours among the candidates. Once that
+//! subtree closes, the node leaves the candidates, so later branches exclude it.
+//!
+//! **Pruning.** A branch stops at the first candidate whose colour, added to the clique's
+//! size, cannot exceed the incumbent's size. Colours never rise towards the front of the
+//! list, so neither can any candidate left. Before the search, the core numbers prune
+//! whole nodes, as above.
+//!
+//! # Limits
+//!
+//! Each search node is one step: before it, the solver stops if `limits` are reached, and
+//! then counts it in the statistics. The solver is deterministic, so a node limit of N
+//! stops it after exactly N search nodes, at the same point on every run. A stopped solve
+//! is [`Outcome::Feasible`] with the best clique so far and no bound. The greedy clique is
+//! always there, so the outcome is never [`Outcome::Unknown`]. A solve that the initial
+//! bound settles is optimal under any limit, since it visits no search node.
+//!
+//! # Sources
+//!
+//! - P. Prosser, Exact algorithms for maximum clique: a computational study,
+//!   <https://arxiv.org/abs/1207.4616>, 2012. It compares MCQ, MCR, MCS and BBMC.
+//! - P. San Segundo, D. Rodríguez-Losada and A. Jiménez, An exact bit-parallel algorithm
+//!   for the maximum clique problem, Computers & Operations Research 38(2), 2011 (BBMC).
+//! - E. Tomita, Y. Sutani, T. Higashi, S. Takahashi and M. Wakatsuki, A simple and faster
+//!   branch-and-bound algorithm for finding a maximum clique, WALCOM 2010 (MCS).
+//! - E. Tomita and T. Seki, An efficient branch-and-bound algorithm for finding a maximum
+//!   clique, DMTCS 2003 (MCQ and its colour bound).
+//! - V. Batagelj and M. Zaveršnik, An O(m) algorithm for cores decomposition of networks,
+//!   arXiv:cs/0310049, 2003 (the degeneracy order).
+
+use std::ops::ControlFlow;
+use std::time::Instant;
+
+use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_graph::{BitGraph, Graph, InducedSubgraph, NodeId, colouring, degeneracy};
+
+/// Finds a maximum clique of `graph`, whose self-loops and parallel edges are inert.
+///
+/// The solution's nodes are in ascending order and its cost is their number. A finished
+/// solve is optimal. A solve that `limits` stop is feasible with the best clique so far
+/// and no bound, as the [module](self#limits) describes.
+pub fn solve(graph: &Graph, limits: Limits) -> Report<i64, Vec<NodeId>> {
+    let start = Instant::now();
+    let incumbent = colouring::greedy_clique(graph);
+    let colour_count = colouring::dsatur(graph).colour_count as usize;
+    if incumbent.len() == colour_count {
+        let statistics = Statistics {
+            elapsed: start.elapsed(),
+            ..Statistics::default()
+        };
+        return Report {
+            outcome: Outcome::Optimal(solution(incumbent)),
+            statistics,
+        };
+    }
+
+    let order = search_order(graph, incumbent.len());
+    let InducedSubgraph {
+        graph: subgraph,
+        originals,
+    } = BitGraph::from(graph).induced(&order);
+    let mut search = Search {
+        graph: &subgraph,
+        limits,
+        start,
+        statistics: Statistics::default(),
+        clique: Vec::new(),
+        best_size: incumbent.len(),
+        improvement: None,
+    };
+    let flow = search.expand(all_nodes(subgraph.node_count()));
+
+    let best = match search.improvement {
+        Some(clique) => clique.iter().map(|node| originals[node.index()]).collect(),
+        None => incumbent,
+    };
+    let solution = solution(best);
+    let outcome = match flow {
+        ControlFlow::Continue(()) => Outcome::Optimal(solution),
+        ControlFlow::Break(()) => Outcome::Feasible {
+            solution,
+            lower_bound: None,
+        },
+    };
+    let mut statistics = search.statistics;
+    statistics.elapsed = start.elapsed();
+    Report { outcome, statistics }
+}
+
+/// Returns the nodes that a clique of more than `incumbent_size` nodes could hold, in the
+/// reverse of the degeneracy order.
+fn search_order(graph: &Graph, incumbent_size: usize) -> Vec<NodeId> {
+    let cores = degeneracy::core_decomposition(graph);
+    cores
+        .order
+        .iter()
+        .rev()
+        .copied()
+        .filter(|node| cores.core_numbers[node.index()] as usize >= incumbent_size)
+        .collect()
+}
+
+fn solution(mut clique: Vec<NodeId>) -> Solution<i64, Vec<NodeId>> {
+    clique.sort_unstable();
+    let size = clique.len() as i64;
+    Solution::new(clique, size).expect("a clique size is finite")
+}
+
+/// The state of the branch and bound over the renumbered graph, whose node ids are
+/// positions in the search order.
+struct Search<'a> {
+    graph: &'a BitGraph,
+    limits: Limits,
+    start: Instant,
+    statistics: Statistics,
+    /// The clique of the current search node. Each branch pushes its node and pops it
+    /// again once its subtree closes.
+    clique: Vec<NodeId>,
+    /// The size of the best clique so far, the greedy clique or `improvement`.
+    best_size: usize,
+    /// The best clique the search has found, once it beats the greedy clique.
+    improvement: Option<Vec<NodeId>>,
+}
+
+/// A candidate with its colour in the greedy colouring of a search node, counted from 1.
+struct ColouredNode {
+    node: NodeId,
+    colour: usize,
+}
+
+impl Search<'_> {
+    /// Searches the cliques that extend the current clique with nodes of `candidates`, all
+    /// joined to every node of the clique. Breaks once a limit is reached.
+    fn expand(&mut self, mut candidates: Vec<u64>) -> ControlFlow<()> {
+        self.statistics.elapsed = self.start.elapsed();
+        if self.limits.is_reached_by(&self.statistics) {
+            return ControlFlow::Break(());
+        }
+        self.statistics.nodes += 1;
+        if self.clique.len() > self.best_size {
+            self.best_size = self.clique.len();
+            self.improvement = Some(self.clique.clone());
+        }
+
+        for ColouredNode { node, colour } in self.colour_classes(&candidates).into_iter().rev() {
+            // Colour-bound prune: this candidate and those still to come use at most
+            // `colour` colours, so they cannot extend the clique beyond the best size.
+            if self.clique.len() + colour <= self.best_size {
+                return ControlFlow::Continue(());
+            }
+            let mut next = candidates.clone();
+            self.graph.retain_neighbours(node, &mut next);
+            self.clique.push(node);
+            self.expand(next)?;
+            self.clique.pop();
+            // Closed subtree: every clique that holds `node` here has been searched, so
+            // the later branches exclude it.
+            remove(&mut candidates, node);
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// Colours `candidates` greedily, one colour at a time from 1, each colour taking the
+    /// lowest-numbered candidate left that is joined to none already in it. The nodes come
+    /// in the order they were coloured, so colours never fall along the result.
+    fn colour_classes(&self, candidates: &[u64]) -> Vec<ColouredNode> {
+        let mut uncoloured = candidates.to_vec();
+        let mut classes = Vec::new();
+        let mut colour = 0;
+        while !is_empty(&uncoloured) {
+            colour += 1;
+            let mut available = uncoloured.clone();
+            while let Some(node) = first_node(&available) {
+                remove(&mut uncoloured, node);
+                remove(&mut available, node);
+                remove_all(&mut available, self.graph.neighbourhood(node));
+                classes.push(ColouredNode { node, colour });
+            }
+        }
+        classes
+    }
+}
+
+// Sets of nodes in the layout of `BitGraph`: node v at bit v % 64 of word v / 64.
+
+/// Returns the set of every node of a graph of `node_count` nodes.
+fn all_nodes(node_count: u32) -> Vec<u64> {
+    let mut set = vec![u64::MAX; node_count.div_ceil(u64::BITS) as usize];
+    // The bits from the node count up stay clear.
+    let used_in_last = node_count % u64::BITS;
+    if let Some(last) = set.last_mut()
+        && used_in_last > 0
+    {
+        *last = (1 << used_in_last) - 1;
+    }
+    set
+}
+
+fn first_node(set: &[u64]) -> Option<NodeId> {
+    let (index, word) = set.iter().enumerate().find(|&(_, &word)| word != 0)?;
+    Some(NodeId::new(index as u32 * u64::BITS + word.trailing_zeros()))
+}
+
+fn remove(set: &mut [u64], node: NodeId) {
+    set[node.index() / 64] &= !(1 << (node.index() % 64));
+}
+
+/// Removes from `set` every node of `removed`.
+fn remove_all(set: &mut [u64], removed: &[u64]) {
+    for (members, gone) in set.iter_mut().zip(removed) {
+        *members &= !gone;
+    }
+}
+
+fn is_empty(set: &[u64]) -> bool {
+    set.iter().all(|&word| word == 0)
+}
