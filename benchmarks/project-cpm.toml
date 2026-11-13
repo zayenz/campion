@@ -1,0 +1,56 @@
+# Generated lag networks for the critical path method.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_project_scheduling::generators::precedence_only the projects: activities with
+# durations from 0 to max_duration, no resources and no deadline, and for each pair i < j an
+# arc with chance arc_percent whose lag is the duration of i plus an offset of either sign up
+# to max_lag_offset. Every arc runs from a lower to a higher id, so the network has no cycle,
+# and lags below zero are common.
+#
+# The recorded cost is the project duration, and the certificate the earliest starts. CPM is
+# exact, so each optimum is the solver's own result, which the manifest test confirms with
+# campion_project_scheduling::cpm::check when it analyses each project again.
+#
+# Each sha256 pins precedence_only and the output of the native project writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable. The recorded run belongs to the task that promotes project scheduling.
+
+solver = "project.cpm"
+time_limit_seconds = 60
+
+[[instance]]
+name = "precedence-only-30-1.project"
+sha256 = "ca6870ea023415b2831129908b0b3b0ceceb1fe82bfabff85bed5520557364c2"
+known = { optimum = "90" }
+
+[instance.source.precedence_only]
+seed = 1
+activities = 30
+max_duration = 20
+arc_percent = 20
+max_lag_offset = 5
+
+[[instance]]
+name = "precedence-only-300-1.project"
+sha256 = "ca648f8080bcf91a745cfb210ed7e8dc283ab3c60b61cd7766196350cd1ca018"
+known = { optimum = "157" }
+
+[instance.source.precedence_only]
+seed = 1
+activities = 300
+max_duration = 20
+arc_percent = 2
+max_lag_offset = 5
+
+[[instance]]
+name = "precedence-only-3000-1.project"
+sha256 = "6ebbf9d22104b0ec4f1280a31de9a1e1a216f63cc4d3bc14346138c24bfbc402"
+known = { optimum = "771" }
+
+[instance.source.precedence_only]
+seed = 1
+activities = 3000
+max_duration = 20
+arc_percent = 1
+max_lag_offset = 5

@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-003"
 key = "cpm"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,14 +21,24 @@ This task carries the family through the runner, command line, harness and facad
 
 ## Done when
 
-- [ ] Earliest and latest starts, slack and the critical path match hand-computed values on a textbook fixture, with and without a deadline, and the duration agrees with `campion_path_search::bellman_ford` on generated projects.
-- [ ] A checker confirms a claimed result from the model alone and rejects tampered starts, slacks and chains.
-- [ ] A cyclic lag network gives a typed error, an acyclic network with negative lags is accepted, and a deadline below the duration and durations that could overflow give typed errors. A single activity of duration 5 has duration 5 and a certificate that checks.
-- [ ] A property test shows that permuting the order in which activities are added leaves the duration and the slacks unchanged.
-- [ ] `campion project cpm` works on a native file, and `benchmarks/project-cpm.toml` holds at least three generated instances of rising size and runs through `campion-bench`.
-- [ ] `docs/algorithms/project-cpm.md` exists, and with its feature on `campion::project_scheduling` reaches the crate, which stays out of the facade's defaults.
+- [x] Earliest and latest starts, slack and the critical path match hand-computed values on a textbook fixture, with and without a deadline, and the duration agrees with `campion_path_search::bellman_ford` on generated projects.
+- [x] A checker confirms a claimed result from the model alone and rejects tampered starts, slacks and chains.
+- [x] A cyclic lag network gives a typed error, an acyclic network with negative lags is accepted, and a deadline below the duration and durations that could overflow give typed errors. A single activity of duration 5 has duration 5 and a certificate that checks.
+- [x] A property test shows that permuting the order in which activities are added leaves the duration and the slacks unchanged.
+- [x] `campion project cpm` works on a native file, and `benchmarks/project-cpm.toml` holds at least three generated instances of rising size and runs through `campion-bench`.
+- [x] `docs/algorithms/project-cpm.md` exists, and with its feature on `campion::project_scheduling` reaches the crate, which stays out of the facade's defaults.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/project-cpm.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-project`.
+
+## Result
+
+Added the critical path method (project.cpm) to campion-project-scheduling: earliest and latest starts, slacks and a critical path via dag_paths::longest_paths, typed errors for cyclic networks, deadlines below the duration and time overflow, an independent i128 checker, a runner adapter, the campion project cpm command, the PrecedenceOnly bench source with benchmarks/project-cpm.toml, the project-scheduling facade feature and docs/algorithms/project-cpm.md.
+
+Validation:
+
+- just rust passed: fmt check, Clippy with -D warnings, workspace tests and docs build
+- just bench benchmarks/project-cpm.toml exited 0 with three optimal records
+- Independent verification passed at snapshot Wc1b9419f242639e5, including a hand-checked textbook fixture and Bellman-Ford agreement over 40 seeds

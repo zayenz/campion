@@ -4,17 +4,17 @@
 
 - Total: 45
 - Ready: 5
-- Blocked: 38
-- Done: 2
+- Blocked: 37
+- Done: 3
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [scheduling-001](tasks/001-add-campion-project-scheduling-with-its-model-checker-and-ge.md) | Add campion-project-scheduling with its model, checker and generator | done | — |
 | [scheduling-002](tasks/002-read-and-write-the-native-project-format-through-iris.md) | Read and write the native project format through Iris | done | scheduling-001 |
-| [scheduling-003](tasks/003-add-the-critical-path-method.md) | Add the critical path method | ready | scheduling-002 |
+| [scheduling-003](tasks/003-add-the-critical-path-method.md) | Add the critical path method | done | scheduling-002 |
 | [scheduling-004](tasks/004-read-rcpsp-max-files-through-iris.md) | Read RCPSP/max files through Iris | ready | scheduling-001 |
 | [scheduling-005](tasks/005-check-temporal-networks-with-minimum-and-maximum-lags.md) | Check temporal networks with minimum and maximum lags | blocked | scheduling-003, scheduling-004 |
-| [scheduling-006](tasks/006-add-the-serial-schedule-generation-scheme-with-priority-rule.md) | Add the serial schedule-generation scheme with priority rules | blocked | scheduling-003 |
+| [scheduling-006](tasks/006-add-the-serial-schedule-generation-scheme-with-priority-rule.md) | Add the serial schedule-generation scheme with priority rules | ready | scheduling-003 |
 | [scheduling-007](tasks/007-add-the-brute-force-oracle-for-project-scheduling.md) | Add the brute-force oracle for project scheduling | blocked | scheduling-006 |
 | [scheduling-008](tasks/008-add-the-parallel-scheme-and-multipass.md) | Add the parallel scheme and multipass | blocked | scheduling-007 |
 | [scheduling-009](tasks/009-let-a-manifest-entry-name-one-member-of-a-pinned-archive.md) | Let a manifest entry name one member of a pinned archive | ready | — |

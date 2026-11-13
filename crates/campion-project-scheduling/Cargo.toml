@@ -14,11 +14,18 @@ publish = false
 default = ["formats"]
 formats = ["dep:gecode-iris"]
 generators = []
+runner = ["dep:campion-runner", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
+campion-graph = { path = "../campion-graph", default-features = false }
+campion-path-search = { path = "../campion-path-search" }
+campion-runner = { path = "../campion-runner", optional = true }
 gecode-iris = { version = "0.1.0", optional = true }
 
 [dev-dependencies]
-# Turns on `generators` for every test run, so that `just rust` covers it.
-campion-project-scheduling = { path = ".", features = ["generators"] }
+# Turns on `generators` and `runner` for every test run, so that `just rust`
+# covers them.
+campion-project-scheduling = { path = ".", features = ["generators", "runner"] }
+campion-testkit = { path = "../campion-testkit" }
+proptest = "1"

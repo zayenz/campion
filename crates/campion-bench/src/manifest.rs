@@ -55,9 +55,9 @@
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
-//! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min` or Campion's `p ratio`. A change to either
-//! must update the manifests and their known values in the same commit, and makes earlier
-//! results incomparable.
+//! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min`, Campion's `p ratio` or Campion's native
+//! project format. A change to either must update the manifests and their known values in
+//! the same commit, and makes earlier results incomparable.
 
 use std::fs;
 use std::path::Path;
@@ -80,6 +80,9 @@ use campion_path_search::min_ratio_cycle;
 use campion_pbqp::Instance;
 use campion_pbqp::formats;
 use campion_pbqp::generators::{Grid, Isel, Pairwise, Regalloc, Uniform, grid, isel, regalloc, uniform};
+use campion_project_scheduling::Project;
+use campion_project_scheduling::formats::project;
+use campion_project_scheduling::generators::{self, Network as ProjectNetwork};
 use serde::Deserialize;
 
 use crate::BenchError;
@@ -213,6 +216,9 @@ pub enum Source {
     SeriesParallel(GeneratedSeriesParallel),
     /// The output of [`Netgen::generate`].
     Netgen(GeneratedNetgen),
+    /// The output of [`generators::precedence_only`], a project of lags without
+    /// resources.
+    PrecedenceOnly(GeneratedPrecedenceOnly),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -880,6 +886,38 @@ impl GeneratedNetgen {
     }
 }
 
+/// The seed and parameters of a [`generators::precedence_only`] project.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedPrecedenceOnly {
+    seed: u64,
+    activities: usize,
+    max_duration: u32,
+    arc_percent: u32,
+    max_lag_offset: u32,
+}
+
+impl GeneratedPrecedenceOnly {
+    /// Generates the project and returns its native file, or the reason the parameters
+    /// give no project.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let project = self.project()?;
+        let mut file = Vec::new();
+        project::write(&project, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn project(&self) -> Result<Project, String> {
+        let network = ProjectNetwork {
+            activities: self.activities,
+            max_duration: self.max_duration,
+            arc_percent: self.arc_percent,
+            max_lag_offset: self.max_lag_offset,
+        };
+        generators::precedence_only(&network, self.seed).map_err(|error| error.to_string())
+    }
+}
+
 fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>, String> {
     let graph = graph.map_err(|error| error.to_string())?;
     let mut file = Vec::new();
@@ -927,6 +965,8 @@ mod tests {
     use campion_path_search::single_source::{self, ShortestPaths};
     use campion_path_search::{dag_paths, dijkstra, floyd_warshall, johnson};
     use campion_pbqp::runner::BruteForce;
+    use campion_project_scheduling::cpm;
+    use campion_project_scheduling::runner::Cpm;
     use campion_runner::{Adapter, CostValue, RecordedCost, run};
 
     use super::*;
@@ -1664,6 +1704,34 @@ mod tests {
             }
         }
         assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_cpm_manifest_holds_checked_results() {
+        let name = "project-cpm";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Cpm.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Cpm, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let Source::PrecedenceOnly(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let project = generator.project().unwrap();
+            let analysis = cpm::solve(&project).unwrap();
+            assert_eq!(cpm::check(&project, &analysis), Ok(()), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(analysis.duration), "{}", entry.name);
+            assert_eq!(solution.certificate, analysis.earliest_starts, "{}", entry.name);
+        }
         fs::remove_dir_all(directory).unwrap();
     }
 

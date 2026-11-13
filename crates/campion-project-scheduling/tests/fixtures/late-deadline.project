@@ -1,0 +1,4 @@
+# One activity of duration 5 that must finish by 4.
+project 1 0 0
+deadline 4
+activity 0 5

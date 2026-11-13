@@ -15,6 +15,7 @@ flow = ["dep:campion-flow", "graph"]
 graph = ["dep:campion-graph"]
 path-search = ["dep:campion-path-search", "graph"]
 pbqp = ["dep:campion-pbqp"]
+project-scheduling = ["dep:campion-project-scheduling"]
 
 [dependencies]
 campion-clique = { path = "../campion-clique", optional = true }
@@ -22,10 +23,12 @@ campion-flow = { path = "../campion-flow", optional = true }
 campion-graph = { path = "../campion-graph", optional = true }
 campion-path-search = { path = "../campion-path-search", optional = true }
 campion-pbqp = { path = "../campion-pbqp", optional = true }
+campion-project-scheduling = { path = "../campion-project-scheduling", optional = true }
 
 [dev-dependencies]
-# Turns on `clique` and `flow` for every test run, so that `just rust` covers them.
-campion = { path = ".", features = ["clique", "flow"] }
+# Turns on `clique`, `flow` and `project-scheduling` for every test run, so that
+# `just rust` covers them.
+campion = { path = ".", features = ["clique", "flow", "project-scheduling"] }
 campion-clique = { path = "../campion-clique" }
 campion-flow = { path = "../campion-flow" }
 campion-graph = { path = "../campion-graph", default-features = false }

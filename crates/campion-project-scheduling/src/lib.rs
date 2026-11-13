@@ -41,17 +41,24 @@
 //! # Ok::<(), campion_project_scheduling::BuildError>(())
 //! ```
 //!
+//! [`cpm`] finds the earliest and latest starts, the slacks and a critical path
+//! of a project's lag network, ignoring resources.
+//!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native project format. The `generators` feature adds the
-//! `generators` module of seeded project generators.
+//! `generators` module of seeded project generators, and the `runner` feature
+//! the `runner` module of `campion-runner` adapters.
 
 mod builder;
 mod check;
+pub mod cpm;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod model;
+#[cfg(feature = "runner")]
+pub mod runner;
 
 pub use builder::{BuildError, ProjectBuilder};
 pub use check::Violation;

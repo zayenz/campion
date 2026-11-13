@@ -21,6 +21,7 @@ campion-flow = { path = "../campion-flow", features = ["runner"] }
 campion-graph = { path = "../campion-graph", features = ["runner"] }
 campion-path-search = { path = "../campion-path-search", features = ["runner"] }
 campion-pbqp = { path = "../campion-pbqp", features = ["proof", "runner"] }
+campion-project-scheduling = { path = "../campion-project-scheduling", features = ["runner"] }
 campion-runner = { path = "../campion-runner" }
 clap = { version = "4", features = ["derive"] }
 serde = "1"

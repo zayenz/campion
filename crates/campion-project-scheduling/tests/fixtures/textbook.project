@@ -1,0 +1,16 @@
+# Six activities with finish-to-start precedences. The critical path runs
+# through activities 0, 2 and 4, and the duration is 9.
+project 6 0 6
+deadline none
+activity 0 3
+activity 1 2
+activity 2 4
+activity 3 3
+activity 4 2
+activity 5 1
+precedence 0 2 3
+precedence 0 3 3
+precedence 1 3 2
+precedence 2 4 4
+precedence 3 4 3
+precedence 3 5 3

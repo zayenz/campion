@@ -28,6 +28,7 @@ use campion_path_search::runner::{
     BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
 };
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
+use campion_project_scheduling::runner::Cpm;
 use campion_runner::{Adapter, RunError, run};
 use clap::Parser;
 use serde::Deserialize;
@@ -137,6 +138,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.min_mean_cycle" => run_fixed(MinMeanCycle, &manifest, &cache, out),
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
         "flow.ssp" => run_fixed(Ssp, &manifest, &cache, out),
+        "project.cpm" => run_fixed(Cpm, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),

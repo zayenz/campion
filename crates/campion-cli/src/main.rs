@@ -26,6 +26,7 @@ use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
 use campion_pbqp::proof::write_opb;
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ProvedExact};
+use campion_project_scheduling::runner::Cpm;
 use campion_runner::{Adapter, CostValue, RunRecord, read, run};
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
@@ -76,6 +77,11 @@ enum Family {
     Flow {
         #[command(subcommand)]
         command: FlowCommand,
+    },
+    /// Project scheduling
+    Project {
+        #[command(subcommand)]
+        command: ProjectCommand,
     },
 }
 
@@ -164,6 +170,15 @@ enum FlowCommand {
     /// is an error
     #[command(after_help = EXIT_CODES)]
     MinCost(MinCostArgs),
+}
+
+#[derive(Subcommand)]
+enum ProjectCommand {
+    /// Find the project duration and earliest starts by the critical path method, which
+    /// ignores resources. A cyclic lag network is an error, and a deadline below the
+    /// duration makes the project infeasible
+    #[command(after_help = EXIT_CODES)]
+    Cpm(CpmArgs),
 }
 
 #[derive(Subcommand)]
@@ -481,6 +496,16 @@ struct MinCostArgs {
 }
 
 #[derive(Args)]
+struct CpmArgs {
+    /// The native project file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct CliqueSolveArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
     /// costs are ignored
@@ -688,6 +713,9 @@ fn main() -> ExitCode {
         Family::Flow {
             command: FlowCommand::MinCost(args),
         } => solve(&Ssp, &args.instance, args.json),
+        Family::Project {
+            command: ProjectCommand::Cpm(args),
+        } => solve(&Cpm, &args.instance, args.json),
     }
 }
 

@@ -1,0 +1,8 @@
+# Activity 1 starts at least 2 and at most 4 after activity 0, which closes a
+# cycle of lags.
+project 2 0 2
+deadline none
+activity 0 1
+activity 1 1
+precedence 0 1 2
+precedence 1 0 -4

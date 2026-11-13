@@ -1,7 +1,7 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
-//! `pbqp`, `graph` and `path-search` are default features. `clique` and `flow` are off
-//! by default until their algorithms reach preview.
+//! `pbqp`, `graph` and `path-search` are default features. `clique`, `flow` and
+//! `project-scheduling` are off by default until their algorithms reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -84,3 +84,21 @@ pub use campion_clique as clique;
 /// ```
 #[cfg(feature = "flow")]
 pub use campion_flow as flow;
+
+/// The critical path method, temporal networks and resource-constrained project
+/// scheduling, from `campion-project-scheduling`.
+///
+/// ```
+/// use campion::project_scheduling::{Project, cpm};
+///
+/// let mut builder = Project::builder();
+/// let first = builder.add_activity(3)?;
+/// let second = builder.add_activity(2)?;
+/// builder.add_precedence(first, second, 3)?;
+/// let project = builder.build()?;
+///
+/// assert_eq!(cpm::solve(&project)?.duration, 5);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "project-scheduling")]
+pub use campion_project_scheduling as project_scheduling;

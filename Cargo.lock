@@ -138,6 +138,7 @@ dependencies = [
  "campion-graph",
  "campion-path-search",
  "campion-pbqp",
+ "campion-project-scheduling",
  "campion-stable-matching",
  "serde",
  "toml",
@@ -152,6 +153,7 @@ dependencies = [
  "campion-graph",
  "campion-path-search",
  "campion-pbqp",
+ "campion-project-scheduling",
  "campion-runner",
  "clap",
  "serde",
@@ -169,6 +171,7 @@ dependencies = [
  "campion-graph",
  "campion-path-search",
  "campion-pbqp",
+ "campion-project-scheduling",
  "campion-runner",
  "clap",
  "serde",
@@ -273,8 +276,13 @@ name = "campion-project-scheduling"
 version = "0.0.0"
 dependencies = [
  "campion-core",
+ "campion-graph",
+ "campion-path-search",
  "campion-project-scheduling",
+ "campion-runner",
+ "campion-testkit",
  "gecode-iris",
+ "proptest",
 ]
 
 [[package]]
