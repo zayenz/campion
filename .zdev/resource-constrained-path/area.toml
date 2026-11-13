@@ -1,0 +1,6 @@
+schema_version = 1
+tag = "resource-constrained-path"
+title = "Resource-constrained paths"
+objective = "Implement simple and stronger exact elementary resource-constrained path solvers, with informational comparisons against ESPPRC."
+mode = "trunk"
+lifecycle = "open"
