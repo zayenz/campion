@@ -30,7 +30,8 @@ Observable success:
 - The longest path here is the DAG case. A general longest simple path is
   NP-hard and needs an exact solver, which is a separate decision.
 - Resource-constrained shortest path has a model of its own and is a separate
-  family.
+  family. Its solvers and informational comparison against ESPPRC are planned
+  in the [resource-constrained-path area](../resource-constrained-path/brief.md).
 
 ## Algorithm set
 
