@@ -1,9 +1,8 @@
 # Minimum ratio cycle
 
-Maturity: on its way to preview. The module is `campion_path_search::min_ratio_cycle`, reached
-through the facade as `campion::path_search::min_ratio_cycle`, and its id in run records is
-`path-search.min_ratio_cycle`. A later task records its benchmark results and adds its registry
-entry, so `algorithms.toml` does not list it yet. Python and C++ do not reach it yet.
+Maturity: preview. The module is `campion_path_search::min_ratio_cycle`, reached through the
+facade as `campion::path_search::min_ratio_cycle`, and its id in run records is
+`path-search.min_ratio_cycle`. Python and C++ do not reach it yet.
 
 ## What it does
 
@@ -181,19 +180,32 @@ match solve(&instance) {
 
 ## Measured results
 
-`benchmarks/path-search-min-ratio-cycle.toml` holds three generated digraphs from
-`rooted_gnm`, a random tree from node 0 with extra random arcs, of 10, 2,000 and 20,000
-nodes, with weights from −1000 to 1000 and times from 1 to 5, or from 0 to 4 on the
-smallest. Each has several strongly connected components. The oracle gives the known
-optimum of the smallest. The oracle cannot enumerate the cycles of the larger two, so their
-known optima come from Howard's results with their certificates checked, which prove them.
-All are rounded half-to-even to six decimal digits as the run record holds them. Figures
-from a clean commit belong to the task that promotes the cycle algorithms. To reproduce
-them, run this from a clean checkout:
+These figures come from `benchmarks/path-search-min-ratio-cycle.toml`, which has a 60-second time
+limit. They were measured at commit `b9596edf` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
 just bench benchmarks/path-search-min-ratio-cycle.toml > target/path-search-min-ratio-cycle.jsonl
 ```
+
+| Instance | Nodes | Arcs | Least ratio | Microseconds |
+|---|---:|---:|---:|---:|
+| `rooted-gnm-timed-10-2.dimacs` | 10 | 29 | -374.777778 | 25.375 |
+| `rooted-gnm-timed-2000-2.dimacs` | 2,000 | 9,999 | -477.066667 | 4,067.875 |
+| `rooted-gnm-timed-20000-2.dimacs` | 20,000 | 99,999 | -488.95 | 50,299.083 |
+
+All three runs finished with an optimal outcome and no contradiction, and each matched its
+known optimum.
+
+`benchmarks/path-search-min-ratio-cycle.toml` holds three generated digraphs from
+`rooted_gnm`, a random tree from node 0 with extra random arcs, of 10, 2,000 and 20,000
+nodes, with weights from −1000 to 1000 and times from 1 to 5, or from 0 to 4 on the
+smallest. Each has several strongly connected components. The oracle gives the known optimum
+of the smallest. The oracle cannot enumerate the cycles of the larger two, so their known
+optima come from Howard's results with their certificates checked, which prove them. All are
+rounded half-to-even to six decimal digits as the run record holds them.
 
 ## References
 

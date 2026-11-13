@@ -35,7 +35,9 @@ paths of [Dijkstra](docs/algorithms/path-search-dijkstra.md),
 [DAG paths](docs/algorithms/path-search-dag-paths.md),
 [Floyd-Warshall](docs/algorithms/path-search-floyd-warshall.md),
 [Johnson](docs/algorithms/path-search-johnson.md) and
-[contraction hierarchies](docs/algorithms/path-search-contraction-hierarchy.md).
+[contraction hierarchies](docs/algorithms/path-search-contraction-hierarchy.md), and the
+[minimum mean](docs/algorithms/path-search-min-mean-cycle.md) and
+[minimum ratio](docs/algorithms/path-search-min-ratio-cycle.md) cycles.
 
 ## Layout
 

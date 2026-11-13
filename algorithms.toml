@@ -179,6 +179,20 @@ maturity = "preview"
 source = "Geisberger, Sanders, Schultes and Delling, Contraction hierarchies: faster and simpler hierarchical routing in road networks, 2008"
 
 [[algorithm]]
+id = "path-search.min_mean_cycle"
+family = "path-search"
+module = "campion_path_search::min_mean_cycle"
+maturity = "preview"
+source = "Howard's policy iteration as in Cochet-Terrasson, Cohen, Gaubert, McGettrick and Quadrat, Numerical computation of spectral elements in max-plus algebra, 1998; Dasdan, Irani and Gupta, Efficient algorithms for optimum cycle mean and optimum cost to time ratio problems, 1999"
+
+[[algorithm]]
+id = "path-search.min_ratio_cycle"
+family = "path-search"
+module = "campion_path_search::min_ratio_cycle"
+maturity = "preview"
+source = "Howard's policy iteration as in Cochet-Terrasson, Cohen, Gaubert, McGettrick and Quadrat, Numerical computation of spectral elements in max-plus algebra, 1998; Dasdan, Irani and Gupta, Efficient algorithms for optimum cycle mean and optimum cost to time ratio problems, 1999"
+
+[[algorithm]]
 id = "graph.brute_force"
 family = "graph"
 module = "campion_graph::brute_force"

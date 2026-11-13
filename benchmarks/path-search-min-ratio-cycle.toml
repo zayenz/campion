@@ -30,8 +30,7 @@
 # rooted_gnm, fill_weights and the output of the `p ratio` writer. A change to any of them
 # must update this file in the same commit, and earlier results are then not comparable.
 #
-# Every instance is feasible, because each has a cycle. The recorded run belongs to the
-# task that promotes the cycle algorithms.
+# Every instance is feasible, because each has a cycle. The algorithm page records the measured run.
 
 solver = "path-search.min_ratio_cycle"
 time_limit_seconds = 60
