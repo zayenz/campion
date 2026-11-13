@@ -330,6 +330,21 @@ def chordal(path: Path) -> tuple[bool, int | None]:
     return True, max((len(clique) for clique in nx.chordal_graph_cliques(graph)), default=0)
 
 
+def treewidth_bound(path: Path, heuristic: str) -> int:
+    """Returns the width of NetworkX's min-fill or min-degree tree decomposition of the
+    simple graph. Widths can depend on how ties break, so the manifests hold graphs on
+    which they do not."""
+    graph = unweighted_simple_graph(path)
+    match heuristic:
+        case "min-fill":
+            width, _ = nx.approximation.treewidth_min_fill_in(graph)
+        case "min-degree":
+            width, _ = nx.approximation.treewidth_min_degree(graph)
+        case _:
+            raise ValueError(f"no NetworkX heuristic {heuristic}")
+    return width
+
+
 @cache
 def arborescence(path: Path) -> int:
     # NetworkX picks its own root, so drop the arcs into node 1, the command's default
@@ -472,6 +487,10 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             is_chordal, clique_number = chordal(path)
             yield "chordal", record["status"] == "optimal", is_chordal
             yield "clique number", cost(record), clique_number
+        case "graph.min_fill" | "graph.min_degree":
+            heuristic = solver.removeprefix("graph.").replace("_", "-")
+            record = campion(binary, "tree-decomposition", path, "--algorithm", heuristic)
+            yield f"{heuristic} width", cost(record), treewidth_bound(path, heuristic)
         case "graph.arborescence":
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
         case _:

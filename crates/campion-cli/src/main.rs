@@ -15,8 +15,9 @@ use campion_core::{Limits, Status};
 use campion_flow::runner::Ssp;
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::runner::{
-    BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
-    MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+    BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
+    HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
+    Tarjan, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_path_search::runner::{
@@ -146,6 +147,10 @@ enum GraphCommand {
     /// maximum clique if it is
     #[command(after_help = EXIT_CODES)]
     Chordal(UnweightedArgs),
+    /// Build a tree decomposition from a greedy elimination order, with the degeneracy as
+    /// a lower bound on the treewidth
+    #[command(after_help = EXIT_CODES)]
+    TreeDecomposition(TreeDecompositionArgs),
 }
 
 #[derive(Subcommand)]
@@ -399,6 +404,22 @@ struct ColouringArgs {
 }
 
 #[derive(Args)]
+struct TreeDecompositionArgs {
+    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
+    /// weights are ignored
+    instance: PathBuf,
+
+    /// The heuristic to run. Min-fill adds no fill on a chordal graph, so its width is
+    /// the treewidth there
+    #[arg(long, value_enum, default_value_t = TreeDecompositionAlgorithm::MinFill)]
+    algorithm: TreeDecompositionAlgorithm,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct ArborescenceArgs {
     /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
@@ -626,6 +647,12 @@ enum ColouringAlgorithm {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum TreeDecompositionAlgorithm {
+    MinFill,
+    MinDegree,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum SpanningAlgorithm {
     Kruskal,
     FilterKruskal,
@@ -719,6 +746,15 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::Chordal(args),
         } => solve(&MaximumCardinalitySearch, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::TreeDecomposition(args),
+        } => {
+            let heuristic = match args.algorithm {
+                TreeDecompositionAlgorithm::MinFill => GreedyElimination::MinFill,
+                TreeDecompositionAlgorithm::MinDegree => GreedyElimination::MinDegree,
+            };
+            solve(&heuristic, &args.instance, args.json)
+        }
         Family::PathSearch {
             command: PathSearchCommand::ShortestPaths(args),
         } => {

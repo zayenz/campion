@@ -36,6 +36,10 @@
 //! The same triangle needs three colours, and node 2 takes the first. The triangle is
 //! also the greedy clique, so the colouring is optimal.
 //!
+//! The triangle also bounds the treewidth of `tiny-edge.dimacs` at 2. Its nodes need no
+//! fill, so min-fill eliminates them and node 2 by id, and min-degree takes node 2, of no
+//! neighbours, first. Both reach width 2, the degeneracy, which proves it optimal.
+//!
 //! `cut-edge.dimacs` is Stoer and Wagner's example, whose minimum cut has weight 4, and
 //! infinite edges connect all the nodes of `infinite-edge.dimacs`. A cut tree of the
 //! example totals 41, which is the weight of a maximum spanning tree of the values of all
@@ -46,9 +50,9 @@ use std::path::{Path, PathBuf};
 use campion_core::{Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield,
-    HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
-    Tarjan, WeightedBlossom,
+    BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination,
+    Gusfield, HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath,
+    StoerWagner, Tarjan, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -720,6 +724,49 @@ fn greedy_colouring_reports_feasible_with_the_clique_as_the_bound() {
     assert_eq!(solution.cost(), 3);
     assert_eq!(lower_bound, Some(2));
     assert_eq!(solution.assignment().len(), 5 + 2);
+}
+
+#[test]
+fn greedy_elimination_proves_the_width_that_meets_the_degeneracy() {
+    for (adapter, id, order) in [
+        (GreedyElimination::MinFill, "graph.min_fill", [0, 1, 2, 3]),
+        (GreedyElimination::MinDegree, "graph.min_degree", [2, 0, 1, 3]),
+    ] {
+        let record = run(&adapter, &fixture(), Limits::default()).unwrap();
+
+        assert_eq!(record.solver.id, id);
+        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(record.statistics.nodes, 0);
+        let solution = record.solution.unwrap();
+        assert_eq!(solution.cost, CostValue::Integer(2));
+        assert_eq!(solution.certificate, order);
+    }
+}
+
+/// A grid of three by three nodes has degeneracy 2 and treewidth 3.
+#[test]
+fn greedy_elimination_reports_feasible_with_the_degeneracy_as_the_bound() {
+    let graph = generators::grid(3, 3).unwrap();
+
+    for adapter in [GreedyElimination::MinFill, GreedyElimination::MinDegree] {
+        let report = adapter.solve(&graph, Limits::default()).unwrap();
+
+        let Outcome::Feasible { solution, lower_bound } = report.outcome else {
+            panic!("the degeneracy cannot prove width 3 optimal");
+        };
+        assert_eq!(solution.cost(), 3);
+        assert_eq!(lower_bound, Some(2));
+        assert_eq!(solution.assignment().len(), 9);
+    }
+}
+
+#[test]
+fn greedy_elimination_refuses_another_form_of_file() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
+
+    let error = run(&GreedyElimination::MinFill, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
 }
 
 /// The triangle of nodes 0, 1 and 3 in `tiny-edge.dimacs`, which a parallel edge joins

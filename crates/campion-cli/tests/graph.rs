@@ -2,8 +2,8 @@
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
 //! `campion graph arborescence`, `campion graph statistics`, `campion graph degeneracy`,
-//! `campion graph colouring`, `campion graph triangles` and `campion graph chordal` on
-//! instance files.
+//! `campion graph colouring`, `campion graph triangles`, `campion graph chordal` and
+//! `campion graph tree-decomposition` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -101,6 +101,10 @@ fn triangles(instance: &Path, options: &[&str]) -> Output {
 
 fn chordal(instance: &Path, options: &[&str]) -> Output {
     graph_command("chordal", instance, options)
+}
+
+fn tree_decomposition(instance: &Path, options: &[&str]) -> Output {
+    graph_command("tree-decomposition", instance, options)
 }
 
 fn arborescence(instance: &Path, options: &[&str]) -> Output {
@@ -797,6 +801,41 @@ fn triangles_refuses_a_file_whose_layout_it_cannot_tell() {
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
     assert!(error.contains("cannot tell the layout of a `.dat` file"), "{error}");
+}
+
+/// The triangle of nodes 0, 1 and 3 in `tiny-edge.dimacs` needs no fill, so min-fill
+/// eliminates the nodes by id, and its width 2 meets the degeneracy.
+#[test]
+fn tree_decomposition_runs_min_fill_by_default_and_proves_the_width_optimal() {
+    let output = tree_decomposition(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 0 1 2 3\n");
+}
+
+#[test]
+fn a_tree_decomposition_algorithm_option_selects_each_heuristic() {
+    for (algorithm, id, order) in [
+        ("min-fill", "graph.min_fill", [0, 1, 2, 3]),
+        ("min-degree", "graph.min_degree", [2, 0, 1, 3]),
+    ] {
+        let output = tree_decomposition(&tiny(), &["--algorithm", algorithm, "--json"]);
+
+        assert_eq!(output.status.code(), Some(0), "{algorithm}");
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["solver"]["id"], id);
+        assert_eq!(record["status"], "optimal");
+        assert_eq!(record["solution"], json!({ "cost": 2, "certificate": order }));
+    }
+}
+
+#[test]
+fn tree_decomposition_refuses_a_file_of_another_form() {
+    let output = tree_decomposition(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
 }
 
 #[test]

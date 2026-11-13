@@ -983,14 +983,14 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp,
-        Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan,
-        WeightedBlossom,
+        BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
+        HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath,
+        StoerWagner, Tarjan, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
         ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, directed_bfs, scc,
-        triangles,
+        tree_decomposition, triangles,
     };
     use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
@@ -2472,6 +2472,70 @@ mod tests {
                 .count()
         };
         order.iter().map(|node| later_count(node) + 1).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn the_min_fill_manifest_holds_proven_optima() {
+        check_tree_decomposition_manifest("graph-min-fill", GreedyElimination::MinFill);
+    }
+
+    #[test]
+    fn the_min_degree_manifest_holds_proven_optima() {
+        check_tree_decomposition_manifest("graph-min-degree", GreedyElimination::MinDegree);
+    }
+
+    /// Each run must prove its optimum, with a width that meets the degeneracy. Its
+    /// certificate must be the order whose decomposition the checker accepts, with a width
+    /// one less than the largest clique of the chordal graph, which proves it the
+    /// treewidth, and the small entry must meet the oracle.
+    fn check_tree_decomposition_manifest(name: &str, adapter: GreedyElimination) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(record.status, Status::Optimal, "{}", entry.name);
+
+            // The checksum ties this graph to the file, and it saves reading a large file a
+            // second time, which takes seconds in a debug build.
+            let graph = match &entry.source {
+                Source::KTree(generator) => generator.graph().unwrap(),
+                Source::RandomChordal(generator) => generator.graph().unwrap(),
+                _ => panic!("{} has no generator here", entry.name),
+            };
+            let elimination = match adapter {
+                GreedyElimination::MinFill => tree_decomposition::min_fill(&graph),
+                GreedyElimination::MinDegree => tree_decomposition::min_degree(&graph),
+            };
+            let solution = record.solution.unwrap();
+            let order: Vec<u32> = elimination.order.iter().map(|node| node.index() as u32).collect();
+            assert_eq!(solution.certificate, order, "{}", entry.name);
+            let decomposition = &elimination.decomposition;
+            let instance = tree_decomposition::Instance::new(&graph);
+            assert_eq!(instance.check_tree_decomposition(decomposition), Ok(()));
+            let width = decomposition.width();
+            assert_eq!(solution.cost, CostValue::Integer(i64::from(width)), "{}", entry.name);
+            let clique = chordal::recognise(&graph).unwrap().maximum_clique();
+            assert_eq!(width as usize + 1, clique.len(), "{}", entry.name);
+
+            match brute_force::treewidth(&graph) {
+                Ok(treewidth) => {
+                    assert_eq!(known.to_string(), format!("optimum {treewidth}"), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyTreewidthNodes { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     /// Every optimum in the manifest must be proven, so a run that matches it must prove it

@@ -1,0 +1,59 @@
+# Generated chordal graphs for the min-fill heuristic, `campion graph tree-decomposition`.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the width of the tree decomposition, which the problem minimises.
+# Every instance is chordal, because a heuristic's width can depend on how it breaks ties,
+# and on a chordal graph min-fill adds no fill whatever the ties, so its width is the
+# treewidth: the size of the largest clique minus one. That keeps the comparison with
+# NetworkX's `treewidth_min_fill_in` in `just crosscheck` exact. Each optimum is proven:
+#
+# - random-chordal-16-4 has its treewidth from the oracle over elimination orders,
+#   campion_graph::brute_force::treewidth.
+# - A k-tree's largest cliques have k + 1 nodes, so its treewidth is k.
+# - random-chordal-2000-12 has the solver's own result, accepted by its checker: the
+#   decomposition is valid, and its width is one less than the largest clique, which
+#   chordal recognition finds, so no decomposition is narrower.
+#
+# The manifest test checks every certificate in that way, compares the first entry with
+# the oracle, and requires each run to prove its optimum, as the degeneracy of a chordal
+# graph equals its treewidth.
+#
+# Every weight is zero, because the solver ignores weights. Each sha256 pins its generator
+# and the output of the `p edge` writer. A change to either must update this file in the
+# same commit, and earlier results are then not comparable. The recorded run belongs to
+# the task that promotes the orders, colouring and decompositions.
+
+solver = "graph.min_fill"
+time_limit_seconds = 60
+
+[[instance]]
+name = "random-chordal-16-4.dimacs"
+sha256 = "76b10ed039b548f618623d308bf5c241f55b72dd6fb0eb89c7a6dda87b0fb934"
+known = { optimum = "4" }
+
+[instance.source.random_chordal]
+seed = 1
+nodes = 16
+width = 4
+
+[[instance]]
+name = "k-tree-1000-8.dimacs"
+sha256 = "93185bf8ae51fabc7d53fac86aecfa2c9b339eb2f1db928de4cc26c13badbad3"
+known = { optimum = "8" }
+
+[instance.source.k_tree]
+seed = 1
+nodes = 1000
+width = 8
+
+[[instance]]
+name = "random-chordal-2000-12.dimacs"
+sha256 = "0feefbe471a11258bdcb4bcfac68ea58d134670026bb880885fc68799d71707b"
+known = { optimum = "5" }
+
+[instance.source.random_chordal]
+seed = 1
+nodes = 2000
+width = 12

@@ -1,0 +1,57 @@
+# Generated k-trees for the min-degree heuristic, `campion graph tree-decomposition
+# --algorithm min-degree`.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the width of the tree decomposition, which the problem minimises.
+# Every instance is a k-tree, because a heuristic's width can depend on how it breaks
+# ties, and min-degree can add fill even on a chordal graph. In a k-tree every node of
+# the least degree, k, is simplicial, and eliminating it leaves a k-tree, so min-degree
+# adds no fill and reaches width k whatever the ties. That keeps the comparison with
+# NetworkX's `treewidth_min_degree` in `just crosscheck` exact. Each optimum is proven:
+#
+# - k-tree-16-4 has its treewidth from the oracle over elimination orders,
+#   campion_graph::brute_force::treewidth.
+# - A k-tree's largest cliques have k + 1 nodes, so its treewidth is k.
+#
+# The manifest test checks every certificate, compares the first entry with the oracle,
+# and requires each run to prove its optimum, as the degeneracy of a k-tree is k.
+#
+# Every weight is zero, because the solver ignores weights. Each sha256 pins its generator
+# and the output of the `p edge` writer. A change to either must update this file in the
+# same commit, and earlier results are then not comparable. The recorded run belongs to
+# the task that promotes the orders, colouring and decompositions.
+
+solver = "graph.min_degree"
+time_limit_seconds = 60
+
+[[instance]]
+name = "k-tree-16-4.dimacs"
+sha256 = "6e2bc608de981c2ce06dd3493e3dee85e4b35098b2ab29eba1f5fc062c98bc4e"
+known = { optimum = "4" }
+
+[instance.source.k_tree]
+seed = 1
+nodes = 16
+width = 4
+
+[[instance]]
+name = "k-tree-1000-8.dimacs"
+sha256 = "93185bf8ae51fabc7d53fac86aecfa2c9b339eb2f1db928de4cc26c13badbad3"
+known = { optimum = "8" }
+
+[instance.source.k_tree]
+seed = 1
+nodes = 1000
+width = 8
+
+[[instance]]
+name = "k-tree-2000-8.dimacs"
+sha256 = "82bbb6cd12701e03959bc44611d51f6a73ab3bfc6aa8b7d27150d1289c9745b1"
+known = { optimum = "8" }
+
+[instance.source.k_tree]
+seed = 1
+nodes = 2000
+width = 8

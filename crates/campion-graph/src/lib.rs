@@ -379,7 +379,25 @@
 //! # Ok::<(), campion_graph::GraphError>(())
 //! ```
 //!
-//! [`UnionFind`], [`RollbackUnionFind`], [`FourAryHeap`] and [`BucketQueue`] are building blocks of these algorithms, and
+//! [`tree_decomposition::min_fill`] and [`tree_decomposition::min_degree`] build a tree
+//! decomposition from a greedy elimination order, and its width bounds the treewidth from
+//! above:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_graph::tree_decomposition::min_fill;
+//!
+//! // A four-cycle with the chord between nodes 0 and 2 needs no fill.
+//! let graph = Graph::from_edges(4, &[0, 1, 2, 3, 0], &[1, 2, 3, 0, 2])?;
+//!
+//! let elimination = min_fill(&graph);
+//! assert!(elimination.fill_edges.is_empty());
+//! assert_eq!(elimination.decomposition.width(), 2);
+//! # Ok::<(), campion_graph::GraphError>(())
+//! ```
+//!
+//! [`UnionFind`], [`RollbackUnionFind`], [`FourAryHeap`], [`BucketQueue`] and
+//! [`EliminationGraph`] are building blocks of these algorithms, and
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
 //! The default `formats` feature adds [`formats`], which reads and writes the
@@ -407,6 +425,7 @@ pub mod degeneracy;
 pub mod degree;
 mod digraph;
 pub mod dulmage_mendelsohn;
+mod elimination_graph;
 pub mod feedback_arc_set;
 pub mod flow;
 #[cfg(feature = "formats")]
@@ -430,6 +449,7 @@ pub mod spanning;
 pub mod transitive;
 mod traversal;
 pub mod tree;
+pub mod tree_decomposition;
 pub mod triangles;
 mod union_find;
 pub mod vertex_cover;
@@ -439,6 +459,7 @@ pub use bit_graph::{BitGraph, InducedSubgraph};
 pub use builder::{GraphBuilder, GraphError};
 pub use cycle_basis::fundamental_cycles;
 pub use digraph::Digraph;
+pub use elimination_graph::{EliminationGraph, EliminationStep};
 pub use graph::Graph;
 pub use heap::{BucketQueue, FourAryHeap};
 pub use ids::{ArcId, EdgeId, NodeId};

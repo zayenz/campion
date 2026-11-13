@@ -57,6 +57,9 @@ pub const MAX_CHROMATIC_NODES: u32 = 16;
 /// to enumerate the subsets of.
 pub const MAX_INDUCED_NODES: u32 = 16;
 
+/// The most nodes that [`treewidth`] agrees to enumerate the subsets of.
+pub const MAX_TREEWIDTH_NODES: u32 = 16;
+
 /// The most ways to choose an entering arc for every node that
 /// [`minimum_arborescence_weight`] agrees to try.
 pub const MAX_ARBORESCENCE_CHOICES: u64 = 1 << 22;
@@ -906,6 +909,59 @@ pub fn independence_number(graph: &Graph) -> Result<u32, BruteForceError> {
     Ok(largest_set(&adjacent, |node, rest| rest & adjacent[node] == 0))
 }
 
+/// Finds the treewidth of `graph`, with the meaning of
+/// [`tree_decomposition`](crate::tree_decomposition#neighbours), as the least width over
+/// all elimination orders. It finds, for every set of nodes, the least width of
+/// eliminating that set first: the best choice of its last node, which in the fill graph
+/// is joined to the nodes outside the set that it reaches through the set.
+///
+/// ```
+/// use campion_graph::{Graph, brute_force};
+///
+/// let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+/// assert_eq!(brute_force::treewidth(&square), Ok(2));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyTreewidthNodes`] without searching if there are more
+/// than [`MAX_TREEWIDTH_NODES`] nodes.
+pub fn treewidth(graph: &Graph) -> Result<u32, BruteForceError> {
+    let nodes = graph.node_count();
+    if nodes > MAX_TREEWIDTH_NODES {
+        return Err(BruteForceError::TooManyTreewidthNodes { nodes });
+    }
+    let adjacent = adjacency_masks(graph);
+    let sets = 1_usize << adjacent.len();
+    let mut least_width = vec![0; sets];
+    for set in 1..sets {
+        let set = set as u32;
+        let members = (0..adjacent.len()).filter(|&node| set >> node & 1 == 1);
+        let width_ending_with = |node: usize| {
+            let earlier = set & !(1 << node);
+            least_width[earlier as usize].max(fill_degree(&adjacent, earlier, node))
+        };
+        least_width[set as usize] = members.map(width_ending_with).min().expect("the set is not empty");
+    }
+    Ok(least_width[sets - 1])
+}
+
+/// Returns the degree of `node` in the fill graph when it is eliminated right after the
+/// nodes of `eliminated`: the nodes outside `eliminated` that it reaches through it.
+fn fill_degree(adjacent: &[u32], eliminated: u32, node: usize) -> u32 {
+    let start = 1 << node;
+    let mut reached = start;
+    loop {
+        let through = reached & (eliminated | start);
+        let grown = (0..adjacent.len())
+            .filter(|&member| through >> member & 1 == 1)
+            .fold(reached, |grown, member| grown | adjacent[member]);
+        if grown == reached {
+            return (reached & !eliminated & !start).count_ones();
+        }
+        reached = grown;
+    }
+}
+
 /// Returns [`adjacency_masks`] for a graph of at most [`MAX_INDUCED_NODES`] nodes.
 fn induced_adjacency_masks(graph: &Graph) -> Result<Vec<u32>, BruteForceError> {
     let nodes = graph.node_count();
@@ -1414,6 +1470,8 @@ pub enum BruteForceError {
     TooManyChromaticNodes { nodes: u32 },
     /// A graph has more than [`MAX_INDUCED_NODES`] nodes.
     TooManyInducedNodes { nodes: u32 },
+    /// A graph has more than [`MAX_TREEWIDTH_NODES`] nodes.
+    TooManyTreewidthNodes { nodes: u32 },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -1463,6 +1521,9 @@ impl Display for BruteForceError {
             Self::TooManyInducedNodes { nodes } => {
                 write!(formatter, "{nodes} nodes exceed the limit of {MAX_INDUCED_NODES}")
             }
+            Self::TooManyTreewidthNodes { nodes } => {
+                write!(formatter, "{nodes} nodes exceed the limit of {MAX_TREEWIDTH_NODES}")
+            }
         }
     }
 }
@@ -1479,7 +1540,8 @@ impl Error for BruteForceError {
             | Self::TooManyArborescenceChoices { .. }
             | Self::TooManyCoreNodes { .. }
             | Self::TooManyChromaticNodes { .. }
-            | Self::TooManyInducedNodes { .. } => None,
+            | Self::TooManyInducedNodes { .. }
+            | Self::TooManyTreewidthNodes { .. } => None,
         }
     }
 }

@@ -78,7 +78,7 @@
 | [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | blocked | pbqp-062, pbqp-066 |
 | [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064 |
 | [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | blocked | pbqp-068 |
-| [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | blocked | pbqp-068, graph-044 (graph: open) |
+| [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | blocked | pbqp-068, graph-044 (graph: done) |
 | [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | blocked | pbqp-069 |
 | [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | blocked | pbqp-071 |
 | [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | blocked | pbqp-053, pbqp-068 |
@@ -110,7 +110,7 @@
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
 | [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | blocked | pbqp-086, graph-064 (graph: done), graph-065 (graph: open) |
 | [pbqp-101](tasks/101-prune-options-by-improving-substitutions.md) | Prune options by improving substitutions | search | blocked | pbqp-097, pbqp-079, pbqp-080 |
-| [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | blocked | graph-044 (graph: open), pbqp-070, pbqp-055, pbqp-078 |
+| [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | blocked | graph-044 (graph: done), pbqp-070, pbqp-055, pbqp-078 |
 | [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | done | — |
 | [pbqp-104](tasks/104-make-dfs-removal-proof-steps-cheap-to-check.md) | Make DFS removal proof steps cheap to check | proofs | done | pbqp-053 |
 | [pbqp-105](tasks/105-encode-pure-constraint-pairs-as-clauses.md) | Encode pure-constraint pairs as clauses | proofs | done | pbqp-051, pbqp-104 |

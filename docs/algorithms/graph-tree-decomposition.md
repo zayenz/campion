@@ -1,0 +1,157 @@
+# Min-fill and min-degree tree decompositions
+
+Maturity: on its way to preview. The module is `campion_graph::tree_decomposition`, which
+is its final path, and its ids in run records are `graph.min_fill` and
+`graph.min_degree`. A later task records their benchmark results and adds their registry
+entries, so `algorithms.toml` does not list them yet. The facade reaches it as
+`campion::graph::tree_decomposition`. It has no Python or C++ interface yet.
+
+## What it does
+
+A tree decomposition of a graph is a tree whose nodes are bags of graph nodes, such that
+every graph node is in some bag, both ends of every edge share some bag, and the bags that
+hold any one graph node form a connected subtree. Its width is the size of its largest bag
+minus one, and the treewidth of a graph is the least width of its tree decompositions.
+Finding the treewidth is NP-hard, so the module gives an upper bound with two greedy
+heuristics.
+
+Eliminating a node joins its remaining neighbours to each other with fill edges and
+removes it. Eliminating every node in some order gives a chordal fill graph and a tree
+decomposition:
+
+- `tree_decomposition::min_fill` eliminates next the node that adds the fewest fill
+  edges.
+- `tree_decomposition::min_degree` eliminates next the node with the fewest remaining
+  neighbours.
+
+Each returns an `Elimination`:
+
+- `order`, every node once, in the order of elimination.
+- `fill_edges`, each with its lower node first, in the order they were added. With the
+  graph's edges they form a chordal graph, of which `order` is a perfect elimination
+  order.
+- `decomposition`, a `TreeDecomposition` whose bag `i` holds `order[i]` and its later
+  neighbours in the fill graph, in ascending order. Its `edges` join bags by index, and
+  `width` returns the size of its largest bag minus one, or zero if there are no bags.
+
+On a chordal graph min-fill eliminates only nodes whose neighbours are already joined, so
+it adds no fill and its width is the treewidth, the size of the largest clique minus one.
+Min-degree can add fill on a chordal graph: on two four-node cliques joined through a node
+of degree two, it eliminates that node first and joins its neighbours. Its width there is
+only an upper bound, though on a k-tree, where every node of the least degree has its
+neighbours joined, it is exact too.
+
+`campion_graph::EliminationGraph` is the building block underneath. It holds the simple
+graph, and `eliminate` adds a node's fill edges, removes it and returns an
+`EliminationStep` with its neighbours, the fill edges and the remaining nodes whose
+degree or fill count may have changed. It keeps each remaining node's `degree` and
+`fill_count`, the pairs of its neighbours that are not joined, current. Other elimination
+orders can be built on it.
+
+## The algorithm
+
+Both are the greedy heuristics that Bodlaender and Koster survey (Treewidth computations
+I. Upper bounds, Information and Computation 208(3), 2010). The elimination graph keeps
+every remaining node's degree and fill count current as fill edges arrive and nodes leave,
+and an ordered set holds the remaining nodes by count and id. After each elimination only
+the nodes it reports move in the set. Eliminating a node of `d` remaining neighbours takes
+O(d² Δ) time for the largest degree Δ in the fill graph.
+
+Each bag joins the bag of its earliest-eliminated other member, its parent in the
+elimination tree. A bag with no other member, the last of its connected component, joins
+the last bag, so a graph of several components still gives one tree.
+
+## Neighbours and ties
+
+Both heuristics see the simple graph underneath. A self-loop is inert and parallel edges
+join two nodes once. Of the nodes with the fewest fill edges, or the fewest remaining
+neighbours, each eliminates the one with the lowest id. Every result depends only on which
+pairs of nodes are joined, so permuting the input edges changes neither order nor width.
+
+## Checking a result
+
+`tree_decomposition::Instance` borrows a `Graph`. Its `check_tree_decomposition` reads the
+graph and the decomposition alone and shares nothing with the heuristics. It confirms that
+the bags hold distinct nodes of the graph, that the edges join existing bags and form a
+tree, one edge fewer than there are bags and every bag reached from the first, that every
+node is in some bag, that both ends of every edge other than a self-loop share a bag, and
+that the bags holding each node are connected in the tree. A node's bags are connected
+exactly when the tree has one edge fewer between them than there are of them. It rejects a
+claim with `tree_decomposition::Violation`.
+
+## The oracle
+
+`campion_graph::brute_force::treewidth` finds the treewidth as the least width over all
+elimination orders. For every set of nodes it finds the least width of eliminating that set
+first, over the choice of its last node, which in the fill graph is joined to the nodes
+outside the set that it reaches through the set. Above `MAX_TREEWIDTH_NODES`, which is 16
+nodes, it returns `TooManyTreewidthNodes` without searching. Tests check that both
+heuristics give decompositions the checker accepts, never narrower than the oracle, on
+small generated multigraphs, and that min-fill meets it on small chordal graphs.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph tree-decomposition crates/campion-graph/tests/fixtures/tiny-edge.dimacs
+```
+
+```text
+status: Optimal
+cost: 2
+assignment: 0 1 2 3
+```
+
+`campion graph tree-decomposition` reads a DIMACS `p edge` file, which may be compressed
+as `.gz`, `.xz` or `.zst`, and ignores each edge's weight, so an infinite weight is an edge
+like any other. The file needs an extension, but any extension will do. `--algorithm`
+chooses `min-fill`, the default, or `min-degree`. The `cost` line is the width. The
+`assignment` line gives the elimination order, with nodes counted from zero, from which
+the bags follow. Here nodes 0, 1 and 3 form a triangle through a parallel edge, and node 2
+has only a self-loop.
+
+The degeneracy bounds the treewidth from below, so the command reports `Feasible` with the
+degeneracy as the lower bound, or `Optimal` when the width meets it, as here. A tree
+decomposition always exists, so it never reports infeasible. `--json` prints the run
+record instead of the summary, and `--help` lists the exit codes. An instance that cannot
+be read prints an error and exits with code 1. `statistics.nodes` is zero, because it does
+not search. PACE tree decomposition files are later work.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`graph` feature.
+
+```rust
+use campion_graph::Graph;
+use campion_graph::tree_decomposition::{Instance, min_degree, min_fill};
+
+// A four-cycle needs one fill edge, which gives width 2.
+let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+
+let elimination = min_fill(&square);
+assert_eq!(elimination.fill_edges.len(), 1);
+assert_eq!(elimination.decomposition.width(), 2);
+assert_eq!(Instance::new(&square).check_tree_decomposition(&elimination.decomposition), Ok(()));
+assert_eq!(min_degree(&square).decomposition.width(), 2);
+```
+
+## Benchmarks
+
+`benchmarks/graph-min-fill.toml` measures min-fill on three generated chordal graphs and
+`benchmarks/graph-min-degree.toml` measures min-degree on three generated k-trees. A
+heuristic's width can depend on how it breaks ties, so each manifest holds graphs on which
+it does not: min-fill adds no fill on a chordal graph, and min-degree none on a k-tree.
+Every optimum is proven: the first entry's by the treewidth oracle, a k-tree's by its
+structure, because its largest cliques have k + 1 nodes, and the large random chordal
+graph's by its certificate, a valid decomposition one narrower than the largest clique.
+Each run proves its optimum itself, because the degeneracy of a chordal graph meets its
+treewidth. The task that promotes the orders, colouring and decompositions records their
+figures here. To run them:
+
+```sh
+just bench benchmarks/graph-min-fill.toml > target/graph-min-fill.jsonl
+just bench benchmarks/graph-min-degree.toml > target/graph-min-degree.jsonl
+```
+
+`just crosscheck` runs the command on the same instances and compares each width with
+NetworkX's `treewidth_min_fill_in` or `treewidth_min_degree`.

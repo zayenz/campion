@@ -21,8 +21,9 @@ use std::process::ExitCode;
 
 use campion_flow::runner::Ssp;
 use campion_graph::runner::{
-    BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, Gusfield, HopcroftKarp, Kruskal,
-    MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WeightedBlossom,
+    BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
+    HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
+    Tarjan, WeightedBlossom,
 };
 use campion_path_search::runner::{
     BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
@@ -130,6 +131,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.dsatur" => run_fixed(GreedyColouring::Dsatur, &manifest, &cache, out),
         "graph.triangles" => run_fixed(EdgeIterator, &manifest, &cache, out),
         "graph.chordal" => run_fixed(MaximumCardinalitySearch, &manifest, &cache, out),
+        "graph.min_fill" => run_fixed(GreedyElimination::MinFill, &manifest, &cache, out),
+        "graph.min_degree" => run_fixed(GreedyElimination::MinDegree, &manifest, &cache, out),
         "path-search.dijkstra" => run_fixed(Dijkstra::default(), &manifest, &cache, out),
         "path-search.bellman_ford" => run_fixed(BellmanFord::default(), &manifest, &cache, out),
         "path-search.dag_paths" => run_fixed(DagPaths::default(), &manifest, &cache, out),

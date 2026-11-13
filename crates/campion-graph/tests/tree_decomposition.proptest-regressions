@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 8e6c8304c03341da6b1dd1ce4ee55fbe6eab916794d08b10dddfa659e34de7d1 # shrinks to graph = Graph { layout: Layout { node_count: 4, ends: [[NodeId(1), NodeId(2)], [NodeId(1), NodeId(3)], [NodeId(3), NodeId(0)], [NodeId(0), NodeId(2)]], offsets: [0, 2, 4, 6, 8], arcs: [ArcId(6), ArcId(5), ArcId(0), ArcId(2), ArcId(7), ArcId(1), ArcId(4), ArcId(3)], heads: [NodeId(2), NodeId(3), NodeId(2), NodeId(3), NodeId(0), NodeId(1), NodeId(0), NodeId(1)] } }, salt = 0
+cc 89063f32ebff37df4586dc45d686690eaf4db055dd41e2bce0d19aaccfbf39f2 # shrinks to graph = Graph { layout: Layout { node_count: 4, ends: [[NodeId(3), NodeId(1)], [NodeId(2), NodeId(0)], [NodeId(0), NodeId(3)], [NodeId(1), NodeId(2)]], offsets: [0, 2, 4, 6, 8], arcs: [ArcId(3), ArcId(4), ArcId(6), ArcId(1), ArcId(2), ArcId(7), ArcId(5), ArcId(0)], heads: [NodeId(2), NodeId(3), NodeId(2), NodeId(3), NodeId(0), NodeId(1), NodeId(0), NodeId(1)] } }
+cc 497b949c87f83571f9c874db7ca51150ca10dce1accd8b45781c5de10639d6f3 # shrinks to graph = Graph { layout: Layout { node_count: 7, ends: [[NodeId(1), NodeId(0)], [NodeId(1), NodeId(3)], [NodeId(0), NodeId(4)], [NodeId(3), NodeId(6)], [NodeId(3), NodeId(5)], [NodeId(6), NodeId(5)], [NodeId(0), NodeId(2)], [NodeId(4), NodeId(2)]], offsets: [0, 3, 5, 7, 10, 12, 14, 16], arcs: [ArcId(1), ArcId(12), ArcId(4), ArcId(0), ArcId(2), ArcId(13), ArcId(15), ArcId(3), ArcId(8), ArcId(6), ArcId(5), ArcId(14), ArcId(9), ArcId(11), ArcId(7), ArcId(10)], heads: [NodeId(1), NodeId(2), NodeId(4), NodeId(0), NodeId(3), NodeId(0), NodeId(4), NodeId(1), NodeId(5), NodeId(6), NodeId(0), NodeId(2), NodeId(3), NodeId(6), NodeId(3), NodeId(5)] } }

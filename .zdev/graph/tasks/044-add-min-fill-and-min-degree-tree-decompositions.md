@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-044"
 key = "tree-decomposition"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,14 +25,25 @@ This is the G9 work that `pbqp-070` used to describe ("pbqp-070" in the brief's 
 
 ## Done when
 
-- [ ] The validator refuses decompositions that miss a node or an edge, that split a node's bags into two subtrees, or whose bags do not form a tree, and accepts every decomposition both orders produce on generated graphs.
-- [ ] Min-fill adds no fill and its width is exact on chordal graphs and k-trees from `treewidth-generators`, and the fill graph of every order of both heuristics passes the chordal test.
-- [ ] On small generated graphs the width is never below a brute-force treewidth, the best width over all elimination orders.
-- [ ] A property test shows that permuting the input edges leaves each order and its width unchanged.
-- [ ] `campion graph tree-decomposition` works on a `p edge` file with `--algorithm min-fill` and `--algorithm min-degree`. An adapter, a command, a manifest per solver, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] The validator refuses decompositions that miss a node or an edge, that split a node's bags into two subtrees, or whose bags do not form a tree, and accepts every decomposition both orders produce on generated graphs.
+- [x] Min-fill adds no fill and its width is exact on chordal graphs and k-trees from `treewidth-generators`, and the fill graph of every order of both heuristics passes the chordal test.
+- [x] On small generated graphs the width is never below a brute-force treewidth, the best width over all elimination orders.
+- [x] A property test shows that permuting the input edges leaves each order and its width unchanged.
+- [x] `campion graph tree-decomposition` works on a `p edge` file with `--algorithm min-fill` and `--algorithm min-degree`. An adapter, a command, a manifest per solver, a documentation page and a `benchmarks/crosscheck.py` case exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-min-fill.toml` and `benchmarks/graph-min-degree.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Added min-fill and min-degree greedy elimination tree decompositions with an independent validator, the graph tree-decomposition command, the GreedyElimination adapter (graph.min_fill, graph.min_degree), benchmark manifests, documentation and a NetworkX crosscheck case.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy -D warnings, workspace tests, docs)
+- just bench on graph-min-fill.toml and graph-min-degree.toml exited 0; all six runs optimal
+- just crosscheck exited 0 with 0 mismatches; min-fill and min-degree widths match NetworkX
+- git diff --check clean

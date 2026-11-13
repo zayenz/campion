@@ -13,7 +13,8 @@
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
-//! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
+//! [`GreedyColouring`], [`EdgeIterator`], [`MaximumCardinalitySearch`] and
+//! [`GreedyElimination`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
 //! [`MinimumArborescence`]. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. [`EdgeIterator`] also
@@ -30,9 +31,11 @@
 //! degeneracy order, counting nodes from zero, [`GreedyColouring`], whose certificate
 //! holds each node's colour and then the nodes of a clique, counting nodes from zero,
 //! [`EdgeIterator`], whose certificate is the number of triangles that hold each
-//! node, taking an edge list's nodes in ascending order of their ids, and
+//! node, taking an edge list's nodes in ascending order of their ids,
 //! [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
-//! order and then the nodes of a maximum clique, counting nodes from zero.
+//! order and then the nodes of a maximum clique, counting nodes from zero, and
+//! [`GreedyElimination`], whose certificate is the elimination order, counting nodes from
+//! zero.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
 //! [`Edmonds`] report the matching's size, the problem's objective value, although
@@ -62,7 +65,8 @@
 //! finite `i64` cost is an error, which the runner reports as a failed solve, and the
 //! library result keeps the full `u64` counts. [`MaximumCardinalitySearch`] reports the
 //! size of the largest clique of a chordal graph, which the problem maximises, and
-//! ignores weights too.
+//! ignores weights too. [`GreedyElimination`] reports the width of its tree
+//! decomposition, which the problem minimises, and ignores weights too.
 //! [`MinimumArborescence`] reports the arborescence's weight, and an arc with an infinite
 //! cost is absent. Weights out of [range](crate::arborescence#range) and a root the file
 //! does not have are errors, which the runner reports as failed solves. Costs are `i64`,
@@ -70,10 +74,14 @@
 //! from one as in the file, although its certificate counts edges from zero.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`], and their outcome
-//! is optimal or infeasible, except for [`GreedyColouring`]. Its colouring is a
-//! heuristic's, so it reports feasible with the clique's size as the lower bound, or
-//! optimal when the colouring uses no more colours than the clique has nodes. A spanning forest, an empty matching, a cut tree, strongly
-//! connected components, core numbers, colourings and triangle counts always exist, so they never report infeasible. [`ShortestAugmentingPath`] does when no assignment
+//! is optimal or infeasible, except for [`GreedyColouring`] and [`GreedyElimination`].
+//! Their results are a heuristic's, so [`GreedyColouring`] reports feasible with the
+//! clique's size as the lower bound, or optimal when the colouring uses no more colours
+//! than the clique has nodes, and [`GreedyElimination`] reports feasible with the
+//! degeneracy as the lower bound on the treewidth, or optimal when the width meets it. A
+//! spanning forest, an empty matching, a cut tree, strongly connected components, core
+//! numbers, colourings, triangle counts and tree decompositions always exist, so they
+//! never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, [`MinimumArborescence`] when the root
@@ -100,8 +108,8 @@ use crate::formats::{self, asn, max, sp};
 use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
 use crate::{
-    Digraph, EdgeId, Graph, NodeId, SimpleGraph, brute_force, colouring, degeneracy, matching, scc, triangles,
-    two_colour,
+    Digraph, EdgeId, Graph, NodeId, SimpleGraph, brute_force, colouring, degeneracy, matching, scc, tree_decomposition,
+    triangles, two_colour,
 };
 
 /// Defines an adapter that reads `p edge` files and solves them with `$solve`.
@@ -576,17 +584,7 @@ impl Adapter for GreedyColouring {
         let colour_count = i64::from(found.colour_count);
         let clique_nodes = clique.iter().map(|node| node.index() as u32);
         let certificate = found.colours.into_iter().chain(clique_nodes).collect();
-        if colour_count == lower_bound {
-            return Ok(optimal_report(certificate, colour_count, elapsed));
-        }
-        let solution = Solution::new(certificate, colour_count).expect("a count is finite");
-        Ok(Report {
-            outcome: Outcome::Feasible {
-                solution,
-                lower_bound: Some(lower_bound),
-            },
-            statistics: Statistics { nodes: 0, elapsed },
-        })
+        Ok(bounded_report(certificate, colour_count, lower_bound, elapsed))
     }
 }
 
@@ -658,6 +656,53 @@ impl Adapter for MaximumCardinalitySearch {
             .map(|node| node.index() as u32)
             .collect();
         Ok(optimal_report(certificate, clique_size, elapsed))
+    }
+}
+
+/// Runs a greedy elimination heuristic of [`tree_decomposition`] on `p edge` files, and
+/// [`degeneracy::core_decomposition`] for a lower bound on the treewidth. Each heuristic
+/// has its own id. Finding the degeneracy counts towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum GreedyElimination {
+    /// Runs [`tree_decomposition::min_fill`], with the id `graph.min_fill`.
+    #[default]
+    MinFill,
+    /// Runs [`tree_decomposition::min_degree`], with the id `graph.min_degree`.
+    MinDegree,
+}
+
+impl Adapter for GreedyElimination {
+    type Instance = Graph;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info(match self {
+            Self::MinFill => "graph.min_fill",
+            Self::MinDegree => "graph.min_degree",
+        })
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(edge::read(bytes)?.graph)
+    }
+
+    fn digits(&self, _instance: &Graph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let elimination = match self {
+            Self::MinFill => tree_decomposition::min_fill(graph),
+            Self::MinDegree => tree_decomposition::min_degree(graph),
+        };
+        let degeneracy = degeneracy::core_decomposition(graph).degeneracy;
+        let elapsed = start.elapsed();
+
+        let width = i64::from(elimination.decomposition.width());
+        let certificate = elimination.order.iter().map(|node| node.index() as u32).collect();
+        Ok(bounded_report(certificate, width, i64::from(degeneracy), elapsed))
     }
 }
 
@@ -753,6 +798,22 @@ fn optimal_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64
     let solution = Solution::new(certificate, cost).expect("a checked total or a count is finite");
     Report {
         outcome: Outcome::Optimal(solution),
+        statistics: Statistics { nodes: 0, elapsed },
+    }
+}
+
+/// Reports a heuristic's `certificate` of the finite `cost`, which minimises, as a proven
+/// optimum if it meets `lower_bound`, or as feasible with that bound otherwise.
+fn bounded_report<A>(certificate: A, cost: i64, lower_bound: i64, elapsed: Duration) -> Report<i64, A> {
+    if cost == lower_bound {
+        return optimal_report(certificate, cost, elapsed);
+    }
+    let solution = Solution::new(certificate, cost).expect("a count is finite");
+    Report {
+        outcome: Outcome::Feasible {
+            solution,
+            lower_bound: Some(lower_bound),
+        },
         statistics: Statistics { nodes: 0, elapsed },
     }
 }
