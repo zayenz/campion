@@ -23,6 +23,7 @@ campion-path-search = { path = "../campion-path-search", features = ["runner"] }
 campion-pbqp = { path = "../campion-pbqp", features = ["proof", "runner"] }
 campion-project-scheduling = { path = "../campion-project-scheduling", features = ["runner"] }
 campion-runner = { path = "../campion-runner" }
+campion-stable-matching = { path = "../campion-stable-matching", features = ["runner"] }
 clap = { version = "4", features = ["derive"] }
 serde = "1"
 serde_json = "1"

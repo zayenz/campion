@@ -30,6 +30,7 @@ use campion_path_search::runner::{
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
 use campion_project_scheduling::runner::Cpm;
 use campion_runner::{Adapter, RunError, run};
+use campion_stable_matching::runner::GaleShapley;
 use clap::Parser;
 use serde::Deserialize;
 
@@ -139,6 +140,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
         "flow.ssp" => run_fixed(Ssp, &manifest, &cache, out),
         "project.cpm" => run_fixed(Cpm, &manifest, &cache, out),
+        "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),

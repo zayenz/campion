@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-003"
 key = "gale-shapley"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,12 +21,22 @@ Read the brief's "Objective" and "Testing". Residents propose and hospitals rece
 
 ## Done when
 
-- [ ] The result equals the oracle's proposer-best stable matching on small generated marriage and hospitals/residents instances, with complete and incomplete lists, and every result passes the checker.
-- [ ] A property test shows that relabelling the agents relabels the matching and leaves its size unchanged.
-- [ ] `campion stable-matching two-sided` works on a file, and the manifest meets the `graph` brief's rule for manifests and runs through `campion-bench`.
-- [ ] The documentation page exists, and `campion::stable_matching` reaches the crate with its feature on.
+- [x] The result equals the oracle's proposer-best stable matching on small generated marriage and hospitals/residents instances, with complete and incomplete lists, and every result passes the checker.
+- [x] A property test shows that relabelling the agents relabels the matching and leaves its size unchanged.
+- [x] `campion stable-matching two-sided` works on a file, and the manifest meets the `graph` brief's rule for manifests and runs through `campion-bench`.
+- [x] The documentation page exists, and `campion::stable_matching` reaches the crate with its feature on.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/stable-matching-gale-shapley.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-stable`.
+
+## Result
+
+Added the linear-time Gale-Shapley solver for two-sided marriage and hospitals/residents instances, wired to 'campion stable-matching two-sided', the bench runner and manifest, the campion facade behind the stable-matching feature, and an algorithm page.
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, workspace tests and docs; oracle agreement on 600 generated instances and relabelling proptest pass
+- just bench benchmarks/stable-matching-gale-shapley.toml passed: all 3 instances optimal, no contradictions
+- git diff --check clean

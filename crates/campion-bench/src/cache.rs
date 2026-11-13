@@ -69,6 +69,7 @@ impl Cache {
             Source::SeriesParallel(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::Netgen(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::PrecedenceOnly(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::UniformTwoSided(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

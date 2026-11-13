@@ -36,7 +36,8 @@
 //!   work. No committed manifest sets it.
 //! - `name` is the file name in the cache, with its format and compression
 //!   suffixes, because those tell the runner how to open the file. A generated
-//!   PBQP entry uses `.pbqp` and a generated graph entry `.dimacs`.
+//!   PBQP entry uses `.pbqp`, a generated graph entry `.dimacs` and a generated
+//!   stable matching entry `.stable`.
 //! - `sha256` covers the file as it was fetched or generated, before any
 //!   decompression, so it is checked before anything reads the file and it
 //!   matches what an upstream publishes. A record's `instance.sha256` covers the
@@ -55,9 +56,10 @@
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
-//! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min`, Campion's `p ratio` or Campion's native
-//! project format. A change to either must update the manifests and their known values in
-//! the same commit, and makes earlier results incomparable.
+//! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min`, Campion's `p ratio`, Campion's native
+//! project format or Campion's stable matching format. A change to either must update the
+//! manifests and their known values in the same commit, and makes earlier results
+//! incomparable.
 
 use std::fs;
 use std::path::Path;
@@ -83,6 +85,9 @@ use campion_pbqp::generators::{Grid, Isel, Pairwise, Regalloc, Uniform, grid, is
 use campion_project_scheduling::Project;
 use campion_project_scheduling::formats::project;
 use campion_project_scheduling::generators::{self, Network as ProjectNetwork};
+use campion_stable_matching::TwoSided;
+use campion_stable_matching::formats::write_two_sided;
+use campion_stable_matching::generators::UniformTwoSided;
 use serde::Deserialize;
 
 use crate::BenchError;
@@ -219,6 +224,8 @@ pub enum Source {
     /// The output of [`generators::precedence_only`], a project of lags without
     /// resources.
     PrecedenceOnly(GeneratedPrecedenceOnly),
+    /// The output of [`UniformTwoSided::generate`].
+    UniformTwoSided(GeneratedUniformTwoSided),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -918,6 +925,38 @@ impl GeneratedPrecedenceOnly {
     }
 }
 
+/// The seed and parameters of a [`UniformTwoSided`] instance.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedUniformTwoSided {
+    seed: u64,
+    proposers: u32,
+    receivers: u32,
+    acceptance_percent: u32,
+    max_capacity: u32,
+}
+
+impl GeneratedUniformTwoSided {
+    /// Generates the instance and returns its file in Campion's stable matching format,
+    /// or the reason the parameters give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let instance = self.instance()?;
+        let mut file = Vec::new();
+        write_two_sided(&instance, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn instance(&self) -> Result<TwoSided, String> {
+        let parameters = UniformTwoSided {
+            proposers: self.proposers,
+            receivers: self.receivers,
+            acceptance_percent: self.acceptance_percent,
+            max_capacity: self.max_capacity,
+        };
+        parameters.generate(self.seed).map_err(|error| error.to_string())
+    }
+}
+
 fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>, String> {
     let graph = graph.map_err(|error| error.to_string())?;
     let mut file = Vec::new();
@@ -968,6 +1007,9 @@ mod tests {
     use campion_project_scheduling::cpm;
     use campion_project_scheduling::runner::Cpm;
     use campion_runner::{Adapter, CostValue, RecordedCost, run};
+    use campion_stable_matching::brute_force::{BruteForceError::TooManyCandidates, two_sided_stable_matchings};
+    use campion_stable_matching::gale_shapley;
+    use campion_stable_matching::runner::GaleShapley;
 
     use super::*;
     use crate::cache::Cache;
@@ -1732,6 +1774,45 @@ mod tests {
             assert_eq!(solution.cost, CostValue::Integer(analysis.duration), "{}", entry.name);
             assert_eq!(solution.certificate, analysis.earliest_starts, "{}", entry.name);
         }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_gale_shapley_manifest_holds_checked_results() {
+        let name = "stable-matching-gale-shapley";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, GaleShapley.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&GaleShapley, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let CostValue::Integer(cost) = record.solution.unwrap().cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this instance to the file.
+            let Source::UniformTwoSided(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let matching = gale_shapley::stable_matching(&instance);
+            assert_eq!(instance.recompute_cost(&matching), Ok(cost), "{}", entry.name);
+
+            match two_sided_stable_matchings(&instance) {
+                Ok(oracle) => {
+                    assert_eq!(oracle[0], matching, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyCandidates) => {}
+            }
+        }
+        assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
     }
 

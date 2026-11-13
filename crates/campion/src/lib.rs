@@ -1,7 +1,8 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
-//! `pbqp`, `graph` and `path-search` are default features. `clique`, `flow` and
-//! `project-scheduling` are off by default until their algorithms reach preview.
+//! `pbqp`, `graph` and `path-search` are default features. `clique`, `flow`,
+//! `project-scheduling` and `stable-matching` are off by default until their algorithms
+//! reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -102,3 +103,20 @@ pub use campion_flow as flow;
 /// ```
 #[cfg(feature = "project-scheduling")]
 pub use campion_project_scheduling as project_scheduling;
+
+/// Stable marriage and hospitals/residents, from `campion-stable-matching`.
+///
+/// ```
+/// use campion::stable_matching::check::Pair;
+/// use campion::stable_matching::gale_shapley::stable_matching;
+/// use campion::stable_matching::{AgentId, TwoSided};
+///
+/// // Two residents compete for the one place of a hospital that prefers the second.
+/// let [first, second] = [AgentId::new(0), AgentId::new(1)];
+/// let instance = TwoSided::new(vec![vec![first], vec![first]], vec![vec![second, first]], vec![1])?;
+///
+/// assert_eq!(stable_matching(&instance), [Pair { proposer: second, receiver: first }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "stable-matching")]
+pub use campion_stable_matching as stable_matching;

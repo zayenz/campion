@@ -21,22 +21,91 @@
 //! has the same cost. A roommates instance without a stable matching is
 //! infeasible.
 //!
+//! [`GaleShapley`] reports the proposer-optimal matching of a two-sided
+//! instance, and a roommates file is an error, which the runner reports as a
+//! failed read.
+//!
 //! [`BruteForce`] reports the first matching of the
 //! [oracle](crate::brute_force): the proposer-optimal one of a two-sided
 //! instance. An instance too large for it is an error, which the runner reports
-//! as a failed solve. It runs to completion, so it ignores [`Limits`], and it
-//! counts no search nodes, so `statistics.nodes` is zero.
+//! as a failed solve.
+//!
+//! Both adapters run to completion, so they ignore [`Limits`], and they count no
+//! search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, SolutionChecker, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
-use crate::brute_force;
 use crate::check::{Pair, Violation};
 use crate::formats::{self, Instance};
 use crate::{AgentId, Roommates, TwoSided};
+use crate::{brute_force, gale_shapley};
+
+/// Runs [`gale_shapley::stable_matching`] on a two-sided instance.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GaleShapley;
+
+impl Adapter for GaleShapley {
+    type Instance = TwoSided;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "stable.gale_shapley".to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<TwoSided, FamilyError> {
+        match formats::read(bytes)? {
+            Instance::TwoSided(instance) => Ok(instance),
+            Instance::Roommates(_) => Err(Box::new(NotTwoSided)),
+        }
+    }
+
+    fn digits(&self, _instance: &TwoSided) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &TwoSided, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let matching = gale_shapley::stable_matching(instance);
+        // The number of matched agents, as the checker counts it, without the
+        // check's time in the solve's.
+        let cost = 2 * matching.len() as i64;
+        let solution =
+            Solution::new(proposer_partners(instance, &matching), cost).expect("a count of agents is finite");
+        Ok(Report {
+            outcome: Outcome::Optimal(solution),
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// The error of [`GaleShapley`] on a roommates file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotTwoSided;
+
+impl Display for NotTwoSided {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "Gale-Shapley takes a marriage or hospitals file, not a roommates file"
+        )
+    }
+}
+
+impl Error for NotTwoSided {}
 
 /// Runs [`brute_force::two_sided_stable_matchings`] or
 /// [`brute_force::roommates_stable_matchings`], as the file's kind requires.

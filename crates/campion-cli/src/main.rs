@@ -28,6 +28,7 @@ use campion_pbqp::proof::write_opb;
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ProvedExact};
 use campion_project_scheduling::runner::Cpm;
 use campion_runner::{Adapter, CostValue, RunRecord, read, run};
+use campion_stable_matching::runner::GaleShapley;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde::{Serialize, Serializer};
@@ -82,6 +83,11 @@ enum Family {
     Project {
         #[command(subcommand)]
         command: ProjectCommand,
+    },
+    /// Stable matching under preferences
+    StableMatching {
+        #[command(subcommand)]
+        command: StableMatchingCommand,
     },
 }
 
@@ -170,6 +176,14 @@ enum FlowCommand {
     /// is an error
     #[command(after_help = EXIT_CODES)]
     MinCost(MinCostArgs),
+}
+
+#[derive(Subcommand)]
+enum StableMatchingCommand {
+    /// Find the proposer-optimal stable matching of a marriage or hospitals/residents
+    /// instance by Gale-Shapley
+    #[command(after_help = EXIT_CODES)]
+    TwoSided(TwoSidedArgs),
 }
 
 #[derive(Subcommand)]
@@ -496,6 +510,17 @@ struct MinCostArgs {
 }
 
 #[derive(Args)]
+struct TwoSidedArgs {
+    /// The `marriage` or `hospitals` file in Campion's stable matching format, which may
+    /// be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct CpmArgs {
     /// The native project file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
@@ -716,6 +741,9 @@ fn main() -> ExitCode {
         Family::Project {
             command: ProjectCommand::Cpm(args),
         } => solve(&Cpm, &args.instance, args.json),
+        Family::StableMatching {
+            command: StableMatchingCommand::TwoSided(args),
+        } => solve(&GaleShapley, &args.instance, args.json),
     }
 }
 

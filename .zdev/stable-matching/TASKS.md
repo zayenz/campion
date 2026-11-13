@@ -3,17 +3,17 @@
 # Tasks: stable-matching
 
 - Total: 10
-- Ready: 1
-- Blocked: 7
-- Done: 2
+- Ready: 2
+- Blocked: 5
+- Done: 3
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [stable-matching-001](tasks/001-add-campion-stable-matching-with-the-model-its-file-format-a.md) | Add campion-stable-matching with the model, its file format and the stability checker | done | — |
 | [stable-matching-002](tasks/002-add-the-stable-matching-oracle-and-generators.md) | Add the stable matching oracle and generators | done | stable-matching-001 |
-| [stable-matching-003](tasks/003-add-gale-shapley.md) | Add Gale-Shapley | ready | stable-matching-002 |
-| [stable-matching-004](tasks/004-add-irving-s-stable-roommates.md) | Add Irving's stable roommates | blocked | stable-matching-003 |
-| [stable-matching-005](tasks/005-add-the-rotation-poset-of-stable-marriage.md) | Add the rotation poset of stable marriage | blocked | stable-matching-003 |
+| [stable-matching-003](tasks/003-add-gale-shapley.md) | Add Gale-Shapley | done | stable-matching-002 |
+| [stable-matching-004](tasks/004-add-irving-s-stable-roommates.md) | Add Irving's stable roommates | ready | stable-matching-003 |
+| [stable-matching-005](tasks/005-add-the-rotation-poset-of-stable-marriage.md) | Add the rotation poset of stable marriage | ready | stable-matching-003 |
 | [stable-matching-006](tasks/006-add-egalitarian-and-minimum-weight-stable-marriage.md) | Add egalitarian and minimum-weight stable marriage | blocked | stable-matching-005, graph-014 (graph: done) |
 | [stable-matching-007](tasks/007-promote-stable-matching-to-preview.md) | Promote stable matching to preview | blocked | stable-matching-003, stable-matching-004, stable-matching-006 |
 | [stable-matching-008](tasks/008-reach-stable-matching-from-python.md) | Reach stable matching from Python | blocked | stable-matching-007 |

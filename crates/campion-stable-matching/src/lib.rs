@@ -34,6 +34,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! - [`gale_shapley`] finds the proposer-optimal stable matching of a two-sided
+//!   instance.
 //! - [`formats`] reads and writes both kinds in Campion's text format.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
 //! - `generators` holds seeded instance generators, behind the `generators`
@@ -44,6 +46,7 @@ pub mod brute_force;
 pub mod check;
 #[cfg(feature = "formats")]
 pub mod formats;
+pub mod gale_shapley;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod model;
