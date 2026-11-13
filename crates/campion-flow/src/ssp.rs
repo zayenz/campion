@@ -415,7 +415,7 @@ impl<C: FlowCost> SspWorkspace<C> {
 
 /// Returns P = (n − 1)C, the most that a simple path of `network` can cost in magnitude,
 /// for C the largest magnitude of a cost.
-fn path_cost_bound<C: FlowCost>(network: &Network<C>) -> C {
+pub(crate) fn path_cost_bound<C: FlowCost>(network: &Network<C>) -> C {
     let magnitude = |cost: C| if cost < C::ZERO { C::ZERO.minus(cost) } else { cost };
     let largest = network
         .arcs()

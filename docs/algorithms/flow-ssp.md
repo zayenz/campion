@@ -230,10 +230,11 @@ assignment: 3 3 1
 ```
 
 `campion flow min-cost` reads a DIMACS `p min` file, which may be compressed as `.gz`, `.xz`
-or `.zst`. The file needs an extension, but any extension will do. The `assignment` line
-gives each edge's flow in file order, and the `cost` line the total cost of the flow.
-Supplies, bounds, capacities and costs are `i64`, and a capacity of 9223372036854775807,
-which is `i64::MAX`, is infinite.
+or `.zst`. `--algorithm` defaults to `ssp`, and `network-simplex` selects
+[network simplex](flow-network-simplex.md) instead. The file needs an extension, but any
+extension will do. The `assignment` line gives each edge's flow in file order, and the `cost`
+line the total cost of the flow. Supplies, bounds, capacities and costs are `i64`, and a
+capacity of 9223372036854775807, which is `i64::MAX`, is infinite.
 
 `--json` prints the run record instead of the summary, and `--help` lists the exit codes. An
 infeasible network exits with code 3. A file that cannot be read, a network that

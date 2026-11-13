@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 const ERROR_EXIT: i32 = 1;
 const INFEASIBLE_EXIT: i32 = 3;
+const ALGORITHMS: [&str; 2] = ["ssp", "network-simplex"];
 
 fn flow_fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../campion-flow/tests/fixtures/{name}.dimacs"))
@@ -46,11 +47,25 @@ fn the_json_option_prints_the_run_record() {
 }
 
 #[test]
-fn an_infeasible_network_exits_with_its_code() {
-    let output = min_cost(&flow_fixture("infeasible"), &[]);
+fn the_algorithm_option_runs_network_simplex() {
+    let output = min_cost(&flow_fixture("tiny"), &["--algorithm", "network-simplex", "--json"]);
 
-    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
-    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "flow.network_simplex");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 8);
+    assert_eq!(record["solution"]["certificate"], json!([3, 3, 1]));
+}
+
+#[test]
+fn an_infeasible_network_exits_with_its_code() {
+    for algorithm in ALGORITHMS {
+        let output = min_cost(&flow_fixture("infeasible"), &["--algorithm", algorithm]);
+
+        assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT), "{algorithm}");
+        assert_eq!(text(&output.stdout), "status: Infeasible\n", "{algorithm}");
+    }
 }
 
 /// An unbounded network fails as invalid input does: exit code 1, nothing on standard
@@ -58,9 +73,12 @@ fn an_infeasible_network_exits_with_its_code() {
 #[test]
 fn an_unbounded_network_is_an_error_shaped_like_invalid_input() {
     let invalid = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/unbalanced-min.dimacs");
-    for options in [&[][..], &["--json"]] {
-        let unbounded = min_cost(&flow_fixture("unbounded"), options);
-        let refused = min_cost(&invalid, options);
+    let runs = ALGORITHMS
+        .iter()
+        .flat_map(|&algorithm| [vec!["--algorithm", algorithm], vec!["--algorithm", algorithm, "--json"]]);
+    for options in runs {
+        let unbounded = min_cost(&flow_fixture("unbounded"), &options);
+        let refused = min_cost(&invalid, &options);
 
         for output in [&unbounded, &refused] {
             assert_eq!(output.status.code(), Some(ERROR_EXIT));

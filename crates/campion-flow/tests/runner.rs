@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
-use campion_flow::runner::{BruteForce, Ssp, Unbounded};
+use campion_flow::runner::{BruteForce, NetworkSimplex, Ssp, Unbounded};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -70,6 +70,39 @@ fn ssp_reports_an_infeasible_network() {
 #[test]
 fn ssp_reports_an_unbounded_network_as_an_error() {
     let error = run(&Ssp, &fixture("unbounded.dimacs"), Limits::default()).unwrap_err();
+
+    let RunError::Solve { source, .. } = error else {
+        panic!("an unbounded network is a failed solve, not {error}")
+    };
+    assert!(source.downcast_ref::<Unbounded>().is_some());
+}
+
+#[test]
+fn network_simplex_finds_the_optimal_flow() {
+    let record = run(&NetworkSimplex, &fixture("tiny.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "flow.network_simplex");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(8),
+            certificate: vec![3, 3, 1],
+        })
+    );
+}
+
+#[test]
+fn network_simplex_reports_an_infeasible_network() {
+    let record = run(&NetworkSimplex, &fixture("infeasible.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn network_simplex_reports_an_unbounded_network_as_an_error() {
+    let error = run(&NetworkSimplex, &fixture("unbounded.dimacs"), Limits::default()).unwrap_err();
 
     let RunError::Solve { source, .. } = error else {
         panic!("an unbounded network is a failed solve, not {error}")

@@ -19,7 +19,7 @@ use std::iter::zip;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_flow::runner::Ssp;
+use campion_flow::runner::{NetworkSimplex, Ssp};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
     HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
@@ -142,6 +142,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.min_mean_cycle" => run_fixed(MinMeanCycle, &manifest, &cache, out),
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
         "flow.ssp" => run_fixed(Ssp, &manifest, &cache, out),
+        "flow.network_simplex" => run_fixed(NetworkSimplex, &manifest, &cache, out),
         "project.cpm" => run_fixed(Cpm, &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {

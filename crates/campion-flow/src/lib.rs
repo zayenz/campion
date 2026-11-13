@@ -11,6 +11,8 @@
 //! - [`FlowCost`] is the checked arithmetic of costs, on `i64` and `f64`.
 //! - [`ssp`] solves by successive shortest paths, with a workspace that repeats a solve
 //!   without allocating and starts warm from earlier potentials.
+//! - [`network_simplex`] solves by the primal network simplex method with Block Search
+//!   pivoting, on `i64` costs.
 //! - [`bipartite`] builds transportation, b-matching and semi-assignment problems as
 //!   networks, solves them with [`ssp`], and reads the flow back in their own terms.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
@@ -26,6 +28,7 @@ mod cost;
 #[cfg(feature = "generators")]
 pub mod generators;
 pub mod network;
+pub mod network_simplex;
 #[cfg(feature = "runner")]
 pub mod runner;
 pub mod ssp;

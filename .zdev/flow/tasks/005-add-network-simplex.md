@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-005"
 key = "network-simplex"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -21,13 +21,23 @@ Read the brief's "Network simplex" decision and LEMON's `network_simplex.h` for 
 
 ## Done when
 
-- [ ] Network simplex agrees with the oracle on outcome and optimal cost over small generated networks, and every result passes the checker.
-- [ ] It agrees with SSP on optimal cost over generated networks too large for the oracle, including NETGEN-like ones.
-- [ ] Degenerate networks, with many equal costs and zero supplies, solve without cycling, shown by a test on generated instances.
-- [ ] A property test shows that permuting the arcs leaves the optimal cost unchanged, and input that could overflow gives an error.
-- [ ] `campion flow min-cost --algorithm network-simplex` works on a `p min` file and reports an unbounded network as the contract says, and `benchmarks/flow-network-simplex.toml` and `docs/algorithms/flow-network-simplex.md` exist.
+- [x] Network simplex agrees with the oracle on outcome and optimal cost over small generated networks, and every result passes the checker.
+- [x] It agrees with SSP on optimal cost over generated networks too large for the oracle, including NETGEN-like ones.
+- [x] Degenerate networks, with many equal costs and zero supplies, solve without cycling, shown by a test on generated instances.
+- [x] A property test shows that permuting the arcs leaves the optimal cost unchanged, and input that could overflow gives an error.
+- [x] `campion flow min-cost --algorithm network-simplex` works on a `p min` file and reports an unbounded network as the contract says, and `benchmarks/flow-network-simplex.toml` and `docs/algorithms/flow-network-simplex.md` exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/flow-network-simplex.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-flow`.
+
+## Result
+
+Network simplex min-cost flow solver ported from LEMON (Block Search pivots, strongly feasible trees), exposed via campion flow min-cost --algorithm network-simplex, runner adapter, bench dispatch, manifest and docs
+
+Validation:
+
+- just rust passes (fmt, clippy -D warnings, all tests, rustdoc)
+- just bench benchmarks/flow-network-simplex.toml: all three instances optimal at known optima
+- git diff --check clean

@@ -973,7 +973,8 @@ mod tests {
 
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_flow::brute_force::BruteForceError::TooManyArcSteps;
-    use campion_flow::runner::Ssp;
+    use campion_flow::network_simplex;
+    use campion_flow::runner::{NetworkSimplex, Ssp};
     use campion_graph::arborescence::{self, ArborescenceOutcome};
     use campion_graph::assignment::{self, AssignmentOutcome};
     use campion_graph::brute_force::{self, BruteForceError};
@@ -1706,17 +1707,45 @@ mod tests {
 
     #[test]
     fn the_ssp_manifest_holds_checked_results() {
-        let name = "flow-ssp";
+        assert_flow_manifest_holds("flow-ssp", &Ssp, ssp_outcome, network_simplex::solve);
+    }
+
+    #[test]
+    fn the_network_simplex_manifest_holds_checked_results() {
+        assert_flow_manifest_holds(
+            "flow-network-simplex",
+            &NetworkSimplex,
+            network_simplex::solve,
+            ssp_outcome,
+        );
+    }
+
+    fn ssp_outcome(network: &Network<i64>) -> campion_flow::FlowOutcome<i64> {
+        campion_flow::ssp::solve(network).unwrap()
+    }
+
+    /// Confirms that every result of the minimum-cost flow manifest `name` agrees with its
+    /// known optimum, that `solve`, which `adapter` runs, proves it from its potentials,
+    /// and that the other solver, `other`, and the oracle where it can, find the same
+    /// optimum.
+    fn assert_flow_manifest_holds<A>(
+        name: &str,
+        adapter: &A,
+        solve: fn(&Network<i64>) -> campion_flow::FlowOutcome<i64>,
+        other: fn(&Network<i64>) -> campion_flow::FlowOutcome<i64>,
+    ) where
+        A: Adapter<Cost = i64, Assignment = Vec<i64>>,
+    {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
-        assert_eq!(manifest.solver, Ssp.solver().id);
+        assert_eq!(manifest.solver, adapter.solver().id);
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
         let cache = Cache::new(directory.clone());
         let mut oracle_checks = 0;
 
         for entry in &manifest.instances {
             let file = cache.instance(entry).unwrap();
-            let record = run(&Ssp, &file, manifest.limits()).unwrap();
+            let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
@@ -1730,11 +1759,15 @@ mod tests {
                 panic!("{} is not generated", entry.name);
             };
             let network = generator.network().unwrap();
-            let campion_flow::FlowOutcome::Optimal(optimal) = campion_flow::ssp::solve(&network).unwrap() else {
+            let campion_flow::FlowOutcome::Optimal(optimal) = solve(&network) else {
                 panic!("{} is feasible and bounded", entry.name);
             };
             assert_eq!(optimal.flows, solution.certificate, "{}", entry.name);
             assert_eq!(network.check_optimal(&optimal), Ok(cost), "{}", entry.name);
+            let campion_flow::FlowOutcome::Optimal(other_optimal) = other(&network) else {
+                panic!("{}: the other solver finds no optimum", entry.name);
+            };
+            assert_eq!(network.check_optimal(&other_optimal), Ok(cost), "{}", entry.name);
 
             match campion_flow::brute_force::solve(&network) {
                 Ok(campion_flow::FlowOutcome::Optimal(oracle)) => {

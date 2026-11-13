@@ -4,8 +4,8 @@
 
 - Total: 10
 - Ready: 2
-- Blocked: 4
-- Done: 4
+- Blocked: 3
+- Done: 5
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -13,9 +13,9 @@
 | [flow-002](tasks/002-add-the-flow-oracle-and-generators.md) | Add the flow oracle and generators | done | flow-001 |
 | [flow-003](tasks/003-add-successive-shortest-paths.md) | Add successive shortest paths | done | flow-002 |
 | [flow-004](tasks/004-add-transportation-b-matching-and-semi-assignment-builders.md) | Add transportation, b-matching and semi-assignment builders | done | flow-003 |
-| [flow-005](tasks/005-add-network-simplex.md) | Add network simplex | ready | flow-003 |
+| [flow-005](tasks/005-add-network-simplex.md) | Add network simplex | done | flow-003 |
 | [flow-006](tasks/006-solve-the-chinese-postman-problem.md) | Solve the Chinese postman problem | ready | flow-003, path-search-004 (path-search: done), graph-022 (graph: done) |
 | [flow-007](tasks/007-promote-min-cost-flow-to-preview.md) | Promote min-cost flow to preview | blocked | flow-003, flow-005, flow-006 |
-| [flow-008](tasks/008-cross-check-min-cost-flow-against-networkx-and-or-tools.md) | Cross-check min-cost flow against NetworkX and OR-tools | blocked | flow-005 |
+| [flow-008](tasks/008-cross-check-min-cost-flow-against-networkx-and-or-tools.md) | Cross-check min-cost flow against NetworkX and OR-tools | ready | flow-005 |
 | [flow-009](tasks/009-reach-min-cost-flow-from-python.md) | Reach min-cost flow from Python | blocked | flow-007, flow-004 |
 | [flow-010](tasks/010-reach-min-cost-flow-from-c.md) | Reach min-cost flow from C++ | blocked | flow-007, flow-004 |

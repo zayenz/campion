@@ -1,12 +1,17 @@
 //! The `campion-runner` adapters of this crate, behind the `runner` feature.
 //!
+//! [`Ssp`] runs successive shortest paths and [`NetworkSimplex`] the network simplex
+//! method, and [`BruteForce`] the oracle:
+//!
 //! ```no_run
 //! use std::path::Path;
 //!
 //! use campion_core::Limits;
-//! use campion_flow::runner::Ssp;
+//! use campion_flow::runner::{NetworkSimplex, Ssp};
 //!
 //! let record = campion_runner::run(&Ssp, Path::new("instance.dimacs"), Limits::default())?;
+//! println!("{:?}", record.status);
+//! let record = campion_runner::run(&NetworkSimplex, Path::new("instance.dimacs"), Limits::default())?;
 //! println!("{:?}", record.status);
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
@@ -35,7 +40,7 @@ use campion_graph::formats::min;
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::network::{FlowOutcome, Network};
-use crate::{brute_force, ssp};
+use crate::{brute_force, network_simplex, ssp};
 
 /// Runs [`ssp::solve`] on `p min` files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -63,15 +68,37 @@ impl Adapter for Ssp {
     }
 
     fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        let start = Instant::now();
-        let outcome = recorded_outcome(network, ssp::solve(network)?)?;
-        Ok(Report {
-            outcome,
-            statistics: Statistics {
-                nodes: 0,
-                elapsed: start.elapsed(),
-            },
-        })
+        timed_report(network, || Ok(ssp::solve(network)?))
+    }
+}
+
+/// Runs [`network_simplex::solve`] on `p min` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NetworkSimplex;
+
+impl Adapter for NetworkSimplex {
+    type Instance = Network<i64>;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "flow.network_simplex".to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Network<i64>, FamilyError> {
+        Ok(Network::try_from(min::read(bytes)?)?)
+    }
+
+    fn digits(&self, _network: &Network<i64>) -> u32 {
+        0
+    }
+
+    fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        timed_report(network, || Ok(network_simplex::solve(network)))
     }
 }
 
@@ -101,16 +128,24 @@ impl Adapter for BruteForce {
     }
 
     fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
-        let start = Instant::now();
-        let outcome = recorded_outcome(network, brute_force::solve(network)?)?;
-        Ok(Report {
-            outcome,
-            statistics: Statistics {
-                nodes: 0,
-                elapsed: start.elapsed(),
-            },
-        })
+        timed_report(network, || Ok(brute_force::solve(network)?))
     }
+}
+
+/// Times `solve` on `network` and reports its outcome as the run record keeps it.
+fn timed_report(
+    network: &Network<i64>,
+    solve: impl FnOnce() -> Result<FlowOutcome<i64>, FamilyError>,
+) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+    let start = Instant::now();
+    let outcome = recorded_outcome(network, solve()?)?;
+    Ok(Report {
+        outcome,
+        statistics: Statistics {
+            nodes: 0,
+            elapsed: start.elapsed(),
+        },
+    })
 }
 
 /// Returns a solve's outcome as the run record keeps it, as [the module](self) describes.

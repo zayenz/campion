@@ -12,7 +12,7 @@ use std::time::Duration;
 use campion_clique::Problem;
 use campion_clique::runner::{BruteForce as CliqueBruteForce, MaxClique, ProvedMaxClique};
 use campion_core::{Limits, Status};
-use campion_flow::runner::Ssp;
+use campion_flow::runner::{NetworkSimplex, Ssp};
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
@@ -538,6 +538,11 @@ struct MinCostArgs {
     /// The DIMACS `p min` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
+    /// The algorithm to run, both of which find the same optimal cost. Successive shortest
+    /// paths suits networks that need few paths, and network simplex small and dense ones
+    #[arg(long, value_enum, default_value_t = FlowAlgorithm::Ssp)]
+    algorithm: FlowAlgorithm,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
@@ -599,6 +604,12 @@ struct CliqueSolveArgs {
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum FlowAlgorithm {
+    Ssp,
+    NetworkSimplex,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -799,7 +810,10 @@ fn main() -> ExitCode {
         } => solve_clique(&args),
         Family::Flow {
             command: FlowCommand::MinCost(args),
-        } => solve(&Ssp, &args.instance, args.json),
+        } => match args.algorithm {
+            FlowAlgorithm::Ssp => solve(&Ssp, &args.instance, args.json),
+            FlowAlgorithm::NetworkSimplex => solve(&NetworkSimplex, &args.instance, args.json),
+        },
         Family::Project {
             command: ProjectCommand::Cpm(args),
         } => solve(&Cpm, &args.instance, args.json),
