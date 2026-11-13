@@ -4,16 +4,16 @@
 
 - Total: 21
 - Ready: 2
-- Blocked: 17
-- Done: 2
+- Blocked: 16
+- Done: 3
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [network-001](tasks/001-add-a-simple-graph-view-and-degree-statistics.md) | Add a simple-graph view and degree statistics | done | — |
 | [network-002](tasks/002-count-triangles-and-clustering-coefficients.md) | Count triangles and clustering coefficients | done | network-001 |
-| [network-003](tasks/003-read-edge-lists-matrix-market-and-metis-files.md) | Read edge lists, Matrix Market and METIS files | ready | network-002 |
+| [network-003](tasks/003-read-edge-lists-matrix-market-and-metis-files.md) | Read edge lists, Matrix Market and METIS files | done | network-002 |
 | [network-004](tasks/004-add-k-truss-decomposition.md) | Add k-truss decomposition | ready | network-001 |
-| [network-005](tasks/005-add-campion-network-with-the-ifub-diameter.md) | Add campion-network with the iFUB diameter | blocked | network-001, network-003 |
+| [network-005](tasks/005-add-campion-network-with-the-ifub-diameter.md) | Add campion-network with the iFUB diameter | ready | network-001, network-003 |
 | [network-006](tasks/006-add-eccentricities-radius-centre-and-periphery.md) | Add eccentricities, radius, centre and periphery | blocked | network-005 |
 | [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | blocked | network-005 |
 | [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | blocked | network-005 |

@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-003"
 key = "network-formats"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,14 +27,24 @@ Read "Formats" and "Benchmark sources are fetch-only" in the [brief](../brief.md
 
 ## Done when
 
-- [ ] Each reader round-trips with its writer on generated graphs the layout can represent, including self-loops and parallel edges; an edge list cannot carry an isolated node, and the docs say so. Committed tiny fixtures cover `#` and `%` comments, sparse original ids, `symmetric` and `general`, `pattern` and `integer` Matrix Market files, and METIS files with and without edge weights.
-- [ ] Malformed files give a `ReadError` with a line, including a METIS edge listed from one end only, a Matrix Market entry out of range and a declared count that does not match.
-- [ ] `campion graph triangles` reads all three layouts as well as `p edge`, by the documented table, and a file with an unlisted suffix and neither a `p` line nor a banner gives the ambiguity error.
-- [ ] `benchmarks/graph-triangles-public.toml` names at least three public graphs from SNAP, KONECT or Network Repository by URL, pins the checksum of each file as fetched, and gives known triangle counts computed by NetworkX. Its header says so and links each dataset's page and terms.
-- [ ] `just crosscheck` reads the public instances too, decompressing them itself, and recomputes their triangle counts with NetworkX, with no mismatch.
+- [x] Each reader round-trips with its writer on generated graphs the layout can represent, including self-loops and parallel edges; an edge list cannot carry an isolated node, and the docs say so. Committed tiny fixtures cover `#` and `%` comments, sparse original ids, `symmetric` and `general`, `pattern` and `integer` Matrix Market files, and METIS files with and without edge weights.
+- [x] Malformed files give a `ReadError` with a line, including a METIS edge listed from one end only, a Matrix Market entry out of range and a declared count that does not match.
+- [x] `campion graph triangles` reads all three layouts as well as `p edge`, by the documented table, and a file with an unlisted suffix and neither a `p` line nor a banner gives the ambiguity error.
+- [x] `benchmarks/graph-triangles-public.toml` names at least three public graphs from SNAP, KONECT or Network Repository by URL, pins the checksum of each file as fetched, and gives known triangle counts computed by NetworkX. Its header says so and links each dataset's page and terms.
+- [x] `just crosscheck` reads the public instances too, decompressing them itself, and recomputes their triangle counts with NetworkX, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/graph-triangles-public.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-graph-measures`. The run fetches the public files.
 - Run `just crosscheck`.
+
+## Result
+
+Read and write SNAP/KONECT edge lists, Matrix Market and METIS graphs with layout detection in formats::read_graph, used by the triangles CLI and runner; add a public SNAP triangles manifest and extend crosscheck.py to compressed files and all layouts.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, tests, rustdoc)
+- just bench benchmarks/graph-triangles-public.toml exited 0, matching the known triangle counts 48260, 28339 and 1612010
+- just crosscheck exited 0 with 0 mismatches

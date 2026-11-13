@@ -71,9 +71,13 @@ cost: 1
 assignment: 1 1 0 1
 ```
 
-`campion graph triangles` reads a DIMACS `p edge` file, which may be compressed as
-`.gz`, `.xz` or `.zst`, and ignores each edge's weight. The file needs an extension, but
-any extension will do. The `cost` line is the number of triangles, a summary, because
+`campion graph triangles` reads a DIMACS `p edge` file, a whitespace edge list, a Matrix
+Market coordinate file or a METIS graph, which may be compressed as `.gz`, `.xz` or
+`.zst`, and ignores each edge's weight. A `p` line or a `%%MatrixMarket` banner decides
+the layout, whatever the extension. Otherwise the extension does: `.txt`, `.edges`, `.el`
+and `.tsv` are edge lists, `.graph` and `.metis` are METIS and `.mtx` is Matrix Market,
+and any other extension is an error. `campion_graph::formats` documents the layouts. An
+edge list's nodes are its ids in ascending order. The `cost` line is the number of triangles, a summary, because
 the problem has no objective. The `assignment` line gives the number of triangles that
 hold each node. Here nodes 0, 1 and 3 form a triangle through a parallel edge, and node
 2 has only a self-loop.
@@ -118,14 +122,18 @@ assert_eq!(count(&SimpleGraph::underlying(&cycle)).total, 1);
 `benchmarks/graph-triangles.toml` holds a dense random graph of 16 nodes, a ring of 800
 cliques of five nodes, and a sparse random graph of 50,000 nodes. The first entry's count
 comes from the oracle, and the other two are the solver's own results, which the
-manifest test confirms node by node with the node iterator. The task that promotes the
-graph measures records their figures here. To run them:
+manifest test confirms node by node with the node iterator. `benchmarks/graph-triangles-public.toml` names three SNAP graphs, the ca-GrQc and
+ca-HepTh collaboration networks and the combined Facebook ego networks, as gzipped edge
+lists. campion-bench fetches them into its cache and checks their checksums; they are
+never committed. Their counts are NetworkX's. The task that promotes the graph measures
+records the figures of both manifests here. To run them:
 
 ```sh
 just bench benchmarks/graph-triangles.toml > target/graph-triangles.jsonl
+just bench benchmarks/graph-triangles-public.toml > target/graph-triangles-public.jsonl
 ```
 
 `just crosscheck` compares the total and every node's count with NetworkX's `triangles`
-on the same instances, and the clustering, average clustering and transitivity from
+on the instances of both manifests, reading and decompressing the public files itself, and the clustering, average clustering and transitivity from
 `campion graph statistics` with NetworkX's `clustering`, `average_clustering` and
 `transitivity` on every `p edge` instance.

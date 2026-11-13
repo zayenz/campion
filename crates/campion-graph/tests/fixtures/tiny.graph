@@ -1,0 +1,7 @@
+% The graph of tiny-edge.dimacs without its self-loop, so node 3 has no
+% neighbours.
+4 4
+2 2 4
+1 1 4
+
+2 1

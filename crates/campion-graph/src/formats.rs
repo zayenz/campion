@@ -16,6 +16,37 @@
 //! assert_eq!(read.weights, [7]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! # Graph layouts
+//!
+//! [`read_graph`] reads an undirected graph from a `p edge` file or from the
+//! layouts that public graph collections use. Content decides first, and the
+//! file's suffix, as the runner passes it, decides otherwise, because a METIS
+//! file and an edge list can look alike:
+//!
+//! | The file                                | Its layout              |
+//! |-----------------------------------------|-------------------------|
+//! | has a `p` line before any other data    | DIMACS, by [`edge`]     |
+//! | starts with a `%%MatrixMarket` banner   | [`matrix_market`]       |
+//! | ends in `.txt`, `.edges`, `.el`, `.tsv` | [`edge_list`]           |
+//! | ends in `.graph` or `.metis`            | [`metis`]               |
+//! | ends in `.mtx`                          | [`matrix_market`]       |
+//!
+//! Any other file is an [`AmbiguousLayout`](ReadErrorKind::AmbiguousLayout)
+//! error:
+//!
+//! ```
+//! use campion_graph::formats;
+//!
+//! let graph = formats::read_graph("txt", b"# SNAP style\n10 20\n20 30\n")?;
+//! assert_eq!((graph.node_count(), graph.edge_count()), (3, 2));
+//!
+//! let banner = b"%%MatrixMarket matrix coordinate pattern general\n2 2 1\n2 1\n";
+//! assert_eq!(formats::read_graph("txt", banner)?.edge_count(), 1);
+//!
+//! assert!(formats::read_graph("dat", b"10 20\n").is_err());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -23,11 +54,14 @@ use std::io;
 
 use gecode_iris::{Data, Failure};
 
-use crate::{Digraph, EdgeId, GraphError, NodeId};
+use crate::{Digraph, EdgeId, Graph, GraphError, NodeId};
 
 pub mod asn;
 pub mod edge;
+pub mod edge_list;
+pub mod matrix_market;
 pub mod max;
+pub mod metis;
 pub mod min;
 pub mod sp;
 
@@ -35,7 +69,10 @@ pub mod sp;
 const SEPARATORS: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
 
 /// What starts a comment line in the DIMACS formats.
-const COMMENT: char = 'c';
+const DIMACS_COMMENTS: [char; 1] = ['c'];
+
+/// What starts a Matrix Market file.
+const MATRIX_MARKET_BANNER: &[u8] = b"%%MatrixMarket";
 
 /// An instance in any of the DIMACS forms, from [`read`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +96,7 @@ pub enum Instance {
 /// [`Layout`](ReadErrorKind::Layout) error at the line that should have it.
 pub fn read(input: &[u8]) -> Result<Instance, ReadError> {
     let text = String::from_utf8_lossy(input);
-    let first_line = data_lines(&text).next();
+    let first_line = data_lines(&text, &DIMACS_COMMENTS).next();
     match first_line.and_then(|(_, line)| problem_of(line)) {
         Some("edge") => edge::read(input).map(Instance::Edge),
         Some("asn") => asn::read(input).map(Instance::Assignment),
@@ -70,6 +107,35 @@ pub fn read(input: &[u8]) -> Result<Instance, ReadError> {
             line: Some(first_line.map_or(text.split('\n').count(), |(line, _)| line)),
             kind: ReadErrorKind::Layout {
                 message: "expected a `p` line for edge, asn, max, min or sp".to_owned(),
+            },
+        }),
+    }
+}
+
+/// Reads an undirected graph in the layout that the [table](self#graph-layouts)
+/// gives for its content and `suffix`, the file's extension without the dot.
+///
+/// `input` holds the file's bytes, already decompressed. Any weights are
+/// ignored.
+pub fn read_graph(suffix: &str, input: &[u8]) -> Result<Graph, ReadError> {
+    let text = String::from_utf8_lossy(input);
+    let has_problem_line = data_lines(&text, &DIMACS_COMMENTS)
+        .next()
+        .is_some_and(|(_, line)| problem_of(line).is_some());
+    if has_problem_line {
+        return Ok(edge::read(input)?.graph);
+    }
+    if input.starts_with(MATRIX_MARKET_BANNER) {
+        return matrix_market::read(input);
+    }
+    match suffix {
+        "txt" | "edges" | "el" | "tsv" => Ok(edge_list::read(input)?.graph),
+        "graph" | "metis" => Ok(metis::read(input)?.graph),
+        "mtx" => matrix_market::read(input),
+        _ => Err(ReadError {
+            line: None,
+            kind: ReadErrorKind::AmbiguousLayout {
+                suffix: suffix.to_owned(),
             },
         }),
     }
@@ -101,6 +167,9 @@ pub enum ReadErrorKind {
     EdgeCount { declared: usize, found: usize },
     /// The graph refused the file's edges.
     Build(GraphError),
+    /// [`read_graph`] cannot tell the layout of a file with this suffix and
+    /// neither a `p` line nor a Matrix Market banner.
+    AmbiguousLayout { suffix: String },
 }
 
 impl Display for ReadError {
@@ -120,6 +189,10 @@ impl Display for ReadErrorKind {
                 write!(formatter, "the file declares {declared} edges but has {found}")
             }
             Self::Build(error) => write!(formatter, "{error}"),
+            Self::AmbiguousLayout { suffix } => write!(
+                formatter,
+                "cannot tell the layout of a `.{suffix}` file without a `p` line or a Matrix Market banner"
+            ),
         }
     }
 }
@@ -141,6 +214,8 @@ pub enum WriteError {
     NegativeLowerBound { edge: EdgeId },
     /// `edge` does not run from the left side to the right.
     EdgeDirection { edge: EdgeId },
+    /// `edge` is a self-loop, which the format cannot hold.
+    SelfLoop { edge: EdgeId },
     /// The output failed.
     Io(io::Error),
 }
@@ -172,6 +247,7 @@ impl Display for WriteError {
                     edge.index()
                 )
             }
+            Self::SelfLoop { edge } => write!(formatter, "edge {} is a self-loop", edge.index()),
             Self::Io(error) => write!(formatter, "{error}"),
         }
     }
@@ -207,13 +283,21 @@ fn layout_error(failure: Failure) -> ReadError {
     }
 }
 
-/// Returns the lines that are neither blank nor a comment, each with its number,
-/// counted from one, and without its indent.
-fn data_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+/// Returns the lines that are neither blank nor a comment, which starts with
+/// one of `comments`, each with its number, counted from one, and without its
+/// indent.
+fn data_lines<'a>(text: &'a str, comments: &'a [char]) -> impl Iterator<Item = (usize, &'a str)> {
     let numbered = text.split('\n').enumerate();
     numbered
         .map(|(index, line)| (index + 1, line.trim_start_matches(SEPARATORS)))
-        .filter(|(_, line)| !line.is_empty() && !line.starts_with(COMMENT))
+        .filter(move |(_, line)| !line.is_empty() && !line.starts_with(comments))
+}
+
+/// Returns the number of the first line that is neither blank nor a comment,
+/// which starts with one of `comments`.
+fn header_line(input: &[u8], comments: &[char]) -> Option<usize> {
+    let text = String::from_utf8_lossy(input);
+    data_lines(&text, comments).next().map(|(line, _)| line)
 }
 
 /// Returns the number of the data line at `index`, where the `p` line has index
@@ -221,7 +305,7 @@ fn data_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 /// accepted, where each statement of a spec reads one line.
 fn data_line(input: &[u8], index: usize) -> Option<usize> {
     let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
-    data_lines(text).nth(index).map(|(line, _)| line)
+    data_lines(text, &DIMACS_COMMENTS).nth(index).map(|(line, _)| line)
 }
 
 fn at_problem_line(input: &[u8], kind: ReadErrorKind) -> ReadError {

@@ -16,7 +16,10 @@
 //! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
 //! [`MinimumArborescence`]. The runner still needs an
-//! extension to exist, so generated instances use `.dimacs`. Their certificate is the
+//! extension to exist, so generated instances use `.dimacs`. [`EdgeIterator`] also
+//! reads edge lists, Matrix Market and METIS files, choosing the layout by the
+//! [table](crate::formats#graph-layouts) of [`read_graph`](crate::formats::read_graph),
+//! which goes by the extension where the content does not decide. Each certificate is the
 //! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`],
 //! whose certificate is the flow on each edge, [`StoerWagner`], whose certificate is a
 //! flag per node that is true on the side of the cut without the file's first node, and
@@ -27,7 +30,8 @@
 //! degeneracy order, counting nodes from zero, [`GreedyColouring`], whose certificate
 //! holds each node's colour and then the nodes of a clique, counting nodes from zero,
 //! [`EdgeIterator`], whose certificate is the number of triangles that hold each
-//! node, and [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
+//! node, taking an edge list's nodes in ascending order of their ids, and
+//! [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
 //! order and then the nodes of a maximum clique, counting nodes from zero.
 //!
 //! The forest adapters report the forest's weight as the cost. [`HopcroftKarp`] and
@@ -92,7 +96,7 @@ use crate::cut::{self, CutOutcome};
 use crate::cut_tree;
 use crate::flow::{self, FlowOutcome};
 use crate::formats::edge::{self, WeightedGraph};
-use crate::formats::{asn, max, sp};
+use crate::formats::{self, asn, max, sp};
 use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
 use crate::{
@@ -586,7 +590,8 @@ impl Adapter for GreedyColouring {
     }
 }
 
-/// Runs [`triangles::count`], the edge iterator, on `p edge` files.
+/// Runs [`triangles::count`], the edge iterator, on the graph layouts that
+/// [`formats::read_graph`] reads.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct EdgeIterator;
 
@@ -599,8 +604,8 @@ impl Adapter for EdgeIterator {
         solver_info("graph.triangles")
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
-        Ok(edge::read(bytes)?.graph)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
     }
 
     fn digits(&self, _instance: &Graph) -> u32 {

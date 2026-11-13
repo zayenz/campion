@@ -1,0 +1,6 @@
+% The graph of tiny-edge.dimacs without its self-loop, with weights.
+4 4 001
+2 7 2 -3 4 9
+1 7 1 -3 4 1
+
+2 1 1 9

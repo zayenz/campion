@@ -767,6 +767,38 @@ fn chordal_refuses_a_file_of_another_form() {
     assert!(error.starts_with("error: cannot read"), "{error}");
 }
 
+/// Each tiny fixture holds the graph of `tiny-edge.dimacs`, but the METIS files have
+/// no self-loop, which does not change the triangles.
+#[test]
+fn triangles_reads_every_graph_layout() {
+    for name in [
+        "tiny-snap.txt",
+        "tiny-konect.edges",
+        "tiny-general.mtx",
+        "tiny-symmetric.mtx",
+        "tiny.graph",
+        "tiny-weighted.metis",
+    ] {
+        let output = triangles(&fixture(&format!("../campion-graph/tests/fixtures/{name}")), &[]);
+
+        assert_eq!(output.status.code(), Some(0), "{name}");
+        assert_eq!(
+            text(&output.stdout),
+            "status: Optimal\ncost: 1\nassignment: 1 1 0 1\n",
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn triangles_refuses_a_file_whose_layout_it_cannot_tell() {
+    let output = triangles(&fixture("tests/fixtures/edge-list.dat"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.contains("cannot tell the layout of a `.dat` file"), "{error}");
+}
+
 #[test]
 fn arborescence_starts_from_the_first_node_by_default() {
     let output = arborescence(&tiny_arborescence(), &[]);

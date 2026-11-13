@@ -6,6 +6,12 @@ and compares the recorded value with a reference library's. It compares values, 
 edges, because the libraries break ties differently. Every weight is an integer, so
 NetworkX's matching and SciPy's assignment are exact on these instances.
 
+The manifests' files are DIMACS, except for the public graphs, which are edge lists,
+Matrix Market or METIS files that may be compressed as `.gz`, `.xz` or `.zst`. The
+reference readers here decompress them and tell their layout as
+`campion_graph::formats::read_graph` does: a `p` line or a `%%MatrixMarket` banner
+decides, and otherwise the suffix before any compression does.
+
 It then runs `campion graph statistics <file> --json` once on each distinct `p edge`
 instance, and compares the degrees, the histogram, their extremes and mean, the degree
 assortativity, each node's clustering, the average clustering and the transitivity with
@@ -19,7 +25,9 @@ every instance, and NetworkX's general matching takes most of the time, about fi
 minutes on the largest Edmonds instance.
 """
 
+import gzip
 import json
+import lzma
 import math
 import subprocess
 import sys
@@ -44,6 +52,83 @@ CACHE = Path("target/bench-cache")
 
 Edge = tuple[int, int, int]
 
+EDGE_LIST_SUFFIXES = (".txt", ".edges", ".el", ".tsv")
+METIS_SUFFIXES = (".graph", ".metis")
+
+
+def read_text(path: Path) -> str:
+    """Returns the text of a file, decompressed by its last suffix: `.gz`, `.xz` or
+    `.zst`, or none."""
+    data = path.read_bytes()
+    match path.suffix:
+        case ".gz":
+            data = gzip.decompress(data)
+        case ".xz":
+            data = lzma.decompress(data)
+        case ".zst":
+            # The standard library has zstd from Python 3.14.
+            from compression import zstd
+
+            data = zstd.decompress(data)
+    return data.decode()
+
+
+def layout(path: Path, text: str) -> str:
+    """Returns `dimacs`, `matrix market`, `edge list` or `metis` for the file at `path`,
+    whose text is `text`, by the table of `campion_graph::formats`."""
+    if problem_of(text) is not None:
+        return "dimacs"
+    if text.startswith("%%MatrixMarket"):
+        return "matrix market"
+    suffix = path.with_suffix("").suffix if path.suffix in (".gz", ".xz", ".zst") else path.suffix
+    if suffix in EDGE_LIST_SUFFIXES:
+        return "edge list"
+    if suffix in METIS_SUFFIXES:
+        return "metis"
+    if suffix == ".mtx":
+        return "matrix market"
+    raise ValueError(f"cannot tell the layout of {path}")
+
+
+def problem_of(text: str) -> str | None:
+    """Returns the problem that a DIMACS `p` line names, such as `edge`, when a `p` line
+    comes before any other data."""
+    for line in text.splitlines():
+        fields = line.split()
+        if fields and fields[0] != "c":
+            return fields[1] if fields[0] == "p" and len(fields) > 1 else None
+    return None
+
+
+def read_unweighted(path: Path) -> tuple[int, list[tuple[int, int]]]:
+    """Returns the node count and the edges, numbered from one, of a file in any layout.
+    An edge list's ids count in ascending order, and a METIS edge appears from both
+    ends."""
+    text = read_text(path)
+    lines = [line.split() for line in text.splitlines()]
+    match layout(path, text):
+        case "dimacs":
+            nodes, edges, _ = read_dimacs(path)
+            return nodes, [(u, v) for u, v, _ in edges]
+        case "edge list":
+            pairs = [(int(fields[0]), int(fields[1])) for fields in lines if fields and fields[0][0] not in "#%"]
+            file_ids = sorted({file_id for pair in pairs for file_id in pair})
+            node = {file_id: index + 1 for index, file_id in enumerate(file_ids)}
+            return len(file_ids), [(node[u], node[v]) for u, v in pairs]
+        case "matrix market":
+            rows = [fields for fields in lines if fields and not fields[0].startswith("%")]
+            return int(rows[0][0]), [(int(fields[0]), int(fields[1])) for fields in rows[1:]]
+        case "metis":
+            # Blank lines are nodes without neighbours, so only comments are dropped.
+            lines = [fields for fields in lines if not (fields and fields[0].startswith("%"))]
+            header = next(index for index, fields in enumerate(lines) if fields)
+            nodes = int(lines[header][0])
+            has_weights = len(lines[header]) > 2 and int(lines[header][2]) == 1
+            node_lines = lines[header + 1 : header + 1 + nodes]
+            step = 2 if has_weights else 1
+            return nodes, [(u, int(v)) for u, fields in enumerate(node_lines, 1) for v in fields[::step]]
+    raise AssertionError("layout returns one of four layouts")
+
 
 def read_dimacs(path: Path) -> tuple[int, list[Edge], list[tuple[int, str]]]:
     """Returns the node count, the edges as (tail, head, weight) numbered from one, and
@@ -51,7 +136,7 @@ def read_dimacs(path: Path) -> tuple[int, list[Edge], list[tuple[int, str]]]:
     nodes = 0
     edges: list[Edge] = []
     designators: list[tuple[int, str]] = []
-    for line in path.read_text().splitlines():
+    for line in read_text(path).splitlines():
         fields = line.split()
         if not fields or fields[0] == "c":
             continue
@@ -63,15 +148,6 @@ def read_dimacs(path: Path) -> tuple[int, list[Edge], list[tuple[int, str]]]:
         elif fields[0] == "n":
             designators.append((int(fields[1]), fields[2] if len(fields) > 2 else ""))
     return nodes, edges, designators
-
-
-def problem(path: Path) -> str:
-    """Returns the problem that the file's `p` line names, such as `edge`."""
-    for line in path.read_text().splitlines():
-        fields = line.split()
-        if fields and fields[0] == "p":
-            return fields[1]
-    raise ValueError(f"{path} has no p line")
 
 
 def finite(edges: list[Edge]) -> list[Edge]:
@@ -265,10 +341,10 @@ def arborescence(path: Path) -> int:
 
 def unweighted_simple_graph(path: Path) -> Any:
     """Returns the file's graph without self-loops or parallel edges, ignoring weights."""
-    nodes, edges, _ = read_dimacs(path)
+    nodes, edges = read_unweighted(path)
     graph = nx.Graph()
     graph.add_nodes_from(range(1, nodes + 1))
-    graph.add_edges_from((u, v) for u, v, _ in edges if u != v)
+    graph.add_edges_from((u, v) for u, v in edges if u != v)
     return graph
 
 
@@ -436,7 +512,7 @@ def main(binary: str, bench: str) -> int:
             subprocess.run([bench, str(manifest)], check=True, stdout=subprocess.DEVNULL)
         for entry, path in zip(spec["instance"], paths, strict=True):
             mismatches += report(manifest.stem, entry["name"], checks(binary, spec["solver"], path))
-            if problem(path) == "edge":
+            if problem_of(read_text(path)) == "edge":
                 edge_instances.setdefault(path, entry["name"])
     for path, name in edge_instances.items():
         mismatches += report("graph-statistics", name, statistics_checks(binary, path))

@@ -1,0 +1,32 @@
+# A METIS graph: a header, then one line per node that lists its neighbours, or
+# each neighbour followed by the weight of that edge. Iris skips blank lines,
+# but a blank line is a node without neighbours, so campion-graph ends each line
+# after the header with ` ~` before it reads. Trailing blank lines are ignored.
+#
+# Ids are 1-based. The largest node count is 2^28, as in edge.iris. The format
+# code may only ask for edge weights: vertex sizes and weights are refused.
+format metis
+
+comment "%"
+
+let format_code = 0
+sections {
+  "{node_count:0..268435456} {edge_count:0..2147483647}" optional last
+  "{node_count:0..268435456} {edge_count:0..2147483647} {format_code:int}" optional last
+}
+check format_code == 0 || format_code == 1 "only edge weights are supported, not vertex sizes or weights"
+
+if format_code == 1 {
+  repeat node_count {
+    list weighted_neighbours: int until "~"
+    check size(weighted_neighbours) % 2 == 0 "each neighbour needs a weight"
+  }
+} else {
+  repeat node_count {
+    list neighbours: 1..node_count until "~"
+  }
+}
+
+repeat until eof {
+  expect "~"
+}

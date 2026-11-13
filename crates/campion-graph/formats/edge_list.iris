@@ -1,0 +1,14 @@
+# A whitespace edge list in the style of SNAP and KONECT: one edge per line, as
+# two node ids, which are non-negative integers. Further columns, such as a
+# weight or a timestamp, are ignored. campion-graph compacts the ids to dense
+# node indices.
+format edge-list
+
+comment "#" "%"
+
+repeat until eof {
+  sections {
+    "{source:0..} {target:0..}" optional last
+    "{source:0..} {target:0..} {_:rest}" optional last
+  }
+}

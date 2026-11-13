@@ -1,0 +1,7 @@
+# The graph of tiny-edge.dimacs in the SNAP style, with sparse ids.
+# FromNodeId	ToNodeId
+10	20
+20	10
+35	35
+1000	20
+10	1000

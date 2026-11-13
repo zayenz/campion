@@ -141,7 +141,7 @@ enum GraphCommand {
     Colouring(ColouringArgs),
     /// Count the triangles that hold each node of the simple graph underneath a graph
     #[command(after_help = EXIT_CODES)]
-    Triangles(UnweightedArgs),
+    Triangles(GraphFileArgs),
     /// Decide whether a graph is chordal, and find a perfect elimination order and a
     /// maximum clique if it is
     #[command(after_help = EXIT_CODES)]
@@ -362,6 +362,19 @@ struct SccArgs {
 struct UnweightedArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
     /// weights are ignored
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+struct GraphFileArgs {
+    /// The graph file, which may be compressed as `.gz`, `.xz` or `.zst`. A `p` line
+    /// makes it DIMACS `p edge` and a `%%MatrixMarket` banner Matrix Market. Otherwise
+    /// the extension decides: `.txt`, `.edges`, `.el` and `.tsv` are edge lists,
+    /// `.graph` and `.metis` METIS and `.mtx` Matrix Market. Its weights are ignored
     instance: PathBuf,
 
     /// Print the JSON run record instead of a summary
