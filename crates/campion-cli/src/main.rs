@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_clique::Problem;
-use campion_clique::runner::{BruteForce as CliqueBruteForce, MaxClique};
+use campion_clique::runner::{BruteForce as CliqueBruteForce, MaxClique, ProvedMaxClique};
 use campion_core::{Limits, Status};
 use campion_flow::runner::Ssp;
 use campion_graph::degree::{self, AssortativityError};
@@ -562,6 +562,19 @@ struct CliqueSolveArgs {
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
     time_limit: Option<Duration>,
 
+    /// Write the OPB model that the proof refers to, with `--proof`. Node v of the file
+    /// is the variable `x{v-1}`, and the objective is minus the clique size
+    #[arg(long, value_name = "PATH", requires = "proof")]
+    opb: Option<PathBuf>,
+
+    /// Write a VeriPB proof of the result, with `--opb`. A clique of size k appears as
+    /// the objective value -k. A finished solve proves it optimal, concluding
+    /// `BOUNDS -k : id -k`; a stopped one proves only the bounds -n and -k for a graph of
+    /// n nodes. Only branch-and-bound on max-clique writes proofs.
+    /// Both files are removed if the solve fails
+    #[arg(long, value_name = "PATH", requires = "opb")]
+    proof: Option<PathBuf>,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
@@ -770,13 +783,18 @@ fn solve_clique(args: &CliqueSolveArgs) -> ExitCode {
         CliqueProblem::MaxIndependentSet => Problem::MaxIndependentSet,
         CliqueProblem::MinVertexCover => Problem::MinVertexCover,
     };
+    let proof_files = args.opb.clone().zip(args.proof.clone());
     match (args.algorithm, problem) {
+        (CliqueAlgorithm::BruteForce, _) if proof_files.is_some() => Cli::command()
+            .error(ErrorKind::ArgumentConflict, "only branch-and-bound writes proofs")
+            .exit(),
         (CliqueAlgorithm::BruteForce, problem) => {
             solve_with_limits(&CliqueBruteForce { problem }, &args.instance, limits, args.json)
         }
-        (CliqueAlgorithm::BranchAndBound, Problem::MaxClique) => {
-            solve_with_limits(&MaxClique, &args.instance, limits, args.json)
-        }
+        (CliqueAlgorithm::BranchAndBound, Problem::MaxClique) => match proof_files {
+            Some((opb, proof)) => solve_with_limits(&ProvedMaxClique { opb, proof }, &args.instance, limits, args.json),
+            None => solve_with_limits(&MaxClique, &args.instance, limits, args.json),
+        },
         (CliqueAlgorithm::BranchAndBound, Problem::MaxIndependentSet | Problem::MinVertexCover) => Cli::command()
             .error(
                 ErrorKind::ArgumentConflict,

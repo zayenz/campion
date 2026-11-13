@@ -104,3 +104,78 @@ fn a_graph_too_large_for_brute_force_cannot_be_solved() {
         "{error}"
     );
 }
+
+fn output(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+#[test]
+fn proof_options_write_the_model_and_a_proof_of_the_optimum() {
+    let (opb, proof) = (output("clique-two-triangles.opb"), output("clique-two-triangles.pbp"));
+
+    let output = solve(
+        &two_triangles(),
+        &[
+            "--algorithm",
+            "branch-and-bound",
+            "--opb",
+            opb.to_str().unwrap(),
+            "--proof",
+            proof.to_str().unwrap(),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(text(&output.stdout).starts_with("status: Optimal\ncost: 3\n"));
+    assert!(
+        std::fs::read_to_string(&opb)
+            .unwrap()
+            .starts_with("* #variable= 6 #constraint=")
+    );
+    let proof = std::fs::read_to_string(&proof).unwrap();
+    let conclusion = proof.lines().find(|line| line.starts_with("conclusion ")).unwrap();
+    assert!(
+        conclusion.starts_with("conclusion BOUNDS -3 : ") && conclusion.ends_with(" -3 ;"),
+        "{proof}"
+    );
+}
+
+#[test]
+fn only_branch_and_bound_writes_proofs() {
+    let (opb, proof) = (output("clique-brute-force.opb"), output("clique-brute-force.pbp"));
+
+    let output = solve(
+        &two_triangles(),
+        &["--opb", opb.to_str().unwrap(), "--proof", proof.to_str().unwrap()],
+    );
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("only branch-and-bound writes proofs"));
+    assert!(!opb.exists() && !proof.exists());
+}
+
+#[test]
+fn the_model_and_the_proof_need_different_files() {
+    let path = output("clique-same.out");
+    let _ = std::fs::remove_file(&path);
+
+    let output = solve(
+        &two_triangles(),
+        &[
+            "--algorithm",
+            "branch-and-bound",
+            "--opb",
+            path.to_str().unwrap(),
+            "--proof",
+            path.to_str().unwrap(),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert!(
+        text(&output.stderr).contains("need different files"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert!(!path.exists());
+}

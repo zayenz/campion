@@ -187,6 +187,7 @@ dependencies = [
  "campion-clique",
  "campion-core",
  "campion-graph",
+ "campion-proof",
  "campion-runner",
  "campion-testkit",
  "proptest",

@@ -55,6 +55,9 @@
 //! always there, so the outcome is never [`Outcome::Unknown`]. A solve that the initial
 //! bound settles is optimal under any limit, since it visits no search node.
 //!
+//! With the `proof` feature, `proof::solve` runs this solver and logs a VeriPB proof of
+//! each of the steps above.
+//!
 //! # Sources
 //!
 //! - P. Prosser, Exact algorithms for maximum clique: a computational study,
@@ -72,7 +75,8 @@ use std::ops::ControlFlow;
 use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
-use campion_graph::{BitGraph, Graph, InducedSubgraph, NodeId, colouring, degeneracy};
+use campion_graph::colouring::{self, Colouring};
+use campion_graph::{BitGraph, Graph, InducedSubgraph, NodeId, degeneracy};
 
 /// Finds a maximum clique of `graph`, whose self-loops and parallel edges are inert.
 ///
@@ -80,10 +84,21 @@ use campion_graph::{BitGraph, Graph, InducedSubgraph, NodeId, colouring, degener
 /// solve is optimal. A solve that `limits` stop is feasible with the best clique so far
 /// and no bound, as the [module](self#limits) describes.
 pub fn solve(graph: &Graph, limits: Limits) -> Report<i64, Vec<NodeId>> {
+    solve_observed(graph, limits, &mut ())
+}
+
+/// [`solve`], which also tells `observer` each step that a proof must log.
+pub(crate) fn solve_observed(
+    graph: &Graph,
+    limits: Limits,
+    observer: &mut impl SearchObserver,
+) -> Report<i64, Vec<NodeId>> {
     let start = Instant::now();
     let incumbent = colouring::greedy_clique(graph);
-    let colour_count = colouring::dsatur(graph).colour_count as usize;
-    if incumbent.len() == colour_count {
+    observer.incumbent_found(&incumbent);
+    let colouring = colouring::dsatur(graph);
+    if incumbent.len() == colouring.colour_count as usize {
+        observer.settled_by_colouring(&colouring);
         let statistics = Statistics {
             elapsed: start.elapsed(),
             ..Statistics::default()
@@ -94,11 +109,12 @@ pub fn solve(graph: &Graph, limits: Limits) -> Report<i64, Vec<NodeId>> {
         };
     }
 
-    let order = search_order(graph, incumbent.len());
+    let SearchOrder { kept, dropped } = search_order(graph, incumbent.len());
     let InducedSubgraph {
         graph: subgraph,
         originals,
-    } = BitGraph::from(graph).induced(&order);
+    } = BitGraph::from(graph).induced(&kept);
+    observer.search_ordered(&dropped, &originals);
     let mut search = Search {
         graph: &subgraph,
         limits,
@@ -107,6 +123,7 @@ pub fn solve(graph: &Graph, limits: Limits) -> Report<i64, Vec<NodeId>> {
         clique: Vec::new(),
         best_size: incumbent.len(),
         improvement: None,
+        observer,
     };
     let flow = search.expand(all_nodes(subgraph.node_count()));
 
@@ -127,17 +144,68 @@ pub fn solve(graph: &Graph, limits: Limits) -> Report<i64, Vec<NodeId>> {
     Report { outcome, statistics }
 }
 
-/// Returns the nodes that a clique of more than `incumbent_size` nodes could hold, in the
-/// reverse of the degeneracy order.
-fn search_order(graph: &Graph, incumbent_size: usize) -> Vec<NodeId> {
+/// The steps of a solve that a proof must log, in the order the solver takes them.
+///
+/// The nodes of [`incumbent_found`](Self::incumbent_found) are the graph's. The search
+/// works on a renumbered graph, so the nodes of the later steps are positions in the
+/// search order, which [`search_ordered`](Self::search_ordered) maps back.
+pub(crate) trait SearchObserver {
+    /// The greedy clique is the first incumbent.
+    fn incumbent_found(&mut self, clique: &[NodeId]);
+
+    /// The DSATUR colouring uses as many colours as the incumbent has nodes, which proves
+    /// it optimal. No other step follows.
+    fn settled_by_colouring(&mut self, colouring: &Colouring);
+
+    /// The core numbers dropped the nodes `dropped`, in peeling order, and the search
+    /// numbers the rest as `originals` lists them.
+    fn search_ordered(&mut self, dropped: &[NodeId], originals: &[NodeId]);
+
+    /// The search node's clique beats the incumbent.
+    fn improved(&mut self, clique: &[NodeId]);
+
+    /// The colours of `remaining`, the candidates left at the current search node, cannot
+    /// extend its clique beyond the incumbent. `remaining` is in colouring order.
+    fn pruned(&mut self, remaining: &[ColouredNode]);
+
+    /// Every clique that extends `clique` has been searched.
+    fn closed(&mut self, clique: &[NodeId]);
+}
+
+/// Observes nothing, so that a plain solve pays nothing.
+impl SearchObserver for () {
+    fn incumbent_found(&mut self, _clique: &[NodeId]) {}
+    fn settled_by_colouring(&mut self, _colouring: &Colouring) {}
+    fn search_ordered(&mut self, _dropped: &[NodeId], _originals: &[NodeId]) {}
+    fn improved(&mut self, _clique: &[NodeId]) {}
+    fn pruned(&mut self, _remaining: &[ColouredNode]) {}
+    fn closed(&mut self, _clique: &[NodeId]) {}
+}
+
+/// The nodes of a graph split by the core numbers before the search.
+struct SearchOrder {
+    /// The nodes that a clique larger than the incumbent could hold, in the reverse of
+    /// the degeneracy order.
+    kept: Vec<NodeId>,
+    /// The other nodes, in the degeneracy order.
+    dropped: Vec<NodeId>,
+}
+
+/// Splits the nodes of `graph` into those that a clique of more than `incumbent_size`
+/// nodes could hold and the rest.
+fn search_order(graph: &Graph, incumbent_size: usize) -> SearchOrder {
     let cores = degeneracy::core_decomposition(graph);
-    cores
+    // Core numbers never fall along the order, so the dropped nodes are a prefix of it.
+    let dropped_count = cores
         .order
         .iter()
-        .rev()
-        .copied()
-        .filter(|node| cores.core_numbers[node.index()] as usize >= incumbent_size)
-        .collect()
+        .take_while(|node| (cores.core_numbers[node.index()] as usize) < incumbent_size)
+        .count();
+    let (dropped, kept) = cores.order.split_at(dropped_count);
+    SearchOrder {
+        kept: kept.iter().rev().copied().collect(),
+        dropped: dropped.to_vec(),
+    }
 }
 
 fn solution(mut clique: Vec<NodeId>) -> Solution<i64, Vec<NodeId>> {
@@ -148,7 +216,7 @@ fn solution(mut clique: Vec<NodeId>) -> Solution<i64, Vec<NodeId>> {
 
 /// The state of the branch and bound over the renumbered graph, whose node ids are
 /// positions in the search order.
-struct Search<'a> {
+struct Search<'a, O> {
     graph: &'a BitGraph,
     limits: Limits,
     start: Instant,
@@ -160,15 +228,16 @@ struct Search<'a> {
     best_size: usize,
     /// The best clique the search has found, once it beats the greedy clique.
     improvement: Option<Vec<NodeId>>,
+    observer: &'a mut O,
 }
 
 /// A candidate with its colour in the greedy colouring of a search node, counted from 1.
-struct ColouredNode {
-    node: NodeId,
-    colour: usize,
+pub(crate) struct ColouredNode {
+    pub(crate) node: NodeId,
+    pub(crate) colour: usize,
 }
 
-impl Search<'_> {
+impl<O: SearchObserver> Search<'_, O> {
     /// Searches the cliques that extend the current clique with nodes of `candidates`, all
     /// joined to every node of the clique. Breaks once a limit is reached.
     fn expand(&mut self, mut candidates: Vec<u64>) -> ControlFlow<()> {
@@ -180,13 +249,16 @@ impl Search<'_> {
         if self.clique.len() > self.best_size {
             self.best_size = self.clique.len();
             self.improvement = Some(self.clique.clone());
+            self.observer.improved(&self.clique);
         }
 
-        for ColouredNode { node, colour } in self.colour_classes(&candidates).into_iter().rev() {
+        let classes = self.colour_classes(&candidates);
+        for (position, &ColouredNode { node, colour }) in classes.iter().enumerate().rev() {
             // Colour-bound prune: this candidate and those still to come use at most
             // `colour` colours, so they cannot extend the clique beyond the best size.
             if self.clique.len() + colour <= self.best_size {
-                return ControlFlow::Continue(());
+                self.observer.pruned(&classes[..=position]);
+                break;
             }
             let mut next = candidates.clone();
             self.graph.retain_neighbours(node, &mut next);
@@ -197,6 +269,7 @@ impl Search<'_> {
             // the later branches exclude it.
             remove(&mut candidates, node);
         }
+        self.observer.closed(&self.clique);
         ControlFlow::Continue(())
     }
 

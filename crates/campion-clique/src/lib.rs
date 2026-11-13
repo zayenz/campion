@@ -28,6 +28,8 @@
 //!   colouring bounds over bitsets.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //! - `generators` holds the seeded G(n, p) generator, behind the `generators` feature.
+//! - `proof` runs the maximum clique solver and writes a VeriPB proof of its result,
+//!   behind the `proof` feature.
 //!
 //! Unlike the polynomial graph algorithms, the solvers honour
 //! [`Limits`](campion_core::Limits). The `runner` feature adds the `campion-runner`
@@ -38,6 +40,8 @@ pub mod brute_force;
 pub mod generators;
 pub mod max_clique;
 pub mod model;
+#[cfg(feature = "proof")]
+pub mod proof;
 #[cfg(feature = "runner")]
 pub mod runner;
 

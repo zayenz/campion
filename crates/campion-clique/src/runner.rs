@@ -14,7 +14,8 @@
 //! ```
 //!
 //! [`BruteForce`] runs the oracle on any of the three problems, and [`MaxClique`] runs
-//! [`max_clique::solve`].
+//! [`max_clique::solve`]. With the `proof` feature, `ProvedMaxClique` runs
+//! `proof::solve` and writes the OPB model and the VeriPB proof to two files.
 //!
 //! The adapters read DIMACS `p edge` files, whatever the file's extension, and ignore the
 //! edges' costs. The runner still needs an extension to exist, so generated instances use
@@ -28,6 +29,12 @@
 //! refuses is an error, which the runner reports as a failed solve.
 
 use std::collections::BTreeMap;
+#[cfg(feature = "proof")]
+use std::fs::{self, File};
+#[cfg(feature = "proof")]
+use std::io::BufWriter;
+#[cfg(feature = "proof")]
+use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Outcome, Report, Solution};
 use campion_graph::NodeId;
@@ -99,6 +106,84 @@ impl Adapter for MaxClique {
     fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
         Ok(with_node_indices(max_clique::solve(&file.graph, limits)))
     }
+}
+
+/// Runs [`proof::solve`](crate::proof::solve) on `p edge` files for
+/// [`Problem::MaxClique`], and writes the OPB model to `opb` and the VeriPB proof to
+/// `proof`. Its solver id is that of [`MaxClique`], which runs the same solve.
+///
+/// The two paths must name different files. They are created only after the instance
+/// has been read, and if the solve then fails, the adapter removes the files it
+/// created, since they hold no proof. Destinations it never created are left
+/// untouched.
+#[cfg(feature = "proof")]
+#[derive(Debug, Clone)]
+pub struct ProvedMaxClique {
+    pub opb: PathBuf,
+    pub proof: PathBuf,
+}
+
+#[cfg(feature = "proof")]
+impl Adapter for ProvedMaxClique {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        MaxClique.solver()
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        if same_destination(&self.opb, &self.proof) {
+            return Err(format!(
+                "the model and the proof need different files, not {}",
+                self.opb.display()
+            )
+            .into());
+        }
+        let opb = create(&self.opb)?;
+        let proof = create(&self.proof).inspect_err(|_| remove(&[&self.opb]))?;
+        let instance = Instance::new(&file.graph, Problem::MaxClique);
+        crate::proof::solve(&instance, limits, opb, proof)
+            .map(with_node_indices)
+            .map_err(|error| {
+                remove(&[&self.opb, &self.proof]);
+                error.into()
+            })
+    }
+}
+
+#[cfg(feature = "proof")]
+fn create(path: &Path) -> Result<BufWriter<File>, String> {
+    File::create(path)
+        .map(BufWriter::new)
+        .map_err(|error| format!("cannot create {}: {error}", path.display()))
+}
+
+#[cfg(feature = "proof")]
+fn remove(paths: &[&Path]) {
+    for path in paths {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Returns whether two paths name the same file: equal as written, or, when both
+/// exist, after resolving links and relative parts.
+#[cfg(feature = "proof")]
+fn same_destination(first: &Path, second: &Path) -> bool {
+    first == second
+        || matches!(
+            (fs::canonicalize(first), fs::canonicalize(second)),
+            (Ok(first), Ok(second)) if first == second
+        )
 }
 
 fn solver_info(id: &str, problem: Problem) -> SolverInfo {

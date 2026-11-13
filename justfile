@@ -72,9 +72,9 @@ pbqp-llvm-corpus spec="benchmarks/pbqp-llvm-corpus.toml":
     cargo build --release --locked -p campion-cli
     uv run --script benchmarks/pbqp_llvm_corpus.py target/release/campion {{ spec }}
 
-# Install the pinned VeriPB and run the tier-2 proof tests of campion-proof and campion-pbqp.
+# Install the pinned VeriPB and run the tier-2 proof tests of campion-proof, campion-pbqp and campion-clique.
 veripb: veripb-tool
-    VERIPB={{ veripb }} cargo test --locked -p campion-proof -p campion-pbqp --test veripb -- --ignored
+    VERIPB={{ veripb }} cargo test --locked -p campion-proof -p campion-pbqp -p campion-clique --test veripb -- --ignored
 
 # Build the Python extension in place and check the Python package.
 python: python-env

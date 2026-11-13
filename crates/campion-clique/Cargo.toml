@@ -12,16 +12,18 @@ publish = false
 
 [features]
 generators = []
+proof = ["dep:campion-proof"]
 runner = ["dep:campion-runner", "campion-graph/formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
+campion-proof = { path = "../campion-proof", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
 
 [dev-dependencies]
-# Turns on `generators` and `runner` for every test run, so that `just rust`
-# covers them.
-campion-clique = { path = ".", features = ["generators", "runner"] }
+# Turns on `generators`, `proof` and `runner` for every test run, so that
+# `just rust` covers them.
+campion-clique = { path = ".", features = ["generators", "proof", "runner"] }
 campion-testkit = { path = "../campion-testkit" }
 proptest = "1"
