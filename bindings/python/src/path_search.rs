@@ -10,14 +10,16 @@ use campion_graph::{EdgeId, NodeId};
 use campion_path_search as solvers;
 use campion_path_search::all_pairs::{self, AllPairsError};
 use campion_path_search::contraction_hierarchy::{QueryWorkspace, UnknownNode};
+use campion_path_search::min_mean_cycle::MinMeanCycleOutcome;
+use campion_path_search::min_ratio_cycle::MinRatioCycleOutcome;
 use campion_path_search::single_source::{self, Instance};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyMemoryError, PyTypeError};
 use pyo3::prelude::*;
 
 use crate::graph::{
-    ArrayElement, Costs, Digraph, Network, check_one_dimension, edge_array, native_buffer, numpy_array, read_costs,
-    read_u32, value_error,
+    ArrayElement, Costs, Digraph, Network, check_one_dimension, edge_array, native_buffer, node_array, numpy_array,
+    read_costs, read_u32, value_error,
 };
 
 /// A cost type that a path solve takes from Python and gives back.
@@ -341,11 +343,14 @@ struct ContractionHierarchy {
     workspace: Mutex<QueryWorkspace>,
 }
 
-/// Reads the weights of a contraction hierarchy, which takes `int64` only.
-fn read_int64_weights(values: &Bound<'_, PyAny>) -> PyResult<Vec<i64>> {
+/// Reads the `name` values of a solver that takes `int64` only, such as a contraction
+/// hierarchy's weights.
+fn read_int64(values: &Bound<'_, PyAny>, solver: &str, name: &str) -> PyResult<Vec<i64>> {
     check_one_dimension(values)?;
     let buffer = native_buffer::<i64>(values).ok_or_else(|| {
-        PyTypeError::new_err("a contraction hierarchy takes weights of dtype int64, in the machine's byte order")
+        PyTypeError::new_err(format!(
+            "{solver} takes {name} of dtype int64, in the machine's byte order"
+        ))
     })?;
     buffer.to_vec(values.py())
 }
@@ -368,7 +373,7 @@ impl ContractionHierarchy {
     /// Builds the hierarchy without the GIL.
     #[new]
     fn new(py: Python<'_>, graph: &Digraph, weights: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let weights = read_int64_weights(weights)?;
+        let weights = read_int64(weights, "a contraction hierarchy", "weights")?;
         let hierarchy = py
             .detach(|| solvers::contraction_hierarchy::ContractionHierarchy::build(&graph.0, &weights))
             .map_err(value_error)?;
@@ -414,11 +419,118 @@ impl ContractionHierarchy {
     }
 }
 
+/// A cycle of least mean: `mean`, a `Fraction`, is its `weight` over its number of `arcs`,
+/// it runs from `start` back to it along `edges`, and `potentials` holds each node's
+/// potential, which proves that no cycle has a lower mean.
+#[pyclass(frozen, get_all, module = "campion.path_search")]
+struct MeanCycle {
+    mean: Py<PyAny>,
+    weight: i64,
+    arcs: u32,
+    start: usize,
+    edges: Py<PyAny>,
+    potentials: Py<PyAny>,
+}
+
+impl MeanCycle {
+    fn new(py: Python<'_>, found: &solvers::min_mean_cycle::MeanCycle) -> PyResult<Self> {
+        let (weight, arcs) = (found.mean.weight(), found.mean.arcs());
+        Ok(Self {
+            mean: fraction(py, weight, i64::from(arcs))?,
+            weight,
+            arcs,
+            start: found.cycle.start.index(),
+            edges: edge_array(py, &found.cycle.edges)?,
+            potentials: numpy_array(py, found.potentials.iter().copied())?,
+        })
+    }
+}
+
+/// A cycle of least ratio: `ratio`, a `Fraction`, is its `weight` over its `time`, it runs
+/// from `start` back to it along `edges`, and `potentials` holds each node's potential,
+/// which proves that no cycle has a lower ratio.
+#[pyclass(frozen, get_all, module = "campion.path_search")]
+struct RatioCycle {
+    ratio: Py<PyAny>,
+    weight: i64,
+    time: i64,
+    start: usize,
+    edges: Py<PyAny>,
+    potentials: Py<PyAny>,
+}
+
+impl RatioCycle {
+    fn new(py: Python<'_>, found: &solvers::min_ratio_cycle::RatioCycle) -> PyResult<Self> {
+        let (weight, time) = (found.ratio.weight(), found.ratio.time());
+        Ok(Self {
+            ratio: fraction(py, weight, time)?,
+            weight,
+            time,
+            start: found.cycle.start.index(),
+            edges: edge_array(py, &found.cycle.edges)?,
+            potentials: numpy_array(py, found.potentials.iter().copied())?,
+        })
+    }
+}
+
+/// A topological order of a digraph's nodes, which shows that its edges of finite weight
+/// close no cycle.
+#[pyclass(frozen, get_all, module = "campion.path_search")]
+struct TopologicalOrder {
+    nodes: Py<PyAny>,
+}
+
+impl TopologicalOrder {
+    fn new(py: Python<'_>, order: &[NodeId]) -> PyResult<Self> {
+        Ok(Self {
+            nodes: node_array(py, order)?,
+        })
+    }
+}
+
+/// Returns `numerator / denominator` as a Python `fractions.Fraction`.
+fn fraction(py: Python<'_>, numerator: i64, denominator: i64) -> PyResult<Py<PyAny>> {
+    let fraction = py
+        .import("fractions")?
+        .getattr("Fraction")?
+        .call1((numerator, denominator))?;
+    Ok(fraction.unbind())
+}
+
+/// Finds a cycle of least mean by Howard's policy iteration without the GIL.
+#[pyfunction]
+fn min_mean_cycle(py: Python<'_>, graph: &Digraph, weights: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let weights = read_int64(weights, "the minimum mean cycle", "weights")?;
+    let instance = solvers::min_mean_cycle::Instance::new(&graph.0, &weights).map_err(value_error)?;
+    match py.detach(|| solvers::min_mean_cycle::solve(&instance)) {
+        MinMeanCycleOutcome::Optimal(found) => MeanCycle::new(py, &found)?.into_py_any(py),
+        MinMeanCycleOutcome::Infeasible { order } => TopologicalOrder::new(py, &order)?.into_py_any(py),
+    }
+}
+
+/// Finds a cycle of least ratio by Howard's policy iteration without the GIL.
+#[pyfunction]
+fn min_ratio_cycle(
+    py: Python<'_>,
+    graph: &Digraph,
+    weights: &Bound<'_, PyAny>,
+    times: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let weights = read_int64(weights, "the minimum ratio cycle", "weights")?;
+    let times = read_int64(times, "the minimum ratio cycle", "times")?;
+    let instance = solvers::min_ratio_cycle::Instance::new(&graph.0, &weights, &times).map_err(value_error)?;
+    match py.detach(|| solvers::min_ratio_cycle::solve(&instance)) {
+        MinRatioCycleOutcome::Optimal(found) => RatioCycle::new(py, &found)?.into_py_any(py),
+        MinRatioCycleOutcome::Infeasible { order } => TopologicalOrder::new(py, &order)?.into_py_any(py),
+    }
+}
+
 #[pymodule(gil_used = false)]
 pub mod path_search {
     #[pymodule_export]
     use super::{
-        AllPairsShortestPaths, ContractionHierarchy, Cycle, LongestPaths, NegativeCycle, Route, ShortestPaths,
-        bellman_ford, dag_longest_paths, dag_shortest_paths, dijkstra, floyd_warshall, johnson,
+        AllPairsShortestPaths, ContractionHierarchy, Cycle, LongestPaths, MeanCycle, NegativeCycle, RatioCycle, Route,
+        ShortestPaths, TopologicalOrder, bellman_ford, dag_longest_paths, dag_shortest_paths, dijkstra, floyd_warshall,
+        johnson, min_mean_cycle, min_ratio_cycle,
     };
 }

@@ -170,7 +170,7 @@ pub(crate) fn edge_array(py: Python<'_>, edges: &[EdgeId]) -> PyResult<Py<PyAny>
     id_array(py, edges.iter().map(|edge| edge.index()))
 }
 
-fn node_array(py: Python<'_>, nodes: &[NodeId]) -> PyResult<Py<PyAny>> {
+pub(crate) fn node_array(py: Python<'_>, nodes: &[NodeId]) -> PyResult<Py<PyAny>> {
     id_array(py, nodes.iter().map(|node| node.index()))
 }
 

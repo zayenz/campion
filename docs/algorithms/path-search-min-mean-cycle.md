@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_path_search::min_mean_cycle`, reached through the
 facade as `campion::path_search::min_mean_cycle`, and its id in run records is
-`path-search.min_mean_cycle`. Python and C++ do not reach it yet.
+`path-search.min_mean_cycle`. Python reaches it as `campion.path_search.min_mean_cycle`, and
+C++ does not reach it yet.
 
 ## What it does
 
@@ -158,6 +159,38 @@ match solve(&instance) {
     }
 }
 ```
+
+## Python
+
+`campion.path_search.min_mean_cycle` takes a `campion.graph.Digraph` and a weight per edge.
+This is the instance of the Rust example, and then the chain of the module's example:
+
+```python
+from campion import graph, path_search
+
+# Nodes 0 and 1 form a cycle of mean 3 / 2, and node 2 a self-loop of mean 2.
+digraph = graph.Digraph(3, [0, 1, 1, 2], [1, 0, 2, 2])
+
+found = path_search.min_mean_cycle(digraph, [1, 2, 0, 2])
+print(found.mean, found.start, found.edges, found.potentials)
+
+chain = graph.Digraph(3, [0, 1], [1, 2])
+print(path_search.min_mean_cycle(chain, [1, 2]).nodes)
+```
+
+```text
+3/2 0 [0 1] [ 0 -1 -4]
+[0 1 2]
+```
+
+Weights must be `int64` in the machine's byte order, and nothing is cast implicitly, so a
+list of integers works and floats raise `TypeError`, as does a `Graph`. `graph.INF` makes an
+edge absent. A `MeanCycle` holds the mean as a `fractions.Fraction`, the cycle's own
+`weight` and `arcs`, its `start` and `edges` in cycle order, and the `potentials` of the
+[certificate](#checking-a-result), all as in Rust: the arrays are read-only `int64`. A
+digraph with no cycle gives a `TopologicalOrder` whose `nodes` are the order. Python has no
+checker, so to check a result, use the Rust one. Everything that Rust refuses raises
+`ValueError`. The solve releases the GIL and runs to completion.
 
 ## Measured results
 

@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_path_search::min_ratio_cycle`, reached through the
 facade as `campion::path_search::min_ratio_cycle`, and its id in run records is
-`path-search.min_ratio_cycle`. Python and C++ do not reach it yet.
+`path-search.min_ratio_cycle`. Python reaches it as `campion.path_search.min_ratio_cycle`, and
+C++ does not reach it yet.
 
 ## What it does
 
@@ -177,6 +178,33 @@ match solve(&instance) {
     }
 }
 ```
+
+## Python
+
+`campion.path_search.min_ratio_cycle` takes a `campion.graph.Digraph`, a weight per edge and
+a time per edge. This is the instance of the Rust example:
+
+```python
+from campion import graph, path_search
+
+# Nodes 0 and 1 form a cycle of weight 3 over time 4, and node 2 a self-loop of weight 2
+# over time 1.
+digraph = graph.Digraph(3, [0, 1, 1, 2], [1, 0, 2, 2])
+
+found = path_search.min_ratio_cycle(digraph, [1, 2, 0, 2], [3, 1, 0, 1])
+print(found.ratio, found.start, found.edges, found.potentials)
+```
+
+```text
+3/4 0 [0 1] [ 0 -5 -5]
+```
+
+Weights and times are taken as on the [minimum mean cycle's
+page](path-search-min-mean-cycle.md#python), `int64` only. A `RatioCycle` holds the ratio as
+a `fractions.Fraction`, the cycle's own `weight` and `time`, its `start` and `edges`, and the
+`potentials` of the [certificate](#checking-a-result), as in Rust. A digraph with no cycle
+gives a `TopologicalOrder`. Everything that Rust refuses raises `ValueError`, a cycle of zero
+total time included, with the message that the command line prints.
 
 ## Measured results
 

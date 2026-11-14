@@ -424,6 +424,7 @@ fn the_min_ratio_cycle_records_the_ratio_to_six_digits() {
     assert_eq!(record["solver"]["id"], "path-search.min_ratio_cycle");
     assert_eq!(record["costs"]["digits"], 6);
     assert_eq!(record["solution"]["cost"], 666_667);
+    assert_eq!(record["solution"]["certificate"], json!([0, 1]));
 }
 
 #[test]

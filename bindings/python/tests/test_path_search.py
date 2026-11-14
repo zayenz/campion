@@ -1,5 +1,6 @@
 import math
 import threading
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,38 @@ def read_fixture(name: str, dtype: Any = np.int64) -> tuple[graph.Digraph, np.nd
                 targets.append(int(target) - 1)
                 weights.append(int(weight))
     return graph.Digraph(node_count, sources, targets), np.array(weights, dtype=dtype)
+
+
+def read_arcs(name: str) -> tuple[int, np.ndarray]:
+    """Reads a DIMACS `p sp` or `p ratio` fixture as its node count and one row per
+    arc: its source and target, counting from 0, its weight and, for `p ratio`, its
+    time."""
+    node_count = 0
+    arcs = []
+    for line in (FIXTURES / f"{name}.dimacs").read_text().splitlines():
+        match line.split():
+            case ["p", _, nodes, _]:
+                node_count = int(nodes)
+            case ["a", source, target, *values]:
+                arcs.append([int(source) - 1, int(target) - 1, *map(int, values)])
+    return node_count, np.array(arcs, dtype=np.int64)
+
+
+def assert_potentials_prove(potentials: np.ndarray, arcs: np.ndarray, weight: int, time: int) -> None:
+    """Asserts that every arc from u to v of weight w and time t, one if `arcs` has no
+    times, has d[v] <= d[u] + time * w - weight * t, so that no cycle has a lower
+    ratio than weight / time."""
+    times = arcs[:, 3] if arcs.shape[1] > 3 else 1
+    reduced = potentials[arcs[:, 0]] + time * arcs[:, 2] - weight * times - potentials[arcs[:, 1]]
+    assert (reduced >= 0).all()
+
+
+def assert_topological(order: np.ndarray, node_count: int, arcs: np.ndarray) -> None:
+    """Asserts that `order` holds every node once, with every arc from an earlier node
+    to a later one."""
+    assert sorted(order.tolist()) == list(range(node_count))
+    position = np.argsort(order)
+    assert (position[arcs[:, 0]] < position[arcs[:, 1]]).all()
 
 
 def with_infinity(values: list[Any], infinity: Any) -> list[Any]:
@@ -127,6 +160,78 @@ def test_all_pairs_solve_the_cli_fixture(solve: Any, dtype: Any, infinity: Any):
     expected = [[0, -1, 1, INF], [INF, 0, INF, INF], [INF, -2, 0, INF], [1, 0, 2, 0]]
     assert paths.distances.tolist() == [with_infinity(row, infinity) for row in expected]
     assert paths.parents.tolist() == [[-1, 2, 1, -1], [-1, -1, -1, -1], [-1, 2, -1, -1], [3, 2, 1, -1]]
+
+
+@pytest.mark.parametrize(
+    ("name", "mean", "start", "edges"),
+    [("negative-cycle-sp", Fraction(-1, 2), 1, [1, 2]), ("tiny-sp", Fraction(1), 0, [0, 3, 4])],
+)
+def test_min_mean_cycle_solves_the_cli_fixture(name: str, mean: Fraction, start: int, edges: list[int]):
+    digraph, weights = read_fixture(name)
+    _, arcs = read_arcs(name)
+
+    found = path_search.min_mean_cycle(digraph, weights)
+
+    assert isinstance(found, path_search.MeanCycle)
+    assert found.mean == mean
+    assert found.weight == weights[found.edges].sum()
+    assert found.arcs == len(edges)
+    assert (found.start, found.edges.tolist()) == (start, edges)
+    assert_potentials_prove(found.potentials, arcs, found.weight, found.arcs)
+
+
+def test_min_ratio_cycle_solves_the_cli_fixture():
+    node_count, arcs = read_arcs("tiny-ratio")
+    digraph = graph.Digraph(node_count, arcs[:, 0], arcs[:, 1])
+
+    found = path_search.min_ratio_cycle(digraph, arcs[:, 2], arcs[:, 3])
+
+    assert isinstance(found, path_search.RatioCycle)
+    assert found.ratio == Fraction(2, 3)
+    assert (found.weight, found.time) == (2, 3)
+    assert (found.start, found.edges.tolist()) == (0, [0, 1])
+    assert_potentials_prove(found.potentials, arcs, found.weight, found.time)
+
+
+def test_min_mean_cycle_orders_an_acyclic_digraph():
+    dag, weights = read_fixture("dag-sp")
+    node_count, arcs = read_arcs("dag-sp")
+
+    found = path_search.min_mean_cycle(dag, weights)
+
+    assert isinstance(found, path_search.TopologicalOrder)
+    assert_topological(found.nodes, node_count, arcs)
+
+
+def test_min_ratio_cycle_orders_an_acyclic_digraph():
+    node_count, arcs = read_arcs("dag-ratio")
+    dag = graph.Digraph(node_count, arcs[:, 0], arcs[:, 1])
+
+    found = path_search.min_ratio_cycle(dag, arcs[:, 2], arcs[:, 3])
+
+    assert isinstance(found, path_search.TopologicalOrder)
+    assert_topological(found.nodes, node_count, arcs)
+
+
+def test_min_ratio_cycle_refuses_a_cycle_of_zero_total_time():
+    node_count, arcs = read_arcs("zero-time-ratio")
+    digraph = graph.Digraph(node_count, arcs[:, 0], arcs[:, 1])
+
+    with pytest.raises(ValueError, match="a cycle of 2 edges through node 1 takes zero total time"):
+        path_search.min_ratio_cycle(digraph, arcs[:, 2], arcs[:, 3])
+
+
+@pytest.mark.parametrize(
+    "solve",
+    [path_search.min_mean_cycle, lambda graph, weights: path_search.min_ratio_cycle(graph, weights, [1])],
+)
+def test_cycle_solvers_take_a_digraph_and_int64_weights_only(solve: Any):
+    loop = graph.Digraph(1, [0], [0])
+
+    with pytest.raises(TypeError):
+        solve(loop, [1.0])
+    with pytest.raises(TypeError):
+        solve(graph.Graph(1, [0], [0]), [1])
 
 
 def test_hierarchy_answers_the_cli_queries():
