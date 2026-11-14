@@ -10,10 +10,13 @@ the user in plain language.
 ## Project context
 
 Campion is a Rust library for combinatorial algorithms and solvers, with
-Python and C++ bindings. The workspace is still a skeleton: `campion-core`,
-`campion-python` and `campion-ffi` hold placeholder APIs. The agreed structure
-is in `docs/architecture.md`, with its decisions in `docs/adr/`; follow it when
-adding crates. The PBQP solver plan is the zdev area `.zdev/pbqp`.
+Python and C++ bindings. The workspace holds `campion-core`, the foundation
+crates `campion-graph` and `campion-proof`, one crate per problem family (such
+as `campion-pbqp`, `campion-path-search` and `campion-flow`), the
+`campion-runner`, `campion-cli` and `campion-bench` tools, the `campion` facade
+and the bindings; `docs/architecture.md` lists them all. Its decisions are in
+`docs/adr/`; follow both when adding crates. `algorithms.toml` records each
+solver's maturity. Run `zdev status` to see the zdev areas and their plans.
 
 - `campion-python` builds the `campion._campion` extension with PyO3 and
   maturin from `bindings/python`. The typed Python package lives in

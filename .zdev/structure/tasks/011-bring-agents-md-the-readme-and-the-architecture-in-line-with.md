@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-011"
 key = "docs-refresh"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -25,11 +25,20 @@ blocked_by = []
 
 ## Done when
 
-- [ ] `AGENTS.md` describes the current crates and points to `zdev status` for the areas instead of naming one plan.
-- [ ] Every crate under `crates/` and `bindings/` appears in the architecture's crate table and repository layout, and no existing crate is marked planned.
-- [ ] The architecture's Follow-ups and Build order sections state nothing as future that `git log` shows as done.
-- [ ] A new `docs/algorithms/README.md` indexes every page by family, and the README links to it instead of listing preview algorithms by hand.
+- [x] `AGENTS.md` describes the current crates and points to `zdev status` for the areas instead of naming one plan.
+- [x] Every crate under `crates/` and `bindings/` appears in the architecture's crate table and repository layout, and no existing crate is marked planned.
+- [x] The architecture's Follow-ups and Build order sections state nothing as future that `git log` shows as done.
+- [x] A new `docs/algorithms/README.md` indexes every page by family, and the README links to it instead of listing preview algorithms by hand.
 
 ## Validation
 
 - Run `git diff --check`.
+
+## Result
+
+Brought AGENTS.md, README.md and docs/architecture.md in line with the crates that now exist, removed the stale follow-ups, and added docs/algorithms/README.md indexing all 49 algorithm pages by family
+
+Validation:
+
+- git diff --check exited 0
+- Independent verification passed against snapshot Wb5e7ccc80d788602

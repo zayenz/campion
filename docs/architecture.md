@@ -53,12 +53,12 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-proof` | foundation | VeriPB proof logging | yes |
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
-| `campion-flow` | family | Minimum-cost flow, transportation and b-matching (planned) | yes |
+| `campion-flow` | family | Minimum-cost flow, transportation and b-matching | yes |
 | `campion-network` | family | Network analysis: distances, centrality, communities (planned) | yes |
-| `campion-project-scheduling` | family | CPM, temporal networks and RCPSP (planned) | yes |
-| `campion-machine-scheduling` | family | Single-machine, parallel-machine and fixed-interval scheduling (planned) | yes |
+| `campion-project-scheduling` | family | CPM, temporal networks and RCPSP | yes |
+| `campion-machine-scheduling` | family | Single-machine, parallel-machine and fixed-interval scheduling | yes |
 | `campion-shop-scheduling` | family | Flow, job and open shops (planned) | yes |
-| `campion-stable-matching` | family | Stable marriage, hospitals/residents and roommates (planned) | yes |
+| `campion-stable-matching` | family | Stable marriage, hospitals/residents and roommates | yes |
 | `campion-clique` | family | Maximum clique, independent set and vertex cover | yes |
 | `campion-clustering` | family | k-means clustering; k-medoids, k-center, DBSCAN and hierarchical linkage (planned) | yes |
 | `campion` | facade | Re-exports each family as `campion::<family>` behind a Cargo feature | yes |
@@ -394,6 +394,10 @@ crates/
   campion-pbqp/
     formats/            Iris reader specs
   campion-path-search/
+  campion-flow/
+  campion-project-scheduling/
+  campion-machine-scheduling/
+  campion-stable-matching/
   campion-clique/
   campion-clustering/
   campion/              facade
@@ -404,7 +408,7 @@ crates/
 bindings/
   python/               crate campion-python and package campion
   cpp/                  crate campion-ffi, generated headers, CMake package
-benchmarks/             instance manifests and recorded results
+benchmarks/             instance manifests (results stay out of git)
 docs/
   architecture.md
   adr/
@@ -417,6 +421,8 @@ the Diplomat header check, the CMake and ctest build, `maturin develop` and
 pytest, and a wheel built from the sdist all work.
 
 ## Build order
+
+Steps 1 to 3 are done; step 4 continues in the `pbqp` area.
 
 1. A thin slice: `campion-core`, `campion-pbqp` with its brute-force solver,
    Iris reading, `campion-testkit`, `campion-runner` and `campion-cli`. The
@@ -437,10 +443,5 @@ zdev areas, alongside step 4. PBQP added `campion-proof` for its proof logging.
 - `main` keeps a linear history. Branches are rebased onto `main` before they
   land, and already-published branches are updated with
   `git push --force-with-lease`.
-- Campion uses zdev for briefs and tasks. Once the workspace skeleton is on
-  `main`, a `structure` area takes the build-order tasks above.
-
-## Follow-ups
-
-- The skeleton's CMake project builds from source through Corrosion. The
-  prebuilt `find_package(Campion)` archive is still to be built.
+- Campion uses zdev for briefs and tasks. The `structure` area took the
+  build-order steps above and now holds work shared between families.

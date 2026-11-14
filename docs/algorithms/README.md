@@ -1,0 +1,69 @@
+# Algorithm pages
+
+One page per algorithm, grouped by family. Each page states its maturity;
+`algorithms.toml` is the registry.
+
+## PBQP
+
+- [PBQP brute-force solver](pbqp-brute-force.md)
+- [PBQP branch and bound with dom/wdeg and EDAC](pbqp-dfs-bab-wdeg-edac.md)
+- [PBQP depth-first branch and bound](pbqp-dfs-bab.md)
+- [PBQP RN heuristic](pbqp-rn-heuristic.md)
+
+## Graphs
+
+- [Minimum arborescence](graph-arborescence.md)
+- [Minimum-cost assignment](graph-assignment.md)
+- [Chordal recognition](graph-chordal.md)
+- [Gusfield cut tree, disjoint paths and vertex connectivity](graph-cut-tree.md)
+- [Core decomposition and degeneracy](graph-degeneracy.md)
+- [Dinic maximum flow and minimum s-t cuts](graph-dinic.md)
+- [Greedy colouring](graph-dsatur.md)
+- [Edmonds' maximum matching on general graphs](graph-edmonds.md)
+- [Filter-Kruskal's minimum spanning forest](graph-filter-kruskal.md)
+- [Hopcroft-Karp maximum bipartite matching](graph-hopcroft-karp.md)
+- [k-truss decomposition](graph-k-truss.md)
+- [Kruskal's minimum spanning forest](graph-kruskal.md)
+- [Prim's minimum spanning forest](graph-prim.md)
+- [Strongly connected components](graph-scc.md)
+- [Stoer-Wagner global minimum cut](graph-stoer-wagner.md)
+- [Min-fill and min-degree tree decompositions](graph-tree-decomposition.md)
+- [Triangles, clustering and transitivity](graph-triangles.md)
+- [Weighted matching on general graphs](graph-weighted-blossom.md)
+
+## Path search
+
+- [A* search](path-search-astar.md)
+- [Bellman-Ford shortest paths](path-search-bellman-ford.md)
+- [Bidirectional Dijkstra](path-search-bidirectional.md)
+- [Contraction hierarchies](path-search-contraction-hierarchy.md)
+- [Shortest and longest paths in DAGs](path-search-dag-paths.md)
+- [Dijkstra's shortest paths](path-search-dijkstra.md)
+- [Floyd-Warshall all-pairs shortest paths](path-search-floyd-warshall.md)
+- [Johnson all-pairs shortest paths](path-search-johnson.md)
+- [Minimum mean cycle](path-search-min-mean-cycle.md)
+- [Minimum ratio cycle](path-search-min-ratio-cycle.md)
+
+## Minimum-cost flow
+
+- [Chinese postman](flow-chinese-postman.md)
+- [Network simplex](flow-network-simplex.md)
+- [Successive shortest paths](flow-ssp.md)
+
+## Project scheduling
+
+- [The critical path method](project-cpm.md)
+- [Simple temporal networks](project-stn.md)
+
+## Stable matching
+
+- [Gale-Shapley](stable-matching-gale-shapley.md)
+- [Optimal stable marriage](stable-matching-optimal.md)
+- [Stable roommates](stable-matching-roommates.md)
+
+## Clustering
+
+- [Brute force for k-means](clustering-brute-force.md)
+- [Hamerly's accelerated k-means](clustering-hamerly.md)
+- [Exact one-dimensional k-means](clustering-kmeans-1d.md)
+- [Lloyd's algorithm for k-means](clustering-lloyd.md)

@@ -16,35 +16,9 @@ with Python and C++ bindings. The name is a meadow flower and a backronym:
 Campion covers combinatorial optimisation, graphs and inference, and later
 proofs. The first family is Partitioned Boolean Quadratic Programming (PBQP).
 
-Campion is at an early stage and has no stable API yet. Its algorithms at
-preview maturity are the
-[PBQP brute-force solver](docs/algorithms/pbqp-brute-force.md), the minimum
-spanning forests of [Kruskal](docs/algorithms/graph-kruskal.md),
-[Filter-Kruskal](docs/algorithms/graph-filter-kruskal.md) and
-[Prim](docs/algorithms/graph-prim.md), [Dinic](docs/algorithms/graph-dinic.md)
-maximum flow, the [Stoer-Wagner](docs/algorithms/graph-stoer-wagner.md) global
-minimum cut, the [Gusfield cut tree](docs/algorithms/graph-cut-tree.md),
-[Hopcroft-Karp](docs/algorithms/graph-hopcroft-karp.md) bipartite matching,
-[minimum-cost assignment](docs/algorithms/graph-assignment.md),
-[Edmonds'](docs/algorithms/graph-edmonds.md) maximum matching,
-[weighted matching](docs/algorithms/graph-weighted-blossom.md) on general graphs,
-[strongly connected components](docs/algorithms/graph-scc.md), the
-[minimum arborescence](docs/algorithms/graph-arborescence.md), the
-[degeneracy order](docs/algorithms/graph-degeneracy.md),
-[DSATUR colouring](docs/algorithms/graph-dsatur.md),
-[chordal recognition](docs/algorithms/graph-chordal.md), the min-fill and min-degree
-[tree decompositions](docs/algorithms/graph-tree-decomposition.md), and the shortest
-paths of [Dijkstra](docs/algorithms/path-search-dijkstra.md),
-[Bellman-Ford](docs/algorithms/path-search-bellman-ford.md),
-[DAG paths](docs/algorithms/path-search-dag-paths.md),
-[Floyd-Warshall](docs/algorithms/path-search-floyd-warshall.md),
-[Johnson](docs/algorithms/path-search-johnson.md) and
-[contraction hierarchies](docs/algorithms/path-search-contraction-hierarchy.md), and the
-[minimum mean](docs/algorithms/path-search-min-mean-cycle.md) and
-[minimum ratio](docs/algorithms/path-search-min-ratio-cycle.md) cycles, and the
-minimum-cost flows of [successive shortest paths](docs/algorithms/flow-ssp.md) and
-[network simplex](docs/algorithms/flow-network-simplex.md) and the
-[Chinese postman](docs/algorithms/flow-chinese-postman.md).
+Campion is at an early stage and has no stable API yet. The
+[algorithm index](docs/algorithms/README.md) lists every algorithm page by
+family, and each page states its maturity.
 
 ## Layout
 
@@ -64,12 +38,13 @@ minimum-cost flows of [successive shortest paths](docs/algorithms/flow-ssp.md) a
 | `crates/campion-project-scheduling` | CPM, temporal networks and RCPSP (unpublished) |
 | `crates/campion-proof` | VeriPB proof logging: OPB models and proof steps |
 | `crates/campion-runner` | Uniform solver runner and JSON run record |
+| `crates/campion-stable-matching` | Stable marriage, hospitals/residents and roommates (unpublished) |
 | `crates/campion-testkit` | Unpublished test helpers shared by the families |
 | `bindings/python` | PyO3 extension (`campion-python`) and the typed `campion` Python package |
 | `bindings/cpp` | Diplomat bridge (`campion-ffi`), generated header-only C++ API and CMake project |
 | `benchmarks/` | Instance manifests for `campion-bench` |
 | `docs/` | [Architecture](docs/architecture.md), [decision records](docs/adr/README.md) and algorithm pages in `docs/algorithms/` |
-| `.zdev/` | Briefs and tasks, starting with the PBQP solver plan |
+| `.zdev/` | zdev areas, briefs and tasks; `zdev status` lists them |
 | `assets/` | Logo, icons and social preview |
 | `site/` | The reference page at [zayenz.se/campion](https://zayenz.se/campion/) |
 
