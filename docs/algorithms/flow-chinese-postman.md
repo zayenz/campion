@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_flow::chinese_postman`, reached through the facade as
 `campion::flow::chinese_postman`, and its id in run records is `flow.chinese_postman`. Python
-reaches it as `campion.flow.chinese_postman`. It has no C++ interface yet.
+reaches it as `campion.flow.chinese_postman`, and C++ as `campion::flow::chinese_postman`.
 
 ## What it does
 
@@ -170,6 +170,36 @@ result, use the Rust check.
 A wrong number of weights, a negative weight and weights out of [Range](#range) raise
 `ValueError`. Another dtype raises `TypeError`, as does a `graph` of neither kind. The solve
 releases the GIL and runs to completion.
+
+## C++
+
+`campion::flow::chinese_postman` takes the `Graph` or `Digraph` of `campion/graph` directly,
+with an `int64_t` weight per edge:
+
+```cpp
+#include <campion/flow/PostmanOutcome.hpp>
+#include <campion/flow/free_functions.hpp>
+#include <campion/graph/Digraph.hpp>
+
+namespace flow = campion::flow;
+namespace graph = campion::graph;
+
+// Two edges from node 0 to node 1 and one back: the edge back is traversed twice.
+const std::vector<uint32_t> sources{0, 0, 1};
+const std::vector<uint32_t> targets{1, 1, 0};
+const std::vector<int64_t> weights{1, 1, 5};
+
+auto digraph = graph::Digraph::create(2, sources, targets).ok().value();
+auto tour = flow::chinese_postman(*digraph, weights).ok().value();
+// tour->status() is FlowStatus::Optimal, tour->walk() holds 0, 4, 2 and 4, and
+// tour->weight() is 12.
+```
+
+After `Optimal`, `walk()` holds the arc ids of the walk and `weight()` its weight. After
+`Infeasible`, only `inside()` has meaning, `true` for each node of the closed set. They match
+Rust's exactly, and the tour's certificate stays in Rust. A wrong number of weights, a negative
+weight and weights out of [Range](#range) are the errors `WeightCount`, `NegativeWeight` and
+`Overflow` of `flow::FlowError`, and `Panic` is a bug. The solve runs to completion.
 
 ## Measured results
 

@@ -3,8 +3,9 @@
 Maturity: preview. The module is `campion_flow::ssp`, reached through the facade as
 `campion::flow::ssp`, and its id in run records is `flow.ssp`. Python reaches it as
 `campion.flow.ssp` and `campion.flow.SspWorkspace`, and the builders as
-`campion.flow.transportation`, `b_matching` and `semi_assignment`. It has no C++ interface
-yet.
+`campion.flow.transportation`, `b_matching` and `semi_assignment`. C++ reaches it as
+`campion::flow::ssp` and the `SspWorkspace` handles, and the builders as
+`campion::flow::transportation`, `b_matching` and `semi_assignment`.
 
 ## What it does
 
@@ -331,6 +332,73 @@ lower bound or cost, supplies that do not sum to zero, input past the [Range](#r
 optimal cost that is not a finite cost and, on `float64`, `ssp::Rounding`. So does an array
 that is not one-dimensional. Another dtype raises `TypeError`, as does a `graph.Graph`. The
 solve releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::flow::ssp` takes the `Digraph` of `campion/graph` directly, with a supply per node and
+a capacity, a cost and a lower bound per edge, in the order of the Python arguments. This is the
+instance of the Rust example:
+
+```cpp
+#include <campion/flow/Int64FlowOutcome.hpp>
+#include <campion/flow/Int64SspWorkspace.hpp>
+#include <campion/flow/free_functions.hpp>
+#include <campion/graph/Digraph.hpp>
+
+namespace flow = campion::flow;
+namespace graph = campion::graph;
+
+// Node 0 sends 2 units to node 2, directly or more cheaply through node 1, whose arcs carry
+// one unit each.
+const std::vector<uint32_t> sources{0, 1, 0};
+const std::vector<uint32_t> targets{1, 2, 2};
+const std::vector<int64_t> supplies{2, 0, -2};
+const std::vector<int64_t> capacities{1, 1, 5};
+const std::vector<int64_t> costs{1, 1, 3};
+const std::vector<int64_t> cheaper{1, 1, 1};
+const std::vector<int64_t> lower_bounds{0, 0, 0};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto optimal = flow::ssp(*digraph, supplies, capacities, costs, lower_bounds).ok().value();
+// optimal->status() is FlowStatus::Optimal, optimal->flows() holds 1, 1 and 1, and
+// optimal->cost() is 5.
+
+// A workspace keeps its potentials, and a warm solve starts from them.
+auto workspace = flow::Int64SspWorkspace::create();
+workspace->solve(*digraph, supplies, capacities, costs, lower_bounds);
+workspace->solve_warm(*digraph, supplies, capacities, cheaper, lower_bounds);
+// workspace->flows() holds 0, 0 and 2.
+```
+
+Supplies, lower bounds and capacities are `int64_t`, and a capacity of `graph::INF` is
+infinite. An `int64_t` cost span returns `Int64` results, and a `double` span `Float64` ones,
+and nothing is converted implicitly. The outcome's `status()` is a `flow::FlowStatus`:
+
+- After `Optimal`, `flows()`, `potentials()` and `cost()`, the total cost, have meaning.
+- After `Infeasible`, only `inside()` has meaning, `true` for each node of the cut.
+- After `Unbounded`, only `flows()`, a feasible flow, and `cycle()`, the edge ids of the
+  negative cycle in order, have meaning.
+
+The others are empty or zero. The spans stay valid while the outcome lives, and the results
+match Rust's exactly. `Int64SspWorkspace` and `Float64SspWorkspace` hold the solver's buffers
+and potentials and the last result, with the same accessors. `solve` and `solve_warm` return
+the status, and `set_potentials` copies in potentials for the next warm solve. Each solve
+builds the network from copies of the spans, so it allocates, and no call keeps a span. C++
+has no checker, so to check a result, use the Rust one.
+
+`flow::transportation`, `b_matching` and `semi_assignment` build and solve the three problems
+of [Transportation, b-matching and semi-assignment](#transportation-b-matching-and-semi-assignment),
+with the arguments of their Python functions. The outcome's `solution()` holds the shipment
+per link, the chosen links or the column per row, as `int64_t` values, with its `cost()` and
+the optimal flow of the network in `flows()` and `potentials()`, or after `Infeasible` the
+cut of the network in `inside()`.
+
+Each refusal is an error result rather than an exception, a `flow::FlowError`: one for each
+reason that Rust refuses a network or a problem, `ArcCount` for a capacity, cost or lower
+bound span of the wrong length, `LinkCount` and `QuotaCount` for builder spans of different
+lengths, `CostOverflow` for an optimal cost that is not a finite cost, `Rounding` where Rust
+returns it, and `Panic` for a bug. A workspace keeps its previous result after a refusal. The
+solve runs to completion.
 
 ## Measured results
 

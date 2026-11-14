@@ -3,9 +3,9 @@
 # Tasks: flow
 
 - Total: 10
-- Ready: 2
+- Ready: 1
 - Blocked: 0
-- Done: 8
+- Done: 9
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -18,4 +18,4 @@
 | [flow-007](tasks/007-promote-min-cost-flow-to-preview.md) | Promote min-cost flow to preview | done | flow-003, flow-005, flow-006 |
 | [flow-008](tasks/008-cross-check-min-cost-flow-against-networkx-and-or-tools.md) | Cross-check min-cost flow against NetworkX and OR-tools | ready | flow-005 |
 | [flow-009](tasks/009-reach-min-cost-flow-from-python.md) | Reach min-cost flow from Python | done | flow-007, flow-004 |
-| [flow-010](tasks/010-reach-min-cost-flow-from-c.md) | Reach min-cost flow from C++ | ready | flow-007, flow-004 |
+| [flow-010](tasks/010-reach-min-cost-flow-from-c.md) | Reach min-cost flow from C++ | done | flow-007, flow-004 |

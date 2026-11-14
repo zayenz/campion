@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_flow::network_simplex`, reached through the facade as
 `campion::flow::network_simplex`, and its id in run records is `flow.network_simplex`. Python
-reaches it as `campion.flow.network_simplex`. It has no C++ interface yet.
+reaches it as `campion.flow.network_simplex`, and C++ as `campion::flow::network_simplex`.
 
 ## What it does
 
@@ -219,6 +219,19 @@ print(optimal.flows, optimal.cost)
 Costs must be `int64`, and `float64` costs raise `TypeError`. The results match Rust's
 exactly, and the errors are those of `campion.flow.ssp`. The solve releases the GIL and runs
 to completion.
+
+## C++
+
+`campion::flow::network_simplex` takes the arguments of `campion::flow::ssp`, which the
+[successive shortest paths page](flow-ssp.md#c) describes, with an `int64_t` cost span only,
+and returns the same `Int64FlowOutcome`, its errors and its three outcomes:
+
+```cpp
+auto optimal = flow::network_simplex(*digraph, supplies, capacities, costs, lower_bounds).ok().value();
+// optimal->flows() holds 1, 1 and 1, and optimal->cost() is 5.
+```
+
+The results match Rust's exactly. The solve runs to completion.
 
 ## Measured results
 

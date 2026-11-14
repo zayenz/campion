@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-010"
 key = "cpp"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,19 @@ Follow the `campion/path_search` bridge in `bindings/cpp/src/path_search.rs` and
 
 ## Done when
 
-- [ ] Each solver and builder has a ctest on a committed fixture or a small built instance, and a CLI test asserts the same expected result for each solver.
-- [ ] The Chinese postman solves both an undirected graph and a digraph through their handles.
-- [ ] One SSP workspace handle solves several networks in turn, warm-starting from the previous potentials, and the generated headers are committed.
+- [x] Each solver and builder has a ctest on a committed fixture or a small built instance, and a CLI test asserts the same expected result for each solver.
+- [x] The Chinese postman solves both an undirected graph and a digraph through their handles.
+- [x] One SSP workspace handle solves several networks in turn, warm-starting from the previous potentials, and the generated headers are committed.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Exposed min-cost flow solvers (ssp int64/double, network simplex, transportation, b-matching, semi-assignment, Chinese postman for Graph and Digraph) and an Int64 SSP warm-start workspace through the Diplomat C++ bridge under campion/flow, with generated headers, a ctest mirroring the CLI fixtures, and updated algorithm docs.
+
+Validation:
+
+- just check passed: rustfmt, clippy -D warnings, workspace tests, rustdoc, Python checks, ffi-check, CMake build, 7 ctests including campion_min_cost_flow, clang-format, clang-tidy, archive consumer test
+- Independent verification pass against snapshot W907fe45a4b9ae50e
