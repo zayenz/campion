@@ -22,7 +22,7 @@ use std::process::ExitCode;
 
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, Lloyd};
+use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeans1d, Lloyd};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
@@ -159,6 +159,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "stable.optimal" => run_fixed(Optimal::default(), &manifest, &cache, out),
         "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, out),
         "clustering.hamerly" => run_entries(hamerly_adapter, &manifest, &cache, out),
+        "clustering.kmeans_1d" => run_entries(kmeans_1d_adapter, &manifest, &cache, out),
         "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
@@ -288,19 +289,32 @@ fn iteration_options(options: &Options) -> Result<(usize, lloyd::Options), Strin
     Ok((parsed.k.get(), options))
 }
 
-/// Builds the `clustering.brute_force` adapter of an entry from its one option, `k`,
-/// the number of clusters.
+/// Builds the `clustering.kmeans_1d` adapter of an entry from its one option, as
+/// [`cluster_count`] reads it.
+fn kmeans_1d_adapter(options: &Options) -> Result<KMeans1d, String> {
+    Ok(KMeans1d {
+        clusters: cluster_count(options)?,
+    })
+}
+
+/// Builds the `clustering.brute_force` adapter of an entry from its one option, as
+/// [`cluster_count`] reads it.
 fn kmeans_brute_force_adapter(options: &Options) -> Result<KMeansBruteForce, String> {
+    Ok(KMeansBruteForce {
+        clusters: cluster_count(options)?,
+    })
+}
+
+/// Reads the options of an exact k-means solver: only `k`, the number of clusters.
+fn cluster_count(options: &Options) -> Result<usize, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct BruteForceOptions {
+    struct ExactOptions {
         k: NonZeroUsize,
     }
 
-    let parsed: BruteForceOptions = options.parse()?;
-    Ok(KMeansBruteForce {
-        clusters: parsed.k.get(),
-    })
+    let parsed: ExactOptions = options.parse()?;
+    Ok(parsed.k.get())
 }
 
 /// Builds the adapter of every entry, in order, before any entry runs.

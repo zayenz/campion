@@ -98,6 +98,21 @@ fn brute_force_proves_the_clustering_optimal() {
 }
 
 #[test]
+fn kmeans_1d_proves_the_optimum_of_points_on_a_line() {
+    let line = env::temp_dir().join(format!("campion-cli-line-{}.points", process::id()));
+    fs::write(&line, "9\n0\n3\n5\n").unwrap();
+
+    let output = kmeans(&line, &["-k", "2", "--algorithm", "kmeans-1d"]);
+
+    fs::remove_file(line).unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 12.5\nlabels: 1 0 0 1\ncentroids: 1.5; 7\n"
+    );
+}
+
+#[test]
 fn a_file_that_cannot_be_read_or_solved_is_an_error() {
     let not_points =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-clique/tests/fixtures/two-triangles.dimacs");
@@ -112,6 +127,11 @@ fn a_file_that_cannot_be_read_or_solved_is_an_error() {
             vec!["-k", "2", "--algorithm", "brute-force"],
             "13 points are more than the 12",
         ),
+        (
+            two_pairs(),
+            vec!["-k", "2", "--algorithm", "kmeans-1d"],
+            "the points have 2 dimensions, but exact k-means takes one",
+        ),
     ];
     for (instance, options, message) in cases {
         let output = kmeans(&instance, &options);
@@ -124,12 +144,13 @@ fn a_file_that_cannot_be_read_or_solved_is_an_error() {
 }
 
 #[test]
-fn zero_clusters_or_a_lloyd_option_with_brute_force_is_a_usage_error() {
-    let cases: [&[&str]; 4] = [
+fn zero_clusters_or_a_lloyd_option_with_an_exact_algorithm_is_a_usage_error() {
+    let cases: [&[&str]; 5] = [
         &["-k", "0"],
         &["-k", "2", "--algorithm", "brute-force", "--seed", "1"],
         &["-k", "2", "--algorithm", "brute-force", "--seeding", "uniform"],
         &["-k", "2", "--algorithm", "brute-force", "--max-iterations", "5"],
+        &["-k", "2", "--algorithm", "kmeans-1d", "--seed", "1"],
     ];
     for options in cases {
         let output = kmeans(&two_pairs(), options);

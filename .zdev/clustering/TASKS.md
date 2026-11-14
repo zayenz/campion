@@ -3,9 +3,9 @@
 # Tasks: clustering
 
 - Total: 21
-- Ready: 6
+- Ready: 5
 - Blocked: 11
-- Done: 4
+- Done: 5
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@
 | [clustering-002](tasks/002-carry-per-entry-options-and-float-costs-through-the-runner-a.md) | Carry per-entry options and float costs through the runner and bench | done | — |
 | [clustering-003](tasks/003-run-lloyd-and-the-oracle-from-the-command-line-and-from-mani.md) | Run Lloyd and the oracle from the command line and from manifests | done | clustering-001, clustering-002 |
 | [clustering-004](tasks/004-add-hamerly-s-accelerated-k-means.md) | Add Hamerly's accelerated k-means | done | clustering-003 |
-| [clustering-005](tasks/005-add-exact-one-dimensional-k-means.md) | Add exact one-dimensional k-means | ready | clustering-003 |
+| [clustering-005](tasks/005-add-exact-one-dimensional-k-means.md) | Add exact one-dimensional k-means | done | clustering-003 |
 | [clustering-006](tasks/006-add-sculley-s-mini-batch-k-means.md) | Add Sculley's mini-batch k-means | ready | clustering-003 |
 | [clustering-007](tasks/007-assign-points-in-parallel-behind-a-feature.md) | Assign points in parallel behind a feature | blocked | clustering-004, clustering-006 |
 | [clustering-008](tasks/008-add-e-means-as-an-experimental-algorithm.md) | Add e-means as an experimental algorithm | blocked | clustering-007 |

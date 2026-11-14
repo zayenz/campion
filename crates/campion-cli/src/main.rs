@@ -16,7 +16,7 @@ use campion_clique::runner::{
 };
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeansCertificate, Lloyd};
+use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd};
 use campion_core::{Limits, Status};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::degree::{self, AssortativityError};
@@ -687,7 +687,8 @@ struct KMeansArgs {
     clusters: NonZeroUsize,
 
     /// The algorithm to run. Lloyd finds a local optimum. Hamerly finds the same one
-    /// with fewer distance computations. Brute force tries every partition and proves
+    /// with fewer distance computations. Kmeans-1d proves the optimum of points in one
+    /// dimension by dynamic programming. Brute force tries every partition and proves
     /// the optimum, so it takes at most 12 points
     #[arg(long, value_enum, default_value_t = KMeansAlgorithm::Lloyd)]
     algorithm: KMeansAlgorithm,
@@ -718,6 +719,8 @@ struct KMeansArgs {
 enum KMeansAlgorithm {
     Lloyd,
     Hamerly,
+    #[value(name = "kmeans-1d")]
+    KMeans1d,
     BruteForce,
 }
 
@@ -1039,18 +1042,28 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
         KMeansAlgorithm::Hamerly => {
             solve_with_limits(&Hamerly { clusters, options }, &args.instance, limits, args.json)
         }
+        KMeansAlgorithm::KMeans1d => {
+            refuse_iteration_options(args);
+            solve_with_limits(&KMeans1d { clusters }, &args.instance, limits, args.json)
+        }
         KMeansAlgorithm::BruteForce => {
-            let has_iteration_option = args.seed.is_some() || args.seeding.is_some() || args.max_iterations.is_some();
-            if has_iteration_option {
-                Cli::command()
-                    .error(
-                        ErrorKind::ArgumentConflict,
-                        "--seed, --seeding and --max-iterations apply only to lloyd and hamerly",
-                    )
-                    .exit();
-            }
+            refuse_iteration_options(args);
             solve_with_limits(&KMeansBruteForce { clusters }, &args.instance, limits, args.json)
         }
+    }
+}
+
+/// Exits with a usage error if `args` give an option of the iterative algorithms, which
+/// the exact ones do not take.
+fn refuse_iteration_options(args: &KMeansArgs) {
+    let has_iteration_option = args.seed.is_some() || args.seeding.is_some() || args.max_iterations.is_some();
+    if has_iteration_option {
+        Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--seed, --seeding and --max-iterations apply only to lloyd and hamerly",
+            )
+            .exit();
     }
 }
 

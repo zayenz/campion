@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-005"
 key = "kmeans-1d"
 area = "clustering"
-status = "open"
+status = "done"
 afk = true
 blocked_by = ["clustering-003"]
 +++
@@ -19,11 +19,20 @@ Read the exact one-dimensional item in the [brief](../brief.md), including its n
 
 ## Done when
 
-- [ ] The DP's partition equals an optimal one from the brute-force oracle, compared by the checker's independently recomputed SSE, on small generated instances including duplicate values, k = n, large translated coordinates, tightly spaced values and cancellation-sensitive segments.
-- [ ] A property test shows that permuting the input leaves the optimal SSE unchanged, and that the SSE never rises when k grows.
-- [ ] Points with d ≠ 1 give a typed error, and the page states what `Optimal` means in floating point.
-- [ ] `benchmarks/clustering-kmeans-1d.toml` runs with no contradiction, the page exists and the registry test passes.
+- [x] The DP's partition equals an optimal one from the brute-force oracle, compared by the checker's independently recomputed SSE, on small generated instances including duplicate values, k = n, large translated coordinates, tightly spaced values and cancellation-sensitive segments.
+- [x] A property test shows that permuting the input leaves the optimal SSE unchanged, and that the SSE never rises when k grows.
+- [x] Points with d ≠ 1 give a typed error, and the page states what `Optimal` means in floating point.
+- [x] `benchmarks/clustering-kmeans-1d.toml` runs with no contradiction, the page exists and the registry test passes.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add the exact 1-D k-means solver: an O(k n log n) divide-and-conquer DP over sorted points with centred double-double segment costs, typed NotOneDimensional error, runner, CLI and bench adapters, a LineClusters benchmark manifest with oracle-checked results, registry entry, docs page and oracle and property tests.
+
+Validation:
+
+- just rust (fmt check, clippy -D warnings, workspace tests, rustdoc -D warnings) exited 0
+- Independent verification against snapshot Wdc2d0376a0c85c32 passed: oracle agreement for every k, permutation and monotonicity proptests, manifest and registry tests pass

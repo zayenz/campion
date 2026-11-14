@@ -13,8 +13,8 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
-//! [`Lloyd`] runs [`lloyd::solve`], [`Hamerly`] runs [`hamerly::solve`] and
-//! [`BruteForce`] runs the oracle, [`brute_force::solve`]. Each reads a
+//! [`Lloyd`] runs [`lloyd::solve`], [`Hamerly`] runs [`hamerly::solve`], [`KMeans1d`]
+//! runs [`kmeans_1d::solve`] and [`BruteForce`] runs the oracle, [`brute_force::solve`]. Each reads a
 //! [points file](crate::formats), whatever the file's extension, as `f64` points;
 //! instances use `.points`. The number of clusters is not part of the file, so each
 //! adapter holds it, and the record's solver configuration shows it as `clusters`. The
@@ -26,8 +26,9 @@
 //! and the centroids. The cost is the partition SSE, which the
 //! [checker](crate::kmeans) recomputes from the labels. Every adapter honours
 //! `Limits.time`, and brute force `Limits.nodes` as well, as their solvers describe.
-//! More clusters than points, more points than brute force takes, or arithmetic out of
-//! range is an error, which the runner reports as a failed solve.
+//! More clusters than points, more points than brute force takes, points in more than
+//! one dimension for the exact one-dimensional solver, or arithmetic out of range is an
+//! error, which the runner reports as a failed solve.
 
 use std::collections::BTreeMap;
 
@@ -38,7 +39,7 @@ use serde::Serialize;
 use crate::formats;
 use crate::kmeans::{Clustering, Instance};
 use crate::points::Points;
-use crate::{brute_force, hamerly, lloyd};
+use crate::{brute_force, hamerly, kmeans_1d, lloyd};
 
 /// A k-means result as a run record holds it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -145,6 +146,41 @@ fn iterative_solver(id: &str, clusters: usize, options: lloyd::Options) -> Solve
             ("max_iterations".to_owned(), max_iterations),
         ]),
         seed: Some(options.seed),
+    }
+}
+
+/// Runs [`kmeans_1d::solve`] on a points file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KMeans1d {
+    /// The number of clusters, k.
+    pub clusters: usize,
+}
+
+impl Adapter for KMeans1d {
+    type Instance = Points<f64>;
+    type Cost = f64;
+    type Assignment = KMeansCertificate;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "clustering.kmeans_1d".to_owned(),
+            configuration: BTreeMap::from([("clusters".to_owned(), self.clusters.to_string())]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
+        Ok(formats::read_points(bytes)?)
+    }
+
+    fn digits(&self, _points: &Points<f64>) -> u32 {
+        0
+    }
+
+    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        let instance = Instance::new(points.view(), self.clusters)?;
+        let report = kmeans_1d::solve(&instance, limits)?;
+        Ok(with_certificate(report, points.view().dimension()))
     }
 }
 

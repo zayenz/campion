@@ -56,6 +56,7 @@ checked_modules!(
     campion_stable_matching::brute_force,
     campion_clustering::brute_force,
     campion_clustering::hamerly,
+    campion_clustering::kmeans_1d,
     campion_clustering::lloyd
 );
 

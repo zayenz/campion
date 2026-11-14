@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce, Hamerly, KMeansCertificate, Lloyd};
+use campion_clustering::runner::{BruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd};
 use campion_core::{Limits, Status};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -89,6 +89,18 @@ fn hamerly_records_its_id_and_lloyds_result() {
 fn more_clusters_than_points_is_a_failed_solve() {
     let error = run(&BruteForce { clusters: 5 }, &two_pairs(), Limits::default()).unwrap_err();
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
+}
+
+#[test]
+fn the_one_dimensional_solver_refuses_points_in_two_dimensions() {
+    let error = run(&KMeans1d { clusters: 2 }, &two_pairs(), Limits::default()).unwrap_err();
+    let RunError::Solve { source, .. } = &error else {
+        panic!("expected a failed solve, got {error}");
+    };
+    assert_eq!(
+        source.to_string(),
+        "the points have 2 dimensions, but exact k-means takes one"
+    );
 }
 
 #[test]

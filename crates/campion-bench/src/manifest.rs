@@ -66,7 +66,7 @@ use std::time::Duration;
 
 use campion_clustering::Points;
 use campion_clustering::formats::write_points;
-use campion_clustering::generators::{GaussianMixture, gaussian_mixture};
+use campion_clustering::generators::{GaussianMixture, LineClusters, gaussian_mixture, line_clusters};
 use campion_core::Limits;
 use campion_flow::Network;
 use campion_flow::generators::Netgen;
@@ -235,6 +235,8 @@ pub enum Source {
     UniformRoommates(GeneratedUniformRoommates),
     /// The output of [`gaussian_mixture`], with `f64` coordinates.
     GaussianMixture(GeneratedGaussianMixture),
+    /// The output of [`line_clusters`], with `f64` coordinates.
+    LineClusters(GeneratedLineClusters),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -1067,6 +1069,41 @@ impl GeneratedGaussianMixture {
     }
 }
 
+/// The seed and parameters of a [`line_clusters`] point set.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedLineClusters {
+    seed: u64,
+    points: usize,
+    clusters: usize,
+    spacing: u32,
+    spread: u32,
+    offset: f64,
+}
+
+impl GeneratedLineClusters {
+    /// Generates the points and returns their points file, as
+    /// [`GeneratedGaussianMixture::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let points = self.points()?;
+        let mut file = Vec::new();
+        write_points(points.view(), &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn points(&self) -> Result<Points<f64>, String> {
+        let line = LineClusters {
+            points: self.points,
+            clusters: self.clusters,
+            spacing: self.spacing,
+            spread: self.spread,
+            offset: self.offset,
+            seed: self.seed,
+        };
+        line_clusters(&line).map_err(|error| error.to_string())
+    }
+}
+
 fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>, String> {
     let graph = graph.map_err(|error| error.to_string())?;
     let mut file = Vec::new();
@@ -1081,6 +1118,7 @@ mod tests {
     use std::path::PathBuf;
     use std::process;
 
+    use campion_clustering::brute_force::MAX_POINTS;
     use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
     use campion_clustering::runner::KMeansCertificate;
     use campion_core::{Solution, SolutionChecker, Status};
@@ -2173,11 +2211,41 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_kmeans_1d_manifest_holds_checked_results() {
+        let oracle_checks = std::cell::Cell::new(0);
+        let oracle_agrees = |entry: &Entry, points: &Points<f64>, optimum: f64| {
+            if points.view().point_count() > MAX_POINTS {
+                let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
+                let report = lloyd.solve(points, Limits::default()).unwrap();
+                let cost = report.outcome.solution().unwrap().cost();
+                // The checker's rounding may rank two optimal partitions apart.
+                let slack = 1e-9 * optimum;
+                assert!(
+                    cost >= optimum - slack,
+                    "{}: Lloyd's {cost} is below {optimum}",
+                    entry.name
+                );
+                return;
+            }
+            let oracle = crate::kmeans_brute_force_adapter(&entry.options).unwrap();
+            let report = oracle.solve(points, Limits::default()).unwrap();
+            assert_eq!(report.outcome.status(), Status::Optimal, "{}", entry.name);
+            // Both costs come from the same SSE computation, and the oracle tries the
+            // DP's partition among all others.
+            assert_eq!(report.outcome.solution().unwrap().cost(), optimum, "{}", entry.name);
+            oracle_checks.set(oracle_checks.get() + 1);
+        };
+        assert_clustering_manifest_holds("clustering-kmeans-1d", crate::kmeans_1d_adapter, oracle_agrees);
+        assert!(oracle_checks.get() > 0);
+    }
+
     /// Runs every entry of the clustering manifest `name` with the adapter that `build`
-    /// makes from its options. Asserts that no result contradicts its known value, that
-    /// the checker gives each certificate's labels the recorded cost, and that each known
-    /// value is the partition SSE of the generating components. Then passes the entry,
-    /// its points and the recorded cost to `check_entry`.
+    /// makes from its options. Asserts that no result contradicts its known value and
+    /// that the checker gives each certificate's labels the recorded cost. For a
+    /// Gaussian mixture, it also asserts that the known value is the partition SSE of
+    /// the generating components. Then passes the entry, its points and the recorded
+    /// cost to `check_entry`.
     fn assert_clustering_manifest_holds<A>(
         name: &str,
         build: impl Fn(&Options) -> Result<A, String>,
@@ -2199,17 +2267,17 @@ mod tests {
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             // The checksum ties these points to the file.
-            let Source::GaussianMixture(generator) = &entry.source else {
-                panic!("{} is not generated", entry.name);
+            let (points, clusters) = match &entry.source {
+                Source::GaussianMixture(generator) => (generator.points().unwrap(), generator.clusters),
+                Source::LineClusters(generator) => (generator.points().unwrap(), generator.clusters),
+                _ => panic!("{} is not generated points", entry.name),
             };
-            let clusters = generator.clusters;
             assert_eq!(
                 record.solver.configuration["clusters"],
                 clusters.to_string(),
                 "{}",
                 entry.name
             );
-            let points = generator.points().unwrap();
             let instance = ClusteringInstance::new(points.view(), clusters).unwrap();
             let solution = record.solution.unwrap();
             let CostValue::Float(cost) = solution.cost else {
@@ -2221,17 +2289,19 @@ mod tests {
             };
             assert_eq!(instance.recompute_cost(&found), Ok(cost), "{}", entry.name);
 
-            let components = Clustering {
-                labels: (0..generator.points).map(|point| point % clusters).collect(),
-                centroids: vec![0.0; clusters * generator.dimension],
-            };
-            let component_sse = instance.recompute_cost(&components).unwrap();
-            let difference = (known_value(known) - component_sse).abs();
-            assert!(
-                difference <= 1e-9 * component_sse,
-                "{}: {known} is not {component_sse}",
-                entry.name
-            );
+            if let Source::GaussianMixture(generator) = &entry.source {
+                let components = Clustering {
+                    labels: (0..generator.points).map(|point| point % clusters).collect(),
+                    centroids: vec![0.0; clusters * generator.dimension],
+                };
+                let component_sse = instance.recompute_cost(&components).unwrap();
+                let difference = (known_value(known) - component_sse).abs();
+                assert!(
+                    difference <= 1e-9 * component_sse,
+                    "{}: {known} is not {component_sse}",
+                    entry.name
+                );
+            }
 
             check_entry(entry, &points, cost);
         }

@@ -1,0 +1,68 @@
+# Generated one-dimensional points for exact k-means by dynamic programming.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_clustering::generators::line_clusters the points: point i lies at a uniformly
+# drawn integer distance of at most spread from centre i mod clusters, with centre j at
+# j * spacing, and offset is added to every point. Small spreads repeat values, the
+# larger instances' clusters overlap, and the offsets of 1e9 and 1e12 give large values
+# close together, where the raw segment-cost formula cancels.
+#
+# The options give k, the generator's number of clusters.
+#
+# Each known value is the DP's own optimum, the partition SSE of its labels as the
+# k-means checker computes it, rounded to 14 significant digits. The manifest test
+# solves each instance again, recomputes the cost with the checker, confirms the
+# smallest instance's optimum with the brute-force oracle, and checks that Lloyd's
+# algorithm is never below the optimum of the larger ones.
+#
+# Each sha256 pins line_clusters and the output of the points writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# The recorded run belongs to the task that promotes the k-means algorithms.
+
+solver = "clustering.kmeans_1d"
+time_limit_seconds = 60
+
+[[instance]]
+name = "line-10-3-0-1.points"
+sha256 = "33c392694268239b2fc51a5f4480a60ad4a34a0fe896851395837d073e617134"
+known = { optimum = "10.666666666667" }
+options = { k = 3 }
+
+[instance.source.line_clusters]
+seed = 1
+points = 10
+clusters = 3
+spacing = 10
+spread = 2
+offset = 0.0
+
+[[instance]]
+name = "line-1000-8-1e9-1.points"
+sha256 = "81d543861fbc54b55a45836383b3cb658855065c87705b9272bc92b2b7c1389c"
+known = { optimum = "879168.29983731" }
+options = { k = 8 }
+
+[instance.source.line_clusters]
+seed = 1
+points = 1000
+clusters = 8
+spacing = 100
+spread = 80
+offset = 1e9
+
+[[instance]]
+name = "line-20000-16-1e12-1.points"
+sha256 = "44c01622f8a205bfb47637eb42c80f936edb916200859d25c2ec546baaf0437c"
+known = { optimum = "1555983310.5413" }
+options = { k = 16 }
+
+[instance.source.line_clusters]
+seed = 1
+points = 20000
+clusters = 16
+spacing = 1000
+spread = 800
+offset = 1e12
