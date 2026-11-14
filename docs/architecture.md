@@ -280,7 +280,7 @@ One changelog has a section per family.
   solve times of both. `just veripb` installs the pinned VeriPB into
   `target/tools` and checks the OPB encodings of the PBQP fixtures and
   campion-proof's hand-written proofs with it. `just proof-check` solves a
-  manifest's PBQP instances with the five proof-logging solvers, by default
+  manifest's PBQP instances with the six proof-logging solvers, by default
   `benchmarks/pbqp-proof.toml`, with and without proof mode, and reports the
   solve times, proof sizes and VeriPB times, and the proofs that VeriPB
   accepts, rejects or times out on.

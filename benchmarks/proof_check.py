@@ -44,8 +44,16 @@ from pathlib import Path
 CACHE = Path("target/bench-cache")
 PROOFS = Path("target/proofs")
 # The solvers that log proofs, by their names on the command line: each depth-first one
-# followed by its variant with RII during search, then hybrid best-first search.
-ALGORITHMS = ["dfs-bab", "dfs-bab-rii", "dfs-bab-wdeg-edac", "dfs-bab-wdeg-edac-rii", "hbfs-wdeg-edac"]
+# followed by its variant with RII during search, then hybrid best-first search and
+# depth-first search with Luby restarts.
+ALGORITHMS = [
+    "dfs-bab",
+    "dfs-bab-rii",
+    "dfs-bab-wdeg-edac",
+    "dfs-bab-wdeg-edac-rii",
+    "hbfs-wdeg-edac",
+    "dfs-bab-wdeg-edac-luby",
+]
 # The exit codes of `campion pbqp solve` that come with a result, and with a proof
 # in proof mode: a solution, an infeasible instance, or a stop without either.
 RESULT_EXITS = {0, 3, 4}

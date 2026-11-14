@@ -24,7 +24,7 @@
 
 use std::ops::ControlFlow;
 
-use super::dfs::{Budget, Dfs, DiveEnd, End, IncumbentView, Setup, Started};
+use super::dfs::{Budget, Dfs, DiveEnd, DiveLimit, End, IncumbentView, Setup, Started};
 use super::events::SearchObserver;
 use super::frontier::{OpenList, OpenNode, PathRef, PathStore};
 use super::ordering::NodeOrder;
@@ -103,7 +103,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Hbfs<'_, 
         };
         let mut base = Base { path: None, depth: 0 };
         loop {
-            match self.search.dive(self.backtrack_limit) {
+            match self.search.dive(DiveLimit::backtracks(self.backtrack_limit)) {
                 DiveEnd::Exhausted => {}
                 DiveEnd::Stopped => return (End::Stopped, certificate),
                 DiveEnd::Suspended => self.suspend(base),

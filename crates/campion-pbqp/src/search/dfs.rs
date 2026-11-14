@@ -31,7 +31,17 @@
 //! open to the caller's open list. [`Dfs::restore`] rebuilds an open node by
 //! replay from the root, and the regions held outside the stack join the
 //! lower bound. DFS itself is one dive without a backtrack limit.
+//!
+//! **Restarts.** With a Luby unit, DFS runs as a sequence of dives, the i-th
+//! limited to unit × luby(i) failed search nodes. When a dive reaches its
+//! limit, [`Dfs::restart`] abandons the stack and opens the root again. The
+//! incumbent and the ordering's learned state, such as dom/wdeg weights, are
+//! services of the search, so they carry over; the stack and the abandoned
+//! regions do not. Each run covers the whole tree, so the last one, which
+//! exhausts it, alone proves the result. Limits grow without bound, so some
+//! run exhausts the tree.
 
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -73,6 +83,8 @@ pub(crate) struct Budget {
 /// `budget`, and returns the result, whose solution is the incumbent's.
 /// `order` picks the node to branch on and learns from each failed branch,
 /// every kernel event goes to `kernel` and every search event to `observer`.
+/// With `luby_unit`, the search restarts on the Luby schedule of that many
+/// failed search nodes.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -86,21 +98,44 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     view: &mut IncumbentView<'a, C>,
     observer: &mut O,
     kernel: K,
+    luby_unit: Option<NonZeroU64>,
 ) -> Solved<C> {
     let mut search = Dfs::new(instance, setup, order, assumptions, budget, view, observer, kernel);
-    let Some(Started { certificate, .. }) = search.start() else {
+    let Some(Started { certificate, root }) = search.start() else {
         return Solved {
             report: search.finish(End::BeforeRoot),
             certificate: None,
         };
     };
-    let end = match search.dive(u64::MAX) {
-        DiveEnd::Exhausted => End::Exhausted,
-        DiveEnd::Stopped => End::Stopped,
-        DiveEnd::Suspended => unreachable!("a dive without a backtrack limit is never suspended"),
+    let mut run_index = 1;
+    let end = loop {
+        let failures = luby_unit.map_or(u64::MAX, |unit| unit.get().saturating_mul(luby(run_index)));
+        match search.dive(DiveLimit::failures(failures)) {
+            DiveEnd::Exhausted => break End::Exhausted,
+            DiveEnd::Stopped => break End::Stopped,
+            DiveEnd::Suspended => search.restart(&root),
+        }
+        run_index += 1;
     };
     let report = search.finish(end);
     Solved { report, certificate }
+}
+
+/// Returns the `index`-th term of the Luby sequence 1, 1, 2, 1, 1, 2, 4, …
+/// (Luby, Sinclair & Zuckerman 1993), from 1.
+fn luby(index: u64) -> u64 {
+    // Within the first block of length 2^k − 1 that holds `index`, the term
+    // is 2^(k−1) at the block's end, and otherwise that of the same position
+    // in the earlier copy of the block.
+    let mut index = index;
+    loop {
+        let k = u64::BITS - index.leading_zeros();
+        let block = (1u64 << k) - 1;
+        if index == block {
+            return 1 << (k - 1);
+        }
+        index -= (1 << (k - 1)) - 1;
+    }
 }
 
 /// The search's window on the shared incumbent: the only path for its offers
@@ -219,6 +254,8 @@ pub(super) struct Dfs<'s, 'a, C, S, O, K> {
     budget: Budget,
     /// The search nodes propagated, the root included.
     nodes: u64,
+    /// The search nodes whose propagation failed below the root.
+    failures: u64,
     /// The search nodes still open, the root first.
     stack: Vec<Frame<C>>,
     /// The lowest bound of a region that the search abandoned, or ∞.
@@ -254,6 +291,32 @@ pub(super) struct Started {
     pub(super) root: Checkpoint,
 }
 
+/// How far a dive may go: at most `backtracks` backtracks and `failures`
+/// failed search nodes.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DiveLimit {
+    backtracks: u64,
+    failures: u64,
+}
+
+impl DiveLimit {
+    /// A limit of `backtracks` backtracks.
+    pub(super) fn backtracks(backtracks: u64) -> Self {
+        Self {
+            backtracks,
+            failures: u64::MAX,
+        }
+    }
+
+    /// A limit of `failures` failed search nodes.
+    pub(super) fn failures(failures: u64) -> Self {
+        Self {
+            backtracks: u64::MAX,
+            failures,
+        }
+    }
+}
+
 /// How a dive ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DiveEnd {
@@ -261,8 +324,9 @@ pub(super) enum DiveEnd {
     Exhausted,
     /// A limit or the observer stopped the search with regions still open.
     Stopped,
-    /// The dive used its backtracks, and its next branch would be one more.
-    /// The stack is unchanged, ready for [`Dfs::suspend`].
+    /// The dive used its backtracks, and its next branch would be one more,
+    /// or it used its failures. The stack is unchanged, ready for
+    /// [`Dfs::suspend`] or [`Dfs::restart`].
     Suspended,
 }
 
@@ -336,6 +400,7 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
             setup,
             budget,
             nodes: 0,
+            failures: 0,
             stack: Vec::new(),
             abandoned: C::INFINITY,
             elsewhere: C::INFINITY,
@@ -356,7 +421,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// dive is suspended, `Park` pops it, `Branch` comes after the undo to
     /// its frame's checkpoint, and `Fail` or `Leaf` ends a search node that
     /// does not open. [`suspend`](Self::suspend) gives each frame's `Suspend`
-    /// events before its `Park`.
+    /// events before its `Park`, and [`restart`](Self::restart) drops every
+    /// frame with one `Restart`, before the root's `Open`.
     pub(super) fn start(&mut self) -> Option<Started> {
         if self.must_stop() {
             return None;
@@ -388,19 +454,24 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Explores from the stack until every region on it is closed or
-    /// abandoned, a limit or the observer stops the search, or the next
-    /// branch would be a backtrack beyond the first `limit`.
+    /// abandoned, a limit or the observer stops the search, the next branch
+    /// would be a backtrack beyond those that `limit` allows, or the dive's
+    /// failures reached its limit.
     ///
     /// A backtrack is the exploration of a branch of a search node that has
     /// already explored one. A branch that the incumbent's bound prunes is
     /// not explored, and so is not a backtrack (Allouche et al. 2015).
-    pub(super) fn dive(&mut self, limit: u64) -> DiveEnd {
+    pub(super) fn dive(&mut self, limit: DiveLimit) -> DiveEnd {
         let mut backtracks = 0;
+        let first_failure = self.failures;
         while self.close_exhausted_frames() {
             // Checked before a branch leaves its frame, so that a stopped
             // search keeps it in the frontier.
             if self.must_stop() {
                 return DiveEnd::Stopped;
+            }
+            if self.failures - first_failure >= limit.failures {
+                return DiveEnd::Suspended;
             }
             let frame = self.stack.last_mut().expect("a frame remains");
             let branch = frame.branches.pop().expect("the top frame has a branch left");
@@ -409,7 +480,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             } else {
                 let frame = self.stack.last_mut().expect("a frame remains");
                 if frame.has_explored {
-                    if backtracks == limit {
+                    if backtracks == limit.backtracks {
                         frame.branches.push(branch);
                         return DiveEnd::Suspended;
                     }
@@ -459,6 +530,20 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 },
             );
         }
+    }
+
+    /// Abandons every node on the stack of a suspended dive and opens the
+    /// root again, whose checkpoint is `root`. The regions abandoned before
+    /// lie in the new run's tree, so they no longer weaken its result.
+    pub(super) fn restart(&mut self, root: &Checkpoint) {
+        emit(self.observer, SearchEventKind::Restart);
+        self.stack.clear();
+        self.abandoned = C::INFINITY;
+        self.state
+            .undo_to(root)
+            .expect("search never undoes past the root, so its checkpoint stays valid");
+        self.expand();
+        self.report_lower_bound();
     }
 
     /// Rebuilds the open node at `path`, whose region has lower bound
@@ -623,6 +708,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             blamed,
         };
         self.order.record_failure(self.state.graph(), failure);
+        self.failures += 1;
         self.emit_fail();
     }
 

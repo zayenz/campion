@@ -74,7 +74,9 @@
 //! The log mirrors DFS's stack from the search events: `Open` pushes a frame
 //! with the node's D, C and clauses, `Branch` starts a node below the top
 //! frame after DFS undid to it, `Fail` and `Leaf` end a node, and `Close`
-//! pops a frame. Which node a strategy branches on and in which order its
+//! pops a frame. `Restart` drops every frame, deleting its steps and its
+//! children's clauses, and the root's next `Open` starts the new run from
+//! the root's D; the logged solutions stay. Which node a strategy branches on and in which order its
 //! values come is not logged: the clauses hold whatever the order.
 //!
 //! Under HBFS, a dive that reaches its backtrack limit suspends: each open

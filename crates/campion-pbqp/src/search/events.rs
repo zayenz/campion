@@ -161,6 +161,11 @@ pub(crate) enum SearchEventKind<'e, C> {
         bound: C,
         upper_bound: C,
     },
+    /// A restarting search abandons every node still open, without a
+    /// `Close` or `Park`, undoes to the root and opens the root again, so
+    /// that its next path event is the root's `Open`. The new run starts
+    /// with no clause of the abandoned one.
+    Restart,
     /// The search found a solution that improved on every solution it
     /// reported before, and the incumbent accepted it. `cost` is in the
     /// caller's scale.
@@ -252,6 +257,7 @@ pub(crate) enum RecordedSearch<C> {
     LowerBound {
         bound: C,
     },
+    Restart,
 }
 
 #[cfg(test)]
@@ -371,6 +377,7 @@ impl<C: Copy> SearchObserver<C> for SearchRecorder<C> {
                 assignment: assignment.to_vec(),
             },
             SearchEventKind::LowerBound { bound } => RecordedSearch::LowerBound { bound },
+            SearchEventKind::Restart => RecordedSearch::Restart,
         });
     }
 }

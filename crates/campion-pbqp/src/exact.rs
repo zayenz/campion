@@ -1,8 +1,8 @@
 //! Exact solving by branch and bound (D5, D7, D17).
 //!
 //! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
-//! searches depth first or, under [`Strategy::Hbfs`], by hybrid best-first
-//! search. Each search node propagates hard ∞ constraints, the reductions
+//! searches depth first, restarting under [`Strategy::LubyDfs`], or, under
+//! [`Strategy::Hbfs`], by hybrid best-first search. Each search node propagates hard ∞ constraints, the reductions
 //! R0, RE and RI, with RII if the configuration asks for it, and AC*, FDAC or
 //! EDAC, as [`Config::consistency`] selects, then
 //! branches on the node that the [`Order`] picks, either on each option
@@ -74,6 +74,7 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::num::NonZeroU64;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
@@ -270,6 +271,30 @@ pub enum Strategy {
     /// Depth-first branch and bound, which restores search nodes by
     /// trailing.
     Dfs,
+    /// Depth-first branch and bound that restarts from the root on the Luby
+    /// schedule (Luby, Sinclair & Zuckerman 1993).
+    ///
+    /// - **Unit.** The i-th run ends once `unit` × luby(i) of its search
+    ///   nodes have failed, where luby is 1, 1, 2, 1, 1, 2, 4, … A failed
+    ///   search node is a branch whose propagation fails, the count that
+    ///   [`Order::WeightedDegree`] learns from. Counting failures rather than
+    ///   time keeps runs deterministic (D18).
+    /// - **What carries over.** The incumbent, which the value order prefers,
+    ///   and the ordering's learned state, dom/wdeg weights and the last
+    ///   conflict. Nothing else does: the open nodes of a run are dropped.
+    /// - **Completeness.** Each run covers the whole tree and limits grow
+    ///   without bound, so a run that exhausts the tree ends the search and
+    ///   alone proves its result.
+    /// - **Lower bound.** As under DFS, from the current run's open regions;
+    ///   reported bounds still only rise.
+    ///
+    /// Proof mode logs each run as DFS, and deletes an abandoned run's
+    /// steps at its restart, keeping its solutions ([`proof`](crate::proof)).
+    LubyDfs {
+        /// The failed search nodes of one Luby unit. It is non-zero, since a
+        /// run with no failures to spend would restart before it branched.
+        unit: NonZeroU64,
+    },
     /// Hybrid best-first search (Allouche et al. 2015): depth-first dives of
     /// at most Z backtracks, between which the search jumps to the open node
     /// of least bound.
@@ -433,16 +458,29 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) restarted on the Luby
+    /// schedule with a unit of 100 failed search nodes
+    /// ([`Strategy::LubyDfs`]): `pbqp.dfs_bab_wdeg_edac_luby`. It is a
+    /// benchmark id for measuring restarts, not a registered algorithm.
+    pub const DFS_BAB_WDEG_EDAC_LUBY: Self = Self {
+        strategy: Strategy::LubyDfs {
+            unit: NonZeroU64::new(100).unwrap(),
+        },
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab` and `pbqp.dfs_bab_wdeg_edac`; the others are
     /// benchmark ids.
     ///
-    /// The benchmark ids follow `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_rii]`,
-    /// each part naming a change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY`
-    /// is `dfs_bab`, or `hbfs` for [`Strategy::Hbfs`], `ORDER` is `ratio`,
-    /// `max_degree` or `wdeg`, `CONSISTENCY` is `fdac`, or `edac` with a
-    /// budget of 10,000 repairs, and `_rii` turns on RII during search.
+    /// The benchmark ids follow
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_rii][_luby]`, each part naming a
+    /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`, or
+    /// `hbfs` for [`Strategy::Hbfs`], `ORDER` is `ratio`, `max_degree` or
+    /// `wdeg`, `CONSISTENCY` is `fdac`, or `edac` with a budget of 10,000
+    /// repairs, `_rii` turns on RII during search, and `_luby` restarts on
+    /// the Luby schedule with a unit of 100 failures.
     /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         match self {
@@ -458,6 +496,7 @@ impl Config {
             Self::DFS_BAB_WDEG_FDAC_RII => Some("pbqp.dfs_bab_wdeg_fdac_rii"),
             Self::DFS_BAB_WDEG_EDAC_RII => Some("pbqp.dfs_bab_wdeg_edac_rii"),
             Self::HBFS_WDEG_EDAC => Some("pbqp.hbfs_wdeg_edac"),
+            Self::DFS_BAB_WDEG_EDAC_LUBY => Some("pbqp.dfs_bab_wdeg_edac_luby"),
             _ => None,
         }
     }
@@ -620,6 +659,7 @@ impl<C, O: Observer<C> + ?Sized> SearchObserver<C> for ObserverAdapter<'_, O> {
             | SearchEventKind::Close { .. }
             | SearchEventKind::Suspend { .. }
             | SearchEventKind::Park { .. }
+            | SearchEventKind::Restart
             | SearchEventKind::Restore { .. }
             | SearchEventKind::Discard { .. } => return,
         };
@@ -724,7 +764,28 @@ fn search<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: working::Obse
     kernel: K,
 ) -> Solved<C> {
     match strategy {
-        Strategy::Dfs => dfs::run(instance, setup, order, assumptions, budget, view, observer, kernel),
+        Strategy::Dfs => dfs::run(
+            instance,
+            setup,
+            order,
+            assumptions,
+            budget,
+            view,
+            observer,
+            kernel,
+            None,
+        ),
+        Strategy::LubyDfs { unit } => dfs::run(
+            instance,
+            setup,
+            order,
+            assumptions,
+            budget,
+            view,
+            observer,
+            kernel,
+            Some(unit),
+        ),
         Strategy::Hbfs => hbfs::run(instance, setup, order, assumptions, budget, view, observer, kernel),
     }
 }

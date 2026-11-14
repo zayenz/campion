@@ -10,7 +10,7 @@
 # crates/campion-bench/src/manifest.rs defines the format.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the eleven generated
+# as in pbqp-generated.toml. A change to either must update the twelve generated
 # manifests in the same commit.
 
 solver = "pbqp.dfs_bab_wdeg"

@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::num::NonZeroU64;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -14,7 +16,9 @@ use crate::brute_force;
 use crate::generators::{Grid, Isel, Pairwise, Regalloc, grid, isel, regalloc};
 use crate::model::NodeId;
 use crate::search::events::{RecordedSearch, SearchEvent, SearchEventKind, SearchRecorder};
+use crate::search::ordering::{Failure, NodeOrder, WeightedDegree};
 use crate::testing::{finite_assignments, generated};
+use crate::working::WorkingGraph;
 
 const INF: i64 = i64::MAX;
 
@@ -51,12 +55,22 @@ const fn with_hbfs(config: Config) -> Config {
     }
 }
 
+/// Returns `config` restarting on the Luby schedule with a unit of one
+/// failure, so that small instances restart.
+const fn with_luby(config: Config) -> Config {
+    Config {
+        strategy: super::Strategy::LubyDfs { unit: NonZeroU64::MIN },
+        ..config
+    }
+}
+
 /// Both branching modes under every ordering without a seed, so that the
 /// search does the work, both modes under FDAC and under EDAC, one of them
 /// with a budget of one repair so that EAC falls back to FDAC during search,
-/// the named configurations, some of them with RII during search, and HBFS
-/// in both branching modes.
-const CONFIGS: [Config; 26] = [
+/// the named configurations, some of them with RII during search, HBFS in
+/// both branching modes, and Luby restarts in both branching modes with a
+/// unit of one failure, so that small instances restart.
+const CONFIGS: [Config; 29] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -83,14 +97,20 @@ const CONFIGS: [Config; 26] = [
     Config::HBFS_WDEG_EDAC,
     with_hbfs(unseeded(Branching::Binary, Order::WeightedDegree)),
     with_hbfs(with_edac(unseeded(Branching::DWay, Order::Rule(Selection::Llvm)), 1)),
+    Config::DFS_BAB_WDEG_EDAC_LUBY,
+    with_luby(unseeded(Branching::Binary, Order::WeightedDegree)),
+    with_luby(with_edac(unseeded(Branching::DWay, Order::Rule(Selection::Llvm)), 1)),
 ];
 
 /// The configurations searched by HBFS.
 const HBFS: [Config; 3] = [CONFIGS[23], CONFIGS[24], CONFIGS[25]];
 
+/// The configurations that restart.
+const LUBY: [Config; 3] = [CONFIGS[26], CONFIGS[27], CONFIGS[28]];
+
 /// The configurations ordered by dom/wdeg, whose ordering keeps state across
-/// the search.
-const WEIGHTED: [Config; 3] = [CONFIGS[8], CONFIGS[9], Config::DFS_BAB_WDEG];
+/// the search, and across restarts.
+const WEIGHTED: [Config; 5] = [CONFIGS[8], CONFIGS[9], Config::DFS_BAB_WDEG, CONFIGS[26], CONFIGS[27]];
 
 /// One unseeded configuration of each branching mode.
 const UNSEEDED: [Config; 2] = [CONFIGS[0], CONFIGS[4]];
@@ -240,7 +260,7 @@ fn cutoff<C: Copy>(event: &RecordedSearch<C>) -> Option<C> {
         | RecordedSearch::Park { upper_bound, .. }
         | RecordedSearch::Restore { upper_bound, .. }
         | RecordedSearch::Discard { upper_bound, .. } => Some(*upper_bound),
-        RecordedSearch::Solution { .. } | RecordedSearch::LowerBound { .. } => None,
+        RecordedSearch::Solution { .. } | RecordedSearch::LowerBound { .. } | RecordedSearch::Restart => None,
     }
 }
 
@@ -283,9 +303,9 @@ fn check_path_costs(events: &[RecordedSearch<i64>]) -> Result<(), TestCaseError>
     Ok(())
 }
 
-/// Checks that the frames nest: `Open` pushes one and `Close` or `Park` pops
-/// the top one, and a frame's suspended branches come just before its
-/// `Park`.
+/// Checks that the frames nest: `Open` pushes one, `Close` or `Park` pops
+/// the top one and `Restart` empties the stack, and a frame's suspended
+/// branches come just before its `Park`.
 fn check_frames<C: std::fmt::Debug>(events: &[RecordedSearch<C>]) -> Result<(), TestCaseError> {
     let mut stack: Vec<&[Decision]> = Vec::new();
     let mut suspending: Option<&[Decision]> = None;
@@ -305,6 +325,7 @@ fn check_frames<C: std::fmt::Debug>(events: &[RecordedSearch<C>]) -> Result<(), 
             RecordedSearch::Close { path, .. } | RecordedSearch::Park { path, .. } => {
                 prop_assert_eq!(stack.pop(), Some(path.as_slice()), "{:?}", event);
             }
+            RecordedSearch::Restart => stack.clear(),
             _ => {}
         }
     }
@@ -579,7 +600,7 @@ proptest! {
         let optimum = optimum(&instance);
         let configs = [CONFIGS[3], Config::DFS_BAB, CONFIGS[9], Config::DFS_BAB_WDEG];
         let directional = [CONFIGS[12], Config::DFS_BAB_FDAC, CONFIGS[15], Config::DFS_BAB_EDAC];
-        for config in configs.into_iter().chain(directional).chain(HBFS) {
+        for config in configs.into_iter().chain(directional).chain(HBFS).chain(LUBY) {
             let nodes = solve_default(&instance, config).report.statistics.nodes;
             let mut limits = vec![1, nodes / 2, nodes.saturating_sub(1)];
             limits.retain(|&limit| (1..nodes).contains(&limit));
@@ -674,7 +695,7 @@ proptest! {
 
     #[test]
     fn observer_sees_branches_improving_solutions_and_rising_bounds(instance in instances(|draw| draw)) {
-        for config in UNSEEDED.into_iter().chain(HBFS) {
+        for config in UNSEEDED.into_iter().chain(HBFS).chain(LUBY) {
             check_events(&instance, config)?;
         }
     }
@@ -961,6 +982,8 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::DFS_BAB_WDEG_FDAC_RII.id(), Some("pbqp.dfs_bab_wdeg_fdac_rii"));
     assert_eq!(Config::DFS_BAB_WDEG_EDAC_RII.id(), Some("pbqp.dfs_bab_wdeg_edac_rii"));
     assert_eq!(Config::HBFS_WDEG_EDAC.id(), Some("pbqp.hbfs_wdeg_edac"));
+    assert_eq!(Config::DFS_BAB_WDEG_EDAC_LUBY.id(), Some("pbqp.dfs_bab_wdeg_edac_luby"));
+    assert_eq!(CONFIGS[27].id(), None);
     assert_eq!(CONFIGS[11].id(), None);
     assert_eq!(CONFIGS[24].id(), None);
     let other_budget = Config {
@@ -998,4 +1021,110 @@ fn hbfs_discards_an_open_node_that_the_incumbent_prunes() {
     assert_eq!(solved.report.outcome.status(), Status::Optimal);
     assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
     check_events(&instance, config).unwrap();
+}
+
+/// dom/wdeg that logs, for each node it selects, how many failures it had
+/// learned from, so that a test can see what a restarted run inherits.
+struct LearningLog<'l> {
+    order: WeightedDegree,
+    failures: u64,
+    selections: &'l RefCell<Vec<u64>>,
+}
+
+impl NodeOrder for LearningLog<'_> {
+    fn select<C: Cost, Obs: working::Observer<C>>(
+        &mut self,
+        graph: &WorkingGraph<'_, C, Obs>,
+        candidates: impl Iterator<Item = NodeId>,
+    ) -> Option<NodeId> {
+        let node = self.order.select(graph, candidates);
+        if node.is_some() {
+            self.selections.borrow_mut().push(self.failures);
+        }
+        node
+    }
+
+    fn record_failure<C: Cost, Obs: working::Observer<C>>(
+        &mut self,
+        graph: &WorkingGraph<'_, C, Obs>,
+        failure: Failure,
+    ) {
+        self.failures += 1;
+        self.order.record_failure(graph, failure);
+    }
+}
+
+#[test]
+fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
+    let instance = soft_k4();
+    let config = CONFIGS[27];
+    let incumbent = Incumbent::new();
+    let mut view = IncumbentView::new(&instance, &incumbent);
+    let mut recorder = SearchRecorder::default();
+    let selections = RefCell::new(Vec::new());
+    let order = LearningLog {
+        order: WeightedDegree::default(),
+        failures: 0,
+        selections: &selections,
+    };
+    let setup = Setup {
+        branching: config.branching,
+        settings: Settings::new(search_classes(config)),
+        stop: Stop::AtFixpoint,
+    };
+    let budget = Budget {
+        limits: Limits::default(),
+        start: Instant::now(),
+    };
+    let solved = search(
+        config.strategy,
+        &instance,
+        setup,
+        order,
+        &[],
+        budget,
+        &mut view,
+        &mut recorder,
+        NoObserver,
+    );
+    assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
+
+    // Each `Open` follows one selection. The root that each restart opens
+    // again is chosen by the ordering that learned every failure before it,
+    // and branches first on the incumbent's option.
+    let selections = selections.into_inner();
+    let mut opened = 0;
+    let mut failures = 0;
+    let mut best: Option<Assignment> = None;
+    let mut restarts = 0;
+    let mut events = recorder.0.iter().peekable();
+    while let Some(event) = events.next() {
+        match event {
+            RecordedSearch::Open { .. } => opened += 1,
+            RecordedSearch::Fail { .. } => failures += 1,
+            RecordedSearch::Solution { assignment, .. } => best = Some(assignment.clone()),
+            RecordedSearch::Restart => {
+                restarts += 1;
+                assert!(matches!(events.next(), Some(RecordedSearch::Open { path, .. }) if path.is_empty()));
+                assert_eq!(selections[opened], failures);
+                opened += 1;
+                let incumbent = best
+                    .as_ref()
+                    .expect("soft_k4 finds a solution before its first failure");
+                let first =
+                    events.find(|event| matches!(event, RecordedSearch::Branch { .. } | RecordedSearch::Prune { .. }));
+                if let Some(RecordedSearch::Branch {
+                    decision: Decision::Assign { node, option },
+                    ..
+                }) = first
+                {
+                    assert_eq!(*option, incumbent[node.index()]);
+                } else {
+                    panic!("the restarted root first assigns the incumbent's option, not {first:?}");
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(restarts > 1, "a unit of one failure restarts soft_k4");
 }

@@ -16,6 +16,7 @@ use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 use std::iter;
+use std::num::NonZeroU64;
 
 const FORBIDDEN: i64 = i64::MAX;
 
@@ -88,6 +89,24 @@ const HBFS_CONFIGS: [Config; 5] = [
     hbfs(unseeded(d_way(Config::DFS_BAB_WDEG_EDAC))),
     hbfs(unseeded(Config::DFS_BAB_WDEG_EDAC_RII)),
     hbfs(with_rm(Config::DFS_BAB_WDEG_EDAC_RII)),
+];
+
+const fn luby(config: Config) -> Config {
+    Config {
+        strategy: exact::Strategy::LubyDfs { unit: NonZeroU64::MIN },
+        ..config
+    }
+}
+
+/// Configurations that restart after one failure, most without the seed,
+/// so that small instances restart: with RII and RM, binary and d-way, and
+/// the named one.
+const LUBY_CONFIGS: [Config; 5] = [
+    luby(unseeded(Config::DFS_BAB)),
+    Config::DFS_BAB_WDEG_EDAC_LUBY,
+    luby(unseeded(d_way(Config::DFS_BAB_WDEG_EDAC))),
+    luby(unseeded(Config::DFS_BAB_WDEG_EDAC_RII)),
+    luby(with_rm(Config::DFS_BAB_WDEG_EDAC_RII)),
 ];
 
 /// Solves with proof logging and returns the result, the model and the proof.
@@ -292,6 +311,13 @@ proptest! {
     }
 
     #[test]
+    fn every_restarting_proof_checks_and_bounds_the_optimum(
+        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+    ) {
+        check_finished(&instance, &assumptions, &LUBY_CONFIGS)?;
+    }
+
+    #[test]
     fn a_stopped_hbfs_solve_proves_what_it_reports(
         (instance, assumptions) in prop_oneof![instances(), rii_instances()],
         nodes in 0..12_u64,
@@ -331,7 +357,8 @@ proptest! {
             limits: Limits { nodes: Some(nodes), ..Limits::default() },
             ..Inputs::default()
         };
-        for config in [Config::DFS_BAB, d_way(Config::DFS_BAB), Config::DFS_BAB_RII, with_rm(Config::DFS_BAB_RII)] {
+        let depth_first = [Config::DFS_BAB, d_way(Config::DFS_BAB), Config::DFS_BAB_RII, with_rm(Config::DFS_BAB_RII)];
+        for config in depth_first.into_iter().chain(LUBY_CONFIGS) {
             let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
             let (lower, upper) = proof_check::check(&opb, &proof).map_err(|error| {
                 TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}"))

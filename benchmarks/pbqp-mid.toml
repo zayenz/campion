@@ -29,11 +29,11 @@
 # cannot say so.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the eleven
+# as in pbqp-generated.toml. A change to either must update the twelve
 # generated manifests in the same commit.
 #
-# pbqp-mid-hbfs.toml lists the same instances for pbqp.hbfs_wdeg_edac, so keep
-# the two in step.
+# pbqp-mid-hbfs.toml and pbqp-mid-luby.toml list the same instances for
+# pbqp.hbfs_wdeg_edac and pbqp.dfs_bab_wdeg_edac_luby, so keep the three in step.
 #
 #   just bench benchmarks/pbqp-mid.toml
 #   just crosscheck-toulbar2 benchmarks/pbqp-mid.toml

@@ -137,6 +137,14 @@
 //! the dive's restored node. Nodes still open when the solve ends are
 //! refuted under the last solution's bound by a final walk over them.
 //!
+//! Proofs also cover depth-first search with Luby restarts
+//! ([`Strategy::LubyDfs`](exact::Strategy::LubyDfs)). The search keeps no
+//! clause across a restart, so at each restart the proof deletes the steps
+//! of the abandoned run's open nodes and their children's clauses, and
+//! keeps its solutions. Each run is logged as DFS, and the last, which
+//! exhausts the tree, alone derives the root's empty clause. A stopped solve
+//! proves the root's bound, as under DFS.
+//!
 //! A stopped HBFS solve can report a lower bound L above the root's: the
 //! highest of the lower bounds it reported while it ran, each the least of
 //! the incumbent's cost and the bounds of the regions not yet closed. Its

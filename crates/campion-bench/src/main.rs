@@ -119,6 +119,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.dfs_bab_wdeg_fdac_rii" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_FDAC_RII, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_edac_rii" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, &manifest, &cache, out),
         "pbqp.hbfs_wdeg_edac" => run_fixed(Exact::<i64>::HBFS_WDEG_EDAC, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg_edac_luby" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY, &manifest, &cache, out),
         "graph.kruskal" => run_fixed(Kruskal, &manifest, &cache, out),
         "graph.filter_kruskal" => run_fixed(FilterKruskal, &manifest, &cache, out),
         "graph.prim" => run_fixed(Prim, &manifest, &cache, out),

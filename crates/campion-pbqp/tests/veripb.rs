@@ -8,7 +8,7 @@
 //! branching modes and both strategies, with RII and under node limits, for
 //! RII over the edges it created, with RM, for an instance that search proves
 //! infeasible, for an HBFS solve that discards open nodes, finished and
-//! stopped, and for clause pairs that a proof introduces before its
+//! stopped, for solves that restart, and for clause pairs that a proof introduces before its
 //! normalisation step and at a cost move. A finished solve's proof must prove
 //! its result, a stopped HBFS solve's proof the lower bound it reports, and a
 //! proof with a mutated removal step must fail. At the ends of the i64 cost range,
@@ -20,6 +20,7 @@
 
 use std::fs::{self, File};
 use std::io::BufWriter;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -314,6 +315,7 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_the_fixtures() {
             ("dfs-bab-rii", Config::DFS_BAB_RII),
             ("dfs-bab-wdeg-edac-rii", Config::DFS_BAB_WDEG_EDAC_RII),
             ("hbfs-wdeg-edac", Config::HBFS_WDEG_EDAC),
+            ("dfs-bab-wdeg-edac-luby", Config::DFS_BAB_WDEG_EDAC_LUBY),
         ] {
             let free = Inputs::default();
             assert_proof_accepted(
@@ -388,6 +390,40 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_generated_instances() {
             config,
             &inputs,
         );
+    }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_restarting_solves() {
+    let veripb = veripb();
+    let directory = directory("veripb-luby");
+    let parameters = Uniform {
+        nodes: 10,
+        max_options: 4,
+        edge_percent: 50,
+        forbidden_percent: 5,
+        max_magnitude: 9,
+    };
+    // A unit of one failure restarts often. Odd seeds branch d-way, and
+    // every third solve stops after five nodes, in the middle of a run.
+    let restarting = Config {
+        strategy: Strategy::LubyDfs { unit: NonZeroU64::MIN },
+        seed: None,
+        ..Config::DFS_BAB_WDEG_EDAC
+    };
+    for seed in 0..40_u64 {
+        let instance = uniform(&parameters, seed, |draw| draw).unwrap();
+        let config = if seed % 2 == 1 { d_way(restarting) } else { restarting };
+        let inputs = Inputs {
+            limits: Limits {
+                nodes: (seed % 3 == 0).then_some(5),
+                ..Limits::default()
+            },
+            ..Inputs::default()
+        };
+        let name = format!("uniform-{seed}");
+        assert_proof_accepted(&veripb, &directory, &name, &instance, config, &inputs);
     }
 }
 

@@ -220,6 +220,7 @@ impl<W: Write> State<'_, W> {
                 self.discard(path);
                 Ok(())
             }
+            SearchEventKind::Restart => self.restart(),
             SearchEventKind::Solution { .. } | SearchEventKind::LowerBound { .. } => unreachable!("handled above"),
         }
     }
@@ -327,6 +328,29 @@ impl<W: Write> State<'_, W> {
         let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
         self.proof.delete(scope.into_owned().chain(nogoods))?;
         self.hand_up(refuted)
+    }
+
+    /// Drops every open frame of the abandoned run, as DFS dropped its
+    /// stack, and makes the root the propagating node again, so that the
+    /// root's next `Open` starts the new run from the root's D. Each frame's
+    /// steps and its children's clauses are deleted; the logged solutions
+    /// stay. The new run derives every clause it needs again, so the clauses
+    /// of the last run, which exhausts the tree, alone close the root.
+    fn restart(&mut self) -> io::Result<()> {
+        debug_assert!(self.node.is_none(), "a search restarts between nodes");
+        let mark = self.frames.first().expect("a restart abandons an open root").mark;
+        // The removals below the root go before their clauses do.
+        self.undo_to(mark);
+        while let Some(Frame { mut scope, nogoods, .. }) = self.frames.pop() {
+            if self.frames.is_empty() {
+                let root = Scope::new(scope.derived, false);
+                scope.derived.is_owned = false;
+                self.node = Some(root);
+            }
+            self.proof.delete(scope.into_owned().chain(nogoods))?;
+        }
+        self.path.clear();
+        Ok(())
     }
 
     /// Returns the log to the state of a node when it opened, as DFS returned

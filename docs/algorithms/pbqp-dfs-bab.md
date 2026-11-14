@@ -333,3 +333,32 @@ just crosscheck-toulbar2 benchmarks/pbqp-gap-hbfs.toml benchmarks/pbqp-mid-hbfs.
 
 The cross-check reports an instance either solver leaves unproved within the
 limit as UNPROVEN, and exits non-zero while any does.
+
+## Restarts
+
+`exact::Config::DFS_BAB_WDEG_EDAC_LUBY`, with the id
+`pbqp.dfs_bab_wdeg_edac_luby` in run records, is `pbqp.dfs_bab_wdeg_edac`
+restarted from the root on the Luby schedule (`exact::Strategy::LubyDfs`;
+Luby, Sinclair & Zuckerman 1993). The i-th run ends once 100 × luby(i) of
+its search nodes have failed, where luby is 1, 1, 2, 1, 1, 2, 4, … Counting
+failed search nodes rather than time keeps runs deterministic. A restart
+keeps the incumbent, which the value order tries first, and the dom/wdeg
+weights and last conflict, so each run starts from what the earlier ones
+learned. It drops everything else: each run covers the whole tree, and the
+run that exhausts it proves the result on its own.
+
+Proof mode logs each run like depth-first search. At a restart the proof
+deletes the steps of the abandoned run's open nodes and keeps its solutions,
+and the proof of a stopped solve concludes the root's lower bound.
+
+It is a benchmark id for measuring restarts, not a registered algorithm. The
+command line offers it as `--algorithm dfs-bab-wdeg-edac-luby`, so that
+`just proof-check` can run it, and the bindings do not. Its manifests list
+the same instances as `benchmarks/pbqp-gap.toml`, `pbqp-mid.toml` and
+`pbqp-compiler.toml`:
+
+```sh
+just bench benchmarks/pbqp-gap-luby.toml > target/pbqp-gap-luby.jsonl
+just bench benchmarks/pbqp-mid-luby.toml > target/pbqp-mid-luby.jsonl
+just bench benchmarks/pbqp-compiler-luby.toml > target/pbqp-compiler-luby.jsonl
+```
