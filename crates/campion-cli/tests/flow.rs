@@ -1,4 +1,5 @@
-//! Runs `campion flow min-cost` on `p min` files.
+//! Runs `campion flow min-cost` on `p min` files, and `campion flow chinese-postman` on
+//! `p edge` and `p sp` files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -90,4 +91,45 @@ fn an_unbounded_network_is_an_error_shaped_like_invalid_input() {
         assert!(error.contains("unbounded"), "{error}");
         assert!(text(&refused.stderr).starts_with("error: cannot read"));
     }
+}
+
+fn chinese_postman(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["flow", "chinese-postman"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn chinese_postman_walks_a_graph_and_a_digraph() {
+    for (name, weight) in [("postman-graph", 14), ("postman-digraph", 11)] {
+        let output = chinese_postman(&flow_fixture(name), &["--json"]);
+
+        assert_eq!(output.status.code(), Some(0), "{name}");
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["solver"]["id"], "flow.chinese_postman");
+        assert_eq!(record["status"], "optimal");
+        assert_eq!(record["solution"]["cost"], weight, "{name}");
+    }
+}
+
+#[test]
+fn chinese_postman_prints_the_walk_as_arcs() {
+    let output = chinese_postman(&flow_fixture("postman-digraph"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 11\nassignment: 0 2 0 4 6\n"
+    );
+}
+
+#[test]
+fn chinese_postman_reports_edges_apart_as_infeasible() {
+    let output = chinese_postman(&flow_fixture("postman-apart"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
 }

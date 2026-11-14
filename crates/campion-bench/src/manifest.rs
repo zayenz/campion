@@ -1044,8 +1044,9 @@ mod tests {
     use campion_clustering::runner::KMeansCertificate;
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_flow::brute_force::BruteForceError::TooManyArcSteps;
+    use campion_flow::chinese_postman::{self, PostmanOutcome};
     use campion_flow::network_simplex;
-    use campion_flow::runner::{NetworkSimplex, Ssp};
+    use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
     use campion_graph::arborescence::{self, ArborescenceOutcome};
     use campion_graph::assignment::{self, AssignmentOutcome};
     use campion_graph::brute_force::{self, BruteForceError};
@@ -1848,6 +1849,51 @@ mod tests {
             }
         }
         assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_chinese_postman_manifest_holds_checked_results() {
+        let name = "flow-chinese-postman";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, ChinesePostman.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let (mut graphs, mut digraphs) = (0, 0);
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&ChinesePostman, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this instance to the file.
+            let instance = match &entry.source {
+                Source::RingOfCliques(generator) => {
+                    graphs += 1;
+                    let WeightedGraph { graph, weights } = generator.weighted_graph().unwrap();
+                    chinese_postman::Instance::undirected(graph, weights).unwrap()
+                }
+                Source::RootedGnm(generator) => {
+                    digraphs += 1;
+                    let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+                    chinese_postman::Instance::directed(graph, weights).unwrap()
+                }
+                _ => panic!("{} is not a generated graph or digraph", entry.name),
+            };
+            let PostmanOutcome::Optimal(tour) = chinese_postman::solve(&instance).unwrap() else {
+                panic!("{} has its edges connected", entry.name);
+            };
+            let walk: Vec<u32> = tour.walk.iter().map(|arc| arc.index() as u32).collect();
+            assert_eq!(walk, solution.certificate, "{}", entry.name);
+            assert_eq!(instance.check_tour(&tour), Ok(cost), "{}", entry.name);
+        }
+        assert!(graphs > 0 && digraphs > 0);
         fs::remove_dir_all(directory).unwrap();
     }
 

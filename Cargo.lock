@@ -233,6 +233,7 @@ dependencies = [
  "campion-core",
  "campion-flow",
  "campion-graph",
+ "campion-path-search",
  "campion-proof",
  "campion-runner",
  "campion-testkit",

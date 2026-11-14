@@ -1,0 +1,4 @@
+c Two edges apart.
+p edge 4 2
+e 1 2 1
+e 3 4 1

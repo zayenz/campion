@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
-use campion_flow::runner::{BruteForce, NetworkSimplex, Ssp, Unbounded};
+use campion_flow::runner::{BruteForce, ChinesePostman, NetworkSimplex, Ssp, Unbounded};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -108,4 +108,32 @@ fn network_simplex_reports_an_unbounded_network_as_an_error() {
         panic!("an unbounded network is a failed solve, not {error}")
     };
     assert!(source.downcast_ref::<Unbounded>().is_some());
+}
+
+#[test]
+fn chinese_postman_walks_graphs_and_digraphs() {
+    for (name, weight) in [("postman-graph.dimacs", 14), ("postman-digraph.dimacs", 11)] {
+        let record = run(&ChinesePostman, &fixture(name), Limits::default()).unwrap();
+
+        assert_eq!(record.solver.id, "flow.chinese_postman");
+        assert_eq!(record.status, Status::Optimal, "{name}");
+        let solution = record.solution.unwrap();
+        assert_eq!(solution.cost, CostValue::Integer(weight), "{name}");
+        assert_eq!(solution.certificate.len(), 5, "{name}");
+    }
+}
+
+#[test]
+fn chinese_postman_reports_edges_apart_as_infeasible() {
+    let record = run(&ChinesePostman, &fixture("postman-apart.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn chinese_postman_refuses_other_files() {
+    let error = run(&ChinesePostman, &fixture("tiny.dimacs"), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

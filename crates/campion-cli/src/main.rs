@@ -18,7 +18,7 @@ use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
 use campion_clustering::runner::{BruteForce as KMeansBruteForce, KMeansCertificate, Lloyd};
 use campion_core::{Limits, Status};
-use campion_flow::runner::{NetworkSimplex, Ssp};
+use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
@@ -193,6 +193,10 @@ enum FlowCommand {
     /// is an error
     #[command(after_help = EXIT_CODES)]
     MinCost(MinCostArgs),
+    /// Find a shortest closed walk over every edge of a graph or digraph, or report its
+    /// edges not all connected
+    #[command(after_help = EXIT_CODES)]
+    ChinesePostman(ChinesePostmanArgs),
 }
 
 #[derive(Subcommand)]
@@ -582,6 +586,17 @@ struct MinCostArgs {
 }
 
 #[derive(Args)]
+struct ChinesePostmanArgs {
+    /// A DIMACS `p edge` file for a graph or `p sp` file for a digraph, which may be
+    /// compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct TwoSidedArgs {
     /// The `marriage` or `hospitals` file in Campion's stable matching format, which may
     /// be compressed as `.gz`, `.xz` or `.zst`
@@ -914,6 +929,9 @@ fn main() -> ExitCode {
             FlowAlgorithm::Ssp => solve(&Ssp, &args.instance, args.json),
             FlowAlgorithm::NetworkSimplex => solve(&NetworkSimplex, &args.instance, args.json),
         },
+        Family::Flow {
+            command: FlowCommand::ChinesePostman(args),
+        } => solve(&ChinesePostman, &args.instance, args.json),
         Family::Project {
             command: ProjectCommand::Cpm(args),
         } => solve(&Cpm, &args.instance, args.json),

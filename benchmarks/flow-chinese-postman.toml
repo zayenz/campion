@@ -1,0 +1,85 @@
+# Generated graphs and digraphs for the Chinese postman problem.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format. The graphs are rings of cliques
+# in `p edge` files, whose cliques of four nodes leave most nodes of odd degree, so the
+# matching pairs many of them. The digraphs are rooted_gnm digraphs in `p sp` files, a tree
+# from node 0 and random arcs, which leave most nodes unbalanced. The command and the adapter
+# read both through campion_graph::formats::read, which tells them apart by their `p` line.
+#
+# The recorded cost is the weight of the walk. Every optimum is the solver's own result
+# accepted by its checker: the walk is closed and takes every edge, and the potentials of the
+# flow on a digraph, or the shortest paths and the matching duals on a graph, prove that no
+# walk is lighter. The manifest test solves each instance again and checks it so. Tests
+# compare the solver with a brute-force oracle on small graphs, which these are too large for.
+#
+# Each sha256 pins ring_of_cliques, rooted_gnm, fill_weights and the output of the `p edge`
+# and `p sp` writers. A change to any of them must update this file in the same commit, and
+# earlier results are then not comparable.
+#
+# Every instance is feasible: a ring of cliques is connected, and these digraphs happen to be
+# strongly connected, which the manifest test confirms. The recorded run belongs to the task
+# that promotes the minimum-cost flow algorithms.
+
+solver = "flow.chinese_postman"
+time_limit_seconds = 60
+
+[[instance]]
+name = "postman-ring-6x4-1.dimacs"
+sha256 = "d43f3ec40541a222d8ed0c8a4332b9255fc55382e0145693fd05aee6b48e1b1a"
+known = { optimum = "2209" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 6
+clique_size = 4
+bridges = 1
+min_clique_weight = 1
+max_clique_weight = 100
+min_bridge_weight = 1
+max_bridge_weight = 100
+
+[[instance]]
+name = "postman-ring-50x4-1.dimacs"
+sha256 = "57b40ff777486981bd74d5df3dacd1b68c2655cfc6612121b694e481acbaeb98"
+known = { optimum = "20532" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 50
+clique_size = 4
+bridges = 2
+min_clique_weight = 1
+max_clique_weight = 100
+min_bridge_weight = 1
+max_bridge_weight = 100
+
+[[instance]]
+name = "postman-rooted-gnm-30-150-1.dimacs"
+sha256 = "40f4b5c46cb3eb21e84efa1af91d8bed42d55486ba471e81d6028189b2f71f60"
+known = { optimum = "10039" }
+
+[instance.source.rooted_gnm]
+seed = 1
+weight_seed = 2
+nodes = 30
+extra_edges = 150
+min_weight = 1
+max_weight = 100
+
+[[instance]]
+name = "postman-rooted-gnm-300-3000-1.dimacs"
+sha256 = "f52770d11fc309f9d07e195853f0d203c7ad6af69432728be86147af5205ac5c"
+known = { optimum = "184350" }
+
+[instance.source.rooted_gnm]
+seed = 1
+weight_seed = 2
+nodes = 300
+extra_edges = 3000
+min_weight = 1
+max_weight = 100

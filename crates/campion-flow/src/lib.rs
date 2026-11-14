@@ -15,6 +15,8 @@
 //!   pivoting, on `i64` costs.
 //! - [`bipartite`] builds transportation, b-matching and semi-assignment problems as
 //!   networks, solves them with [`ssp`], and reads the flow back in their own terms.
+//! - [`chinese_postman`] finds a shortest closed walk over every edge of a graph or
+//!   digraph, by [`ssp`] on a digraph and by shortest paths and a matching on a graph.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //!
 //! The default `formats` feature converts a network to and from the DIMACS `p min`
@@ -24,6 +26,7 @@
 
 pub mod bipartite;
 pub mod brute_force;
+pub mod chinese_postman;
 mod cost;
 #[cfg(feature = "generators")]
 pub mod generators;

@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-006"
 key = "chinese-postman"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,14 +21,24 @@ Roadmap section 3, row F5. On a digraph, the extra traversals are a min-cost flo
 
 ## Done when
 
-- [ ] The cost agrees with a brute-force oracle on small generated graphs and digraphs.
-- [ ] A test checks from the input that the walk is closed, uses every edge at least once, follows arc directions on a digraph and has the reported weight.
-- [ ] Directed results pass the flow checker, and undirected results the path and weighted matching checkers.
-- [ ] A disconnected graph, or a digraph that is not strongly connected on the nodes with edges, gives an infeasible outcome with a witness that a test checks.
-- [ ] A property test shows that permuting the edges leaves the cost unchanged.
-- [ ] `campion flow chinese-postman` works on `p edge` and `p sp` files, and `benchmarks/flow-chinese-postman.toml` and `docs/algorithms/flow-chinese-postman.md` exist.
+- [x] The cost agrees with a brute-force oracle on small generated graphs and digraphs.
+- [x] A test checks from the input that the walk is closed, uses every edge at least once, follows arc directions on a digraph and has the reported weight.
+- [x] Directed results pass the flow checker, and undirected results the path and weighted matching checkers.
+- [x] A disconnected graph, or a digraph that is not strongly connected on the nodes with edges, gives an infeasible outcome with a witness that a test checks.
+- [x] A property test shows that permuting the edges leaves the cost unchanged.
+- [x] `campion flow chinese-postman` works on `p edge` and `p sp` files, and `benchmarks/flow-chinese-postman.toml` and `docs/algorithms/flow-chinese-postman.md` exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/flow-chinese-postman.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-flow`.
+
+## Result
+
+Solve the Chinese postman problem on graphs and digraphs: min-cost flow on extra traversals for digraphs, shortest paths plus minimum-weight perfect matching on odd nodes for graphs, then an Euler circuit. Results carry checkable certificates and infeasible inputs give a closed-set witness. Reached as campion flow chinese-postman with a manifest and documentation page.
+
+Validation:
+
+- just rust passed: fmt, clippy -D warnings, workspace tests including 14 Chinese postman tests and the manifest test, rustdoc -D warnings
+- just bench benchmarks/flow-chinese-postman.toml: all 4 instances optimal and matching known optima (dirty-checkout warning expected)
+- Independent verification passed against snapshot Wec5ac2474b36859c

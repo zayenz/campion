@@ -1,7 +1,8 @@
 //! The `campion-runner` adapters of this crate, behind the `runner` feature.
 //!
 //! [`Ssp`] runs successive shortest paths and [`NetworkSimplex`] the network simplex
-//! method, and [`BruteForce`] the oracle:
+//! method, and [`BruteForce`] the oracle. [`ChinesePostman`] solves the Chinese postman
+//! problem:
 //!
 //! ```no_run
 //! use std::path::Path;
@@ -27,6 +28,14 @@
 //! [`Status`](campion_core::Status) has no place for it and the run record none for its
 //! cycle. So is a total cost that overflows `i64`.
 //!
+//! [`ChinesePostman`] reads DIMACS `p edge` files as graphs and `p sp` files as digraphs,
+//! whatever the file's extension, as [`formats::read`] tells them apart by their `p` line,
+//! and a negative weight is a read error. Its certificate is the walk, as arc ids: `2e`
+//! traverses edge `e` in file order from its first end to its second, and `2e + 1` back.
+//! Its cost is the walk's weight. Edges that are not all in one component, strongly
+//! connected on a digraph, are reported infeasible, and weights out of range are an error,
+//! [`Overflow`](chinese_postman::Overflow).
+//!
 //! These algorithms run to completion, so they ignore [`Limits`], and they count no
 //! search nodes, so `statistics.nodes` is zero.
 
@@ -36,9 +45,10 @@ use std::fmt::{self, Display, Formatter};
 use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
-use campion_graph::formats::min;
+use campion_graph::formats::{self, min};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
+use crate::chinese_postman::{self, PostmanOutcome};
 use crate::network::{FlowOutcome, Network};
 use crate::{brute_force, network_simplex, ssp};
 
@@ -129,6 +139,59 @@ impl Adapter for BruteForce {
 
     fn solve(&self, network: &Network<i64>, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
         timed_report(network, || Ok(brute_force::solve(network)?))
+    }
+}
+
+/// Runs [`chinese_postman::solve`] on `p edge` and `p sp` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChinesePostman;
+
+impl Adapter for ChinesePostman {
+    type Instance = chinese_postman::Instance;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "flow.chinese_postman".to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<chinese_postman::Instance, FamilyError> {
+        match formats::read(bytes)? {
+            formats::Instance::Edge(file) => Ok(chinese_postman::Instance::undirected(file.graph, file.weights)?),
+            formats::Instance::ShortestPath(file) => Ok(chinese_postman::Instance::directed(file.graph, file.weights)?),
+            _ => Err("expected a `p edge` or `p sp` file".into()),
+        }
+    }
+
+    fn digits(&self, _instance: &chinese_postman::Instance) -> u32 {
+        0
+    }
+
+    fn solve(
+        &self,
+        instance: &chinese_postman::Instance,
+        _limits: Limits,
+    ) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let outcome = match chinese_postman::solve(instance)? {
+            PostmanOutcome::Optimal(tour) => {
+                let weight = instance.check_tour(&tour)?;
+                let walk = tour.walk.iter().map(|arc| arc.index() as u32).collect();
+                Outcome::Optimal(Solution::new(walk, weight).expect("a checked weight is finite"))
+            }
+            PostmanOutcome::Infeasible(_) => Outcome::Infeasible,
+        };
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
     }
 }
 
