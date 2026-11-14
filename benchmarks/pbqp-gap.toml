@@ -22,7 +22,8 @@
 # pbqp-gap-wdeg.toml, pbqp-gap-fdac.toml, pbqp-gap-edac.toml, pbqp-gap-hbfs.toml
 # and pbqp-gap-luby.toml list the same instances for pbqp.dfs_bab_wdeg,
 # pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac, pbqp.hbfs_wdeg_edac and
-# pbqp.dfs_bab_wdeg_edac_luby, so keep the six in step.
+# pbqp.dfs_bab_wdeg_edac_luby, and pbqp-gap-portfolio-1.toml, -2, -4 and -8 for
+# pbqp.portfolio at 1, 2, 4 and 8 threads, so keep the ten in step.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

@@ -192,6 +192,7 @@ mod log;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
+use std::num::NonZeroUsize;
 
 use campion_core::SolutionChecker;
 
@@ -404,6 +405,9 @@ pub enum ProofError {
     /// The instance has `f64` costs, which are not exact. Nothing was
     /// written.
     InexactCosts,
+    /// The inputs allow more than one thread, while a proof logs the search
+    /// of one. Nothing was written.
+    Parallel { threads: NonZeroUsize },
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
     /// Writing failed.
@@ -414,6 +418,7 @@ impl Display for ProofError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
+            Self::Parallel { threads } => write!(formatter, "a proof logs one thread, not {threads}"),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -425,7 +430,7 @@ impl Error for ProofError {
         match self {
             Self::Solve(error) => Some(error),
             Self::Io(error) => Some(error),
-            Self::InexactCosts => None,
+            Self::InexactCosts | Self::Parallel { .. } => None,
         }
     }
 }
@@ -445,8 +450,9 @@ impl From<io::Error> for ProofError {
 ///
 /// # Errors
 ///
-/// Returns [`ProofError::InexactCosts`] for `f64` costs and
-/// [`ProofError::Solve`] for inputs that [`exact::solve`] refuses, both
+/// Returns [`ProofError::InexactCosts`] for `f64` costs,
+/// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one, and
+/// [`ProofError::Solve`] for inputs that [`exact::solve`] refuses, all
 /// before writing anything, in that order. Returns [`ProofError::Io`] if
 /// writing fails.
 /// After an error, discard what the writers hold.
@@ -467,6 +473,11 @@ fn solve_with_proof(
     opb: impl Write,
     proof: impl Write,
 ) -> Result<Solved<i64>, ProofError> {
+    if inputs.threads > NonZeroUsize::MIN {
+        return Err(ProofError::Parallel {
+            threads: inputs.threads,
+        });
+    }
     exact::validate(instance, inputs).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);
     encoding.write(opb)?;

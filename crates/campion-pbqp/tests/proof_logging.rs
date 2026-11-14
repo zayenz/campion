@@ -16,7 +16,7 @@ use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 use std::iter;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 const FORBIDDEN: i64 = i64::MAX;
 
@@ -789,6 +789,24 @@ fn f64_costs_are_refused_before_writing() {
     let result = solve_exact(&instance, Config::DFS_BAB, &Inputs::default(), &mut opb, &mut proof);
 
     assert!(matches!(result, Err(ProofError::InexactCosts)), "{result:?}");
+    assert!(opb.is_empty() && proof.is_empty());
+}
+
+#[test]
+fn more_than_one_thread_is_refused_before_writing() {
+    let threads = NonZeroUsize::new(2).unwrap();
+    let inputs = Inputs {
+        threads,
+        ..Inputs::default()
+    };
+    let (mut opb, mut proof) = (Vec::new(), Vec::new());
+
+    let result = solve_exact(&two_nodes(), Config::DFS_BAB, &inputs, &mut opb, &mut proof);
+
+    assert!(
+        matches!(result, Err(ProofError::Parallel { threads: refused }) if refused == threads),
+        "{result:?}"
+    );
     assert!(opb.is_empty() && proof.is_empty());
 }
 

@@ -43,24 +43,18 @@
 
 use std::num::NonZeroU64;
 use std::sync::Arc;
-use std::time::Instant;
 
-use campion_core::{
-    Cost, Limits, Outcome as SolveOutcome, Report, Solution as CoreSolution, SolutionChecker, Statistics,
-};
+use campion_core::{Cost, Outcome as SolveOutcome, Report, Solution as CoreSolution, SolutionChecker, Statistics};
 
 use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
-use super::{Checkpoint, Decision, Outcome, SearchState, Settings};
+use super::{Checkpoint, Control, Decision, Outcome, SearchState, Settings};
 use crate::certificate::Certificate;
 use crate::exact::{Branching, ExactCost, Solved};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::Stop;
 use crate::working::{GraphEdge, Observer, WorkerId};
-
-/// The worker of a sequential search.
-const WORKER: WorkerId = WorkerId(0);
 
 /// How the search branches and propagates.
 #[derive(Debug, Clone, Copy)]
@@ -70,17 +64,14 @@ pub(crate) struct Setup {
     /// When propagation at a search node below the root stops. The root
     /// always propagates to its fixpoint.
     pub(crate) stop: Stop,
+    /// The worker that runs the search, which tags its events.
+    pub(crate) worker: WorkerId,
 }
 
-/// The limits of a solve and the instant they are measured from.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Budget {
-    pub(crate) limits: Limits,
-    pub(crate) start: Instant,
-}
-
-/// Runs DFS branch and bound on `instance` under `assumptions` within
-/// `budget`, and returns the result, whose solution is the incumbent's.
+/// Runs DFS branch and bound on `instance` under `assumptions` within the
+/// limits of `control`, and returns the result, whose solution is the
+/// incumbent's. A search that proves its result stops the other workers
+/// through `control`.
 /// `order` picks the node to branch on and learns from each failed branch,
 /// every kernel event goes to `kernel` and every search event to `observer`.
 /// With `luby_unit`, the search restarts on the Luby schedule of that many
@@ -94,13 +85,13 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     setup: Setup,
     order: S,
     assumptions: &[Decision],
-    budget: Budget,
+    control: &Control,
     view: &mut IncumbentView<'a, C>,
     observer: &mut O,
     kernel: K,
     luby_unit: Option<NonZeroU64>,
 ) -> Solved<C> {
-    let mut search = Dfs::new(instance, setup, order, assumptions, budget, view, observer, kernel);
+    let mut search = Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel);
     let Some(Started { certificate, root }) = search.start() else {
         return Solved {
             report: search.finish(End::BeforeRoot),
@@ -211,19 +202,19 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
     }
 
     /// Offers `assignment` to the incumbent at its checked cost, and reports
-    /// it to `observer` if the incumbent accepted it and it is cheaper than
-    /// every solution reported before. An equal-cost replacement is not an
-    /// improvement.
+    /// it to `observer` as a solution of `worker` if the incumbent accepted
+    /// it and it is cheaper than every solution reported before. An
+    /// equal-cost replacement is not an improvement.
     ///
     /// # Panics
     ///
     /// Panics if the checker rejects `assignment`, which would be a solver
     /// bug that could otherwise end the search on a wrong optimum.
-    pub(crate) fn offer(&mut self, assignment: &Assignment, observer: &mut impl SearchObserver<C>) {
+    pub(crate) fn offer(&mut self, assignment: &Assignment, worker: WorkerId, observer: &mut impl SearchObserver<C>) {
         let cost = self.checked_cost(assignment);
         if self.incumbent.offer(cost, assignment) && cost < self.reported_cost {
             self.reported_cost = cost;
-            emit(observer, SearchEventKind::Solution { cost, assignment });
+            emit(observer, worker, SearchEventKind::Solution { cost, assignment });
         }
     }
 
@@ -251,8 +242,8 @@ pub(super) struct Dfs<'s, 'a, C, S, O, K> {
     observer: &'s mut O,
     order: S,
     setup: Setup,
-    budget: Budget,
-    /// The search nodes propagated, the root included.
+    control: &'s Control,
+    /// The search nodes that this search propagated, the root included.
     nodes: u64,
     /// The search nodes whose propagation failed below the root.
     failures: u64,
@@ -387,18 +378,18 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
         setup: Setup,
         order: S,
         assumptions: &[Decision],
-        budget: Budget,
+        control: &'s Control,
         view: &'s mut IncumbentView<'a, C>,
         observer: &'s mut O,
         kernel: K,
     ) -> Self {
         Self {
-            state: SearchState::with_observer(instance, setup.settings, WORKER, kernel, assumptions),
+            state: SearchState::with_observer(instance, setup.settings, setup.worker, kernel, assumptions),
             view,
             observer,
             order,
             setup,
-            budget,
+            control,
             nodes: 0,
             failures: 0,
             stack: Vec::new(),
@@ -507,6 +498,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             for branch in frame.branches {
                 emit(
                     self.observer,
+                    self.setup.worker,
                     SearchEventKind::Suspend {
                         path,
                         decision: branch.decision,
@@ -523,6 +515,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             }
             emit(
                 self.observer,
+                self.setup.worker,
                 SearchEventKind::Park {
                     path,
                     constant,
@@ -536,7 +529,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// root again, whose checkpoint is `root`. The regions abandoned before
     /// lie in the new run's tree, so they no longer weaken its result.
     pub(super) fn restart(&mut self, root: &Checkpoint) {
-        emit(self.observer, SearchEventKind::Restart);
+        emit(self.observer, self.setup.worker, SearchEventKind::Restart);
         self.stack.clear();
         self.abandoned = C::INFINITY;
         self.state
@@ -562,6 +555,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let upper_bound = self.view.upper_bound();
         emit(
             self.observer,
+            self.setup.worker,
             SearchEventKind::Restore {
                 path: prefix,
                 decision,
@@ -574,7 +568,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.state
             .undo_to(root)
             .expect("search never undoes past the root, so its checkpoint stays valid");
-        self.nodes += 1;
+        self.count_node();
         self.view.refresh();
         let outcome = self
             .state
@@ -597,6 +591,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let upper_bound = self.view.upper_bound();
         emit(
             self.observer,
+            self.setup.worker,
             SearchEventKind::Discard {
                 path: prefix,
                 decision,
@@ -640,6 +635,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             let upper_bound = self.view.upper_bound();
             emit(
                 self.observer,
+                self.setup.worker,
                 SearchEventKind::Close {
                     path,
                     constant,
@@ -659,6 +655,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let upper_bound = self.view.upper_bound();
         emit(
             self.observer,
+            self.setup.worker,
             SearchEventKind::Prune {
                 path,
                 decision: branch.decision,
@@ -682,6 +679,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let upper_bound = self.view.upper_bound();
         emit(
             self.observer,
+            self.setup.worker,
             SearchEventKind::Branch {
                 path,
                 decision,
@@ -715,7 +713,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// Counts a search node and propagates it under `stop`, pruning with the
     /// incumbent's bound adopted just before.
     fn propagate(&mut self, stop: Stop) -> Outcome {
-        self.nodes += 1;
+        self.count_node();
         self.view.refresh();
         self.state
             .propagate(self.view.upper_bound(), stop)
@@ -749,6 +747,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let upper_bound = self.view.upper_bound();
         emit(
             self.observer,
+            self.setup.worker,
             SearchEventKind::Open {
                 path,
                 node,
@@ -810,13 +809,14 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             })
             .collect();
         graph.backpropagate(&mut assignment);
-        self.view.offer(&assignment, self.observer);
+        self.view.offer(&assignment, self.setup.worker, self.observer);
         self.view.refresh();
         let path = self.state.path();
         let constant = self.state.graph().constant();
         let upper_bound = self.view.upper_bound();
         emit(
             self.observer,
+            self.setup.worker,
             SearchEventKind::Leaf {
                 path,
                 constant,
@@ -831,6 +831,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let upper_bound = self.view.upper_bound();
         emit(
             self.observer,
+            self.setup.worker,
             SearchEventKind::Fail {
                 path,
                 constant,
@@ -848,7 +849,11 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         }
         if let Some(original) = self.view.to_original(bound) {
             self.reported = Some(bound);
-            emit(self.observer, SearchEventKind::LowerBound { bound: original });
+            emit(
+                self.observer,
+                self.setup.worker,
+                SearchEventKind::LowerBound { bound: original },
+            );
         }
     }
 
@@ -870,26 +875,38 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         bound >= C::pruning_top(self.view.upper_bound(), self.setup.settings.epsilon)
     }
 
+    /// Counts a search node, for this search and in the shared total.
+    fn count_node(&mut self) {
+        self.nodes += 1;
+        self.control.count_node();
+    }
+
+    /// Returns this search's statistics: its own nodes and the time since
+    /// the solve started.
     fn statistics(&self) -> Statistics {
         Statistics {
             nodes: self.nodes,
-            elapsed: self.budget.start.elapsed(),
+            elapsed: self.control.elapsed(),
         }
     }
 
-    /// Returns whether a limit is reached or the observer asks the search to
-    /// stop.
+    /// Returns whether a limit is reached, a worker asked the others to stop
+    /// or the observer asks the search to stop.
     pub(super) fn must_stop(&self) -> bool {
-        self.budget.limits.is_reached_by(&self.statistics()) || self.observer.is_stop_requested()
+        self.control.must_stop() || self.observer.is_stop_requested()
     }
 
     /// Returns the report of a search that ended with `end`. Its solution is
-    /// the incumbent's.
+    /// the incumbent's. A search that proves its result stops the other
+    /// workers.
     pub(super) fn finish(mut self, end: End) -> Report<C, Assignment> {
+        let is_proof = end == End::Exhausted && self.abandoned.is_infinite();
+        if is_proof {
+            self.control.stop();
+        }
         let solution = self.view.best().map(|best| {
             CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs")
         });
-        let is_proof = end == End::Exhausted && self.abandoned.is_infinite();
         let outcome = match (is_proof, solution) {
             (true, Some(solution)) => {
                 self.report_lower_bound();
@@ -924,8 +941,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 }
 
-fn emit<C>(observer: &mut impl SearchObserver<C>, kind: SearchEventKind<'_, C>) {
-    observer.observe(SearchEvent { worker: WORKER, kind });
+/// Sends `observer` the event `kind` of `worker`. It is not a method of
+/// [`Dfs`], because events borrow the search state.
+fn emit<C>(observer: &mut impl SearchObserver<C>, worker: WorkerId, kind: SearchEventKind<'_, C>) {
+    observer.observe(SearchEvent { worker, kind });
 }
 
 fn lower<C: Cost>(first: C, second: C) -> C {

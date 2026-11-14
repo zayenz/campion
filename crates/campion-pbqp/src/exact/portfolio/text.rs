@@ -1,0 +1,388 @@
+//! The text form of a [`Portfolio`]; see [Portfolios](crate::exact#portfolios).
+//!
+//! The printed form names each worker by the named configuration that
+//! differs from it in the fewest settings, the first in registry order on
+//! ties, and lists only the settings that differ, in a fixed order, so that
+//! parsing what was printed gives the same portfolio.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::num::{NonZeroU64, NonZeroUsize};
+use std::str::FromStr;
+
+use super::{Portfolio, PortfolioError, Worker};
+use crate::exact::{Branching, Config, Consistency, Order, Strategy};
+use crate::heuristic::{self, Selection};
+
+/// Why a text is not a [`Portfolio`]. A worker's `index` is its position in
+/// the list, from 0; messages count from 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParsePortfolioError {
+    /// The text breaks the grammar at byte `offset`, where it needs
+    /// `expected`.
+    Syntax { offset: usize, expected: &'static str },
+    /// The worker's id names no exact configuration.
+    UnknownId { index: usize, id: String },
+    /// The worker sets a key that is not a setting.
+    UnknownKey { index: usize, key: String },
+    /// The worker sets `key` to a value it does not take.
+    InvalidValue {
+        index: usize,
+        key: &'static str,
+        value: String,
+    },
+    /// The worker sets `key` twice.
+    RepeatedKey { index: usize, key: &'static str },
+    /// The workers do not make a portfolio.
+    Portfolio(PortfolioError),
+}
+
+impl Display for ParsePortfolioError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Syntax { offset, expected } => write!(formatter, "expected {expected} at byte {offset}"),
+            Self::UnknownId { index, id } => {
+                write!(
+                    formatter,
+                    "worker {}: '{id}' is not a named exact configuration",
+                    index + 1
+                )
+            }
+            Self::UnknownKey { index, key } => write!(formatter, "worker {}: '{key}' is not a setting", index + 1),
+            Self::InvalidValue { index, key, value } => {
+                write!(formatter, "worker {}: '{value}' is not a value of {key}", index + 1)
+            }
+            Self::RepeatedKey { index, key } => write!(formatter, "worker {}: {key} is set twice", index + 1),
+            Self::Portfolio(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl Error for ParsePortfolioError {}
+
+impl FromStr for Portfolio {
+    type Err = ParsePortfolioError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let mut parser = Parser { text, offset: 0 };
+        let mut workers = vec![parser.worker(0)?];
+        while parser.eat(',') {
+            workers.push(parser.worker(workers.len())?);
+        }
+        parser.finish()?;
+        Self::new(workers).map_err(ParsePortfolioError::Portfolio)
+    }
+}
+
+impl Display for Portfolio {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        for (index, worker) in self.workers.iter().enumerate() {
+            if index > 0 {
+                formatter.write_str(", ")?;
+            }
+            write_worker(formatter, worker)?;
+        }
+        Ok(())
+    }
+}
+
+/// Writes `worker` as its nearest named configuration and the settings that
+/// differ from it.
+fn write_worker(formatter: &mut Formatter<'_>, worker: &Worker) -> fmt::Result {
+    let (base, id) = nearest_named(worker.config);
+    let mut settings: Vec<String> = Setting::ALL
+        .into_iter()
+        .filter(|setting| setting.value(worker.config) != setting.value(base))
+        .map(|setting| format!("{}={}", setting.name(), setting.value(worker.config)))
+        .collect();
+    if worker.threads > NonZeroUsize::MIN {
+        settings.push(format!("{THREADS}={}", worker.threads));
+    }
+    formatter.write_str(id)?;
+    if !settings.is_empty() {
+        write!(formatter, "({})", settings.join(","))?;
+    }
+    Ok(())
+}
+
+/// Returns the named configuration that differs from `config` in the fewest
+/// settings, the first in registry order on ties, and its id.
+fn nearest_named(config: Config) -> (Config, &'static str) {
+    let differences = |named: Config| {
+        Setting::ALL
+            .into_iter()
+            .filter(|setting| setting.value(config) != setting.value(named))
+            .count()
+    };
+    Config::NAMED
+        .into_iter()
+        .min_by_key(|&(named, _)| differences(named))
+        .expect("the registry has configurations")
+}
+
+/// The key of a worker's smallest thread count.
+const THREADS: &str = "threads";
+
+/// A field of [`Config`] that the text form can set, in printing order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Setting {
+    Seed,
+    Strategy,
+    Order,
+    Consistency,
+    Branching,
+    Rii,
+    Rm,
+}
+
+impl Setting {
+    const ALL: [Self; 7] = [
+        Self::Seed,
+        Self::Strategy,
+        Self::Order,
+        Self::Consistency,
+        Self::Branching,
+        Self::Rii,
+        Self::Rm,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Seed => "seed",
+            Self::Strategy => "strategy",
+            Self::Order => "order",
+            Self::Consistency => "consistency",
+            Self::Branching => "branching",
+            Self::Rii => "rii",
+            Self::Rm => "rm",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|setting| setting.name() == name)
+    }
+
+    /// Returns the setting's value in `config`, as the text form writes it.
+    fn value(self, config: Config) -> String {
+        let switch = |is_on: bool| if is_on { "on" } else { "off" };
+        match self {
+            Self::Seed => config
+                .seed
+                .map_or("none", |seed| {
+                    seed.id().expect("a portfolio's seeds are named configurations")
+                })
+                .to_owned(),
+            Self::Strategy => match config.strategy {
+                Strategy::Dfs => "dfs".to_owned(),
+                Strategy::LubyDfs { unit } => format!("luby:{unit}"),
+                Strategy::Hbfs => "hbfs".to_owned(),
+            },
+            Self::Order => match config.order {
+                Order::Rule(Selection::Llvm) => "llvm",
+                Order::Rule(Selection::Ratio) => "ratio",
+                Order::Rule(Selection::MaxDegree) => "max_degree",
+                Order::WeightedDegree => "wdeg",
+            }
+            .to_owned(),
+            Self::Consistency => match config.consistency {
+                Consistency::AcStar => "ac".to_owned(),
+                Consistency::Fdac => "fdac".to_owned(),
+                Consistency::Edac { budget } => format!("edac:{budget}"),
+            },
+            Self::Branching => match config.branching {
+                Branching::Binary => "binary",
+                Branching::DWay => "dway",
+            }
+            .to_owned(),
+            Self::Rii => switch(config.rii).to_owned(),
+            Self::Rm => switch(config.rm).to_owned(),
+        }
+    }
+
+    /// Returns `config` with the setting changed to `value`, or `None` if
+    /// the setting does not take `value`.
+    fn with(self, config: Config, value: &str) -> Option<Config> {
+        let switch = |value| match value {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        };
+        Some(match self {
+            Self::Seed => Config {
+                seed: match value {
+                    "none" => None,
+                    id => Some(heuristic::Config::from_id(id)?),
+                },
+                ..config
+            },
+            Self::Strategy => Config {
+                strategy: match value.split_once(':') {
+                    None if value == "dfs" => Strategy::Dfs,
+                    None if value == "hbfs" => Strategy::Hbfs,
+                    Some(("luby", unit)) => Strategy::LubyDfs {
+                        unit: unit.parse::<NonZeroU64>().ok()?,
+                    },
+                    _ => return None,
+                },
+                ..config
+            },
+            Self::Order => Config {
+                order: match value {
+                    "llvm" => Order::Rule(Selection::Llvm),
+                    "ratio" => Order::Rule(Selection::Ratio),
+                    "max_degree" => Order::Rule(Selection::MaxDegree),
+                    "wdeg" => Order::WeightedDegree,
+                    _ => return None,
+                },
+                ..config
+            },
+            Self::Consistency => Config {
+                consistency: match value.split_once(':') {
+                    None if value == "ac" => Consistency::AcStar,
+                    None if value == "fdac" => Consistency::Fdac,
+                    Some(("edac", budget)) => Consistency::Edac {
+                        budget: budget.parse().ok()?,
+                    },
+                    _ => return None,
+                },
+                ..config
+            },
+            Self::Branching => Config {
+                branching: match value {
+                    "binary" => Branching::Binary,
+                    "dway" => Branching::DWay,
+                    _ => return None,
+                },
+                ..config
+            },
+            Self::Rii => Config {
+                rii: switch(value)?,
+                ..config
+            },
+            Self::Rm => Config {
+                rm: switch(value)?,
+                ..config
+            },
+        })
+    }
+}
+
+/// A reader of the grammar
+///
+/// ```text
+/// portfolio := worker (',' worker)*
+/// worker    := ID ['(' setting (',' setting)* ')']
+/// setting   := KEY '=' VALUE
+/// ```
+///
+/// with whitespace around tokens ignored. IDs, keys and values are words of
+/// ASCII letters, digits, `_`, `.` and `:`.
+struct Parser<'t> {
+    text: &'t str,
+    offset: usize,
+}
+
+impl<'t> Parser<'t> {
+    /// Reads the worker at position `index`.
+    fn worker(&mut self, index: usize) -> Result<Worker, ParsePortfolioError> {
+        let id = self.word("a configuration id")?;
+        let config = Config::from_id(id).ok_or_else(|| ParsePortfolioError::UnknownId {
+            index,
+            id: id.to_owned(),
+        })?;
+        let mut worker = Worker::new(config);
+        if !self.eat('(') {
+            return Ok(worker);
+        }
+        let mut seen: Vec<&'static str> = Vec::new();
+        loop {
+            let key = self.word("a setting")?;
+            let setting = Setting::from_name(key);
+            let name = match setting {
+                Some(setting) => setting.name(),
+                None if key == THREADS => THREADS,
+                None => {
+                    return Err(ParsePortfolioError::UnknownKey {
+                        index,
+                        key: key.to_owned(),
+                    });
+                }
+            };
+            if seen.contains(&name) {
+                return Err(ParsePortfolioError::RepeatedKey { index, key: name });
+            }
+            seen.push(name);
+            self.expect('=', "'='")?;
+            let value = self.word("a value")?;
+            let invalid = || ParsePortfolioError::InvalidValue {
+                index,
+                key: name,
+                value: value.to_owned(),
+            };
+            match setting {
+                Some(setting) => worker.config = setting.with(worker.config, value).ok_or_else(invalid)?,
+                None => worker.threads = value.parse().map_err(|_| invalid())?,
+            }
+            if !self.eat(',') {
+                break;
+            }
+        }
+        self.expect(')', "',' or ')'")?;
+        Ok(worker)
+    }
+
+    /// Reads a word, or fails with `expected` if none starts here.
+    fn word(&mut self, expected: &'static str) -> Result<&'t str, ParsePortfolioError> {
+        self.skip_whitespace();
+        let rest = &self.text[self.offset..];
+        let length = rest
+            .find(|character: char| !(character.is_ascii_alphanumeric() || "_.:".contains(character)))
+            .unwrap_or(rest.len());
+        if length == 0 {
+            return Err(self.syntax(expected));
+        }
+        self.offset += length;
+        Ok(&rest[..length])
+    }
+
+    /// Takes `symbol` if it comes next, and returns whether it did.
+    fn eat(&mut self, symbol: char) -> bool {
+        self.skip_whitespace();
+        let is_next = self.text[self.offset..].starts_with(symbol);
+        if is_next {
+            self.offset += symbol.len_utf8();
+        }
+        is_next
+    }
+
+    /// Takes `symbol`, or fails with `expected`.
+    fn expect(&mut self, symbol: char, expected: &'static str) -> Result<(), ParsePortfolioError> {
+        if self.eat(symbol) {
+            Ok(())
+        } else {
+            Err(self.syntax(expected))
+        }
+    }
+
+    /// Checks that only whitespace is left.
+    fn finish(&mut self) -> Result<(), ParsePortfolioError> {
+        self.skip_whitespace();
+        if self.offset == self.text.len() {
+            Ok(())
+        } else {
+            Err(self.syntax("',' or the end"))
+        }
+    }
+
+    fn skip_whitespace(&mut self) {
+        let rest = &self.text[self.offset..];
+        self.offset += rest.len() - rest.trim_start().len();
+    }
+
+    fn syntax(&self, expected: &'static str) -> ParsePortfolioError {
+        ParsePortfolioError::Syntax {
+            offset: self.offset,
+            expected,
+        }
+    }
+}

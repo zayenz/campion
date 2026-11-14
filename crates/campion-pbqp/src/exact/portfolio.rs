@@ -1,0 +1,482 @@
+//! Portfolios of exact workers that share one incumbent (D12); see
+//! [Portfolios](super#portfolios).
+//!
+//! [`run`] is the one mechanism behind every exact solve: a plain
+//! [`solve`](super::solve) is a portfolio of one worker, which runs on the
+//! calling thread and spawns nothing.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::num::{NonZeroU64, NonZeroUsize};
+use std::panic;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+use campion_core::{Outcome, Report, Solution as CoreSolution, Statistics};
+
+use super::{
+    Branching, Certificate, Config, ExactCost, Inputs, Observer, SolveError, Solved, Strategy, heuristic,
+    offer_warm_start, run_worker, validate,
+};
+use crate::model::Instance;
+use crate::propagation::Stop;
+use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
+use crate::search::{Control, Incumbent};
+use crate::working::{NoObserver, WorkerId};
+
+mod text;
+
+pub use text::ParsePortfolioError;
+
+/// One worker of a [`Portfolio`]: the configuration it searches with and the
+/// smallest thread count that includes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Worker {
+    pub config: Config,
+    /// The smallest thread count that selects the worker.
+    pub threads: NonZeroUsize,
+}
+
+impl Worker {
+    /// A worker of `config` that every thread count includes.
+    pub const fn new(config: Config) -> Self {
+        Self {
+            config,
+            threads: NonZeroUsize::MIN,
+        }
+    }
+}
+
+/// An ordered list of workers, from which a thread count selects (D12).
+///
+/// It has a text form, which [`Display`] prints and
+/// [`FromStr`](std::str::FromStr) parses; see [Portfolios](super#portfolios).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Portfolio {
+    workers: Vec<Worker>,
+}
+
+/// Why [`Portfolio::new`] refused a list of workers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortfolioError {
+    /// The list has no worker.
+    Empty,
+    /// No worker has a smallest thread count of 1, so one thread would
+    /// select none.
+    NoSingleThreadWorker,
+    /// The worker at `index`, from 0, seeds with an RN configuration that
+    /// has no id, which the text form cannot name.
+    UnnamedSeed { index: usize },
+}
+
+impl Display for PortfolioError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => write!(formatter, "a portfolio needs a worker"),
+            Self::NoSingleThreadWorker => write!(formatter, "a portfolio needs a worker at threads=1"),
+            Self::UnnamedSeed { index } => {
+                write!(
+                    formatter,
+                    "worker {} seeds with an RN configuration that has no id",
+                    index + 1
+                )
+            }
+        }
+    }
+}
+
+impl Error for PortfolioError {}
+
+impl Portfolio {
+    /// Returns the portfolio of `workers`, in order.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an empty list, a list without a worker at one thread, and a
+    /// worker whose RN seed has no [id](heuristic::Config::id).
+    pub fn new(workers: Vec<Worker>) -> Result<Self, PortfolioError> {
+        if workers.is_empty() {
+            return Err(PortfolioError::Empty);
+        }
+        if !workers.iter().any(|worker| worker.threads == NonZeroUsize::MIN) {
+            return Err(PortfolioError::NoSingleThreadWorker);
+        }
+        if let Some(index) = workers
+            .iter()
+            .position(|worker| worker.config.seed.is_some_and(|seed| seed.id().is_none()))
+        {
+            return Err(PortfolioError::UnnamedSeed { index });
+        }
+        Ok(Self { workers })
+    }
+
+    /// Returns the workers, in order.
+    pub fn workers(&self) -> &[Worker] {
+        &self.workers
+    }
+
+    /// Returns the workers that run on `threads` threads: those whose
+    /// smallest thread count is at most `threads`, in order, and at most
+    /// `threads` of them.
+    pub fn select(&self, threads: NonZeroUsize) -> Vec<Worker> {
+        self.workers
+            .iter()
+            .filter(|worker| worker.threads <= threads)
+            .take(threads.get())
+            .copied()
+            .collect()
+    }
+}
+
+impl Default for Portfolio {
+    /// The workers of `pbqp.portfolio`, each at one thread, so a thread count
+    /// selects a prefix:
+    ///
+    /// 1. `pbqp.dfs_bab_wdeg_edac`, the default solver, so one thread repeats
+    ///    it;
+    /// 2. `pbqp.hbfs_wdeg_edac`, seeded by `pbqp.rn_early_llvm`;
+    /// 3. `pbqp.dfs_bab_wdeg_edac_luby`, seeded by `pbqp.rn_early_ratio`;
+    /// 4. `pbqp.dfs_bab_wdeg_fdac`, `pbqp.dfs_bab_wdeg_edac_rii` and
+    ///    `pbqp.dfs_bab_edac`, without a seed;
+    /// 7. `pbqp.dfs_bab_wdeg_edac` restarting with a Luby unit of 1,000,
+    ///    without a seed;
+    /// 8. `pbqp.hbfs_wdeg_edac` with d-way branching, without a seed.
+    ///
+    /// No two workers run the same seed: the later ones start from the
+    /// shared incumbent.
+    fn default() -> Self {
+        let unseeded = |config: Config| Config { seed: None, ..config };
+        let workers = [
+            Config::DFS_BAB_WDEG_EDAC,
+            Config {
+                seed: Some(heuristic::Config::RN_EARLY_LLVM),
+                ..Config::HBFS_WDEG_EDAC
+            },
+            Config {
+                seed: Some(heuristic::Config::RN_EARLY_RATIO),
+                ..Config::DFS_BAB_WDEG_EDAC_LUBY
+            },
+            unseeded(Config::DFS_BAB_WDEG_FDAC),
+            unseeded(Config::DFS_BAB_WDEG_EDAC_RII),
+            unseeded(Config::DFS_BAB_EDAC),
+            Config {
+                strategy: Strategy::LubyDfs {
+                    unit: NonZeroU64::new(1_000).unwrap(),
+                },
+                ..unseeded(Config::DFS_BAB_WDEG_EDAC)
+            },
+            Config {
+                branching: Branching::DWay,
+                ..unseeded(Config::HBFS_WDEG_EDAC)
+            },
+        ];
+        Self {
+            workers: workers.into_iter().map(Worker::new).collect(),
+        }
+    }
+}
+
+/// Solves `instance` with `workers`, worker i as `WorkerId(i)`, under `stop`
+/// below the root, sharing one incumbent and the limits of `inputs`, and
+/// reports the progress of all to `observer` on the calling thread.
+///
+/// Worker 0 runs on the calling thread, which also runs the observer; each
+/// other worker runs on a thread of its own and sends its solutions and
+/// bounds over a channel. A worker that proves its result stops the others.
+pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    workers: &[Worker],
+    stop: Stop,
+    inputs: &Inputs,
+    observer: &mut O,
+) -> Result<Solved<C>, SolveError> {
+    let control = Control::new(inputs.limits);
+    validate(instance, inputs)?;
+    let incumbent = Incumbent::new();
+    offer_warm_start(instance, inputs, &incumbent);
+    let (first, others) = workers.split_first().expect("a solve has a worker");
+    let (sender, receiver) = mpsc::channel();
+    let mut coordinator = Coordinator::new(observer, &control);
+    let reports = thread::scope(|scope| {
+        let handles: Vec<_> = (1..)
+            .zip(others)
+            .map(|(index, worker)| {
+                let mut remote = Remote { sender: sender.clone() };
+                let (incumbent, control) = (&incumbent, &control);
+                scope.spawn(move || {
+                    let _guard = StopOnPanic(control);
+                    run_worker(
+                        instance,
+                        worker.config,
+                        stop,
+                        inputs,
+                        incumbent,
+                        control,
+                        WorkerId(index),
+                        &mut remote,
+                        NoObserver,
+                    )
+                })
+            })
+            .collect();
+        // The channel closes once every other worker has finished.
+        drop(sender);
+        let mut inline = Inline {
+            coordinator: &mut coordinator,
+            receiver: (!others.is_empty()).then_some(&receiver),
+        };
+        let first = {
+            let _guard = StopOnPanic(&control);
+            run_worker(
+                instance,
+                first.config,
+                stop,
+                inputs,
+                &incumbent,
+                &control,
+                WorkerId(0),
+                &mut inline,
+                NoObserver,
+            )
+        };
+        for message in &receiver {
+            coordinator.forward(message);
+        }
+        let others = handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap_or_else(|payload| panic::resume_unwind(payload)));
+        let mut reports = vec![first];
+        reports.extend(others);
+        reports
+    });
+    Ok(combine(reports, &incumbent, &control))
+}
+
+/// Stops every worker if the thread that holds it panics, so that the others
+/// end and the panic reaches the caller.
+struct StopOnPanic<'c>(&'c Control);
+
+impl Drop for StopOnPanic<'_> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            self.0.stop();
+        }
+    }
+}
+
+/// The progress that a worker on another thread sends to the coordinator.
+#[derive(Debug)]
+struct Message<C> {
+    worker: WorkerId,
+    progress: Progress<C>,
+}
+
+#[derive(Debug)]
+enum Progress<C> {
+    Solution { cost: C, assignment: Vec<usize> },
+    Bound(C),
+}
+
+/// Passes the progress of every worker to the caller's observer, so that it
+/// keeps the [`Observer`] contract across workers: solutions of strictly
+/// falling cost and rising bounds.
+struct Coordinator<'o, C, O: ?Sized> {
+    observer: &'o mut O,
+    control: &'o Control,
+    /// The cost of the cheapest solution passed on, or ∞.
+    cheapest: C,
+    /// The highest bound passed on, if any.
+    highest: Option<RaisedBound<C>>,
+    /// Whether the observer asked to stop, after which it receives nothing.
+    is_stopped: bool,
+}
+
+/// A bound passed on, and the worker that found it.
+#[derive(Debug, Clone, Copy)]
+struct RaisedBound<C> {
+    bound: C,
+    worker: WorkerId,
+}
+
+impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
+    fn new(observer: &'o mut O, control: &'o Control) -> Self {
+        Self {
+            observer,
+            control,
+            cheapest: C::INFINITY,
+            highest: None,
+            is_stopped: false,
+        }
+    }
+
+    fn forward(&mut self, message: Message<C>) {
+        match message.progress {
+            Progress::Solution { cost, assignment } => self.on_solution(cost, &assignment),
+            Progress::Bound(bound) => self.on_bound(message.worker, bound),
+        }
+    }
+
+    /// Passes on a solution cheaper than every one passed on before.
+    fn on_solution(&mut self, cost: C, assignment: &[usize]) {
+        if self.is_stopped || cost >= self.cheapest {
+            return;
+        }
+        self.cheapest = cost;
+        let flow = self.observer.on_solution(cost, assignment);
+        self.stop_on_break(flow.is_break());
+    }
+
+    /// Passes on a bound of `worker` that is higher than every bound passed
+    /// on before. A worker's own bounds rise strictly before conversion to
+    /// the caller's scale, as the [`Observer`] contract allows, so a bound of
+    /// the worker that raised the highest is passed on even when rounding
+    /// made it equal.
+    fn on_bound(&mut self, worker: WorkerId, bound: C) {
+        if self.is_stopped {
+            return;
+        }
+        let is_rise = self
+            .highest
+            .is_none_or(|highest| bound > highest.bound || worker == highest.worker);
+        if !is_rise {
+            return;
+        }
+        self.highest = Some(RaisedBound { bound, worker });
+        let flow = self.observer.on_bound(bound);
+        self.stop_on_break(flow.is_break());
+    }
+
+    /// Stops every worker if the observer asked to stop.
+    fn stop_on_break(&mut self, is_break: bool) {
+        if is_break {
+            self.is_stopped = true;
+            self.control.stop();
+        }
+    }
+}
+
+/// The search observer of worker 0, on the calling thread: it passes the
+/// worker's own progress to the coordinator, and the progress that other
+/// workers sent so far at each search node and each progress event.
+struct Inline<'i, 'o, C, O: ?Sized> {
+    coordinator: &'i mut Coordinator<'o, C, O>,
+    /// The other workers' messages, or `None` when worker 0 runs alone.
+    receiver: Option<&'i Receiver<Message<C>>>,
+}
+
+impl<C: ExactCost, O: Observer<C> + ?Sized> SearchObserver<C> for Inline<'_, '_, C, O> {
+    fn observe(&mut self, event: SearchEvent<'_, C>) {
+        match event.kind {
+            SearchEventKind::Solution { cost, assignment } => self.coordinator.on_solution(cost, assignment),
+            SearchEventKind::LowerBound { bound } => self.coordinator.on_bound(event.worker, bound),
+            SearchEventKind::Open { .. } | SearchEventKind::Fail { .. } | SearchEventKind::Leaf { .. } => {}
+            SearchEventKind::Branch { .. }
+            | SearchEventKind::Prune { .. }
+            | SearchEventKind::Close { .. }
+            | SearchEventKind::Suspend { .. }
+            | SearchEventKind::Park { .. }
+            | SearchEventKind::Restart
+            | SearchEventKind::Restore { .. }
+            | SearchEventKind::Discard { .. } => return,
+        }
+        if let Some(receiver) = self.receiver {
+            for message in receiver.try_iter() {
+                self.coordinator.forward(message);
+            }
+        }
+    }
+}
+
+/// The search observer of a worker on another thread, which sends its
+/// solutions and bounds to the coordinator.
+struct Remote<C> {
+    sender: Sender<Message<C>>,
+}
+
+impl<C: Copy> SearchObserver<C> for Remote<C> {
+    fn observe(&mut self, event: SearchEvent<'_, C>) {
+        let progress = match event.kind {
+            SearchEventKind::Solution { cost, assignment } => Progress::Solution {
+                cost,
+                assignment: assignment.to_vec(),
+            },
+            SearchEventKind::LowerBound { bound } => Progress::Bound(bound),
+            _ => return,
+        };
+        let message = Message {
+            worker: event.worker,
+            progress,
+        };
+        self.sender
+            .send(message)
+            .expect("the coordinator receives until every worker has finished");
+    }
+}
+
+/// Returns the result of a solve whose workers reported `reports`, worker i
+/// at index i:
+///
+/// - `Optimal` or `Infeasible` if a worker proved it, taking the lowest
+///   such worker. An optimum is the incumbent's final solution: the proof
+///   holds for any incumbent no dearer than the prover's cutoffs, and an
+///   equal-cost replacement may come after it.
+/// - Otherwise the incumbent's solution, if any, with the highest lower
+///   bound of any worker, at most the solution's cost. Each worker covers
+///   the whole tree, so each bound holds for the whole problem.
+///
+/// The statistics sum the workers' nodes, and the certificate is the one
+/// with the highest bound, the lowest worker on ties.
+fn combine<C: ExactCost>(reports: Vec<Solved<C>>, incumbent: &Incumbent<C, usize>, control: &Control) -> Solved<C> {
+    let solution = incumbent
+        .best()
+        .map(|best| CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs"));
+    let proved = reports
+        .iter()
+        .map(|solved| &solved.report.outcome)
+        .find(|outcome| matches!(outcome, Outcome::Optimal(_) | Outcome::Infeasible));
+    let outcome = match (proved, solution) {
+        (Some(Outcome::Infeasible), solution) => {
+            debug_assert!(solution.is_none(), "an infeasible solve has no solution");
+            Outcome::Infeasible
+        }
+        (Some(_), Some(solution)) => Outcome::Optimal(solution),
+        (Some(_), None) => unreachable!("an optimal worker leaves its solution in the incumbent"),
+        (None, solution) => {
+            let highest = reports
+                .iter()
+                .filter_map(|solved| solved.report.outcome.lower_bound())
+                .reduce(|highest, bound| if bound > highest { bound } else { highest });
+            let lower_bound = match (&solution, highest) {
+                (Some(solution), Some(bound)) if bound > solution.cost() => Some(solution.cost()),
+                _ => highest,
+            };
+            match solution {
+                Some(solution) => Outcome::Feasible { solution, lower_bound },
+                None => Outcome::Unknown { lower_bound },
+            }
+        }
+    };
+    let nodes = reports.iter().map(|solved| solved.report.statistics.nodes).sum();
+    let mut certificate = None;
+    for solved in reports {
+        let Some(candidate) = solved.certificate else {
+            continue;
+        };
+        if certificate
+            .as_ref()
+            .is_none_or(|best: &Certificate| candidate.bound() > best.bound())
+        {
+            certificate = Some(candidate);
+        }
+    }
+    Solved {
+        report: Report {
+            outcome,
+            statistics: Statistics {
+                nodes,
+                elapsed: control.elapsed(),
+            },
+        },
+        certificate,
+    }
+}

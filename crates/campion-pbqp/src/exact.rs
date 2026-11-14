@@ -53,6 +53,9 @@
 //! **Progress.** [`solve_observed`] reports each improving solution and each
 //! rise of the lower bound to an [`Observer`], which can also stop the solve.
 //!
+//! **Threads.** [`solve`] runs on the calling thread. [`solve_portfolio`]
+//! runs workers on threads of their own; see [Portfolios](#portfolios).
+//!
 //! **Scales.** Costs and lower bounds in the result are in the caller's
 //! original scale. Pruning, c₀ and [`Certificate::bound`] use the normalised
 //! scale, which [`Instance::offset`] takes back to the caller's.
@@ -71,12 +74,63 @@
 //! between assignments. With −1e16 beside unit costs, for example, an f64
 //! `Optimal` solution or lower bound can be wrong by more than ε in the
 //! caller's scale. Solve with i64 when the result must be exact.
+//!
+//! # Portfolios
+//!
+//! [`solve_portfolio`] runs several workers, each searching the whole tree
+//! under its own [`Config`], on threads that share the incumbent and the
+//! limits (D12). A [`Portfolio`] is an ordered list of [`Worker`]s, each with
+//! the smallest thread count that includes it. [`Inputs::threads`] selects
+//! the workers whose smallest count is at most it, in order, and at most that
+//! many. [`Portfolio::default`] is the benchmark id `pbqp.portfolio`. A plain
+//! [`solve`] is a portfolio of one worker on the calling thread.
+//!
+//! - **Text form.** A portfolio prints and parses as
+//!
+//!   ```text
+//!   portfolio := worker (',' worker)*
+//!   worker    := ID ['(' setting (',' setting)* ')']
+//!   setting   := KEY '=' VALUE
+//!   ```
+//!
+//!   with whitespace around tokens ignored. `ID` is a named configuration's
+//!   [id](Config::id), and each setting, at most once per worker, changes
+//!   it: `seed` is an RN [id](heuristic::Config::id) or `none`, `strategy` is
+//!   `dfs`, `hbfs` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
+//!   or `wdeg`, `consistency` is `ac`, `fdac` or `edac:BUDGET`, `branching`
+//!   is `binary` or `dway`, `rii` and `rm` are `on` or `off`, and `threads`
+//!   is the smallest thread count, 1 if left out. For example,
+//!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
+//! - **Proofs.** Each worker prunes only with bounds read from the
+//!   incumbent, whose cost never rises. So a worker that exhausts its search,
+//!   with no region abandoned, proves that nothing is cheaper than the final
+//!   incumbent, whichever worker found it. Only such a worker makes the
+//!   result `Optimal` or `Infeasible`, and it stops the others.
+//! - **Bounds.** Each worker covers the whole tree, so each of its lower
+//!   bounds holds for the whole problem. A solve that stops without a proof
+//!   reports the highest final bound of any worker, at most the incumbent's
+//!   cost.
+//! - **Limits.** The node limit holds for the summed nodes of all workers,
+//!   and the time limit is one limit from the call. Workers check the limits
+//!   before each search node, so the total can pass the node limit by at most
+//!   the number of workers less one.
+//! - **Observers.** [`solve_portfolio_observed`] calls the observer on the
+//!   calling thread only, which runs the first worker. It receives the
+//!   solutions of every worker in strictly falling cost and their bounds as
+//!   they rise.
+//! - **Determinism.** One thread is deterministic and repeats the first
+//!   worker alone, node for node. With more threads, the cost of a proved
+//!   optimum and an infeasibility verdict are fixed, while the optimal
+//!   assignment, node counts, bounds and the results of stopped solves can
+//!   vary from run to run.
+//!
+//! Proof mode logs one worker: [`proof::solve_exact`](crate::proof::solve_exact)
+//! refuses more than one thread.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
-use std::time::Instant;
 
 use campion_core::{Cost, Limits, Report, SolutionChecker};
 
@@ -87,12 +141,16 @@ use crate::heuristic::{self, Selection};
 use crate::model::{Assignment, Instance};
 use crate::propagation::{Classes, Stop};
 pub use crate::search::Decision;
-use crate::search::dfs::{self, Budget, IncumbentView, Setup};
-use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
+use crate::search::dfs::{self, IncumbentView, Setup};
+use crate::search::events::SearchObserver;
 use crate::search::hbfs;
 use crate::search::ordering::{NodeOrder, WeightedDegree};
-use crate::search::{Incumbent, Settings};
-use crate::working::{self, NoObserver};
+use crate::search::{Control, Incumbent, Settings};
+use crate::working::{self, WorkerId};
+
+mod portfolio;
+
+pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker};
 
 /// A cost type that exact search supports: `i64`, which is exact and
 /// certified, and `f64`, which is neither (D2).
@@ -102,7 +160,7 @@ use crate::working::{self, NoObserver};
 /// more than f64 precision; see the [module documentation](self).
 ///
 /// The trait is sealed; other crates cannot implement it.
-pub trait ExactCost: Cost + sealed::Sealed {}
+pub trait ExactCost: Cost + Send + Sync + sealed::Sealed {}
 
 impl ExactCost for i64 {}
 impl ExactCost for f64 {}
@@ -483,27 +541,42 @@ impl Config {
     /// the Luby schedule with a unit of 100 failures.
     /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
-        match self {
-            Self::DFS_BAB => Some("pbqp.dfs_bab"),
-            Self::DFS_BAB_RII => Some("pbqp.dfs_bab_rii"),
-            Self::DFS_BAB_WDEG => Some("pbqp.dfs_bab_wdeg"),
-            Self::DFS_BAB_FDAC => Some("pbqp.dfs_bab_fdac"),
-            Self::DFS_BAB_EDAC => Some("pbqp.dfs_bab_edac"),
-            Self::DFS_BAB_RATIO => Some("pbqp.dfs_bab_ratio"),
-            Self::DFS_BAB_MAX_DEGREE => Some("pbqp.dfs_bab_max_degree"),
-            Self::DFS_BAB_WDEG_FDAC => Some("pbqp.dfs_bab_wdeg_fdac"),
-            Self::DFS_BAB_WDEG_EDAC => Some("pbqp.dfs_bab_wdeg_edac"),
-            Self::DFS_BAB_WDEG_FDAC_RII => Some("pbqp.dfs_bab_wdeg_fdac_rii"),
-            Self::DFS_BAB_WDEG_EDAC_RII => Some("pbqp.dfs_bab_wdeg_edac_rii"),
-            Self::HBFS_WDEG_EDAC => Some("pbqp.hbfs_wdeg_edac"),
-            Self::DFS_BAB_WDEG_EDAC_LUBY => Some("pbqp.dfs_bab_wdeg_edac_luby"),
-            _ => None,
-        }
+        Self::NAMED
+            .iter()
+            .find(|(config, _)| *config == self)
+            .map(|&(_, id)| id)
     }
+
+    /// Returns the named configuration whose id is `id`, the inverse of
+    /// [`id`](Self::id).
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::NAMED
+            .iter()
+            .find(|&&(_, named)| named == id)
+            .map(|&(config, _)| config)
+    }
+
+    /// The registry of named configurations and their ids (D6), in the order
+    /// that [`Portfolio`]'s text form prefers them.
+    pub(crate) const NAMED: [(Self, &'static str); 13] = [
+        (Self::DFS_BAB, "pbqp.dfs_bab"),
+        (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
+        (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
+        (Self::DFS_BAB_FDAC, "pbqp.dfs_bab_fdac"),
+        (Self::DFS_BAB_EDAC, "pbqp.dfs_bab_edac"),
+        (Self::DFS_BAB_RATIO, "pbqp.dfs_bab_ratio"),
+        (Self::DFS_BAB_MAX_DEGREE, "pbqp.dfs_bab_max_degree"),
+        (Self::DFS_BAB_WDEG_FDAC, "pbqp.dfs_bab_wdeg_fdac"),
+        (Self::DFS_BAB_WDEG_EDAC, "pbqp.dfs_bab_wdeg_edac"),
+        (Self::DFS_BAB_WDEG_FDAC_RII, "pbqp.dfs_bab_wdeg_fdac_rii"),
+        (Self::DFS_BAB_WDEG_EDAC_RII, "pbqp.dfs_bab_wdeg_edac_rii"),
+        (Self::HBFS_WDEG_EDAC, "pbqp.hbfs_wdeg_edac"),
+        (Self::DFS_BAB_WDEG_EDAC_LUBY, "pbqp.dfs_bab_wdeg_edac_luby"),
+    ];
 }
 
 /// What a caller gives one solve besides the instance (D7).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inputs {
     /// Decisions that hold for the whole solve. The result is the optimum
     /// among the assignments that satisfy them.
@@ -512,8 +585,23 @@ pub struct Inputs {
     /// must satisfy the assumptions, and is never reported as an improving
     /// solution.
     pub warm_start: Option<Assignment>,
-    /// The time and search nodes the solve may use.
+    /// The time and search nodes the solve may use, summed over its threads.
     pub limits: Limits,
+    /// The most threads the solve may use, 1 by default. The configuration
+    /// decides how many it uses: each [`Config`] uses one, and a
+    /// [`Portfolio`] one per worker it selects.
+    pub threads: NonZeroUsize,
+}
+
+impl Default for Inputs {
+    fn default() -> Self {
+        Self {
+            assumptions: Vec::new(),
+            warm_start: None,
+            limits: Limits::default(),
+            threads: NonZeroUsize::MIN,
+        }
+    }
 }
 
 /// The result of [`solve`]: the core report and, for i64, the certificate of
@@ -580,7 +668,8 @@ pub trait Observer<C> {
     }
 }
 
-/// Solves `instance` exactly under `config` and `inputs`.
+/// Solves `instance` exactly under `config` and `inputs`, on the calling
+/// thread.
 ///
 /// - An exhausted search reports [`Optimal`](campion_core::Outcome::Optimal),
 ///   or [`Infeasible`](campion_core::Outcome::Infeasible) if no assignment
@@ -596,15 +685,12 @@ pub trait Observer<C> {
 /// The statistics count the search nodes that propagated, the root included,
 /// and the time since the call, which includes the seed.
 pub fn solve<C: ExactCost>(instance: &Instance<C>, config: Config, inputs: &Inputs) -> Result<Solved<C>, SolveError> {
-    let incumbent = Incumbent::new();
-    solve_shared(
+    portfolio::run(
         instance,
-        config,
+        &[Worker::new(config)],
         Stop::AtFixpoint,
         inputs,
-        &incumbent,
-        &mut NoObserver,
-        NoObserver,
+        &mut Unobserved,
     )
 }
 
@@ -620,60 +706,49 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     inputs: &Inputs,
     observer: &mut O,
 ) -> Result<Solved<C>, SolveError> {
-    let incumbent = Incumbent::new();
-    let mut adapter = ObserverAdapter {
-        observer,
-        is_stopped: false,
-    };
-    solve_shared(
-        instance,
-        config,
-        Stop::AtFixpoint,
-        inputs,
-        &incumbent,
-        &mut adapter,
-        NoObserver,
-    )
+    portfolio::run(instance, &[Worker::new(config)], Stop::AtFixpoint, inputs, observer)
 }
 
-/// Passes the solution and lower-bound events of a search to an [`Observer`],
-/// and remembers whether it asked to stop.
-struct ObserverAdapter<'o, O: ?Sized> {
-    observer: &'o mut O,
-    is_stopped: bool,
+/// Solves `instance` exactly with the workers of `portfolio` that
+/// [`Inputs::threads`] selects, each on its own thread, sharing one
+/// incumbent and the limits; see [Portfolios](self#portfolios).
+///
+/// The result claims what [`solve`] claims: `Optimal` or `Infeasible` only
+/// when one worker exhausted its search, and otherwise the incumbent with the
+/// highest lower bound that a worker proved. The statistics count the search
+/// nodes of every worker.
+pub fn solve_portfolio<C: ExactCost>(
+    instance: &Instance<C>,
+    portfolio: &Portfolio,
+    inputs: &Inputs,
+) -> Result<Solved<C>, SolveError> {
+    solve_portfolio_observed(instance, portfolio, inputs, &mut Unobserved)
 }
 
-impl<C, O: Observer<C> + ?Sized> SearchObserver<C> for ObserverAdapter<'_, O> {
-    fn observe(&mut self, event: SearchEvent<'_, C>) {
-        if self.is_stopped {
-            return;
-        }
-        let flow = match event.kind {
-            SearchEventKind::Solution { cost, assignment } => self.observer.on_solution(cost, assignment),
-            SearchEventKind::LowerBound { bound } => self.observer.on_bound(bound),
-            SearchEventKind::Open { .. }
-            | SearchEventKind::Branch { .. }
-            | SearchEventKind::Prune { .. }
-            | SearchEventKind::Fail { .. }
-            | SearchEventKind::Leaf { .. }
-            | SearchEventKind::Close { .. }
-            | SearchEventKind::Suspend { .. }
-            | SearchEventKind::Park { .. }
-            | SearchEventKind::Restart
-            | SearchEventKind::Restore { .. }
-            | SearchEventKind::Discard { .. } => return,
-        };
-        self.is_stopped |= flow.is_break();
-    }
-
-    fn is_stop_requested(&self) -> bool {
-        self.is_stopped
-    }
+/// [`solve_portfolio`] that reports the progress of every worker to
+/// `observer`, which can also stop the solve. The observer runs on the
+/// calling thread only, and receives solutions of strictly falling cost and
+/// bounds that rise, as for [`solve_observed`].
+pub fn solve_portfolio_observed<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    portfolio: &Portfolio,
+    inputs: &Inputs,
+    observer: &mut O,
+) -> Result<Solved<C>, SolveError> {
+    let workers = portfolio.select(inputs.threads);
+    portfolio::run(instance, &workers, Stop::AtFixpoint, inputs, observer)
 }
 
-/// [`solve`] with the incumbent shared with other workers, `stop` as the
-/// stopping policy below the root, search events sent to `observer` and the
-/// search graph's kernel events to `kernel`.
+/// The observer of an unobserved solve.
+struct Unobserved;
+
+impl<C> Observer<C> for Unobserved {}
+
+/// [`solve`] on the calling thread, as worker 0, with the incumbent shared
+/// with others, `stop` as the stopping policy below the root, search events
+/// sent to `observer` and the search graph's kernel events to `kernel`.
+/// Proof logging uses it to watch one worker's search directly.
+#[cfg(any(feature = "proof", test))]
 pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Observer<C>>(
     instance: &Instance<C>,
     config: Config,
@@ -683,30 +758,63 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Obser
     observer: &mut O,
     kernel: K,
 ) -> Result<Solved<C>, SolveError> {
-    let budget = Budget {
-        limits: inputs.limits,
-        start: Instant::now(),
-    };
+    let control = Control::new(inputs.limits);
     validate(instance, inputs)?;
+    offer_warm_start(instance, inputs, incumbent);
+    Ok(run_worker(
+        instance,
+        config,
+        stop,
+        inputs,
+        incumbent,
+        &control,
+        WorkerId(0),
+        observer,
+        kernel,
+    ))
+}
+
+/// Runs one worker of a solve whose inputs passed validation and whose
+/// warm start, if any, `incumbent` already holds: the configured RN seed
+/// unless there is a warm start, then the search of `config` within the
+/// limits of `control`, as `worker`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate service of the search; a struct would only regroup them"
+)]
+pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observer<C>>(
+    instance: &Instance<C>,
+    config: Config,
+    stop: Stop,
+    inputs: &Inputs,
+    incumbent: &Incumbent<C, usize>,
+    control: &Control,
+    worker: WorkerId,
+    observer: &mut O,
+    kernel: K,
+) -> Solved<C> {
     let mut view = IncumbentView::new(instance, incumbent);
-    seed_upper_bound(instance, config, inputs, &mut view, observer);
+    if inputs.warm_start.is_none() {
+        seed_upper_bound(instance, config, &inputs.assumptions, worker, &mut view, observer);
+    }
     let setup = Setup {
         branching: config.branching,
         settings: Settings::new(search_classes(config)),
         stop,
+        worker,
     };
     let strategy = config.strategy;
     let assumptions = &inputs.assumptions;
     // Static dispatch on the ordering (D6).
     let view = &mut view;
-    Ok(match config.order {
+    match config.order {
         Order::Rule(Selection::Llvm) => search(
             strategy,
             instance,
             setup,
             LlvmRule,
             assumptions,
-            budget,
+            control,
             view,
             observer,
             kernel,
@@ -717,7 +825,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Obser
             setup,
             RatioRule,
             assumptions,
-            budget,
+            control,
             view,
             observer,
             kernel,
@@ -728,7 +836,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Obser
             setup,
             MaxDegreeRule,
             assumptions,
-            budget,
+            control,
             view,
             observer,
             kernel,
@@ -739,12 +847,12 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Obser
             setup,
             WeightedDegree::default(),
             assumptions,
-            budget,
+            control,
             view,
             observer,
             kernel,
         ),
-    })
+    }
 }
 
 /// Runs the search of `strategy`, with static dispatch on it (D6).
@@ -758,7 +866,7 @@ fn search<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: working::Obse
     setup: Setup,
     order: S,
     assumptions: &[Decision],
-    budget: Budget,
+    control: &Control,
     view: &mut IncumbentView<'a, C>,
     observer: &mut O,
     kernel: K,
@@ -769,7 +877,7 @@ fn search<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: working::Obse
             setup,
             order,
             assumptions,
-            budget,
+            control,
             view,
             observer,
             kernel,
@@ -780,13 +888,13 @@ fn search<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: working::Obse
             setup,
             order,
             assumptions,
-            budget,
+            control,
             view,
             observer,
             kernel,
             Some(unit),
         ),
-        Strategy::Hbfs => hbfs::run(instance, setup, order, assumptions, budget, view, observer, kernel),
+        Strategy::Hbfs => hbfs::run(instance, setup, order, assumptions, control, view, observer, kernel),
     }
 }
 
@@ -805,28 +913,33 @@ fn search_classes(config: Config) -> Classes {
     classes
 }
 
-/// Offers the warm start to the incumbent, or else the solution of the
-/// configured RN seed if it satisfies the assumptions.
+/// Offers the warm start of `inputs`, if any, to `incumbent`, once per
+/// solve. The inputs must have passed validation.
+pub(crate) fn offer_warm_start<C: ExactCost>(instance: &Instance<C>, inputs: &Inputs, incumbent: &Incumbent<C, usize>) {
+    if let Some(warm_start) = &inputs.warm_start {
+        IncumbentView::new(instance, incumbent).offer_warm_start(warm_start);
+    }
+}
+
+/// Offers the solution of the configured RN seed, as a solution of `worker`,
+/// if it satisfies the assumptions.
 fn seed_upper_bound<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
-    inputs: &Inputs,
+    assumptions: &[Decision],
+    worker: WorkerId,
     view: &mut IncumbentView<'_, C>,
     observer: &mut impl SearchObserver<C>,
 ) {
-    if let Some(warm_start) = &inputs.warm_start {
-        view.offer_warm_start(warm_start);
-        return;
-    }
     let Some(seed) = config.seed else {
         return;
     };
     // RN ignores assumptions, so its solution may break them.
     let report = heuristic::solve(instance, seed);
     if let Some(solution) = report.outcome.solution()
-        && satisfies(solution.assignment(), &inputs.assumptions)
+        && satisfies(solution.assignment(), assumptions)
     {
-        view.offer(solution.assignment(), observer);
+        view.offer(solution.assignment(), worker, observer);
     }
 }
 

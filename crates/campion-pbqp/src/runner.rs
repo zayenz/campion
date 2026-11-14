@@ -18,6 +18,7 @@ use std::fs::{self, File};
 #[cfg(feature = "proof")]
 use std::io::BufWriter;
 use std::marker::PhantomData;
+use std::num::NonZeroUsize;
 #[cfg(feature = "proof")]
 use std::path::{Path, PathBuf};
 
@@ -195,6 +196,65 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
             ..Inputs::default()
         };
         Ok(exact::solve(instance, self.config, &inputs)?.report)
+    }
+}
+
+/// Runs [`exact::solve_portfolio`] with cost type `C`, as `pbqp.portfolio`,
+/// on the formats that [`BruteForce`] reads. A run passes its limits, summed
+/// over the workers, and the thread count to the solve, and gives no
+/// assumptions or warm start.
+///
+/// Its configuration records the thread count and the printed worker list,
+/// so a record keeps its meaning if the default list changes.
+#[derive(Debug, Clone)]
+pub struct Portfolio<C> {
+    portfolio: exact::Portfolio,
+    threads: NonZeroUsize,
+    cost: PhantomData<C>,
+}
+
+impl<C> Portfolio<C> {
+    /// Runs the workers of `portfolio` that `threads` selects.
+    pub fn new(portfolio: exact::Portfolio, threads: NonZeroUsize) -> Self {
+        Self {
+            portfolio,
+            threads,
+            cost: PhantomData,
+        }
+    }
+}
+
+impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
+    type Instance = Instance<C>;
+    type Cost = C;
+    type Assignment = Assignment;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "pbqp.portfolio".to_owned(),
+            configuration: BTreeMap::from([
+                ("threads".to_owned(), self.threads.to_string()),
+                ("workers".to_owned(), self.portfolio.to_string()),
+            ]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
+        read(format, bytes)
+    }
+
+    fn digits(&self, instance: &Instance<C>) -> u32 {
+        instance.digits()
+    }
+
+    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        let inputs = Inputs {
+            limits,
+            threads: self.threads,
+            ..Inputs::default()
+        };
+        Ok(exact::solve_portfolio(instance, &self.portfolio, &inputs)?.report)
     }
 }
 

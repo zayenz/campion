@@ -56,6 +56,7 @@ impl From<ProofError> for ffi::SolveError {
     fn from(error: ProofError) -> Self {
         match error {
             ProofError::InexactCosts => Self::InexactCosts,
+            ProofError::Parallel { .. } => unreachable!("the C++ bridge's exact inputs always allow one thread"),
             ProofError::Solve(error) => error.into(),
             ProofError::Io(_) => Self::Io,
         }
@@ -241,6 +242,7 @@ fn exact_inputs(
         assumptions: assumptions.iter().map(Into::into).collect(),
         warm_start: warm_start.map(<[usize]>::to_vec),
         limits: limits(time_limit)?,
+        ..Inputs::default()
     })
 }
 

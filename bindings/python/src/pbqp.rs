@@ -224,7 +224,7 @@ fn exact_solve_error(error: exact::SolveError) -> PyErr {
 
 fn proof_error(error: ProofError) -> PyErr {
     match error {
-        ProofError::InexactCosts => PyValueError::new_err(error.to_string()),
+        ProofError::InexactCosts | ProofError::Parallel { .. } => PyValueError::new_err(error.to_string()),
         ProofError::Solve(error) => exact_solve_error(error),
         ProofError::Io(error) => error.into(),
     }
@@ -436,6 +436,7 @@ macro_rules! bind_cost_type {
                     assumptions: assumptions.into_iter().map(Decision::from).collect(),
                     warm_start,
                     limits: limits(time_limit)?,
+                    ..Inputs::default()
                 };
                 if let Some((opb, proof)) = proof {
                     if on_solution.is_some() || on_bound.is_some() {

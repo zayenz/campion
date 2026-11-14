@@ -32,7 +32,8 @@ use campion_graph::runner::{
 use campion_path_search::runner::{
     BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
 };
-use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
+use campion_pbqp::exact;
+use campion_pbqp::runner::{BruteForce, Exact, Heuristic, Portfolio};
 use campion_project_scheduling::runner::{Cpm, Stn};
 use campion_runner::{Adapter, RunError, run};
 use campion_stable_matching::runner::{GaleShapley, Irving};
@@ -120,6 +121,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.dfs_bab_wdeg_edac_rii" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, &manifest, &cache, out),
         "pbqp.hbfs_wdeg_edac" => run_fixed(Exact::<i64>::HBFS_WDEG_EDAC, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_edac_luby" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY, &manifest, &cache, out),
+        "pbqp.portfolio" => run_entries(portfolio_adapter, &manifest, &cache, out),
         "graph.kruskal" => run_fixed(Kruskal, &manifest, &cache, out),
         "graph.filter_kruskal" => run_fixed(FilterKruskal, &manifest, &cache, out),
         "graph.prim" => run_fixed(Prim, &manifest, &cache, out),
@@ -221,6 +223,26 @@ fn run_fixed<A: Adapter + Clone>(
         Ok(adapter.clone())
     };
     run_entries(build, manifest, cache, out)
+}
+
+/// Builds the `pbqp.portfolio` adapter of an entry from its options: `threads`,
+/// which every entry gives, so that no run uses one thread by omission, and
+/// optionally `workers`, the portfolio in its text form, by default
+/// [`exact::Portfolio::default`].
+fn portfolio_adapter(options: &Options) -> Result<Portfolio<i64>, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PortfolioOptions {
+        threads: NonZeroUsize,
+        workers: Option<String>,
+    }
+
+    let parsed: PortfolioOptions = options.parse()?;
+    let portfolio = match parsed.workers {
+        Some(text) => text.parse::<exact::Portfolio>().map_err(|error| error.to_string())?,
+        None => exact::Portfolio::default(),
+    };
+    Ok(Portfolio::new(portfolio, parsed.threads))
 }
 
 /// Builds the `clustering.lloyd` adapter of an entry from its options, as
@@ -546,6 +568,62 @@ mod tests {
         assert_eq!(name, "missing.pbqp.gz");
         assert!(reason.contains("unknown field `k`"), "{reason}");
         assert!(lines.is_empty());
+    }
+
+    fn portfolio_manifest(url: &str, options: &str) -> Manifest {
+        toml::from_str(&format!(
+            "solver = \"pbqp.portfolio\"\ntime_limit_seconds = 60\n{}",
+            entry("tiny.pbqp.gz", url, &format!("options = {options}"))
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn portfolio_entries_record_the_threads_and_workers() {
+        let manifest = portfolio_manifest(
+            &tiny_url(),
+            "{ threads = 2, workers = \"pbqp.dfs_bab, pbqp.hbfs_wdeg_edac\" }",
+        );
+        let directory = env::temp_dir().join(format!("campion-bench-portfolio-{}", process::id()));
+        let mut out = Vec::new();
+
+        let result = run_entries(portfolio_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let line: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(
+            line["options"],
+            json!({ "threads": 2, "workers": "pbqp.dfs_bab, pbqp.hbfs_wdeg_edac" })
+        );
+        assert_eq!(line["run"]["solver"]["id"], "pbqp.portfolio");
+        assert_eq!(
+            line["run"]["solver"]["configuration"],
+            json!({ "threads": "2", "workers": "pbqp.dfs_bab, pbqp.hbfs_wdeg_edac" })
+        );
+        assert_eq!(line["run"]["status"], "optimal");
+    }
+
+    #[test]
+    fn portfolio_options_are_refused_before_any_fetch() {
+        let missing = "file:///nonexistent/tiny.pbqp.gz";
+        let cases = [
+            ("{ workers = \"pbqp.dfs_bab\" }", "missing field `threads`"),
+            ("{ threads = 2, seed = 1 }", "unknown field `seed`"),
+            ("{ threads = 2, workers = \"pbqp.dfs_bab(\" }", "expected a setting"),
+        ];
+        for (options, message) in cases {
+            let manifest = portfolio_manifest(missing, options);
+            let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
+            let mut out = Vec::new();
+
+            let result = run_entries(portfolio_adapter, &manifest, &cache, &mut out);
+
+            let Err(BenchError::Options { reason, .. }) = result else {
+                panic!("expected an options error for {options}, got {result:?}");
+            };
+            assert!(reason.contains(message), "{reason}");
+        }
     }
 
     /// The `file://` URL and checksum of `two-pairs.points`: two pairs of points, one

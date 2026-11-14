@@ -112,13 +112,27 @@ impl Config {
     /// Returns the registry id of a named configuration, or `None` for any
     /// other combination.
     pub fn id(self) -> Option<&'static str> {
-        match self {
-            Self::RN_LLVM => Some("pbqp.rn_llvm"),
-            Self::RN_EARLY_LLVM => Some("pbqp.rn_early_llvm"),
-            Self::RN_EARLY_RATIO => Some("pbqp.rn_early_ratio"),
-            _ => None,
-        }
+        Self::NAMED
+            .iter()
+            .find(|(config, _)| *config == self)
+            .map(|&(_, id)| id)
     }
+
+    /// Returns the named configuration whose id is `id`, the inverse of
+    /// [`id`](Self::id).
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::NAMED
+            .iter()
+            .find(|&&(_, named)| named == id)
+            .map(|&(config, _)| config)
+    }
+
+    /// The registry of named configurations and their ids (D6).
+    const NAMED: [(Self, &'static str); 3] = [
+        (Self::RN_LLVM, "pbqp.rn_llvm"),
+        (Self::RN_EARLY_LLVM, "pbqp.rn_early_llvm"),
+        (Self::RN_EARLY_RATIO, "pbqp.rn_early_ratio"),
+    ];
 }
 
 /// Finds a solution of `instance` with the RN heuristic under `config`.

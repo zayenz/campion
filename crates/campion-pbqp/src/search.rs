@@ -97,6 +97,7 @@
 //!
 //! [`undo_to`]: SearchState::undo_to
 
+mod control;
 mod decision;
 pub(crate) mod dfs;
 pub(crate) mod events;
@@ -108,6 +109,7 @@ mod replay;
 
 use std::sync::Arc;
 
+pub(crate) use control::Control;
 pub use decision::Decision;
 pub(crate) use incumbent::{AtomicCost, Incumbent};
 

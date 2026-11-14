@@ -24,11 +24,11 @@
 
 use std::ops::ControlFlow;
 
-use super::dfs::{Budget, Dfs, DiveEnd, DiveLimit, End, IncumbentView, Setup, Started};
+use super::dfs::{Dfs, DiveEnd, DiveLimit, End, IncumbentView, Setup, Started};
 use super::events::SearchObserver;
 use super::frontier::{OpenList, OpenNode, PathRef, PathStore};
 use super::ordering::NodeOrder;
-use super::{Checkpoint, Decision};
+use super::{Checkpoint, Control, Decision};
 use crate::certificate::Certificate;
 use crate::exact::{ExactCost, Solved};
 use crate::model::Instance;
@@ -37,8 +37,8 @@ use crate::working::Observer;
 /// The most backtracks that one dive may make.
 const MAX_BACKTRACKS: u64 = 1 << 14;
 
-/// Runs hybrid best-first search on `instance` under `assumptions` within
-/// `budget`, and returns the result, whose solution is the incumbent's. The
+/// Runs hybrid best-first search on `instance` under `assumptions` within the
+/// limits of `control`, and returns the result, whose solution is the incumbent's. The
 /// arguments are those of [`dfs::run`](super::dfs::run).
 #[expect(
     clippy::too_many_arguments,
@@ -49,13 +49,13 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     setup: Setup,
     order: S,
     assumptions: &[Decision],
-    budget: Budget,
+    control: &Control,
     view: &mut IncumbentView<'a, C>,
     observer: &mut O,
     kernel: K,
 ) -> Solved<C> {
     let mut hbfs = Hbfs {
-        search: Dfs::new(instance, setup, order, assumptions, budget, view, observer, kernel),
+        search: Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel),
         paths: PathStore::new(),
         open: OpenList::new(),
         backtrack_limit: 1,

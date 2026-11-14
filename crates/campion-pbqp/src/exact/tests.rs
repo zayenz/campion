@@ -18,7 +18,7 @@ use crate::model::NodeId;
 use crate::search::events::{RecordedSearch, SearchEvent, SearchEventKind, SearchRecorder};
 use crate::search::ordering::{Failure, NodeOrder, WeightedDegree};
 use crate::testing::{finite_assignments, generated};
-use crate::working::WorkingGraph;
+use crate::working::{NoObserver, WorkingGraph};
 
 const INF: i64 = i64::MAX;
 
@@ -1071,18 +1071,16 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         branching: config.branching,
         settings: Settings::new(search_classes(config)),
         stop: Stop::AtFixpoint,
+        worker: WorkerId(0),
     };
-    let budget = Budget {
-        limits: Limits::default(),
-        start: Instant::now(),
-    };
+    let control = Control::new(Limits::default());
     let solved = search(
         config.strategy,
         &instance,
         setup,
         order,
         &[],
-        budget,
+        &control,
         &mut view,
         &mut recorder,
         NoObserver,
@@ -1128,3 +1126,5 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
     }
     assert!(restarts > 1, "a unit of one failure restarts soft_k4");
 }
+
+mod portfolios;

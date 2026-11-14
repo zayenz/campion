@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 112
-- Ready: 16
-- Blocked: 30
-- Done: 66
+- Ready: 17
+- Blocked: 28
+- Done: 67
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -71,9 +71,9 @@
 | [pbqp-060](tasks/060-log-proofs-for-sequential-hbfs.md) | Log proofs for sequential HBFS | parallel | done | pbqp-059 |
 | [pbqp-061](tasks/061-add-a-restart-policy-to-dfs.md) | Add a restart policy to DFS | parallel | done | pbqp-053, pbqp-056, pbqp-054, pbqp-057 |
 | [pbqp-062](tasks/062-measure-hbfs-and-restarts-across-orderings.md) | Measure HBFS and restarts across orderings | parallel | ready | pbqp-059, pbqp-061 |
-| [pbqp-063](tasks/063-run-a-portfolio-of-workers-sharing-the-incumbent.md) | Run a portfolio of workers sharing the incumbent | parallel | ready | pbqp-059, pbqp-061 |
-| [pbqp-064](tasks/064-decide-how-a-live-search-takes-in-shared-root-removals.md) | Decide how a live search takes in shared root removals | parallel | blocked | pbqp-063 |
-| [pbqp-065](tasks/065-run-hbfs-in-parallel-with-the-open-list-as-the-work-pool.md) | Run HBFS in parallel with the open list as the work pool | parallel | blocked | pbqp-063 |
+| [pbqp-063](tasks/063-run-a-portfolio-of-workers-sharing-the-incumbent.md) | Run a portfolio of workers sharing the incumbent | parallel | done | pbqp-059, pbqp-061 |
+| [pbqp-064](tasks/064-decide-how-a-live-search-takes-in-shared-root-removals.md) | Decide how a live search takes in shared root removals | parallel | ready | pbqp-063 |
+| [pbqp-065](tasks/065-run-hbfs-in-parallel-with-the-open-list-as-the-work-pool.md) | Run HBFS in parallel with the open list as the work pool | parallel | ready | pbqp-063 |
 | [pbqp-066](tasks/066-add-deterministic-parallel-hbfs-by-bulk-synchronous-rounds.md) | Add deterministic parallel HBFS by bulk-synchronous rounds | parallel | blocked | pbqp-065 |
 | [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | blocked | pbqp-062, pbqp-066 |
 | [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064 |
