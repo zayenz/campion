@@ -26,6 +26,12 @@
 //! - [`model`] holds the problems, the instance and the checker.
 //! - [`max_clique`] holds the exact maximum clique solver, a branch and bound with greedy
 //!   colouring bounds over bitsets.
+//! - [`kernel`] holds the reductions that fix nodes of a maximum independent set, the
+//!   degree rules and the Nemhauser-Trotter kernel.
+//! - [`independent_set`] holds the exact maximum independent set solver, which reduces the
+//!   graph and solves what remains as maximum clique on the complement.
+//! - [`vertex_cover`] holds the exact minimum vertex cover solver, which returns the nodes
+//!   outside a maximum independent set.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //! - `generators` holds the seeded G(n, p) generator, behind the `generators` feature.
 //! - `proof` runs the maximum clique solver and writes a VeriPB proof of its result,
@@ -38,11 +44,14 @@
 pub mod brute_force;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod independent_set;
+pub mod kernel;
 pub mod max_clique;
 pub mod model;
 #[cfg(feature = "proof")]
 pub mod proof;
 #[cfg(feature = "runner")]
 pub mod runner;
+pub mod vertex_cover;
 
 pub use model::{Instance, Problem, Violation};

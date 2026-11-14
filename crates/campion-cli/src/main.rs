@@ -11,7 +11,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_clique::Problem;
-use campion_clique::runner::{BruteForce as CliqueBruteForce, MaxClique, ProvedMaxClique};
+use campion_clique::runner::{
+    BruteForce as CliqueBruteForce, MaxClique, MaxIndependentSet, MinVertexCover, ProvedMaxClique,
+};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
 use campion_clustering::runner::{BruteForce as KMeansBruteForce, KMeansCertificate, Lloyd};
@@ -665,7 +667,10 @@ struct CliqueSolveArgs {
     problem: CliqueProblem,
 
     /// The algorithm to run. Brute force tries every set of nodes, so it takes graphs of
-    /// at most 32 nodes. Branch and bound solves only max-clique so far
+    /// at most 32 nodes. Branch and bound solves max-clique directly. For the other two
+    /// problems it first reduces the graph with degree rules and the Nemhauser-Trotter
+    /// kernel, then solves each remaining component, of at most 2048 nodes, as max-clique
+    /// on its complement
     #[arg(long, value_enum, default_value_t = CliqueAlgorithm::BruteForce)]
     algorithm: CliqueAlgorithm,
 
@@ -977,12 +982,15 @@ fn solve_clique(args: &CliqueSolveArgs) -> ExitCode {
             Some((opb, proof)) => solve_with_limits(&ProvedMaxClique { opb, proof }, &args.instance, limits, args.json),
             None => solve_with_limits(&MaxClique, &args.instance, limits, args.json),
         },
-        (CliqueAlgorithm::BranchAndBound, Problem::MaxIndependentSet | Problem::MinVertexCover) => Cli::command()
-            .error(
-                ErrorKind::ArgumentConflict,
-                "branch-and-bound solves only max-clique so far",
-            )
+        (CliqueAlgorithm::BranchAndBound, _) if proof_files.is_some() => Cli::command()
+            .error(ErrorKind::ArgumentConflict, "only max-clique writes proofs")
             .exit(),
+        (CliqueAlgorithm::BranchAndBound, Problem::MaxIndependentSet) => {
+            solve_with_limits(&MaxIndependentSet, &args.instance, limits, args.json)
+        }
+        (CliqueAlgorithm::BranchAndBound, Problem::MinVertexCover) => {
+            solve_with_limits(&MinVertexCover, &args.instance, limits, args.json)
+        }
     }
 }
 

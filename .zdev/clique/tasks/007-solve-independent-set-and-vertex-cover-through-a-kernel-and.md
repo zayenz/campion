@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-007"
 key = "kernel"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 blocked_by = ["clique-005"]
@@ -24,12 +24,21 @@ The brief settles the route: the Nemhauser-Trotter kernel through bipartite matc
 
 ## Done when
 
-- [ ] Each reduction and the kernel are shown to preserve the optimum against `clique.brute_force` on small G(n,p) graphs, and the documentation states which vertices each fixes in or out.
-- [ ] Both solvers agree with the oracle on G(n,p) graphs at several densities, every result passes the checker, and a property test over permuted vertex ids leaves the optimum unchanged.
-- [ ] Tests show node and time limits counted across preprocessing and all component solves, and a run stopped mid-way returning `Feasible` with a solution that passes the checker.
-- [ ] A test shows a component above the vertex limit returning the typed error before its complement is allocated, and the documentation states the limit.
-- [ ] The runner adapter and `campion clique solve` reach both.
+- [x] Each reduction and the kernel are shown to preserve the optimum against `clique.brute_force` on small G(n,p) graphs, and the documentation states which vertices each fixes in or out.
+- [x] Both solvers agree with the oracle on G(n,p) graphs at several densities, every result passes the checker, and a property test over permuted vertex ids leaves the optimum unchanged.
+- [x] Tests show node and time limits counted across preprocessing and all component solves, and a run stopped mid-way returning `Feasible` with a solution that passes the checker.
+- [x] A test shows a component above the vertex limit returning the typed error before its complement is allocated, and the documentation states the limit.
+- [x] The runner adapter and `campion clique solve` reach both.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Max independent set and min vertex cover solve through degree reductions and the Nemhauser-Trotter kernel (Hopcroft-Karp on the bipartite double cover), then branch and bound on each component's complement under one shared budget, lifting complete or stopped results to checked solutions; oversized components return ComponentTooLarge before any complement is built; runner adapters and the CLI branch-and-bound path reach both.
+
+Validation:
+
+- just rust (fmt check, clippy -D warnings, workspace tests, rustdoc -D warnings) passed
+- Independent verification against snapshot Wfed882e81e628037 passed with no findings

@@ -80,14 +80,23 @@ fn branch_and_bound_finds_a_maximum_clique() {
 }
 
 #[test]
-fn branch_and_bound_solves_only_max_clique() {
-    let output = solve(
-        &two_triangles(),
-        &["--algorithm", "branch-and-bound", "--problem", "min-vertex-cover"],
-    );
+fn branch_and_bound_solves_independent_set_and_vertex_cover() {
+    let cases = [
+        ("max-independent-set", "clique.max_independent_set", json!([0, 3])),
+        ("min-vertex-cover", "clique.min_vertex_cover", json!([1, 2, 4, 5])),
+    ];
+    for (problem, id, certificate) in cases {
+        let output = solve(
+            &two_triangles(),
+            &["--algorithm", "branch-and-bound", "--problem", problem, "--json"],
+        );
 
-    assert_eq!(output.status.code(), Some(USAGE_EXIT));
-    assert!(text(&output.stderr).contains("branch-and-bound solves only max-clique so far"));
+        assert_eq!(output.status.code(), Some(0), "{problem}");
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["solver"]["id"], id);
+        assert_eq!(record["status"], "optimal");
+        assert_eq!(record["solution"]["certificate"], certificate);
+    }
 }
 
 #[test]
@@ -151,6 +160,29 @@ fn only_branch_and_bound_writes_proofs() {
 
     assert_eq!(output.status.code(), Some(USAGE_EXIT));
     assert!(text(&output.stderr).contains("only branch-and-bound writes proofs"));
+    assert!(!opb.exists() && !proof.exists());
+}
+
+#[test]
+fn only_max_clique_writes_proofs() {
+    let (opb, proof) = (output("clique-cover.opb"), output("clique-cover.pbp"));
+
+    let output = solve(
+        &two_triangles(),
+        &[
+            "--algorithm",
+            "branch-and-bound",
+            "--problem",
+            "min-vertex-cover",
+            "--opb",
+            opb.to_str().unwrap(),
+            "--proof",
+            proof.to_str().unwrap(),
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("only max-clique writes proofs"));
     assert!(!opb.exists() && !proof.exists());
 }
 

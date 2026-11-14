@@ -13,8 +13,9 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
-//! [`BruteForce`] runs the oracle on any of the three problems, and [`MaxClique`] runs
-//! [`max_clique::solve`]. With the `proof` feature, `ProvedMaxClique` runs
+//! [`BruteForce`] runs the oracle on any of the three problems, [`MaxClique`] runs
+//! [`max_clique::solve`], [`MaxIndependentSet`] runs [`independent_set::solve`] and
+//! [`MinVertexCover`] runs [`vertex_cover::solve`]. With the `proof` feature, `ProvedMaxClique` runs
 //! `proof::solve` and writes the OPB model and the VeriPB proof to two files.
 //!
 //! The adapters read DIMACS `p edge` files, whatever the file's extension, and ignore the
@@ -42,7 +43,7 @@ use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::model::{Instance, Problem};
-use crate::{brute_force, max_clique};
+use crate::{brute_force, independent_set, max_clique, vertex_cover};
 
 /// Runs [`brute_force::solve`] on `p edge` files.
 #[derive(Debug, Clone, Copy)]
@@ -105,6 +106,58 @@ impl Adapter for MaxClique {
 
     fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
         Ok(with_node_indices(max_clique::solve(&file.graph, limits)))
+    }
+}
+
+/// Runs [`independent_set::solve`] on `p edge` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MaxIndependentSet;
+
+impl Adapter for MaxIndependentSet {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("clique.max_independent_set", Problem::MaxIndependentSet)
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        Ok(with_node_indices(independent_set::solve(&file.graph, limits)?))
+    }
+}
+
+/// Runs [`vertex_cover::solve`] on `p edge` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MinVertexCover;
+
+impl Adapter for MinVertexCover {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("clique.min_vertex_cover", Problem::MinVertexCover)
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        Ok(with_node_indices(vertex_cover::solve(&file.graph, limits)?))
     }
 }
 

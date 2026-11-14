@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use campion_clique::Problem;
-use campion_clique::runner::{BruteForce, MaxClique};
+use campion_clique::runner::{BruteForce, MaxClique, MaxIndependentSet, MinVertexCover};
 use campion_core::{Limits, Status};
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
@@ -64,6 +64,21 @@ fn max_clique_finds_a_largest_clique() {
     assert_eq!(record.status, Status::Optimal);
     let triangles = [solution(&[0, 1, 2]), solution(&[3, 4, 5])];
     assert!(triangles.contains(&record.solution), "{:?}", record.solution);
+}
+
+#[test]
+fn the_kernel_solvers_find_a_largest_independent_set_and_a_smallest_cover() {
+    let independent = run(&MaxIndependentSet, &fixture(), Limits::default()).unwrap();
+    let cover = run(&MinVertexCover, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(independent.solver.id, "clique.max_independent_set");
+    assert_eq!(independent.solver.configuration["problem"], "max-independent-set");
+    assert_eq!(independent.status, Status::Optimal);
+    assert_eq!(independent.solution, solution(&[0, 3]));
+    assert_eq!(cover.solver.id, "clique.min_vertex_cover");
+    assert_eq!(cover.solver.configuration["problem"], "min-vertex-cover");
+    assert_eq!(cover.status, Status::Optimal);
+    assert_eq!(cover.solution, solution(&[1, 2, 4, 5]));
 }
 
 #[test]
