@@ -1,0 +1,187 @@
+//! Text files of points and of labels, behind the `formats` feature, which is on by
+//! default.
+//!
+//! A points file holds one point per line, its coordinates separated by spaces or tabs,
+//! as Fränti's clustering benchmark files do (<https://cs.uef.fi/sipu/datasets/>).
+//! `formats/points.iris` in the crate is the reader spec for its layout. Reading gives
+//! `f64` points, and writing then reading gives back the same values:
+//!
+//! ```
+//! use campion_clustering::Points;
+//! use campion_clustering::formats::{read_points, write_labels, write_points};
+//!
+//! let points = read_points(b"0 0\n0 1\n   10\t10\n10 11\n")?;
+//! assert_eq!(points, Points::new(vec![0.0, 0.0, 0.0, 1.0, 10.0, 10.0, 10.0, 11.0], 4, 2)?);
+//!
+//! let mut written = Vec::new();
+//! write_points(points.view(), &mut written)?;
+//! assert_eq!(written, b"0 0\n0 1\n10 10\n10 11\n");
+//!
+//! let mut labels = Vec::new();
+//! write_labels(&[0, 0, 1, 1], &mut labels)?;
+//! assert_eq!(labels, b"0\n0\n1\n1\n");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # Points
+//!
+//! Blank lines may appear anywhere and are skipped. A coordinate is an integer or a
+//! decimal number, with an optional exponent, and must be finite. Every point has as
+//! many coordinates as the first, and a file holds at least one point.
+//!
+//! The writer gives each coordinate as the shortest decimal text that reads back as
+//! the same `f64`. An `f32` coordinate is written as its exact `f64` value, so it reads
+//! back as that value.
+//!
+//! # Labels
+//!
+//! A clustering file holds one label per line, the cluster of each point in order,
+//! counted from zero.
+//!
+//! # Errors
+//!
+//! A [`ReadError`] has the line at fault, counted from one in the file, blank lines
+//! included.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io;
+
+use gecode_iris::{Failure, Params, iris};
+
+use crate::points::{Coordinate, Points, PointsView};
+
+/// The name Iris gives the input in its messages.
+const ORIGIN: &str = "campion-points";
+
+/// The bytes that separate tokens in Iris.
+const SEPARATORS: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
+
+/// Reads a points file, as the [module documentation](self) describes.
+///
+/// `input` holds the file's bytes, already decompressed.
+pub fn read_points(input: &[u8]) -> Result<Points<f64>, ReadError> {
+    let spec = iris!(file = "formats/points.iris");
+    let data = spec.read(input, ORIGIN, &Params::new()).map_err(layout_error)?;
+    let rows = data
+        .value("coordinates", &[])
+        .expect("the spec defines a row of coordinates per point");
+    let Some(first) = rows.rows().next() else {
+        return Err(ReadError {
+            line: None,
+            kind: ReadErrorKind::Empty,
+        });
+    };
+    let dimension = first.len();
+    let mut coordinates = Vec::with_capacity(rows.len() * dimension);
+    for (point, row) in rows.rows().enumerate() {
+        let row = row.as_floats().expect("the spec reads coordinates as floats");
+        if row.len() != dimension {
+            return Err(ReadError {
+                line: point_line(input, point),
+                kind: ReadErrorKind::RaggedRow {
+                    expected: dimension,
+                    actual: row.len(),
+                },
+            });
+        }
+        coordinates.extend_from_slice(row);
+    }
+    let points = Points::new(coordinates, rows.len(), dimension);
+    Ok(points.expect("Iris reads only finite floats, and every row has the first row's length of at least one"))
+}
+
+/// Writes one line per point, with its coordinates separated by single spaces.
+pub fn write_points<T: Coordinate>(points: PointsView<'_, T>, out: &mut impl io::Write) -> io::Result<()> {
+    for index in 0..points.point_count() {
+        let (first, rest) = points
+            .point(index)
+            .split_first()
+            .expect("a point has at least one coordinate");
+        write!(out, "{}", first.to_f64())?;
+        for coordinate in rest {
+            write!(out, " {}", coordinate.to_f64())?;
+        }
+        writeln!(out)?;
+    }
+    Ok(())
+}
+
+/// Writes one label per line.
+pub fn write_labels(labels: &[usize], out: &mut impl io::Write) -> io::Result<()> {
+    for label in labels {
+        writeln!(out, "{label}")?;
+    }
+    Ok(())
+}
+
+/// The reason a points file could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadError {
+    /// The line of the file, counted from one. It is `None` for a problem with the file
+    /// as a whole.
+    pub line: Option<usize>,
+    /// What went wrong.
+    pub kind: ReadErrorKind,
+}
+
+/// What went wrong while reading a points file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadErrorKind {
+    /// The file does not have the layout of the format, for example because a field is
+    /// not a finite number.
+    Layout { message: String },
+    /// The file holds no point.
+    Empty,
+    /// A point has `actual` coordinates rather than the first point's `expected`.
+    RaggedRow { expected: usize, actual: usize },
+}
+
+impl Display for ReadError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        if let Some(line) = self.line {
+            write!(formatter, "line {line}: ")?;
+        }
+        write!(formatter, "{}", self.kind)
+    }
+}
+
+impl Display for ReadErrorKind {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Layout { message } => write!(formatter, "{message}"),
+            Self::Empty => write!(formatter, "the file holds no point"),
+            Self::RaggedRow { expected, actual } => write!(
+                formatter,
+                "the point has {actual} coordinates, but the first point has {expected}"
+            ),
+        }
+    }
+}
+
+impl Error for ReadError {}
+
+/// Maps an Iris failure to an error. Only language errors have a position.
+fn layout_error(failure: Failure) -> ReadError {
+    let (line, message) = match &failure {
+        Failure::Language(error) => (
+            error.input_location().and_then(|location| location.line),
+            error.message().to_owned(),
+        ),
+        other => (None, other.to_string()),
+    };
+    ReadError {
+        line,
+        kind: ReadErrorKind::Layout { message },
+    }
+}
+
+/// Returns the line, counted from one, of the point at index `point`. Iris data has no
+/// positions, and it skips blank lines, so this counts the other lines of a file that
+/// Iris has accepted.
+fn point_line(input: &[u8], point: usize) -> Option<usize> {
+    let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
+    let numbered = text.split('\n').enumerate();
+    let point_lines = numbered.filter(|(_, line)| line.split(SEPARATORS).any(|token| !token.is_empty()));
+    point_lines.map(|(line, _)| line + 1).nth(point)
+}

@@ -61,3 +61,12 @@ fn k_means_plus_plus_prefers_far_points() {
     assert!(far > 500, "far {far}");
     assert!(near < 10, "near {near}");
 }
+
+#[test]
+fn each_seeding_reads_back_from_its_name() {
+    for seeding in SEEDINGS {
+        assert_eq!(seeding.to_string().parse(), Ok(seeding));
+    }
+    let error = "kmeans++".parse::<Seeding>().unwrap_err();
+    assert_eq!(error.name, "kmeans++");
+}

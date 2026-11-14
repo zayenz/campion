@@ -11,13 +11,20 @@ readme = "../../README.md"
 publish = false
 
 [features]
+default = ["formats"]
+formats = ["dep:gecode-iris"]
 generators = []
+runner = ["dep:campion-runner", "dep:serde", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
+campion-runner = { path = "../campion-runner", optional = true }
+gecode-iris = { version = "0.1.0", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
-# Turns on `generators` for every test run, so that `just rust` covers it.
-campion-clustering = { path = ".", features = ["generators"] }
+# Turns on `generators` and `runner` for every test run, so that `just rust` covers
+# them.
+campion-clustering = { path = ".", features = ["generators", "runner"] }
 campion-testkit = { path = "../campion-testkit" }
 proptest = "1"

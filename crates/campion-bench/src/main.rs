@@ -16,9 +16,13 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
 use std::iter::zip;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use campion_clustering::kmeans::seeding::Seeding;
+use campion_clustering::lloyd;
+use campion_clustering::runner::{BruteForce as KMeansBruteForce, Lloyd};
 use campion_flow::runner::{NetworkSimplex, Ssp};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
@@ -146,6 +150,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "project.cpm" => run_fixed(Cpm, &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
+        "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, out),
+        "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),
@@ -210,6 +216,51 @@ fn run_fixed<A: Adapter + Clone>(
         Ok(adapter.clone())
     };
     run_entries(build, manifest, cache, out)
+}
+
+/// Builds the `clustering.lloyd` adapter of an entry from its options: `k`, the number
+/// of clusters, and optionally `seed`, `seeding` by its name, and `max_iterations`. An
+/// option left out takes the value of [`lloyd::Options::default`], as on the command
+/// line.
+fn lloyd_adapter(options: &Options) -> Result<Lloyd, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct LloydOptions {
+        k: NonZeroUsize,
+        seed: Option<u64>,
+        seeding: Option<String>,
+        max_iterations: Option<NonZeroU32>,
+    }
+
+    let parsed: LloydOptions = options.parse()?;
+    let defaults = lloyd::Options::default();
+    let seeding = match parsed.seeding {
+        Some(name) => name.parse::<Seeding>().map_err(|error| error.to_string())?,
+        None => defaults.seeding,
+    };
+    Ok(Lloyd {
+        clusters: parsed.k.get(),
+        options: lloyd::Options {
+            seeding,
+            seed: parsed.seed.unwrap_or(defaults.seed),
+            max_iterations: parsed.max_iterations.or(defaults.max_iterations),
+        },
+    })
+}
+
+/// Builds the `clustering.brute_force` adapter of an entry from its one option, `k`,
+/// the number of clusters.
+fn kmeans_brute_force_adapter(options: &Options) -> Result<KMeansBruteForce, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct BruteForceOptions {
+        k: NonZeroUsize,
+    }
+
+    let parsed: BruteForceOptions = options.parse()?;
+    Ok(KMeansBruteForce {
+        clusters: parsed.k.get(),
+    })
 }
 
 /// Builds the adapter of every entry, in order, before any entry runs.
@@ -478,5 +529,72 @@ mod tests {
         assert_eq!(name, "missing.pbqp.gz");
         assert!(reason.contains("unknown field `k`"), "{reason}");
         assert!(lines.is_empty());
+    }
+
+    /// The `file://` URL and checksum of `two-pairs.points`: two pairs of points, one
+    /// around (0, 0.5) and one around (10, 10.5).
+    fn two_pairs_source() -> (String, &'static str) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-clustering/tests/fixtures/two-pairs.points");
+        let digest = "3466c21276dde4dce86ca1749660aae3c3844421641e8c6fdc2d4f60a10b3714";
+        (format!("file://{}", path.display()), digest)
+    }
+
+    fn clustering_manifest(solver: &str, url: &str, digest: &str, options: &str) -> Manifest {
+        toml::from_str(&format!(
+            "solver = \"{solver}\"\ntime_limit_seconds = 60\n[[instance]]\nname = \"two-pairs.points\"\n\
+             sha256 = \"{digest}\"\nsource = {{ url = \"{url}\" }}\noptions = {options}\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn lloyd_entries_record_what_the_command_line_does() {
+        let (url, digest) = two_pairs_source();
+        let manifest = clustering_manifest("clustering.lloyd", &url, digest, "{ k = 2, seed = 1 }");
+        let directory = env::temp_dir().join(format!("campion-bench-lloyd-{}", process::id()));
+        let mut out = Vec::new();
+
+        let result = run_entries(lloyd_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let line: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(line["run"]["solver"]["seed"], 1);
+        // The command-line test `the_json_record_holds_labels_that_pass_the_checker`
+        // expects the same of `campion clustering kmeans two-pairs.points -k 2 --seed 1`.
+        assert_eq!(
+            line["run"]["solution"],
+            json!({ "cost": 1.0, "certificate": { "labels": [0, 0, 1, 1], "centroids": [[0.0, 0.5], [10.0, 10.5]] } })
+        );
+    }
+
+    #[test]
+    fn clustering_options_are_refused_before_any_fetch() {
+        let missing = "file:///nonexistent/two-pairs.points";
+        let (_, digest) = two_pairs_source();
+        let cases = [
+            ("clustering.lloyd", "{ k = 0 }", "nonzero"),
+            (
+                "clustering.lloyd",
+                "{ k = 2, seeding = \"kmeans++\" }",
+                "'kmeans++' is not a seeding",
+            ),
+            ("clustering.brute_force", "{ k = 2, seed = 1 }", "unknown field `seed`"),
+        ];
+        for (solver, options, message) in cases {
+            let manifest = clustering_manifest(solver, missing, digest, options);
+            let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
+            let mut out = Vec::new();
+
+            let result = match solver {
+                "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, &mut out),
+                _ => run_entries(kmeans_brute_force_adapter, &manifest, &cache, &mut out),
+            };
+
+            let Err(BenchError::Options { reason, .. }) = result else {
+                panic!("expected an options error for {options}, got {result:?}");
+            };
+            assert!(reason.contains(message), "{reason}");
+        }
     }
 }

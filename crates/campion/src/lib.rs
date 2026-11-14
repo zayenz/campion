@@ -1,8 +1,8 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
-//! `pbqp`, `graph` and `path-search` are default features. `clique`, `flow`,
-//! `project-scheduling` and `stable-matching` are off by default until their algorithms
-//! reach preview.
+//! `pbqp`, `graph` and `path-search` are default features. `clique`, `clustering`,
+//! `flow`, `project-scheduling` and `stable-matching` are off by default until their
+//! algorithms reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -120,3 +120,20 @@ pub use campion_project_scheduling as project_scheduling;
 /// ```
 #[cfg(feature = "stable-matching")]
 pub use campion_stable_matching as stable_matching;
+
+/// k-means and other clustering of points, from `campion-clustering`.
+///
+/// ```
+/// use campion::clustering::kmeans::Instance;
+/// use campion::clustering::{Points, lloyd};
+///
+/// // Two pairs of points, one around (0, 0.5) and one around (10, 10.5).
+/// let points = Points::new(vec![0.0, 0.0, 0.0, 1.0, 10.0, 10.0, 10.0, 11.0], 4, 2)?;
+/// let instance = Instance::new(points.view(), 2)?;
+/// let report = lloyd::solve(&instance, lloyd::Options::default(), Default::default())?;
+///
+/// assert_eq!(report.outcome.solution().map(|clustering| clustering.cost()), Some(1.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "clustering")]
+pub use campion_clustering as clustering;

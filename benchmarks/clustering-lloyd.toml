@@ -1,0 +1,68 @@
+# Generated Gaussian mixtures for k-means by Lloyd's algorithm.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_clustering::generators::gaussian_mixture the points: centres drawn uniformly
+# from [-centre_range, centre_range) on each axis, and point i around centre i mod
+# clusters, with each coordinate's deviation from the centre a near-normal draw times
+# deviation. The sizes rise in points, dimension and clusters, and the components
+# overlap, so Lloyd's local optimum need not be the generating partition.
+#
+# The options give k, the generator's number of clusters, and the seed of the seeding,
+# which is greedy k-means++ with at most 300 iterations by default.
+#
+# Each known value is the partition SSE of the generating components, with point i in
+# cluster i mod clusters, as the k-means checker computes it from the generated points.
+# That partition is a clustering, so its SSE bounds the optimum from above, and Lloyd may
+# find a lower one. The manifest test recomputes each value.
+#
+# Each sha256 pins gaussian_mixture and the output of the points writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# The recorded run belongs to the task that promotes the k-means algorithms.
+
+solver = "clustering.lloyd"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gaussian-1000-2-4-1.points"
+sha256 = "2c6ee97c71345067b20324a6440b4b1ab7155a721d58d60ea8629c07952d64ea"
+known = { best_bound = "819102.01631597" }
+options = { k = 4, seed = 1 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 1000
+dimension = 2
+clusters = 4
+centre_range = 100.0
+deviation = 20.0
+
+[[instance]]
+name = "gaussian-10000-4-8-1.points"
+sha256 = "cb523b8ee4225173d296137fb082aaf5de997b1a242d3bd2efcce8c3b223260a"
+known = { best_bound = "25010796.839249" }
+options = { k = 8, seed = 1 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 10000
+dimension = 4
+clusters = 8
+centre_range = 100.0
+deviation = 25.0
+
+[[instance]]
+name = "gaussian-50000-8-16-1.points"
+sha256 = "0561ffb00c885e35b045855ac2e4bcd5006a32eb3409e78ba7688ecf9a9a7e9e"
+known = { best_bound = "361097436.05470" }
+options = { k = 16, seed = 1 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 50000
+dimension = 8
+clusters = 16
+centre_range = 100.0
+deviation = 30.0

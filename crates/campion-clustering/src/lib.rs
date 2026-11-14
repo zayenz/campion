@@ -27,17 +27,23 @@
 //!   checker.
 //! - [`lloyd`] holds Lloyd's algorithm.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
-//! - `generators` holds seeded point generators, behind the `generators` feature.
+//! - [`formats`] reads and writes points and labels as text.
+//! - `generators` holds seeded point generators, behind the `generators` feature, and
+//!   `runner` the `campion-runner` adapters, behind the `runner` feature.
 //!
 //! Randomised methods take a `u64` seed and use the crate's own generator, so a seed
 //! gives the same result on every platform and in every release.
 
 pub mod brute_force;
+#[cfg(feature = "formats")]
+pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 pub mod kmeans;
 pub mod lloyd;
 pub mod points;
 mod random;
+#[cfg(feature = "runner")]
+pub mod runner;
 
 pub use points::{Coordinate, Points, PointsError, PointsView};

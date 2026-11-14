@@ -1,0 +1,12 @@
+# The layout of a points file. `campion_clustering::formats` documents the format, and
+# campion-clustering checks what spans lines: that every point has as many coordinates as
+# the first, and that there is a point at all.
+#
+# Each non-blank line is one point, its coordinates separated by spaces or tabs. This is
+# the layout of Fränti's clustering benchmark files, whose coordinates are integers, which
+# `float` reads as well.
+format campion-points
+
+repeat until eof {
+  list coordinates: float until eol
+}

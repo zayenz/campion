@@ -226,3 +226,17 @@ family = "stable-matching"
 module = "campion_stable_matching::brute_force"
 maturity = "experimental"
 source = "Exhaustive enumeration of matchings, each confirmed by the stability checker, written for Campion from Gale and Shapley, College admissions and the stability of marriage, 1962"
+
+[[algorithm]]
+id = "clustering.brute_force"
+family = "clustering"
+module = "campion_clustering::brute_force"
+maturity = "experimental"
+source = "Exhaustive enumeration of the partitions into exactly k non-empty clusters, written for Campion from the problem definition"
+
+[[algorithm]]
+id = "clustering.lloyd"
+family = "clustering"
+module = "campion_clustering::lloyd"
+maturity = "experimental"
+source = "Lloyd, Least squares quantization in PCM, 1982; seeding by k-means++ from Arthur and Vassilvitskii, k-means++: the advantages of careful seeding, 2007, and greedy k-means++ as in scikit-learn"

@@ -1,0 +1,67 @@
+# Tiny generated Gaussian mixtures for the k-means oracle, which tries every partition.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_clustering::generators::gaussian_mixture the points: centres drawn uniformly
+# from [-centre_range, centre_range) on each axis, and point i around centre i mod
+# clusters, with each coordinate's deviation from the centre a near-normal draw times
+# deviation. Every instance has at most 12 points, the oracle's limit, and its
+# components lie far apart.
+#
+# The options give k, the generator's number of clusters.
+#
+# Each known value is the partition SSE of the generating components, with point i in
+# cluster i mod clusters, as the k-means checker computes it from the generated points.
+# The oracle confirms that each is the optimum, so a lower cost would contradict it. The
+# manifest test recomputes each value and checks that Lloyd is never below it.
+#
+# Each sha256 pins gaussian_mixture and the output of the points writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# The recorded run belongs to the task that promotes the k-means algorithms.
+
+solver = "clustering.brute_force"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gaussian-8-2-2-1.points"
+sha256 = "d1be921c45d29235b19f15ea126008b036a6f51c1eb8c659e7472fa71bb1c680"
+known = { optimum = "12.22666291940" }
+options = { k = 2 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 8
+dimension = 2
+clusters = 2
+centre_range = 100.0
+deviation = 1.0
+
+[[instance]]
+name = "gaussian-10-2-3-1.points"
+sha256 = "99cd83965db6d2117d61e7a4278c6fbf62de956394abb5e2575ae0a829da8862"
+known = { optimum = "9.900781395706" }
+options = { k = 3 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 10
+dimension = 2
+clusters = 3
+centre_range = 100.0
+deviation = 1.0
+
+[[instance]]
+name = "gaussian-12-3-3-1.points"
+sha256 = "d5b2a393f48577427254ae2c393db88f335ad5f929b0249513d6c014f7d81fd3"
+known = { optimum = "20.09429194862" }
+options = { k = 3 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 12
+dimension = 3
+clusters = 3
+centre_range = 100.0
+deviation = 1.0

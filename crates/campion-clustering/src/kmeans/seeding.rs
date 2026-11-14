@@ -15,6 +15,20 @@
 //! assert_eq!(centres, initial_centres(&instance, Seeding::KMeansPlusPlus, 7)?);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! Each method has a name, which the command line, benchmark options and run records
+//! use: `uniform`, `k-means++` and `greedy-k-means++`.
+//!
+//! ```
+//! use campion_clustering::kmeans::seeding::Seeding;
+//!
+//! assert_eq!("k-means++".parse(), Ok(Seeding::KMeansPlusPlus));
+//! assert_eq!(Seeding::GreedyKMeansPlusPlus.to_string(), "greedy-k-means++");
+//! ```
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::str::FromStr;
 
 use super::kernel::squared_distance;
 use super::{Instance, NumericRangeError};
@@ -35,6 +49,56 @@ pub enum Seeding {
     /// total squared distance to the nearest centre, the first drawn on ties.
     GreedyKMeansPlusPlus,
 }
+
+impl Seeding {
+    const ALL: [Self; 3] = [Self::Uniform, Self::KMeansPlusPlus, Self::GreedyKMeansPlusPlus];
+
+    /// Returns the method's name.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Uniform => "uniform",
+            Self::KMeansPlusPlus => "k-means++",
+            Self::GreedyKMeansPlusPlus => "greedy-k-means++",
+        }
+    }
+}
+
+impl Display for Seeding {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+impl FromStr for Seeding {
+    type Err = ParseSeedingError;
+
+    /// Parses a method's name, which must match exactly.
+    fn from_str(name: &str) -> Result<Self, ParseSeedingError> {
+        Self::ALL
+            .into_iter()
+            .find(|seeding| seeding.name() == name)
+            .ok_or_else(|| ParseSeedingError { name: name.to_owned() })
+    }
+}
+
+/// The error of parsing a name that is not a seeding method's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseSeedingError {
+    /// The name that was given.
+    pub name: String,
+}
+
+impl Display for ParseSeedingError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "'{}' is not a seeding; use uniform, k-means++ or greedy-k-means++",
+            self.name
+        )
+    }
+}
+
+impl Error for ParseSeedingError {}
 
 /// Returns k distinct point indices as initial centres, in the order chosen.
 ///

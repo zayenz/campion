@@ -134,6 +134,7 @@ version = "0.0.0"
 dependencies = [
  "campion",
  "campion-clique",
+ "campion-clustering",
  "campion-flow",
  "campion-graph",
  "campion-path-search",
@@ -148,6 +149,7 @@ dependencies = [
 name = "campion-bench"
 version = "0.0.0"
 dependencies = [
+ "campion-clustering",
  "campion-core",
  "campion-flow",
  "campion-graph",
@@ -167,6 +169,7 @@ name = "campion-cli"
 version = "0.0.0"
 dependencies = [
  "campion-clique",
+ "campion-clustering",
  "campion-core",
  "campion-flow",
  "campion-graph",
@@ -199,8 +202,11 @@ version = "0.0.0"
 dependencies = [
  "campion-clustering",
  "campion-core",
+ "campion-runner",
  "campion-testkit",
+ "gecode-iris",
  "proptest",
+ "serde",
 ]
 
 [[package]]

@@ -36,8 +36,8 @@
 //!   work. No committed manifest sets it.
 //! - `name` is the file name in the cache, with its format and compression
 //!   suffixes, because those tell the runner how to open the file. A generated
-//!   PBQP entry uses `.pbqp`, a generated graph entry `.dimacs` and a generated
-//!   stable matching entry `.stable`.
+//!   PBQP entry uses `.pbqp`, a generated graph entry `.dimacs`, a generated
+//!   stable matching entry `.stable` and a generated clustering entry `.points`.
 //! - `sha256` covers the file as it was fetched or generated, before any
 //!   decompression, so it is checked before anything reads the file and it
 //!   matches what an upstream publishes. A record's `instance.sha256` covers the
@@ -51,20 +51,22 @@
 //!   declares the keys it accepts, as [`Options`] describes, and
 //!   `campion-bench` refuses an unknown key or a mistyped value before it
 //!   fetches, generates or solves anything. The bench record stores the table as
-//!   written, so a recorded run can be repeated. No current solver takes an
-//!   option.
+//!   written, so a recorded run can be repeated.
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
 //! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min`, Campion's `p ratio`, Campion's native
-//! project format or Campion's stable matching format. A change to either must update the
-//! manifests and their known values in the same commit, and makes earlier results
-//! incomparable.
+//! project format, Campion's stable matching format or the clustering points format. A
+//! change to either must update the manifests and their known values in the same
+//! commit, and makes earlier results incomparable.
 
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
+use campion_clustering::Points;
+use campion_clustering::formats::write_points;
+use campion_clustering::generators::{GaussianMixture, gaussian_mixture};
 use campion_core::Limits;
 use campion_flow::Network;
 use campion_flow::generators::Netgen;
@@ -228,6 +230,8 @@ pub enum Source {
     UniformTwoSided(GeneratedUniformTwoSided),
     /// The output of [`UniformRoommates::generate`].
     UniformRoommates(GeneratedUniformRoommates),
+    /// The output of [`gaussian_mixture`], with `f64` coordinates.
+    GaussianMixture(GeneratedGaussianMixture),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -987,6 +991,41 @@ impl GeneratedUniformRoommates {
     }
 }
 
+/// The seed and parameters of a [`gaussian_mixture`] point set.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGaussianMixture {
+    seed: u64,
+    points: usize,
+    dimension: usize,
+    clusters: usize,
+    centre_range: f64,
+    deviation: f64,
+}
+
+impl GeneratedGaussianMixture {
+    /// Generates the points and returns their points file, or the reason the parameters
+    /// give no points.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let points = self.points()?;
+        let mut file = Vec::new();
+        write_points(points.view(), &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn points(&self) -> Result<Points<f64>, String> {
+        let mixture = GaussianMixture {
+            points: self.points,
+            dimension: self.dimension,
+            clusters: self.clusters,
+            centre_range: self.centre_range,
+            deviation: self.deviation,
+            seed: self.seed,
+        };
+        gaussian_mixture(&mixture).map_err(|error| error.to_string())
+    }
+}
+
 fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>, String> {
     let graph = graph.map_err(|error| error.to_string())?;
     let mut file = Vec::new();
@@ -1001,6 +1040,8 @@ mod tests {
     use std::path::PathBuf;
     use std::process;
 
+    use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
+    use campion_clustering::runner::KMeansCertificate;
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_flow::brute_force::BruteForceError::TooManyArcSteps;
     use campion_flow::network_simplex;
@@ -1113,7 +1154,7 @@ mod tests {
     }
 
     #[test]
-    fn every_committed_manifest_loads_without_options() {
+    fn every_committed_manifest_loads() {
         // This file pins the inputs of the corpus build and is no manifest.
         let corpus_inputs = "pbqp-llvm-corpus.toml";
         let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks");
@@ -1125,12 +1166,7 @@ mod tests {
 
         assert!(!paths.is_empty());
         for path in paths {
-            let manifest = Manifest::load(&path).unwrap();
-            let have_no_options = manifest
-                .instances
-                .iter()
-                .all(|entry| entry.options == Options::default());
-            assert!(have_no_options, "{}", path.display());
+            assert!(Manifest::load(&path).is_ok(), "{}", path.display());
         }
     }
 
@@ -1921,6 +1957,99 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_lloyd_manifest_holds_checked_results() {
+        assert_clustering_manifest_holds("clustering-lloyd", crate::lloyd_adapter, |_, _, _| {});
+    }
+
+    #[test]
+    fn the_kmeans_brute_force_manifest_holds_checked_results() {
+        let lloyd_is_never_below = |entry: &Entry, points: &Points<f64>, optimum: f64| {
+            let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
+            let report = lloyd.solve(points, Limits::default()).unwrap();
+            let cost = report.outcome.solution().unwrap().cost();
+            // Both costs come from the same SSE computation, so they compare exactly.
+            assert!(cost >= optimum, "{}: Lloyd's {cost} is below {optimum}", entry.name);
+        };
+        assert_clustering_manifest_holds(
+            "clustering-brute-force",
+            crate::kmeans_brute_force_adapter,
+            lloyd_is_never_below,
+        );
+    }
+
+    /// Runs every entry of the clustering manifest `name` with the adapter that `build`
+    /// makes from its options. Asserts that no result contradicts its known value, that
+    /// the checker gives each certificate's labels the recorded cost, and that each known
+    /// value is the partition SSE of the generating components. Then passes the entry,
+    /// its points and the recorded cost to `check_entry`.
+    fn assert_clustering_manifest_holds<A>(
+        name: &str,
+        build: impl Fn(&Options) -> Result<A, String>,
+        check_entry: impl Fn(&Entry, &Points<f64>, f64),
+    ) where
+        A: Adapter<Assignment = KMeansCertificate>,
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let adapter = build(&entry.options).unwrap();
+            assert_eq!(manifest.solver, adapter.solver().id);
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            // The checksum ties these points to the file.
+            let Source::GaussianMixture(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let clusters = generator.clusters;
+            assert_eq!(
+                record.solver.configuration["clusters"],
+                clusters.to_string(),
+                "{}",
+                entry.name
+            );
+            let points = generator.points().unwrap();
+            let instance = ClusteringInstance::new(points.view(), clusters).unwrap();
+            let solution = record.solution.unwrap();
+            let CostValue::Float(cost) = solution.cost else {
+                panic!("{} has no finite cost", entry.name);
+            };
+            let found = Clustering {
+                labels: solution.certificate.labels,
+                centroids: solution.certificate.centroids.concat(),
+            };
+            assert_eq!(instance.recompute_cost(&found), Ok(cost), "{}", entry.name);
+
+            let components = Clustering {
+                labels: (0..generator.points).map(|point| point % clusters).collect(),
+                centroids: vec![0.0; clusters * generator.dimension],
+            };
+            let component_sse = instance.recompute_cost(&components).unwrap();
+            let difference = (known_value(known) - component_sse).abs();
+            assert!(
+                difference <= 1e-9 * component_sse,
+                "{}: {known} is not {component_sse}",
+                entry.name
+            );
+
+            check_entry(entry, &points, cost);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns the value of `known` as the nearest `f64`, from its text in a manifest.
+    fn known_value(known: &Known) -> f64 {
+        let manifest_form = serde_json::to_value(known).unwrap();
+        let (_, text) = manifest_form.as_object().unwrap().iter().next().unwrap();
+        text.as_str().unwrap().parse().unwrap()
     }
 
     #[test]

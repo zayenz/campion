@@ -50,7 +50,9 @@ checked_modules!(
     campion_path_search::min_ratio_cycle,
     campion_clique::brute_force,
     campion_flow::brute_force,
-    campion_stable_matching::brute_force
+    campion_stable_matching::brute_force,
+    campion_clustering::brute_force,
+    campion_clustering::lloyd
 );
 
 #[derive(Deserialize)]

@@ -71,6 +71,7 @@ impl Cache {
             Source::PrecedenceOnly(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::UniformTwoSided(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::UniformRoommates(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::GaussianMixture(generator) => materialise(generator.generate(), &entry.name, &part)?,
         }
         let actual = digest_of(&part)?;
         if actual != entry.sha256 {

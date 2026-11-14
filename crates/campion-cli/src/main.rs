@@ -5,12 +5,16 @@
 
 use std::fmt::Display;
 use std::fs;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use campion_clique::Problem;
 use campion_clique::runner::{BruteForce as CliqueBruteForce, MaxClique, ProvedMaxClique};
+use campion_clustering::kmeans::seeding::Seeding;
+use campion_clustering::lloyd;
+use campion_clustering::runner::{BruteForce as KMeansBruteForce, KMeansCertificate, Lloyd};
 use campion_core::{Limits, Status};
 use campion_flow::runner::{NetworkSimplex, Ssp};
 use campion_graph::degree::{self, AssortativityError};
@@ -89,6 +93,11 @@ enum Family {
     StableMatching {
         #[command(subcommand)]
         command: StableMatchingCommand,
+    },
+    /// Clustering of points
+    Clustering {
+        #[command(subcommand)]
+        command: ClusteringCommand,
     },
 }
 
@@ -193,6 +202,14 @@ enum StableMatchingCommand {
     /// that none exists
     #[command(after_help = EXIT_CODES)]
     Roommates(RoommatesArgs),
+}
+
+#[derive(Subcommand)]
+enum ClusteringCommand {
+    /// Split points into k clusters of least partition SSE, the sum of squared distances
+    /// from each point to the mean of its cluster
+    #[command(after_help = EXIT_CODES)]
+    Kmeans(KMeansArgs),
 }
 
 #[derive(Subcommand)]
@@ -585,6 +602,49 @@ struct CpmArgs {
 }
 
 #[derive(Args)]
+struct KMeansArgs {
+    /// The points file, one point per line with its coordinates separated by spaces or
+    /// tabs, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The number of clusters
+    #[arg(short = 'k', long)]
+    clusters: NonZeroUsize,
+
+    /// The algorithm to run. Lloyd finds a local optimum. Brute force tries every
+    /// partition and proves the optimum, so it takes at most 12 points
+    #[arg(long, value_enum, default_value_t = KMeansAlgorithm::Lloyd)]
+    algorithm: KMeansAlgorithm,
+
+    /// The seed of Lloyd's seeding, by default 0
+    #[arg(long)]
+    seed: Option<u64>,
+
+    /// How Lloyd chooses its initial centres: `uniform`, `k-means++` or
+    /// `greedy-k-means++`, which is the default
+    #[arg(long, value_name = "NAME")]
+    seeding: Option<Seeding>,
+
+    /// The most iterations Lloyd runs, by default 300
+    #[arg(long, value_name = "COUNT")]
+    max_iterations: Option<NonZeroU32>,
+
+    /// Stop the solve after this many seconds, with the best solution found
+    #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
+    time_limit: Option<Duration>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum KMeansAlgorithm {
+    Lloyd,
+    BruteForce,
+}
+
+#[derive(Args)]
 struct CliqueSolveArgs {
     /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
     /// costs are ignored
@@ -838,6 +898,40 @@ fn main() -> ExitCode {
         Family::StableMatching {
             command: StableMatchingCommand::Roommates(args),
         } => solve(&Irving, &args.instance, args.json),
+        Family::Clustering {
+            command: ClusteringCommand::Kmeans(args),
+        } => solve_kmeans(&args),
+    }
+}
+
+fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
+    let limits = Limits {
+        time: args.time_limit,
+        ..Limits::default()
+    };
+    let clusters = args.clusters.get();
+    match args.algorithm {
+        KMeansAlgorithm::Lloyd => {
+            let defaults = lloyd::Options::default();
+            let options = lloyd::Options {
+                seeding: args.seeding.unwrap_or(defaults.seeding),
+                seed: args.seed.unwrap_or(defaults.seed),
+                max_iterations: args.max_iterations.or(defaults.max_iterations),
+            };
+            solve_with_limits(&Lloyd { clusters, options }, &args.instance, limits, args.json)
+        }
+        KMeansAlgorithm::BruteForce => {
+            let has_lloyd_option = args.seed.is_some() || args.seeding.is_some() || args.max_iterations.is_some();
+            if has_lloyd_option {
+                Cli::command()
+                    .error(
+                        ErrorKind::ArgumentConflict,
+                        "--seed, --seeding and --max-iterations apply only to lloyd",
+                    )
+                    .exit();
+            }
+            solve_with_limits(&KMeansBruteForce { clusters }, &args.instance, limits, args.json)
+        }
     }
 }
 
@@ -904,18 +998,18 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
     }
 }
 
-fn solve<T, A>(adapter: &A, instance: &Path, json: bool) -> ExitCode
+fn solve<A>(adapter: &A, instance: &Path, json: bool) -> ExitCode
 where
-    T: Display + Serialize,
-    A: Adapter<Assignment = Vec<T>>,
+    A: Adapter,
+    A::Assignment: Certificate,
 {
     solve_with_limits(adapter, instance, Limits::default(), json)
 }
 
-fn solve_with_limits<T, A>(adapter: &A, instance: &Path, limits: Limits, json: bool) -> ExitCode
+fn solve_with_limits<A>(adapter: &A, instance: &Path, limits: Limits, json: bool) -> ExitCode
 where
-    T: Display + Serialize,
-    A: Adapter<Assignment = Vec<T>>,
+    A: Adapter,
+    A::Assignment: Certificate,
 {
     let record = match run(adapter, instance, limits) {
         Ok(record) => record,
@@ -1068,12 +1162,38 @@ fn print_statistics(statistics: &GraphStatistics, json: bool) {
     println!("transitivity: {}", statistics.transitivity);
 }
 
-fn print_summary<T: Display>(record: &RunRecord<Vec<T>>) {
+/// A certificate that the summary of a run can show.
+trait Certificate {
+    /// Returns the lines that follow the cost in a summary, without a final newline.
+    fn summary(&self) -> String;
+}
+
+/// A list of values, such as one per node, on one `assignment` line.
+impl<T: Display> Certificate for Vec<T> {
+    fn summary(&self) -> String {
+        format!("assignment: {}", spaced(self))
+    }
+}
+
+/// The labels on one line and the centroids on another, separated by semicolons.
+impl Certificate for KMeansCertificate {
+    fn summary(&self) -> String {
+        let centroids: Vec<String> = self.centroids.iter().map(|centroid| spaced(centroid)).collect();
+        format!("labels: {}\ncentroids: {}", spaced(&self.labels), centroids.join("; "))
+    }
+}
+
+/// Joins the values with single spaces.
+fn spaced<T: Display>(values: &[T]) -> String {
+    let values: Vec<String> = values.iter().map(ToString::to_string).collect();
+    values.join(" ")
+}
+
+fn print_summary<A: Certificate>(record: &RunRecord<A>) {
     println!("status: {:?}", record.status);
     if let Some(solution) = &record.solution {
-        let assignment: Vec<String> = solution.certificate.iter().map(ToString::to_string).collect();
         println!("cost: {}", real_cost(solution.cost, record.costs.digits));
-        println!("assignment: {}", assignment.join(" "));
+        println!("{}", solution.certificate.summary());
     }
 }
 
