@@ -214,6 +214,27 @@ maturity = "experimental"
 source = "Exhaustive enumeration of all sets of nodes, written for Campion from the problem definition"
 
 [[algorithm]]
+id = "flow.ssp"
+family = "flow"
+module = "campion_flow::ssp"
+maturity = "preview"
+source = "Busacker and Gowen, A procedure for determining a family of minimum-cost network flow patterns, 1961; potentials from Tomizawa, 1971, and Edmonds and Karp, 1972"
+
+[[algorithm]]
+id = "flow.network_simplex"
+family = "flow"
+module = "campion_flow::network_simplex"
+maturity = "preview"
+source = "Cunningham, A network simplex method, 1976; tree update and Block Search pricing follow LEMON network_simplex.h, Boost Software License 1.0"
+
+[[algorithm]]
+id = "flow.chinese_postman"
+family = "flow"
+module = "campion_flow::chinese_postman"
+maturity = "preview"
+source = "Edmonds and Johnson, Matching, Euler tours and the Chinese postman, 1973"
+
+[[algorithm]]
 id = "flow.brute_force"
 family = "flow"
 module = "campion_flow::brute_force"

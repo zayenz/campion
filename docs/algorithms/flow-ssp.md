@@ -1,10 +1,8 @@
 # Successive shortest paths
 
-Maturity: on its way to preview. The module is `campion_flow::ssp`, which is its final path,
-and its id in run records is `flow.ssp`. A later task records its benchmark results and adds
-its registry entry, so `algorithms.toml` does not list it yet. The facade reaches it as
-`campion::flow::ssp` with the `flow` feature, which is not a default feature. It has no
-Python or C++ interface yet.
+Maturity: preview. The module is `campion_flow::ssp`, reached through the facade as
+`campion::flow::ssp`, and its id in run records is `flow.ssp`. It has no Python or C++
+interface yet.
 
 ## What it does
 
@@ -271,6 +269,24 @@ let SspOutcome::Optimal { flows, .. } = workspace.solve_warm(&cheaper)? else { p
 assert_eq!(flows, [0, 0, 2]);
 ```
 
+## Measured results
+
+These figures come from `benchmarks/flow-ssp.toml`, which has a 60-second time limit. They were
+measured at commit `cfe15427` on an Apple M1 Max with 10 logical cores and 64 GiB of memory,
+running macOS. Every instance was solved to optimality, matching its known optimum. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout. The output is evidence, so it is not committed.
+
+```sh
+just bench benchmarks/flow-ssp.toml > target/flow-ssp.jsonl
+```
+
+| Instance | Cost | Microseconds |
+|---|---:|---:|
+| `netgen-20-60-1.dimacs` | 13224 | 43.792 |
+| `netgen-2000-10000-1.dimacs` | 842603 | 32,801.541 |
+| `netgen-20000-100000-1.dimacs` | 989581 | 208,999.208 |
+
 ## Benchmarks
 
 `benchmarks/flow-ssp.toml` holds three generated networks from `campion_flow::generators::Netgen`
@@ -278,12 +294,7 @@ of 20, 2,000 and 20,000 nodes, in the manner of NETGEN: sources and sinks, a ske
 expensive arcs that keeps the network feasible, and random arcs with costs and capacities
 that make cheaper routes worth finding. Every instance is feasible and bounded. The manifest
 test solves each instance again, proves its optimum from the potentials, and compares the
-smallest with the oracle. Results are not committed. The task that promotes the minimum-cost
-flow algorithms records their figures here. To run them:
-
-```sh
-just bench benchmarks/flow-ssp.toml > target/flow-ssp.jsonl
-```
+smallest with the oracle. Results are not committed.
 
 ## References
 

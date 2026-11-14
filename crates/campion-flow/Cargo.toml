@@ -7,8 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "Minimum-cost flow on Campion graphs"
 readme = "../../README.md"
-# Unpublished until its first solver reaches preview.
-publish = false
 
 [features]
 default = ["formats"]

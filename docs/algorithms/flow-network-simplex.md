@@ -1,10 +1,8 @@
 # Network simplex
 
-Maturity: on its way to preview. The module is `campion_flow::network_simplex`, which is its
-final path, and its id in run records is `flow.network_simplex`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet. The
-facade reaches it as `campion::flow::network_simplex` with the `flow` feature, which is not a
-default feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_flow::network_simplex`, reached through the facade as
+`campion::flow::network_simplex`, and its id in run records is `flow.network_simplex`. It has
+no Python or C++ interface yet.
 
 ## What it does
 
@@ -200,6 +198,24 @@ assert_eq!(optimal.flows, [1, 1, 1]);
 assert_eq!(network.check_optimal(&optimal), Ok(5));
 ```
 
+## Measured results
+
+These figures come from `benchmarks/flow-network-simplex.toml`, which has a 60-second time
+limit. They were measured at commit `cfe15427` on an Apple M1 Max with 10 logical cores and 64
+GiB of memory, running macOS. Every instance was solved to optimality, matching its known
+optimum. The time is that of the solve alone, from one run of each instance. To reproduce them,
+run this from a clean checkout. The output is evidence, so it is not committed.
+
+```sh
+just bench benchmarks/flow-network-simplex.toml > target/flow-network-simplex.jsonl
+```
+
+| Instance | Cost | Microseconds |
+|---|---:|---:|
+| `netgen-20-60-1.dimacs` | 13224 | 28.917 |
+| `netgen-300-30000-1.dimacs` | 224372 | 3,576.458 |
+| `netgen-1000-100000-1.dimacs` | 149145 | 15,940.209 |
+
 ## Benchmarks
 
 `benchmarks/flow-network-simplex.toml` holds three generated networks from
@@ -207,12 +223,7 @@ assert_eq!(network.check_optimal(&optimal), Ok(5));
 and 30,000 arcs, and 1,000 nodes and 100,000 arcs. The two larger ones are dense, where network
 simplex does best. Every instance is feasible and bounded. The manifest test solves each
 instance again, proves its optimum from the potentials, finds the same optimum with successive
-shortest paths, and compares the smallest with the oracle. Results are not committed. The task
-that promotes the minimum-cost flow algorithms records their figures here. To run them:
-
-```sh
-just bench benchmarks/flow-network-simplex.toml > target/flow-network-simplex.jsonl
-```
+shortest paths, and compares the smallest with the oracle. Results are not committed.
 
 ## References
 

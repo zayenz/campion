@@ -1,10 +1,8 @@
 # Chinese postman
 
-Maturity: on its way to preview. The module is `campion_flow::chinese_postman`, which is its
-final path, and its id in run records is `flow.chinese_postman`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet. The
-facade reaches it as `campion::flow::chinese_postman` with the `flow` feature, which is not a
-default feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_flow::chinese_postman`, reached through the facade as
+`campion::flow::chinese_postman`, and its id in run records is `flow.chinese_postman`. It has
+no Python or C++ interface yet.
 
 ## What it does
 
@@ -143,18 +141,32 @@ assert_eq!(tour.weight, 12);
 assert_eq!(instance.check_tour(&tour), Ok(12));
 ```
 
+## Measured results
+
+These figures come from `benchmarks/flow-chinese-postman.toml`, which has a 60-second time
+limit. They were measured at commit `cfe15427` on an Apple M1 Max with 10 logical cores and 64
+GiB of memory, running macOS. Every instance was solved to optimality, matching its known
+optimum. The time is that of the solve alone, from one run of each instance. To reproduce them,
+run this from a clean checkout. The output is evidence, so it is not committed.
+
+```sh
+just bench benchmarks/flow-chinese-postman.toml > target/flow-chinese-postman.jsonl
+```
+
+| Instance | Tour cost | Microseconds |
+|---|---:|---:|
+| `postman-ring-6x4-1.dimacs` | 2209 | 244.917 |
+| `postman-ring-50x4-1.dimacs` | 20532 | 4,546.167 |
+| `postman-rooted-gnm-30-150-1.dimacs` | 10039 | 116.625 |
+| `postman-rooted-gnm-300-3000-1.dimacs` | 184350 | 9,377.417 |
+
 ## Benchmarks
 
 `benchmarks/flow-chinese-postman.toml` holds two rings of cliques of four nodes, 24 and 200
 nodes, whose cliques leave most nodes of odd degree, and two `rooted_gnm` digraphs of 30 and 300
 nodes, whose random arcs leave most nodes unbalanced. Every instance is feasible. The manifest
 test solves each instance again and proves its optimum with `check_tour`. Results are not
-committed. The task that promotes the minimum-cost flow algorithms records their figures here.
-To run them:
-
-```sh
-just bench benchmarks/flow-chinese-postman.toml > target/flow-chinese-postman.jsonl
-```
+committed.
 
 ## References
 

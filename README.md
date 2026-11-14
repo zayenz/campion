@@ -37,7 +37,10 @@ paths of [Dijkstra](docs/algorithms/path-search-dijkstra.md),
 [Johnson](docs/algorithms/path-search-johnson.md) and
 [contraction hierarchies](docs/algorithms/path-search-contraction-hierarchy.md), and the
 [minimum mean](docs/algorithms/path-search-min-mean-cycle.md) and
-[minimum ratio](docs/algorithms/path-search-min-ratio-cycle.md) cycles.
+[minimum ratio](docs/algorithms/path-search-min-ratio-cycle.md) cycles, and the
+minimum-cost flows of [successive shortest paths](docs/algorithms/flow-ssp.md) and
+[network simplex](docs/algorithms/flow-network-simplex.md) and the
+[Chinese postman](docs/algorithms/flow-chinese-postman.md).
 
 ## Layout
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-007"
 key = "promote-flow"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -21,11 +21,21 @@ Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `path-
 
 ## Done when
 
-- [ ] A clean run of `benchmarks/flow-ssp.toml`, `benchmarks/flow-network-simplex.toml` and `benchmarks/flow-chinese-postman.toml` gives lines with `dirty` false and no contradiction.
-- [ ] `flow.ssp`, `flow.network_simplex` and `flow.chinese_postman` have preview entries in `algorithms.toml`, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] `campion-flow` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and the documentation pages state the measured figures and their commit.
+- [x] A clean run of `benchmarks/flow-ssp.toml`, `benchmarks/flow-network-simplex.toml` and `benchmarks/flow-chinese-postman.toml` gives lines with `dirty` false and no contradiction.
+- [x] `flow.ssp`, `flow.network_simplex` and `flow.chinese_postman` have preview entries in `algorithms.toml`, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] `campion-flow` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and the documentation pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check flow`.
+
+## Result
+
+Promoted SSP, network simplex and the Chinese postman to preview: recorded clean benchmark figures with their commit in the documentation pages, added preview entries to algorithms.toml with registry module checks, removed publish = false from campion-flow and added flow to the facade's default features.
+
+Validation:
+
+- just rust passed
+- zdev check --format json returned ok
+- git diff --check passed after the documentation repair

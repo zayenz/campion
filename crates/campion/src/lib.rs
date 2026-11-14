@@ -1,8 +1,8 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
-//! `pbqp`, `graph` and `path-search` are default features. `clique`, `clustering`,
-//! `flow`, `project-scheduling` and `stable-matching` are off by default until their
-//! algorithms reach preview.
+//! `pbqp`, `graph`, `path-search` and `flow` are default features. `clique`, `clustering`,
+//! `project-scheduling` and `stable-matching` are off by default until their algorithms
+//! reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
