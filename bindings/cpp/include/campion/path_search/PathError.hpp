@@ -35,6 +35,9 @@ inline campion::path_search::PathError campion::path_search::PathError::FromFFI(
         case campion::path_search::capi::PathError_Rounding:
         case campion::path_search::capi::PathError_TooManyArcs:
         case campion::path_search::capi::PathError_UnknownNode:
+        case campion::path_search::capi::PathError_TimeCount:
+        case campion::path_search::capi::PathError_NegativeTime:
+        case campion::path_search::capi::PathError_ZeroTimeCycle:
         case campion::path_search::capi::PathError_Panic:
             return static_cast<campion::path_search::PathError::Value>(c_enum);
         default:

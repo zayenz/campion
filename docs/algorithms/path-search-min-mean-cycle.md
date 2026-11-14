@@ -3,7 +3,7 @@
 Maturity: preview. The module is `campion_path_search::min_mean_cycle`, reached through the
 facade as `campion::path_search::min_mean_cycle`, and its id in run records is
 `path-search.min_mean_cycle`. Python reaches it as `campion.path_search.min_mean_cycle`, and
-C++ does not reach it yet.
+C++ as `campion::path_search::min_mean_cycle`.
 
 ## What it does
 
@@ -191,6 +191,51 @@ edge absent. A `MeanCycle` holds the mean as a `fractions.Fraction`, the cycle's
 digraph with no cycle gives a `TopologicalOrder` whose `nodes` are the order. Python has no
 checker, so to check a result, use the Rust one. Everything that Rust refuses raises
 `ValueError`. The solve releases the GIL and runs to completion.
+
+## C++
+
+`campion::path_search::min_mean_cycle` takes the `Digraph` of `campion/graph` directly, with
+a weight per edge. This is the instance of the Rust example, and then the chain of the
+module's example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/MeanCycleOutcome.hpp>
+#include <campion/path_search/free_functions.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// Nodes 0 and 1 form a cycle of mean 3 / 2, and node 2 a self-loop of mean 2.
+const std::array<uint32_t, 4> sources{0, 1, 1, 2};
+const std::array<uint32_t, 4> targets{1, 0, 2, 2};
+const std::array<int64_t, 4> weights{1, 2, 0, 2};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto found = path_search::min_mean_cycle(*digraph, weights).ok().value();
+// found->status() is CycleStatus::Optimal, found->weight() is 3 and found->arcs() 2,
+// found->cycle_start() is 0, found->cycle_edges() holds 0 and 1, and
+// found->potentials() 0, -1 and -4.
+
+const std::array<uint32_t, 2> chain_sources{0, 1};
+const std::array<uint32_t, 2> chain_targets{1, 2};
+const std::array<int64_t, 2> chain_weights{1, 2};
+auto chain = graph::Digraph::create(3, chain_sources, chain_targets).ok().value();
+auto order = path_search::min_mean_cycle(*chain, chain_weights).ok().value();
+// order->status() is CycleStatus::Infeasible, and order->order() holds 0, 1 and 2.
+```
+
+Weights are `int64_t` only, as in Rust, and a `Graph` is not accepted. `graph::INF` makes an
+edge absent. No call keeps a span. The outcome's `status()` is a `CycleStatus`. After
+`Optimal`, the mean is `weight()` over `arcs()`, the cycle's own weight and number of edges,
+exact as in Rust, `cycle_start()` and `cycle_edges()` are the cycle in order, and
+`potentials()` the [certificate](#checking-a-result). After `Infeasible`, only `order()`
+has meaning: Rust's topological order. The spans stay valid while the outcome lives. C++
+has no checker, so to check a result, use the Rust one.
+
+Each refusal is an error result rather than an exception, a `path_search::PathError`:
+`WeightCount` when the weight span does not have one weight per edge, `Overflow` for
+weights out of the [range](#range), and `Panic` for a bug. The solve runs to completion.
 
 ## Measured results
 

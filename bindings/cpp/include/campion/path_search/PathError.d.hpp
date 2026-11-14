@@ -24,7 +24,10 @@ namespace capi {
       PathError_Rounding = 6,
       PathError_TooManyArcs = 7,
       PathError_UnknownNode = 8,
-      PathError_Panic = 9,
+      PathError_TimeCount = 9,
+      PathError_NegativeTime = 10,
+      PathError_ZeroTimeCycle = 11,
+      PathError_Panic = 12,
     };
 
     typedef struct PathError_option {union { PathError ok; }; bool is_ok; } PathError_option;
@@ -61,7 +64,8 @@ public:
          * magnitude of a finite weight, kW is not finite. So the largest `int64_t`
          * magnitude accepted is 2^61 - 1 on one node, 2^60 - 1 on two and 2^59 - 1 on
          * three or four, even when every distance would fit. The all-pairs solves also
-         * ask k²W to be finite, so on three or four nodes they accept 2^55 - 1.
+         * ask k²W to be finite, so on three or four nodes they accept 2^55 - 1. The cycle
+         * solves scale W further, as their pages say.
          */
         Overflow = 4,
         /**
@@ -82,10 +86,22 @@ public:
          */
         UnknownNode = 8,
         /**
+         * The time span of a ratio cycle solve does not have one time per edge.
+         */
+        TimeCount = 9,
+        /**
+         * A ratio cycle solve was given a negative time.
+         */
+        NegativeTime = 10,
+        /**
+         * A cycle of edges of finite weight takes zero total time, so it has no ratio.
+         */
+        ZeroTimeCycle = 11,
+        /**
          * Campion panicked, which is a bug. A workspace's results have no meaning until
          * its next solve.
          */
-        Panic = 9,
+        Panic = 12,
     };
 
     PathError(): value(Value::WeightCount) {}

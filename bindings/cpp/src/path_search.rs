@@ -12,14 +12,20 @@
 //! `f64`, and the pages say when it equals the exact distance. Bellman-Ford and the
 //! all-pairs solves return a result only once it passes Rust's check in that arithmetic,
 //! and `Rounding` otherwise.
+//!
+//! The minimum mean and minimum ratio cycle solves take a `Digraph` with `int64_t` weights,
+//! and times, only, as in Rust, and give their exact value as a numerator and a
+//! denominator.
 
 use campion_core::Cost;
-use campion_graph::EdgeId;
+use campion_graph::{Digraph, EdgeId, NodeId};
 use campion_path_search::all_pairs::{self, AllPairsError};
 use campion_path_search::bellman_ford::{self, Rounding};
 use campion_path_search::contraction_hierarchy::{HierarchyError, UnknownNode};
 use campion_path_search::dag_paths;
 use campion_path_search::dijkstra::NegativeWeight;
+use campion_path_search::min_mean_cycle::{self, MinMeanCycleOutcome};
+use campion_path_search::min_ratio_cycle::{self, MinRatioCycleOutcome, RatioError};
 use campion_path_search::single_source::{self, Cycle, Instance, NegativeCycle};
 
 impl From<single_source::PathError> for ffi::PathError {
@@ -62,6 +68,17 @@ impl From<HierarchyError> for ffi::PathError {
             HierarchyError::Path(error) => error.into(),
             HierarchyError::NegativeWeight(error) => error.into(),
             HierarchyError::TooManyArcs => Self::TooManyArcs,
+        }
+    }
+}
+
+impl From<RatioError> for ffi::PathError {
+    fn from(error: RatioError) -> Self {
+        match error {
+            RatioError::Path(error) => error.into(),
+            RatioError::TimeCount { .. } => Self::TimeCount,
+            RatioError::NegativeTime { .. } => Self::NegativeTime,
+            RatioError::ZeroTimeCycle(_) => Self::ZeroTimeCycle,
         }
     }
 }
@@ -118,7 +135,7 @@ impl<C> PathsOutcome<C> {
         }
     }
 
-    fn with_cycle(status: ffi::PathStatus, start: campion_graph::NodeId, edges: &[EdgeId]) -> Self {
+    fn with_cycle(status: ffi::PathStatus, start: NodeId, edges: &[EdgeId]) -> Self {
         Self {
             status,
             values: Vec::new(),
@@ -174,6 +191,70 @@ fn solve_all_pairs<C: Cost>(
     })
 }
 
+/// The outcome of a cycle solve: after `Optimal`, a cycle whose value is `weight` over
+/// `denominator`, with the potentials that prove it least, and after `Infeasible`, a
+/// topological order of the digraph.
+struct CycleOutcome {
+    status: ffi::CycleStatus,
+    weight: i64,
+    denominator: i64,
+    cycle_start: u32,
+    cycle_edges: Vec<u32>,
+    potentials: Vec<i64>,
+    order: Vec<u32>,
+}
+
+impl CycleOutcome {
+    fn optimal(weight: i64, denominator: i64, cycle: &Cycle, potentials: Vec<i64>) -> Self {
+        Self {
+            status: ffi::CycleStatus::Optimal,
+            weight,
+            denominator,
+            cycle_start: cycle.start.index() as u32,
+            cycle_edges: cycle.edges.iter().map(|edge| edge.index() as u32).collect(),
+            potentials,
+            order: Vec::new(),
+        }
+    }
+
+    fn infeasible(order: &[NodeId]) -> Self {
+        Self {
+            status: ffi::CycleStatus::Infeasible,
+            weight: 0,
+            denominator: 0,
+            cycle_start: 0,
+            cycle_edges: Vec::new(),
+            potentials: Vec::new(),
+            order: order.iter().map(|node| node.index() as u32).collect(),
+        }
+    }
+}
+
+// The cycle solves build their own instances because Diplomat refuses a bridge function
+// named as a module that the bridge imports.
+fn solve_min_mean_cycle(graph: &Digraph, weights: &[i64]) -> Result<CycleOutcome, ffi::PathError> {
+    let instance = min_mean_cycle::Instance::new(graph, weights)?;
+    Ok(match min_mean_cycle::solve(&instance) {
+        MinMeanCycleOutcome::Optimal(found) => CycleOutcome::optimal(
+            found.mean.weight(),
+            i64::from(found.mean.arcs()),
+            &found.cycle,
+            found.potentials,
+        ),
+        MinMeanCycleOutcome::Infeasible { order } => CycleOutcome::infeasible(&order),
+    })
+}
+
+fn solve_min_ratio_cycle(graph: &Digraph, weights: &[i64], times: &[i64]) -> Result<CycleOutcome, ffi::PathError> {
+    let instance = min_ratio_cycle::Instance::new(graph, weights, times)?;
+    Ok(match min_ratio_cycle::solve(&instance) {
+        MinRatioCycleOutcome::Optimal(found) => {
+            CycleOutcome::optimal(found.ratio.weight(), found.ratio.time(), &found.cycle, found.potentials)
+        }
+        MinRatioCycleOutcome::Infeasible { order } => CycleOutcome::infeasible(&order),
+    })
+}
+
 #[diplomat::bridge]
 #[allow(
     clippy::needless_lifetimes,
@@ -188,7 +269,8 @@ pub mod ffi {
     use campion_path_search::{all_pairs, contraction_hierarchy, dijkstra, floyd_warshall, johnson};
 
     use super::{
-        PathsOutcome, copy_parents, solve_all_pairs, solve_bellman_ford, solve_dag_longest, solve_dag_shortest,
+        CycleOutcome, PathsOutcome, copy_parents, solve_all_pairs, solve_bellman_ford, solve_dag_longest,
+        solve_dag_shortest, solve_min_mean_cycle, solve_min_ratio_cycle,
     };
     use crate::graph::ffi::{Digraph, Graph};
     use crate::guarded;
@@ -209,7 +291,8 @@ pub mod ffi {
         /// magnitude of a finite weight, kW is not finite. So the largest `int64_t`
         /// magnitude accepted is 2^61 - 1 on one node, 2^60 - 1 on two and 2^59 - 1 on
         /// three or four, even when every distance would fit. The all-pairs solves also
-        /// ask k²W to be finite, so on three or four nodes they accept 2^55 - 1.
+        /// ask k²W to be finite, so on three or four nodes they accept 2^55 - 1. The cycle
+        /// solves scale W further, as their pages say.
         Overflow,
         /// The all-pairs matrices of n × n entries do not fit in memory.
         TooLarge,
@@ -220,6 +303,12 @@ pub mod ffi {
         TooManyArcs,
         /// A query's source or target is not below the hierarchy's node count.
         UnknownNode,
+        /// The time span of a ratio cycle solve does not have one time per edge.
+        TimeCount,
+        /// A ratio cycle solve was given a negative time.
+        NegativeTime,
+        /// A cycle of edges of finite weight takes zero total time, so it has no ratio.
+        ZeroTimeCycle,
         /// Campion panicked, which is a bug. A workspace's results have no meaning until
         /// its next solve.
         Panic,
@@ -237,6 +326,128 @@ pub mod ffi {
         /// The edges of finite weight close a cycle, so the graph has no topological
         /// order, and the outcome holds that cycle. Only the DAG solves end so.
         Cycle,
+    }
+
+    /// How a minimum mean or minimum ratio cycle solve ended.
+    pub enum CycleStatus {
+        /// The outcome holds a cycle of least value and the potentials that prove it.
+        Optimal,
+        /// The digraph has no cycle of edges of finite weight, and the outcome holds a
+        /// topological order that shows it.
+        Infeasible,
+    }
+
+    /// A cycle of least mean, or a topological order. After `Optimal`, the mean is
+    /// `weight` over `arcs`, the cycle's own weight and number of edges, and `order` is
+    /// empty. After `Infeasible`, only `order` has meaning.
+    #[diplomat::opaque]
+    pub struct MeanCycleOutcome(CycleOutcome);
+
+    impl MeanCycleOutcome {
+        pub fn status(&self) -> CycleStatus {
+            self.0.status
+        }
+
+        /// The total weight of the cycle.
+        pub fn weight(&self) -> i64 {
+            self.0.weight
+        }
+
+        /// The number of edges of the cycle.
+        pub fn arcs(&self) -> u32 {
+            u32::try_from(self.0.denominator).expect("a cycle has fewer edges than 2^32")
+        }
+
+        /// A node on the cycle.
+        pub fn cycle_start(&self) -> u32 {
+            self.0.cycle_start
+        }
+
+        /// The edges of the cycle in order, from `cycle_start` back to it.
+        pub fn cycle_edges<'a>(&'a self) -> &'a [u32] {
+            &self.0.cycle_edges
+        }
+
+        /// A potential d per node: every edge from u to v of finite weight w has
+        /// `d[v] <= d[u] + arcs * w - weight`, so no cycle has a lower mean.
+        pub fn potentials<'a>(&'a self) -> &'a [i64] {
+            &self.0.potentials
+        }
+
+        /// Every node once, with every edge of finite weight from an earlier node to a
+        /// later one.
+        pub fn order<'a>(&'a self) -> &'a [u32] {
+            &self.0.order
+        }
+    }
+
+    /// A cycle of least ratio, or a topological order. After `Optimal`, the ratio is
+    /// `weight` over `time`, the cycle's own totals, and `order` is empty. After
+    /// `Infeasible`, only `order` has meaning.
+    #[diplomat::opaque]
+    pub struct RatioCycleOutcome(CycleOutcome);
+
+    impl RatioCycleOutcome {
+        pub fn status(&self) -> CycleStatus {
+            self.0.status
+        }
+
+        /// The total weight of the cycle.
+        pub fn weight(&self) -> i64 {
+            self.0.weight
+        }
+
+        /// The total time of the cycle, which is positive.
+        pub fn time(&self) -> i64 {
+            self.0.denominator
+        }
+
+        /// A node on the cycle.
+        pub fn cycle_start(&self) -> u32 {
+            self.0.cycle_start
+        }
+
+        /// The edges of the cycle in order, from `cycle_start` back to it.
+        pub fn cycle_edges<'a>(&'a self) -> &'a [u32] {
+            &self.0.cycle_edges
+        }
+
+        /// A potential d per node: every edge from u to v of finite weight w and time t
+        /// has `d[v] <= d[u] + time * w - weight * t`, so no cycle has a lower ratio.
+        pub fn potentials<'a>(&'a self) -> &'a [i64] {
+            &self.0.potentials
+        }
+
+        /// Every node once, with every edge of finite weight from an earlier node to a
+        /// later one.
+        pub fn order<'a>(&'a self) -> &'a [u32] {
+            &self.0.order
+        }
+    }
+
+    /// Finds a cycle of least mean weight per edge with Howard's policy iteration, or a
+    /// topological order if the digraph has no cycle. `weights` has one weight per edge,
+    /// indexed by edge id, of any sign. `campion::graph::INF` makes its edge absent.
+    pub fn min_mean_cycle(graph: &Digraph, weights: &[i64]) -> Result<Box<MeanCycleOutcome>, PathError> {
+        guarded(PathError::Panic, || {
+            Ok(Box::new(MeanCycleOutcome(solve_min_mean_cycle(&graph.0, weights)?)))
+        })
+    }
+
+    /// Finds a cycle of least total weight over total time with Howard's policy iteration,
+    /// or a topological order if the digraph has no cycle. `weights` is as for
+    /// `min_mean_cycle`, and `times` has one time per edge, none of them negative, so that
+    /// every cycle takes positive total time.
+    pub fn min_ratio_cycle(
+        graph: &Digraph,
+        weights: &[i64],
+        times: &[i64],
+    ) -> Result<Box<RatioCycleOutcome>, PathError> {
+        guarded(PathError::Panic, || {
+            Ok(Box::new(RatioCycleOutcome(solve_min_ratio_cycle(
+                &graph.0, weights, times,
+            )?)))
+        })
     }
 
     /// How a query of a contraction hierarchy ended.

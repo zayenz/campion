@@ -18,7 +18,9 @@
 #include "Int64AllPairsOutcome.hpp"
 #include "Int64LongestPathsOutcome.hpp"
 #include "Int64ShortestPathsOutcome.hpp"
+#include "MeanCycleOutcome.hpp"
 #include "PathError.hpp"
+#include "RatioCycleOutcome.hpp"
 
 
 namespace campion::path_search {
@@ -84,6 +86,12 @@ namespace capi {
 
     typedef struct campion_path_search_johnson_undirected_int64_result {union {campion::path_search::capi::Int64AllPairsOutcome* ok; campion::path_search::capi::PathError err;}; bool is_ok;} campion_path_search_johnson_undirected_int64_result;
     campion_path_search_johnson_undirected_int64_result campion_path_search_johnson_undirected_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatI64View weights);
+
+    typedef struct campion_path_search_min_mean_cycle_result {union {campion::path_search::capi::MeanCycleOutcome* ok; campion::path_search::capi::PathError err;}; bool is_ok;} campion_path_search_min_mean_cycle_result;
+    campion_path_search_min_mean_cycle_result campion_path_search_min_mean_cycle(const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatI64View weights);
+
+    typedef struct campion_path_search_min_ratio_cycle_result {union {campion::path_search::capi::RatioCycleOutcome* ok; campion::path_search::capi::PathError err;}; bool is_ok;} campion_path_search_min_ratio_cycle_result;
+    campion_path_search_min_ratio_cycle_result campion_path_search_min_ratio_cycle(const campion::graph::capi::Digraph* graph, campion::diplomat::capi::DiplomatI64View weights, campion::diplomat::capi::DiplomatI64View times);
 
     } // extern "C"
 } // namespace capi
@@ -202,6 +210,17 @@ inline campion::diplomat::result<std::unique_ptr<campion::path_search::Int64AllP
     auto result = campion::path_search::capi::campion_path_search_johnson_undirected_int64(graph.AsFFI(),
         {weights.data(), weights.size()});
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::path_search::Int64AllPairsOutcome>, campion::path_search::PathError>(campion::diplomat::Ok<std::unique_ptr<campion::path_search::Int64AllPairsOutcome>>(std::unique_ptr<campion::path_search::Int64AllPairsOutcome>(campion::path_search::Int64AllPairsOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::path_search::Int64AllPairsOutcome>, campion::path_search::PathError>(campion::diplomat::Err<campion::path_search::PathError>(campion::path_search::PathError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::path_search::MeanCycleOutcome>, campion::path_search::PathError> min_mean_cycle(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> weights) {
+    auto result = campion::path_search::capi::campion_path_search_min_mean_cycle(graph.AsFFI(),
+        {weights.data(), weights.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::path_search::MeanCycleOutcome>, campion::path_search::PathError>(campion::diplomat::Ok<std::unique_ptr<campion::path_search::MeanCycleOutcome>>(std::unique_ptr<campion::path_search::MeanCycleOutcome>(campion::path_search::MeanCycleOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::path_search::MeanCycleOutcome>, campion::path_search::PathError>(campion::diplomat::Err<campion::path_search::PathError>(campion::path_search::PathError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::path_search::RatioCycleOutcome>, campion::path_search::PathError> min_ratio_cycle(const campion::graph::Digraph& graph, campion::diplomat::span<const int64_t> weights, campion::diplomat::span<const int64_t> times) {
+    auto result = campion::path_search::capi::campion_path_search_min_ratio_cycle(graph.AsFFI(),
+        {weights.data(), weights.size()},
+        {times.data(), times.size()});
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::path_search::RatioCycleOutcome>, campion::path_search::PathError>(campion::diplomat::Ok<std::unique_ptr<campion::path_search::RatioCycleOutcome>>(std::unique_ptr<campion::path_search::RatioCycleOutcome>(campion::path_search::RatioCycleOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::path_search::RatioCycleOutcome>, campion::path_search::PathError>(campion::diplomat::Err<campion::path_search::PathError>(campion::path_search::PathError::FromFFI(result.err)));
 }
 
 } // namespace

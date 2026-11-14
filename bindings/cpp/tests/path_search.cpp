@@ -2,6 +2,7 @@
 #include <campion/graph/ForestError.hpp>
 #include <campion/graph/Graph.hpp>
 #include <campion/path_search/ContractionHierarchy.hpp>
+#include <campion/path_search/CycleStatus.hpp>
 #include <campion/path_search/Float64AllPairsOutcome.hpp>
 #include <campion/path_search/Float64DijkstraWorkspace.hpp>
 #include <campion/path_search/Float64LongestPathsOutcome.hpp>
@@ -10,10 +11,12 @@
 #include <campion/path_search/Int64DijkstraWorkspace.hpp>
 #include <campion/path_search/Int64LongestPathsOutcome.hpp>
 #include <campion/path_search/Int64ShortestPathsOutcome.hpp>
+#include <campion/path_search/MeanCycleOutcome.hpp>
 #include <campion/path_search/PathError.hpp>
 #include <campion/path_search/PathStatus.hpp>
 #include <campion/path_search/QueryStatus.hpp>
 #include <campion/path_search/QueryWorkspace.hpp>
+#include <campion/path_search/RatioCycleOutcome.hpp>
 #include <campion/path_search/free_functions.hpp>
 
 #include "check.hpp"
@@ -24,9 +27,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -38,6 +43,7 @@ namespace {
 namespace graph = campion::graph;
 namespace path_search = campion::path_search;
 using graph::INF;
+using path_search::CycleStatus;
 using path_search::PathError;
 using path_search::PathStatus;
 using path_search::QueryStatus;
@@ -65,6 +71,83 @@ Fixture read_fixture(const std::string &name) {
         .network = value_of(graph::Digraph::create(edges.node_count, edges.sources, edges.targets)),
         .weights = edges.costs,
     };
+}
+
+/// A DIMACS `p sp` or `p ratio` fixture of `crates/campion-path-search/tests/fixtures`, as
+/// a digraph and its arcs, with a time of 1 for each arc of a `p sp` fixture.
+struct CycleFixture {
+    std::unique_ptr<graph::Digraph> network;
+    std::vector<uint32_t> sources;
+    std::vector<uint32_t> targets;
+    std::vector<int64_t> weights;
+    std::vector<int64_t> times;
+};
+
+CycleFixture read_cycle_fixture(const std::string &name) {
+    std::ifstream file(CAMPION_PATH_SEARCH_FIXTURES "/" + name + ".dimacs");
+    expect(file.is_open());
+    uint32_t node_count = 0;
+    CycleFixture fixture;
+    for (std::string line; std::getline(file, line);) {
+        std::istringstream tokens(line);
+        std::string keyword;
+        tokens >> keyword;
+        if (keyword == "p") {
+            std::string format;
+            tokens >> format >> node_count;
+        } else if (keyword == "a") {
+            uint32_t source = 0;
+            uint32_t target = 0;
+            int64_t weight = 0;
+            int64_t time = 1;
+            tokens >> source >> target >> weight >> time;
+            fixture.sources.push_back(source - 1);
+            fixture.targets.push_back(target - 1);
+            fixture.weights.push_back(weight);
+            fixture.times.push_back(time);
+        }
+    }
+    fixture.network = value_of(graph::Digraph::create(node_count, fixture.sources, fixture.targets));
+    return fixture;
+}
+
+/// Whether every arc of `fixture` from u to v of weight w and time t has
+/// potentials[v] <= potentials[u] + time * w - weight * t, so that no cycle has a lower
+/// ratio than weight / time.
+bool potentials_prove(campion::diplomat::span<const int64_t> potentials, const CycleFixture &fixture, int64_t weight,
+                      int64_t time) {
+    if (potentials.size() != fixture.network->node_count()) {
+        return false;
+    }
+    for (size_t edge = 0; edge < fixture.weights.size(); ++edge) {
+        const int64_t reduced = (time * fixture.weights[edge]) - (weight * fixture.times[edge]);
+        if (potentials[fixture.targets[edge]] > potentials[fixture.sources[edge]] + reduced) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Whether `order` holds every node of `fixture` once, with every arc from an earlier node
+/// to a later one.
+bool is_topological(campion::diplomat::span<const uint32_t> order, const CycleFixture &fixture) {
+    const uint32_t node_count = fixture.network->node_count();
+    if (order.size() != node_count) {
+        return false;
+    }
+    std::vector<uint32_t> positions(node_count, node_count);
+    for (uint32_t position = 0; position < node_count; ++position) {
+        if (order[position] >= node_count || positions[order[position]] != node_count) {
+            return false;
+        }
+        positions[order[position]] = position;
+    }
+    for (size_t edge = 0; edge < fixture.sources.size(); ++edge) {
+        if (positions[fixture.sources[edge]] >= positions[fixture.targets[edge]]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 std::unique_ptr<graph::Digraph> digraph(uint32_t node_count, const std::vector<uint32_t> &sources,
@@ -332,6 +415,78 @@ void a_hierarchy_refuses_a_negative_weight() {
     expect(path_search::ContractionHierarchy::create(*negative.network, too_few).err() == PathError::WeightCount);
 }
 
+void min_mean_cycle_solves_the_cli_fixtures() {
+    // `the_min_mean_cycle_prints_the_mean_to_six_digits_and_the_edges` expects the mean
+    // -1/2 and the edges 1 and 2.
+    const auto cyclic = read_cycle_fixture("negative-cycle-sp");
+    const auto half = value_of(path_search::min_mean_cycle(*cyclic.network, cyclic.weights));
+    expect(half->status() == CycleStatus::Optimal);
+    expect(half->weight() == -1 && half->arcs() == 2);
+    expect(half->cycle_start() == 1);
+    expect(holds<uint32_t>(half->cycle_edges(), {1, 2}));
+    expect(potentials_prove(half->potentials(), cyclic, half->weight(), half->arcs()));
+    expect(half->order().empty());
+
+    // `the_min_mean_cycle_records_six_digits` expects the mean 1 and the edges 0, 3 and 4.
+    const auto tiny = read_cycle_fixture("tiny-sp");
+    const auto one = value_of(path_search::min_mean_cycle(*tiny.network, tiny.weights));
+    expect(one->status() == CycleStatus::Optimal);
+    expect(one->weight() == 3 && one->arcs() == 3);
+    expect(one->cycle_start() == 0);
+    expect(holds<uint32_t>(one->cycle_edges(), {0, 3, 4}));
+    expect(potentials_prove(one->potentials(), tiny, one->weight(), one->arcs()));
+}
+
+void min_ratio_cycle_solves_the_cli_fixture() {
+    // `the_min_ratio_cycle_records_the_ratio_to_six_digits` expects the ratio 2/3, recorded
+    // as 666667, and the edges 0 and 1.
+    const auto tiny = read_cycle_fixture("tiny-ratio");
+    const auto found = value_of(path_search::min_ratio_cycle(*tiny.network, tiny.weights, tiny.times));
+    expect(found->status() == CycleStatus::Optimal);
+    expect(found->weight() == 2 && found->time() == 3);
+    expect(found->cycle_start() == 0);
+    expect(holds<uint32_t>(found->cycle_edges(), {0, 1}));
+    expect(potentials_prove(found->potentials(), tiny, found->weight(), found->time()));
+    expect(found->order().empty());
+}
+
+void cycle_solvers_order_an_acyclic_digraph() {
+    // `a_digraph_with_no_cycle_has_no_min_mean_cycle` and
+    // `a_digraph_with_no_cycle_has_no_min_ratio_cycle` expect these to be infeasible.
+    const auto dag = read_cycle_fixture("dag-sp");
+    const auto mean = value_of(path_search::min_mean_cycle(*dag.network, dag.weights));
+    expect(mean->status() == CycleStatus::Infeasible);
+    expect(is_topological(mean->order(), dag));
+    expect(mean->cycle_edges().empty() && mean->potentials().empty());
+
+    const auto chain = read_cycle_fixture("dag-ratio");
+    const auto ratio = value_of(path_search::min_ratio_cycle(*chain.network, chain.weights, chain.times));
+    expect(ratio->status() == CycleStatus::Infeasible);
+    expect(is_topological(ratio->order(), chain));
+    expect(ratio->cycle_edges().empty() && ratio->potentials().empty());
+}
+
+void cycle_solvers_refuse_what_rust_refuses() {
+    // `the_min_ratio_cycle_refuses_a_cycle_of_zero_total_time` expects this refusal.
+    const auto instant = read_cycle_fixture("zero-time-ratio");
+    expect(path_search::min_ratio_cycle(*instant.network, instant.weights, instant.times).err() ==
+           PathError::ZeroTimeCycle);
+
+    const auto tiny = read_cycle_fixture("tiny-ratio");
+    const std::vector<int64_t> too_few{1};
+    expect(path_search::min_ratio_cycle(*tiny.network, tiny.weights, too_few).err() == PathError::TimeCount);
+    expect(path_search::min_ratio_cycle(*tiny.network, too_few, tiny.times).err() == PathError::WeightCount);
+    const std::vector<int64_t> negative{2, 1, 0, 2, -1};
+    expect(path_search::min_ratio_cycle(*tiny.network, tiny.weights, negative).err() == PathError::NegativeTime);
+    expect(path_search::min_mean_cycle(*tiny.network, too_few).err() == PathError::WeightCount);
+    // On two nodes the mean's range rule accepts 2^58 - 1 and refuses 2^58.
+    const auto pair = digraph(2, {0, 1}, {1, 0});
+    const std::array<int64_t, 2> heaviest{288'230'376'151'711'743, 1};
+    expect(path_search::min_mean_cycle(*pair, heaviest).is_ok());
+    const std::array<int64_t, 2> too_heavy{288'230'376'151'711'744, 1};
+    expect(path_search::min_mean_cycle(*pair, too_heavy).err() == PathError::Overflow);
+}
+
 void panic_is_returned_as_an_error() {
     const auto tiny = read_fixture("tiny-sp");
     auto workspace = path_search::Int64DijkstraWorkspace::create();
@@ -342,6 +497,8 @@ void panic_is_returned_as_an_error() {
     expect(path_search::johnson(*tiny.network, tiny.weights).err() == PathError::Panic);
     campion_test_panic_on_next_call();
     expect(path_search::ContractionHierarchy::create(*tiny.network, tiny.weights).err() == PathError::Panic);
+    campion_test_panic_on_next_call();
+    expect(path_search::min_mean_cycle(*tiny.network, tiny.weights).err() == PathError::Panic);
 
     value_of(workspace->shortest_paths(*tiny.network, tiny.weights, 0));
     expect(holds<int64_t>(workspace->distances(), {0, 2, 3, INF}));
@@ -363,6 +520,10 @@ int main() try {
     a_hierarchy_answers_the_cli_queries();
     a_hierarchy_built_once_answers_every_pair_as_dijkstra_does();
     a_hierarchy_refuses_a_negative_weight();
+    min_mean_cycle_solves_the_cli_fixtures();
+    min_ratio_cycle_solves_the_cli_fixture();
+    cycle_solvers_order_an_acyclic_digraph();
+    cycle_solvers_refuse_what_rust_refuses();
     panic_is_returned_as_an_error();
 
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

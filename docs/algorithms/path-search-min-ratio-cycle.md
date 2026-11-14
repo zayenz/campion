@@ -3,7 +3,7 @@
 Maturity: preview. The module is `campion_path_search::min_ratio_cycle`, reached through the
 facade as `campion::path_search::min_ratio_cycle`, and its id in run records is
 `path-search.min_ratio_cycle`. Python reaches it as `campion.path_search.min_ratio_cycle`, and
-C++ does not reach it yet.
+C++ as `campion::path_search::min_ratio_cycle`.
 
 ## What it does
 
@@ -205,6 +205,45 @@ a `fractions.Fraction`, the cycle's own `weight` and `time`, its `start` and `ed
 `potentials` of the [certificate](#checking-a-result), as in Rust. A digraph with no cycle
 gives a `TopologicalOrder`. Everything that Rust refuses raises `ValueError`, a cycle of zero
 total time included, with the message that the command line prints.
+
+## C++
+
+`campion::path_search::min_ratio_cycle` takes the `Digraph` of `campion/graph` directly, with
+a weight and a time per edge. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/RatioCycleOutcome.hpp>
+#include <campion/path_search/free_functions.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// Nodes 0 and 1 form a cycle of weight 3 over time 4, and node 2 a self-loop of weight 2
+// over time 1.
+const std::array<uint32_t, 4> sources{0, 1, 1, 2};
+const std::array<uint32_t, 4> targets{1, 0, 2, 2};
+const std::array<int64_t, 4> weights{1, 2, 0, 2};
+const std::array<int64_t, 4> times{3, 1, 0, 1};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto found = path_search::min_ratio_cycle(*digraph, weights, times).ok().value();
+// found->status() is CycleStatus::Optimal, found->weight() is 3 and found->time() 4,
+// found->cycle_start() is 0, found->cycle_edges() holds 0 and 1, and
+// found->potentials() 0, -5 and -5.
+```
+
+Weights and times are `int64_t` only, taken as on the [minimum mean cycle's
+page](path-search-min-mean-cycle.md#c). After `Optimal`, the ratio is `weight()` over
+`time()`, the cycle's own totals, with the cycle and the `potentials()` of the
+[certificate](#checking-a-result) as for the mean. After `Infeasible`, only `order()` has
+meaning.
+
+Each refusal is a `path_search::PathError`: `WeightCount`, `Overflow` for weights and times
+out of the [range](#range), `TimeCount` when the time span does not have one time per edge,
+`NegativeTime`, `ZeroTimeCycle` for a cycle of zero total time, and `Panic` for a bug. The
+error does not carry the zero-time cycle, which Rust's error holds; the command line prints
+it.
 
 ## Measured results
 
