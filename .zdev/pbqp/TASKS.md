@@ -2,8 +2,8 @@
 
 # Tasks: pbqp
 
-- Total: 114
-- Ready: 15
+- Total: 115
+- Ready: 16
 - Blocked: 27
 - Done: 72
 
@@ -123,3 +123,4 @@
 | [pbqp-112](tasks/112-prune-the-brief-to-decisions-current-state-and-open-question.md) | Prune the brief to decisions, current state and open questions | — | ready | — |
 | [pbqp-113](tasks/113-cut-the-per-node-cost-of-reparametrised-cost-reads-and-suppo.md) | Cut the per-node cost of reparametrised cost reads and support checks | perf | done | pbqp-108 |
 | [pbqp-114](tasks/114-cut-the-per-node-cost-of-full-supports-nc-scans-and-worklist.md) | Cut the per-node cost of full supports, NC scans and worklist pushes | perf | ready | pbqp-110 |
+| [pbqp-115](tasks/115-decide-the-default-between-edac-and-the-alternating-dac-root.md) | Decide the default between EDAC and the alternating-DAC root on a quiet machine | search | ready | pbqp-110 |
