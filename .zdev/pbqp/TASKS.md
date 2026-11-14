@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 113
-- Ready: 17
+- Ready: 16
 - Blocked: 27
-- Done: 69
+- Done: 70
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -121,4 +121,4 @@
 | [pbqp-110](tasks/110-explain-why-toulbar2-s-edac-root-is-stronger.md) | Explain why toulbar2's EDAC root is stronger | search | ready | — |
 | [pbqp-111](tasks/111-remove-the-blanket-dead-code-allowance-on-the-working-state.md) | Remove the blanket dead-code allowance on the working state | — | ready | — |
 | [pbqp-112](tasks/112-prune-the-brief-to-decisions-current-state-and-open-question.md) | Prune the brief to decisions, current state and open questions | — | ready | — |
-| [pbqp-113](tasks/113-cut-the-per-node-cost-of-reparametrised-cost-reads-and-suppo.md) | Cut the per-node cost of reparametrised cost reads and support checks | perf | ready | pbqp-108 |
+| [pbqp-113](tasks/113-cut-the-per-node-cost-of-reparametrised-cost-reads-and-suppo.md) | Cut the per-node cost of reparametrised cost reads and support checks | perf | done | pbqp-108 |

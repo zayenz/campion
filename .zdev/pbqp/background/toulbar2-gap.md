@@ -500,6 +500,136 @@ edge's matrix up again. The next per-node target is that cost read:
 subtracting Δ of the own option once per line, and taking the matrix view
 once per revision. NC buckets, at 9.1%, are now the third phase.
 
+### Cost reads, endpoints and NC per node (pbqp-113)
+
+**Provenance.** Measured on 14 November 2026 on the same Apple M1 Max with
+64 GB and macOS 27.0.1, rustc 1.98.1, with the workspace's default release
+profile (16 codegen units, no LTO). The base is a clean worktree of
+`64c43f0`, whose records say `dirty` false. Each step and the final tree are
+that commit plus the uncommitted pbqp-113 diff, so their records say
+`64c43f0` with `dirty` true; the final binary's code is identical to that of
+the ablation binary `no-line` below (`otool -tV`), whose series is the final
+one. One run at a time, on a shared machine: one-minute load averages were
+476–548 during the base series, 334–507 during the step series and 270–310
+during the final series, far above the brief's limit of 10. Wall-clock time
+is not used, and cycles and user CPU are only indicative.
+
+**Method.** As for pbqp-108 above: `pbqp.dfs_bab_wdeg_edac` under
+`/usr/bin/time -l` at node limits N and 2N, three pairs, the median of
+(2N − N)/N, with instructions retired as the primary figure. Each step was
+measured on top of the steps kept before it and kept if it cut CELAR6-SUB1
+instructions per node by more than 2%, or cut cap131 or regalloc-30-1 by 2%
+without a loss on CELAR6-SUB1. Every pair's status, cost, lower bound and
+node counts equal the base's.
+
+| Instance (N) | Instructions per node | Cycles per node | User µs per node |
+|---|---:|---:|---:|
+| CELAR6-SUB1 (20,000) | 1.716 M → 1.218 M (−29%) | 396 k → 274 k (−31%) | 163 → 120 (−26%) |
+| cap131 (250) | 2.784 M → 2.153 M (−23%) | 612 k → 425 k (−31%) | 280 → 200 |
+| regalloc-30-1 (20,000) | 0.486 M → 0.383 M (−21%) | 145 k → 106 k (−27%) | 62 → 46 (−26%) |
+| CELAR6-SUB1, `pbqp.dfs_bab` (20,000) | 0.199 M → 0.153 M (−23%) | 49 k → 31 k (−36%) | 21.5 → 13.5 |
+
+The base is 0.5% below pbqp-108's final figure on CELAR6-SUB1 (1.716 M
+against 1.724 M), from the commits between them. cap131's user time is
+quantised to 40 µs per node, as before.
+
+| Step | CELAR6-SUB1 | Other instances | Kept |
+|---|---:|---|---|
+| 1. The line read inlined: `ReparametrisedLine` drops its ∞ mask, whose bounds-checked lookup only fed a debug check (the check now reads the base cost), and its `cost` and `minus_sum` are forced inline | 1.716 → 1.532 M (−10.7%) | cap131 −9.7%, regalloc −5.4%, `dfs_bab` −5.7% | yes |
+| 2. `Cost::minus_sum` in campion-core: the provided method is the old sign-split `minus_sum`, which f64 keeps, and i64 overrides it with a checked subtraction and a cold 128-bit fallback, exact and equal to the old result | 1.532 → 1.424 M (−7.1%) | cap131 −4.0%, regalloc −2.1%, `dfs_bab` −2.3% | yes |
+| 3. `WorkingGraph::endpoints` reads the edge record only, without resolving its matrix and metadata | 1.424 → 1.309 M (−8.1%) | cap131 −9.0%, regalloc −11.7%, `dfs_bab` −7.6% | yes |
+| 4. One matrix view per AC* revision: read every option's support, then write in option order; the same in the last projection loop of the full-support repair | 1.309 → 1.252 M (−4.3%) | cap131 +0.1%, regalloc −2.8%, `dfs_bab` −5.9% | yes |
+| 5a. NC subtracts a node's projected amount once, from the least and the largest raw unary cost, instead of once per option | 1.252 → 1.256 M (+0.3%) | cap131 +2.0%, regalloc +3.2%, `dfs_bab` +0.9% | no |
+| 5a with `#[inline]` on its accessors, with 5b | 1.212 M, against 1.214 M for 5b alone | cap131 +1.1%, regalloc +2.7% against 5b alone | no |
+| 5b. NC's prune returns at once when the node's largest unary cost is finite and does not reach `top` from c₀, on step 4 | 1.252 → 1.214 M (−3.1%) | cap131 −1.5%, regalloc −1.0%, `dfs_bab` −3.8% | yes |
+| 5c. A scratch set for the nodes that the buckets name, instead of a new one per bucket scan | 1.214 → 1.220 M (+0.5%) | cap131 +0.1%, regalloc +1.2%, `dfs_bab` +0.8% | no |
+| Subtracting Δ of the own option once per line | not attempted | | — |
+
+Step 5a computes the same costs with fewer subtractions, but the iterator
+over a node's raw unary slice was not inlined, and `reduce` steps the
+bitset iterator one option at a time where the old fold ran inside it; it
+cost more than the subtractions it saved. Step 5b alone keeps the old
+per-option fold for the largest cost. Clearing a node-sized scratch set in
+step 5c cost more than allocating a zeroed one. The literal hoist of Δ(own)
+out of each line's minimum was considered and not attempted: on f64,
+C − Δ(b) compared against Δ(a) rounds differently from C − Δ(a) − Δ(b), so
+results would change (D2); on i64 it would need an overflow fallback per
+entry in every consumer and save only one subtraction over step 2's checked
+path. The kept steps with their final names and docs measured 0.4% above
+step 5b's binary on CELAR6-SUB1, though the code differs only in names:
+about what moving functions between the 16 codegen units does.
+
+The new inline attributes were then removed one group at a time from the
+final tree, with the line read still forced inline:
+
+| Without | CELAR6-SUB1 | cap131 | regalloc-30-1 | `dfs_bab` |
+|---|---:|---:|---:|---:|
+| `#[inline(always)]` on the line read (`#[inline]` instead) | −0.1% | 0.0% | −0.3% | −0.6% |
+| `#[inline]` on `Cost::minus_sum` | +9.7% | +3.4% | +2.7% | +2.6% |
+| `#[inline]` on the endpoint and view lookups | +1.7% | +3.7% | +4.7% | +2.4% |
+
+Forcing the line read inline gains nothing once `minus_sum` is small, so the
+final tree uses plain `#[inline]` there, as before, and LLVM still inlines it
+everywhere. Without `#[inline]` the i64 `minus_sum` of campion-core is not
+inlined across crates.
+
+**Search is unchanged.** Every change keeps each move, removal, event and
+blamed edge in the same order with the same values; i64 cost reads are
+exact as before, and f64 keeps the same arithmetic. The checks against the
+base binary:
+
+- The node-limited gap sweep (100,000 nodes, `target/pbqp-113/sweep.sh`)
+  ran the 13 sequential named configurations, the portfolio and
+  `pbqp.phbfs_wdeg_edac` at one thread on the 8 gap instances: 120 records
+  per binary, 92 proved and 28 stopped at the node limit. Status, cost,
+  lower bound and nodes differ in none of them (`compare.py`). The clock
+  never fired, and no unproved run stopped below the node limit.
+  Multi-threaded runs were left out.
+- Every N and 2N pair of the measured series, for each step, the final tree
+  and the ablation binaries, matches the base pair: 0 mismatches.
+- Proof logs from finished solves (`proofs.py`, then `proofcmp.py`) are
+  byte-identical in all 146 files. The 5 runs that the clock stopped under
+  both binaries were skipped.
+- `benchmarks/pbqp-gap.toml` (default `pbqp.dfs_bab`, 60 s) proved the same 5
+  of 8 instances on each binary, with equal nodes and bounds. Its three clock
+  stops are not comparable under loads of 480–560.
+
+**Profile.** xctrace Time Profiler on the 2N manifest of CELAR6-SUB1, as
+for pbqp-108, with the scripts in `target/pbqp-113/profile/`. The run took
+7,144 ms of samples before and 4,796 ms after, loads 390–420 and 730–800.
+Self time by phase:
+
+| Phase | Before | After |
+|---|---:|---:|
+| DAC and EAC full supports | 32.1% | 31.9% |
+| AC* edge projection | 30.6% | 24.8% |
+| NC buckets (unary projection) | 9.8% | 10.1% |
+| Engine queues and change feed | 7.2% | 8.6% |
+| Reductions | 7.7% | 7.9% |
+| Reading the instance and setup | 3.7% | 5.0% |
+| Allocation and copying | 3.2% | 4.9% |
+| Hard propagation | 2.8% | 3.5% |
+| Trail and undo | 2.2% | 2.5% |
+
+Before, `ReparametrisedLine::cost` with the inlined `minus_sum` and
+`Cost::minus` held 19.5% of self time and `WorkingGraph::view` 5.2%. After,
+neither is a frame of its own: the cost read is inlined into each scan,
+and the top functions are `full_support_costs` (6.2%), `least_cost`
+(6.1%) and `Worklist::push` (5.4%). Of NC's 10.1%, the largest unary cost,
+which a revision computes twice, in the prune test and in `refile`, takes
+3.9%, the prune scan itself 1.9%, and the buckets 1.1%. The reparametrised
+unary cost read takes 6.4% overall: 4.0% in NC and 2.1% in
+`find_full_support`.
+
+*Inference:* the cost read is no longer the target; AC* fell from 31% to
+25% of the profile, and the full supports, at 32%, are now the largest
+phase. The next per-node target is the full-support scan of DAC and EAC,
+`full_support_costs` and `find_full_support`, which reads a unary cost per
+entry through `unary_cost`'s per-option subtraction, together with NC's two
+scans for the largest unary cost per revision and the engine's worklist
+pushes. The build-profile figures of pbqp-108 (up to −7.3% instructions
+with fat LTO and `codegen-units = 1`) remain the user's decision.
+
 ### Evidence for open questions 13 and 15
 
 **RII during search (question 13).** Stage 3, per family, with
@@ -590,4 +720,24 @@ xcrun xctrace record --template 'Time Profiler' --output $P/profile/final.trace 
 xcrun xctrace export --input $P/profile/final.trace \
   --xpath '/trace-toc/run/data/table[@schema="time-profile"]' > $P/profile/final.xml
 python3 $P/profile/phases.py $P/profile/final.xml
+```
+
+The pbqp-113 measurements use the same scripts, copied to
+`target/pbqp-113/` with their paths changed; `sweep.sh` also runs
+`pbqp.phbfs_wdeg_edac` with one thread, `seriescmp.py` compares the
+status, cost, lower bound and nodes of every series pair, and
+`profile/ncsplit.py` splits the NC phase. The base is a clean worktree of
+`64c43f0` at `target/pbqp-113/base`; `queue-final.sh` runs the final and
+ablation series, both sweeps, both proof sets and both gap runs in turn:
+
+```sh
+P=target/pbqp-113
+$P/series.sh base $P/bin/base $P/results/base.jsonl $PWD/$P/base
+$P/queue.sh step1 step2 step3 step4 step5a step5b step5b-only step5ab-inline step5c
+$P/queue-final.sh
+python3 $P/summarize.py $P/results/base.jsonl $P/results/steps.jsonl $P/results/final.jsonl $P/results/ablation.jsonl
+python3 $P/seriescmp.py base $P/results/*.jsonl
+python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
+python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
+(cd $P/profile && python3 phases.py final.xml && python3 ncsplit.py final.xml)
 ```

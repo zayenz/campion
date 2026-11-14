@@ -243,7 +243,6 @@ impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
             stride,
             own_delta: self.own_delta[own],
             other_delta: self.other_delta,
-            infinities: self.base.infinities(own),
         }
     }
 
@@ -263,8 +262,6 @@ pub(crate) struct ReparametrisedLine<'g, C> {
     own_delta: C,
     /// Δ of the other endpoint, one entry per option b.
     other_delta: &'g [C],
-    /// The options b whose base cost with a is ∞, for a debug check.
-    infinities: &'g Bitset,
 }
 
 impl<C: Cost> ReparametrisedLine<'_, C> {
@@ -274,36 +271,19 @@ impl<C: Cost> ReparametrisedLine<'_, C> {
     ///
     /// On i64 a finite cost is exact whenever its true value is a finite
     /// i64, however large the two Δ entries that cancel in it; a true value
-    /// beyond that range saturates as [`Cost::minus`] does. On f64 the cost
-    /// is rounded as f64 arithmetic rounds, so it is not exact in general
-    /// (D2).
+    /// beyond that range saturates, as [`Cost::minus_sum`] says. On f64 the
+    /// cost is rounded as f64 arithmetic rounds, so it is not exact in
+    /// general (D2).
     ///
     /// # Panics
     ///
     /// Panics if `other` is not an option of the other endpoint.
     #[inline]
     pub(crate) fn cost(&self, other: usize) -> C {
-        let other_delta = self.other_delta[other];
-        let cost = minus_sum(self.costs[other * self.stride], self.own_delta, other_delta);
-        debug_assert!(
-            cost.is_infinite() || !self.infinities.contains(other),
-            "an ∞ base cost stays ∞"
-        );
+        let base = self.costs[other * self.stride];
+        let cost = base.minus_sum(self.own_delta, self.other_delta[other]);
+        debug_assert!(cost.is_infinite() || !base.is_infinite(), "an ∞ base cost stays ∞");
         cost
-    }
-}
-
-/// Returns `cost − (a + b)` for finite `a` and `b` without saturating a
-/// partial result that the whole would bring back into range. On f64 the
-/// partial results still round.
-#[inline]
-fn minus_sum<C: Cost>(cost: C, a: C, b: C) -> C {
-    if (a < C::ZERO) == (b < C::ZERO) {
-        // cost − a lies between cost and the result.
-        cost.minus(a).minus(b)
-    } else {
-        // a + b lies between a and b.
-        cost.minus(a.plus(b))
     }
 }
 
@@ -624,12 +604,13 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     }
 
     /// Returns the first and the second endpoint of `edge`.
+    #[inline]
     pub(crate) fn endpoints(&self, edge: GraphEdge) -> (NodeId, NodeId) {
-        let view = self.view(edge);
-        (view.first, view.second)
+        self.tables().endpoints(edge)
     }
 
     /// Returns the endpoint of `edge` on `side`.
+    #[inline]
     pub(crate) fn endpoint(&self, edge: GraphEdge, side: Side) -> NodeId {
         let (first, second) = self.endpoints(edge);
         match side {
@@ -686,6 +667,12 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     #[inline]
     pub(crate) fn unary_cost(&self, node: NodeId, option: usize) -> C {
         self.unary[self.unary_index(node, option)].minus(self.projected[node.0])
+    }
+
+    /// Returns the largest reparametrised unary cost c̃ over the live options
+    /// of `node`, or zero if none is above zero.
+    pub(crate) fn largest_unary_cost(&self, node: NodeId) -> C {
+        highest(self.domains[node.0].iter().map(|option| self.unary_cost(node, option)))
     }
 
     /// Returns the normalised matrix of `edge`, read from the endpoint that
@@ -974,8 +961,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Files `node` in the bucket of its largest live reparametrised unary
     /// cost, which may be lower than its bucket now. Undo restores the bucket.
     pub(crate) fn refile(&mut self, node: NodeId) {
-        let largest = highest(self.domains[node.0].iter().map(|option| self.unary_cost(node, option)));
-        self.file(node, self.buckets.bucket_holding(largest));
+        self.file(node, self.buckets.bucket_holding(self.largest_unary_cost(node)));
     }
 
     /// Returns every node that may have a live option whose reparametrised
@@ -1199,13 +1185,18 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
 
     /// Returns the endpoints, sources and normalised matrix of `edge`, from
     /// the setup edges or the created ones.
+    #[inline]
     fn view(&self, edge: GraphEdge) -> EdgeView<'_, C> {
-        let tables = EdgeTables {
+        self.tables().view(edge)
+    }
+
+    /// Returns the edge tables, borrowed apart from the other fields.
+    fn tables(&self) -> EdgeTables<'_, C> {
+        EdgeTables {
             instance: self.instance,
             merged: &self.merged,
             created: &self.created,
-        };
-        tables.view(edge)
+        }
     }
 
     fn emit(&mut self, kind: EventKind<'_, C>) {
@@ -1535,8 +1526,22 @@ struct EdgeTables<'g, C> {
 }
 
 impl<'g, C: Cost> EdgeTables<'g, C> {
+    /// Returns the first and the second endpoint of `edge`, without looking
+    /// up its matrix.
+    #[inline]
+    fn endpoints(self, edge: GraphEdge) -> (NodeId, NodeId) {
+        match self.created_index(edge) {
+            Some(created) => self.created[created].endpoints(),
+            None => {
+                let record = &self.merged.edges[edge.0];
+                (record.first, record.second)
+            }
+        }
+    }
+
     /// Returns the endpoints, sources and normalised matrix of `edge`, from
     /// the setup edges or the created ones.
+    #[inline]
     fn view(self, edge: GraphEdge) -> EdgeView<'g, C> {
         if let Some(created) = self.created_index(edge) {
             let record = &self.created[created].edge;

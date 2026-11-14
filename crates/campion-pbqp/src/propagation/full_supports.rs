@@ -117,10 +117,19 @@ impl FullSupports {
         for (other, amount) in extensions {
             graph.extend_edge(edge, O::SIDE.other(), other, amount);
         }
+        // A projection writes only its own option's Δ and unary cost, which
+        // the other options' least costs do not read, so all of them are
+        // read through one matrix view before any is projected.
         let partner = graph.endpoint(edge, O::SIDE.other());
-        for (own, _) in costs {
-            let line = graph.reparametrised::<O>(edge).line(own);
-            let least = lowest(graph.domain(partner).iter().map(|other| line.cost(other)));
+        let matrix = graph.reparametrised::<O>(edge);
+        let projections: Vec<(usize, C)> = costs
+            .into_iter()
+            .map(|(own, _)| {
+                let line = matrix.line(own);
+                (own, lowest(graph.domain(partner).iter().map(|other| line.cost(other))))
+            })
+            .collect();
+        for (own, least) in projections {
             graph.project_edge(edge, O::SIDE, own, at_least_zero(least));
         }
         true

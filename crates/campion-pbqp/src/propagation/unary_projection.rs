@@ -139,6 +139,26 @@ impl<C: Cost> PropagatorClass<C> for UnaryProjection<C> {
 /// Removes the live options of `node` whose unary cost is ∞, or whose cost
 /// plus c₀ reaches `top`. Returns a [`Wipeout`] if none is left.
 fn prune<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, node: NodeId, top: C) -> Result<(), Wipeout> {
+    if may_prune(graph, node, top) {
+        remove_reaching_top(graph, node, top);
+    }
+    if graph.domain(node).count() == 0 {
+        return Err(Wipeout { node });
+    }
+    Ok(())
+}
+
+/// Returns whether some live option of `node` may have an ∞ unary cost or
+/// one that reaches `top` from c₀: whether its largest cost does. Adding c₀
+/// is monotone, so no smaller cost reaches `top` if the largest does not.
+fn may_prune<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, node: NodeId, top: C) -> bool {
+    let largest = graph.largest_unary_cost(node);
+    largest.is_infinite() || (!top.is_infinite() && graph.constant().plus(largest) >= top)
+}
+
+/// Removes the live options of `node` whose unary cost is ∞, or whose cost
+/// plus c₀ reaches `top`.
+fn remove_reaching_top<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, node: NodeId, top: C) {
     for option in 0..graph.domain(node).len() {
         if !graph.domain(node).contains(option) {
             continue;
@@ -150,8 +170,4 @@ fn prune<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, node: 
             graph.remove_option(node, option, Reason::Bound { top });
         }
     }
-    if graph.domain(node).count() == 0 {
-        return Err(Wipeout { node });
-    }
-    Ok(())
 }

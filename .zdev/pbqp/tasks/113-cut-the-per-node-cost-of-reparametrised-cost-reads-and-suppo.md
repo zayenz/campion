@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-113"
 key = "per-node-round-3"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -27,11 +27,19 @@ pbqp-108 cut AC* and full-support work per node by 36% in instructions on CELAR6
 
 ## Done when
 
-- [ ] A node-limited sweep of every sequential named configuration and the 1-thread portfolio and phbfs on the `benchmarks/pbqp-gap.toml` instances finds no difference in status, cost, lower bound or nodes against the base, and proofs from finished solves of `benchmarks/pbqp-proof.toml` are byte-identical.
-- [ ] `toulbar2-gap.md` records instructions, cycles and user CPU per node before and after on CELAR6-SUB1, cap131 and regalloc-30-1, with commit and load average, a per-change table including dropped attempts and the reasons, and the after-profile's next target.
-- [ ] Proof logging still passes its tier 1 tests.
+- [x] A node-limited sweep of every sequential named configuration and the 1-thread portfolio and phbfs on the `benchmarks/pbqp-gap.toml` instances finds no difference in status, cost, lower bound or nodes against the base, and proofs from finished solves of `benchmarks/pbqp-proof.toml` are byte-identical.
+- [x] `toulbar2-gap.md` records instructions, cycles and user CPU per node before and after on CELAR6-SUB1, cap131 and regalloc-30-1, with commit and load average, a per-change table including dropped attempts and the reasons, and the after-profile's next target.
+- [x] Proof logging still passes its tier 1 tests.
 
 ## Validation
 
 - Run `just check`.
 - Run the identity sweep and proof cmp against a base build.
+
+## Result
+
+Cut instructions per node by 29 percent on CELAR6-SUB1 (cap131 -22.7, regalloc-30-1 -21.2, plain dfs_bab -23.0) with search unchanged. Kept: inlined line read, Cost::minus_sum with an i64 checked fast path, endpoints read from the edge record only, one matrix view per edge revision and full-support loop, and an early return in the NC prune. Dropped with figures: NC single subtraction, its inline variant, and a scratch bitset for buckets. Evidence and the next targets are in the toulbar2-gap background section.
+
+Validation:
+
+- Identity sweep 120 records 0 mismatches (13 sequential configurations plus portfolio and phbfs at one thread); 146 proof files byte-identical; just check exit 0; clippy and fmt clean. Independent verifier PASS: matched the old cost arithmetic on about one million i64 and f64 cases each, re-ran HEAD against final on two instances, and reproduced the figures.

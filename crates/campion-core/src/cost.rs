@@ -53,6 +53,35 @@ pub trait Cost: Copy + PartialOrd + Debug {
     /// Panics if `finite` is infinity. The result would have no value, so the
     /// call is a bug in the caller.
     fn minus(self, finite: Self) -> Self;
+
+    /// Subtracts the sum of two finite costs from this cost, `self − (a + b)`,
+    /// saturating only the whole: a partial result that the whole brings back
+    /// into range does not saturate.
+    ///
+    /// ```
+    /// use campion_core::Cost;
+    ///
+    /// assert_eq!(5_i64.minus_sum(i64::MIN + 10, i64::MAX - 20), 16);
+    /// assert!(i64::INFINITY.minus_sum(1, -1).is_infinite());
+    /// ```
+    ///
+    /// On `i64` the result is exact wherever the whole is a finite `i64`. On
+    /// `f64` the partial results round: the provided method computes
+    /// `(self − a) − b` when `a` and `b` have the same sign, so that
+    /// `self − a` lies between `self` and the result, and `self − (a + b)`
+    /// otherwise, so that `a + b` lies between `a` and `b`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `a` or `b` is infinity, as [`minus`](Cost::minus) does.
+    #[inline]
+    fn minus_sum(self, a: Self, b: Self) -> Self {
+        if (a < Self::ZERO) == (b < Self::ZERO) {
+            self.minus(a).minus(b)
+        } else {
+            self.minus(a.plus(b))
+        }
+    }
 }
 
 impl Cost for i64 {
@@ -84,6 +113,28 @@ impl Cost for i64 {
         }
         self.saturating_sub(finite)
     }
+
+    /// Subtracts exactly, without the sign test of the provided method: the
+    /// partial result is checked, and only an overflow takes the wide path.
+    #[inline]
+    fn minus_sum(self, a: Self, b: Self) -> Self {
+        assert!(a != Self::INFINITY && b != Self::INFINITY, "cannot subtract infinity");
+        if self == Self::INFINITY {
+            return Self::INFINITY;
+        }
+        match self.checked_sub(a).and_then(|partial| partial.checked_sub(b)) {
+            Some(whole) => whole,
+            None => minus_sum_wide(self, a, b),
+        }
+    }
+}
+
+/// Returns `cost − a − b` computed in 128 bits and saturated to the `i64`
+/// range, for the rare sums whose partial result overflows.
+#[cold]
+fn minus_sum_wide(cost: i64, a: i64, b: i64) -> i64 {
+    let whole = i128::from(cost) - i128::from(a) - i128::from(b);
+    i64::try_from(whole).unwrap_or(if whole < 0 { i64::MIN } else { i64::MAX })
 }
 
 impl Cost for f64 {
@@ -204,6 +255,44 @@ mod tests {
     #[should_panic(expected = "cannot subtract infinity")]
     fn f64_refuses_to_subtract_infinity() {
         1.0_f64.minus(f64::INFINITY);
+    }
+
+    #[test]
+    fn i64_minus_sum_is_exact_where_a_partial_result_overflows() {
+        assert_eq!(5_i64.minus_sum(i64::MIN + 10, i64::MAX - 20), 16);
+        assert_eq!(5_i64.minus_sum(i64::MAX - 20, i64::MIN + 10), 16);
+    }
+
+    #[test]
+    fn i64_minus_sum_keeps_infinity() {
+        assert!(i64::INFINITY.minus_sum(i64::MAX - 1, i64::MIN).is_infinite());
+    }
+
+    #[test]
+    fn i64_minus_sum_saturates_the_whole() {
+        assert!((i64::MAX - 1).minus_sum(-1, 0).is_infinite());
+        assert_eq!(i64::MIN.minus_sum(1, 1), i64::MIN);
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot subtract infinity")]
+    fn i64_minus_sum_refuses_to_subtract_infinity() {
+        1_i64.minus_sum(0, i64::INFINITY);
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot subtract infinity")]
+    fn f64_minus_sum_refuses_to_subtract_infinity() {
+        1.0_f64.minus_sum(f64::INFINITY, -1.0);
+    }
+
+    #[test]
+    fn f64_minus_sum_rounds_in_the_documented_order() {
+        // Opposite signs: 1 − (1e16 + −1e16), where (1 − 1e16) + 1e16 is 0.
+        assert_eq!(1.0_f64.minus_sum(1e16, -1e16), 1.0);
+        // Equal signs: (1 − 2⁵³) − 1, where 1 − (2⁵³ + 1) is 1 − 2⁵³.
+        let two_53 = 9_007_199_254_740_992.0_f64;
+        assert_eq!(1.0_f64.minus_sum(two_53, 1.0), -two_53);
     }
 
     #[test]

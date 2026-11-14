@@ -208,7 +208,7 @@ pub(crate) struct Engine<C> {
     hard: Option<HardPropagation>,
     reductions: Option<Reductions>,
     unary_projection: Option<UnaryProjection<C>>,
-    edge_projection: Option<EdgeProjection>,
+    edge_projection: Option<EdgeProjection<C>>,
     directional_projection: Option<DirectionalProjection>,
     existential_projection: Option<ExistentialProjection>,
     /// The graph's history token when the last run ended, if it reached a
