@@ -173,6 +173,7 @@ pub(crate) struct OrientedMatrix<'g, C, O> {
 impl<'g, C: Cost, O: Orientation> OrientedMatrix<'g, C, O> {
     /// Returns the cost of choosing `own` at this endpoint and `other` at the
     /// other one.
+    #[inline]
     pub(crate) fn cost(&self, own: usize, other: usize) -> C {
         match O::SIDE {
             Side::First => self.matrix.cost(own, other),
@@ -216,22 +217,34 @@ pub(crate) struct ReparametrisedMatrix<'g, C, O> {
     other_delta: &'g [C],
 }
 
-impl<C: Cost, O: Orientation> ReparametrisedMatrix<'_, C, O> {
+impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
     /// Returns the reparametrised cost of choosing `own` at this endpoint and
-    /// `other` at the other one. It is ∞ exactly where the base matrix is,
-    /// because Δ is finite.
-    ///
-    /// On i64 a finite cost is exact whenever its true value is a finite
-    /// i64, however large the two Δ entries that cancel in it; a true value
-    /// beyond that range saturates as [`Cost::minus`] does. On f64 the cost
-    /// is rounded as f64 arithmetic rounds, so it is not exact in general
-    /// (D2).
+    /// `other` at the other one, as [`ReparametrisedLine::cost`] computes it.
+    #[inline]
     pub(crate) fn cost(&self, own: usize, other: usize) -> C {
-        if self.infinities(own).contains(other) {
-            return C::INFINITY;
+        self.line(own).cost(other)
+    }
+
+    /// Returns the costs of `own` at this endpoint with each option of the
+    /// other one, for a scan over the other endpoint's options.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `own` is not an option of this endpoint.
+    #[inline]
+    pub(crate) fn line(&self, own: usize) -> ReparametrisedLine<'g, C> {
+        let matrix = self.base.matrix;
+        let (costs, stride) = match O::SIDE {
+            Side::First => (&matrix.costs()[own * matrix.cols()..][..matrix.cols()], 1),
+            Side::Second => (&matrix.costs()[own..], matrix.cols()),
+        };
+        ReparametrisedLine {
+            costs,
+            stride,
+            own_delta: self.own_delta[own],
+            other_delta: self.other_delta,
+            infinities: self.base.infinities(own),
         }
-        let base = self.base.cost(own, other);
-        minus_sum(base, self.own_delta[own], self.other_delta[other])
     }
 
     /// Returns the options of the other endpoint whose cost with `own` is ∞.
@@ -240,9 +253,50 @@ impl<C: Cost, O: Orientation> ReparametrisedMatrix<'_, C, O> {
     }
 }
 
+/// The reparametrised costs of one option a at one endpoint of an edge,
+/// C(a, b) − Δ(a) − Δ(b) for each option b of the other endpoint.
+#[derive(Debug)]
+pub(crate) struct ReparametrisedLine<'g, C> {
+    /// The base costs of a: the cost with b is at `b * stride`.
+    costs: &'g [C],
+    stride: usize,
+    own_delta: C,
+    /// Δ of the other endpoint, one entry per option b.
+    other_delta: &'g [C],
+    /// The options b whose base cost with a is ∞, for a debug check.
+    infinities: &'g Bitset,
+}
+
+impl<C: Cost> ReparametrisedLine<'_, C> {
+    /// Returns the reparametrised cost of a with `other`. It is ∞ wherever
+    /// the base cost is, without a look at the ∞ mask: Δ is finite, and
+    /// subtracting a finite cost from ∞ leaves ∞ on i64 and f64.
+    ///
+    /// On i64 a finite cost is exact whenever its true value is a finite
+    /// i64, however large the two Δ entries that cancel in it; a true value
+    /// beyond that range saturates as [`Cost::minus`] does. On f64 the cost
+    /// is rounded as f64 arithmetic rounds, so it is not exact in general
+    /// (D2).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `other` is not an option of the other endpoint.
+    #[inline]
+    pub(crate) fn cost(&self, other: usize) -> C {
+        let other_delta = self.other_delta[other];
+        let cost = minus_sum(self.costs[other * self.stride], self.own_delta, other_delta);
+        debug_assert!(
+            cost.is_infinite() || !self.infinities.contains(other),
+            "an ∞ base cost stays ∞"
+        );
+        cost
+    }
+}
+
 /// Returns `cost − (a + b)` for finite `a` and `b` without saturating a
 /// partial result that the whole would bring back into range. On f64 the
 /// partial results still round.
+#[inline]
 fn minus_sum<C: Cost>(cost: C, a: C, b: C) -> C {
     if (a < C::ZERO) == (b < C::ZERO) {
         // cost − a lies between cost and the result.
@@ -607,6 +661,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     }
 
     /// Returns the live options of `node`.
+    #[inline]
     pub(crate) fn domain(&self, node: NodeId) -> &Bitset {
         &self.domains[node.0]
     }
@@ -628,6 +683,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
 
     /// Returns the reparametrised unary cost c̃ of `option` at `node`, live or
     /// not, in O(1).
+    #[inline]
     pub(crate) fn unary_cost(&self, node: NodeId, option: usize) -> C {
         self.unary[self.unary_index(node, option)].minus(self.projected[node.0])
     }
@@ -645,6 +701,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
 
     /// Returns the reparametrised matrix of `edge`, C(a,b) − Δ(a) − Δ(b),
     /// read from the endpoint that `O` names.
+    #[inline]
     pub(crate) fn reparametrised<O: Orientation>(&self, edge: GraphEdge) -> ReparametrisedMatrix<'_, C, O> {
         let span = self.delta_spans[edge.0];
         ReparametrisedMatrix {

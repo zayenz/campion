@@ -65,6 +65,8 @@ pub(super) struct ExistentialProjection {
     /// The residual full supports of both endpoints of each edge, kept across
     /// runs and undo.
     full_supports: FullSupports,
+    /// Scratch space for the adjacency of the node a step repairs.
+    entries: Vec<Adjacent>,
 }
 
 impl ExistentialProjection {
@@ -78,6 +80,7 @@ impl ExistentialProjection {
             repairs: 0,
             is_exhausted: false,
             full_supports: FullSupports::default(),
+            entries: Vec::new(),
         }
     }
 
@@ -90,7 +93,7 @@ impl ExistentialProjection {
     /// Drops all queued work and gives the next run its whole budget.
     pub(super) fn clear(&mut self) {
         self.candidates.clear();
-        self.changed = Bitset::new(self.changed.len());
+        self.changed.clear();
         self.repairs = 0;
         self.is_exhausted = false;
     }
@@ -101,8 +104,7 @@ impl ExistentialProjection {
         if let Some(index) = self.candidates.pop() {
             return Some(index);
         }
-        let changed = std::mem::replace(&mut self.changed, Bitset::new(graph.node_count()));
-        for index in changed.iter() {
+        for index in self.changed.iter() {
             let node = NodeId::new(index);
             if !graph.is_eliminated(node) {
                 self.candidates.push(index);
@@ -111,6 +113,7 @@ impl ExistentialProjection {
                 self.candidates.push(entry.neighbour.index());
             }
         }
+        self.changed.clear();
         self.candidates.pop()
     }
 }
@@ -160,19 +163,22 @@ impl<C: Cost> PropagatorClass<C> for ExistentialProjection {
         }
         if self.repairs == self.budget {
             self.candidates.clear();
-            self.changed = Bitset::new(self.changed.len());
+            self.changed.clear();
             self.is_exhausted = true;
             return Ok(true);
         }
         self.repairs += 1;
         // A repair changes costs but not the adjacency list.
-        let entries: Vec<Adjacent> = graph.adjacent(node).to_vec();
+        let mut entries = std::mem::take(&mut self.entries);
+        entries.clear();
+        entries.extend_from_slice(graph.adjacent(node));
         for entry in &entries {
             self.full_supports.give(graph, entry.edge, entry.side, blamed);
         }
-        for entry in entries {
+        for entry in &entries {
             self.candidates.push(entry.neighbour.index());
         }
+        self.entries = entries;
         Ok(true)
     }
 }

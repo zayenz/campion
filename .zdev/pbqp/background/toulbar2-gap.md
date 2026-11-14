@@ -369,6 +369,137 @@ Hard propagation fell from 9–23% to 2–8%, and the full supports from
 and the compiler instance, and with the full supports it takes 70% of the
 CELAR6-SUB1 profile. It is the next per-node target.
 
+### AC* and full supports per node (pbqp-108)
+
+**Provenance.** Measured on 14 November 2026 on the same Apple M1 Max with
+64 GB and macOS 27.0.1, rustc 1.98.1, with the workspace's default release
+profile (16 codegen units, no LTO). The base is a clean worktree of
+`79ec649`, whose records say `dirty` false. The change is that commit plus
+the uncommitted pbqp-108 diff, so its records say `79ec649` with `dirty`
+true; its binary is byte-identical to the per-step binary `step5b` below.
+One run at a time, but the machine was shared: one-minute load averages
+were 495–535 during the base series and 494–703 during the step series, far
+above the brief's limit of 10, which could not be met. Wall-clock time is
+therefore not used.
+
+**Method.** Each run is `pbqp.dfs_bab_wdeg_edac` under `/usr/bin/time -l`
+with a node limit, N and then 2N, which stops it by nodes, never by the
+clock. The per-node figure is (2N run − N run) / N, which cancels reading,
+the sha256 check, setup and the root (about 4.3 G instructions on
+CELAR6-SUB1). Each pair runs three times and the median is reported.
+Instructions retired are the primary figure: the three differences of a
+series agreed within 0.1–0.8%, while a probe during planning saw cycles
+vary by about 12% and user CPU by about 10% between identical runs under
+this load. Cycles and user CPU time per node are secondary. Every pair's
+status, cost, lower bound and node counts equal the base's.
+
+| Instance (N) | Instructions per node | Cycles per node | User µs per node |
+|---|---:|---:|---:|
+| CELAR6-SUB1 (20,000) | 2.684 M → 1.724 M (−36%) | 569 k → 377 k (−34%) | 252 → 167 (−34%) |
+| cap131 (250) | 3.354 M → 2.742 M (−18%) | 795 k → 598 k (−25%) | 360 → 240 |
+| regalloc-30-1 (20,000) | 0.603 M → 0.478 M (−21%) | 166 k → 133 k (−20%) | 72 → 57 (−21%) |
+| CELAR6-SUB1, `pbqp.dfs_bab` (20,000) | 0.284 M → 0.198 M (−30%) | 59 k → 41 k (−31%) | 25.5 → 17.5 |
+
+cap131 proves at 580 nodes and regalloc-30-1 at 42,134, so their 2N stays
+below that and their differences are about 0.1 s and 1 s of CPU, not the
+3 s aimed for; cap131's user time is quantised to 40 µs per node by the
+10 ms resolution of `time`. `pbqp.dfs_bab` isolates AC*.
+
+Each step was measured on top of the steps kept before it, on CELAR6-SUB1,
+and kept if instructions per node fell by more than 2%:
+
+| Step | CELAR6-SUB1 | Other instances | Kept |
+|---|---:|---|---|
+| 1. `#[inline]` on the cost reads (`Cost` impls, `Bitset::{contains, insert, remove, position}`, the matrix views, `minus_sum`, `WorkingGraph::{reparametrised, unary_cost, domain}`) | 2.684 → 2.367 M (−11.8%) | cap131 −13%, regalloc −10% | yes |
+| 2. `ReparametrisedMatrix::line`: one option's costs, read without the redundant ∞-mask test | 2.367 → 1.994 M (−15.8%) | regalloc −3% | yes |
+| 3. AC* `least_cost` stops at the first live option at cost ≤ 0, as toulbar2's `findSupport` does | 1.994 → 1.754 M (−12.1%) | regalloc −1%, `dfs_bab` −11% | yes |
+| 4. `WorkingGraph::unary_costs`, one node's unary costs hoisted out of the full-support scans | 1.754 → 1.742 M (−0.7%) | cap131 +2%, regalloc +2% | no |
+| 5. Scratch space instead of allocation in each AC* revision and DAC/EAC step | 1.754 → 1.724 M (−1.7%) | cap131 −5.5%, regalloc −8%, `dfs_bab` −3% | yes |
+
+Step 4 is the one failed attempt: it gained nothing on CELAR6-SUB1, cost 2%
+elsewhere and added a type. Step 5 is below the 2% bar on CELAR6-SUB1 but
+was kept for its 5–8% on the other two instances. The inline attributes of
+step 1 were then removed one group at a time from the final tree (CELAR6-SUB1;
+regalloc-30-1 and cap131 for the last two groups):
+
+| Without | CELAR6-SUB1 | regalloc-30-1 | cap131 |
+|---|---:|---:|---:|
+| `Bitset` | +3.0% | | |
+| the line and `minus_sum` | +1.3% | | |
+| the `WorkingGraph` accessors | +1.0% | | |
+| `Matrix::cost`, `OrientedMatrix::cost` | −0.6% | +1.0% | +1.9% |
+| the `Cost` impls of campion-core | +0.5% | +1.2% | −2.2% |
+| both of the last two | +1.3% | +3.5% | −0.5% |
+
+No group can go without a loss on some instance, so all stay.
+
+**Search is unchanged.** Every change keeps each move, removal, event and
+blamed edge. Step 3 changes only which zero-cost support becomes an AC*
+residue, and a residue only decides which options a revision looks at
+again. The checks against the base binary:
+
+- *Node-limited sweep.* The eight instances of `benchmarks/pbqp-gap.toml`
+  with `node_limit = 100000` and a 1800 s clock that never fired, under all
+  13 sequential named configurations (`dfs_bab`, `dfs_bab_rii`,
+  `dfs_bab_ratio`, `dfs_bab_max_degree`, `dfs_bab_wdeg`, `dfs_bab_fdac`,
+  `dfs_bab_edac`, `dfs_bab_wdeg_fdac`, `dfs_bab_wdeg_fdac_rii`,
+  `dfs_bab_wdeg_edac`, `dfs_bab_wdeg_edac_rii`, `dfs_bab_wdeg_edac_luby`,
+  `hbfs_wdeg_edac`) and `pbqp.portfolio` with one thread: 112 records, 85
+  proved and 27 stopped at the node limit, with no difference in status,
+  cost, lower bound or nodes. The portfolio with more threads sums the
+  nodes of workers that share an incumbent, which is not deterministic, so
+  it was not part of the sweep.
+- *Proofs.* Each instance of `benchmarks/pbqp-proof.toml` under the six
+  proof-logging algorithms of `benchmarks/proof_check.py`, with
+  `--opb --proof`: the 73 runs that finished in both binaries wrote
+  byte-identical models and proofs (146 files, `cmp`) with equal node
+  counts. The five runs that the 10 s clock stopped in both depend on load
+  and were not compared, and VeriPB was not needed.
+- *The gap manifest*, unmodified, on both binaries: the same five instances
+  proved with the same node counts. Its three other runs stop at the 60 s
+  wall clock, where the node count depends on load.
+
+**Profile.** xctrace Time Profiler on the 2N manifest of CELAR6-SUB1
+(40,000 nodes), built with `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`,
+with the phase script in `target/pbqp-108/profile/`. The run took 9,037 ms of samples before and
+6,630 ms after, loads 488 and 516. Self time by phase:
+
+| Phase | Before | After |
+|---|---:|---:|
+| AC* edge projection | 38.0% | 32.4% |
+| DAC and EAC full supports | 31.1% | 30.7% |
+| NC buckets (unary projection) | 5.2% | 9.1% |
+| Reductions | 9.2% | 7.9% |
+| Engine queues and change feed | 5.9% | 7.0% |
+| Allocation and copying | 3.1% | 3.3% |
+| Hard propagation | 2.6% | 3.0% |
+| Trail and undo | 1.8% | 2.1% |
+| Reading the instance and setup | 2.8% | 3.8% |
+
+Before, the top functions were `least_cost` (13.8%), `full_support_costs`
+(8.3%), `minus_sum` (5.8%) and `revise_oriented` (5.4%). After, the cost
+read itself, `ReparametrisedLine::cost` with the inlined `minus_sum` and
+`Cost::minus`, holds 18.6% of self time: 6.7% from `least_cost`, 5.6% from
+`find_full_support`, 2.7% from `least_extensions`, 2.0% from the
+reductions and 1.5% from `is_support`. `WorkingGraph::view`, the lookup of
+an edge's matrix that each `reparametrised` call makes, takes 5.6%, 2.1%
+of it from `is_support`, which looks the matrix up again for every option.
+
+**Build settings, not adopted.** Built from the same tree in scratch target
+directories, CELAR6-SUB1 instructions per node against 1.724 M with the
+workspace's settings: thin LTO 1.698 M (−1.5%), `codegen-units = 1`
+1.650 M (−4.3%), fat LTO with `codegen-units = 1` 1.599 M (−7.3%). Cycles
+per node, 417 k, 389 k and 369 k against 377 k, are within this load's
+noise. The workspace profile is unchanged.
+
+*Inference:* the remaining per-node cost on CELAR6-SUB1 is the arithmetic
+of each cost read rather than the scans around it. Each entry pays a sign
+test, two saturating subtractions and two ∞ checks in `minus_sum`, where
+toulbar2 subtracts directly, and each option of each revision looks its
+edge's matrix up again. The next per-node target is that cost read:
+subtracting Δ of the own option once per line, and taking the matrix view
+once per revision. NC buckets, at 9.1%, are now the third phase.
+
 ### Evidence for open questions 13 and 15
 
 **RII during search (question 13).** Stage 3, per family, with
@@ -436,3 +567,27 @@ in `target/pbqp-045/`, which is not tracked. The pbqp-049 rerun is
 pbqp.dfs_bab_wdeg_edac`, with its output and profiles in `target/pbqp-049/`.
 Both toulbar2 cross-checks of
 the mid-sized manifest found no mismatch; with the choice all 16 agree.
+
+The pbqp-108 measurements use the scripts in `target/pbqp-108/`, which is
+not tracked. The base is a clean worktree of `79ec649` at
+`target/pbqp-108/base`, built in its own target directory and run from that
+worktree so that its records stay clean:
+
+```sh
+P=target/pbqp-108
+$P/series.sh base $P/bin/base $P/results/base.jsonl $PWD/$P/base
+$P/series.sh final $P/bin/final $P/results/final.jsonl
+$P/sweep.sh base $P/bin/base $PWD/$P/base
+$P/sweep.sh final $P/bin/final $PWD
+python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
+(cd $P/base && python3 ../proofs.py base ../bin/base/campion)
+python3 $P/proofs.py final $P/bin/final/campion
+python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
+xcrun xctrace record --template 'Time Profiler' --output $P/profile/final.trace \
+  --launch -- $PWD/$P/bin/final-profile/campion-bench \
+  $PWD/$P/manifests/CELAR6-SUB1-pbqp.dfs_bab_wdeg_edac-40000.toml \
+  --cache $PWD/target/bench-cache
+xcrun xctrace export --input $P/profile/final.trace \
+  --xpath '/trace-toc/run/data/table[@schema="time-profile"]' > $P/profile/final.xml
+python3 $P/profile/phases.py $P/profile/final.xml
+```

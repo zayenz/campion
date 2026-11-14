@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 112
-- Ready: 17
+- Ready: 16
 - Blocked: 28
-- Done: 67
+- Done: 68
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -116,7 +116,7 @@
 | [pbqp-105](tasks/105-encode-pure-constraint-pairs-as-clauses.md) | Encode pure-constraint pairs as clauses | proofs | done | pbqp-051, pbqp-104 |
 | [pbqp-106](tasks/106-give-exact-configurations-a-text-form-and-stop-copying-manif.md) | Give exact configurations a text form and stop copying manifests | exact | blocked | structure-016 (structure: open) |
 | [pbqp-107](tasks/107-add-a-hard-pairwise-track-and-a-toulbar2-baseline-on-the-com.md) | Add a hard pairwise track and a toulbar2 baseline on the compiler track | — | ready | — |
-| [pbqp-108](tasks/108-cut-the-per-node-cost-of-edge-projection-and-full-supports.md) | Cut the per-node cost of edge projection and full supports | perf | ready | — |
+| [pbqp-108](tasks/108-cut-the-per-node-cost-of-edge-projection-and-full-supports.md) | Cut the per-node cost of edge projection and full supports | perf | done | — |
 | [pbqp-109](tasks/109-find-why-veripb-checking-is-slow-on-tuple-encoded-instances.md) | Find why VeriPB checking is slow on tuple-encoded instances | proofs | ready | — |
 | [pbqp-110](tasks/110-explain-why-toulbar2-s-edac-root-is-stronger.md) | Explain why toulbar2's EDAC root is stronger | search | ready | — |
 | [pbqp-111](tasks/111-remove-the-blanket-dead-code-allowance-on-the-working-state.md) | Remove the blanket dead-code allowance on the working state | — | ready | — |

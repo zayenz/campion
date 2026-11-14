@@ -119,8 +119,8 @@ impl FullSupports {
         }
         let partner = graph.endpoint(edge, O::SIDE.other());
         for (own, _) in costs {
-            let matrix = graph.reparametrised::<O>(edge);
-            let least = lowest(graph.domain(partner).iter().map(|other| matrix.cost(own, other)));
+            let line = graph.reparametrised::<O>(edge).line(own);
+            let least = lowest(graph.domain(partner).iter().map(|other| line.cost(other)));
             graph.project_edge(edge, O::SIDE, own, at_least_zero(least));
         }
         true
@@ -208,7 +208,8 @@ fn find_full_support<C: Cost, Obs: Observer<C>, O: Orientation>(
     own: usize,
     residue: Option<usize>,
 ) -> FullSupport<C> {
-    let full_cost = |other| matrix.cost(own, other).plus(graph.unary_cost(partner, other));
+    let line = matrix.line(own);
+    let full_cost = |other| line.cost(other).plus(graph.unary_cost(partner, other));
     let domain = graph.domain(partner);
     if let Some(other) = residue
         && domain.contains(other)

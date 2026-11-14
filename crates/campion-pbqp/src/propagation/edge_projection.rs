@@ -5,7 +5,9 @@
 //! by moving min_b C̃(a, b) over the other node's live options b from the
 //! edge into c̃(a), an EPT, or by removing a with
 //! [`Reason::InfiniteSupport`] if every such cost is ∞. Afterwards some b has
-//! C̃(a, b) = 0, the support of a. With unary projection, which moves the
+//! C̃(a, b) = 0, the support of a. The scan for b stops at the first live b
+//! whose cost is not above zero, as toulbar2's `findSupport` does: a has a
+//! support already, and nothing moves. With unary projection, which moves the
 //! unary costs on into c₀, the fixpoint is the property the literature calls
 //! AC* (Larrosa & Schiex 2004).
 //!
@@ -48,6 +50,10 @@ pub(super) struct EdgeProjection {
     /// The current era of residues; an endpoint verified in an earlier era
     /// checks its residues before trusting them.
     era: u64,
+    /// Scratch space for the pending set of the endpoint being revised.
+    pending: Bitset,
+    /// Scratch space for the options a revision removed.
+    removed: Vec<usize>,
 }
 
 /// What edge projection keeps for one endpoint of an edge.
@@ -88,6 +94,8 @@ impl EdgeProjection {
             queue: Worklist::default(),
             endpoints: Vec::new(),
             era: 1,
+            pending: Bitset::new(0),
+            removed: Vec::new(),
         };
         for index in 0..graph.edge_count() {
             class.reset(graph, GraphEdge::new(index));
@@ -105,8 +113,7 @@ impl EdgeProjection {
     /// Drops all queued work.
     pub(super) fn clear(&mut self) {
         while let Some(index) = self.queue.pop() {
-            let options = self.endpoints[index].pending.len();
-            self.endpoints[index].pending = Bitset::new(options);
+            self.endpoints[index].pending.clear();
         }
     }
 
@@ -175,30 +182,34 @@ impl EdgeProjection {
     ) -> Result<(), Wipeout> {
         let (edge, side) = endpoint_at(index);
         let endpoint = &mut self.endpoints[index];
-        let options = endpoint.pending.len();
-        let pending = std::mem::replace(&mut endpoint.pending, Bitset::new(options));
+        self.pending.clone_from(&endpoint.pending);
+        endpoint.pending.clear();
         if !graph.is_live(edge) {
             return Ok(());
         }
         let scope = if endpoint.verified == self.era {
-            Scope::Pending(&pending)
+            Scope::Pending(&self.pending)
         } else {
             Scope::Unsupported
         };
-        let removed = match side {
-            Side::First => revise_oriented::<_, _, AtFirst>(graph, edge, endpoint, scope),
-            Side::Second => revise_oriented::<_, _, AtSecond>(graph, edge, endpoint, scope),
-        };
+        let mut removed = std::mem::take(&mut self.removed);
+        removed.clear();
+        match side {
+            Side::First => revise_oriented::<_, _, AtFirst>(graph, edge, endpoint, scope, &mut removed),
+            Side::Second => revise_oriented::<_, _, AtSecond>(graph, edge, endpoint, scope, &mut removed),
+        }
         endpoint.verified = self.era;
         let node = graph.endpoint(edge, side);
         if graph.domain(node).count() == 0 {
+            self.removed = removed;
             return Err(Wipeout { node });
         }
-        for option in removed {
+        for &option in &removed {
             for entry in graph.adjacent(node) {
                 self.mark_pending(graph, endpoint_index(entry.edge, entry.side.other()), option);
             }
         }
+        self.removed = removed;
         Ok(())
     }
 }
@@ -264,18 +275,18 @@ enum Scope<'p> {
 
 /// Finds a new support for each live option of the endpoint `O` of `edge`
 /// in `scope`. Moves the least cost with the other node's live options into
-/// the option's unary cost and records the lowest option at that cost as
-/// its residue, or removes the option if every such cost is ∞. Returns the
-/// removed options.
+/// the option's unary cost and records the option [`least_cost`] returns as
+/// its residue, or removes the option if every such cost is ∞. Appends the
+/// removed options to `removed`.
 fn revise_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
     graph: &mut WorkingGraph<'_, C, Obs>,
     edge: GraphEdge,
     endpoint: &mut Endpoint,
     scope: Scope<'_>,
-) -> Vec<usize> {
+    removed: &mut Vec<usize>,
+) {
     let node = graph.endpoint(edge, O::SIDE);
     let partner = graph.endpoint(edge, O::SIDE.other());
-    let mut removed = Vec::new();
     for own in 0..graph.domain(node).len() {
         if !graph.domain(node).contains(own) {
             continue;
@@ -299,7 +310,6 @@ fn revise_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
             }
         }
     }
-    removed
 }
 
 /// Returns whether `other`, an option of the far node of `edge`, is live and
@@ -319,20 +329,31 @@ fn is_support<C: Cost, Obs: Observer<C>, O: Orientation>(
     !cost.is_infinite() && cost <= C::ZERO
 }
 
-/// Returns the lowest live option of `partner` at the least finite cost with
-/// `own` across `edge`, read from the endpoint `O`, and that cost, or `None`
-/// if every such cost is ∞.
+/// Returns a live option of `partner` and its cost with `own` across
+/// `edge`, read from the endpoint `O`: the first in domain order whose cost
+/// is finite and not above zero, a support already, or else the lowest at
+/// the least finite cost. Returns `None` if every such cost is ∞.
+///
+/// Either way the caller projects the same amount, the least cost or zero,
+/// so stopping at the first support changes only which support becomes the
+/// residue.
 fn least_cost<C: Cost, Obs: Observer<C>, O: Orientation>(
     graph: &WorkingGraph<'_, C, Obs>,
     edge: GraphEdge,
     own: usize,
     partner: NodeId,
 ) -> Option<(usize, C)> {
-    let matrix = graph.reparametrised::<O>(edge);
+    let line = graph.reparametrised::<O>(edge).line(own);
     let mut least: Option<(usize, C)> = None;
     for other in graph.domain(partner).iter() {
-        let cost = matrix.cost(own, other);
-        if !cost.is_infinite() && least.is_none_or(|(_, lowest)| cost < lowest) {
+        let cost = line.cost(other);
+        if cost.is_infinite() {
+            continue;
+        }
+        if cost <= C::ZERO {
+            return Some((other, cost));
+        }
+        if least.is_none_or(|(_, lowest)| cost < lowest) {
             least = Some((other, cost));
         }
     }

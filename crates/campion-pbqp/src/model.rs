@@ -73,6 +73,7 @@ impl<C: Copy> Matrix<C> {
     /// # Panics
     ///
     /// Panics if `row` or `col` is outside the matrix.
+    #[inline]
     pub fn cost(&self, row: usize, col: usize) -> C {
         assert!(row < self.rows && col < self.cols, "matrix position out of range");
         self.costs[row * self.cols + col]

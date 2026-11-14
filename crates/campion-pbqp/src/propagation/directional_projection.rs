@@ -72,6 +72,8 @@ pub(super) struct DirectionalProjection {
     /// The residual full supports of the first endpoint of each edge, kept
     /// across waves, runs and undo.
     full_supports: FullSupports,
+    /// Scratch space for the edges a step revises.
+    earlier: Vec<GraphEdge>,
 }
 
 impl DirectionalProjection {
@@ -84,6 +86,7 @@ impl DirectionalProjection {
             floor: None,
             may_restart: false,
             full_supports: FullSupports::default(),
+            earlier: Vec::new(),
         }
     }
 
@@ -172,17 +175,21 @@ impl<C: Cost> PropagatorClass<C> for DirectionalProjection {
             return Ok(true);
         }
         // A revision changes costs but not the adjacency list.
-        let earlier: Vec<GraphEdge> = graph
-            .adjacent(node)
-            .iter()
-            .filter(|entry| entry.side == Side::Second)
-            .map(|entry| entry.edge)
-            .collect();
-        for edge in earlier {
+        let mut earlier = std::mem::take(&mut self.earlier);
+        earlier.clear();
+        earlier.extend(
+            graph
+                .adjacent(node)
+                .iter()
+                .filter(|entry| entry.side == Side::Second)
+                .map(|entry| entry.edge),
+        );
+        for &edge in &earlier {
             if self.full_supports.give(graph, edge, Side::First, blamed) {
                 self.push(graph.endpoint(edge, Side::First));
             }
         }
+        self.earlier = earlier;
         Ok(true)
     }
 }

@@ -63,19 +63,27 @@ impl Bitset {
     /// # Panics
     ///
     /// Panics if `index` is not below [`len`](Bitset::len).
+    #[inline]
     pub(crate) fn contains(&self, index: usize) -> bool {
         let (word, bit) = self.position(index);
         self.words[word] & bit != 0
     }
 
+    #[inline]
     pub(crate) fn insert(&mut self, index: usize) {
         let (word, bit) = self.position(index);
         self.words[word] |= bit;
     }
 
+    #[inline]
     pub(crate) fn remove(&mut self, index: usize) {
         let (word, bit) = self.position(index);
         self.words[word] &= !bit;
+    }
+
+    /// Removes every index, keeping the length.
+    pub(crate) fn clear(&mut self) {
+        self.words.fill(0);
     }
 
     /// Adds every index of `other`, which must have the same length.
@@ -95,6 +103,7 @@ impl Bitset {
         }
     }
 
+    #[inline]
     fn position(&self, index: usize) -> (usize, u64) {
         assert!(index < self.len, "bitset index out of range");
         (index / WORD_BITS, 1 << (index % WORD_BITS))
@@ -118,6 +127,16 @@ mod tests {
         assert_eq!(set.iter().collect::<Vec<_>>(), [0, 64, 129]);
         assert!(set.contains(0) && set.contains(64) && set.contains(129));
         assert!(!set.contains(63) && !set.contains(1));
+    }
+
+    #[test]
+    fn clear_removes_every_index_and_keeps_the_length() {
+        let mut set = Bitset::new(130);
+        set.insert(0);
+        set.insert(129);
+        set.clear();
+
+        assert_eq!(set, Bitset::new(130));
     }
 
     #[test]

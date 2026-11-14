@@ -59,6 +59,7 @@ impl Cost for i64 {
     const ZERO: Self = 0;
     const INFINITY: Self = i64::MAX;
 
+    #[inline]
     fn is_infinite(self) -> bool {
         self == Self::INFINITY
     }
@@ -67,6 +68,7 @@ impl Cost for i64 {
         true
     }
 
+    #[inline]
     fn plus(self, other: Self) -> Self {
         if self == Self::INFINITY || other == Self::INFINITY {
             return Self::INFINITY;
@@ -74,6 +76,7 @@ impl Cost for i64 {
         self.saturating_add(other)
     }
 
+    #[inline]
     fn minus(self, finite: Self) -> Self {
         assert!(finite != Self::INFINITY, "cannot subtract infinity");
         if self == Self::INFINITY {
@@ -89,6 +92,7 @@ impl Cost for f64 {
 
     // Compares rather than calling `f64::is_infinite`, which is also true for
     // negative infinity.
+    #[inline]
     fn is_infinite(self) -> bool {
         self == Self::INFINITY
     }
@@ -97,10 +101,12 @@ impl Cost for f64 {
         !self.is_nan() && self != f64::NEG_INFINITY
     }
 
+    #[inline]
     fn plus(self, other: Self) -> Self {
         clamp_to_lowest(self + other)
     }
 
+    #[inline]
     fn minus(self, finite: Self) -> Self {
         assert!(finite != Self::INFINITY, "cannot subtract infinity");
         clamp_to_lowest(self - finite)
