@@ -382,8 +382,8 @@
 //! ```
 //!
 //! [`tree_decomposition::min_fill`] and [`tree_decomposition::min_degree`] build a tree
-//! decomposition from a greedy elimination order, and its width bounds the treewidth from
-//! above:
+//! decomposition from a greedy elimination order, [`tree_decomposition::mcs_m`] from a
+//! minimal one, and its width bounds the treewidth from above:
 //!
 //! ```
 //! use campion_graph::Graph;

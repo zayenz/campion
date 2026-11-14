@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 90
-- Ready: 18
+- Ready: 17
 - Blocked: 16
-- Done: 56
+- Done: 57
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@
 | [graph-043](tasks/043-recognise-chordal-graphs.md) | Recognise chordal graphs | done | graph-041 |
 | [graph-044](tasks/044-add-min-fill-and-min-degree-tree-decompositions.md) | Add min-fill and min-degree tree decompositions | done | graph-043 |
 | [graph-045](tasks/045-read-and-write-pace-tree-decompositions.md) | Read and write PACE tree decompositions | done | graph-044 |
-| [graph-046](tasks/046-add-mcs-m-minimal-elimination-orders.md) | Add MCS-M minimal elimination orders | ready | graph-044 |
+| [graph-046](tasks/046-add-mcs-m-minimal-elimination-orders.md) | Add MCS-M minimal elimination orders | done | graph-044 |
 | [graph-047](tasks/047-promote-orders-colouring-and-decompositions-to-preview.md) | Promote orders, colouring and decompositions to preview | ready | graph-041, graph-042, graph-043, graph-044 |
 | [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | blocked | graph-047 |
 | [graph-049](tasks/049-reach-orders-colouring-and-decompositions-from-c.md) | Reach orders, colouring and decompositions from C++ | blocked | graph-047 |

@@ -1,9 +1,11 @@
-//! Min-fill and min-degree tree decompositions against the brute-force treewidth and
-//! chordal families, their elimination graph against recounts, and the checker against
-//! wrong decompositions.
+//! Min-fill, min-degree and MCS-M tree decompositions against the brute-force treewidth
+//! and chordal families, MCS-M fill for minimality, their elimination graph against
+//! recounts, and the checker against wrong decompositions.
 
 use campion_graph::generators::{grid, k_tree, partial_k_tree, random_chordal, series_parallel};
-use campion_graph::tree_decomposition::{Elimination, Instance, TreeDecomposition, Violation, min_degree, min_fill};
+use campion_graph::tree_decomposition::{
+    Elimination, Instance, TreeDecomposition, Violation, mcs_m, min_degree, min_fill,
+};
 use campion_graph::{EliminationGraph, Graph, NodeId, brute_force, chordal};
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
@@ -58,18 +60,30 @@ fn check_elimination(graph: &Graph, elimination: &Elimination) {
         assert!(bag.contains(node));
     }
 
-    let mut pairs: Vec<(u32, u32)> = graph
-        .edges()
-        .iter()
-        .chain(&elimination.fill_edges)
-        .map(|&[first, second]| (first.index() as u32, second.index() as u32))
-        .collect();
-    pairs.sort_unstable();
-    let filled = self::graph(graph.node_count(), &pairs);
+    let filled = filled_without(graph, elimination, None);
     assert_eq!(
         chordal::Instance::new(&filled).check_elimination_order(&elimination.order),
         Ok(())
     );
+}
+
+/// Returns `graph` with the fill edges of `elimination` added, except `left_out`.
+fn filled_without(graph: &Graph, elimination: &Elimination, left_out: Option<usize>) -> Graph {
+    let mut pairs: Vec<(u32, u32)> = graph
+        .edges()
+        .iter()
+        .chain(
+            elimination
+                .fill_edges
+                .iter()
+                .enumerate()
+                .filter(|&(index, _)| Some(index) != left_out)
+                .map(|(_, edge)| edge),
+        )
+        .map(|&[first, second]| (first.index() as u32, second.index() as u32))
+        .collect();
+    pairs.sort_unstable();
+    self::graph(graph.node_count(), &pairs)
 }
 
 /// The largest clique of a chordal graph, minus one, which is its treewidth.
@@ -269,6 +283,36 @@ fn both_orders_decompose_generated_graphs_of_bounded_width() {
     assert!(min_degree(&graphs[1]).decomposition.width() <= 2);
 }
 
+/// Of a six-cycle, MCS-M visits node 0, then its neighbours 1 and 5, and fills the cycle
+/// with chords from those visits only, three fill edges in all.
+#[test]
+fn mcs_m_fills_a_cycle_minimally() {
+    let hexagon = graph(6, &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)]);
+
+    let elimination = mcs_m(&hexagon);
+
+    check_elimination(&hexagon, &elimination);
+    assert_eq!(elimination.fill_edges.len(), 3);
+    assert_eq!(elimination.order.last(), Some(&NodeId::new(0)));
+    assert_eq!(elimination.decomposition.width(), 2);
+}
+
+#[test]
+fn mcs_m_decomposes_generated_graphs() {
+    let graphs = [
+        partial_k_tree(150, 4, 300, 1).unwrap(),
+        series_parallel(150, 2).unwrap(),
+        grid(6, 7).unwrap(),
+        k_tree(200, 3, 0).unwrap(),
+        relabelled(&random_chordal(300, 5, 2).unwrap(), 2),
+    ];
+    for graph in &graphs {
+        check_elimination(graph, &mcs_m(graph));
+    }
+    assert!(mcs_m(&graphs[3]).fill_edges.is_empty());
+    assert!(mcs_m(&graphs[4]).fill_edges.is_empty());
+}
+
 #[test]
 fn the_elimination_graph_reports_the_neighbours_and_fill_of_each_step() {
     // A star with centre 0 and leaves 1, 2 and 3, of which 1 and 2 are joined.
@@ -313,6 +357,27 @@ proptest! {
             check_elimination(&graph, &elimination);
             prop_assert!(elimination.decomposition.width() >= treewidth);
         }
+    }
+
+    #[test]
+    fn mcs_m_gives_a_minimal_triangulation(graph in multigraphs()) {
+        let elimination = mcs_m(&graph);
+
+        check_elimination(&graph, &elimination);
+        prop_assert!(elimination.decomposition.width() >= brute_force::treewidth(&graph).unwrap());
+        for left_out in 0..elimination.fill_edges.len() {
+            let filled = filled_without(&graph, &elimination, Some(left_out));
+            prop_assert!(chordal::recognise(&filled).is_err(), "fill edge {left_out} is not needed");
+        }
+    }
+
+    #[test]
+    fn on_chordal_graphs_mcs_m_adds_no_fill(graph in chordal_graphs()) {
+        let elimination = mcs_m(&graph);
+
+        check_elimination(&graph, &elimination);
+        prop_assert!(elimination.fill_edges.is_empty());
+        prop_assert_eq!(elimination.decomposition.width(), chordal_treewidth(&graph));
     }
 
     #[test]
@@ -366,7 +431,7 @@ proptest! {
             .collect();
         let permuted = self::graph(graph.node_count(), &permuted);
 
-        for heuristic in [min_fill, min_degree] {
+        for heuristic in [min_fill, min_degree, mcs_m] {
             let (original, shuffled) = (heuristic(&graph), heuristic(&permuted));
             prop_assert_eq!(&shuffled.order, &original.order);
             prop_assert_eq!(shuffled.decomposition.width(), original.decomposition.width());

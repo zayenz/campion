@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-046"
 key = "mcs-m"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,21 @@ Stage G9 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). M
 
 ## Done when
 
-- [ ] The fill graph of an MCS-M order is chordal and is a minimal triangulation: on small generated graphs, removing any single fill edge leaves a graph that is not chordal.
-- [ ] On chordal input the order adds no fill.
-- [ ] The bag construction accepts the order and the validator accepts the decomposition on generated graphs.
+- [x] The fill graph of an MCS-M order is chordal and is a minimal triangulation: on small generated graphs, removing any single fill edge leaves a graph that is not chordal.
+- [x] On chordal input the order adds no fill.
+- [x] The bag construction accepts the order and the validator accepts the decomposition on generated graphs.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add public mcs_m, which computes an MCS-M minimal elimination order and builds its tree decomposition by reusing EliminationGraph and the shared EliminationRecord bag construction.
+
+Validation:
+
+- cargo fmt --all -- --check passed
+- cargo clippy -D warnings passed (via just rust)
+- cargo test --workspace --locked passed (169 test results ok)
+- RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked passed
