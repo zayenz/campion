@@ -2,8 +2,8 @@
 
 # Tasks: graph
 
-- Total: 89
-- Ready: 17
+- Total: 90
+- Ready: 18
 - Blocked: 16
 - Done: 56
 
@@ -98,3 +98,4 @@
 | [graph-087](tasks/087-add-lowest-common-ancestors-and-tree-isomorphism.md) | Add lowest common ancestors and tree isomorphism | done | — |
 | [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add treewidth lower bounds | ready | graph-041, graph-044 |
 | [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | ready | — |
+| [graph-090](tasks/090-split-the-oracle-and-runner-files-by-problem-group.md) | Split the oracle and runner files by problem group | ready | — |
