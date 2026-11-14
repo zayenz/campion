@@ -24,6 +24,24 @@ Observable success:
   JSON-lines run records.
 - `algorithms.toml` exists, and a test keeps it consistent with the code.
 
+## Second phase (2026-11-14)
+
+Steps 1 to 3 are done. The area stays open as the home of work shared between
+families: the registry rule and its test, shared conventions and documents,
+shared crates such as `campion-random`, the command line and benchmark tools,
+CI, and the release decision. The tasks come from the review recorded in
+[review-2026-11-14.md](../_notes/review-2026-11-14.md). The user settled two
+points on 2026-11-14:
+
+- **Registry.** Every runnable solver has an entry in `algorithms.toml` from
+  the task that makes it runnable, at experimental. Promotion changes the
+  level. `experimental::` placement is for speculative work only.
+- **Shared generator.** The seeded generator that families' instance
+  generators share lives in its own crate, `campion-random`, so that
+  `campion-core` stays vocabulary only.
+
+Bindings stay as the architecture says: Python and C++ at preview.
+
 ## Boundaries and non-goals
 
 This area owns everything shared between families:
@@ -43,8 +61,8 @@ Non-goals:
 - Creating `campion-graph`, which the `graph` area owns, or `campion-proof`
   before a family needs it.
 - A generic `Solver` trait. Family APIs stay concrete, as ADR 0002 decides.
-- Publishing to crates.io or PyPI, a release workflow or macOS CI. Nothing is
-  released yet.
+- Publishing to crates.io or PyPI, a release workflow or macOS CI, until the
+  `release-scope` task records the user's decision.
 - Conan or pkg-config packages.
 
 ## Settled decisions
@@ -90,3 +108,4 @@ Use focused coverage of public behaviour at each boundary:
 - Run `just check`, and `just msrv` when a change may affect the minimum
   supported Rust version.
 - Run `zdev check structure --format json`.
+- For documentation-only tasks, `git diff --check` is sufficient.

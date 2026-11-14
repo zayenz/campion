@@ -2,8 +2,8 @@
 
 # Tasks: structure
 
-- Total: 10
-- Ready: 0
+- Total: 22
+- Ready: 12
 - Blocked: 0
 - Done: 10
 
@@ -19,3 +19,15 @@
 | [structure-008](tasks/008-solve-pbqp-from-python.md) | Solve PBQP from Python | done | structure-007 |
 | [structure-009](tasks/009-solve-pbqp-from-c.md) | Solve PBQP from C++ | done | structure-007 |
 | [structure-010](tasks/010-build-the-prebuilt-c-archive.md) | Build the prebuilt C++ archive | done | structure-009 |
+| [structure-011](tasks/011-bring-agents-md-the-readme-and-the-architecture-in-line-with.md) | Bring AGENTS.md, the README and the architecture in line with the code | ready | — |
+| [structure-012](tasks/012-register-every-runnable-solver-in-algorithms-toml-when-it-la.md) | Register every runnable solver in algorithms.toml when it lands | ready | — |
+| [structure-013](tasks/013-share-one-seeded-generator-in-a-campion-random-crate.md) | Share one seeded generator in a campion-random crate | ready | — |
+| [structure-014](tasks/014-write-down-the-family-api-conventions-and-the-embedding-witn.md) | Write down the family API conventions and the embedding witnesses | ready | — |
+| [structure-015](tasks/015-forbid-unsafe-code-through-workspace-lints.md) | Forbid unsafe code through workspace lints | ready | — |
+| [structure-016](tasks/016-give-each-family-its-own-cli-and-bench-module.md) | Give each family its own CLI and bench module | ready | — |
+| [structure-017](tasks/017-replace-the-generated-gitignore-with-a-short-one.md) | Replace the generated .gitignore with a short one | ready | — |
+| [structure-018](tasks/018-get-ci-green-on-the-current-main.md) | Get CI green on the current main | ready | — |
+| [structure-019](tasks/019-test-that-the-python-stubs-match-the-extension.md) | Test that the Python stubs match the extension | ready | — |
+| [structure-020](tasks/020-test-that-no-instance-reader-panics-on-arbitrary-input.md) | Test that no instance reader panics on arbitrary input | ready | — |
+| [structure-021](tasks/021-record-the-parallelism-policy-in-an-adr.md) | Record the parallelism policy in an ADR | ready | — |
+| [structure-022](tasks/022-decide-the-scope-of-a-first-release.md) | Decide the scope of a first release | ready | — |
