@@ -11,7 +11,7 @@ use std::num::{NonZeroU64, NonZeroUsize};
 use std::str::FromStr;
 
 use super::{Portfolio, PortfolioError, Worker};
-use crate::exact::{Branching, Config, Consistency, Order, Strategy};
+use crate::exact::{Branching, Config, Consistency, Order, RootDac, Strategy};
 use crate::heuristic::{self, Selection};
 
 /// Why a text is not a [`Portfolio`]. A worker's `index` is its position in
@@ -187,8 +187,18 @@ impl Setting {
             .to_owned(),
             Self::Consistency => match config.consistency {
                 Consistency::AcStar => "ac".to_owned(),
-                Consistency::Fdac => "fdac".to_owned(),
-                Consistency::Edac { budget } => format!("edac:{budget}"),
+                Consistency::Fdac { root: RootDac::Once } => "fdac".to_owned(),
+                Consistency::Fdac {
+                    root: RootDac::Alternating,
+                } => "fdac_alt".to_owned(),
+                Consistency::Edac {
+                    budget,
+                    root: RootDac::Once,
+                } => format!("edac:{budget}"),
+                Consistency::Edac {
+                    budget,
+                    root: RootDac::Alternating,
+                } => format!("edac_alt:{budget}"),
             },
             Self::Branching => match config.branching {
                 Branching::Binary => "binary",
@@ -241,9 +251,17 @@ impl Setting {
             Self::Consistency => Config {
                 consistency: match value.split_once(':') {
                     None if value == "ac" => Consistency::AcStar,
-                    None if value == "fdac" => Consistency::Fdac,
+                    None if value == "fdac" => Consistency::Fdac { root: RootDac::Once },
+                    None if value == "fdac_alt" => Consistency::Fdac {
+                        root: RootDac::Alternating,
+                    },
                     Some(("edac", budget)) => Consistency::Edac {
                         budget: budget.parse().ok()?,
+                        root: RootDac::Once,
+                    },
+                    Some(("edac_alt", budget)) => Consistency::Edac {
+                        budget: budget.parse().ok()?,
+                        root: RootDac::Alternating,
                     },
                     _ => return None,
                 },

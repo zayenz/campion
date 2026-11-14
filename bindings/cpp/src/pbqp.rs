@@ -75,6 +75,7 @@ impl From<ffi::ExactConfig> for exact::Config {
         match config {
             ffi::ExactConfig::DfsBab => Self::DFS_BAB,
             ffi::ExactConfig::DfsBabWdegEdac => Self::DFS_BAB_WDEG_EDAC,
+            ffi::ExactConfig::DfsBabWdegEdacAlt => Self::DFS_BAB_WDEG_EDAC_ALT,
         }
     }
 }
@@ -119,6 +120,7 @@ fn run_solver<C: ExactCost>(
         ffi::Config::RnEarlyRatio => Ok(heuristic::solve(instance, Config::RN_EARLY_RATIO)),
         ffi::Config::DfsBab => run_exact_with_limits(instance, exact::Config::DFS_BAB, limits),
         ffi::Config::DfsBabWdegEdac => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC, limits),
+        ffi::Config::DfsBabWdegEdacAlt => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC_ALT, limits),
     }
 }
 
@@ -364,8 +366,8 @@ pub mod ffi {
     /// `Unknown` if the decisions reach an infinite cost, and the statistics
     /// count those decisions as nodes.
     ///
-    /// `DfsBab` and `DfsBabWdegEdac` run without assumptions, warm start or
-    /// callbacks; use `solve_exact` for those.
+    /// `DfsBab`, `DfsBabWdegEdac` and `DfsBabWdegEdacAlt` run without
+    /// assumptions, warm start or callbacks; use `solve_exact` for those.
     ///
     /// Every solver is a preview algorithm whose API may change.
     pub enum Config {
@@ -384,9 +386,11 @@ pub mod ffi {
         /// `pbqp.dfs_bab`.
         DfsBab,
         /// Exact depth-first branch and bound with dom/wdeg ordering and
-        /// EDAC, `pbqp.dfs_bab_wdeg_edac`. The command line and Python run it
-        /// when no algorithm is named.
+        /// EDAC, `pbqp.dfs_bab_wdeg_edac`.
         DfsBabWdegEdac,
+        /// `DfsBabWdegEdac` whose root also propagates in the reverse DAC
+        /// order, `pbqp.dfs_bab_wdeg_edac_alt`.
+        DfsBabWdegEdacAlt,
     }
 
     /// The exact solver that `solve_exact(graph, config, ...)` runs.
@@ -397,9 +401,11 @@ pub mod ffi {
         /// `pbqp.dfs_bab`.
         DfsBab,
         /// Exact depth-first branch and bound with dom/wdeg ordering and
-        /// EDAC, `pbqp.dfs_bab_wdeg_edac`. The command line and Python run it
-        /// when no algorithm is named.
+        /// EDAC, `pbqp.dfs_bab_wdeg_edac`.
         DfsBabWdegEdac,
+        /// `DfsBabWdegEdac` whose root also propagates in the reverse DAC
+        /// order, `pbqp.dfs_bab_wdeg_edac_alt`.
+        DfsBabWdegEdacAlt,
     }
 
     /// Whether an assumption fixes its node's option or forbids it.

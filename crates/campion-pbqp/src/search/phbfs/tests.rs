@@ -7,7 +7,7 @@
 use campion_core::Limits;
 
 use super::*;
-use crate::exact::Branching;
+use crate::exact::{Branching, RootDac};
 use crate::model::NodeId;
 use crate::propagation::{Classes, Stop};
 use crate::search::Settings;
@@ -27,6 +27,7 @@ fn setup() -> Setup {
     Setup {
         branching: Branching::Binary,
         settings: Settings::new(Classes::SEARCH),
+        root_dac: RootDac::Once,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     }

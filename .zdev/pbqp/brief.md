@@ -673,6 +673,10 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     the pairwise track decides
     ([toulbar2-gap.md](background/toulbar2-gap.md) §5). Promoting it is a
     separate task.
+  - **Candidate (pbqp-110):** `pbqp.dfs_bab_wdeg_edac_alt` adds toulbar2's
+    alternating DAC rounds at the root. Its promotion waits for a PAR2 run
+    that meets the load rule in Evaluation; the runs so far were at load
+    540–600 ([toulbar2-gap.md](background/toulbar2-gap.md) §6).
   - The comparison ranks configurations by instances proved, then PAR2 at
     the 60 s limit, each computed per track and averaged with the pairwise
     and compiler tracks weighted equally. Ties go to the configuration with
@@ -834,9 +838,14 @@ checked earlier proposals against sources. The decisions:
     could be proved, which excludes only ChineseChars.
   - DEE=2 (soft neighbourhood substitutability) removes far more than DEE=1
     on ProteinDesign, 2BE6 and cap131, so pbqp-079 should include it.
-  - toulbar2's plain EDAC already removes options beyond Campion's root (27%
-    on 5000194). Its bound is higher on every instance with a nonzero bound
-    except warehouse, so Campion's EDAC fixpoint trails toulbar2's.
+  - toulbar2's plain EDAC removed options beyond Campion's root (27% on
+    5000194), with a higher bound on every instance with a nonzero bound
+    except warehouse. pbqp-110 found the main cause: toulbar2's
+    preprocessing always repeats the root propagation in the reverse and the
+    original DAC order. `pbqp.dfs_bab_wdeg_edac_alt` does the same; its root
+    equals or passes toulbar2's on 6 of the 14 study instances with a
+    nonzero bound and is at most 1.6% below on the rest
+    ([toulbar2-gap.md §6](background/toulbar2-gap.md#6-why-toulbar2s-edac-root-is-stronger-pbqp-110)).
 - **Fusion moves** (Lempitsky et al., TPAMI 2010) need no QPBO here. Restrict
   each node to {aᵢ, bᵢ} with D7 assumptions and run exact search with a node
   cap; this is fusion done as LNS. Two colourings that differ by a register

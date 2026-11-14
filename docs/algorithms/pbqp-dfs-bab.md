@@ -409,3 +409,39 @@ just bench benchmarks/pbqp-gap-luby.toml > target/pbqp-gap-luby.jsonl
 just bench benchmarks/pbqp-mid-luby.toml > target/pbqp-mid-luby.jsonl
 just bench benchmarks/pbqp-compiler-luby.toml > target/pbqp-compiler-luby.jsonl
 ```
+
+## Alternating DAC orders at the root
+
+`exact::Config::DFS_BAB_WDEG_EDAC_ALT` and `DFS_BAB_WDEG_FDAC_ALT`, with the
+ids `pbqp.dfs_bab_wdeg_edac_alt` and `pbqp.dfs_bab_wdeg_fdac_alt` in run
+records, are `pbqp.dfs_bab_wdeg_edac` and `pbqp.dfs_bab_wdeg_fdac` with a
+stronger root (`exact::RootDac::Alternating`). Directional arc consistency
+moves cost toward the earlier node of each edge, so its fixpoint depends on
+the node order. After the root reaches its fixpoint, the solver propagates
+again with the order reversed, then with the original order, and repeats
+these rounds while a round raises the lower bound by more than 0.5%. Every
+order's fixpoint is a valid lower bound, and the search below the root
+keeps the original order on the reparameterised instance.
+
+toulbar2 does the same before every search (`Solver::preprocessing`, which
+calls `WCSP::setDACOrder` with the reversed and the original elimination
+order), and no option turns it off. This is the main reason toulbar2's
+plain-EDAC root is stronger than `pbqp.dfs_bab_wdeg_edac`'s. On the 14
+instances of the persistency study with a nonzero root bound,
+`pbqp.dfs_bab_wdeg_edac_alt`'s root equals or passes toulbar2's on six and
+is at most 1.6% below it on the rest; the rest of the difference comes
+from the order of cost moves within one propagation.
+
+Proof mode logs the extra propagation like any other, so the proof needs
+no new rules. `pbqp.dfs_bab_wdeg_edac_alt` is registered at preview as the
+candidate for the default exact solver; its promotion waits for a timing run
+on a quiet machine. [Its page](pbqp-dfs-bab-wdeg-edac-alt.md) has its
+measured results.
+`pbqp.dfs_bab_wdeg_fdac_alt` is a benchmark id, not a registered algorithm.
+Their gap manifests list the same instances as `benchmarks/pbqp-gap.toml`:
+
+```sh
+just bench benchmarks/pbqp-gap-edac-alt.toml > target/pbqp-gap-edac-alt.jsonl
+just bench benchmarks/pbqp-gap-fdac-alt.toml > target/pbqp-gap-fdac-alt.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml benchmarks/pbqp-gap-fdac-alt.toml
+```

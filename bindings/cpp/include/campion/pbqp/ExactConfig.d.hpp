@@ -17,6 +17,7 @@ namespace capi {
     enum ExactConfig {
       ExactConfig_DfsBab = 0,
       ExactConfig_DfsBabWdegEdac = 1,
+      ExactConfig_DfsBabWdegEdacAlt = 2,
     };
 
     typedef struct ExactConfig_option {union { ExactConfig ok; }; bool is_ok; } ExactConfig_option;
@@ -39,10 +40,14 @@ public:
         DfsBab = 0,
         /**
          * Exact depth-first branch and bound with dom/wdeg ordering and
-         * EDAC, `pbqp.dfs_bab_wdeg_edac`. The command line and Python run it
-         * when no algorithm is named.
+         * EDAC, `pbqp.dfs_bab_wdeg_edac`.
          */
         DfsBabWdegEdac = 1,
+        /**
+         * `DfsBabWdegEdac` whose root also propagates in the reverse DAC
+         * order, `pbqp.dfs_bab_wdeg_edac_alt`.
+         */
+        DfsBabWdegEdacAlt = 2,
     };
 
     ExactConfig(): value(Value::DfsBab) {}

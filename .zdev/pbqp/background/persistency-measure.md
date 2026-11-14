@@ -277,9 +277,16 @@ removes anything there.
    removes options beyond Campion's root: 27.2% on 5000194, 8.2% on 1HZ5 and
    11.1% on warehouse. Its lower bound is above Campion's c₀ on every
    instance with a nonzero bound except warehouse, where both are 328. On
-   grid20x20.f10, for example, the bounds are 19,886 against 18,136. *Inference:* EDAC is order dependent (D16), so Campion's
-   EDAC fixpoint is weaker than toulbar2's on these instances. This is a
-   gap in the existing EDAC, not in DEE.
+   grid20x20.f10, for example, the bounds are 19,886 against 18,136. This
+   is a gap in the root propagation, not in DEE. *Inference, corrected by
+   pbqp-110:* EDAC is order dependent (D16). Campion's single EDAC pass is
+   below toulbar2's first pass on 12 of the 14 instances with a nonzero
+   bound, by 0.04–4.9%, but most of the difference comes from toulbar2's
+   preprocessing, which always propagates the root again in the reverse and
+   then the original DAC order, in rounds. With the same rounds,
+   `pbqp.dfs_bab_wdeg_edac_alt` reaches 19,911 on grid20x20.f10 and removes
+   42.4% of the options of 5000194 against toulbar2's 39.2%
+   ([toulbar2-gap.md §6](toulbar2-gap.md#6-why-toulbar2s-edac-root-is-stronger-pbqp-110)).
 5. Campion reaches its root on ColorSeg only after 83 s, although the root
    propagation takes 0.38 s. On InPainting the root comes after 2.8 s and on
    ChineseChars after 4.2 s. Setup and the RN heuristic dominate on large

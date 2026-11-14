@@ -264,11 +264,12 @@ struct SolveArgs {
 
     /// The algorithm to run, by default `dfs-bab-wdeg-edac`: depth-first
     /// branch and bound with dom/wdeg ordering and EDAC. The branch-and-bound
-    /// solvers, of which the `-rii` ones also run RII during search and
+    /// solvers, of which `dfs-bab-wdeg-edac-alt` also propagates the root in
+    /// the reverse DAC order, the `-rii` ones also run RII during search,
     /// `hbfs-wdeg-edac` searches hybrid best-first and
-    /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule, and brute force prove
-    /// optimality, and the RN heuristics find a solution fast without proving
-    /// it optimal
+    /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule, and brute force
+    /// prove optimality, and the RN heuristics find a solution fast without
+    /// proving it optimal
     #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
     algorithm: PbqpAlgorithm,
 
@@ -835,6 +836,7 @@ enum PbqpAlgorithm {
     DfsBabWdegEdacRii,
     HbfsWdegEdac,
     DfsBabWdegEdacLuby,
+    DfsBabWdegEdacAlt,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1192,6 +1194,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             PbqpAlgorithm::DfsBabWdegEdacRii => Exact::<i64>::DFS_BAB_WDEG_EDAC_RII,
             PbqpAlgorithm::HbfsWdegEdac => Exact::<i64>::HBFS_WDEG_EDAC,
             PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY,
+            PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT,
             _ => Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -1215,6 +1218,9 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         PbqpAlgorithm::HbfsWdegEdac => solve_with_limits(&Exact::<i64>::HBFS_WDEG_EDAC, instance, limits, json),
         PbqpAlgorithm::DfsBabWdegEdacLuby => {
             solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY, instance, limits, json)
+        }
+        PbqpAlgorithm::DfsBabWdegEdacAlt => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT, instance, limits, json)
         }
     }
 }

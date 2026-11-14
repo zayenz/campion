@@ -5,7 +5,7 @@ from typing import ClassVar, Final, Literal, Never, TypeAlias, final
 INF: Final[int]
 
 # `campion.pbqp.solve` runs "dfs_bab_wdeg_edac" when no config is named.
-_ExactConfig: TypeAlias = Literal["dfs_bab", "dfs_bab_wdeg_edac"]
+_ExactConfig: TypeAlias = Literal["dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt"]
 # The OPB model and proof paths of a solve that writes a proof.
 _ProofPaths: TypeAlias = tuple[str | PathLike[str], str | PathLike[str]]
 

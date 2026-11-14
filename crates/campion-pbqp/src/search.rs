@@ -116,7 +116,7 @@ pub use decision::Decision;
 pub(crate) use incumbent::{AtomicCost, Incumbent};
 
 use crate::model::{Instance, NodeId};
-use crate::propagation::{Classes, DEFAULT_EPSILON, Engine, Propagated, PruningTop, Stop};
+use crate::propagation::{Classes, DEFAULT_EPSILON, DacOrder, Engine, Propagated, PruningTop, Stop};
 use crate::working::{CostMove, DecisionId, GraphEdge, Mark, NoObserver, Observer, Reason, WorkerId, WorkingGraph};
 
 // Parallel workers each own a search state (D12).
@@ -427,6 +427,17 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
         }
         Ok(self.run(upper_bound, stop))
+    }
+
+    /// Sets the order along which directional projection moves cost, so
+    /// that the next [`propagate`](Self::propagate) brings the whole graph to
+    /// its fixpoint in that order ([`Engine::set_dac_order`]).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the state's classes do not include directional projection.
+    pub(crate) fn set_dac_order(&mut self, order: DacOrder) {
+        self.engine.set_dac_order(order);
     }
 
     /// Returns a checkpoint of the current point, which a stable or failed

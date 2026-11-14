@@ -36,14 +36,17 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
 
 const fn with_fdac(config: Config) -> Config {
     Config {
-        consistency: Consistency::Fdac,
+        consistency: Consistency::Fdac { root: RootDac::Once },
         ..config
     }
 }
 
 const fn with_edac(config: Config, budget: u64) -> Config {
     Config {
-        consistency: Consistency::Edac { budget },
+        consistency: Consistency::Edac {
+            budget,
+            root: RootDac::Once,
+        },
         ..config
     }
 }
@@ -68,9 +71,10 @@ const fn with_luby(config: Config) -> Config {
 /// search does the work, both modes under FDAC and under EDAC, one of them
 /// with a budget of one repair so that EAC falls back to FDAC during search,
 /// the named configurations, some of them with RII during search, HBFS in
-/// both branching modes, and Luby restarts in both branching modes with a
-/// unit of one failure, so that small instances restart.
-const CONFIGS: [Config; 29] = [
+/// both branching modes, Luby restarts in both branching modes with a
+/// unit of one failure, so that small instances restart, and the alternating
+/// DAC root under DFS and HBFS.
+const CONFIGS: [Config; 32] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -100,6 +104,9 @@ const CONFIGS: [Config; 29] = [
     Config::DFS_BAB_WDEG_EDAC_LUBY,
     with_luby(unseeded(Branching::Binary, Order::WeightedDegree)),
     with_luby(with_edac(unseeded(Branching::DWay, Order::Rule(Selection::Llvm)), 1)),
+    Config::DFS_BAB_WDEG_FDAC_ALT,
+    Config::DFS_BAB_WDEG_EDAC_ALT,
+    with_hbfs(Config::DFS_BAB_WDEG_EDAC_ALT),
 ];
 
 /// The configurations searched by HBFS.
@@ -116,13 +123,16 @@ const WEIGHTED: [Config; 5] = [CONFIGS[8], CONFIGS[9], Config::DFS_BAB_WDEG, CON
 const UNSEEDED: [Config; 2] = [CONFIGS[0], CONFIGS[4]];
 
 /// The configurations that enforce FDAC or EDAC.
-const DIRECTIONAL: [Config; 6] = [
+const DIRECTIONAL: [Config; 9] = [
     CONFIGS[11],
     CONFIGS[12],
     Config::DFS_BAB_FDAC,
     CONFIGS[14],
     CONFIGS[15],
     Config::DFS_BAB_EDAC,
+    Config::DFS_BAB_WDEG_FDAC_ALT,
+    Config::DFS_BAB_WDEG_EDAC_ALT,
+    CONFIGS[31],
 ];
 
 /// Instances of every generator, small enough for brute force.
@@ -469,6 +479,37 @@ fn complete_graph(unary: &[Vec<i64>], matrix: &[i64]) -> Instance<i64> {
     builder.build().unwrap()
 }
 
+/// A 3×3 grid of two-option nodes with Potts edges, numbered row by row, on
+/// which the alternating DAC passes raise the root bound from 25 to the
+/// optimum, 26.
+fn potts_grid() -> Instance<i64> {
+    let unary = [[5, 3], [1, 6], [3, 2], [2, 1], [0, 6], [6, 7], [3, 0], [0, 7], [6, 1]];
+    let edges = [
+        (0, 1, 5),
+        (0, 3, 3),
+        (1, 2, 3),
+        (1, 4, 7),
+        (2, 5, 7),
+        (3, 4, 7),
+        (3, 6, 7),
+        (4, 5, 7),
+        (4, 7, 2),
+        (5, 8, 4),
+        (6, 7, 2),
+        (7, 8, 7),
+    ];
+    let mut builder = Instance::builder();
+    let nodes: Vec<NodeId> = unary
+        .iter()
+        .map(|costs| builder.add_node(costs.to_vec()).unwrap())
+        .collect();
+    for (first, second, differ) in edges {
+        let matrix = builder.add_matrix(2, 2, vec![0, differ, differ, 0]).unwrap();
+        builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
+    }
+    builder.build().unwrap()
+}
+
 /// Draws an assumption on a node and option of the instance.
 fn assumption(instance: &Instance<i64>, (node, option, assign): (Index, Index, bool)) -> Decision {
     let node = NodeId::new(node.index(instance.node_count()));
@@ -703,7 +744,7 @@ proptest! {
     #[test]
     fn root_certificate_checks(instance in instances(|draw| draw)) {
         let finite = finite_assignments(&instance);
-        for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[11], Config::DFS_BAB_FDAC, CONFIGS[14], CONFIGS[15], Config::DFS_BAB_EDAC, Config::HBFS_WDEG_EDAC] {
+        for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[11], Config::DFS_BAB_FDAC, CONFIGS[14], CONFIGS[15], Config::DFS_BAB_EDAC, Config::HBFS_WDEG_EDAC, Config::DFS_BAB_WDEG_FDAC_ALT, Config::DFS_BAB_WDEG_EDAC_ALT, CONFIGS[31]] {
             let certificate = solve_default(&instance, config).certificate;
             let certificate = certificate.expect("an i64 solve without RII or RM has a certificate");
             prop_assert_eq!(certificate.check(&instance), Ok(()));
@@ -758,6 +799,32 @@ fn three_colouring_k4_is_infeasible() {
     for config in CONFIGS {
         let solved = solve_default(&instance, config);
         assert_eq!(solved.report.outcome, Outcome::Infeasible);
+    }
+}
+
+#[test]
+fn the_alternating_root_raises_the_root_bound_on_a_potts_grid() {
+    let instance = potts_grid();
+    // An unseeded solve that stops after the root reports its bound.
+    let root_bound = |config: Config| {
+        let inputs = Inputs {
+            limits: Limits {
+                nodes: Some(1),
+                ..Limits::default()
+            },
+            ..Inputs::default()
+        };
+        let config = Config { seed: None, ..config };
+        solve(&instance, config, &inputs).unwrap().report.outcome.lower_bound()
+    };
+    assert_eq!(root_bound(Config::DFS_BAB_WDEG_EDAC), Some(25));
+    assert_eq!(root_bound(Config::DFS_BAB_WDEG_EDAC_ALT), Some(26));
+    assert_eq!(root_bound(Config::DFS_BAB_WDEG_FDAC), Some(25));
+    assert_eq!(root_bound(Config::DFS_BAB_WDEG_FDAC_ALT), Some(26));
+    assert_eq!(optimum(&instance), Some(26));
+    for config in [Config::DFS_BAB_WDEG_EDAC, Config::DFS_BAB_WDEG_EDAC_ALT] {
+        let outcome = solve_default(&instance, config).report.outcome;
+        assert_eq!(proven_optimum(&instance, &outcome), Some(26));
     }
 }
 
@@ -984,11 +1051,17 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::HBFS_WDEG_EDAC.id(), Some("pbqp.hbfs_wdeg_edac"));
     assert_eq!(Config::DFS_BAB_WDEG_EDAC_LUBY.id(), Some("pbqp.dfs_bab_wdeg_edac_luby"));
     assert_eq!(Config::PHBFS_WDEG_EDAC.id(), Some("pbqp.phbfs_wdeg_edac"));
+    assert_eq!(Config::DFS_BAB_WDEG_FDAC_ALT.id(), Some("pbqp.dfs_bab_wdeg_fdac_alt"));
+    assert_eq!(Config::DFS_BAB_WDEG_EDAC_ALT.id(), Some("pbqp.dfs_bab_wdeg_edac_alt"));
+    assert_eq!(CONFIGS[31].id(), None);
     assert_eq!(CONFIGS[27].id(), None);
     assert_eq!(CONFIGS[11].id(), None);
     assert_eq!(CONFIGS[24].id(), None);
     let other_budget = Config {
-        consistency: Consistency::Edac { budget: 1 },
+        consistency: Consistency::Edac {
+            budget: 1,
+            root: RootDac::Once,
+        },
         ..Config::DFS_BAB
     };
     assert_eq!(other_budget.id(), None);
@@ -1071,6 +1144,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
     let setup = Setup {
         branching: config.branching,
         settings: Settings::new(search_classes(config)),
+        root_dac: root_dac(config.consistency),
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     };

@@ -14,7 +14,7 @@ TINY_FIXTURE = Path(__file__).parents[3] / "crates/campion-pbqp/tests/fixtures/t
 
 FORBIDDEN_COSTS = [(pbqp.INF, np.int64), (math.inf, np.float64)]
 
-EXACT_CONFIGS: list[pbqp.Config] = ["dfs_bab", "dfs_bab_wdeg_edac"]
+EXACT_CONFIGS: list[pbqp.Config] = ["dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt"]
 
 
 def read_graph(path: Path, cost_of: Callable[[str], Any], dtype: Any) -> pbqp.Graph:

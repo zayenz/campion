@@ -101,9 +101,11 @@
 //!   [id](Config::id), and each setting, at most once per worker, changes
 //!   it: `seed` is an RN [id](heuristic::Config::id) or `none`, `strategy` is
 //!   `dfs`, `hbfs`, `phbfs` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
-//!   or `wdeg`, `consistency` is `ac`, `fdac` or `edac:BUDGET`, `branching`
-//!   is `binary` or `dway`, `rii` and `rm` are `on` or `off`, and `threads`
-//!   is the smallest thread count, 1 if left out. For example,
+//!   or `wdeg`, `consistency` is `ac`, `fdac`, `edac:BUDGET`, or `fdac_alt`
+//!   or `edac_alt:BUDGET` for the same with the alternating root passes of
+//!   [`RootDac::Alternating`], `branching` is `binary` or `dway`, `rii` and
+//!   `rm` are `on` or `off`, and `threads` is the smallest thread count, 1
+//!   if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
 //! - **Proofs.** Each worker prunes only with bounds read from the
 //!   incumbent, whose cost never rises. So a worker that exhausts its search,
@@ -188,17 +190,29 @@ mod sealed {
         /// Returns the certificate of the graph's c₀, for a certified cost
         /// type.
         fn root_certificate<Obs>(graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate>;
+
+        /// Returns the cost as an f64, rounded to the nearest for i64, for
+        /// rules that only compare magnitudes.
+        fn to_f64(self) -> f64;
     }
 
     impl Sealed for i64 {
         fn root_certificate<Obs>(graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate> {
             graph.certificate()
         }
+
+        fn to_f64(self) -> f64 {
+            self as f64
+        }
     }
 
     impl Sealed for f64 {
         fn root_certificate<Obs>(_graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate> {
             None
+        }
+
+        fn to_f64(self) -> f64 {
+            self
         }
     }
 }
@@ -275,7 +289,8 @@ pub enum Consistency {
     /// where they collect and raise the lower bound.
     ///
     /// - **Order.** Nodes come in ascending id, toulbar2's default order, so
-    ///   the earlier end of an edge is the node with the lower id.
+    ///   the earlier end of an edge is the node with the lower id. `root`
+    ///   says whether the root also propagates in the reverse order.
     /// - **Created edges.** An edge that RII creates during search takes part
     ///   from its creation, like the edges of the instance, with the same
     ///   order. Nothing is kept per edge, so an edge created at the index of
@@ -291,7 +306,10 @@ pub enum Consistency {
     ///   result is then a weaker state, which keeps AC* and every full
     ///   support except those that only rounding broke. Either way, the same
     ///   inputs give the same result.
-    Fdac,
+    Fdac {
+        /// How the root enforces DAC.
+        root: RootDac,
+    },
     /// EDAC* (Larrosa, de Givry, Heras & Zytnicki 2005): FDAC*, and
     /// existential arc consistency. Every live node has an option of zero
     /// unary cost that has a full support on every incident live edge at
@@ -318,16 +336,58 @@ pub enum Consistency {
     /// - **f64.** Rounding can make repairs that gain nothing. The budget
     ///   ends them, and the result keeps the f64 state described for
     ///   [`Fdac`](Self::Fdac).
+    /// - **Root.** `root` says whether the root also propagates in the
+    ///   reverse DAC order. Each such propagation run has its own budget.
     /// - **toulbar2.** toulbar2's `maxEACIter` of 10,000 counts rounds of its
     ///   whole propagation loop and, once passed, switches to FDAC for the
     ///   rest of the solve. Here repairs are counted, the budget holds per
     ///   run, and existential repairs wait for the FDAC* fixpoint rather
     ///   than coming first in each round, so node counts can differ from
-    ///   toulbar2's.
+    ///   toulbar2's. toulbar2's root also always runs the alternating passes
+    ///   of [`RootDac::Alternating`], which account for most of the
+    ///   difference between its root bound and that of [`RootDac::Once`] on
+    ///   the instances measured. With them the root bound is within about
+    ///   1.6% of toulbar2's, or above it.
     Edac {
         /// The most existential repairs in one propagation run.
         budget: u64,
+        /// How the root enforces DAC.
+        root: RootDac,
     },
+}
+
+/// How the root enforces DAC under [`Consistency::Fdac`] and
+/// [`Consistency::Edac`]. The search below the root always propagates in
+/// ascending order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RootDac {
+    /// The root propagates to its fixpoint once, in ascending order, like any
+    /// other search node.
+    Once,
+    /// After the root reaches its fixpoint, it propagates in rounds: once in
+    /// descending order and once in ascending order again, each time with
+    /// every node queued. Another round follows only while the last one
+    /// raised the root's lower bound c₀ by more than 0.5% of the raised
+    /// value. This is the loop of toulbar2's `Solver::preprocessing` (its
+    /// "Reverse original DAC dual bound" output), which toulbar2 always runs
+    /// and no option turns off.
+    ///
+    /// - **Why it helps.** The cost moves of FDAC and EDAC are not monotone,
+    ///   so their fixpoints depend on the order of the moves (D16). A pass
+    ///   in the reverse order moves cost to where the next ascending pass
+    ///   can collect more of it into c₀. Either order alone gives a weaker
+    ///   bound on the instances measured.
+    /// - **Search.** The rounds end in ascending order, so every search node
+    ///   below keeps the FDAC* or EDAC* closure that order gives.
+    /// - **Cost.** The rounds are propagation runs of the root, not search
+    ///   nodes, so they count no nodes. A round fails the root if it proves
+    ///   that nothing costs less than the upper bound.
+    /// - **Termination.** c₀ never falls and must rise strictly for another
+    ///   round, which ends the rounds on any cost type.
+    /// - **Proofs.** The rounds make the same kinds of moves as any
+    ///   propagation run, and the root's bound and certificate are read
+    ///   after them.
+    Alternating,
 }
 
 /// How the search explores the tree of search nodes.
@@ -493,7 +553,7 @@ impl Config {
     /// ([`Consistency::Fdac`]): `pbqp.dfs_bab_fdac`. It is a benchmark id for
     /// measuring the bound, not a registered algorithm.
     pub const DFS_BAB_FDAC: Self = Self {
-        consistency: Consistency::Fdac,
+        consistency: Consistency::Fdac { root: RootDac::Once },
         ..Self::DFS_BAB
     };
 
@@ -502,7 +562,10 @@ impl Config {
     /// ([`Consistency::Edac`]): `pbqp.dfs_bab_edac`. It is a benchmark id for
     /// measuring the bound, not a registered algorithm.
     pub const DFS_BAB_EDAC: Self = Self {
-        consistency: Consistency::Edac { budget: 10_000 },
+        consistency: Consistency::Edac {
+            budget: 10_000,
+            root: RootDac::Once,
+        },
         ..Self::DFS_BAB
     };
 
@@ -583,10 +646,34 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_FDAC`](Self::DFS_BAB_WDEG_FDAC) with the alternating
+    /// root passes ([`RootDac::Alternating`]): `pbqp.dfs_bab_wdeg_fdac_alt`.
+    /// It is a benchmark id for measuring the root, not a registered
+    /// algorithm.
+    pub const DFS_BAB_WDEG_FDAC_ALT: Self = Self {
+        consistency: Consistency::Fdac {
+            root: RootDac::Alternating,
+        },
+        ..Self::DFS_BAB_WDEG_FDAC
+    };
+
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with the alternating
+    /// root passes ([`RootDac::Alternating`]): `pbqp.dfs_bab_wdeg_edac_alt`.
+    /// It is registered at preview as the candidate to replace
+    /// `pbqp.dfs_bab_wdeg_edac` as the default; the promotion waits for a
+    /// timing run on a quiet machine.
+    pub const DFS_BAB_WDEG_EDAC_ALT: Self = Self {
+        consistency: Consistency::Edac {
+            budget: 10_000,
+            root: RootDac::Alternating,
+        },
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
-    /// `pbqp.dfs_bab` and `pbqp.dfs_bab_wdeg_edac`; the others are
-    /// benchmark ids.
+    /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac` and
+    /// `pbqp.dfs_bab_wdeg_edac_alt`; the others are benchmark ids.
     ///
     /// The benchmark ids follow
     /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_rii][_luby]`, each part naming a
@@ -594,9 +681,10 @@ impl Config {
     /// `hbfs` for [`Strategy::Hbfs`] or `phbfs` for
     /// [`Strategy::ParallelHbfs`], `ORDER` is `ratio`, `max_degree` or
     /// `wdeg`, `CONSISTENCY` is `fdac`, or `edac` with a budget of 10,000
-    /// repairs, `_rii` turns on RII during search, and `_luby` restarts on
-    /// the Luby schedule with a unit of 100 failures.
-    /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
+    /// repairs, each with [`RootDac::Once`], or `fdac_alt` or `edac_alt` for
+    /// the same with [`RootDac::Alternating`], `_rii` turns on RII during
+    /// search, and `_luby` restarts on the Luby schedule with a unit of 100
+    /// failures. Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         Self::NAMED
             .iter()
@@ -616,7 +704,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 14] = [
+    pub(crate) const NAMED: [(Self, &'static str); 16] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -631,6 +719,8 @@ impl Config {
         (Self::HBFS_WDEG_EDAC, "pbqp.hbfs_wdeg_edac"),
         (Self::DFS_BAB_WDEG_EDAC_LUBY, "pbqp.dfs_bab_wdeg_edac_luby"),
         (Self::PHBFS_WDEG_EDAC, "pbqp.phbfs_wdeg_edac"),
+        (Self::DFS_BAB_WDEG_FDAC_ALT, "pbqp.dfs_bab_wdeg_fdac_alt"),
+        (Self::DFS_BAB_WDEG_EDAC_ALT, "pbqp.dfs_bab_wdeg_edac_alt"),
     ];
 }
 
@@ -863,6 +953,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     let setup = Setup {
         branching: config.branching,
         settings: Settings::new(search_classes(config)),
+        root_dac: root_dac(config.consistency),
         stop,
         worker,
     };
@@ -980,10 +1071,19 @@ fn search_classes(config: Config) -> Classes {
     }
     (classes.directional_projection, classes.existential_projection) = match config.consistency {
         Consistency::AcStar => (false, None),
-        Consistency::Fdac => (true, None),
-        Consistency::Edac { budget } => (true, Some(budget)),
+        Consistency::Fdac { .. } => (true, None),
+        Consistency::Edac { budget, .. } => (true, Some(budget)),
     };
     classes
+}
+
+/// Returns how the root of a search under `consistency` enforces DAC, which
+/// is once under AC*, where it has no DAC.
+fn root_dac(consistency: Consistency) -> RootDac {
+    match consistency {
+        Consistency::AcStar => RootDac::Once,
+        Consistency::Fdac { root } | Consistency::Edac { root, .. } => root,
+    }
 }
 
 /// Offers the warm start of `inputs`, if any, to `incumbent`, once per

@@ -53,6 +53,13 @@ maturity = "preview"
 source = "Depth-first branch and bound with EDAC as in toulbar2: de Givry, Heras, Zytnicki and Larrosa, Existential arc consistency: getting closer to full arc consistency in weighted CSPs, 2005; dom/wdeg ordering from Boussemart, Hemery, Lecoutre and Sais, Boosting systematic search by weighting constraints, 2004; last-conflict from Lecoutre, Sais, Tabary and Vidal, Reasoning from last conflict(s) in constraint programming, 2009; seeded by the RN heuristic and using its reductions, written for Campion"
 
 [[algorithm]]
+id = "pbqp.dfs_bab_wdeg_edac_alt"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "preview"
+source = "pbqp.dfs_bab_wdeg_edac with a root that propagates again in the reverse and the original DAC order while a round raises the bound by more than 0.5%, as toulbar2's Solver::preprocessing does; written for Campion"
+
+[[algorithm]]
 id = "graph.kruskal"
 family = "graph"
 module = "campion_graph::spanning"

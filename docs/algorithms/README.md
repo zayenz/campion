@@ -7,6 +7,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 - [PBQP brute-force solver](pbqp-brute-force.md)
 - [PBQP branch and bound with dom/wdeg and EDAC](pbqp-dfs-bab-wdeg-edac.md)
+- [PBQP branch and bound with dom/wdeg, EDAC and an alternating root](pbqp-dfs-bab-wdeg-edac-alt.md)
 - [PBQP depth-first branch and bound](pbqp-dfs-bab.md)
 - [PBQP RN heuristic](pbqp-rn-heuristic.md)
 

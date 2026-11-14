@@ -111,6 +111,7 @@ fn exact_config(config: &str) -> PyResult<exact::Config> {
     match config {
         "dfs_bab" => Ok(exact::Config::DFS_BAB),
         "dfs_bab_wdeg_edac" => Ok(exact::Config::DFS_BAB_WDEG_EDAC),
+        "dfs_bab_wdeg_edac_alt" => Ok(exact::Config::DFS_BAB_WDEG_EDAC_ALT),
         _ => Err(PyValueError::new_err(format!("unknown config: {config:?}"))),
     }
 }

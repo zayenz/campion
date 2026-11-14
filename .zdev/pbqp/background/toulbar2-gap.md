@@ -741,3 +741,208 @@ python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
 python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
 (cd $P/profile && python3 phases.py final.xml && python3 ncsplit.py final.xml)
 ```
+
+## 6. Why toulbar2's EDAC root is stronger (pbqp-110)
+
+**Provenance.** Measured on 14 November 2026 on the same Apple M1 Max,
+campion at `628782f` plus the uncommitted pbqp-110 diff. Root bounds come
+from a scratch build of that diff with an environment hook that prints c₀
+and the live options after the root and exits; the hook was never
+committed. toulbar2 is pytoulbar2 1.4.0.1 (toulbar2 `e5e9fc74`). The
+instances are the 15 of the
+[persistency study](persistency-measure.md) §2 plus cap131 and warehouse,
+from that study's `.cfn` files and with its UB rule: toulbar2 gets
+Campion's root upper bound plus one unit of the `.cfn` precision, so both
+prune with the same incumbent. toulbar2 ran with `DEE = 0`, no variable
+elimination, `LcLevel = 3` (FDAC) or `4` (EDAC), and `SolveFirst()`. The
+one-minute load average was 350–540 throughout. Bounds and option counts do
+not depend on load.
+
+**Question.** The persistency study found toulbar2's plain EDAC root above
+Campion's on every instance with a nonzero bound except warehouse, and
+removing options Campion keeps (27.2% of them on 5000194). Both claim
+EDAC*, so the difference had to be in order or scheduling. The task named
+two suspects: Campion runs existential repairs only after the FDAC fixpoint,
+and its DAC order is plain node id.
+
+### Cause
+
+toulbar2's `Solver::preprocessing` (`tb2solver.cpp`, about lines
+3331–3352) always runs this loop after the first propagation:
+
+```text
+do {
+    previouslb = lb
+    setDACOrder(reversed elimination order); propagate
+    setDACOrder(elimination order);          propagate
+} while (lb > previouslb && 100 * (lb - previouslb) / lb > 0.5)
+```
+
+Each `setDACOrder` queues every cost function again. No option turns the
+loop off; its rounds print `Reverse original DAC dual bound`. FDAC* and
+EDAC* fixpoints depend on the order of the cost moves (D16), and a pass in
+the reverse order leaves cost where the next pass in the original order
+can collect more of it. toulbar2's default elimination order is file
+order, which is Campion's ascending node id, so the DAC order itself is
+not the cause. The study's toulbar2 bounds include the loop.
+
+`exact::RootDac::Alternating` adds the same rounds to Campion's root:
+descending then ascending, while a round raises c₀ by more than 0.5% of
+the raised c₀. The search below the root keeps ascending order. It is
+gated behind two new ids, `pbqp.dfs_bab_wdeg_fdac_alt` and
+`pbqp.dfs_bab_wdeg_edac_alt`.
+
+### Root bounds
+
+Bounds are in the `.cfn` scale, (c₀ + offset) / 10^digits. "First pass" is
+toulbar2's bound before the loop. It is computed from the first `Reverse
+original DAC dual bound` line, whose percentage is of toulbar2's internal
+lower bound (which excludes the costs it shifts out while reading), so it
+is approximate in the last digits. Gaining rounds count the rounds that
+raised the bound, Campion's and toulbar2's alike. Removed % is
+1 − live / options after the root.
+
+| Instance | Options | AC* | FDAC | EDAC | FDAC alt | EDAC alt (gaining rounds) | tb2 FDAC | tb2 EDAC first pass | tb2 EDAC (gaining rounds) | Removed %: EDAC / alt / tb2 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| CELAR6-SUB0 | 640 | 0 | 0 | 0 | 0 | 0 (0) | 0 | 0 | 0 (0) | 7.5 / 7.5 / 8.4 |
+| CELAR6-SUB1 | 616 | 0 | 0 | 0 | 0 | 0 (0) | 0 | 0 | 0 (0) | 0.0 / 0.0 / 0.0 |
+| CELAR7-SUB0 | 666 | 0 | 0 | 0 | 0 | 0 (0) | 0 | 0 | 0 (0) | 0.0 / 0.0 / 0.0 |
+| grid20x20.f10 | 800 | 0 | 18,136 | 18,136 | 19,911 | 19,911 (3) | 19,570 | 19,075.05 | 19,886 (1) | 0.0 / 0.0 / 0.0 |
+| grid40x40.f5 | 3,200 | 0 | 74,409 | 74,409 | 78,555 | 78,555 (2) | 78,801 | 77,383.01 | 79,335 (2) | 0.0 / 0.0 / 0.0 |
+| grid40x40.f15 | 3,200 | 0 | 76,040 | 76,040 | 79,247 | 79,247 (2) | 78,524 | 78,482.27 | 79,247 (1) | 0.0 / 0.0 / 0.0 |
+| 1HZ5.12p.9aa | 588 | 0.347024 | 0.349459 | 0.349789 | 0.350444 | 0.350681 (1) | 0.350649 | 0.350737 | 0.350955 (2) | 50.5 / 53.7 / 54.6 |
+| 1PGB.11p.9aa | 539 | 0.291568 | 0.293546 | 0.294068 | 0.293897 | 0.294682 (1) | 0.294576 | 0.294593 | 0.294926 (2) | 28.9 / 28.9 / 29.1 |
+| 2TRX.11p.8aa | 528 | 0.656382 | 0.658548 | 0.659624 | 0.659056 | 0.659903 (1) | 0.659525 | 0.659892 | 0.659941 (1) | 38.3 / 38.3 / 38.3 |
+| 5000194 | 1,200 | -714.637 | -683.273 | -679.947 | -679.044 | -677.522 (1) | -679.044 | -678.409 | -677.882 (1) | 16.6 / 42.4 / 39.2 |
+| matching3 | 361 | 8.0230 | 8.5875 | 9.0613 | 9.1970 | 9.4075 (4) | 9.1852 | 9.1676 | 9.5427 (6) | 0.0 / 0.0 / 0.0 |
+| ChineseChars (TST_0028) | 10,080 | -29,078.90 | -26,476.54 | -26,263.88 | -26,232.57 | -26,225.50 (2) | -26,229.70 | -26,252.06 | -26,233.26 (1) | 0.0 / 0.0 / 0.0 |
+| InPainting | 57,600 | 0 | 466.887 | 466.887 | 477.024 | 477.024 (1) | 484.591 | 467.312 | 484.591 (3) | 0.0 / 0.0 / 0.0 |
+| 2BE6 | 3,836 | 471,833 | 748,859 | 815,378 | 816,875 | 850,107 (2) | 838,984 | 836,424.34 | 850,345 (2) | 0.0 / 0.0 / 0.0 |
+| ColorSeg | 230,400 | 12,988.43 | 13,086.96 | 13,090.92 | 13,096.35 | 13,096.73 (1) | 13,104.69 | 13,097.32 | 13,104.71 (2) | 0.0 / 0.0 / 0.0 |
+| cap131 | 2,600 | 6,240,697 | 7,455,800 | 7,901,515 | 7,475,072 | 7,911,467 (1) | 7,475,072 | 7,901,509.21 | 7,911,467 (1) | 3.2 / 3.4 / 3.4 |
+| warehouse | 60 | 229 | 317 | 328 | 317 | 328 (0) | 317 | 328 | 328 (0) | 40.0 / 41.7 / 46.7 |
+
+**Findings.**
+
+1. **The alternating rounds are the main cause.** Of the gap between
+   Campion's EDAC root and toulbar2's, the rounds close 42% on ColorSeg,
+   57% on InPainting, 72–88% on 1HZ5, 1PGB, matching3, grid40x40.f5 and
+   2TRX, 99–100% on 2BE6, cap131 and grid40x40.f15, and more than all of it
+   on grid20x20.f10, 5000194 and ChineseChars. With them, Campion's EDAC
+   root equals toulbar2's on cap131, grid40x40.f15 and warehouse, is above
+   it on grid20x20.f10 (19,911 against 19,886), 5000194 and ChineseChars,
+   and is below it by 0.006–0.08% on 2TRX, 2BE6, ColorSeg, 1HZ5 and 1PGB,
+   1.0% on grid40x40.f5, 1.4% on matching3 and 1.6% on InPainting. FDAC alt
+   equals toulbar2's FDAC on cap131 and 5000194.
+2. **Options.** With the rounds Campion removes the same options as
+   toulbar2 on cap131 and 2TRX and more on 5000194 (42.4% against 39.2%).
+   It still keeps a few more on 1HZ5 (53.7% against 54.6% removed), 1PGB,
+   warehouse (41.7% against 46.7%) and CELAR6-SUB0.
+3. **The single pass is also weaker.** The persistency study's inference,
+   that Campion's EDAC fixpoint is weaker than toulbar2's, holds for one
+   pass: Campion's single pass is below toulbar2's first pass on 12 of the
+   14 instances with a nonzero bound, by 0.04% (2TRX) to 4.9%
+   (grid20x20.f10), and level with it on cap131 and warehouse. The rounds
+   absorb most of that difference, because Campion's rounds gain more than
+   toulbar2's. *Inference:* toulbar2 makes
+   existential repairs within each round of its propagation loop, while
+   Campion waits for the FDAC* fixpoint. During planning, a throwaway build
+   that made existential repairs before directional projection lifted the
+   single pass to 19,232 on grid20x20.f10, 0.351222 on 1HZ5, −677.655 on
+   5000194 and 9.355 on matching3, but dropped cap131 from 7,901,515 to
+   7,483,577, about the FDAC level. Combined with the rounds it beat
+   toulbar2 on 8 instances and stayed 4.3% low on cap131 (7,570,209). It is
+   measured and not built: the cap131 loss and a second schedule outweigh
+   the gains.
+4. **The stopping rule is not the rest.** toulbar2's 0.5% is of its
+   internal lower bound, which is far smaller than Campion's c₀ on the
+   shifted instances, so toulbar2 runs more rounds there (three gaining
+   rounds on InPainting against Campion's one). Running Campion's rounds
+   until c₀ stops rising changes little: matching3 9.4075 → 9.4375, 1HZ5
+   0.350681 → 0.350729, 1PGB 0.294682 → 0.294715, 2TRX 0.659903 → 0.659921,
+   grid40x40.f5 78,555 → 78,556, ColorSeg 13,096.73 → 13,096.75 over 11
+   rounds, and nothing on InPainting or 2BE6. The rule stays
+   as toulbar2 writes it, on c₀.
+5. **Cost.** The rounds cost the root's propagation again per order. During
+   planning, instructions retired for the whole process rose 1.6% on cap131
+   (one round), 7% on grid40x40.f5, 14% on 2BE6 (two rounds each) and 15% on
+   matching3 (four rounds).
+
+A different DAC order, such as min-fill or maximum cardinality search, may
+raise the bound further; it is a possible follow-up, not measured here.
+
+### The default decision
+
+The decision is pending. The brief's Evaluation section requires a timing run
+that chooses a default to record the one-minute load average before and
+after, and to be repeated when either exceeds the machine's core count. The
+load stayed far above 10 for days, and the runs below were at 540–600. They
+cannot choose the default, so `pbqp.dfs_bab_wdeg_edac` remains the default.
+`pbqp.dfs_bab_wdeg_edac_alt` is registered at preview as the candidate, and
+the CLI, Python and C++ offer it by name. Its promotion waits for a PAR2 run
+in a window that meets the load rule.
+
+The runs were on 14 November 2026, each track manifest with both ids back to
+back and the order alternating per manifest. Instructions retired come from
+`/usr/bin/time -l` on separate `campion pbqp solve` runs of each instance
+both ids proved, also back to back; they depend little on load.
+
+| Track | Configuration | Proved | PAR2 under load (s) |
+|---|---|---:|---:|
+| Pairwise | `pbqp.dfs_bab_wdeg_edac` | 42/43 | 3.691 |
+| Pairwise | `pbqp.dfs_bab_wdeg_edac_alt` | 42/43 | 3.690 |
+| Compiler | `pbqp.dfs_bab_wdeg_edac` | 25/30 | 20.570 |
+| Compiler | `pbqp.dfs_bab_wdeg_edac_alt` | 25/30 | 20.484 |
+
+The evidence gathered so far:
+
+- Root bound. c₀ never falls in a round. The root table above shows the
+  alternating root at or above the single pass on all 17 instances.
+- Proved set. Both ids prove the same 42 pairwise and 25 compiler
+  instances. Neither proved CELAR6-SUB1 under this load.
+- Cost. On the 67 instances both proved, instructions fell 0.63% (140.31 G
+  to 139.43 G) and nodes fell 0.85% (186,076 to 184,494). The median
+  instance changed by −0.4% and the geometric mean by −5.6%.
+  - Three runs dominate the total and barely change: the largest compiler
+    instance (sqlite, 54.7 G, one node, mostly reading), and regalloc-30-2
+    and regalloc-30-1 (same node counts).
+  - The largest rises are on small instances: +7.0% on isel-64-2, and +4.5%
+    on CELAR7-SUB0 (320 to 362 nodes).
+  - The largest falls are on grids: −84% on grid-9x9-1 (1,053 to 135
+    nodes), −45% on example (915 to 481 nodes) and −44% on grid-8x8-1.
+- PAR2. The two ids differ by less than 0.5% on both tracks, within the
+  noise of this load. The study's selector in `benchmarks/pbqp_study.py`
+  counts a PAR2 margin under 1% as a tie, and ranks `_alt` just after the
+  same consistency without it, so on these figures it would pick
+  `pbqp.dfs_bab_wdeg_edac`.
+
+`pbqp.dfs_bab_wdeg_edac` keeps its id and behaviour. `pbqp.portfolio` keeps
+it as its first worker.
+
+### Reproducing
+
+The scratch scripts are in `target/pbqp-110/`, which is not tracked. The
+root reporter was a throwaway worktree with an environment hook in
+`Dfs::propagate_root`; the persistency study's appendix shows the same
+method.
+
+```sh
+P=target/pbqp-110
+python3 $P/decide.py $P/results/decide     # back-to-back track runs and instructions
+python3 $P/analyse.py                      # proved, PAR2, nodes, instructions
+just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml benchmarks/pbqp-gap-fdac-alt.toml
+```
+
+The cross-check found no mismatch. It reported three UNPROVEN runs, where
+Campion reached the 60 s limit under load: CELAR6-SUB1 under both ids and
+cap131 under `pbqp.dfs_bab_wdeg_fdac_alt`.
+
+The existing ids kept their node counts, and their proofs stayed
+byte-identical. A sweep of the 13 named sequential ids and the one-thread
+portfolio on the 8 gap instances, with a 100,000-node limit, matched on all
+112 records. All 146 proof files written by both binaries were identical.
+VeriPB accepted every proof `benchmarks/proof_check.py` wrote on
+`benchmarks/pbqp-proof.toml`, including all 13 of
+`pbqp.dfs_bab_wdeg_edac_alt`. The only exception was a 600 s timeout under
+load on `hbfs-wdeg-edac` CELAR6-SUB0, whose proof is identical to the base;
+rerun with a 3,600 s limit, VeriPB accepted it in 877 s.

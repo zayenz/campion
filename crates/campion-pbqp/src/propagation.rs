@@ -66,6 +66,7 @@ use campion_core::Cost;
 
 use crate::model::NodeId;
 use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
+pub(crate) use directional_projection::DacOrder;
 use directional_projection::DirectionalProjection;
 use edge_projection::EdgeProjection;
 use existential_projection::ExistentialProjection;
@@ -335,6 +336,26 @@ impl<C: Cost> Engine<C> {
         self.clear();
         self.trusted = (result == Ok(Propagated::Fixpoint)).then(|| graph.history());
         result
+    }
+
+    /// Sets the order along which directional projection moves cost, and
+    /// queues every node for directional projection and as a candidate of
+    /// existential projection, if that runs, so that the next run brings the
+    /// whole graph to its fixpoint in the new order. This is toulbar2's
+    /// `WCSP::setDACOrder`, which propagates every constraint again. A fork
+    /// keeps the order but not the queued work.
+    ///
+    /// # Panics
+    ///
+    /// Panics if directional projection does not run.
+    pub(crate) fn set_dac_order(&mut self, order: DacOrder) {
+        self.directional_projection
+            .as_mut()
+            .expect("only directional projection has a DAC order")
+            .set_order(order);
+        if let Some(existential_projection) = &mut self.existential_projection {
+            existential_projection.queue_every_node();
+        }
     }
 
     /// Returns the edge of the latest edge step of the last run, the failing

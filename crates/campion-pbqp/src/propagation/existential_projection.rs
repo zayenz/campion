@@ -84,6 +84,14 @@ impl ExistentialProjection {
         }
     }
 
+    /// Queues every node as a candidate, in ascending id.
+    pub(super) fn queue_every_node(&mut self) {
+        // `changed` has a place for every node.
+        for index in 0..self.changed.len() {
+            self.candidates.push(index);
+        }
+    }
+
     /// Returns whether the class ran out of budget since the last
     /// [`clear`](Self::clear).
     pub(super) fn is_exhausted(&self) -> bool {

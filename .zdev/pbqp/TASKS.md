@@ -4,8 +4,8 @@
 
 - Total: 114
 - Ready: 15
-- Blocked: 28
-- Done: 71
+- Blocked: 27
+- Done: 72
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -118,8 +118,8 @@
 | [pbqp-107](tasks/107-add-a-hard-pairwise-track-and-a-toulbar2-baseline-on-the-com.md) | Add a hard pairwise track and a toulbar2 baseline on the compiler track | — | ready | — |
 | [pbqp-108](tasks/108-cut-the-per-node-cost-of-edge-projection-and-full-supports.md) | Cut the per-node cost of edge projection and full supports | perf | done | — |
 | [pbqp-109](tasks/109-find-why-veripb-checking-is-slow-on-tuple-encoded-instances.md) | Find why VeriPB checking is slow on tuple-encoded instances | proofs | ready | — |
-| [pbqp-110](tasks/110-explain-why-toulbar2-s-edac-root-is-stronger.md) | Explain why toulbar2's EDAC root is stronger | search | ready | — |
+| [pbqp-110](tasks/110-explain-why-toulbar2-s-edac-root-is-stronger.md) | Explain why toulbar2's EDAC root is stronger | search | done | — |
 | [pbqp-111](tasks/111-remove-the-blanket-dead-code-allowance-on-the-working-state.md) | Remove the blanket dead-code allowance on the working state | — | done | — |
 | [pbqp-112](tasks/112-prune-the-brief-to-decisions-current-state-and-open-question.md) | Prune the brief to decisions, current state and open questions | — | ready | — |
 | [pbqp-113](tasks/113-cut-the-per-node-cost-of-reparametrised-cost-reads-and-suppo.md) | Cut the per-node cost of reparametrised cost reads and support checks | perf | done | pbqp-108 |
-| [pbqp-114](tasks/114-cut-the-per-node-cost-of-full-supports-nc-scans-and-worklist.md) | Cut the per-node cost of full supports, NC scans and worklist pushes | perf | blocked | pbqp-110 |
+| [pbqp-114](tasks/114-cut-the-per-node-cost-of-full-supports-nc-scans-and-worklist.md) | Cut the per-node cost of full supports, NC scans and worklist pushes | perf | ready | pbqp-110 |

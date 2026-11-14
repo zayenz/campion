@@ -492,10 +492,11 @@ fn workers() -> impl Strategy<Value = Worker> {
         Just(Order::Rule(Selection::MaxDegree)),
         Just(Order::WeightedDegree),
     ];
+    let roots = || prop_oneof![Just(RootDac::Once), Just(RootDac::Alternating)];
     let consistencies = prop_oneof![
         Just(Consistency::AcStar),
-        Just(Consistency::Fdac),
-        any::<u64>().prop_map(|budget| Consistency::Edac { budget }),
+        roots().prop_map(|root| Consistency::Fdac { root }),
+        (any::<u64>(), roots()).prop_map(|(budget, root)| Consistency::Edac { budget, root }),
     ];
     let branchings = prop_oneof![Just(Branching::Binary), Just(Branching::DWay)];
     (

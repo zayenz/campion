@@ -53,7 +53,9 @@ OptionLabelCountError = _native.OptionLabelCountError
 CostRangeError = _native.CostRangeError
 TooManyAssignmentsError = _native.TooManyAssignmentsError
 
-Config: TypeAlias = Literal["brute_force", "rn_llvm", "rn_early_llvm", "rn_early_ratio", "dfs_bab", "dfs_bab_wdeg_edac"]
+Config: TypeAlias = Literal[
+    "brute_force", "rn_llvm", "rn_early_llvm", "rn_early_ratio", "dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt"
+]
 Assumption: TypeAlias = Assign | Remove
 CostArray: TypeAlias = npt.NDArray[np.int64] | npt.NDArray[np.float64]
 _StrPath: TypeAlias = str | PathLike[str]
@@ -211,11 +213,12 @@ def solve(
 
     The default, `"dfs_bab_wdeg_edac"`, runs exact depth-first branch and
     bound with dom/wdeg ordering and EDAC, `pbqp.dfs_bab_wdeg_edac`.
-    `"dfs_bab"` runs the same search with LLVM's ordering and AC*,
-    `pbqp.dfs_bab`. A `time_limit` that interrupts either search gives a
-    `Feasible` or `Unknown` result, with the best lower bound it proved; a
-    search that finished keeps its proof. Only these two configs take the
-    incremental arguments:
+    `"dfs_bab_wdeg_edac_alt"` also propagates the root in the reverse DAC
+    order, `pbqp.dfs_bab_wdeg_edac_alt`, and `"dfs_bab"` runs the same search
+    with LLVM's ordering and AC*, `pbqp.dfs_bab`. A `time_limit` that
+    interrupts any of these searches gives a `Feasible` or `Unknown` result,
+    with the best lower bound it proved; a search that finished keeps its
+    proof. Only these three configs take the incremental arguments:
 
     - `assumptions`: `Assign` and `Remove` constraints that hold for the
       whole solve. The result is the best assignment that satisfies them.
@@ -262,7 +265,7 @@ def solve(
     callbacks or with the same file for both. The other configs raise it if
     they get an incremental argument or a proof. Writing a proof raises `OSError` if a file cannot be written.
     """
-    if config in ("dfs_bab", "dfs_bab_wdeg_edac"):
+    if config in ("dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt"):
         files = None if proof is None else (proof.opb, proof.proof)
         return graph.solve_exact(config, time_limit, assumptions, warm_start, on_solution, on_bound, files)
     if assumptions or warm_start is not None or on_solution is not None or on_bound is not None or proof is not None:

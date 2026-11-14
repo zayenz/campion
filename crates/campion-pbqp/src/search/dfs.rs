@@ -52,9 +52,9 @@ use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
 use super::{Checkpoint, Control, Decision, Outcome, SearchState, Settings};
 use crate::certificate::Certificate;
-use crate::exact::{Branching, ExactCost, Solved};
+use crate::exact::{Branching, ExactCost, RootDac, Solved};
 use crate::model::{Assignment, Instance, NodeId};
-use crate::propagation::Stop;
+use crate::propagation::{DacOrder, Stop};
 use crate::working::{GraphEdge, Observer, WorkerId};
 
 /// How the search branches and propagates.
@@ -62,6 +62,9 @@ use crate::working::{GraphEdge, Observer, WorkerId};
 pub(crate) struct Setup {
     pub(crate) branching: Branching,
     pub(crate) settings: Settings,
+    /// How the root enforces DAC, which [`RootDac::Alternating`] allows only
+    /// when `settings` run directional projection.
+    pub(crate) root_dac: RootDac,
     /// When propagation at a search node below the root stops. The root
     /// always propagates to its fixpoint.
     pub(crate) stop: Stop,
@@ -438,8 +441,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Propagates the root to its fixpoint, pruning with `upper_bound`, at
-    /// least the incumbent's bound, and checkpoints it. Returns the root, or
-    /// `None` if a limit or the observer stopped the search first.
+    /// least the incumbent's bound, with the alternating DAC passes if the
+    /// setup asks for them, and checkpoints it. Returns the root, or `None`
+    /// if a limit or the observer stopped the search first.
     ///
     /// Searches that propagate their roots under the same bound reach the
     /// same root, so each can replay the paths of the others.
@@ -450,11 +454,14 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.count_node();
         // The root always reaches its fixpoint, so it can be checkpointed and
         // gives the strongest root bound and certificate.
-        let outcome = match self
+        let mut outcome = self
             .state
             .propagate(upper_bound, Stop::AtFixpoint)
-            .expect("a new state takes any bound")
-        {
+            .expect("a new state takes any bound");
+        if outcome == Outcome::Stable && self.setup.root_dac == RootDac::Alternating {
+            outcome = self.alternate_dac_orders(upper_bound);
+        }
+        let outcome = match outcome {
             Outcome::Stable => RootOutcome::Stable,
             Outcome::Failed { .. } => RootOutcome::Failed,
             Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
@@ -475,6 +482,30 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             checkpoint,
             outcome,
         })
+    }
+
+    /// Propagates the stable root in rounds, each to the fixpoint in
+    /// descending and then in ascending DAC order, while a round raises c₀
+    /// by more than 0.5% of the raised value ([`RootDac::Alternating`]), and
+    /// returns how the last propagation ended. The rounds prune with
+    /// `upper_bound`, as the root's first propagation did.
+    fn alternate_dac_orders(&mut self, upper_bound: C) -> Outcome {
+        loop {
+            let before = self.state.graph().constant();
+            for order in [DacOrder::Descending, DacOrder::Ascending] {
+                self.state.set_dac_order(order);
+                let outcome = self
+                    .state
+                    .propagate(upper_bound, Stop::AtFixpoint)
+                    .expect("the root's cutoff is `upper_bound`");
+                if outcome != Outcome::Stable {
+                    return outcome;
+                }
+            }
+            if !rises_enough(before, self.state.graph().constant()) {
+                return Outcome::Stable;
+            }
+        }
     }
 
     /// Branches on the propagated `root`, offers its leaf or fails, and
@@ -995,6 +1026,13 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let bound = self.reported.map_or(bound, |reported| higher(reported, bound));
         self.view.to_original(bound)
     }
+}
+
+/// Returns whether a round of alternating DAC passes that raised c₀ from
+/// `before` to `after` calls for another: whether c₀ rose by more than 0.5%
+/// of `after`, toulbar2's rule.
+fn rises_enough<C: ExactCost>(before: C, after: C) -> bool {
+    after > before && 200.0 * (after.to_f64() - before.to_f64()) > after.to_f64().abs()
 }
 
 /// Sends `observer` the event `kind` of `worker`. It is not a method of

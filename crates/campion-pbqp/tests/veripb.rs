@@ -316,6 +316,7 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_the_fixtures() {
             ("dfs-bab-wdeg-edac-rii", Config::DFS_BAB_WDEG_EDAC_RII),
             ("hbfs-wdeg-edac", Config::HBFS_WDEG_EDAC),
             ("dfs-bab-wdeg-edac-luby", Config::DFS_BAB_WDEG_EDAC_LUBY),
+            ("dfs-bab-wdeg-edac-alt", Config::DFS_BAB_WDEG_EDAC_ALT),
         ] {
             let free = Inputs::default();
             assert_proof_accepted(

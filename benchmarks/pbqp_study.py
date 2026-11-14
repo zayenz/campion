@@ -27,7 +27,8 @@ result and twice the time limit otherwise. The solver's score averages the two t
 each weighs the same however many instances it holds. It ranks solvers by proved score,
 then by PAR2 score. Under an equal proved score, a PAR2 score less than 1% above the best counts
 as a tie, and a tie goes to the solver with fewer non-default features: consistency first
-(AC* before FDAC before EDAC), then RII (off before on), then ordering (LLVM's rule
+(AC* before FDAC before EDAC, each before its variant with the alternating DAC root), then RII
+(off before on), then ordering (LLVM's rule
 before the others, which rank alike). Among tied solvers with equal features, the lower
 PAR2 score wins. It prints Markdown tables and writes the figures as JSON, to
 OUT/summary.json unless given --save.
@@ -55,7 +56,7 @@ SOLVER_LINE = re.compile(r'^solver = "[^"]*"$', re.MULTILINE)
 CONTRADICTION_EXIT = 3
 # Less than this fraction above the best PAR2 score, solvers with the same proved score tie.
 TIE_MARGIN = 0.01
-CONSISTENCIES = ["", "fdac", "edac"]
+CONSISTENCIES = ["", "fdac", "fdac_alt", "edac", "edac_alt"]
 
 
 def main() -> int:
@@ -200,8 +201,11 @@ def track_result(records: list[dict[str, Any]]) -> TrackResult:
 def features(solver: str) -> tuple[int, int, int]:
     """Returns the non-default features of a `pbqp.dfs_bab[_ORDER][_CONSISTENCY][_rii]` id as a key that
     sorts fewer features first: the consistency's rank, whether RII is on, whether the ordering is not
-    LLVM's rule. The other orderings rank alike."""
-    match = re.fullmatch(r"pbqp\.dfs_bab(?:_(ratio|max_degree|wdeg))?(?:_(fdac|edac))?(_rii)?", solver)
+    LLVM's rule. The other orderings rank alike. A consistency with the alternating DAC root (`_alt`)
+    ranks just after the same consistency without it."""
+    match = re.fullmatch(
+        r"pbqp\.dfs_bab(?:_(ratio|max_degree|wdeg))?(?:_(fdac|edac|fdac_alt|edac_alt))?(_rii)?", solver
+    )
     if match is None:
         raise SystemExit(f"{solver} is not an id of the form pbqp.dfs_bab[_ORDER][_CONSISTENCY][_rii]")
     ordering, consistency, rii = match.groups()

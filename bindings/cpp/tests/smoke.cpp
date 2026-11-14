@@ -213,6 +213,10 @@ void exact_solve_takes_a_configuration() {
                .err() == SolveError::InvalidTimeLimit);
 
     expect(value_of(pbqp::solve(*graph, Config::DfsBabWdegEdac, std::nullopt))->cost() == 1.75);
+    expect(value_of(pbqp::solve(*graph, Config::DfsBabWdegEdacAlt, std::nullopt))->cost() == 1.75);
+    expect(value_of(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdacAlt, std::nullopt, {}, std::nullopt,
+                                      record_solution, record_bound))
+               ->status() == Status::Optimal);
 }
 
 template <typename Cost> void forbidden_cost_excludes_an_option_pair() {
