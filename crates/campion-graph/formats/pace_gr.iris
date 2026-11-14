@@ -1,0 +1,15 @@
+# The graph layout of the PACE treewidth challenge, a `.gr` file: a
+# `p tw NODES EDGES` line, then one `FIRST SECOND` line per edge.
+#
+# The problem is any word, so that the same spec reads the PACE vertex cover
+# files, whose line says `p td`. Ids are 1-based, and the limits and the
+# open-ended edges are those of edge.iris.
+format pace-gr
+
+comment "c"
+
+line "p {problem:word} {node_count:0..268435456} {edge_count:0..2147483647}"
+
+repeat until eof {
+  line "{first:1..node_count} {second:1..node_count}"
+}

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-045"
 key = "pace-format"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,19 @@ Stage G9 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). A
 
 ## Done when
 
-- [ ] `.gr` and `.td` files round-trip through reader and writer, and a malformed file gives an error naming its line.
-- [ ] `campion graph tree-decomposition` gives the same width on a `.gr` file as on the same graph in `p edge`, and its `.td` output, read back, passes the validator.
-- [ ] Small committed `.gr` and `.td` fixtures are read correctly.
+- [x] `.gr` and `.td` files round-trip through reader and writer, and a malformed file gives an error naming its line.
+- [x] `campion graph tree-decomposition` gives the same width on a `.gr` file as on the same graph in `p edge`, and its `.td` output, read back, passes the validator.
+- [x] Small committed `.gr` and `.td` fixtures are read correctly.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Read and write PACE .gr graphs and .td tree decompositions with Iris-specified readers, hand-written writers and line-numbered errors; campion graph tree-decomposition accepts .gr input and writes --td output
+
+Validation:
+
+- just rust passed (rustfmt, Clippy -D warnings, workspace tests and doctests, rustdoc -D warnings)
+- Independent verification passed against snapshot Wc459910b9734f1ba

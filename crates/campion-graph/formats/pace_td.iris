@@ -1,0 +1,25 @@
+# The tree decomposition layout of the PACE treewidth challenge, a `.td` file:
+# an `s td BAGS LARGEST NODES` line, where LARGEST is the size of the largest
+# bag, then one `b BAG NODE...` line per bag, then one `FIRST SECOND` line per
+# edge of the tree.
+#
+# Ids are 1-based for bags and graph nodes alike, and the limits are those of
+# edge.iris. Iris skips line ends, but a bag may be empty, so campion-graph ends
+# each `b` line with ` ~` before it reads. It checks that each bag has one line
+# and that some bag has the largest size.
+format pace-td
+
+comment "c"
+
+line "s td {bag_count:0..268435456} {largest_bag:0..268435456} {node_count:0..268435456}"
+
+repeat bag_count {
+  expect "b"
+  bag: 1..bag_count
+  list members: 1..node_count until "~"
+  check size(members) <= largest_bag "the bag is larger than the s line allows"
+}
+
+repeat until eof {
+  line "{first:1..bag_count} {second:1..bag_count}"
+}

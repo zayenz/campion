@@ -19,14 +19,15 @@
 //!
 //! # Graph layouts
 //!
-//! [`read_graph`] reads an undirected graph from a `p edge` file or from the
-//! layouts that public graph collections use. Content decides first, and the
-//! file's suffix, as the runner passes it, decides otherwise, because a METIS
-//! file and an edge list can look alike:
+//! [`read_graph`] reads an undirected graph from a `p edge` file, a PACE `.gr`
+//! file or the layouts that public graph collections use. Content decides first,
+//! and the file's suffix, as the runner passes it, decides otherwise, because a
+//! METIS file and an edge list can look alike:
 //!
 //! | The file                                | Its layout              |
 //! |-----------------------------------------|-------------------------|
-//! | has a `p` line before any other data    | DIMACS, by [`edge`]     |
+//! | has a `p tw` or `p td` line first       | PACE, by [`pace_gr`]    |
+//! | has another `p` line first              | DIMACS, by [`edge`]     |
 //! | starts with a `%%MatrixMarket` banner   | [`matrix_market`]       |
 //! | ends in `.txt`, `.edges`, `.el`, `.tsv` | [`edge_list`]           |
 //! | ends in `.graph` or `.metis`            | [`metis`]               |
@@ -63,6 +64,8 @@ pub mod matrix_market;
 pub mod max;
 pub mod metis;
 pub mod min;
+pub mod pace_gr;
+pub mod pace_td;
 pub mod sp;
 
 /// The bytes that separate tokens in Iris.
@@ -119,11 +122,11 @@ pub fn read(input: &[u8]) -> Result<Instance, ReadError> {
 /// ignored.
 pub fn read_graph(suffix: &str, input: &[u8]) -> Result<Graph, ReadError> {
     let text = String::from_utf8_lossy(input);
-    let has_problem_line = data_lines(&text, &DIMACS_COMMENTS)
-        .next()
-        .is_some_and(|(_, line)| problem_of(line).is_some());
-    if has_problem_line {
-        return Ok(edge::read(input)?.graph);
+    let first_line = data_lines(&text, &DIMACS_COMMENTS).next();
+    match first_line.and_then(|(_, line)| problem_of(line)) {
+        Some("tw" | "td") => return pace_gr::read(input),
+        Some(_) => return Ok(edge::read(input)?.graph),
+        None => {}
     }
     if input.starts_with(MATRIX_MARKET_BANNER) {
         return matrix_market::read(input);

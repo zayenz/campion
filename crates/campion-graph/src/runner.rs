@@ -13,12 +13,12 @@
 //!
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
-//! [`GreedyColouring`], [`EdgeIterator`], [`MaximumCardinalitySearch`] and
-//! [`GreedyElimination`], `p asn` for
+//! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
 //! [`MinimumArborescence`]. The runner still needs an
-//! extension to exist, so generated instances use `.dimacs`. [`EdgeIterator`] also
-//! reads edge lists, Matrix Market and METIS files, choosing the layout by the
+//! extension to exist, so generated instances use `.dimacs`. [`EdgeIterator`] and
+//! [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge lists, Matrix Market
+//! and METIS files, choosing the layout by the
 //! [table](crate::formats#graph-layouts) of [`read_graph`](crate::formats::read_graph),
 //! which goes by the extension where the content does not decide. Each certificate is the
 //! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`],
@@ -659,7 +659,8 @@ impl Adapter for MaximumCardinalitySearch {
     }
 }
 
-/// Runs a greedy elimination heuristic of [`tree_decomposition`] on `p edge` files, and
+/// Runs a greedy elimination heuristic of [`tree_decomposition`] on the graph layouts that
+/// [`formats::read_graph`] reads, such as `p edge` and PACE `.gr` files, and
 /// [`degeneracy::core_decomposition`] for a lower bound on the treewidth. Each heuristic
 /// has its own id. Finding the degeneracy counts towards the solve's time.
 #[derive(Debug, Clone, Copy, Default)]
@@ -669,6 +670,16 @@ pub enum GreedyElimination {
     MinFill,
     /// Runs [`tree_decomposition::min_degree`], with the id `graph.min_degree`.
     MinDegree,
+}
+
+impl GreedyElimination {
+    /// Runs the heuristic on `graph`, as [`solve`](Adapter::solve) does.
+    pub fn eliminate(self, graph: &Graph) -> tree_decomposition::Elimination {
+        match self {
+            Self::MinFill => tree_decomposition::min_fill(graph),
+            Self::MinDegree => tree_decomposition::min_degree(graph),
+        }
+    }
 }
 
 impl Adapter for GreedyElimination {
@@ -683,8 +694,8 @@ impl Adapter for GreedyElimination {
         })
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
-        Ok(edge::read(bytes)?.graph)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
     }
 
     fn digits(&self, _instance: &Graph) -> u32 {
@@ -693,10 +704,7 @@ impl Adapter for GreedyElimination {
 
     fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
         let start = Instant::now();
-        let elimination = match self {
-            Self::MinFill => tree_decomposition::min_fill(graph),
-            Self::MinDegree => tree_decomposition::min_degree(graph),
-        };
+        let elimination = self.eliminate(graph);
         let degeneracy = degeneracy::core_decomposition(graph).degeneracy;
         let elapsed = start.elapsed();
 

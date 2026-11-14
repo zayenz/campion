@@ -101,10 +101,12 @@ cost: 2
 assignment: 0 1 2 3
 ```
 
-`campion graph tree-decomposition` reads a DIMACS `p edge` file, which may be compressed
-as `.gz`, `.xz` or `.zst`, and ignores each edge's weight, so an infinite weight is an edge
-like any other. The file needs an extension, but any extension will do. `--algorithm`
-chooses `min-fill`, the default, or `min-degree`. The `cost` line is the width. The
+`campion graph tree-decomposition` reads a DIMACS `p edge` file or a PACE `.gr` file,
+which may be compressed as `.gz`, `.xz` or `.zst`, and ignores each edge's weight, so an
+infinite weight is an edge like any other. The `p` line decides between them, so the file
+needs an extension, but any extension will do. It also reads edge lists, Matrix Market
+and METIS files, as `campion graph triangles` does. `--algorithm` chooses `min-fill`, the
+default, or `min-degree`. The `cost` line is the width. The
 `assignment` line gives the elimination order, with nodes counted from zero, from which
 the bags follow. Here nodes 0, 1 and 3 form a triangle through a parallel edge, and node 2
 has only a self-loop.
@@ -114,7 +116,35 @@ degeneracy as the lower bound, or `Optimal` when the width meets it, as here. A 
 decomposition always exists, so it never reports infeasible. `--json` prints the run
 record instead of the summary, and `--help` lists the exit codes. An instance that cannot
 be read prints an error and exits with code 1. `statistics.nodes` is zero, because it does
-not search. PACE tree decomposition files are later work.
+not search.
+
+`--td FILE` also writes the tree decomposition to `FILE` in the PACE `.td` format, with
+nodes and bags counted from one. The command finds the decomposition again to write it,
+and a file it cannot write prints an error and exits with code 1 before it solves.
+
+## PACE files
+
+`campion_graph::formats::pace_gr` reads and writes the graphs of the PACE treewidth
+challenge: a `p tw NODES EDGES` line and one `FIRST SECOND` line per edge, with nodes
+counted from one. Its reader does not check the problem on the `p` line, so it also reads
+the PACE vertex cover graphs, whose line says `p td`, and `formats::read_graph` sends
+both to it. `formats::pace_td` reads and writes `.td` files: an `s td BAGS LARGEST NODES`
+line, one `b BAG NODE...` line per bag and one `FIRST SECOND` line per tree edge, as a
+`GraphDecomposition` of the node count and a `TreeDecomposition`. Its reader checks the
+layout, a line for every bag and a largest bag of the declared size, and leaves the
+rest to `check_tree_decomposition`, so a decomposition from another tool can be checked
+against its graph:
+
+```rust
+use campion_graph::formats::{pace_gr, pace_td};
+use campion_graph::tree_decomposition::Instance;
+
+let graph = pace_gr::read(b"p tw 3 2\n1 2\n2 3\n")?;
+let read = pace_td::read(b"s td 2 2 3\nb 1 1 2\nb 2 2 3\n1 2\n")?;
+assert_eq!(Instance::new(&graph).check_tree_decomposition(&read.decomposition), Ok(()));
+```
+
+A malformed file is a `ReadError` naming its line.
 
 ## Rust
 

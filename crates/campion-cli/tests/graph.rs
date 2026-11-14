@@ -5,9 +5,12 @@
 //! `campion graph colouring`, `campion graph triangles`, `campion graph chordal` and
 //! `campion graph tree-decomposition` on instance files.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use campion_graph::formats::{pace_gr, pace_td};
+use campion_graph::tree_decomposition::Instance;
 use serde_json::{Value, json};
 
 const ERROR_EXIT: i32 = 1;
@@ -827,6 +830,55 @@ fn a_tree_decomposition_algorithm_option_selects_each_heuristic() {
         assert_eq!(record["status"], "optimal");
         assert_eq!(record["solution"], json!({ "cost": 2, "certificate": order }));
     }
+}
+
+#[test]
+fn tree_decomposition_gives_a_pace_graph_the_width_of_its_dimacs_twin() {
+    for algorithm in ["min-fill", "min-degree"] {
+        let options = ["--algorithm", algorithm, "--json"];
+        let pace = tree_decomposition(&fixture("../campion-graph/tests/fixtures/tiny.gr"), &options);
+        let dimacs = tree_decomposition(&cut_graph(), &options);
+
+        assert_eq!(pace.status.code(), Some(0), "{algorithm}");
+        let pace: Value = serde_json::from_slice(&pace.stdout).unwrap();
+        let dimacs: Value = serde_json::from_slice(&dimacs.stdout).unwrap();
+        assert_eq!(pace["solution"]["cost"], 2, "{algorithm}");
+        assert_eq!(pace["solution"], dimacs["solution"], "{algorithm}");
+    }
+}
+
+#[test]
+fn a_written_tree_decomposition_reads_back_valid_and_as_wide_as_reported() {
+    let instance = fixture("../campion-graph/tests/fixtures/tiny.gr");
+    let graph = pace_gr::read(&fs::read(&instance).unwrap()).unwrap();
+    for algorithm in ["min-fill", "min-degree"] {
+        let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tiny-{algorithm}.td"));
+        let options = ["--algorithm", algorithm, "--td", output.to_str().unwrap()];
+
+        let run = tree_decomposition(&instance, &options);
+
+        assert_eq!(run.status.code(), Some(0), "{algorithm}");
+        assert!(text(&run.stdout).contains("cost: 2\n"), "{algorithm}");
+        let read = pace_td::read(&fs::read(&output).unwrap()).unwrap();
+        assert_eq!(read.node_count, 8);
+        assert_eq!(read.decomposition.width(), 2);
+        assert_eq!(
+            Instance::new(&graph).check_tree_decomposition(&read.decomposition),
+            Ok(())
+        );
+    }
+}
+
+#[test]
+fn tree_decomposition_reports_a_td_file_it_cannot_write() {
+    let missing = Path::new(env!("CARGO_TARGET_TMPDIR")).join("missing/tiny.td");
+
+    let output = tree_decomposition(&tiny(), &["--td", missing.to_str().unwrap()]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot write"), "{error}");
+    assert!(output.stdout.is_empty());
 }
 
 #[test]

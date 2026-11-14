@@ -18,6 +18,7 @@ use campion_clustering::runner::{BruteForce as KMeansBruteForce, KMeansCertifica
 use campion_core::{Limits, Status};
 use campion_flow::runner::{NetworkSimplex, Ssp};
 use campion_graph::degree::{self, AssortativityError};
+use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
     HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
@@ -428,14 +429,21 @@ struct ColouringArgs {
 
 #[derive(Args)]
 struct TreeDecompositionArgs {
-    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
-    /// weights are ignored
+    /// The graph file, which may be compressed as `.gz`, `.xz` or `.zst`. A `p tw` or
+    /// `p td` line makes it PACE `.gr`, another `p` line DIMACS `p edge` and a
+    /// `%%MatrixMarket` banner Matrix Market. Otherwise the extension decides: `.txt`,
+    /// `.edges`, `.el` and `.tsv` are edge lists, `.graph` and `.metis` METIS and `.mtx`
+    /// Matrix Market. Its weights are ignored
     instance: PathBuf,
 
     /// The heuristic to run. Min-fill adds no fill on a chordal graph, so its width is
     /// the treewidth there
     #[arg(long, value_enum, default_value_t = TreeDecompositionAlgorithm::MinFill)]
     algorithm: TreeDecompositionAlgorithm,
+
+    /// Also write the tree decomposition to this file, in the PACE `.td` format
+    #[arg(long, value_name = "FILE")]
+    td: Option<PathBuf>,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]
@@ -842,7 +850,16 @@ fn main() -> ExitCode {
                 TreeDecompositionAlgorithm::MinFill => GreedyElimination::MinFill,
                 TreeDecompositionAlgorithm::MinDegree => GreedyElimination::MinDegree,
             };
-            solve(&heuristic, &args.instance, args.json)
+            let written = args.td.as_ref().map_or(Ok(()), |output| {
+                write_tree_decomposition(heuristic, &args.instance, output)
+            });
+            match written {
+                Ok(()) => solve(&heuristic, &args.instance, args.json),
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::from(ERROR_EXIT)
+                }
+            }
         }
         Family::PathSearch {
             command: PathSearchCommand::ShortestPaths(args),
@@ -1033,6 +1050,19 @@ where
         print_summary(&record);
     }
     exit_code(record.status)
+}
+
+/// Reads `instance` as `heuristic` does, and writes the tree decomposition that
+/// `heuristic` finds to `output` in the PACE `.td` format.
+fn write_tree_decomposition(heuristic: GreedyElimination, instance: &Path, output: &Path) -> Result<(), String> {
+    let graph = read(&heuristic, instance).map_err(|error| error.to_string())?;
+    let file = GraphDecomposition {
+        node_count: graph.node_count(),
+        decomposition: heuristic.eliminate(&graph).decomposition,
+    };
+    let mut bytes = Vec::new();
+    pace_td::write(&file, &mut bytes).expect("writing to memory cannot fail");
+    fs::write(output, bytes).map_err(|error| format!("cannot write {}: {error}", output.display()))
 }
 
 /// Reads `instance` with `i64` costs, as `solve` does, and writes it to
