@@ -15,6 +15,7 @@ campion-clustering = { path = "../campion-clustering", features = ["generators",
 campion-core = { path = "../campion-core" }
 campion-flow = { path = "../campion-flow", features = ["generators", "runner"] }
 campion-graph = { path = "../campion-graph", features = ["generators", "runner"] }
+campion-network = { path = "../campion-network", features = ["runner"] }
 campion-path-search = { path = "../campion-path-search", features = ["runner"] }
 campion-pbqp = { path = "../campion-pbqp", features = ["generators", "runner"] }
 campion-project-scheduling = { path = "../campion-project-scheduling", features = ["generators", "runner"] }

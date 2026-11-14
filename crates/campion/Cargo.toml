@@ -14,6 +14,7 @@ clique = ["dep:campion-clique", "graph"]
 clustering = ["dep:campion-clustering"]
 flow = ["dep:campion-flow", "graph"]
 graph = ["dep:campion-graph"]
+network = ["dep:campion-network", "graph"]
 path-search = ["dep:campion-path-search", "graph"]
 pbqp = ["dep:campion-pbqp"]
 project-scheduling = ["dep:campion-project-scheduling"]
@@ -24,19 +25,21 @@ campion-clique = { path = "../campion-clique", optional = true }
 campion-clustering = { path = "../campion-clustering", optional = true }
 campion-flow = { path = "../campion-flow", optional = true }
 campion-graph = { path = "../campion-graph", optional = true }
+campion-network = { path = "../campion-network", optional = true }
 campion-path-search = { path = "../campion-path-search", optional = true }
 campion-pbqp = { path = "../campion-pbqp", optional = true }
 campion-project-scheduling = { path = "../campion-project-scheduling", optional = true }
 campion-stable-matching = { path = "../campion-stable-matching", optional = true }
 
 [dev-dependencies]
-# Turns on `clique`, `clustering`, `flow`, `project-scheduling` and `stable-matching` for
-# every test run, so that `just rust` covers them.
-campion = { path = ".", features = ["clique", "clustering", "flow", "project-scheduling", "stable-matching"] }
+# Turns on `clique`, `clustering`, `flow`, `network`, `project-scheduling` and
+# `stable-matching` for every test run, so that `just rust` covers them.
+campion = { path = ".", features = ["clique", "clustering", "flow", "network", "project-scheduling", "stable-matching"] }
 campion-clique = { path = "../campion-clique" }
 campion-clustering = { path = "../campion-clustering", default-features = false }
 campion-flow = { path = "../campion-flow" }
 campion-graph = { path = "../campion-graph", default-features = false }
+campion-network = { path = "../campion-network" }
 campion-path-search = { path = "../campion-path-search" }
 campion-pbqp = { path = "../campion-pbqp", default-features = false }
 campion-stable-matching = { path = "../campion-stable-matching", default-features = false }

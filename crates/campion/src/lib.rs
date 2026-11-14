@@ -1,8 +1,8 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
 //! `pbqp`, `graph`, `path-search`, `flow` and `stable-matching` are default features.
-//! `clique`, `clustering` and `project-scheduling` are off by default until their algorithms
-//! reach preview.
+//! `clique`, `clustering`, `network` and `project-scheduling` are off by default until their
+//! algorithms reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -50,6 +50,20 @@ pub use campion_graph as graph;
 /// ```
 #[cfg(feature = "path-search")]
 pub use campion_path_search as path_search;
+
+/// Network analysis on `campion-graph` graphs, from `campion-network`.
+///
+/// ```
+/// use campion::graph::{Graph, SimpleGraph};
+/// use campion::network::diameter;
+///
+/// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
+///
+/// assert_eq!(diameter::solve(&SimpleGraph::new(&path))?.length, 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "network")]
+pub use campion_network as network;
 
 /// Maximum clique, maximum independent set and minimum vertex cover on `campion-graph`
 /// graphs, from `campion-clique`.

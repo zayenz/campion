@@ -1,0 +1,8 @@
+# A six-cycle 0-1-2-3-4-5 with a pendant node 6 on node 4.
+0 1
+1 2
+2 3
+3 4
+4 5
+5 0
+4 6

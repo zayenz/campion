@@ -5,8 +5,8 @@ use std::ops::ControlFlow;
 use std::thread;
 
 use campion_graph::{
-    ArcId, Components, DfsEvent, Digraph, EdgeId, Graph, NodeId, Parent, Sides, SidesError, bfs, components, dfs,
-    dfs_visit, directed_bfs, directed_dfs, directed_dfs_visit, two_colour,
+    ArcId, BfsWorkspace, Components, DfsEvent, Digraph, EdgeId, Graph, NodeId, Parent, Sides, SidesError, SimpleGraph,
+    bfs, components, dfs, dfs_visit, directed_bfs, directed_dfs, directed_dfs_visit, two_colour,
 };
 use campion_testkit::property_config;
 use proptest::prelude::*;
@@ -550,11 +550,24 @@ proptest! {
     fn graph_searches_agree_with_the_edge_list((node_count, sources, targets) in edge_arrays()) {
         let graph = Graph::from_edges(node_count, &sources, &targets).unwrap();
         let edges = both_directions(&sources, &targets);
+        let simple = SimpleGraph::new(&graph);
+        let mut workspace = BfsWorkspace::new();
 
         for source in 0..node_count {
             let breadth = bfs(&graph, node(source));
             prop_assert_eq!(&breadth.levels, &distances(node_count, &edges, source));
             check_parents(&sources, &targets, &breadth.parents)?;
+
+            // One workspace serves every source, and agrees with `bfs` on the simple graph.
+            workspace.search(&simple, node(source));
+            let reached: BTreeSet<NodeId> = workspace.order().iter().copied().collect();
+            prop_assert_eq!(reached, breadth.order.iter().copied().collect::<BTreeSet<_>>());
+            for index in 0..node_count {
+                prop_assert_eq!(workspace.level(node(index)), breadth.levels[index as usize]);
+                let parent_level = workspace.parent(node(index)).and_then(|parent| workspace.level(parent));
+                let expected = breadth.levels[index as usize].filter(|&level| level > 0).map(|level| level - 1);
+                prop_assert_eq!(parent_level, expected);
+            }
 
             let mut order = Vec::new();
             recursive_order(&edges, source, &mut order);

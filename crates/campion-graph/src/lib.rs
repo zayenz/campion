@@ -28,7 +28,8 @@
 //! [`bfs`] and [`dfs`] search a [`Graph`], and [`directed_bfs`] and
 //! [`directed_dfs`] search a [`Digraph`] along its out-arcs. [`dfs_visit`] and
 //! [`directed_dfs_visit`] report each step of a depth-first search as a
-//! [`DfsEvent`], and stop when asked. [`components`]
+//! [`DfsEvent`], and stop when asked. [`BfsWorkspace`] repeats breadth-first
+//! searches of a [`SimpleGraph`] without allocating. [`components`]
 //! labels connected components, and [`two_colour`] returns [`Sides`] or an
 //! [`OddCycle`]:
 //!
@@ -471,7 +472,7 @@ pub use ratio::Ratio;
 pub use rollback_union_find::{Mark, RollbackUnionFind};
 pub use simple::{SimpleDigraph, SimpleGraph};
 pub use traversal::{
-    Bfs, Components, Dfs, DfsEvent, Parent, bfs, components, dfs, dfs_visit, directed_bfs, directed_dfs,
+    Bfs, BfsWorkspace, Components, Dfs, DfsEvent, Parent, bfs, components, dfs, dfs_visit, directed_bfs, directed_dfs,
     directed_dfs_visit,
 };
 pub use union_find::UnionFind;

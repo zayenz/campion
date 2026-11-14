@@ -54,7 +54,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
 | `campion-flow` | family | Minimum-cost flow, transportation and b-matching | yes |
-| `campion-network` | family | Network analysis: distances, centrality, communities (planned) | yes |
+| `campion-network` | family | Network analysis: the diameter; other distances, centrality and communities (planned) | yes |
 | `campion-project-scheduling` | family | CPM, temporal networks and RCPSP | yes |
 | `campion-machine-scheduling` | family | Single-machine, parallel-machine and fixed-interval scheduling | yes |
 | `campion-shop-scheduling` | family | Flow, job and open shops (planned) | yes |
@@ -273,8 +273,8 @@ One changelog has a section per family.
 - **Tier 2, opt-in or nightly:** cross-checks against external reference
   solvers run as subprocesses, such as toulbar2 or CP-SAT and MIP encodings,
   and proof checking with VeriPB or CakePB. `just crosscheck` compares every
-  graph command with NetworkX or SciPy on the graph manifests' instances,
-  through the optional `crosscheck` dependency group. `just crosscheck-toulbar2`
+  graph and network command with NetworkX or SciPy on the instances of their
+  manifests, through the optional `crosscheck` dependency group. `just crosscheck-toulbar2`
   compares the exact PBQP solver with toulbar2 on generated and public
   instances, through the optional `toulbar2` dependency group, and prints the
   solve times of both. `just veripb` installs the pinned VeriPB into

@@ -1,0 +1,65 @@
+# Generated connected graphs for the exact diameter by iFUB from a 4-Sweep start.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the diameter of the simple graph, counting edges. The first
+# optimum comes from the Floyd-Warshall oracle, campion_network::brute_force. The other
+# two are too large for it, so they are the solver's own results, which the manifest test
+# confirms with campion_network::diameter::check, one search from each logged node. They
+# catch regressions, and `just crosscheck` compares all three with NetworkX's `diameter`.
+#
+# The first graph is dense, with 64 of its 120 pairs joined. The ring of 800 cliques of
+# five nodes is long and thin, so iFUB searches from many nodes before its bound meets
+# the threshold. The series-parallel graph of 20,000 nodes is sparse, with treewidth at
+# most 2. The first two entries are those of the triangles manifest, whose weights the
+# solver ignores, so the manifests share their files.
+#
+# Each sha256 pins gnm, ring_of_cliques, series_parallel, fill_weights and the output of
+# the `p edge` writer. A change to any of them must update this file in the same commit,
+# and earlier results are then not comparable.
+#
+# Every instance is feasible, because every graph here is connected. The recorded run
+# belongs to the task that promotes the network measures.
+
+solver = "network.diameter"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "3" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "ring-of-cliques-800x5-1.dimacs"
+sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
+known = { optimum = "594" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 800
+clique_size = 5
+bridges = 2
+min_clique_weight = 1
+max_clique_weight = 10
+min_bridge_weight = 1
+max_bridge_weight = 10
+
+[[instance]]
+name = "series-parallel-20000-1.dimacs"
+sha256 = "e71eb9fcd9ed6ec7878e5cdd8a293095343d13b79421c49cbfd81fecaf20e86a"
+known = { optimum = "86" }
+
+[instance.source.series_parallel]
+seed = 1
+nodes = 20000

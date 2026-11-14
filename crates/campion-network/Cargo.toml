@@ -1,0 +1,26 @@
+[package]
+name = "campion-network"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Network analysis on Campion graphs"
+readme = "../../README.md"
+# Unpublished until its measures reach preview, as promote-network decides.
+publish = false
+
+[features]
+runner = ["dep:campion-core", "dep:campion-runner", "campion-graph/formats"]
+
+[dependencies]
+campion-core = { path = "../campion-core", optional = true }
+campion-graph = { path = "../campion-graph", default-features = false }
+campion-runner = { path = "../campion-runner", optional = true }
+
+[dev-dependencies]
+# Turns on `runner` for every test run, so that `just rust` covers it.
+campion-network = { path = ".", features = ["runner"] }
+campion-graph = { path = "../campion-graph", features = ["generators"] }
+campion-testkit = { path = "../campion-testkit" }
+proptest = "1"

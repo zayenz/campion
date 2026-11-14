@@ -29,6 +29,7 @@ use campion_graph::runner::{
     Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
+use campion_network::runner::Ifub;
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
     MinRatioCycle,
@@ -80,6 +81,11 @@ enum Family {
     PathSearch {
         #[command(subcommand)]
         command: PathSearchCommand,
+    },
+    /// Network analysis
+    Network {
+        #[command(subcommand)]
+        command: NetworkCommand,
     },
     /// Maximum clique, maximum independent set and minimum vertex cover
     Clique {
@@ -196,6 +202,15 @@ enum PathSearchCommand {
     /// Find a cycle of least weight over transit time, recorded to six decimal digits
     #[command(after_help = EXIT_CODES)]
     MinRatioCycle(MinRatioCycleArgs),
+}
+
+#[derive(Subcommand)]
+enum NetworkCommand {
+    /// Find the diameter, the largest distance between two nodes, of a connected graph by
+    /// iFUB, with two nodes that far apart, counted from zero. A distance counts edges,
+    /// ignoring self-loops and counting parallel edges once
+    #[command(after_help = EXIT_CODES)]
+    Diameter(GraphFileArgs),
 }
 
 #[derive(Subcommand)]
@@ -1037,6 +1052,9 @@ fn main() -> ExitCode {
         Family::PathSearch {
             command: PathSearchCommand::MinRatioCycle(args),
         } => solve(&MinRatioCycle, &args.instance, args.json),
+        Family::Network {
+            command: NetworkCommand::Diameter(args),
+        } => solve(&Ifub, &args.instance, args.json),
         Family::Clique {
             command: CliqueCommand::Solve(args),
         } => solve_clique(&args),

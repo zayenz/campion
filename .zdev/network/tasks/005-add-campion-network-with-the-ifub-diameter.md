@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-005"
 key = "network-crate"
 area = "network"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,17 +26,28 @@ This is the crate's tracer. Read the [brief](../brief.md), "Settled decisions" i
 
 ## Done when
 
-- [ ] The diameter agrees with the oracle on small generated graphs, including graphs with self-loops and parallel edges.
-- [ ] A disconnected graph and an empty graph each give their typed error.
-- [ ] On a `Graph`, a checker confirms the witness pair's distance with one search and replays the bound log to confirm that no pair is farther apart, and it rejects a tampered witness and a tampered bound.
-- [ ] Start nodes and scan orders follow the brief's "Determinism" rule, and a property test shows that relabelling nodes leaves the diameter exactly unchanged.
-- [ ] The BFS workspace is in `campion_graph::traversal` and repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion network diameter` works on a file. An adapter, `benchmarks/network-diameter.toml` meeting "Benchmarks" in the `graph` [brief](../../graph/brief.md), and `docs/algorithms/network-diameter.md` exist.
-- [ ] `campion::network` reaches the crate with its feature on, the facade keeps it out of the defaults until promotion, and the registry test covers `network.brute_force` and `network.diameter`.
-- [ ] `just crosscheck` compares the diameter with NetworkX's `diameter` on the manifest's instances, with no mismatch.
+- [x] The diameter agrees with the oracle on small generated graphs, including graphs with self-loops and parallel edges.
+- [x] A disconnected graph and an empty graph each give their typed error.
+- [x] On a `Graph`, a checker confirms the witness pair's distance with one search and replays the bound log to confirm that no pair is farther apart, and it rejects a tampered witness and a tampered bound.
+- [x] Start nodes and scan orders follow the brief's "Determinism" rule, and a property test shows that relabelling nodes leaves the diameter exactly unchanged.
+- [x] The BFS workspace is in `campion_graph::traversal` and repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion network diameter` works on a file. An adapter, `benchmarks/network-diameter.toml` meeting "Benchmarks" in the `graph` [brief](../../graph/brief.md), and `docs/algorithms/network-diameter.md` exist.
+- [x] `campion::network` reaches the crate with its feature on, the facade keeps it out of the defaults until promotion, and the registry test covers `network.brute_force` and `network.diameter`.
+- [x] `just crosscheck` compares the diameter with NetworkX's `diameter` on the manifest's instances, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/network-diameter.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-network`.
 - Run `just crosscheck`.
+
+## Result
+
+Add campion-network with the exact unweighted iFUB diameter from a 4-Sweep start, a witness and bound-log checker, a Floyd-Warshall oracle, a shared allocation-free BFS workspace in campion_graph::traversal, the campion network diameter command, a bench adapter, a manifest, a NetworkX crosscheck and a documentation page.
+
+Validation:
+
+- just rust passed: fmt, clippy -D warnings, all tests including oracle proptests, typed errors, checker tampering and allocation tests, and docs
+- just bench benchmarks/network-diameter.toml ran all 3 instances with no contradiction
+- just crosscheck reported 0 mismatches; network-diameter agrees with NetworkX on all three instances
+- git diff --check clean; ruff format and ruff check pass on benchmarks/crosscheck.py

@@ -69,3 +69,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Exact one-dimensional k-means](clustering-kmeans-1d.md)
 - [Lloyd's algorithm for k-means](clustering-lloyd.md)
 - [Mini-batch k-means](clustering-minibatch.md)
+
+## Network analysis
+
+- [Diameter by iFUB](network-diameter.md)

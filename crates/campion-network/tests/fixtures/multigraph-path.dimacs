@@ -1,0 +1,7 @@
+c A path 1-2-3-4 with weights, a parallel edge and a self-loop, none of which changes the diameter.
+p edge 4 5
+e 1 2 3
+e 2 3 10
+e 3 2 4
+e 3 3 1
+e 3 4 2

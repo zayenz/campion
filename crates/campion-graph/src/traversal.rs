@@ -1,7 +1,7 @@
 use std::convert::Infallible;
 use std::ops::ControlFlow;
 
-use crate::{ArcId, Digraph, Graph, NodeId};
+use crate::{ArcId, Digraph, Graph, NodeId, SimpleGraph};
 
 /// How a traversal first reached a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,6 +225,97 @@ pub fn components(graph: &Graph) -> Components {
         };
     }
     Components { count, labels }
+}
+
+/// The buffers of a breadth-first search over a [`SimpleGraph`] and the result of the
+/// last search, reused between searches by measures that search many times.
+///
+/// A search replaces the result before it. Once the workspace has searched a graph, a
+/// search of a graph with no more nodes allocates nothing.
+///
+/// ```
+/// use campion_graph::{BfsWorkspace, Graph, NodeId, SimpleGraph};
+///
+/// // A path 0-1-2 with a parallel edge and a self-loop, which change no distance.
+/// let graph = Graph::from_edges(3, &[0, 1, 1, 2], &[1, 2, 0, 2])?;
+/// let simple = SimpleGraph::new(&graph);
+/// let mut search = BfsWorkspace::new();
+///
+/// search.search(&simple, NodeId::new(2));
+/// assert_eq!(search.order(), [NodeId::new(2), NodeId::new(1), NodeId::new(0)]);
+/// assert_eq!(search.level(NodeId::new(0)), Some(2));
+/// assert_eq!(search.parent(NodeId::new(0)), Some(NodeId::new(1)));
+/// # Ok::<(), campion_graph::GraphError>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct BfsWorkspace {
+    /// Each node's distance in edges from the source, or `None` if unreached.
+    levels: Vec<Option<u32>>,
+    /// Each node's neighbour on a shortest path back to the source, or `None` for the
+    /// source and the nodes not reached.
+    parents: Vec<Option<NodeId>>,
+    /// The nodes reached, in the order they were discovered. It doubles as the queue.
+    order: Vec<NodeId>,
+}
+
+impl BfsWorkspace {
+    /// Creates a workspace with no buffers yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Searches `graph` breadth-first from `source`, taking each node's neighbours in
+    /// ascending order, and replaces the last result.
+    ///
+    /// Panics if the graph has no node `source`.
+    pub fn search(&mut self, graph: &SimpleGraph, source: NodeId) {
+        let node_count = graph.node_count() as usize;
+        assert!(source.index() < node_count, "the graph has {node_count} nodes");
+        self.levels.clear();
+        self.levels.resize(node_count, None);
+        self.parents.clear();
+        self.parents.resize(node_count, None);
+        self.order.clear();
+        // Every node is pushed at most once, so the queue never grows past this.
+        self.order.reserve(node_count);
+
+        self.levels[source.index()] = Some(0);
+        self.order.push(source);
+        let mut next = 0;
+        while let Some(&node) = self.order.get(next) {
+            next += 1;
+            let child_level = self.levels[node.index()].map(|level| level + 1);
+            for &child in graph.neighbours(node) {
+                if self.levels[child.index()].is_none() {
+                    self.levels[child.index()] = child_level;
+                    self.parents[child.index()] = Some(node);
+                    self.order.push(child);
+                }
+            }
+        }
+    }
+
+    /// Returns the nodes the last search reached, in the order it discovered them, so by
+    /// level, from the source.
+    pub fn order(&self) -> &[NodeId] {
+        &self.order
+    }
+
+    /// Returns the distance in edges from the last source to `node`, or `None` if the
+    /// search did not reach it.
+    ///
+    /// Panics if the last graph searched has no node `node`.
+    pub fn level(&self, node: NodeId) -> Option<u32> {
+        self.levels[node.index()]
+    }
+
+    /// Returns the neighbour of `node` on a shortest path back to the last source, or
+    /// `None` for the source and the nodes the search did not reach.
+    ///
+    /// Panics if the last graph searched has no node `node`.
+    pub fn parent(&self, node: NodeId) -> Option<NodeId> {
+        self.parents[node.index()]
+    }
 }
 
 /// Searches all of `graph` breadth-first, starting a new tree at the smallest

@@ -1,0 +1,31 @@
+//! Network analysis on the graphs of `campion-graph`.
+//!
+//! [`diameter::solve`] finds the exact diameter of a graph, the largest distance between
+//! two nodes, by iFUB, with a witness pair and a certificate that [`diameter::check`]
+//! confirms. Like the measures of `campion-graph`, it takes the simple graph underneath
+//! a [`Graph`](campion_graph::Graph), so self-loops and parallel edges change nothing:
+//!
+//! ```
+//! use campion_graph::{Graph, SimpleGraph};
+//! use campion_network::diameter;
+//!
+//! // A cycle of six nodes, with a parallel edge and a self-loop that change nothing.
+//! let graph = Graph::from_edges(6, &[0, 1, 2, 3, 4, 5, 0, 3], &[1, 2, 3, 4, 5, 0, 1, 3])?;
+//! let simple = SimpleGraph::new(&graph);
+//!
+//! let found = diameter::solve(&simple)?;
+//! assert_eq!(found.length, 3);
+//! assert_eq!(diameter::check(&simple, &found), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! - [`diameter`] holds iFUB, its reusable workspace and the checker.
+//! - [`brute_force`] holds the oracle that tests compare the measures with.
+//!
+//! The `runner` feature adds the `campion-runner` adapters, which read the graph layouts
+//! of `campion-graph`.
+
+pub mod brute_force;
+pub mod diameter;
+#[cfg(feature = "runner")]
+pub mod runner;

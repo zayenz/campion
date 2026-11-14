@@ -52,6 +52,8 @@ checked_modules!(
     campion_path_search::johnson,
     campion_path_search::min_mean_cycle,
     campion_path_search::min_ratio_cycle,
+    campion_network::brute_force,
+    campion_network::diameter,
     campion_clique::brute_force,
     campion_flow::brute_force,
     campion_flow::chinese_postman,

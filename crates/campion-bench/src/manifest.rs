@@ -866,7 +866,11 @@ pub struct GeneratedSeriesParallel {
 impl GeneratedSeriesParallel {
     /// Generates the graph and returns its file, as [`GeneratedKTree::generate`] does.
     pub fn generate(&self) -> Result<Vec<u8>, String> {
-        unweighted_edge_file(series_parallel(self.nodes, self.seed))
+        unweighted_edge_file(self.graph())
+    }
+
+    fn graph(&self) -> Result<Graph, GeneratorError> {
+        series_parallel(self.nodes, self.seed)
     }
 }
 
@@ -1150,6 +1154,9 @@ mod tests {
         ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, directed_bfs, scc,
         tree_decomposition, triangles, truss,
     };
+    use campion_network::brute_force::DistanceMatrix;
+    use campion_network::diameter;
+    use campion_network::runner::Ifub;
     use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
     use campion_path_search::brute_force::BruteForceError::TooManyPathSteps;
@@ -3138,6 +3145,50 @@ mod tests {
                     assert_eq!(record.status, Status::Optimal, "{} has no proof", entry.name);
                 }
                 Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_diameter_manifest_holds_checked_results() {
+        let name = "network-diameter";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = Ifub;
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let graph = match &entry.source {
+                Source::Gnm(generator) => generator.weighted_graph().unwrap().graph,
+                Source::RingOfCliques(generator) => generator.weighted_graph().unwrap().graph,
+                Source::SeriesParallel(generator) => generator.graph().unwrap(),
+                _ => panic!("{} is not generated", entry.name),
+            };
+            let simple = SimpleGraph::new(&graph);
+            let found = diameter::solve(&simple).unwrap();
+            assert_eq!(diameter::check(&simple, &found), Ok(()), "{}", entry.name);
+            let witness: Vec<usize> = found.witness.iter().map(|node| node.index()).collect();
+            assert_eq!(solution.certificate, witness, "{}", entry.name);
+            let length = i64::try_from(found.length).unwrap();
+            assert_eq!(solution.cost, CostValue::Integer(length), "{}", entry.name);
+
+            if graph.node_count() <= 16 {
+                let oracle = DistanceMatrix::of(&graph).diameter();
+                assert_eq!(oracle, Ok(found.length), "{}", entry.name);
+                oracle_checks += 1;
             }
         }
         assert!(oracle_checks > 0);

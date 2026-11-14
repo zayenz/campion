@@ -1,8 +1,10 @@
-"""Cross-checks Campion's graph commands against NetworkX and SciPy.
+"""Cross-checks Campion's graph and network commands against NetworkX and SciPy.
 
 This is the opt-in Tier 2 check in docs/architecture.md. For every instance that a
-benchmarks/graph-*.toml manifest names, it runs `campion graph <problem> <file> --json`
-and compares the recorded value with a reference library's. It compares values, not
+benchmarks/graph-*.toml or benchmarks/network-*.toml manifest names, it runs
+`campion graph <problem> <file> --json` or `campion network <measure> <file> --json`, by
+the family that the manifest's solver id starts with, and compares the recorded value with
+a reference library's. It compares values, not
 edges, because the libraries break ties differently. Every weight is an integer, so
 NetworkX's matching and SciPy's assignment are exact on these instances.
 
@@ -375,6 +377,14 @@ def arborescence(path: Path) -> int:
     return int(nx.minimum_spanning_arborescence(graph).size(weight="weight"))
 
 
+@cache
+def diameter(path: Path) -> int:
+    """Returns the diameter of the simple graph, counting edges. NetworkX raises on a
+    disconnected graph, so every manifest instance is connected. Its bounding search keeps
+    the large instances from an all-pairs search."""
+    return nx.diameter(unweighted_simple_graph(path), usebounds=True)
+
+
 def unweighted_simple_graph(path: Path) -> Any:
     """Returns the file's graph without self-loops or parallel edges, ignoring weights."""
     nodes, edges = read_unweighted(path)
@@ -440,14 +450,15 @@ def agree(ours: Any, theirs: Any) -> bool:
     return ours == theirs
 
 
-def campion(binary: str, command: str, path: Path, *flags: str) -> dict[str, Any]:
-    """Runs a graph command with `--json` and returns what it prints: a run record, which
-    is infeasible on exit code 3, or the values of `statistics`."""
+def campion(binary: str, command: str, path: Path, *flags: str, family: str = "graph") -> dict[str, Any]:
+    """Runs a command of `family`, `graph` or `network`, with `--json` and returns what it
+    prints: a run record, which is infeasible on exit code 3, or the values of
+    `statistics`."""
     result = subprocess.run(
-        [binary, "graph", command, str(path), "--json", *flags], check=False, capture_output=True, text=True
+        [binary, family, command, str(path), "--json", *flags], check=False, capture_output=True, text=True
     )
     if result.returncode not in (0, 3):
-        raise RuntimeError(f"campion graph {command} {path} failed: {result.stderr.strip()}")
+        raise RuntimeError(f"campion {family} {command} {path} failed: {result.stderr.strip()}")
     return json.loads(result.stdout)
 
 
@@ -519,6 +530,8 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             yield f"{heuristic} width", cost(record), treewidth_bound(path, heuristic)
         case "graph.arborescence":
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
+        case "network.diameter":
+            yield "diameter", cost(campion(binary, "diameter", path, family="network")), diameter(path)
         case _:
             raise ValueError(f"no oracle for {solver}")
 
@@ -543,9 +556,10 @@ def report(section: str, name: str, results: Iterator[tuple[str, Any, Any]]) -> 
 
 def main(binary: str, bench: str) -> int:
     mismatches = 0
-    manifests = sorted(Path("benchmarks").glob("graph-*.toml"))
+    benchmarks = Path("benchmarks")
+    manifests = sorted([*benchmarks.glob("graph-*.toml"), *benchmarks.glob("network-*.toml")])
     if not manifests:
-        raise SystemExit("no benchmarks/graph-*.toml manifests to compare")
+        raise SystemExit("no benchmarks/graph-*.toml or network-*.toml manifests to compare")
     edge_instances: dict[Path, str] = {}
     for manifest in manifests:
         spec = tomllib.loads(manifest.read_text())

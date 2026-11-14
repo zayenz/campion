@@ -137,6 +137,7 @@ dependencies = [
  "campion-clustering",
  "campion-flow",
  "campion-graph",
+ "campion-network",
  "campion-path-search",
  "campion-pbqp",
  "campion-project-scheduling",
@@ -154,6 +155,7 @@ dependencies = [
  "campion-core",
  "campion-flow",
  "campion-graph",
+ "campion-network",
  "campion-path-search",
  "campion-pbqp",
  "campion-project-scheduling",
@@ -174,6 +176,7 @@ dependencies = [
  "campion-core",
  "campion-flow",
  "campion-graph",
+ "campion-network",
  "campion-path-search",
  "campion-pbqp",
  "campion-project-scheduling",
@@ -260,6 +263,18 @@ dependencies = [
  "campion-core",
  "campion-machine-scheduling",
  "gecode-iris",
+]
+
+[[package]]
+name = "campion-network"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "campion-graph",
+ "campion-network",
+ "campion-runner",
+ "campion-testkit",
+ "proptest",
 ]
 
 [[package]]

@@ -249,6 +249,20 @@ maturity = "experimental"
 source = "Exhaustive enumeration of simple paths, written for Campion from the problem definition"
 
 [[algorithm]]
+id = "network.brute_force"
+family = "network"
+module = "campion_network::brute_force"
+maturity = "experimental"
+source = "Floyd-Warshall all-pairs distances, written for Campion from the definitions"
+
+[[algorithm]]
+id = "network.diameter"
+family = "network"
+module = "campion_network::diameter"
+maturity = "experimental"
+source = "Crescenzi, Grossi, Habib, Lanzi and Marino, On computing the diameter of real-world undirected graphs, Theoretical Computer Science 514, 2013: iFUB from a 4-Sweep start"
+
+[[algorithm]]
 id = "clique.brute_force"
 family = "clique"
 module = "campion_clique::brute_force"
