@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-013"
 key = "yen"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,13 +21,22 @@ The brief's "Additions" give the id `path-search.yen`. Ban edges and nodes betwe
 
 ## Done when
 
-- [ ] The k paths equal the oracle's k shortest, in the documented order, on small generated graphs and digraphs.
-- [ ] A test checks from the input that every path is simple, runs from source to target and has its reported length, and that no path repeats.
-- [ ] A target with no path gives an infeasible outcome, and one with fewer than k paths gives them all.
-- [ ] A property test shows that permuting the edges leaves the k lengths unchanged.
-- [ ] The command works on a `p sp` file, and `benchmarks/path-search-yen.toml` and `docs/algorithms/path-search-yen.md` exist.
+- [x] The k paths equal the oracle's k shortest, in the documented order, on small generated graphs and digraphs.
+- [x] A test checks from the input that every path is simple, runs from source to target and has its reported length, and that no path repeats.
+- [x] A target with no path gives an infeasible outcome, and one with fewer than k paths gives them all.
+- [x] A property test shows that permuting the edges leaves the k lengths unchanged.
+- [x] The command works on a `p sp` file, and `benchmarks/path-search-yen.toml` and `docs/algorithms/path-search-yen.md` exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/path-search-yen.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-point-to-point`.
+
+## Result
+
+Yen's k shortest simple paths (path-search.yen) bans edges and nodes with campion_graph::Mask between spur searches, orders ties by length, edge count and edge ids, and records the overflow-checked sum of path lengths; it is checked against brute-force simple-path enumeration and ships with the path-search yen command, a manifest and a documentation page.
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, all workspace tests including the Yen oracle, simplicity and permutation tests, and rustdoc -D warnings
+- just bench benchmarks/path-search-yen.toml: all three instances optimal with no contradictions

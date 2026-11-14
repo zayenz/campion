@@ -44,6 +44,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Johnson all-pairs shortest paths](path-search-johnson.md)
 - [Minimum mean cycle](path-search-min-mean-cycle.md)
 - [Minimum ratio cycle](path-search-min-ratio-cycle.md)
+- [Yen's k shortest simple paths](path-search-yen.md)
 
 ## Clique, independent set and vertex cover
 

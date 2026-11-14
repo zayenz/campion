@@ -23,6 +23,9 @@
 //!
 //! [`girth`] and [`directed_girth`] try every simple cycle, so they serve on small graphs,
 //! where they check [`girth`](crate::girth).
+//!
+//! [`shortest_simple_paths`] tries every simple path between two nodes, so it serves on
+//! small instances, where it checks [`yen`](crate::yen).
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -35,6 +38,7 @@ use campion_graph::{Digraph, EdgeId, Graph, NodeId};
 use crate::min_mean_cycle::{self, Mean};
 use crate::min_ratio_cycle::{self, Ratio};
 use crate::single_source::Instance;
+use crate::yen::SimplePath;
 
 /// The most arcs that [`shortest_distances`] agrees to examine.
 pub const MAX_PATH_STEPS: u64 = 1 << 20;
@@ -119,6 +123,79 @@ pub fn shortest_distances<C: Cost>(instance: &Instance<'_, C>) -> Result<Vec<C>,
         });
     }
     Ok(distances)
+}
+
+/// Finds the first `count` simple paths from the instance's source to `target`, which
+/// must be a node, in the [order of `yen`](crate::yen#order), or all of them if there are
+/// fewer, by enumerating every simple path from the source to `target`.
+///
+/// It sorts them by an explicit key rather than by [`SimplePath`]'s [`Ord`], so it shares
+/// nothing with the algorithm. An infinite weight makes its edge absent, and the weights
+/// may be negative. Each arc examined is a step. Beyond [`MAX_PATH_STEPS`] steps it returns
+/// [`BruteForceError::TooManyPathSteps`].
+pub fn shortest_simple_paths(
+    instance: &Instance<'_, i64>,
+    target: NodeId,
+    count: usize,
+) -> Result<Vec<SimplePath>, BruteForceError> {
+    let network = instance.network();
+    let weights = instance.weights();
+    let mut paths = Vec::new();
+    let mut on_path = vec![false; network.node_count() as usize];
+    // The edge by which the path reached each frame's node, `None` for the source.
+    let mut edges: Vec<EdgeId> = Vec::new();
+    let mut frames = vec![Frame {
+        node: instance.source(),
+        next_arc: 0,
+        distance: 0,
+    }];
+    on_path[instance.source().index()] = true;
+    if instance.source() == target {
+        frames.clear();
+        paths.push(SimplePath {
+            length: 0,
+            edges: Vec::new(),
+        });
+    }
+    let mut steps = 0_u64;
+    while let Some(frame) = frames.last_mut() {
+        let Some(&arc) = network.search_arcs(frame.node).get(frame.next_arc) else {
+            on_path[frame.node.index()] = false;
+            frames.pop();
+            edges.pop();
+            continue;
+        };
+        frame.next_arc += 1;
+        let length = frame.distance;
+        steps += 1;
+        if steps > MAX_PATH_STEPS {
+            return Err(BruteForceError::TooManyPathSteps);
+        }
+        let weight = weights[arc.edge().index()];
+        let head = network.head(arc);
+        if weight == i64::MAX || on_path[head.index()] {
+            continue;
+        }
+        if head == target {
+            let mut path = edges.clone();
+            path.push(arc.edge());
+            paths.push(SimplePath {
+                length: length + weight,
+                edges: path,
+            });
+            continue;
+        }
+        on_path[head.index()] = true;
+        edges.push(arc.edge());
+        frames.push(Frame {
+            node: head,
+            next_arc: 0,
+            distance: length + weight,
+        });
+    }
+    paths.sort_by_key(|path| (path.length, path.edges.len(), path.edges.clone()));
+    paths.truncate(count);
+    Ok(paths)
 }
 
 /// Finds the least mean of a cycle of edges of finite weight in the instance by Karp's

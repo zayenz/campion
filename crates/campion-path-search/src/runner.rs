@@ -53,6 +53,15 @@
 //! which its configuration names as `heuristic` `zero`, and is then Dijkstra's algorithm
 //! stopped at the target.
 //!
+//! [`Yen`] finds the k shortest simple paths from a source to a target by
+//! [Yen's algorithm](crate::yen), with the configuration, defaults and errors of
+//! [`ContractionHierarchy`] and no preprocessing. k is 10 by default, since a manifest has
+//! no solver parameters, and the configuration holds it as `k`. The certificate lists each
+//! path in [order](crate::yen#order), as its number of edges and then its edge ids,
+//! counting from zero in file order, so the paths 0 3 and 1 give 2 0 3 1 1. The cost is
+//! the sum of the lengths, a summary, and its overflow is an error. Fewer than k paths are
+//! optimal too, and an unreachable target makes the instance infeasible.
+//!
 //! [`MinMeanCycle`] finds a cycle of least mean weight. Its certificate is the cycle's edge
 //! ids, counting from zero in file order, from its start back to it. The library keeps the
 //! exact rational mean, which the run record cannot, so its `digits` is 6 and its cost is
@@ -99,6 +108,7 @@ use crate::formats::{self, TimedDigraph};
 use crate::min_mean_cycle::{self, MinMeanCycleOutcome};
 use crate::min_ratio_cycle::{self, MinRatioCycleOutcome};
 use crate::single_source::{Instance, distance_sum};
+use crate::yen::{self, SimplePath};
 use crate::{dag_paths, dijkstra, floyd_warshall, johnson};
 
 /// Runs [`dijkstra::shortest_paths`] on `p sp` files.
@@ -512,6 +522,91 @@ fn route_outcome(distance: Option<i64>, path: &[EdgeId]) -> Outcome<i64, Vec<usi
         }
         None => Outcome::Infeasible,
     }
+}
+
+/// Runs [`yen::shortest_simple_paths`] on `p sp` files.
+#[derive(Debug, Clone, Copy)]
+pub struct Yen {
+    /// The source, counting nodes from zero. The default is the file's first node.
+    pub source: NodeId,
+    /// The target, counting nodes from zero, or `None` for the file's last node, which is
+    /// the default.
+    pub target: Option<NodeId>,
+    /// How many paths to find, k. The default is [`Yen::DEFAULT_K`].
+    pub k: usize,
+}
+
+impl Yen {
+    /// The number of paths to find when the caller gives none, as a manifest cannot.
+    pub const DEFAULT_K: usize = 10;
+}
+
+impl Default for Yen {
+    fn default() -> Self {
+        Self {
+            source: NodeId::new(0),
+            target: None,
+            k: Self::DEFAULT_K,
+        }
+    }
+}
+
+impl Adapter for Yen {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        let mut solver = point_to_point_solver_info("path-search.yen", self.source, self.target);
+        solver.configuration.insert("k".to_owned(), self.k.to_string());
+        solver
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let instance = Instance::directed(&file.graph, &file.weights, self.source)?;
+        let paths = yen::shortest_simple_paths(&instance, self.target.unwrap_or(last_node(file)), self.k)?;
+        Ok(Report {
+            outcome: simple_paths_outcome(&paths)?,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// Returns `paths` as a proven optimum, whose certificate lists each path's edge count
+/// and then its edge ids, and whose cost is the sum of their lengths, or as infeasible if
+/// there is none.
+fn simple_paths_outcome(paths: &[SimplePath]) -> Result<Outcome<i64, Vec<usize>>, FamilyError> {
+    if paths.is_empty() {
+        return Ok(Outcome::Infeasible);
+    }
+    let overflow = "the sum of the path lengths overflows i64";
+    let sum = paths
+        .iter()
+        .try_fold(0_i64, |sum, path| sum.checked_add(path.length))
+        .filter(|&sum| sum != i64::MAX)
+        .ok_or(overflow)?;
+    let certificate = paths
+        .iter()
+        .flat_map(|path| {
+            let edges = path.edges.iter().map(|edge| edge.index());
+            std::iter::once(path.edges.len()).chain(edges)
+        })
+        .collect();
+    Ok(Outcome::Optimal(
+        Solution::new(certificate, sum).expect("the sum is finite"),
+    ))
 }
 
 /// The decimal digits of a recorded mean or ratio.

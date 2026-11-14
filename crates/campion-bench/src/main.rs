@@ -33,7 +33,7 @@ use campion_graph::runner::{
 use campion_network::runner::Ifub;
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
-    MinRatioCycle,
+    MinRatioCycle, Yen,
 };
 use campion_pbqp::exact;
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ParallelExact, Portfolio};
@@ -156,6 +156,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.contraction_hierarchy" => run_fixed(ContractionHierarchy::default(), &manifest, &cache, out),
         "path-search.astar" => run_fixed(AStar::default(), &manifest, &cache, out),
         "path-search.bidirectional" => run_fixed(Bidirectional::default(), &manifest, &cache, out),
+        "path-search.yen" => run_fixed(Yen::default(), &manifest, &cache, out),
         "path-search.min_mean_cycle" => run_fixed(MinMeanCycle, &manifest, &cache, out),
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
         "network.diameter" => run_fixed(Ifub, &manifest, &cache, out),

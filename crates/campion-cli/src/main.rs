@@ -32,7 +32,7 @@ use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_network::runner::Ifub;
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
-    MinRatioCycle,
+    MinRatioCycle, Yen,
 };
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
@@ -196,6 +196,9 @@ enum PathSearchCommand {
     /// Find a shortest path between two nodes by bidirectional Dijkstra or A* search
     #[command(after_help = EXIT_CODES)]
     PointToPoint(PointToPointArgs),
+    /// Find the k shortest simple paths between two nodes by Yen's algorithm
+    #[command(after_help = EXIT_CODES)]
+    Yen(YenArgs),
     /// Find a cycle of least mean weight, recorded to six decimal digits
     #[command(after_help = EXIT_CODES)]
     MinMeanCycle(MinMeanCycleArgs),
@@ -604,6 +607,33 @@ struct PointToPointArgs {
     /// stopped at the target
     #[arg(long, value_enum, default_value_t = PointToPointAlgorithm::Bidirectional)]
     algorithm: PointToPointAlgorithm,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+struct YenArgs {
+    /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The source, numbered from one as in the file
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    source: u32,
+
+    /// The target, numbered from one as in the file. The default is the last node
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    target: Option<u32>,
+
+    /// How many paths to find, at least one. Fewer simple paths give them all
+    #[arg(
+        short,
+        long,
+        default_value_t = Yen::DEFAULT_K,
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..)
+    )]
+    k: usize,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]
@@ -1045,6 +1075,16 @@ fn main() -> ExitCode {
                 }
                 PointToPointAlgorithm::Astar => solve(&AStar { source, target }, &args.instance, args.json),
             }
+        }
+        Family::PathSearch {
+            command: PathSearchCommand::Yen(args),
+        } => {
+            let yen = Yen {
+                source: NodeId::new(args.source - 1),
+                target: args.target.map(|target| NodeId::new(target - 1)),
+                k: args.k,
+            };
+            solve(&yen, &args.instance, args.json)
         }
         Family::PathSearch {
             command: PathSearchCommand::MinMeanCycle(args),

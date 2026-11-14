@@ -17,6 +17,9 @@
 //! In `tiny-sp.dimacs` the shortest path from the first node to node 3 takes edges 0 and
 //! 3, counting from zero, at distance 3, and node 4 is unreachable.
 //!
+//! Its simple paths from the first node to node 3 take edges 0 and 3 at length 3, edges 0
+//! and 2 at length 5, and edge 1 at length 9, which sum to 17.
+//!
 //! The least mean cycle of `tiny-sp.dimacs` takes edges 0, 3 and 4, of weight 3 over three
 //! arcs, and that of `negative-cycle-sp.dimacs` edges 1 and 2, of weight −1 over two.
 //!
@@ -30,7 +33,7 @@ use campion_graph::formats::sp;
 use campion_graph::{Digraph, NodeId};
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, BruteForce, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson,
-    MinMeanCycle, MinRatioCycle,
+    MinMeanCycle, MinRatioCycle, Yen,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
@@ -322,6 +325,46 @@ fn an_unreachable_default_target_is_infeasible_for_astar_and_bidirectional() {
         assert_eq!(record.status, Status::Infeasible);
         assert_eq!(record.solution, None);
     }
+}
+
+#[test]
+fn yen_lists_the_simple_paths_to_a_given_target_by_length() {
+    let yen = Yen {
+        target: Some(NodeId::new(2)),
+        ..Yen::default()
+    };
+    let record = run(&yen, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "path-search.yen");
+    assert_eq!(record.solver.configuration["source"], "1");
+    assert_eq!(record.solver.configuration["target"], "3");
+    assert_eq!(record.solver.configuration["k"], "10");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(17),
+            certificate: vec![2, 0, 3, 2, 0, 2, 1, 1],
+        })
+    );
+
+    let fewer = run(&Yen { k: 1, ..yen }, &fixture(), Limits::default()).unwrap();
+    assert_eq!(
+        fewer.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(3),
+            certificate: vec![2, 0, 3],
+        })
+    );
+}
+
+#[test]
+fn yen_finds_the_unreachable_default_target_infeasible() {
+    let record = run(&Yen::default(), &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["target"], "last");
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
 }
 
 #[test]

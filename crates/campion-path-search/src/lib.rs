@@ -34,7 +34,8 @@
 //!
 //! For a single query between two nodes, [`astar`] searches towards the target with a
 //! consistent heuristic, and [`bidirectional`] searches from both ends at once. Both stop
-//! early and give the distance of Dijkstra's algorithm with a path.
+//! early and give the distance of Dijkstra's algorithm with a path. [`yen`] finds the k
+//! shortest simple paths between two nodes by Yen's algorithm.
 //!
 //! [`min_mean_cycle`] finds a cycle of least mean weight in a
 //! [`Digraph`](campion_graph::Digraph) by Howard's policy iteration, with potentials
@@ -60,6 +61,7 @@
 //! - [`min_ratio_cycle`] holds the minimum ratio cycle problem and the checks of its
 //!   results.
 //! - [`girth`] holds the shortest cycle of a graph or digraph.
+//! - [`yen`] holds Yen's k shortest simple paths.
 //! - `formats` holds the `p ratio` file form, a weight and a transit time per arc, with
 //!   the `formats` feature.
 //! - [`brute_force`] holds the oracles that tests compare the algorithms with.
@@ -90,3 +92,4 @@ pub mod min_ratio_cycle;
 #[cfg(feature = "runner")]
 pub mod runner;
 pub mod single_source;
+pub mod yen;

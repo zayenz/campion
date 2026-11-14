@@ -1123,7 +1123,7 @@ fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>,
 
 #[cfg(test)]
 mod tests {
-    use std::collections::VecDeque;
+    use std::collections::{HashSet, VecDeque};
     use std::env;
     use std::path::PathBuf;
     use std::process;
@@ -1165,9 +1165,10 @@ mod tests {
     use campion_path_search::min_ratio_cycle::MinRatioCycleOutcome;
     use campion_path_search::runner::{
         AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson,
-        MinMeanCycle, MinRatioCycle,
+        MinMeanCycle, MinRatioCycle, Yen,
     };
     use campion_path_search::single_source::{self, ShortestPaths};
+    use campion_path_search::yen::SimplePath;
     use campion_path_search::{dag_paths, dijkstra, floyd_warshall, johnson};
     use campion_pbqp::runner::BruteForce;
     use campion_project_scheduling::cpm;
@@ -2370,6 +2371,94 @@ mod tests {
             &Bidirectional::default(),
             |_, _, _| {},
         );
+    }
+
+    /// Runs Yen's algorithm on every grid of its manifest, from the first node to the last,
+    /// and checks from the input that the recorded paths are ten simple paths between them,
+    /// none repeated, in order, with lengths that sum to the cost. The first must be as short
+    /// as a checked Dijkstra solve gives, and all must equal the oracle's where it fits.
+    #[test]
+    fn the_yen_manifest_holds_checked_results() {
+        let name = "path-search-yen";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = Yen::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let Source::GridDigraph(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            let [source, target] = [NodeId::new(0), NodeId::new(graph.node_count() - 1)];
+            let paths = recorded_simple_paths(&graph, &weights, [source, target], &solution.certificate);
+            assert_eq!(paths.len(), Yen::DEFAULT_K, "{}", entry.name);
+            assert!(paths.is_sorted(), "{}", entry.name);
+            let lengths: i64 = paths.iter().map(|path| path.length).sum();
+            assert_eq!(solution.cost, CostValue::Integer(lengths), "{}", entry.name);
+
+            let instance = single_source::Instance::directed(&graph, &weights, source).unwrap();
+            let shortest = dijkstra::shortest_paths(&instance).unwrap();
+            assert_eq!(
+                instance.check_shortest_paths(&shortest.distances, &shortest.parents),
+                Ok(())
+            );
+            assert_eq!(paths[0].length, shortest.distances[target.index()], "{}", entry.name);
+
+            match campion_path_search::brute_force::shortest_simple_paths(&instance, target, Yen::DEFAULT_K) {
+                Ok(oracle) => {
+                    assert_eq!(paths, oracle, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyPathSteps) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Reads the paths of a Yen certificate, each an edge count and then its edge ids, and
+    /// confirms from the input that each runs along arcs of `graph` from `source` to
+    /// `target` without visiting a node twice, and that no path repeats.
+    fn recorded_simple_paths(
+        graph: &Digraph,
+        weights: &[i64],
+        [source, target]: [NodeId; 2],
+        certificate: &[usize],
+    ) -> Vec<SimplePath> {
+        let mut paths = Vec::new();
+        let mut rest = certificate;
+        while let Some((&count, after)) = rest.split_first() {
+            let (edges, after) = after.split_at(count);
+            rest = after;
+            let mut visited = HashSet::from([source]);
+            let mut node = source;
+            for &edge in edges {
+                let [from, to] = graph.edges()[edge];
+                assert_eq!(from, node, "edge {edge} does not leave node {node:?}");
+                assert!(visited.insert(to), "node {to:?} is visited twice");
+                node = to;
+            }
+            assert_eq!(node, target);
+            let edges: Vec<EdgeId> = edges.iter().map(|&edge| EdgeId::new(edge as u32)).collect();
+            let length = edges.iter().map(|edge| weights[edge.index()]).sum();
+            paths.push(SimplePath { length, edges });
+        }
+        let distinct: HashSet<&[EdgeId]> = paths.iter().map(|path| path.edges.as_slice()).collect();
+        assert_eq!(distinct.len(), paths.len(), "a path repeats");
+        paths
     }
 
     /// Runs `adapter` on every instance of the manifest `name`, a generated grid digraph

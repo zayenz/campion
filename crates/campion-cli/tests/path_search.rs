@@ -1,6 +1,7 @@
 //! Runs `campion path-search shortest-paths`, `campion path-search dag-paths`,
 //! `campion path-search all-pairs`, `campion path-search hierarchy`,
-//! `campion path-search point-to-point`, `campion path-search min-mean-cycle` and `campion path-search min-ratio-cycle` on
+//! `campion path-search point-to-point`, `campion path-search yen`,
+//! `campion path-search min-mean-cycle` and `campion path-search min-ratio-cycle` on
 //! instance files.
 
 use std::path::{Path, PathBuf};
@@ -426,6 +427,50 @@ fn a_point_to_point_target_beyond_the_file_and_a_negative_weight_cannot_be_solve
                 "{algorithm}: {reason}"
             );
         }
+    }
+}
+
+fn yen(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["path-search", "yen"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn yen_prints_the_paths_and_the_sum_of_their_lengths() {
+    let output = yen(&tiny(), &["--target", "3", "-k", "2"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 8\nassignment: 2 0 3 2 0 2\n"
+    );
+}
+
+#[test]
+fn yen_records_its_default_k_and_finds_the_last_node_unreachable() {
+    let output = yen(&tiny(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "path-search.yen");
+    assert_eq!(record["solver"]["configuration"]["k"], "10");
+    assert_eq!(record["solver"]["configuration"]["target"], "last");
+}
+
+#[test]
+fn a_yen_target_beyond_the_file_and_a_negative_weight_cannot_be_solved() {
+    let cases = [
+        (tiny(), "the graph has 4 nodes and no target 8"),
+        (path_search_fixture("negative-sp"), "edge 2 has a negative weight"),
+    ];
+    for (instance, reason) in &cases {
+        let output = yen(instance, &["--target", "9"]);
+        assert_fails_with(&output, "error: cannot solve");
+        assert!(text(&output.stderr).trim_end().ends_with(reason), "{reason}");
     }
 }
 
