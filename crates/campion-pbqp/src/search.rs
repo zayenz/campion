@@ -105,6 +105,8 @@ mod frontier;
 pub(crate) mod hbfs;
 mod incumbent;
 pub(crate) mod ordering;
+pub(crate) mod phbfs;
+mod pool;
 mod replay;
 
 use std::sync::Arc;

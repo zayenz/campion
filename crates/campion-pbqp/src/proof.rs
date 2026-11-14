@@ -408,6 +408,11 @@ pub enum ProofError {
     /// The inputs allow more than one thread, while a proof logs the search
     /// of one. Nothing was written.
     Parallel { threads: NonZeroUsize },
+    /// The configuration searches in parallel
+    /// ([`Strategy::ParallelHbfs`](exact::Strategy::ParallelHbfs)), even on
+    /// one thread, while a proof logs a sequential search. Nothing was
+    /// written.
+    ParallelSearch,
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
     /// Writing failed.
@@ -419,6 +424,7 @@ impl Display for ProofError {
         match self {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
             Self::Parallel { threads } => write!(formatter, "a proof logs one thread, not {threads}"),
+            Self::ParallelSearch => write!(formatter, "a proof logs a sequential search, not a parallel one"),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -430,7 +436,7 @@ impl Error for ProofError {
         match self {
             Self::Solve(error) => Some(error),
             Self::Io(error) => Some(error),
-            Self::InexactCosts | Self::Parallel { .. } => None,
+            Self::InexactCosts | Self::Parallel { .. } | Self::ParallelSearch => None,
         }
     }
 }
@@ -451,9 +457,10 @@ impl From<io::Error> for ProofError {
 /// # Errors
 ///
 /// Returns [`ProofError::InexactCosts`] for `f64` costs,
-/// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one, and
-/// [`ProofError::Solve`] for inputs that [`exact::solve`] refuses, all
-/// before writing anything, in that order. Returns [`ProofError::Io`] if
+/// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one,
+/// [`ProofError::ParallelSearch`] for a configuration that searches in
+/// parallel, and [`ProofError::Solve`] for inputs that [`exact::solve`]
+/// refuses, all before writing anything, in that order. Returns [`ProofError::Io`] if
 /// writing fails.
 /// After an error, discard what the writers hold.
 pub fn solve_exact<C: ProofCost>(
@@ -477,6 +484,9 @@ fn solve_with_proof(
         return Err(ProofError::Parallel {
             threads: inputs.threads,
         });
+    }
+    if config.strategy == exact::Strategy::ParallelHbfs {
+        return Err(ProofError::ParallelSearch);
     }
     exact::validate(instance, inputs).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);

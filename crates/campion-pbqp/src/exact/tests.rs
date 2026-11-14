@@ -983,6 +983,7 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::DFS_BAB_WDEG_EDAC_RII.id(), Some("pbqp.dfs_bab_wdeg_edac_rii"));
     assert_eq!(Config::HBFS_WDEG_EDAC.id(), Some("pbqp.hbfs_wdeg_edac"));
     assert_eq!(Config::DFS_BAB_WDEG_EDAC_LUBY.id(), Some("pbqp.dfs_bab_wdeg_edac_luby"));
+    assert_eq!(Config::PHBFS_WDEG_EDAC.id(), Some("pbqp.phbfs_wdeg_edac"));
     assert_eq!(CONFIGS[27].id(), None);
     assert_eq!(CONFIGS[11].id(), None);
     assert_eq!(CONFIGS[24].id(), None);
@@ -1074,8 +1075,12 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         worker: WorkerId(0),
     };
     let control = Control::new(Limits::default());
-    let solved = search(
-        config.strategy,
+    let super::Strategy::LubyDfs { unit } = config.strategy else {
+        unreachable!("the configuration restarts");
+    };
+    // The ordering borrows the log, so it cannot move to another thread, as
+    // `search` would allow; DFS runs on the calling thread.
+    let solved = dfs::run(
         &instance,
         setup,
         order,
@@ -1084,6 +1089,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         &mut view,
         &mut recorder,
         NoObserver,
+        Some(unit),
     );
     assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
 
@@ -1127,4 +1133,5 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
     assert!(restarts > 1, "a unit of one failure restarts soft_k4");
 }
 
+mod parallel_hbfs;
 mod portfolios;

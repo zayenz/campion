@@ -24,9 +24,9 @@
 
 use std::ops::ControlFlow;
 
-use super::dfs::{Dfs, DiveEnd, DiveLimit, End, IncumbentView, Setup, Started};
+use super::dfs::{Dfs, DiveEnd, DiveLimit, End, IncumbentView, Setup};
 use super::events::SearchObserver;
-use super::frontier::{OpenList, OpenNode, PathRef, PathStore};
+use super::frontier::{Base, OpenList, OpenNode, PathStore, StoredPrefixes};
 use super::ordering::NodeOrder;
 use super::{Checkpoint, Control, Decision};
 use crate::certificate::Certificate;
@@ -58,10 +58,9 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
         search: Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel),
         paths: PathStore::new(),
         open: OpenList::new(),
-        backtrack_limit: 1,
-        recomputed: 0,
+        backtrack_limit: BacktrackLimit::new(),
         path: Vec::new(),
-        prefixes: Vec::new(),
+        prefixes: StoredPrefixes::new(),
     };
     let (end, certificate) = hbfs.explore();
     let report = hbfs.search.finish(end);
@@ -73,24 +72,53 @@ struct Hbfs<'s, 'a, C, S, O, K> {
     search: Dfs<'s, 'a, C, S, O, K>,
     paths: PathStore<Decision>,
     open: OpenList<C>,
-    /// Z, the backtracks that the next dive may make.
-    backtrack_limit: u64,
+    backtrack_limit: BacktrackLimit,
+    /// The path of the node being restored or discarded.
+    path: Vec<Decision>,
+    /// The stored prefixes of the current path while a dive is suspended.
+    prefixes: StoredPrefixes,
+}
+
+/// Z, the backtracks that the next dive may make, adapted to the decisions
+/// that restores replay.
+#[derive(Debug)]
+pub(super) struct BacktrackLimit {
+    /// Z.
+    limit: u64,
     /// The decisions replayed by restores, which is each restored path's
     /// length.
     recomputed: u64,
-    /// The path of the node being restored or discarded.
-    path: Vec<Decision>,
-    /// The stored prefixes of the current path while a dive is suspended,
-    /// from the dive's base down.
-    prefixes: Vec<Option<PathRef>>,
 }
 
-/// Where a dive started: the stored path of the open node it restored, or
-/// `None` at the root, and how many decisions that path holds.
-#[derive(Debug, Clone, Copy)]
-struct Base {
-    path: Option<PathRef>,
-    depth: usize,
+impl BacktrackLimit {
+    /// Z = 1, with nothing replayed yet.
+    pub(super) fn new() -> Self {
+        Self {
+            limit: 1,
+            recomputed: 0,
+        }
+    }
+
+    /// Returns the limit of the next dive.
+    pub(super) fn dive_limit(&self) -> DiveLimit {
+        DiveLimit::backtracks(self.limit)
+    }
+
+    /// Counts the decisions of a restored path of `depth` decisions.
+    pub(super) fn count_restore(&mut self, depth: usize) {
+        self.recomputed += depth as u64;
+    }
+
+    /// Doubles Z while restores replay more than 10 % of the search's
+    /// `nodes`, and halves it while they replay less than 5 %, within 1 to
+    /// 2¹⁴.
+    pub(super) fn adapt(&mut self, nodes: u64) {
+        if self.recomputed * 10 > nodes && self.limit < MAX_BACKTRACKS {
+            self.limit = (self.limit * 2).min(MAX_BACKTRACKS);
+        } else if self.recomputed * 20 < nodes && self.limit >= 2 {
+            self.limit /= 2;
+        }
+    }
 }
 
 impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Hbfs<'_, '_, C, S, O, K> {
@@ -98,20 +126,20 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Hbfs<'_, 
     /// left or a limit or the observer stops the search. Returns how it ended
     /// and the root certificate.
     fn explore(&mut self) -> (End, Option<Certificate>) {
-        let Some(Started { certificate, root }) = self.search.start() else {
+        let Some(root) = self.search.start() else {
             return (End::BeforeRoot, None);
         };
-        let mut base = Base { path: None, depth: 0 };
+        let mut base = Base::ROOT;
         loop {
-            match self.search.dive(DiveLimit::backtracks(self.backtrack_limit)) {
+            match self.search.dive(self.backtrack_limit.dive_limit()) {
                 DiveEnd::Exhausted => {}
-                DiveEnd::Stopped => return (End::Stopped, certificate),
+                DiveEnd::Stopped => return (End::Stopped, root.certificate),
                 DiveEnd::Suspended => self.suspend(base),
             }
-            self.adapt_backtrack_limit();
+            self.backtrack_limit.adapt(self.search.nodes());
             match self.next_node() {
-                ControlFlow::Continue(node) => base = self.restore(&root, node),
-                ControlFlow::Break(end) => return (end, certificate),
+                ControlFlow::Continue(node) => base = self.restore(&root.checkpoint, node),
+                ControlFlow::Break(end) => return (end, root.certificate),
             }
         }
     }
@@ -121,33 +149,11 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Hbfs<'_, 
     /// prefix of their parent.
     fn suspend(&mut self, base: Base) {
         let depth = self.search.open_depth().expect("a suspended dive has a frame");
-        self.prefixes.clear();
-        self.prefixes.push(base.path);
-        for &decision in &self.search.path()[base.depth..depth] {
-            let parent = *self.prefixes.last().expect("the base is stored");
-            self.prefixes.push(Some(self.paths.push(parent, decision)));
-        }
+        self.prefixes
+            .store(&mut self.paths, base, &self.search.path()[base.depth..depth]);
         let (paths, open, prefixes) = (&mut self.paths, &mut self.open, &self.prefixes);
-        self.search.suspend(|branch| {
-            let parent = prefixes[branch.depth - base.depth];
-            open.push(OpenNode {
-                path: paths.push(parent, branch.decision),
-                bound: branch.bound,
-                depth: branch.depth + 1,
-            });
-        });
+        self.search.suspend(|branch| prefixes.push_open(paths, open, branch));
         self.update_elsewhere();
-    }
-
-    /// Doubles Z while restores replay more than 10 % of the search nodes,
-    /// and halves it while they replay less than 5 %, within 1 to 2¹⁴.
-    fn adapt_backtrack_limit(&mut self) {
-        let nodes = self.search.nodes();
-        if self.recomputed * 10 > nodes && self.backtrack_limit < MAX_BACKTRACKS {
-            self.backtrack_limit = (self.backtrack_limit * 2).min(MAX_BACKTRACKS);
-        } else if self.recomputed * 20 < nodes && self.backtrack_limit >= 2 {
-            self.backtrack_limit /= 2;
-        }
     }
 
     /// Takes the open node to restore next, or returns how the search ends:
@@ -181,7 +187,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Hbfs<'_, 
     /// Restores `node` from `root`, the root's checkpoint, and returns the
     /// base of the dive below it.
     fn restore(&mut self, root: &Checkpoint, node: OpenNode<C>) -> Base {
-        self.recomputed += node.depth as u64;
+        self.backtrack_limit.count_restore(node.depth);
         self.paths.write_path(node.path, &mut self.path);
         self.search.restore(root, &self.path, node.bound);
         self.search.report_lower_bound();

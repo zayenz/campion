@@ -176,6 +176,7 @@ impl Setting {
                 Strategy::Dfs => "dfs".to_owned(),
                 Strategy::LubyDfs { unit } => format!("luby:{unit}"),
                 Strategy::Hbfs => "hbfs".to_owned(),
+                Strategy::ParallelHbfs => "phbfs".to_owned(),
             },
             Self::Order => match config.order {
                 Order::Rule(Selection::Llvm) => "llvm",
@@ -219,6 +220,7 @@ impl Setting {
                 strategy: match value.split_once(':') {
                     None if value == "dfs" => Strategy::Dfs,
                     None if value == "hbfs" => Strategy::Hbfs,
+                    None if value == "phbfs" => Strategy::ParallelHbfs,
                     Some(("luby", unit)) => Strategy::LubyDfs {
                         unit: unit.parse::<NonZeroU64>().ok()?,
                     },

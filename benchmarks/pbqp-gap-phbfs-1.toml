@@ -1,0 +1,77 @@
+# The eight public instances of the gap study in .zdev/pbqp/background/toulbar2-gap.md,
+# for parallel hybrid best-first search at 1 thread,
+# pbqp.phbfs_wdeg_edac.
+#
+# The instances, URLs, checksums, known optima and time limit are those of
+# pbqp-gap.toml, so that the results of parallel HBFS, the portfolio and the single
+# configurations compare. Keep it in step with pbqp-gap.toml. Each entry runs
+# pbqp.hbfs_wdeg_edac's search on 1 thread that share one open list
+# (campion_pbqp::exact::Strategy::ParallelHbfs); the time limit is one
+# wall-clock limit for all of them.
+# pbqp-gap-phbfs-1.toml, -2, -4 and -8 differ only in the thread count.
+# To measure it and cross-check its optima:
+#
+#   just bench benchmarks/pbqp-gap-phbfs-1.toml
+#   just crosscheck-toulbar2 benchmarks/pbqp-gap-phbfs-1.toml
+#
+# The cross-check reports an instance the search does not prove within the limit
+# as UNPROVEN.
+
+solver = "pbqp.phbfs_wdeg_edac"
+time_limit_seconds = 60
+
+[[instance]]
+name = "CELAR6-SUB0.wcsp"
+sha256 = "ac7e295bc2a917e73de3727a96ffb642c05b4e256acebd330bae75605a613dd7"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR6-SUB0.wcsp" }
+known = { optimum = "159" }
+options = { threads = 1 }
+
+[[instance]]
+name = "CELAR7-SUB0.wcsp"
+sha256 = "f95940d8274cdb8ed6542b8572a483ddef3b8f5e4e6cba9582a670788a2d94f0"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR7-SUB0.wcsp" }
+known = { optimum = "10310" }
+options = { threads = 1 }
+
+[[instance]]
+name = "warehouse.wcsp"
+sha256 = "4d821b95c20538ca416b7701fb4fa74117af8da69e7e5eea9b4cd163dca6ecd4"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/warehouse.wcsp" }
+known = { optimum = "328" }
+options = { threads = 1 }
+
+[[instance]]
+name = "smallLibfirmGraph.json"
+sha256 = "a32ef387cfd35dcc896cbbbbff39b8be89c1043f664611a3fdf08bb6fa0157f3"
+source = { url = "https://raw.githubusercontent.com/Maxopoly/pbqp-papa/b50d87a070d89dedf8f1cd544c0dd1a711a810d5/test/testData/smallLibfirmGraph.json" }
+known = { optimum = "0" }
+options = { threads = 1 }
+
+[[instance]]
+name = "problematic.json"
+sha256 = "e1dc6625be37408f097092e4717e6af33b12b37fe14f10d1a9420c4701a63f0b"
+source = { url = "https://raw.githubusercontent.com/Maxopoly/pbqp-papa/b50d87a070d89dedf8f1cd544c0dd1a711a810d5/test/testData/problematic.json" }
+known = { optimum = "0" }
+options = { threads = 1 }
+
+[[instance]]
+name = "CELAR6-SUB1.wcsp"
+sha256 = "724ea6ad5061a31b2be883744e1b76b49cd6f0f8ba9605a78122bc24aee335d3"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR6-SUB1.wcsp" }
+known = { optimum = "2669" }
+options = { threads = 1 }
+
+[[instance]]
+name = "cap131.wcsp"
+sha256 = "def7a3ed6806b37db66566f27a9c4ca87c238b3d7e0732b4db22258b4f156fa1"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/cap131.wcsp" }
+known = { optimum = "7934385" }
+options = { threads = 1 }
+
+[[instance]]
+name = "example.wcsp"
+sha256 = "f97d78b32c2d7c630cf32dca9324dd1de950decaae072f9d2bf4005a147e0772"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/example.wcsp" }
+known = { optimum = "27" }
+options = { threads = 1 }

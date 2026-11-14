@@ -2,7 +2,8 @@
 //!
 //! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
 //! searches depth first, restarting under [`Strategy::LubyDfs`], or, under
-//! [`Strategy::Hbfs`], by hybrid best-first search. Each search node propagates hard ∞ constraints, the reductions
+//! [`Strategy::Hbfs`], by hybrid best-first search, which
+//! [`Strategy::ParallelHbfs`] runs on several threads. Each search node propagates hard ∞ constraints, the reductions
 //! R0, RE and RI, with RII if the configuration asks for it, and AC*, FDAC or
 //! EDAC, as [`Config::consistency`] selects, then
 //! branches on the node that the [`Order`] picks, either on each option
@@ -53,8 +54,11 @@
 //! **Progress.** [`solve_observed`] reports each improving solution and each
 //! rise of the lower bound to an [`Observer`], which can also stop the solve.
 //!
-//! **Threads.** [`solve`] runs on the calling thread. [`solve_portfolio`]
-//! runs workers on threads of their own; see [Portfolios](#portfolios).
+//! **Threads.** [`solve`] runs on the calling thread, except under
+//! [`Strategy::ParallelHbfs`], whose search runs on [`Inputs::threads`]
+//! threads of its own while the calling thread coordinates them.
+//! [`solve_portfolio`] runs workers on threads of their own; see
+//! [Portfolios](#portfolios).
 //!
 //! **Scales.** Costs and lower bounds in the result are in the caller's
 //! original scale. Pruning, c₀ and [`Certificate::bound`] use the normalised
@@ -96,7 +100,7 @@
 //!   with whitespace around tokens ignored. `ID` is a named configuration's
 //!   [id](Config::id), and each setting, at most once per worker, changes
 //!   it: `seed` is an RN [id](heuristic::Config::id) or `none`, `strategy` is
-//!   `dfs`, `hbfs` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
+//!   `dfs`, `hbfs`, `phbfs` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
 //!   or `wdeg`, `consistency` is `ac`, `fdac` or `edac:BUDGET`, `branching`
 //!   is `binary` or `dway`, `rii` and `rm` are `on` or `off`, and `threads`
 //!   is the smallest thread count, 1 if left out. For example,
@@ -124,8 +128,11 @@
 //!   assignment, node counts, bounds and the results of stopped solves can
 //!   vary from run to run.
 //!
+//! A worker searches on one thread, so [`Portfolio::new`] refuses a worker
+//! under [`Strategy::ParallelHbfs`].
+//!
 //! Proof mode logs one worker: [`proof::solve_exact`](crate::proof::solve_exact)
-//! refuses more than one thread.
+//! refuses more than one thread, and parallel search.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -143,9 +150,9 @@ use crate::propagation::{Classes, Stop};
 pub use crate::search::Decision;
 use crate::search::dfs::{self, IncumbentView, Setup};
 use crate::search::events::SearchObserver;
-use crate::search::hbfs;
 use crate::search::ordering::{NodeOrder, WeightedDegree};
 use crate::search::{Control, Incumbent, Settings};
+use crate::search::{hbfs, phbfs};
 use crate::working::{self, WorkerId};
 
 mod portfolio;
@@ -387,6 +394,46 @@ pub enum Strategy {
     /// Proof mode logs it sequentially, and the proof of a stopped solve
     /// concludes the lower bound it reports ([`proof`](crate::proof)).
     Hbfs,
+    /// [`Hbfs`](Self::Hbfs) on [`Inputs::threads`] worker threads, which take
+    /// their work from one shared open list (Beldjilali et al. 2022).
+    ///
+    /// - **Hand-out.** The calling thread is a master that owns the open
+    ///   list and does not search. It leases the open node of least bound,
+    ///   in the order of [`Hbfs`](Self::Hbfs), to each idle worker as the
+    ///   decisions that lead to it and its bound. The worker rebuilds the
+    ///   node by replay, dives below it with at most Z backtracks, and sends
+    ///   back the branches still open on its stack, which join the open list.
+    ///   Each worker owns its search state, its ordering, whose dom/wdeg
+    ///   weights persist across its leases, and its own Z, adapted to its own
+    ///   replays as under [`Hbfs`](Self::Hbfs). Only open nodes, bounds and
+    ///   the incumbent cross threads.
+    /// - **Termination.** Only the master changes the open list, and a lease
+    ///   stays outstanding until the master has added the branches it sends
+    ///   back. So when the open list is empty, after the incumbent's bound has
+    ///   pruned it, and no lease is outstanding, no work can be in flight:
+    ///   every region is closed under a bound read from the incumbent, which
+    ///   proves the incumbent optimal, or the instance infeasible without
+    ///   one.
+    /// - **Lower bound.** The optimum is at least the least of the
+    ///   incumbent's cost and the bound of every region not yet closed: the
+    ///   queued open nodes, each leased node at its bound until the master
+    ///   has merged what its worker sends back, and every region returned or
+    ///   closed under a cutoff, capped at that cutoff. The master reports it
+    ///   when it rises, so reported bounds increase strictly.
+    /// - **Stops.** On a limit or a stop, workers return what is still open,
+    ///   and the result's bound covers it.
+    /// - **Threads and nodes.** The solve uses one thread more than
+    ///   [`Inputs::threads`], the master, which mostly waits. Each worker
+    ///   propagates the root, so the node count includes one root per
+    ///   worker.
+    /// - **Determinism.** One thread repeats [`Hbfs`](Self::Hbfs) node for
+    ///   node, with the same result. With more, the cost of a proved optimum
+    ///   and an infeasibility verdict are fixed, while the optimal
+    ///   assignment, node counts, bounds and the results of stopped solves
+    ///   can vary from run to run.
+    ///
+    /// Proof mode refuses it, even on one thread.
+    ParallelHbfs,
 }
 
 /// A configuration of [`solve`].
@@ -516,6 +563,15 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`HBFS_WDEG_EDAC`](Self::HBFS_WDEG_EDAC) on [`Inputs::threads`]
+    /// worker threads ([`Strategy::ParallelHbfs`]): `pbqp.phbfs_wdeg_edac`.
+    /// It is a benchmark id for measuring parallel search, not a registered
+    /// algorithm.
+    pub const PHBFS_WDEG_EDAC: Self = Self {
+        strategy: Strategy::ParallelHbfs,
+        ..Self::HBFS_WDEG_EDAC
+    };
+
     /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) restarted on the Luby
     /// schedule with a unit of 100 failed search nodes
     /// ([`Strategy::LubyDfs`]): `pbqp.dfs_bab_wdeg_edac_luby`. It is a
@@ -534,8 +590,9 @@ impl Config {
     ///
     /// The benchmark ids follow
     /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_rii][_luby]`, each part naming a
-    /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`, or
-    /// `hbfs` for [`Strategy::Hbfs`], `ORDER` is `ratio`, `max_degree` or
+    /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
+    /// `hbfs` for [`Strategy::Hbfs`] or `phbfs` for
+    /// [`Strategy::ParallelHbfs`], `ORDER` is `ratio`, `max_degree` or
     /// `wdeg`, `CONSISTENCY` is `fdac`, or `edac` with a budget of 10,000
     /// repairs, `_rii` turns on RII during search, and `_luby` restarts on
     /// the Luby schedule with a unit of 100 failures.
@@ -557,8 +614,9 @@ impl Config {
     }
 
     /// The registry of named configurations and their ids (D6), in the order
-    /// that [`Portfolio`]'s text form prefers them.
-    pub(crate) const NAMED: [(Self, &'static str); 13] = [
+    /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
+    /// so that printed portfolios keep their text.
+    pub(crate) const NAMED: [(Self, &'static str); 14] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -572,6 +630,7 @@ impl Config {
         (Self::DFS_BAB_WDEG_EDAC_RII, "pbqp.dfs_bab_wdeg_edac_rii"),
         (Self::HBFS_WDEG_EDAC, "pbqp.hbfs_wdeg_edac"),
         (Self::DFS_BAB_WDEG_EDAC_LUBY, "pbqp.dfs_bab_wdeg_edac_luby"),
+        (Self::PHBFS_WDEG_EDAC, "pbqp.phbfs_wdeg_edac"),
     ];
 }
 
@@ -588,8 +647,10 @@ pub struct Inputs {
     /// The time and search nodes the solve may use, summed over its threads.
     pub limits: Limits,
     /// The most threads the solve may use, 1 by default. The configuration
-    /// decides how many it uses: each [`Config`] uses one, and a
-    /// [`Portfolio`] one per worker it selects.
+    /// decides how many it uses: a [`Config`] uses one, except under
+    /// [`Strategy::ParallelHbfs`], which searches on this many threads while
+    /// the calling thread coordinates them, and a [`Portfolio`] uses one per
+    /// worker it selects.
     pub threads: NonZeroUsize,
 }
 
@@ -669,7 +730,8 @@ pub trait Observer<C> {
 }
 
 /// Solves `instance` exactly under `config` and `inputs`, on the calling
-/// thread.
+/// thread, or under [`Strategy::ParallelHbfs`] on [`Inputs::threads`]
+/// threads that the calling thread coordinates.
 ///
 /// - An exhausted search reports [`Optimal`](campion_core::Outcome::Optimal),
 ///   or [`Infeasible`](campion_core::Outcome::Infeasible) if no assignment
@@ -682,8 +744,9 @@ pub trait Observer<C> {
 /// For f64 these claims hold under floating-point arithmetic, not exactly;
 /// see the [module documentation](self).
 ///
-/// The statistics count the search nodes that propagated, the root included,
-/// and the time since the call, which includes the seed.
+/// The statistics count the search nodes that propagated, the root included
+/// once per searching thread, and the time since the call, which includes the
+/// seed.
 pub fn solve<C: ExactCost>(instance: &Instance<C>, config: Config, inputs: &Inputs) -> Result<Solved<C>, SolveError> {
     portfolio::run(
         instance,
@@ -804,12 +867,14 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         worker,
     };
     let strategy = config.strategy;
+    let threads = inputs.threads;
     let assumptions = &inputs.assumptions;
     // Static dispatch on the ordering (D6).
     let view = &mut view;
     match config.order {
         Order::Rule(Selection::Llvm) => search(
             strategy,
+            threads,
             instance,
             setup,
             LlvmRule,
@@ -821,6 +886,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         ),
         Order::Rule(Selection::Ratio) => search(
             strategy,
+            threads,
             instance,
             setup,
             RatioRule,
@@ -832,6 +898,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         ),
         Order::Rule(Selection::MaxDegree) => search(
             strategy,
+            threads,
             instance,
             setup,
             MaxDegreeRule,
@@ -843,6 +910,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         ),
         Order::WeightedDegree => search(
             strategy,
+            threads,
             instance,
             setup,
             WeightedDegree::default(),
@@ -855,13 +923,16 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     }
 }
 
-/// Runs the search of `strategy`, with static dispatch on it (D6).
+/// Runs the search of `strategy`, with static dispatch on it (D6), on
+/// `threads` threads under [`Strategy::ParallelHbfs`] and on the calling
+/// thread otherwise.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
 )]
-fn search<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: working::Observer<C>>(
+fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: working::Observer<C>>(
     strategy: Strategy,
+    threads: NonZeroUsize,
     instance: &'a Instance<C>,
     setup: Setup,
     order: S,
@@ -895,6 +966,8 @@ fn search<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: working::Obse
             Some(unit),
         ),
         Strategy::Hbfs => hbfs::run(instance, setup, order, assumptions, control, view, observer, kernel),
+        // Proof mode, the only kernel observer, refuses parallel search.
+        Strategy::ParallelHbfs => phbfs::run(instance, setup, order, assumptions, control, view, observer, threads),
     }
 }
 

@@ -7,11 +7,14 @@
 //! decision is, so they hold no PBQP types and can move to a shared crate
 //! without changes (D17, Location).
 //!
+//! [`StoredPrefixes`] moves the open branches of a suspended dive into both,
+//! so sequential and parallel hybrid best-first search store them alike.
+//!
 //! D17's open-node record also names an auxiliary key, such as discrepancies
 //! or a rank, and an optional state snapshot. Hybrid best-first search uses
 //! neither, since it restores by replay alone (state-restoration.md §8), so
-//! they join [`OpenNode`] with the first strategy that needs them: LDS, work
-//! stealing or beams.
+//! they join [`OpenNode`] with the first strategy that needs them: LDS or
+//! beams.
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -115,6 +118,77 @@ impl<C: Cost> OpenList<C> {
     /// none.
     pub(crate) fn least_bound(&self) -> Option<C> {
         self.heap.peek().map(|queued| queued.node.bound)
+    }
+}
+
+/// Where a dive started: the stored path of the open node it restored, or
+/// `None` at the root, and how many decisions that path holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Base {
+    pub(crate) path: Option<PathRef>,
+    pub(crate) depth: usize,
+}
+
+impl Base {
+    /// The base of a dive from the root.
+    pub(crate) const ROOT: Self = Self { path: None, depth: 0 };
+}
+
+/// A branch that a suspended dive left open: how many decisions lead to the
+/// search node it branches from, its decision and the lower bound of its
+/// region.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Opened<D, C> {
+    pub(crate) depth: usize,
+    pub(crate) decision: D,
+    pub(crate) bound: C,
+}
+
+/// The stored prefixes of a suspended dive's path, from its base down, which
+/// its open branches extend. Sibling branches thus share the stored prefix of
+/// their parent, and branches are pushed in the order they come, so a list
+/// filled from the same branches pops them in the same order.
+#[derive(Debug)]
+pub(crate) struct StoredPrefixes {
+    base_depth: usize,
+    /// The stored path at each depth from the base's, the base's first.
+    refs: Vec<Option<PathRef>>,
+}
+
+impl StoredPrefixes {
+    pub(crate) fn new() -> Self {
+        Self {
+            base_depth: 0,
+            refs: Vec::new(),
+        }
+    }
+
+    /// Stores the decisions `below` the dive's `base`, down to the deepest
+    /// search node that still has an open branch.
+    pub(crate) fn store<D: Copy>(&mut self, paths: &mut PathStore<D>, base: Base, below: &[D]) {
+        self.base_depth = base.depth;
+        self.refs.clear();
+        self.refs.push(base.path);
+        for &decision in below {
+            let parent = *self.refs.last().expect("the base is stored");
+            self.refs.push(Some(paths.push(parent, decision)));
+        }
+    }
+
+    /// Pushes the open branch `opened` to `open`, its path extending the
+    /// stored prefix at its depth.
+    pub(crate) fn push_open<D: Copy, C: Cost>(
+        &self,
+        paths: &mut PathStore<D>,
+        open: &mut OpenList<C>,
+        opened: Opened<D, C>,
+    ) {
+        let parent = self.refs[opened.depth - self.base_depth];
+        open.push(OpenNode {
+            path: paths.push(parent, opened.decision),
+            bound: opened.bound,
+            depth: opened.depth + 1,
+        });
     }
 }
 

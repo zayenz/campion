@@ -15,7 +15,7 @@ const MIXED: &str = "pbqp.dfs_bab(seed=none,order=ratio), \
     pbqp.hbfs_wdeg_edac(seed=none,order=max_degree), \
     pbqp.dfs_bab_fdac(strategy=hbfs)";
 
-fn threads(count: usize) -> NonZeroUsize {
+pub(super) fn threads(count: usize) -> NonZeroUsize {
     NonZeroUsize::new(count).unwrap()
 }
 
@@ -37,7 +37,7 @@ fn run_portfolio<C: ExactCost>(
 
 /// What a public observer received, in order.
 #[derive(Debug, Clone, PartialEq)]
-enum Seen<C> {
+pub(super) enum Seen<C> {
     Solution(C, Assignment),
     Bound(C),
 }
@@ -45,13 +45,13 @@ enum Seen<C> {
 /// Keeps what a public observer receives, and stops at the first solution if
 /// asked to.
 #[derive(Default)]
-struct Watcher<C> {
-    seen: Vec<Seen<C>>,
-    stops_at_solution: bool,
+pub(super) struct Watcher<C> {
+    pub(super) seen: Vec<Seen<C>>,
+    pub(super) stops_at_solution: bool,
 }
 
 impl<C> Watcher<C> {
-    fn costs(&self) -> Vec<&C> {
+    pub(super) fn costs(&self) -> Vec<&C> {
         self.seen
             .iter()
             .filter_map(|seen| match seen {
@@ -61,7 +61,7 @@ impl<C> Watcher<C> {
             .collect()
     }
 
-    fn bounds(&self) -> Vec<&C> {
+    pub(super) fn bounds(&self) -> Vec<&C> {
         self.seen
             .iter()
             .filter_map(|seen| match seen {
@@ -108,7 +108,7 @@ fn check_portfolio_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), T
 /// Checks a solve that may have stopped against brute force, as
 /// [`check_partial_claims`] does, and that its lower bound is at most its
 /// solution's cost.
-fn check_portfolio_claims(
+pub(super) fn check_portfolio_claims(
     instance: &Instance<i64>,
     outcome: &Outcome<i64, Assignment>,
     optimum: Option<i64>,
@@ -125,7 +125,7 @@ fn check_portfolio_claims(
 
 /// A uniform instance of 40 nodes, too large for any worker to finish in a
 /// few nodes.
-fn large_instance() -> Instance<i64> {
+pub(super) fn large_instance() -> Instance<i64> {
     let parameters = Uniform {
         nodes: 40,
         max_options: 4,
@@ -446,6 +446,14 @@ fn invalid_portfolios_are_refused() {
         (
             "pbqp.dfs_bab(threads=2)",
             ParsePortfolioError::Portfolio(PortfolioError::NoSingleThreadWorker),
+        ),
+        (
+            "pbqp.dfs_bab, pbqp.phbfs_wdeg_edac",
+            ParsePortfolioError::Portfolio(PortfolioError::ParallelWorker { index: 1 }),
+        ),
+        (
+            "pbqp.hbfs_wdeg_edac(strategy=phbfs)",
+            ParsePortfolioError::Portfolio(PortfolioError::ParallelWorker { index: 0 }),
         ),
     ];
     for (text, error) in cases {

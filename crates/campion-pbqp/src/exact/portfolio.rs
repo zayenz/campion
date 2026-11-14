@@ -67,6 +67,10 @@ pub enum PortfolioError {
     /// The worker at `index`, from 0, seeds with an RN configuration that
     /// has no id, which the text form cannot name.
     UnnamedSeed { index: usize },
+    /// The worker at `index`, from 0, searches under
+    /// [`Strategy::ParallelHbfs`], which needs threads of its own, while a
+    /// portfolio runs each worker on one thread.
+    ParallelWorker { index: usize },
 }
 
 impl Display for PortfolioError {
@@ -81,6 +85,13 @@ impl Display for PortfolioError {
                     index + 1
                 )
             }
+            Self::ParallelWorker { index } => {
+                write!(
+                    formatter,
+                    "worker {} searches in parallel on threads of its own",
+                    index + 1
+                )
+            }
         }
     }
 }
@@ -92,8 +103,9 @@ impl Portfolio {
     ///
     /// # Errors
     ///
-    /// Refuses an empty list, a list without a worker at one thread, and a
-    /// worker whose RN seed has no [id](heuristic::Config::id).
+    /// Refuses an empty list, a list without a worker at one thread, a
+    /// worker whose RN seed has no [id](heuristic::Config::id), and a worker
+    /// under [`Strategy::ParallelHbfs`].
     pub fn new(workers: Vec<Worker>) -> Result<Self, PortfolioError> {
         if workers.is_empty() {
             return Err(PortfolioError::Empty);
@@ -106,6 +118,12 @@ impl Portfolio {
             .position(|worker| worker.config.seed.is_some_and(|seed| seed.id().is_none()))
         {
             return Err(PortfolioError::UnnamedSeed { index });
+        }
+        if let Some(index) = workers
+            .iter()
+            .position(|worker| worker.config.strategy == Strategy::ParallelHbfs)
+        {
+            return Err(PortfolioError::ParallelWorker { index });
         }
         Ok(Self { workers })
     }

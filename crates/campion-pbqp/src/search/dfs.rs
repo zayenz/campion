@@ -47,6 +47,7 @@ use std::sync::Arc;
 use campion_core::{Cost, Outcome as SolveOutcome, Report, Solution as CoreSolution, SolutionChecker, Statistics};
 
 use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
+use super::frontier::Opened;
 use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
 use super::{Checkpoint, Control, Decision, Outcome, SearchState, Settings};
@@ -92,7 +93,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     luby_unit: Option<NonZeroU64>,
 ) -> Solved<C> {
     let mut search = Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel);
-    let Some(Started { certificate, root }) = search.start() else {
+    let Some(root) = search.start() else {
         return Solved {
             report: search.finish(End::BeforeRoot),
             certificate: None,
@@ -104,12 +105,15 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
         match search.dive(DiveLimit::failures(failures)) {
             DiveEnd::Exhausted => break End::Exhausted,
             DiveEnd::Stopped => break End::Stopped,
-            DiveEnd::Suspended => search.restart(&root),
+            DiveEnd::Suspended => search.restart(&root.checkpoint),
         }
         run_index += 1;
     };
     let report = search.finish(end);
-    Solved { report, certificate }
+    Solved {
+        report,
+        certificate: root.certificate,
+    }
 }
 
 /// Returns the `index`-th term of the Luby sequence 1, 1, 2, 1, 1, 2, 4, …
@@ -167,7 +171,7 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
     /// Adopts the incumbent's solution if its epoch changed. It takes the
     /// incumbent's lock only then, and the cost, assignment and epoch it
     /// adopts all come from one offer.
-    fn refresh(&mut self) {
+    pub(super) fn refresh(&mut self) {
         if self.incumbent.epoch() == self.adopted_epoch {
             return;
         }
@@ -177,7 +181,7 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
 
     /// Returns the adopted cost in the normalised scale, or ∞ without one.
     /// It never rises, because the incumbent's cost never does.
-    fn upper_bound(&self) -> C {
+    pub(super) fn upper_bound(&self) -> C {
         self.adopted
             .as_ref()
             .map_or(C::INFINITY, |solution| solution.cost.minus(self.instance.offset()))
@@ -185,14 +189,20 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
 
     /// Returns the normalised `bound` in the caller's scale, or `None` if it
     /// is ∞.
-    fn to_original(&self, bound: C) -> Option<C> {
+    pub(super) fn to_original(&self, bound: C) -> Option<C> {
         (!bound.is_infinite()).then(|| bound.plus(self.instance.offset()))
     }
 
     /// Returns the incumbent's current solution, which may be newer than the
     /// adopted one.
-    fn best(&self) -> Option<Arc<Solution<C, usize>>> {
+    pub(super) fn best(&self) -> Option<Arc<Solution<C, usize>>> {
         self.incumbent.best()
+    }
+
+    /// Returns the shared incumbent, so that another search can take a view
+    /// of its own.
+    pub(super) fn incumbent(&self) -> &'a Incumbent<C, usize> {
+        self.incumbent
     }
 
     /// Returns the adopted solution's option of `node`, without copying its
@@ -212,7 +222,22 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
     /// bug that could otherwise end the search on a wrong optimum.
     pub(crate) fn offer(&mut self, assignment: &Assignment, worker: WorkerId, observer: &mut impl SearchObserver<C>) {
         let cost = self.checked_cost(assignment);
-        if self.incumbent.offer(cost, assignment) && cost < self.reported_cost {
+        if self.incumbent.offer(cost, assignment) {
+            self.report_solution(cost, assignment, worker, observer);
+        }
+    }
+
+    /// Reports `assignment`, a solution of `cost` that the incumbent
+    /// accepted, to `observer` as a solution of `worker` if it is cheaper
+    /// than every solution reported before.
+    pub(super) fn report_solution(
+        &mut self,
+        cost: C,
+        assignment: &[usize],
+        worker: WorkerId,
+        observer: &mut impl SearchObserver<C>,
+    ) {
+        if cost < self.reported_cost {
             self.reported_cost = cost;
             emit(observer, worker, SearchEventKind::Solution { cost, assignment });
         }
@@ -274,12 +299,13 @@ pub(super) enum End {
     Exhausted,
 }
 
-/// What a search that propagated its root starts from.
-pub(super) struct Started {
+/// The propagated root of a search.
+pub(super) struct Root {
     /// The root certificate, for a certified cost type.
     pub(super) certificate: Option<Certificate>,
     /// The checkpoint of the root, below which the search never undoes.
-    pub(super) root: Checkpoint,
+    pub(super) checkpoint: Checkpoint,
+    outcome: RootOutcome,
 }
 
 /// How far a dive may go: at most `backtracks` backtracks and `failures`
@@ -319,16 +345,6 @@ pub(super) enum DiveEnd {
     /// or it used its failures. The stack is unchanged, ready for
     /// [`Dfs::suspend`] or [`Dfs::restart`].
     Suspended,
-}
-
-/// A branch that [`Dfs::suspend`] took off the stack.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Suspended<C> {
-    /// How many decisions lead to the search node it branches from.
-    pub(super) depth: usize,
-    pub(super) decision: Decision,
-    /// The lower bound of its region, normalised.
-    pub(super) bound: C,
 }
 
 /// A search node on the stack.
@@ -402,9 +418,9 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
 }
 
 impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '_, C, S, O, K> {
-    /// Propagates the root to its fixpoint, checkpoints it, and branches on
-    /// it, offers its leaf or fails. Returns the root's certificate and
-    /// checkpoint, or `None` if a limit or the observer stopped the search
+    /// Propagates the root to its fixpoint under the incumbent's bound,
+    /// checkpoints it, and branches on it, offers its leaf or fails. Returns
+    /// the root, or `None` if a limit or the observer stopped the search
     /// before the root propagated.
     ///
     /// The proof log mirrors the stack from the search events, so their
@@ -414,13 +430,31 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// does not open. [`suspend`](Self::suspend) gives each frame's `Suspend`
     /// events before its `Park`, and [`restart`](Self::restart) drops every
     /// frame with one `Restart`, before the root's `Open`.
-    pub(super) fn start(&mut self) -> Option<Started> {
+    pub(super) fn start(&mut self) -> Option<Root> {
+        let upper_bound = self.upper_bound();
+        let root = self.propagate_root(upper_bound)?;
+        self.branch_root(&root);
+        Some(root)
+    }
+
+    /// Propagates the root to its fixpoint, pruning with `upper_bound`, at
+    /// least the incumbent's bound, and checkpoints it. Returns the root, or
+    /// `None` if a limit or the observer stopped the search first.
+    ///
+    /// Searches that propagate their roots under the same bound reach the
+    /// same root, so each can replay the paths of the others.
+    pub(super) fn propagate_root(&mut self, upper_bound: C) -> Option<Root> {
         if self.must_stop() {
             return None;
         }
+        self.count_node();
         // The root always reaches its fixpoint, so it can be checkpointed and
         // gives the strongest root bound and certificate.
-        let outcome = match self.propagate(Stop::AtFixpoint) {
+        let outcome = match self
+            .state
+            .propagate(upper_bound, Stop::AtFixpoint)
+            .expect("a new state takes any bound")
+        {
             Outcome::Stable => RootOutcome::Stable,
             Outcome::Failed { .. } => RootOutcome::Failed,
             Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
@@ -435,13 +469,22 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 .drop_root_history()
                 .expect("a stable root holds only its assumptions");
         }
-        let root = self.state.checkpoint().expect("a propagated root takes a checkpoint");
-        match outcome {
+        let checkpoint = self.state.checkpoint().expect("a propagated root takes a checkpoint");
+        Some(Root {
+            certificate,
+            checkpoint,
+            outcome,
+        })
+    }
+
+    /// Branches on the propagated `root`, offers its leaf or fails, and
+    /// reports the lower bound. The state must still be at the root.
+    pub(super) fn branch_root(&mut self, root: &Root) {
+        match root.outcome {
             RootOutcome::Stable => self.expand(),
             RootOutcome::Failed => self.emit_fail(),
         }
         self.report_lower_bound();
-        Some(Started { certificate, root })
     }
 
     /// Explores from the stack until every region on it is closed or
@@ -490,7 +533,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// with the next one to explore last. Each branch leaves with `Suspend`,
     /// and then its frame with `Park` rather than `Close`, since its region
     /// is not closed.
-    pub(super) fn suspend(&mut self, mut each: impl FnMut(Suspended<C>)) {
+    pub(super) fn suspend(&mut self, mut each: impl FnMut(Opened<Decision, C>)) {
         let upper_bound = self.view.upper_bound();
         while let Some(frame) = self.stack.pop() {
             let path = &self.state.path()[..frame.depth];
@@ -507,7 +550,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                         upper_bound,
                     },
                 );
-                each(Suspended {
+                each(Opened {
                     depth: frame.depth,
                     decision: branch.decision,
                     bound: branch.bound,
@@ -621,6 +664,19 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// Returns the search nodes propagated so far, the root included.
     pub(super) fn nodes(&self) -> u64 {
         self.nodes
+    }
+
+    /// Returns the lowest bound of the regions abandoned since the last call,
+    /// or ∞, and forgets them.
+    pub(super) fn take_abandoned(&mut self) -> C {
+        std::mem::replace(&mut self.abandoned, C::INFINITY)
+    }
+
+    /// Returns the incumbent's bound, normalised, adopted now: at most every
+    /// bound that the search has pruned with.
+    pub(super) fn upper_bound(&mut self) -> C {
+        self.view.refresh();
+        self.view.upper_bound()
     }
 
     /// Pops the frames on top of the stack that have no branch left, and

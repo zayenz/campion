@@ -35,7 +35,7 @@ use campion_path_search::runner::{
     MinRatioCycle,
 };
 use campion_pbqp::exact;
-use campion_pbqp::runner::{BruteForce, Exact, Heuristic, Portfolio};
+use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ParallelExact, Portfolio};
 use campion_project_scheduling::runner::{Cpm, Stn};
 use campion_runner::{Adapter, RunError, run};
 use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
@@ -124,6 +124,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.dfs_bab_wdeg_edac_rii" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, &manifest, &cache, out),
         "pbqp.hbfs_wdeg_edac" => run_fixed(Exact::<i64>::HBFS_WDEG_EDAC, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_edac_luby" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY, &manifest, &cache, out),
+        "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter, &manifest, &cache, out),
         "pbqp.portfolio" => run_entries(portfolio_adapter, &manifest, &cache, out),
         "graph.kruskal" => run_fixed(Kruskal, &manifest, &cache, out),
         "graph.filter_kruskal" => run_fixed(FilterKruskal, &manifest, &cache, out),
@@ -237,6 +238,20 @@ fn run_fixed<A: Adapter + Clone>(
         Ok(adapter.clone())
     };
     run_entries(build, manifest, cache, out)
+}
+
+/// Builds the `pbqp.phbfs_wdeg_edac` adapter of an entry from its options:
+/// `threads`, which every entry gives, so that no run uses one thread by
+/// omission.
+fn phbfs_adapter(options: &Options) -> Result<ParallelExact<i64>, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ThreadOptions {
+        threads: NonZeroUsize,
+    }
+
+    let parsed: ThreadOptions = options.parse()?;
+    Ok(ParallelExact::phbfs_wdeg_edac(parsed.threads))
 }
 
 /// Builds the `pbqp.portfolio` adapter of an entry from its options: `threads`,
@@ -678,6 +693,53 @@ mod tests {
             let mut out = Vec::new();
 
             let result = run_entries(portfolio_adapter, &manifest, &cache, &mut out);
+
+            let Err(BenchError::Options { reason, .. }) = result else {
+                panic!("expected an options error for {options}, got {result:?}");
+            };
+            assert!(reason.contains(message), "{reason}");
+        }
+    }
+
+    fn phbfs_manifest(url: &str, options: &str) -> Manifest {
+        toml::from_str(&format!(
+            "solver = \"pbqp.phbfs_wdeg_edac\"\ntime_limit_seconds = 60\n{}",
+            entry("tiny.pbqp.gz", url, &format!("options = {options}"))
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn phbfs_entries_record_the_threads() {
+        let manifest = phbfs_manifest(&tiny_url(), "{ threads = 2 }");
+        let directory = env::temp_dir().join(format!("campion-bench-phbfs-{}", process::id()));
+        let mut out = Vec::new();
+
+        let result = run_entries(phbfs_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let line: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(line["options"], json!({ "threads": 2 }));
+        assert_eq!(line["run"]["solver"]["id"], "pbqp.phbfs_wdeg_edac");
+        assert_eq!(line["run"]["solver"]["configuration"], json!({ "threads": "2" }));
+        assert_eq!(line["run"]["status"], "optimal");
+    }
+
+    #[test]
+    fn phbfs_options_are_refused_before_any_fetch() {
+        let missing = "file:///nonexistent/tiny.pbqp.gz";
+        let cases = [
+            ("{}", "missing field `threads`"),
+            ("{ threads = 2, workers = \"pbqp.dfs_bab\" }", "unknown field `workers`"),
+            ("{ threads = 0 }", "nonzero"),
+        ];
+        for (options, message) in cases {
+            let manifest = phbfs_manifest(missing, options);
+            let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
+            let mut out = Vec::new();
+
+            let result = run_entries(phbfs_adapter, &manifest, &cache, &mut out);
 
             let Err(BenchError::Options { reason, .. }) = result else {
                 panic!("expected an options error for {options}, got {result:?}");

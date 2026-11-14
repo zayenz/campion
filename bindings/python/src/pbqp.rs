@@ -224,7 +224,9 @@ fn exact_solve_error(error: exact::SolveError) -> PyErr {
 
 fn proof_error(error: ProofError) -> PyErr {
     match error {
-        ProofError::InexactCosts | ProofError::Parallel { .. } => PyValueError::new_err(error.to_string()),
+        ProofError::InexactCosts | ProofError::Parallel { .. } | ProofError::ParallelSearch => {
+            PyValueError::new_err(error.to_string())
+        }
         ProofError::Solve(error) => exact_solve_error(error),
         ProofError::Io(error) => error.into(),
     }
