@@ -38,6 +38,8 @@
 //!   instance.
 //! - [`roommates`] finds a stable matching of a roommates instance by Irving's
 //!   algorithm, or a stable partition that proves that none exists.
+//! - [`rotations`] finds the rotation poset of a stable marriage instance, whose
+//!   closed sets give its stable matchings.
 //! - [`formats`] reads and writes both kinds in Campion's text format.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
 //! - `generators` holds seeded instance generators, behind the `generators`
@@ -53,6 +55,7 @@ pub mod gale_shapley;
 pub mod generators;
 mod model;
 pub mod roommates;
+pub mod rotations;
 #[cfg(feature = "runner")]
 pub mod runner;
 

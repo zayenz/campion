@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-005"
 key = "rotations"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -25,11 +25,20 @@ Read Irving, Leather and Gusfield 1987 and `cpkb:2017-siala-rotation-based-formu
 
 ## Done when
 
-- [ ] On small generated instances, with complete and incomplete lists, the closed sets of the poset map one to one onto the oracle's stable matchings.
-- [ ] Hand-made instances from the literature give their known rotations and precedence.
-- [ ] A property test shows that relabelling the agents relabels the rotations and keeps the number of closed sets.
-- [ ] An instance with a capacity above one gives the typed error.
+- [x] On small generated instances, with complete and incomplete lists, the closed sets of the poset map one to one onto the oracle's stable matchings.
+- [x] Hand-made instances from the literature give their known rotations and precedence.
+- [x] A property test shows that relabelling the agents relabels the rotations and keeps the number of closed sets.
+- [x] An instance with a capacity above one gives the typed error.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added the rotations module: rotation_poset builds the Gusfield-Irving rotation poset for one-to-one stable marriage in O(n + m log m), with closed-set to stable-matching conversion and a typed CapacityAboveOne error; tests cover oracle bijection on generated instances, Knuth's 4x4 instance, a cyclic 3x3 chain and relabelling invariance.
+
+Validation:
+
+- just rust passed (fmt --check, clippy -D warnings, workspace tests including 6 rotations tests and the module doctest, rustdoc -D warnings)
+- Independent verification passed against snapshot W6e6aae9a7e30d9f5 at HEAD 4e6ea8c
