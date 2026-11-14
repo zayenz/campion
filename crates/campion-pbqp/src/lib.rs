@@ -77,10 +77,6 @@ pub mod runner;
 mod search;
 #[cfg(test)]
 mod testing;
-#[allow(
-    dead_code,
-    reason = "search and proof logging build on the trail, the observer and its events"
-)]
 mod working;
 
 pub use builder::{BuildError, InstanceBuilder};

@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+#[cfg(test)]
 use campion_core::Cost;
 
 use super::{CreatedEdge, GraphEdge};
@@ -83,9 +84,9 @@ impl InferenceId {
 
 /// What one removal rests on: its antecedents and the guard of its step.
 ///
-/// An event borrows the explanation's evidence from the graph;
-/// [`into_owned`](Self::into_owned) gives an explanation that keeps it alive
-/// on its own. The antecedents of each variant:
+/// An event borrows the explanation's evidence from the graph; an observer
+/// that keeps the explanation takes owned handles to that evidence. The
+/// antecedents of each variant:
 ///
 /// - [`Decision`](Self::Decision) and [`Assumption`](Self::Assumption) rest
 ///   on the decision itself.
@@ -94,7 +95,8 @@ impl InferenceId {
 /// - [`InfiniteSupport`](Self::InfiniteSupport) rests on the removal of every
 ///   option of the partner at finite cost with the removed option, each of
 ///   which came earlier. Across a created edge it also rests on every removal
-///   before the edge was derived (see [`Support::derived_at`]).
+///   before the edge was derived, the edge origin's `derived_at`, since its
+///   matrix stores ∞ at every option that was dead then.
 /// - [`Bound`](Self::Bound) rests on every earlier removal of the history,
 ///   every removal before its own [`InferenceId`], because c₀ + c̃ bounds the
 ///   cost only given the current domains.
@@ -114,6 +116,7 @@ pub(crate) enum Explanation<'e, C> {
     },
 }
 
+#[cfg(test)]
 impl<C: Cost> Explanation<'_, C> {
     /// Returns the guard of this step alone.
     pub(crate) fn scope(&self) -> Scope<C> {
@@ -134,6 +137,7 @@ impl<C: Cost> Explanation<'_, C> {
     }
 }
 
+#[cfg(test)]
 impl<C: Clone + 'static> Explanation<'_, C> {
     /// Returns the explanation with its evidence owned: a handle to a created
     /// edge's record and a copy of the ∞ row or column.
@@ -156,6 +160,7 @@ impl<C: Clone + 'static> Explanation<'_, C> {
 /// A removal's full guard joins the guards of its own step and of the steps
 /// of all its antecedents, transitively: the lowest cutoff, and assumed if
 /// any step is. A future full-path nogood carries that guard.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Scope<C> {
     pub(crate) cutoff: C,
@@ -174,6 +179,7 @@ pub(crate) struct Support<'e, C> {
     pub(crate) infinite: Cow<'e, Bitset>,
 }
 
+#[cfg(test)]
 impl<C> Support<'_, C> {
     /// Returns the antecedents: the options of the partner at finite cost
     /// with the removed option, each removed earlier.
@@ -192,6 +198,7 @@ impl<C> Support<'_, C> {
     }
 }
 
+#[cfg(test)]
 impl<C: Clone + 'static> Support<'_, C> {
     fn into_owned(self) -> Support<'static, C> {
         Support {
@@ -214,6 +221,7 @@ pub(crate) enum EdgeEvidence<'e, C> {
     Created(Cow<'e, Arc<CreatedEdge<C>>>),
 }
 
+#[cfg(test)]
 impl<C: Clone + 'static> EdgeEvidence<'_, C> {
     fn into_owned(self) -> EdgeEvidence<'static, C> {
         match self {

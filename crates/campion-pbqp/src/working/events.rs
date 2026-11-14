@@ -7,13 +7,15 @@
 //! pays nothing for events or their explanations. An event borrows the data
 //! it does not copy cheaply, such as a domain or a removal's evidence, from
 //! the graph; an observer that keeps it copies that data, or takes an owned
-//! handle to it with [`Explanation::into_owned`].
+//! handle to it.
 
 use std::sync::Arc;
 
 use super::{CreatedEdge, Elimination, Explanation, GraphEdge, InferenceId, Side};
 use crate::bitset::Bitset;
-use crate::model::{Matrix, NodeId};
+#[cfg(any(test, feature = "proof"))]
+use crate::model::Matrix;
+use crate::model::NodeId;
 
 /// Identifies the worker whose working graph emitted an event (D12).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -101,6 +103,7 @@ pub(crate) enum EventKind<'e, C> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ProducedEdges<'e, C>(pub(super) &'e [Arc<CreatedEdge<C>>]);
 
+#[cfg(any(test, feature = "proof"))]
 impl<'e, C> ProducedEdges<'e, C> {
     pub(crate) fn iter(self) -> impl Iterator<Item = ProducedEdge<'e, C>> {
         self.0.iter().map(|edge| {
@@ -116,6 +119,7 @@ impl<'e, C> ProducedEdges<'e, C> {
 
 /// An edge that an elimination created: its endpoints, the lower first, and
 /// its normalised matrix, whose rows are options of `first`.
+#[cfg(any(test, feature = "proof"))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ProducedEdge<'e, C> {
     pub(crate) first: NodeId,

@@ -173,7 +173,7 @@ pub(crate) struct OrientedMatrix<'g, C, O> {
 impl<'g, C: Cost, O: Orientation> OrientedMatrix<'g, C, O> {
     /// Returns the cost of choosing `own` at this endpoint and `other` at the
     /// other one.
-    #[inline]
+    #[cfg(test)]
     pub(crate) fn cost(&self, own: usize, other: usize) -> C {
         match O::SIDE {
             Side::First => self.matrix.cost(own, other),
@@ -182,6 +182,7 @@ impl<'g, C: Cost, O: Orientation> OrientedMatrix<'g, C, O> {
     }
 
     /// Returns the options of the other endpoint whose cost with `own` is ∞.
+    #[cfg(test)]
     pub(crate) fn infinities(&self, own: usize) -> &'g Bitset {
         match O::SIDE {
             Side::First => &self.metadata.row_infinities[own],
@@ -247,6 +248,7 @@ impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
     }
 
     /// Returns the options of the other endpoint whose cost with `own` is ∞.
+    #[cfg(test)]
     pub(crate) fn infinities(&self, own: usize) -> &Bitset {
         self.base.infinities(own)
     }
@@ -584,6 +586,7 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.instance
     }
 
+    #[cfg(test)]
     pub(crate) fn observer(&self) -> &Obs {
         &self.observer
     }
@@ -1482,10 +1485,12 @@ impl<C> CreatedEdge<C> {
 
     /// Returns the normalised matrix, whose rows are options of the first
     /// endpoint.
+    #[cfg(any(test, feature = "proof"))]
     pub(crate) fn matrix(&self) -> &Matrix<C> {
         &self.edge.matrix.matrix
     }
 
+    #[cfg(test)]
     pub(crate) fn origin(&self) -> &Origin {
         &self.origin
     }
@@ -1504,6 +1509,12 @@ pub(crate) struct Origin {
     /// those it was eliminated with.
     pub(crate) domain: Bitset,
     /// The id of the first removal after the edge was derived.
+    #[allow(
+        dead_code,
+        reason = "conflict-analysis readiness (brief; state-restoration.md §5.6): \
+                  a reason across a created edge names the inference it rests on; \
+                  only tests read it until learning lands"
+    )]
     pub(crate) derived_at: InferenceId,
 }
 
