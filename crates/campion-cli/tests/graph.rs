@@ -2,8 +2,8 @@
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
 //! `campion graph arborescence`, `campion graph statistics`, `campion graph degeneracy`,
-//! `campion graph colouring`, `campion graph triangles`, `campion graph chordal` and
-//! `campion graph tree-decomposition` on instance files.
+//! `campion graph colouring`, `campion graph triangles`, `campion graph k-truss`,
+//! `campion graph chordal` and `campion graph tree-decomposition` on instance files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -100,6 +100,10 @@ fn colouring(instance: &Path, options: &[&str]) -> Output {
 
 fn triangles(instance: &Path, options: &[&str]) -> Output {
     graph_command("triangles", instance, options)
+}
+
+fn k_truss(instance: &Path, options: &[&str]) -> Output {
+    graph_command("k-truss", instance, options)
 }
 
 fn chordal(instance: &Path, options: &[&str]) -> Output {
@@ -724,6 +728,47 @@ fn a_triangles_json_option_prints_the_run_record() {
 #[test]
 fn triangles_refuses_a_file_of_another_form() {
     let output = triangles(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+/// The triangle of `tiny-edge.dimacs` is its 3-truss, and the self-loop at node 2 has no
+/// truss number, which the certificate writes as 0. The peeling order follows, a pair
+/// of nodes counted from zero for each pair: 1-3, 0-3 and 0-1.
+#[test]
+fn k_truss_reports_the_largest_truss_and_each_edge_s_number() {
+    let output = k_truss(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 3\nassignment: 3 3 0 3 3 1 3 0 3 0 1\n"
+    );
+}
+
+#[test]
+fn a_k_truss_json_option_prints_the_run_record() {
+    let output = k_truss(&cut_graph(), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.k_truss");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 3);
+    // Four triangles hold every edge but 2-3 and 6-7, counting nodes from one.
+    let certificate = record["solution"]["certificate"].as_array().unwrap();
+    assert_eq!(
+        certificate[..12],
+        json!([3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3]).as_array().unwrap()[..]
+    );
+    assert_eq!(certificate.len(), 12 + 2 * 12);
+}
+
+#[test]
+fn k_truss_refuses_a_file_of_another_form() {
+    let output = k_truss(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &[]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);

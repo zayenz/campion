@@ -24,7 +24,7 @@ use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
     HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
-    Tarjan, WeightedBlossom,
+    Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_path_search::runner::{
@@ -155,6 +155,10 @@ enum GraphCommand {
     /// Count the triangles that hold each node of the simple graph underneath a graph
     #[command(after_help = EXIT_CODES)]
     Triangles(GraphFileArgs),
+    /// Find the truss number of each edge of the simple graph underneath a graph, and the
+    /// order in which peeling removes the pairs
+    #[command(after_help = EXIT_CODES)]
+    KTruss(GraphFileArgs),
     /// Decide whether a graph is chordal, and find a perfect elimination order and a
     /// maximum clique if it is
     #[command(after_help = EXIT_CODES)]
@@ -882,6 +886,9 @@ fn main() -> ExitCode {
         Family::Graph {
             command: GraphCommand::Triangles(args),
         } => solve(&EdgeIterator, &args.instance, args.json),
+        Family::Graph {
+            command: GraphCommand::KTruss(args),
+        } => solve(&WangCheng, &args.instance, args.json),
         Family::Graph {
             command: GraphCommand::Chordal(args),
         } => solve(&MaximumCardinalitySearch, &args.instance, args.json),

@@ -1,0 +1,134 @@
+# k-truss decomposition
+
+Maturity: on its way to preview. The module is `campion_graph::truss`, which is its
+final path, and its id in run records is `graph.k_truss`. A later task records its
+benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
+The facade reaches it as `campion::graph::truss`. It has no Python or C++ interface yet.
+
+## What it does
+
+The support of a pair of adjacent nodes is the number of triangles that hold it. The
+k-truss, for k of two or more, is the largest subgraph in which every pair has support at
+least k − 2 inside the subgraph. A pair's truss number is the largest k whose k-truss
+holds it, so a pair in no triangle has truss number 2.
+
+- `truss::truss_decomposition` returns a `TrussDecomposition`:
+  - `truss_numbers`, each input edge's truss number, or `None` for a self-loop;
+  - `order`, each distinct pair once, lower node first, in the order the peeling removed
+    them, along which truss numbers never fall;
+  - `max_truss`, the largest truss number, or 0 for a graph with no pair.
+- `truss::TrussWorkspace` decomposes like `truss_decomposition`, and keeps its buffers
+  between solves, so a warm workspace repeats a solve on a graph no larger without
+  allocating.
+- `truss::Instance::check_decomposition` checks a claimed decomposition from the graph
+  alone, and returns a `Violation` that names what fails.
+
+## Graph semantics
+
+The decomposition takes a `SimpleGraph`, the simple graph underneath a multigraph, as
+NetworkX's `k_truss` sees it. Parallel edges are one pair, and each takes the pair's
+truss number. A self-loop is no pair and has no truss number. On a `Digraph`,
+`SimpleGraph::underlying` forgets each edge's direction, so opposite edges are one pair
+too. Truss numbers depend only on which pairs are joined, so relabelling the nodes or
+permuting the edges leaves each edge's number unchanged.
+
+## Range
+
+A pair's support is below the node count, so every truss number fits in a `u32`. The run
+record's cost is the largest truss number as an `i64`, which always holds it.
+
+## The algorithm
+
+Wang and Cheng's peeling (Truss decomposition in massive networks, PVLDB 5(9), 2012,
+<https://arxiv.org/abs/1205.6693>). It finds each pair's support by intersecting the
+sorted neighbour lists of its ends, then removes the pairs in non-decreasing support with
+the crate's `BucketQueue`. A removed pair's truss number is its support then plus two.
+Each triangle it closes with two pairs still present loses it, so the support of those
+two falls by one, never below that of the removed pair. Intersecting lists takes
+O(d(u) + d(v)) time per pair uv, so the peeling takes O(Σ d(u)²) time.
+
+## The certificate and the checker
+
+The certificate is the peeling order. The checker shares nothing with the peeling, and
+proves the truss numbers from two conditions:
+
+- Each pair of truss number k has support at least k − 2 among the pairs numbered k or
+  more, so each k-truss claimed is one, and no number is too high.
+- Truss numbers never fall along the order, and each pair has support at most its truss
+  number minus two among itself and the pairs after it. The first pair of a true k-truss
+  in the order would otherwise have support k − 2 when it went, so no number is too low.
+
+It also confirms that parallel edges share a number, that self-loops have none, and that
+the largest truss number is the claimed one. It refuses a correct numbering in an order
+along which truss numbers fall.
+
+## The oracle
+
+`campion_graph::brute_force::truss_numbers` works from the definition: for each k from 3
+up, it deletes every pair in fewer than k − 2 triangles among the pairs left, again and
+again until none is, and gives the pairs left truss number k.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph k-truss crates/campion-graph/tests/fixtures/tiny-edge.dimacs
+```
+
+```text
+status: Optimal
+cost: 3
+assignment: 3 3 0 3 3 1 3 0 3 0 1
+```
+
+`campion graph k-truss` reads the same layouts as `campion graph triangles`: a DIMACS
+`p edge` file, a whitespace edge list, a Matrix Market coordinate file or a METIS graph,
+which may be compressed as `.gz`, `.xz` or `.zst`, and ignores each edge's weight. The
+`cost` line is the largest truss number, a summary, because the problem has no
+objective. The `assignment` line gives each edge's truss number in the file's order,
+with 0 for a self-loop, and then the peeling order, two numbers for each pair, its lower
+and its higher node, counting nodes from zero. Here nodes 0, 1 and 3 form a triangle
+through a parallel edge, and node 2 has only a self-loop.
+
+`--json` prints the run record instead of the summary, and `--help` lists the exit
+codes. An instance that cannot be read prints an error and exits with code 1. The
+outcome is always optimal, never infeasible, and `statistics.nodes` is zero, because it
+does not search.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`graph` feature.
+
+```rust
+use campion_graph::truss::{Instance, truss_decomposition};
+use campion_graph::{Digraph, Graph, SimpleGraph};
+
+// A triangle 0, 1, 2 with a pendant node 3 on node 0, a parallel edge and a loop.
+let graph = Graph::from_edges(4, &[0, 1, 2, 0, 1, 3], &[1, 2, 0, 3, 0, 3])?;
+let simple = SimpleGraph::new(&graph);
+
+let truss = truss_decomposition(&simple);
+assert_eq!(truss.truss_numbers, [Some(3), Some(3), Some(3), Some(2), Some(3), None]);
+assert_eq!(truss.max_truss, 3);
+let checked = Instance::new(&simple).check_decomposition(&truss.truss_numbers, &truss.order, truss.max_truss);
+assert_eq!(checked, Ok(()));
+
+// A directed cycle is the triangle underneath it.
+let cycle = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+assert_eq!(truss_decomposition(&SimpleGraph::underlying(&cycle)).max_truss, 3);
+```
+
+## Benchmarks
+
+`benchmarks/graph-k-truss.toml` holds the instances of the triangles manifest: a dense
+random graph of 16 nodes, a ring of 800 cliques of five nodes, and a sparse random graph
+of 50,000 nodes. The first entry's largest truss number comes from the oracle, and the
+other two are the solver's own results, which the manifest test confirms with the
+checker. The task that promotes the graph measures records the figures here. To run it:
+
+```sh
+just bench benchmarks/graph-k-truss.toml > target/graph-k-truss.jsonl
+```
+
+`just crosscheck` compares, for each k from 2 to one past the largest truss number, the
+number of edges in the k-truss with NetworkX's `k_truss` on the simple graph.

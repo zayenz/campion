@@ -1,0 +1,69 @@
+# Generated graphs for the k-truss decomposition by Wang and Cheng's peeling.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the largest truss number, a summary of the truss numbers in the
+# certificate, because the problem has no objective. The first optimum comes from the
+# deletion oracle, campion_graph::brute_force. The other two are too large for it, so
+# they are the solver's own results, which the manifest test confirms with the
+# decomposition's checker. They catch regressions.
+#
+# The entries are those of the triangles manifest, so the two share their files. The
+# first graph is dense, with 64 of its 120 pairs joined, and reaches a 5-truss. Each
+# clique of five nodes in the ring of 800 is a 5-truss, and its random bridges are in
+# few triangles. The large random graph is sparse, with few triangles, so nearly every
+# pair has truss number 2 and the peeling's bucket queue sees many ties.
+#
+# Each sha256 pins gnm, ring_of_cliques, fill_weights and the output of the `p edge`
+# writer. A change to any of them must update this file in the same commit, and
+# earlier results are then not comparable.
+#
+# Every instance is feasible, because truss numbers always exist. The recorded run
+# belongs to the task that promotes the graph measures.
+
+solver = "graph.k_truss"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "5" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "ring-of-cliques-800x5-1.dimacs"
+sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
+known = { optimum = "5" }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 800
+clique_size = 5
+bridges = 2
+min_clique_weight = 1
+max_clique_weight = 10
+min_bridge_weight = 1
+max_bridge_weight = 10
+
+[[instance]]
+name = "gnm-50000-1.dimacs"
+sha256 = "afcb398c823fd435b7c295ca586a8cc72320e66c0416e97e577af4d8c1a06d49"
+known = { optimum = "3" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 50000
+edges = 400000
+min_weight = 0
+max_weight = 0

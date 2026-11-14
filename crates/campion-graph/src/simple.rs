@@ -30,6 +30,7 @@ use crate::{ArcId, Digraph, EdgeId, Graph, NodeId};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimpleGraph {
     adjacency: SimpleAdjacency,
+    input_edge_count: u32,
 }
 
 impl SimpleGraph {
@@ -41,6 +42,7 @@ impl SimpleGraph {
         });
         Self {
             adjacency: SimpleAdjacency::new(segments, |arc| graph.head(arc)),
+            input_edge_count: graph.edge_count(),
         }
     }
 
@@ -59,6 +61,12 @@ impl SimpleGraph {
     /// Returns the number of distinct pairs of adjacent nodes.
     pub fn edge_count(&self) -> u32 {
         self.adjacency.entry_count() / 2
+    }
+
+    /// Returns the number of edges of the input graph, self-loops and parallel edges
+    /// included, so that a measure can give a result for each of them.
+    pub fn input_edge_count(&self) -> u32 {
+        self.input_edge_count
     }
 
     /// Returns the distinct neighbours of `node` other than itself, in ascending order.

@@ -2,7 +2,7 @@
 //!
 //! They try every candidate answer, so the algorithms and their checkers can be
 //! compared with them on small instances. The oracles of the network measures, such as
-//! [`simple_adjacency`], [`degree_assortativity`] and [`triangle_counts`], compute from the definition
+//! [`simple_adjacency`], [`degree_assortativity`], [`triangle_counts`] and [`truss_numbers`], compute from the definition
 //! instead, by the plainest means:
 //!
 //! ```
@@ -17,7 +17,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
@@ -1444,6 +1444,56 @@ pub fn transitivity(graph: &Graph) -> Ratio {
         .sum();
     let triangles = i128::from(triangle_counts(graph).total);
     Ratio::new(3 * triangles, triples).unwrap_or(Ratio::from_integer(0))
+}
+
+/// Finds each edge's truss number, with the meaning of
+/// [`truss::truss_decomposition`](crate::truss::truss_decomposition), from the
+/// definition. Every pair of [`simple_adjacency`] has truss number 2 or more. For each k
+/// from 3 up, it deletes the pairs in fewer than k − 2 triangles among those left, again
+/// and again until none is, and the pairs left have truss number k or more. A self-loop
+/// has none. It takes O(n³) time per deletion round.
+pub fn truss_numbers(graph: &Graph) -> Vec<Option<u32>> {
+    let adjacency = simple_adjacency(graph);
+    let pair_of = |first: NodeId, second: NodeId| (first.min(second), first.max(second));
+    let mut truss_numbers: BTreeMap<(NodeId, NodeId), u32> = adjacency
+        .iter()
+        .enumerate()
+        .flat_map(|(node, neighbours)| {
+            neighbours
+                .keys()
+                .map(move |&neighbour| (NodeId::new(node as u32), neighbour))
+        })
+        .map(|(node, neighbour)| (pair_of(node, neighbour), 2))
+        .collect();
+    let mut left: Vec<(NodeId, NodeId)> = truss_numbers.keys().copied().collect();
+    let mut k = 3;
+    while !left.is_empty() {
+        loop {
+            let present: BTreeSet<(NodeId, NodeId)> = left.iter().copied().collect();
+            let support = |&(first, second): &(NodeId, NodeId)| {
+                let nodes = (0..graph.node_count()).map(NodeId::new);
+                nodes
+                    .filter(|&other| {
+                        present.contains(&pair_of(first, other)) && present.contains(&pair_of(second, other))
+                    })
+                    .count()
+            };
+            let before = left.len();
+            left.retain(|pair| support(pair) + 2 >= k as usize);
+            if left.len() == before {
+                break;
+            }
+        }
+        for pair in &left {
+            truss_numbers.insert(*pair, k);
+        }
+        k += 1;
+    }
+    graph
+        .edges()
+        .iter()
+        .map(|&[first, second]| (first != second).then(|| truss_numbers[&pair_of(first, second)]))
+        .collect()
 }
 
 /// The reason the oracle gave no answer.

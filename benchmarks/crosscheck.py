@@ -322,6 +322,27 @@ def triangles(path: Path) -> list[int]:
 
 
 @cache
+def truss_sizes(path: Path, largest: int) -> list[int]:
+    """Returns the number of edges in NetworkX's k-truss of the simple graph, for each k
+    from 2 to one past `largest`, where it should be empty."""
+    graph = unweighted_simple_graph(path)
+    return [nx.k_truss(graph, k).number_of_edges() for k in range(2, largest + 2)]
+
+
+def our_truss_sizes(path: Path, certificate: list[int], largest: int) -> list[int]:
+    """Returns the number of distinct pairs whose truss number is k or more, for each k
+    from 2 to one past `largest`, from the truss number of each edge that opens the
+    certificate, in the file's order."""
+    _, edges = read_unweighted(path)
+    truss_numbers = {
+        (min(u, v), max(u, v)): number
+        for (u, v), number in zip(edges, certificate[: len(edges)], strict=True)
+        if u != v
+    }
+    return [sum(number >= k for number in truss_numbers.values()) for k in range(2, largest + 2)]
+
+
+@cache
 def chordal(path: Path) -> tuple[bool, int | None]:
     """Returns whether the simple graph is chordal, and its clique number if it is."""
     graph = unweighted_simple_graph(path)
@@ -482,6 +503,11 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             expected = triangles(path)
             yield "triangles", cost(record), sum(expected) // 3
             yield "node triangles", record["solution"]["certificate"], expected
+        case "graph.k_truss":
+            record = campion(binary, "k-truss", path)
+            largest = cost(record)
+            ours = our_truss_sizes(path, record["solution"]["certificate"], largest)
+            yield "k-truss sizes", ours, truss_sizes(path, largest)
         case "graph.chordal":
             record = campion(binary, "chordal", path)
             is_chordal, clique_number = chordal(path)

@@ -321,6 +321,8 @@
 //! [`degree`] computes exact degree statistics and degree assortativity on them, with
 //! ratios as an exact [`Ratio`]. [`triangles`] counts the triangles that hold each node,
 //! and gives local and average clustering and transitivity, on the same view.
+//! [`truss`] gives each edge its truss number by Wang and Cheng's peeling, with a
+//! peeling order that its checker confirms.
 //!
 //! [`BitGraph`] keeps a simple graph as one adjacency bitset row per node, for algorithms
 //! that intersect neighbourhoods, and gives its induced subgraphs and complement.
@@ -451,6 +453,7 @@ mod traversal;
 pub mod tree;
 pub mod tree_decomposition;
 pub mod triangles;
+pub mod truss;
 mod union_find;
 pub mod vertex_cover;
 

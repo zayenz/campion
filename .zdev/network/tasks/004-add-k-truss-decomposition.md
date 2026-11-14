@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-004"
 key = "k-truss"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,15 +21,25 @@ Read Wang and Cheng from the [brief](../brief.md)'s sources and its "Terms and s
 
 ## Done when
 
-- [ ] Truss numbers agree with a brute-force oracle that repeatedly deletes pairs of support below k − 2, on small generated graphs and digraphs including self-loops and parallel edges.
-- [ ] The checker accepts the solver's certificate and rejects a tampered truss number and a reordered peeling.
-- [ ] A property test shows that relabelling nodes leaves each edge's truss number exactly unchanged.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion graph k-truss` works on a file. An adapter, `benchmarks/graph-k-truss.toml` and `docs/algorithms/graph-k-truss.md` exist.
-- [ ] `just crosscheck` compares, for each k up to the largest truss number, the number of edges in the k-truss with NetworkX's `k_truss`, with no mismatch.
+- [x] Truss numbers agree with a brute-force oracle that repeatedly deletes pairs of support below k − 2, on small generated graphs and digraphs including self-loops and parallel edges.
+- [x] The checker accepts the solver's certificate and rejects a tampered truss number and a reordered peeling.
+- [x] A property test shows that relabelling nodes leaves each edge's truss number exactly unchanged.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion graph k-truss` works on a file. An adapter, `benchmarks/graph-k-truss.toml` and `docs/algorithms/graph-k-truss.md` exist.
+- [x] `just crosscheck` compares, for each k up to the largest truss number, the number of edges in the k-truss with NetworkX's `k_truss`, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/graph-k-truss.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-graph-measures`.
 - Run `just crosscheck`.
+
+## Result
+
+Add k-truss decomposition on SimpleGraph by Wang-Cheng support peeling with an independent certificate checker, CLI command, runner adapter, bench arm and manifest, crosscheck against NetworkX, and documentation.
+
+Validation:
+
+- just rust: exit 0, all tests pass including truss doctests
+- just bench benchmarks/graph-k-truss.toml: exit 0, every contradiction null
+- just crosscheck: exit 0, 0 mismatches; k-truss sizes match NetworkX on all three instances

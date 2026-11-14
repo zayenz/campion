@@ -4,15 +4,15 @@
 
 - Total: 21
 - Ready: 2
-- Blocked: 16
-- Done: 3
+- Blocked: 15
+- Done: 4
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [network-001](tasks/001-add-a-simple-graph-view-and-degree-statistics.md) | Add a simple-graph view and degree statistics | done | — |
 | [network-002](tasks/002-count-triangles-and-clustering-coefficients.md) | Count triangles and clustering coefficients | done | network-001 |
 | [network-003](tasks/003-read-edge-lists-matrix-market-and-metis-files.md) | Read edge lists, Matrix Market and METIS files | done | network-002 |
-| [network-004](tasks/004-add-k-truss-decomposition.md) | Add k-truss decomposition | ready | network-001 |
+| [network-004](tasks/004-add-k-truss-decomposition.md) | Add k-truss decomposition | done | network-001 |
 | [network-005](tasks/005-add-campion-network-with-the-ifub-diameter.md) | Add campion-network with the iFUB diameter | ready | network-001, network-003 |
 | [network-006](tasks/006-add-eccentricities-radius-centre-and-periphery.md) | Add eccentricities, radius, centre and periphery | blocked | network-005 |
 | [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | blocked | network-005 |
@@ -24,7 +24,7 @@
 | [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | blocked | network-012 |
 | [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | blocked | network-012 |
 | [network-015](tasks/015-add-hits-hubs-and-authorities.md) | Add HITS hubs and authorities | blocked | network-012 |
-| [network-016](tasks/016-promote-triangles-and-k-truss-to-preview.md) | Promote triangles and k-truss to preview | blocked | network-002, network-004, network-003 |
+| [network-016](tasks/016-promote-triangles-and-k-truss-to-preview.md) | Promote triangles and k-truss to preview | ready | network-002, network-004, network-003 |
 | [network-017](tasks/017-promote-network-measures-to-preview.md) | Promote network measures to preview | blocked | network-005, network-006, network-007, network-008, network-010, network-011, network-012, network-013, network-014, network-015 |
 | [network-018](tasks/018-reach-triangles-clustering-and-k-truss-from-python.md) | Reach triangles, clustering and k-truss from Python | blocked | network-016 |
 | [network-019](tasks/019-reach-triangles-clustering-and-k-truss-from-c.md) | Reach triangles, clustering and k-truss from C++ | blocked | network-016 |

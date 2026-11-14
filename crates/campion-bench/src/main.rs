@@ -27,7 +27,7 @@ use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
     HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
-    Tarjan, WeightedBlossom,
+    Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_path_search::runner::{
     BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
@@ -134,6 +134,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.degeneracy" => run_fixed(BatageljZaversnik, &manifest, &cache, out),
         "graph.dsatur" => run_fixed(GreedyColouring::Dsatur, &manifest, &cache, out),
         "graph.triangles" => run_fixed(EdgeIterator, &manifest, &cache, out),
+        "graph.k_truss" => run_fixed(WangCheng, &manifest, &cache, out),
         "graph.chordal" => run_fixed(MaximumCardinalitySearch, &manifest, &cache, out),
         "graph.min_fill" => run_fixed(GreedyElimination::MinFill, &manifest, &cache, out),
         "graph.min_degree" => run_fixed(GreedyElimination::MinDegree, &manifest, &cache, out),

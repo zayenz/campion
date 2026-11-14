@@ -1099,12 +1099,12 @@ mod tests {
     use campion_graph::runner::{
         BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
         HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath,
-        StoerWagner, Tarjan, WeightedBlossom,
+        StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
         ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, directed_bfs, scc,
-        tree_decomposition, triangles,
+        tree_decomposition, triangles, truss,
     };
     use campion_path_search::all_pairs::{self, AllPairsError};
     use campion_path_search::bellman_ford::{self, ShortestPathsOutcome};
@@ -2990,6 +2990,60 @@ mod tests {
 
             if graph.node_count() <= 16 {
                 assert_eq!(counts, brute_force::triangle_counts(&graph), "{}", entry.name);
+                oracle_checks += 1;
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_k_truss_manifest_holds_checked_results() {
+        let name = "graph-k-truss";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, WangCheng.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&WangCheng, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(max_truss) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let graph = match &entry.source {
+                Source::Gnm(generator) => generator.weighted_graph().unwrap().graph,
+                Source::RingOfCliques(generator) => generator.weighted_graph().unwrap().graph,
+                _ => panic!("{} is not generated", entry.name),
+            };
+            let (truss_numbers, order) = solution.certificate.split_at(graph.edge_count() as usize);
+            let truss_numbers: Vec<Option<u32>> = truss_numbers
+                .iter()
+                .map(|&number| (number > 0).then_some(number))
+                .collect();
+            let order: Vec<[NodeId; 2]> = order
+                .chunks(2)
+                .map(|pair| [NodeId::new(pair[0]), NodeId::new(pair[1])])
+                .collect();
+            let simple = SimpleGraph::new(&graph);
+            let max_truss = u32::try_from(max_truss).unwrap();
+            assert_eq!(
+                truss::Instance::new(&simple).check_decomposition(&truss_numbers, &order, max_truss),
+                Ok(()),
+                "{}",
+                entry.name
+            );
+
+            if graph.node_count() <= 16 {
+                assert_eq!(truss_numbers, brute_force::truss_numbers(&graph), "{}", entry.name);
                 oracle_checks += 1;
             }
         }

@@ -31,7 +31,7 @@
 //!
 //! The degeneracy of `tiny-edge.dimacs` is 2: nodes 0, 1 and 3 form a triangle through a
 //! parallel edge, an infinite one and one with no cost, and node 2 has a self-loop alone.
-//! That triangle is the file's only one.
+//! That triangle is the file's only one, so its edges have truss number 3.
 //!
 //! The same triangle needs three colours, and node 2 takes the first. The triangle is
 //! also the greedy clique, so the colouring is optimal.
@@ -52,12 +52,12 @@ use campion_graph::formats::edge;
 use campion_graph::runner::{
     BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination,
     Gusfield, HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath,
-    StoerWagner, Tarjan, WeightedBlossom,
+    StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
-    EdgeId, NodeId, arborescence, assignment, chordal, colouring, cut, cut_tree, degeneracy, flow, generators,
-    matching, scc,
+    EdgeId, NodeId, SimpleGraph, arborescence, assignment, chordal, colouring, cut, cut_tree, degeneracy, flow,
+    generators, matching, scc, truss,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
@@ -834,6 +834,43 @@ fn the_edge_iterator_refuses_another_form_of_file() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
 
     let error = run(&EdgeIterator, &fixture, Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+#[test]
+fn wang_cheng_reports_the_largest_truss_with_each_edge_s_number_and_the_order() {
+    let record = run(&WangCheng, &fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.k_truss");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(3));
+    let (truss_numbers, order) = solution.certificate.split_at(5);
+    assert_eq!(truss_numbers, [3, 3, 0, 3, 3]);
+
+    let graph = WangCheng.read("dimacs", BYTES).unwrap();
+    let truss_numbers: Vec<Option<u32>> = truss_numbers
+        .iter()
+        .map(|&number| (number > 0).then_some(number))
+        .collect();
+    let order: Vec<[NodeId; 2]> = order
+        .chunks(2)
+        .map(|pair| [NodeId::new(pair[0]), NodeId::new(pair[1])])
+        .collect();
+    let simple = SimpleGraph::new(&graph);
+    assert_eq!(
+        truss::Instance::new(&simple).check_decomposition(&truss_numbers, &order, 3),
+        Ok(())
+    );
+}
+
+#[test]
+fn wang_cheng_refuses_another_form_of_file() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs");
+
+    let error = run(&WangCheng, &fixture, Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

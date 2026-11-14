@@ -210,16 +210,41 @@ impl BucketQueue {
     /// Panics if `items` or `max_priority` is `u32::MAX`, which the queue uses to mark
     /// absence.
     pub fn new(items: u32, max_priority: u32) -> Self {
-        assert!(items < ABSENT && max_priority < ABSENT, "u32::MAX marks absence");
-        Self {
-            fronts: vec![ABSENT; max_priority as usize + 1],
-            next: vec![ABSENT; items as usize],
-            previous: vec![ABSENT; items as usize],
-            priorities: vec![ABSENT; items as usize],
+        let mut queue = Self {
+            fronts: Vec::new(),
+            next: Vec::new(),
+            previous: Vec::new(),
+            priorities: Vec::new(),
             len: 0,
             lowest: 0,
             highest: 0,
+        };
+        queue.reset(items, max_priority);
+        queue
+    }
+
+    /// Empties the queue and prepares it for the items `0..items` and the priorities
+    /// `0..=max_priority`, as [`new`](Self::new) would, in O(items + max_priority) time.
+    /// It keeps its buffers, so it allocates only when they must grow.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `items` or `max_priority` is `u32::MAX`, which the queue uses to mark
+    /// absence.
+    pub fn reset(&mut self, items: u32, max_priority: u32) {
+        assert!(items < ABSENT && max_priority < ABSENT, "u32::MAX marks absence");
+        for (buffer, size) in [
+            (&mut self.fronts, max_priority as usize + 1),
+            (&mut self.next, items as usize),
+            (&mut self.previous, items as usize),
+            (&mut self.priorities, items as usize),
+        ] {
+            buffer.clear();
+            buffer.resize(size, ABSENT);
         }
+        self.len = 0;
+        self.lowest = 0;
+        self.highest = 0;
     }
 
     /// Returns how many items the queue holds.

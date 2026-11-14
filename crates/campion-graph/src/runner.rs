@@ -16,9 +16,9 @@
 //! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
 //! [`MinimumArborescence`]. The runner still needs an
-//! extension to exist, so generated instances use `.dimacs`. [`EdgeIterator`] and
-//! [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge lists, Matrix Market
-//! and METIS files, choosing the layout by the
+//! extension to exist, so generated instances use `.dimacs`. [`EdgeIterator`],
+//! [`WangCheng`] and [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge
+//! lists, Matrix Market and METIS files, choosing the layout by the
 //! [table](crate::formats#graph-layouts) of [`read_graph`](crate::formats::read_graph),
 //! which goes by the extension where the content does not decide. Each certificate is the
 //! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`],
@@ -31,7 +31,10 @@
 //! degeneracy order, counting nodes from zero, [`GreedyColouring`], whose certificate
 //! holds each node's colour and then the nodes of a clique, counting nodes from zero,
 //! [`EdgeIterator`], whose certificate is the number of triangles that hold each
-//! node, taking an edge list's nodes in ascending order of their ids,
+//! node, taking an edge list's nodes in ascending order of their ids, [`WangCheng`],
+//! whose certificate holds each edge's truss number, 0 for a self-loop, and then the
+//! peeling order as two numbers for each pair, its lower and its higher node, counting
+//! nodes from zero,
 //! [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
 //! order and then the nodes of a maximum clique, counting nodes from zero, and
 //! [`GreedyElimination`], whose certificate is the elimination order, counting nodes from
@@ -63,7 +66,9 @@
 //! the record's solver configuration. [`EdgeIterator`] reports the number of triangles
 //! of the simple graph, as a summary, and ignores weights too. A count too large for a
 //! finite `i64` cost is an error, which the runner reports as a failed solve, and the
-//! library result keeps the full `u64` counts. [`MaximumCardinalitySearch`] reports the
+//! library result keeps the full `u64` counts. [`WangCheng`] reports the largest truss
+//! number as a summary, which a `u32` holds, so it always fits the cost, and ignores
+//! weights too. [`MaximumCardinalitySearch`] reports the
 //! size of the largest clique of a chordal graph, which the problem maximises, and
 //! ignores weights too. [`GreedyElimination`] reports the width of its tree
 //! decomposition, which the problem minimises, and ignores weights too.
@@ -80,7 +85,7 @@
 //! than the clique has nodes, and [`GreedyElimination`] reports feasible with the
 //! degeneracy as the lower bound on the treewidth, or optimal when the width meets it. A
 //! spanning forest, an empty matching, a cut tree, strongly connected components, core
-//! numbers, colourings, triangle counts and tree decompositions always exist, so they
+//! numbers, colourings, triangle counts, truss numbers and tree decompositions always exist, so they
 //! never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
@@ -109,7 +114,7 @@ use crate::matching::PerfectMatchingOutcome;
 use crate::spanning::{self, Forest};
 use crate::{
     Digraph, EdgeId, Graph, NodeId, SimpleGraph, brute_force, colouring, degeneracy, matching, scc, tree_decomposition,
-    triangles, two_colour,
+    triangles, truss, two_colour,
 };
 
 /// Defines an adapter that reads `p edge` files and solves them with `$solve`.
@@ -615,6 +620,39 @@ impl Adapter for EdgeIterator {
         let counts = triangles::count(&SimpleGraph::new(graph));
         let elapsed = start.elapsed();
         Ok(optimal_report(counts.per_node, finite_cost(counts.total)?, elapsed))
+    }
+}
+
+/// Runs [`truss::truss_decomposition`], Wang and Cheng's peeling, on the graph layouts
+/// that [`formats::read_graph`] reads.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WangCheng;
+
+impl Adapter for WangCheng {
+    type Instance = Graph;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.k_truss")
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
+    }
+
+    fn digits(&self, _instance: &Graph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let decomposition = truss::truss_decomposition(&SimpleGraph::new(graph));
+        let elapsed = start.elapsed();
+        let truss_numbers = decomposition.truss_numbers.iter().map(|number| number.unwrap_or(0));
+        let order = decomposition.order.iter().flatten().map(|node| node.index() as u32);
+        let certificate = truss_numbers.chain(order).collect();
+        Ok(optimal_report(certificate, i64::from(decomposition.max_truss), elapsed))
     }
 }
 
