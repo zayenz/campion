@@ -6,7 +6,7 @@ area = "network"
 status = "open"
 complexity = "routine"
 afk = true
-priority = "normal"
+priority = "high"
 blocked_by = ["network-002", "network-004", "network-003"]
 +++
 # Promote triangles and k-truss to preview

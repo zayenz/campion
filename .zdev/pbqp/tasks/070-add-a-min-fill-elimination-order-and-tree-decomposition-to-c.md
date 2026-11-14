@@ -8,7 +8,7 @@ complexity = "standard"
 afk = true
 priority = "normal"
 slice = "primal"
-blocked_by = ["pbqp-068", "graph-044"]
+blocked_by = ["graph-044"]
 +++
 # Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph
 

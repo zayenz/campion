@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "low"
 slice = "search"
-blocked_by = ["pbqp-053", "pbqp-070", "pbqp-078"]
+blocked_by = ["pbqp-053", "pbqp-070"]
 +++
 # Add experimental CABS/DP search with boundary state keys
 

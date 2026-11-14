@@ -6,7 +6,7 @@ area = "graph"
 status = "open"
 complexity = "advanced"
 afk = true
-priority = "normal"
+priority = "high"
 blocked_by = ["graph-064"]
 +++
 # Compute forced-pair assignment costs

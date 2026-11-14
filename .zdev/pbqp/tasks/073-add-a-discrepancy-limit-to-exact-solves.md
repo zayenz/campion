@@ -8,7 +8,7 @@ complexity = "standard"
 afk = true
 priority = "normal"
 slice = "primal"
-blocked_by = ["pbqp-053", "pbqp-068"]
+blocked_by = ["pbqp-053"]
 +++
 # Add a discrepancy limit to exact solves
 

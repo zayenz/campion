@@ -24,6 +24,7 @@ Read "Parallelism" in the [brief](../brief.md). `lloyd` established the fixed-si
 ## Done when
 
 - [ ] Tests run Lloyd, Hamerly and mini-batch with the feature at 1 thread and at several threads and compare labels, centroids and SSE bit for bit with the serial kernel.
+- [ ] If `Dissimilarity` construction from points exists when this task lands, it runs on the kernel with the feature on, and a test compares serial and parallel construction bit for bit.
 - [ ] The feature is off by default, and `cargo check -p campion-clustering` passes with and without it.
 - [ ] A divan benchmark in `crates/campion-clustering/benches/` measures one assignment pass serial and parallel.
 

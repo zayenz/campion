@@ -17,7 +17,7 @@ A library function returns the k cheapest arborescences of a digraph from a root
 
 ## Context
 
-Stage G12 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). Camerini, Fratta and Maffioli's partitioning over Tarjan's arborescence (`graph-025`), forbidding arcs through masks. Distinctness is by arc-id set. Ties order by (cost, edge ids), following "Ties" in the brief. It is a building block, with no registry entry, command or manifest ("Registered or not" in the brief's Classical toolbox).
+Stage G12 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). Camerini, Fratta and Maffioli's partitioning over Tarjan's arborescence (`graph-025`), forbidding an arc by giving it infinite weight, following "Infinity" in the brief; `arborescence.rs` takes no mask or view. Force an arc (u, v) by giving every other arc into v infinite weight; contraction does not force an arc. Distinctness is by arc-id set. Ties order by (cost, edge ids), following "Ties" in the brief. It is a building block, with no registry entry, command or manifest ("Registered or not" in the brief's Classical toolbox).
 
 ## Done when
 

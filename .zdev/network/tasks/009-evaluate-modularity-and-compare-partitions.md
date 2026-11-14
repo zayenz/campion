@@ -7,7 +7,7 @@ status = "open"
 complexity = "standard"
 afk = true
 priority = "normal"
-blocked_by = ["network-005"]
+blocked_by = ["network-005", "clustering-021"]
 +++
 # Evaluate modularity and compare partitions
 

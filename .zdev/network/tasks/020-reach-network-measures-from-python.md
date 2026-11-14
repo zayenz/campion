@@ -7,7 +7,7 @@ status = "open"
 complexity = "standard"
 afk = true
 priority = "normal"
-blocked_by = ["network-017"]
+blocked_by = ["network-017", "network-023", "network-024"]
 +++
 # Reach network measures from Python
 

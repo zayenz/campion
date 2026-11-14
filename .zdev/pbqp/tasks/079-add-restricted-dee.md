@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "normal"
 slice = "search"
-blocked_by = ["pbqp-053", "pbqp-078", "pbqp-097"]
+blocked_by = ["pbqp-053", "pbqp-097"]
 +++
 # Add restricted DEE
 

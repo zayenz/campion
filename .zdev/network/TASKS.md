@@ -14,10 +14,10 @@
 | [network-003](tasks/003-read-edge-lists-matrix-market-and-metis-files.md) | Read edge lists, Matrix Market and METIS files | done | network-002 |
 | [network-004](tasks/004-add-k-truss-decomposition.md) | Add k-truss decomposition | done | network-001 |
 | [network-005](tasks/005-add-campion-network-with-the-ifub-diameter.md) | Add campion-network with the iFUB diameter | ready | network-001, network-003 |
-| [network-006](tasks/006-add-eccentricities-radius-centre-and-periphery.md) | Add eccentricities, radius, centre and periphery | blocked | network-005 |
-| [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | blocked | network-005 |
-| [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | blocked | network-005 |
-| [network-009](tasks/009-evaluate-modularity-and-compare-partitions.md) | Evaluate modularity and compare partitions | blocked | network-005 |
+| [network-006](tasks/006-add-eccentricities-radius-centre-and-periphery.md) | Add eccentricities, radius, centre and periphery | blocked | network-005, network-022 |
+| [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | blocked | network-005, network-022 |
+| [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | blocked | network-005, network-022 |
+| [network-009](tasks/009-evaluate-modularity-and-compare-partitions.md) | Evaluate modularity and compare partitions | blocked | network-005, clustering-021 (clustering: open) |
 | [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | blocked | network-009 |
 | [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | blocked | network-010 |
 | [network-012](tasks/012-add-pagerank-and-personalised-pagerank.md) | Add PageRank and personalised PageRank | blocked | network-005 |
@@ -25,11 +25,11 @@
 | [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | blocked | network-012 |
 | [network-015](tasks/015-add-hits-hubs-and-authorities.md) | Add HITS hubs and authorities | blocked | network-012 |
 | [network-016](tasks/016-promote-triangles-and-k-truss-to-preview.md) | Promote triangles and k-truss to preview | ready | network-002, network-004, network-003 |
-| [network-017](tasks/017-promote-network-measures-to-preview.md) | Promote network measures to preview | blocked | network-005, network-006, network-007, network-008, network-010, network-011, network-012, network-013, network-014, network-015 |
+| [network-017](tasks/017-promote-network-measures-to-preview.md) | Promote the distance measures to preview | blocked | network-005, network-006, network-007, network-008, network-022 |
 | [network-018](tasks/018-reach-triangles-clustering-and-k-truss-from-python.md) | Reach triangles, clustering and k-truss from Python | blocked | network-016 |
 | [network-019](tasks/019-reach-triangles-clustering-and-k-truss-from-c.md) | Reach triangles, clustering and k-truss from C++ | blocked | network-016 |
-| [network-020](tasks/020-reach-network-measures-from-python.md) | Reach network measures from Python | blocked | network-017 |
-| [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | blocked | network-017 |
+| [network-020](tasks/020-reach-network-measures-from-python.md) | Reach network measures from Python | blocked | network-017, network-023, network-024 |
+| [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | blocked | network-017, network-023, network-024 |
 | [network-022](tasks/022-add-the-weighted-and-directed-diameter-with-the-networkx-cro.md) | Add the weighted and directed diameter with the NetworkX cross-check | blocked | network-005 |
 | [network-023](tasks/023-promote-louvain-and-leiden-to-preview.md) | Promote Louvain and Leiden to preview | blocked | network-010, network-011, network-017 |
 | [network-024](tasks/024-promote-pagerank-and-the-spectral-centralities-to-preview.md) | Promote PageRank and the spectral centralities to preview | blocked | network-012, network-013, network-014, network-015, network-017 |

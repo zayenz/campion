@@ -8,7 +8,7 @@ complexity = "standard"
 afk = true
 priority = "low"
 slice = "search"
-blocked_by = ["pbqp-053", "pbqp-078"]
+blocked_by = ["pbqp-053"]
 +++
 # Measure whether reductions fragment the graph during search
 

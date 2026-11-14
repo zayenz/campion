@@ -6,6 +6,7 @@ area = "clique"
 status = "open"
 complexity = "standard"
 afk = true
+priority = "high"
 blocked_by = ["clique-002", "graph-045"]
 +++
 # Read DIMACS p col and PACE 2019 vertex cover files

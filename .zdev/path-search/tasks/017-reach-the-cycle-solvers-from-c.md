@@ -6,7 +6,7 @@ area = "path-search"
 status = "open"
 complexity = "standard"
 afk = true
-priority = "normal"
+priority = "high"
 blocked_by = ["path-search-014"]
 +++
 # Reach the cycle solvers from C++

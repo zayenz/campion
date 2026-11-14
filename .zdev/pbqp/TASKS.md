@@ -3,8 +3,8 @@
 # Tasks: pbqp
 
 - Total: 112
-- Ready: 8
-- Blocked: 38
+- Ready: 16
+- Blocked: 30
 - Done: 66
 
 | ID | Task | Slice | State | Blocked by |
@@ -77,26 +77,26 @@
 | [pbqp-066](tasks/066-add-deterministic-parallel-hbfs-by-bulk-synchronous-rounds.md) | Add deterministic parallel HBFS by bulk-synchronous rounds | parallel | blocked | pbqp-065 |
 | [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | blocked | pbqp-062, pbqp-066 |
 | [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064 |
-| [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | blocked | pbqp-068 |
-| [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | blocked | pbqp-068, graph-044 (graph: done) |
+| [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | ready | — |
+| [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | ready | graph-044 (graph: done) |
 | [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | blocked | pbqp-069 |
 | [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | blocked | pbqp-071 |
-| [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | blocked | pbqp-053, pbqp-068 |
+| [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | ready | pbqp-053 |
 | [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | blocked | pbqp-070, pbqp-073, pbqp-071 |
 | [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | blocked | pbqp-069 |
 | [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | blocked | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
 | [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | blocked | pbqp-076, pbqp-075 |
 | [pbqp-078](tasks/078-promote-the-chosen-primal-configurations.md) | Promote the chosen primal configurations | primal | blocked | pbqp-077 |
-| [pbqp-079](tasks/079-add-restricted-dee.md) | Add restricted DEE | search | blocked | pbqp-053, pbqp-078, pbqp-097 |
+| [pbqp-079](tasks/079-add-restricted-dee.md) | Add restricted DEE | search | ready | pbqp-053, pbqp-097 |
 | [pbqp-080](tasks/080-log-dominance-proofs-for-dee.md) | Log dominance proofs for DEE | search | blocked | pbqp-079 |
-| [pbqp-081](tasks/081-add-vac-at-the-root-on-a-scaled-instance.md) | Add VACε at the root on a scaled instance | search | blocked | pbqp-053, pbqp-078 |
+| [pbqp-081](tasks/081-add-vac-at-the-root-on-a-scaled-instance.md) | Add VACε at the root on a scaled instance | search | ready | pbqp-053 |
 | [pbqp-082](tasks/082-extend-vac-reversibly-to-a-depth-limit.md) | Extend VACε reversibly to a depth limit | search | blocked | pbqp-081 |
 | [pbqp-083](tasks/083-log-proofs-for-vac.md) | Log proofs for VACε | search | blocked | pbqp-082 |
 | [pbqp-084](tasks/084-evaluate-vac-based-branching-and-rasps-upper-bounds.md) | Evaluate VAC-based branching and RASPS upper bounds | search | blocked | pbqp-083 |
-| [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | blocked | pbqp-053, pbqp-078 |
-| [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | blocked | pbqp-053, pbqp-078 |
-| [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | blocked | pbqp-053, pbqp-070, pbqp-078 |
-| [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure whether reductions fragment the graph during search | search | blocked | pbqp-053, pbqp-078 |
+| [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | ready | pbqp-053 |
+| [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | ready | pbqp-053 |
+| [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | blocked | pbqp-053, pbqp-070 |
+| [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure whether reductions fragment the graph during search | search | ready | pbqp-053 |
 | [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b bounds against toulbar2 | search | blocked | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-087, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102 |
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
 | [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090 |
@@ -110,7 +110,7 @@
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
 | [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | blocked | pbqp-086, graph-064 (graph: done), graph-065 (graph: open) |
 | [pbqp-101](tasks/101-prune-options-by-improving-substitutions.md) | Prune options by improving substitutions | search | blocked | pbqp-097, pbqp-079, pbqp-080 |
-| [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | blocked | graph-044 (graph: done), pbqp-070, pbqp-055, pbqp-078 |
+| [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | blocked | graph-044 (graph: done), pbqp-070, pbqp-055 |
 | [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | done | — |
 | [pbqp-104](tasks/104-make-dfs-removal-proof-steps-cheap-to-check.md) | Make DFS removal proof steps cheap to check | proofs | done | pbqp-053 |
 | [pbqp-105](tasks/105-encode-pure-constraint-pairs-as-clauses.md) | Encode pure-constraint pairs as clauses | proofs | done | pbqp-051, pbqp-104 |

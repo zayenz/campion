@@ -6,7 +6,7 @@ area = "flow"
 status = "open"
 complexity = "routine"
 afk = true
-priority = "normal"
+priority = "high"
 blocked_by = ["flow-003", "flow-005", "flow-006"]
 +++
 # Promote min-cost flow to preview

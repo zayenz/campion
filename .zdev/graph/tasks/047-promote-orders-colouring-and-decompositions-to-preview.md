@@ -6,7 +6,7 @@ area = "graph"
 status = "open"
 complexity = "routine"
 afk = true
-priority = "normal"
+priority = "high"
 blocked_by = ["graph-041", "graph-042", "graph-043", "graph-044"]
 +++
 # Promote orders, colouring and decompositions to preview

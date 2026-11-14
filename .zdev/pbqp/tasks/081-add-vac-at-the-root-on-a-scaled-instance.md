@@ -8,7 +8,7 @@ complexity = "advanced"
 afk = true
 priority = "normal"
 slice = "search"
-blocked_by = ["pbqp-053", "pbqp-078"]
+blocked_by = ["pbqp-053"]
 +++
 # Add VACε at the root on a scaled instance
 

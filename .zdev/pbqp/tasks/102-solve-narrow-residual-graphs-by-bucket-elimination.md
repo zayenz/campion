@@ -7,7 +7,7 @@ status = "open"
 complexity = "advanced"
 afk = true
 slice = "search"
-blocked_by = ["graph-044", "pbqp-070", "pbqp-055", "pbqp-078"]
+blocked_by = ["graph-044", "pbqp-070", "pbqp-055"]
 +++
 # Solve narrow residual graphs by bucket elimination
 

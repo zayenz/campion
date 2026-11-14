@@ -8,7 +8,7 @@ complexity = "standard"
 afk = true
 priority = "normal"
 slice = "primal"
-blocked_by = ["pbqp-068"]
+blocked_by = []
 +++
 # Record anytime traces and primal integrals
 
