@@ -45,6 +45,12 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Minimum mean cycle](path-search-min-mean-cycle.md)
 - [Minimum ratio cycle](path-search-min-ratio-cycle.md)
 
+## Clique, independent set and vertex cover
+
+- [Maximum clique](clique-max-clique.md)
+- [Maximum independent set](clique-max-independent-set.md)
+- [Minimum vertex cover](clique-min-vertex-cover.md)
+
 ## Minimum-cost flow
 
 - [Chinese postman](flow-chinese-postman.md)

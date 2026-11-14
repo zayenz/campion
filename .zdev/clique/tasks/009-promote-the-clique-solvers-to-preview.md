@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-009"
 key = "promote"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 blocked_by = ["clique-008", "clique-006"]
@@ -20,11 +20,19 @@ Read Benchmarking and Maturity in `docs/architecture.md` and follow path-search-
 
 ## Done when
 
-- [ ] A clean run of every clique manifest gives lines with `dirty` false and no contradiction, and each promoted solver finishes `Optimal` on every instance of its stated reference subset.
-- [ ] Each solver has a preview entry in `algorithms.toml`, `clique.brute_force` keeps its oracle entry, and the registry test passes.
-- [ ] `docs/algorithms/` has a page per solver with its reference subset and measured figures, `publish = false` is gone from `campion-clique`, and the facade enables it by default.
+- [x] A clean run of every clique manifest gives lines with `dirty` false and no contradiction, and each promoted solver finishes `Optimal` on every instance of its stated reference subset.
+- [x] Each solver has a preview entry in `algorithms.toml`, `clique.brute_force` keeps its oracle entry, and the registry test passes.
+- [x] `docs/algorithms/` has a page per solver with its reference subset and measured figures, `publish = false` is gone from `campion-clique`, and the facade enables it by default.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check clique --format json`.
+
+## Result
+
+Promoted maximum clique, maximum independent set and minimum vertex cover to preview: registry entries, facade default feature, publishable campion-clique, and measured algorithm pages.
+
+Validation:
+
+- Clean campion-bench runs of all three clique manifests at 730d683 reproduce the pages' gate; just rust passed; zdev check clique ok; git diff --check clean.

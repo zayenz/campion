@@ -7,8 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "Maximum clique, maximum independent set and minimum vertex cover for Campion"
 readme = "../../README.md"
-# Unpublished until its first algorithm reaches preview.
-publish = false
 
 [features]
 generators = []

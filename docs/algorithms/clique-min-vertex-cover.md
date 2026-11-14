@@ -1,0 +1,131 @@
+# Minimum vertex cover
+
+Maturity: preview. The module is `campion_clique::vertex_cover`, reached through the facade
+as `campion::clique::vertex_cover`, and its id in run records is `clique.min_vertex_cover`.
+It has no Python or C++ interface yet.
+
+## What it does
+
+`vertex_cover::solve` takes a `campion_graph::Graph` and `campion_core::Limits` and returns
+a `Report` whose solution is a minimum vertex cover: its nodes in ascending order, with
+their number as the cost, which the solver minimises. Self-loops and parallel edges are
+inert. A finished solve is `Optimal`.
+
+## The algorithm
+
+The nodes outside a maximum independent set are a minimum vertex cover, so the solver runs
+the [maximum independent set solver](clique-max-independent-set.md), with its degree
+rules, Nemhauser-Trotter kernel and maximum clique search on the complement of each
+remaining component, and returns the other nodes. It takes graphs whose kernel components
+have at most 2048 nodes, and returns `ComponentTooLarge` otherwise.
+
+## Limits
+
+The status, the statistics, the limits and the errors are those of the independent set
+solver: one budget of time and search nodes covers the kernel and every component, and
+`statistics.nodes` counts the search nodes of all components. A stopped solve is
+`Feasible`, with no bound, and its cover is the nodes outside the independent set found so
+far, so it is always a cover. The solve is deterministic, so a node limit stops it at the
+same point on every run, and a graph that the kernel decides completely is optimal under
+any limit.
+
+## Proof logging
+
+This solver writes no proofs. `campion_clique::proof::solve` returns
+`ProofError::Unsupported` for `Problem::MinVertexCover`, and the command line refuses
+`--proof` for it. For a proof, solve maximum clique on the complement with the
+[maximum clique solver](clique-max-clique.md#proof-logging); the kernel's reductions are
+not logged.
+
+## Checking a result
+
+`campion_clique::Instance` implements `campion_core::SolutionChecker`. For
+`Problem::MinVertexCover` the checker confirms from the graph alone that the nodes are
+distinct and in range and that every edge has an end among them, and recomputes the cost
+as their number. It shares no code with the solver.
+
+## The oracle
+
+`campion_clique::brute_force`, the registry entry `clique.brute_force`, tries every set of
+nodes of graphs of at most 32 nodes. Tests compare this solver and the independent set
+solver with it on G(n, p) graphs of 1 to 16 nodes at edge densities from 0 to 100%, and
+check, as a property test, that renaming the nodes keeps the optimum.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- clique solve --problem min-vertex-cover --algorithm branch-and-bound crates/campion-clique/tests/fixtures/two-triangles.dimacs
+```
+
+```text
+status: Optimal
+cost: 4
+assignment: 1 2 4 5
+```
+
+The command reads DIMACS `p edge` and `p col` files and PACE `.gr` files by their `p`
+line, compressed or not, and the assignment counts nodes from zero. Without `--algorithm`
+it runs the brute-force oracle. `--time-limit SECONDS` stops the solve with the best cover
+so far, and `--json` prints the run record instead.
+
+## Rust
+
+Depend on `campion-clique`, or on the facade, whose default `clique` feature includes it.
+
+```rust
+use campion_clique::vertex_cover::solve;
+use campion_clique::{Instance, Problem};
+use campion_core::{Limits, Outcome, SolutionChecker};
+use campion_graph::Graph;
+
+// A cycle 0 to 4.
+let graph = Graph::from_edges(5, &[0, 1, 2, 3, 4], &[1, 2, 3, 4, 0])?;
+let report = solve(&graph, Limits::default())?;
+
+let Outcome::Optimal(cover) = report.outcome else { unreachable!() };
+assert_eq!(cover.cost(), 3);
+assert_eq!(Instance::new(&graph, Problem::MinVertexCover).check(&cover), Ok(()));
+```
+
+## Measured results
+
+These figures come from `benchmarks/clique-min-vertex-cover.toml`, 9 PACE 2019 vertex
+cover instances whose cover numbers are proven by HiGHS, with a 60-second time limit. They
+were measured at commit `ceef8c15` on an Apple M1 Max with 10 logical cores and 64 GiB of
+memory, running macOS, from one run of each instance while other work shared the machine.
+To reproduce them, run this from a clean checkout. The output is evidence, so it is not
+committed.
+
+```sh
+just bench benchmarks/clique-min-vertex-cover.toml > target/clique-min-vertex-cover.jsonl
+```
+
+| Instance | Nodes | Cover number | Status | Size found | Search nodes | Seconds |
+|---|---:|---:|---|---:|---:|---:|
+| `vc-exact_001` | 176 | 132 | Optimal | 132 | 0 | 0.0003 |
+| `vc-exact_003` | 160 | 120 | Optimal | 120 | 0 | 0.0001 |
+| `vc-exact_005` | 168 | 126 | Optimal | 126 | 0 | 0.0001 |
+| `vc-exact_007` | 147 | 138 | Optimal | 138 | 0 | 0.0005 |
+| `vc-exact_011` | 113 | 98 | Optimal | 98 | 0 | 0.0002 |
+| `vc-exact_013` | 167 | 139 | Optimal | 139 | 0 | 0.0009 |
+| `vc-exact_015` | 120 | 98 | Optimal | 98 | 0 | 0.0001 |
+| `vc-exact_017` | 135 | 101 | Feasible | 101 | 6,639,517 | 60.0 |
+| `vc-exact_019` | 149 | 113 | Feasible | 113 | 11,570,032 | 60.0 |
+
+No line reports a contradiction. The first seven instances need no search node: the kernel
+and the initial colouring bound of each component settle them. On `vc-exact_017` and `vc-exact_019` the time limit stopped the
+search with a cover of the optimal size that it had not proved optimal, so the outcome is
+`Feasible`.
+
+The reference subset is `vc-exact_001`, `003`, `005`, `007`, `011`, `013` and `015`, on
+each of which the solver finishes `Optimal`. The manifest leaves out instance 009, whose
+optimum neither HiGHS nor the solver proved within a few minutes.
+
+## References
+
+- G. L. Nemhauser and L. E. Trotter, Vertex packings: structural properties and
+  algorithms, Mathematical Programming 8, 1975.
+- T. Akiba and Y. Iwata, Branch-and-reduce exponential/FPT algorithms in practice: a case
+  study of vertex cover, Theoretical Computer Science 609, 2016.
+- PACE 2019 vertex cover track, <https://pacechallenge.org/2019/vc/vc_exact/>, instances
+  under CC BY 4.0, <https://doi.org/10.5281/zenodo.3354609>.

@@ -9,7 +9,7 @@ description = "Combinatorial algorithms and solvers"
 readme = "../../README.md"
 
 [features]
-default = ["flow", "graph", "path-search", "pbqp", "stable-matching"]
+default = ["clique", "flow", "graph", "path-search", "pbqp", "stable-matching"]
 clique = ["dep:campion-clique", "graph"]
 clustering = ["dep:campion-clustering"]
 flow = ["dep:campion-flow", "graph"]

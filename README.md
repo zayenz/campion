@@ -27,7 +27,7 @@ family, and each page states its maturity.
 | `crates/campion` | Facade that re-exports each family behind a Cargo feature |
 | `crates/campion-bench` | The `campion-bench` benchmark harness |
 | `crates/campion-cli` | The `campion` binary |
-| `crates/campion-clique` | Maximum clique, independent set and vertex cover (unpublished) |
+| `crates/campion-clique` | Maximum clique, independent set and vertex cover |
 | `crates/campion-clustering` | k-means clustering of points (unpublished) |
 | `crates/campion-core` | Rust core library |
 | `crates/campion-flow` | Minimum-cost flow on `campion-graph` digraphs |

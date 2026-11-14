@@ -263,6 +263,27 @@ maturity = "experimental"
 source = "Crescenzi, Grossi, Habib, Lanzi and Marino, On computing the diameter of real-world undirected graphs, Theoretical Computer Science 514, 2013: iFUB from a 4-Sweep start"
 
 [[algorithm]]
+id = "clique.max_clique"
+family = "clique"
+module = "campion_clique::max_clique"
+maturity = "preview"
+source = "Branch and bound with greedy colouring bounds over bitsets: Tomita, Sutani, Higashi, Takahashi and Wakatsuki, A simple and faster branch-and-bound algorithm for finding a maximum clique, 2010 (MCS), and San Segundo, Rodriguez-Losada and Jimenez, An exact bit-parallel algorithm for the maximum clique problem, 2011 (BBMC), as compared in Prosser, Exact algorithms for maximum clique: a computational study, 2012; proofs from Gocht, McCreesh and Nordstrom, Certifying solvers for clique and maximum common (connected) subgraph problems, 2020"
+
+[[algorithm]]
+id = "clique.max_independent_set"
+family = "clique"
+module = "campion_clique::independent_set"
+maturity = "preview"
+source = "Degree reductions and the Nemhauser-Trotter kernel, from Nemhauser and Trotter, Vertex packings: structural properties and algorithms, 1975, then clique.max_clique on the complement of each remaining component"
+
+[[algorithm]]
+id = "clique.min_vertex_cover"
+family = "clique"
+module = "campion_clique::vertex_cover"
+maturity = "preview"
+source = "The nodes outside a maximum independent set from clique.max_independent_set"
+
+[[algorithm]]
 id = "clique.brute_force"
 family = "clique"
 module = "campion_clique::brute_force"

@@ -1,0 +1,176 @@
+# Maximum clique
+
+Maturity: preview. The module is `campion_clique::max_clique`, reached through the facade
+as `campion::clique::max_clique`, and its id in run records is `clique.max_clique`. It has
+no Python or C++ interface yet.
+
+## What it does
+
+`max_clique::solve` takes a `campion_graph::Graph` and `campion_core::Limits` and returns a
+`Report` whose solution is a maximum clique: its nodes in ascending order, with their
+number as the cost, which the solver maximises. Self-loops and parallel edges are inert.
+A finished solve is `Optimal`.
+
+## The algorithm
+
+A branch and bound with greedy colouring bounds over bitsets, in the style of MCS and
+BBMC, as the rustdoc of `max_clique` describes in full:
+
+1. The greedy clique of `campion_graph::colouring::greedy_clique` is the first incumbent,
+   and the colours of a DSATUR colouring bound the largest clique from above. When the two
+   meet, the incumbent is optimal and no search is needed.
+2. A clique of more than k nodes lies in the k-core, so nodes whose core number is below
+   the incumbent's size are dropped. The rest are numbered in the reverse of the
+   degeneracy order and copied into a `BitGraph`.
+3. At each search node the candidates, the nodes joined to the whole current clique, are
+   coloured greedily as BBMC does. A candidate of colour c and the candidates before it
+   hold no clique of more than c nodes.
+4. Candidates are taken from the highest colour down. Each joins the clique, the search
+   continues among its neighbours, and then it leaves the candidates. A branch stops at the
+   first candidate whose colour, added to the clique's size, cannot beat the incumbent.
+
+The recolouring step of MCS (Re-NUMBER) is left out.
+
+## Limits
+
+Each search node is one step. Before it, the solver stops if `Limits` are reached, and
+then counts it in `statistics.nodes`. A stopped solve is `Feasible` with the best clique so
+far and no bound. The greedy clique is always there, so the outcome is never `Unknown`. The
+solve is deterministic, so a node limit of N stops after exactly N search nodes at the same
+point on every run; a time limit may stop it at a different point. A graph that the
+initial bound settles visits no search node and is optimal under any limit.
+
+## Proof logging
+
+With the `proof` feature of `campion-clique`, `campion_clique::proof::solve` runs the same
+search and also writes the OPB model of the graph and a VeriPB proof of the result,
+following Gocht, McCreesh and Nordström. Only maximum clique has proofs: the other two
+problems return `ProofError::Unsupported`. The model has a variable `x{v}` per node, a
+constraint per non-adjacent pair and the objective minus the clique size, so a clique of k
+nodes appears as `-k`. A finished solve concludes `BOUNDS -k : id -k`, which proves it
+optimal; a stopped one proves only the bounds `-n` and `-k` for a graph of n nodes. The
+rustdoc of `proof` gives the model and the proof steps.
+
+Proof logging is opt-in because it is slow: Gocht et al. report mean slowdowns of 28.6 to
+298.9 times. The facade does not turn the feature on, so depend on `campion-clique` with
+`features = ["proof"]`, or pass `--opb` and `--proof` on the command line, below.
+`just veripb` installs the pinned VeriPB and checks the crate's proofs with it.
+
+## Checking a result
+
+`campion_clique::Instance` implements `campion_core::SolutionChecker`. For
+`Problem::MaxClique` the checker confirms from the graph alone that the nodes are distinct,
+in range and pairwise adjacent, and that the cost is their number. It shares no code with
+the solver.
+
+## The oracle
+
+`campion_clique::brute_force` tries every set of nodes of graphs of at most 32 nodes. Its
+registry entry is `clique.brute_force`. Tests compare the solver with it on G(n, p) graphs
+of 1 to 16 nodes at edge densities from 0 to 100%, check that node limits stop the search
+at the same point on every run, and check, as a property test, that renaming the nodes
+keeps the optimum. The proof tests check the model and the proof steps, and the VeriPB
+tests, which `just veripb` runs, check that VeriPB accepts the proofs of finished and
+stopped solves.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- clique solve --algorithm branch-and-bound crates/campion-clique/tests/fixtures/two-triangles.dimacs
+```
+
+```text
+status: Optimal
+cost: 3
+assignment: 3 4 5
+```
+
+The command reads DIMACS `p edge` and `p col` files and PACE `.gr` files by their `p`
+line, compressed or not, and the assignment counts nodes from zero. Without `--algorithm`
+it runs the brute-force oracle. `--time-limit SECONDS` stops the solve with the best clique
+so far, and `--opb model.opb --proof proof.pbp` writes the model and the proof. `--json`
+prints the run record instead.
+
+## Rust
+
+Depend on `campion-clique`, or on the facade, whose default `clique` feature includes it.
+
+```rust
+use campion_clique::max_clique::solve;
+use campion_clique::{Instance, Problem};
+use campion_core::{Limits, Outcome, SolutionChecker};
+use campion_graph::{Graph, NodeId};
+
+// A triangle 0, 1, 2 with a pendant node 3 on node 2.
+let graph = Graph::from_edges(4, &[0, 1, 2, 2], &[1, 2, 0, 3])?;
+let report = solve(&graph, Limits::default());
+
+let Outcome::Optimal(clique) = report.outcome else { unreachable!() };
+assert_eq!(clique.assignment(), &[NodeId::new(0), NodeId::new(1), NodeId::new(2)]);
+assert_eq!(Instance::new(&graph, Problem::MaxClique).check(&clique), Ok(()));
+```
+
+## Measured results
+
+These figures come from `benchmarks/clique-max-clique.toml`, 26 DIMACS instances with
+known clique numbers and a 60-second time limit. They were measured at commit `ceef8c15`
+on an Apple M1 Max with 10 logical cores and 64 GiB of memory, running macOS, from one run
+of each instance while other work shared the machine. To reproduce them, run this from a
+clean checkout. The output is evidence, so it is not committed.
+
+```sh
+just bench benchmarks/clique-max-clique.toml > target/clique-max-clique.jsonl
+```
+
+| Instance | Clique number | Search nodes | Seconds |
+|---|---:|---:|---:|
+| `brock200_1` | 21 | 1,771,026 | 17.5 |
+| `brock200_2` | 12 | 8,753 | 0.009 |
+| `brock200_3` | 15 | 32,808 | 0.369 |
+| `brock200_4` | 17 | 112,150 | 0.985 |
+| `c-fat200-1` | 12 | 4 | 0.0002 |
+| `c-fat200-2` | 24 | 0 | 0.029 |
+| `c-fat200-5` | 58 | 28 | 0.036 |
+| `c-fat500-1` | 14 | 0 | 0.0006 |
+| `c-fat500-10` | 126 | 0 | 0.053 |
+| `hamming6-2` | 32 | 0 | 0.0002 |
+| `hamming6-4` | 4 | 81 | 0.0001 |
+| `hamming8-2` | 128 | 0 | 0.044 |
+| `hamming8-4` | 16 | 36,441 | 0.461 |
+| `johnson8-2-4` | 4 | 23 | under 0.0001 |
+| `johnson8-4-4` | 14 | 115 | 0.0003 |
+| `johnson16-2-4` | 8 | 256,099 | 0.392 |
+| `keller4` | 11 | 57,751 | 0.360 |
+| `MANN_a9` | 16 | 2,629 | 0.019 |
+| `p_hat300-1` | 8 | 1,653 | 0.187 |
+| `p_hat300-2` | 25 | 174,458 | 2.21 |
+| `p_hat500-1` | 9 | 14,385 | 0.201 |
+| `san200_0.7_1` | 30 | 2,030 | 0.004 |
+| `san200_0.7_2` | 18 | 273 | 0.002 |
+| `san400_0.5_1` | 13 | 2,380 | 0.017 |
+| `san400_0.7_1` | 40 | 234,049 | 3.25 |
+| `sanr200_0.7` | 18 | 411,284 | 3.58 |
+
+All 26 runs finished `Optimal` with the known clique number and no contradiction. A run
+with no search nodes was settled by the initial colouring bound.
+
+The reference subset is `brock200_2`, `c-fat200-1`, `hamming6-4`, `johnson8-4-4`,
+`keller4`, `MANN_a9`, `p_hat300-1` and `san200_0.7_2`: one instance of each generator
+family, each finished `Optimal` in under half a second. The manifest leaves out
+`MANN_a27`, `p_hat300-3`, `san200_0.9_1`, `san200_0.9_2` and `san200_0.9_3`, where the
+solver stopped at the limit below the optimum.
+
+## References
+
+- P. Prosser, Exact algorithms for maximum clique: a computational study,
+  <https://arxiv.org/abs/1207.4616>, 2012.
+- P. San Segundo, D. Rodríguez-Losada and A. Jiménez, An exact bit-parallel algorithm for
+  the maximum clique problem, Computers & Operations Research 38(2), 2011.
+- E. Tomita, Y. Sutani, T. Higashi, S. Takahashi and M. Wakatsuki, A simple and faster
+  branch-and-bound algorithm for finding a maximum clique, WALCOM 2010.
+- E. Tomita and T. Seki, An efficient branch-and-bound algorithm for finding a maximum
+  clique, DMTCS 2003.
+- S. Gocht, C. McCreesh and J. Nordström, Certifying solvers for clique and maximum common
+  (connected) subgraph problems, CP 2020.
+- D. S. Johnson and M. A. Trick (eds.), Cliques, Coloring, and Satisfiability, DIMACS
+  Series 26, AMS, 1996.
