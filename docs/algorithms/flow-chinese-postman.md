@@ -1,8 +1,8 @@
 # Chinese postman
 
 Maturity: preview. The module is `campion_flow::chinese_postman`, reached through the facade as
-`campion::flow::chinese_postman`, and its id in run records is `flow.chinese_postman`. It has
-no Python or C++ interface yet.
+`campion::flow::chinese_postman`, and its id in run records is `flow.chinese_postman`. Python
+reaches it as `campion.flow.chinese_postman`. It has no C++ interface yet.
 
 ## What it does
 
@@ -140,6 +140,36 @@ let PostmanOutcome::Optimal(tour) = solve(&instance)? else { panic!("strongly co
 assert_eq!(tour.weight, 12);
 assert_eq!(instance.check_tour(&tour), Ok(12));
 ```
+
+## Python
+
+`campion.flow.chinese_postman` takes a `campion.graph.Graph` or `Digraph` directly, with an
+`int64` weight per edge:
+
+```python
+from campion import flow, graph
+
+# Two edges from node 0 to node 1 and one back: the edge back is traversed twice.
+tour = flow.chinese_postman(graph.Digraph(2, [0, 0, 1], [1, 1, 0]), [1, 1, 5])
+print(tour.walk, tour.weight)
+
+# Undirected, a path of two edges is walked there and back.
+print(flow.chinese_postman(graph.Graph(3, [0, 1], [1, 2]), [2, 3]).weight)
+```
+
+```text
+[0 4 2 4] 12
+10
+```
+
+A `Tour` holds the `walk`, a read-only `int64` array of arc ids, and its `weight`. A graph
+whose edges are not connected gives a `ClosedSet`, whose `inside` is `True` for each node of
+the set. They match Rust's exactly. The tour's certificate stays in Rust, so to check a
+result, use the Rust check.
+
+A wrong number of weights, a negative weight and weights out of [Range](#range) raise
+`ValueError`. Another dtype raises `TypeError`, as does a `graph` of neither kind. The solve
+releases the GIL and runs to completion.
 
 ## Measured results
 

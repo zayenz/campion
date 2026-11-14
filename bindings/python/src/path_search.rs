@@ -14,12 +14,12 @@ use campion_path_search::min_mean_cycle::MinMeanCycleOutcome;
 use campion_path_search::min_ratio_cycle::MinRatioCycleOutcome;
 use campion_path_search::single_source::{self, Instance};
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::{PyMemoryError, PyTypeError};
+use pyo3::exceptions::PyMemoryError;
 use pyo3::prelude::*;
 
 use crate::graph::{
-    ArrayElement, Costs, Digraph, Network, check_one_dimension, edge_array, native_buffer, node_array, numpy_array,
-    read_costs, read_u32, value_error,
+    ArrayElement, Costs, Digraph, Network, edge_array, node_array, numpy_array, read_costs, read_int64, read_u32,
+    value_error,
 };
 
 /// A cost type that a path solve takes from Python and gives back.
@@ -341,18 +341,6 @@ struct Route {
 struct ContractionHierarchy {
     hierarchy: solvers::contraction_hierarchy::ContractionHierarchy,
     workspace: Mutex<QueryWorkspace>,
-}
-
-/// Reads the `name` values of a solver that takes `int64` only, such as a contraction
-/// hierarchy's weights.
-fn read_int64(values: &Bound<'_, PyAny>, solver: &str, name: &str) -> PyResult<Vec<i64>> {
-    check_one_dimension(values)?;
-    let buffer = native_buffer::<i64>(values).ok_or_else(|| {
-        PyTypeError::new_err(format!(
-            "{solver} takes {name} of dtype int64, in the machine's byte order"
-        ))
-    })?;
-    buffer.to_vec(values.py())
 }
 
 impl ContractionHierarchy {

@@ -1,8 +1,10 @@
 # Successive shortest paths
 
 Maturity: preview. The module is `campion_flow::ssp`, reached through the facade as
-`campion::flow::ssp`, and its id in run records is `flow.ssp`. It has no Python or C++
-interface yet.
+`campion::flow::ssp`, and its id in run records is `flow.ssp`. Python reaches it as
+`campion.flow.ssp` and `campion.flow.SspWorkspace`, and the builders as
+`campion.flow.transportation`, `b_matching` and `semi_assignment`. It has no C++ interface
+yet.
 
 ## What it does
 
@@ -268,6 +270,67 @@ let cheaper = Network::new(graph, vec![2, 0, -2], vec![arc(1, 1), arc(1, 1), arc
 let SspOutcome::Optimal { flows, .. } = workspace.solve_warm(&cheaper)? else { panic!("feasible") };
 assert_eq!(flows, [0, 0, 2]);
 ```
+
+## Python
+
+`campion.flow.ssp` takes a `campion.graph.Digraph` directly, with a supply per node and a
+capacity, a cost and an optional lower bound per edge. This is the instance of the Rust
+example:
+
+```python
+from campion import flow, graph
+
+# Node 0 sends 2 units to node 2, directly or more cheaply through node 1, whose arcs
+# carry one unit each.
+digraph = graph.Digraph(3, [0, 1, 0], [1, 2, 2])
+
+optimal = flow.ssp(digraph, [2, 0, -2], [1, 1, 5], [1, 1, 3])
+print(optimal.flows, optimal.cost)
+
+# A workspace keeps its potentials, and a warm solve starts from them.
+workspace = flow.SspWorkspace()
+workspace.solve(digraph, [2, 0, -2], [1, 1, 5], [1, 1, 3])
+print(workspace.solve_warm(digraph, [2, 0, -2], [1, 1, 5], [1, 1, 1]).flows)
+
+# Both rows prefer column 0, but column 1 must take at least one of them.
+solved = flow.semi_assignment(2, [0, 1], [2, 2], [0, 0, 1, 1], [0, 1, 0, 1], [0, 4, 0, 3])
+print(solved.solution, solved.cost)
+```
+
+```text
+[1 1 1] 5
+[0 0 2]
+[0 1] 3
+```
+
+Supplies, lower bounds and capacities are `int64`, and a capacity of `graph.INF` is infinite.
+The dtype of the costs chooses the cost type, which must be `int64` or `float64` in the
+machine's byte order, and nothing is cast implicitly. A list becomes the array NumPy gives it.
+The result is one of three outcomes, whose arrays are read-only:
+
+- `OptimalFlow`, with `flows`, `potentials` of the costs' dtype and `cost`, the total cost.
+- `InfeasibleCut`, whose `inside` is `True` for each node of the cut.
+- `UnboundedCycle`, with a feasible flow, `flows`, and the edges of the negative cycle,
+  `cycle`, in order.
+
+They match Rust's exactly. `SspWorkspace` holds a workspace per cost type, so `solve` and
+`solve_warm` reuse its buffers and potentials, and `set_potentials` copies in potentials for
+the next warm solve, into the workspace of their dtype. A solve holds the workspace for its
+whole run, so solves from several threads run one at a time.
+
+`campion.flow.transportation`, `b_matching` and `semi_assignment` build and solve the three
+problems of [Transportation, b-matching and semi-assignment](#transportation-b-matching-and-semi-assignment).
+They take the amounts of the rows and columns, then a row, a column and a cost per link, as
+three arrays. The result is a `BipartiteSolution`, whose `solution` holds the shipment per
+link, the chosen links or the column per row, with its `cost` and the `OptimalFlow` of the
+network, `flow`, or an `InfeasibleCut` of the network. Python has no checker, so to check a
+result, use the Rust one.
+
+Everything that Rust refuses raises `ValueError`: arrays of the wrong length, an invalid
+lower bound or cost, supplies that do not sum to zero, input past the [Range](#range), an
+optimal cost that is not a finite cost and, on `float64`, `ssp::Rounding`. So does an array
+that is not one-dimensional. Another dtype raises `TypeError`, as does a `graph.Graph`. The
+solve releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

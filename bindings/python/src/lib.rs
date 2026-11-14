@@ -2,6 +2,7 @@
 
 use pyo3::prelude::*;
 
+mod flow;
 mod graph;
 mod path_search;
 mod pbqp;
@@ -9,6 +10,9 @@ mod pbqp;
 #[pymodule(gil_used = false)]
 mod _campion {
     use pyo3::prelude::*;
+
+    #[pymodule_export]
+    use crate::flow::flow;
 
     #[pymodule_export]
     use crate::graph::graph;

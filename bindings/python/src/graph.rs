@@ -79,7 +79,7 @@ fn dimensions(values: &Bound<'_, PyAny>) -> Option<usize> {
 
 /// Reads node ids. The usual array types are read directly, and any other
 /// sequence of integers one element at a time. Other values are not cast.
-fn read_node_ids(values: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
+pub(crate) fn read_node_ids(values: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
     let py = values.py();
     check_one_dimension(values)?;
     if let Some(buffer) = native_buffer::<u32>(values) {
@@ -114,6 +114,18 @@ pub(crate) fn read_costs(values: &Bound<'_, PyAny>, name: &str) -> PyResult<Cost
     Err(PyTypeError::new_err(format!(
         "{name} must have dtype int64 or float64, in the machine's byte order"
     )))
+}
+
+/// Reads the `name` values of a solver that takes `int64` only, such as a contraction
+/// hierarchy's weights.
+pub(crate) fn read_int64(values: &Bound<'_, PyAny>, solver: &str, name: &str) -> PyResult<Vec<i64>> {
+    check_one_dimension(values)?;
+    let buffer = native_buffer::<i64>(values).ok_or_else(|| {
+        PyTypeError::new_err(format!(
+            "{solver} takes {name} of dtype int64, in the machine's byte order"
+        ))
+    })?;
+    buffer.to_vec(values.py())
 }
 
 /// An element of a NumPy array that this module returns.
@@ -174,7 +186,7 @@ pub(crate) fn node_array(py: Python<'_>, nodes: &[NodeId]) -> PyResult<Py<PyAny>
     id_array(py, nodes.iter().map(|node| node.index()))
 }
 
-fn arc_array(py: Python<'_>, arcs: &[ArcId]) -> PyResult<Py<PyAny>> {
+pub(crate) fn arc_array(py: Python<'_>, arcs: &[ArcId]) -> PyResult<Py<PyAny>> {
     id_array(py, arcs.iter().map(|arc| arc.index()))
 }
 
