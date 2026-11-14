@@ -71,6 +71,10 @@ impl InferenceId {
     /// The id of the first removal of a new graph.
     pub(super) const FIRST: Self = Self(0);
 
+    /// The id of a test's removal, which does not matter.
+    #[cfg(test)]
+    pub(crate) const ANY: Self = Self(0);
+
     /// Returns the id that follows this one.
     pub(super) fn next(self) -> Self {
         Self(self.0 + 1)

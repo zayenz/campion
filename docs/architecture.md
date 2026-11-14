@@ -280,7 +280,7 @@ One changelog has a section per family.
   solve times of both. `just veripb` installs the pinned VeriPB into
   `target/tools` and checks the OPB encodings of the PBQP fixtures and
   campion-proof's hand-written proofs with it. `just proof-check` solves a
-  manifest's PBQP instances with the four proof-logging solvers, by default
+  manifest's PBQP instances with the five proof-logging solvers, by default
   `benchmarks/pbqp-proof.toml`, with and without proof mode, and reports the
   solve times, proof sizes and VeriPB times, and the proofs that VeriPB
   accepts, rejects or times out on.
@@ -354,9 +354,11 @@ One changelog has a section per family.
   files. The proof logs every improving solution, including the RN seed and a
   warm start, the root's removals and Δ-certificate, and the search below the
   root: a RUP clause for each removal by the bound and each search node that
-  fails, completes or closes. A finished solve proves optimality or
-  infeasibility; a stopped one proves the root's lower bound and the last
-  solution's cost. RII is logged with `red` steps: each elimination of a
+  fails, completes or closes. Under HBFS, a node that a suspended dive
+  leaves open keeps its clauses until every branch below it is closed. A
+  finished solve proves optimality or infeasibility; a stopped one proves
+  the root's lower bound, or under HBFS the larger bound it reports, and the
+  last solution's cost. RII is logged with `red` steps: each elimination of a
   node between two neighbours defines a triple literal for each option
   triple, kept with its facts for the whole proof, and its multiples carry
   the created edge's costs into the bound. RM is logged as one such

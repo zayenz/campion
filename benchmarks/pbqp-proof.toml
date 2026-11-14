@@ -1,6 +1,7 @@
-# Instances for `just proof-check`, which solves each with the four proof-logging
-# solvers, dfs-bab and dfs-bab-wdeg-edac with and without RII, with and without
-# proof logging, and checks every proof with VeriPB.
+# Instances for `just proof-check`, which solves each with the five proof-logging
+# solvers, dfs-bab and dfs-bab-wdeg-edac with and without RII and
+# hbfs-wdeg-edac, with and without proof logging, and checks every proof with
+# VeriPB.
 #
 # Five public instances of benchmarks/pbqp-gap.toml, whose sources, checksums and
 # optima are copied from there, four generated instances of

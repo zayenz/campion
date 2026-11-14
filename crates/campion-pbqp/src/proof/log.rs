@@ -76,17 +76,41 @@
 //! frame after DFS undid to it, `Fail` and `Leaf` end a node, and `Close`
 //! pops a frame. Which node a strategy branches on and in which order its
 //! values come is not logged: the clauses hold whatever the order.
+//!
+//! Under HBFS, a dive that reaches its backtrack limit suspends: each open
+//! frame emits `Park`, and the log moves it into the parked tree of
+//! [`frontier`], which mirrors the open list. A parked node keeps its
+//! clauses and its children's, but not its D or C. It records the terms
+//! that take its parent's D, or the root's for the base of a dive, to its
+//! own, so it can derive D again. `Restore` replays from the root, which
+//! keeps its D, and opens the restored node as the base of a new dive whose
+//! frames work as above. When that dive closes its base, the base's ¬P goes
+//! to its parked parent, and every parked node whose branches are then all
+//! closed derives its own ¬P, from its children's clauses and the
+//! exactly-one of the node it branched on, up to the root's empty clause.
+//!
+//! HBFS raises every branch bound in a dive to the floor, the larger of the
+//! base's bound and its c₀, so it can prune a branch that the node's C does
+//! not reach. Each prune therefore derives its clause at once: from the
+//! base's ¬P when the floor reached the top, and otherwise from C. The
+//! base's C proves the base's ¬P or, failing that, the parked ancestor whose
+//! bound reached the top. The open nodes that HBFS discards at the end of an
+//! exhausted solve stay parked, and a closing walk derives each one's D
+//! again and refutes it under the last solution's bound. A stopped solve
+//! whose reported bound exceeds the root's parks every open frame and runs
+//! the same walk, under the guard `lb` and with that bound as the top.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::iter;
 
-use campion_core::Cost;
+use campion_core::{Cost, Outcome};
 use campion_proof::{Bound, Conclusion, ConstraintId, Literal, Pol, ProofWriter};
 
 use super::encoding::{Encoding, Equality, Layout, shift};
 use super::{ProofError, Variable};
+use crate::exact::Strategy;
 use crate::model::{Assignment, Matrix, NodeId};
 use crate::search::Decision;
 use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
@@ -94,16 +118,20 @@ use crate::working::{
     CostMove, CreatedEdges, EdgeEvidence, EliminationRule, Event, EventKind, Explanation, GraphEdge, Observer,
     ProducedEdges, Side, Support,
 };
+use frontier::Frontier;
 use introduction::Introduced;
 use literals::{LiteralSets, Oriented};
 use residuals::{Death, Deaths, Residuals, Trail};
 use search::{Frame, Held, Scope, refutation};
 use triangle::{Roles, Triangle};
 
+mod frontier;
 mod introduction;
 mod literals;
 mod residuals;
 mod search;
+#[cfg(test)]
+mod tests;
 mod triangle;
 
 /// The proof log of one solve, shared by reference between the search graph's
@@ -118,10 +146,10 @@ pub(crate) struct ProofLog<'a, W: Write> {
 
 impl<'a, W: Write> ProofLog<'a, W> {
     /// Writes the proof's header and its first step, which normalises the
-    /// objective, to `out`.
-    pub(crate) fn start(encoding: &'a Encoding<'a>, out: W) -> io::Result<Self> {
+    /// objective, to `out`, for a search by `strategy`.
+    pub(crate) fn start(encoding: &'a Encoding<'a>, out: W, strategy: Strategy) -> io::Result<Self> {
         Ok(Self {
-            state: RefCell::new(State::start(encoding, out)?),
+            state: RefCell::new(State::start(encoding, out, strategy)?),
         })
     }
 
@@ -132,10 +160,10 @@ impl<'a, W: Write> ProofLog<'a, W> {
         state.attempt(|state| state.log_solution(cost, warm_start).map_err(ProofError::Io));
     }
 
-    /// Writes the conclusion and returns the proof's writer, or the first
-    /// error the log met.
-    pub(crate) fn finish(self) -> Result<W, ProofError> {
-        self.state.into_inner().finish()
+    /// Writes the conclusion of the solve that ended with `outcome` and
+    /// returns the proof's writer, or the first error the log met.
+    pub(crate) fn finish(self, outcome: &Outcome<i64, Assignment>) -> Result<W, ProofError> {
+        self.state.into_inner().finish(outcome)
     }
 }
 
@@ -223,6 +251,8 @@ struct State<'a, W: Write> {
     frames: Vec<Frame>,
     /// The decisions P of the propagating node.
     path: Vec<Decision>,
+    /// Under HBFS, the parked nodes.
+    frontier: Option<Frontier>,
     end: RootEnd,
     error: Option<ProofError>,
 }
@@ -230,7 +260,7 @@ struct State<'a, W: Write> {
 const PROPAGATING: &str = "kernel events and node ends come while a search node propagates";
 
 impl<'a, W: Write> State<'a, W> {
-    fn start(encoding: &'a Encoding<'a>, out: W) -> io::Result<Self> {
+    fn start(encoding: &'a Encoding<'a>, out: W, strategy: Strategy) -> io::Result<Self> {
         let instance = encoding.instance;
         let mut proof = ProofWriter::new(out, encoding.layout.constraint_count())?;
         let node_shifts: Vec<i128> = instance
@@ -246,6 +276,7 @@ impl<'a, W: Write> State<'a, W> {
         for (node, option, unit) in encoding.layout.forbidden_units() {
             deaths.record(node, option, Death::Clause(unit), &mut trail);
         }
+        let is_hbfs = strategy == Strategy::Hbfs;
         Ok(Self {
             encoding,
             proof,
@@ -260,9 +291,10 @@ impl<'a, W: Write> State<'a, W> {
             deaths,
             trail,
             phase: Phase::Root { constant: 0 },
-            node: Some(Scope::new(Held::shared(normalisation))),
+            node: Some(Scope::new(Held::shared(normalisation), is_hbfs)),
             frames: Vec::new(),
             path: Vec::new(),
+            frontier: is_hbfs.then(Frontier::default),
             end: RootEnd::Pending,
             error: None,
         })
@@ -911,9 +943,12 @@ impl<'a, W: Write> State<'a, W> {
         Ok(root.derived.id)
     }
 
-    fn finish(self) -> Result<W, ProofError> {
+    fn finish(mut self, outcome: &Outcome<i64, Assignment>) -> Result<W, ProofError> {
         if let Some(error) = self.error {
             return Err(error);
+        }
+        if self.frontier.is_some() && matches!(self.phase, Phase::Search) {
+            self.conclude_frontier(outcome)?;
         }
         let upper = self
             .solution

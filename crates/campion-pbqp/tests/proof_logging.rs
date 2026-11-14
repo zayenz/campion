@@ -8,10 +8,10 @@ mod mutation;
 mod proof_check;
 
 use campion_core::{Limits, Outcome, SolutionChecker};
-use campion_pbqp::exact::{Branching, Config, Decision, Inputs, SolveError, Solved};
-use campion_pbqp::generators::{Uniform, uniform};
+use campion_pbqp::exact::{self, Branching, Config, Decision, Inputs, SolveError, Solved};
+use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::heuristic;
-use campion_pbqp::proof::{ProofError, Unsupported, solve_exact};
+use campion_pbqp::proof::{ProofError, solve_exact};
 use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_testkit::property_config;
 use proptest::prelude::*;
@@ -67,6 +67,28 @@ const fn d_way(config: Config) -> Config {
         ..config
     }
 }
+
+const fn hbfs(config: Config) -> Config {
+    Config {
+        strategy: exact::Strategy::Hbfs,
+        ..config
+    }
+}
+
+const fn unseeded(config: Config) -> Config {
+    Config { seed: None, ..config }
+}
+
+/// HBFS configurations, most without the seed, so that the search suspends,
+/// restores and discards even on small instances: with RII and RM, binary
+/// and d-way.
+const HBFS_CONFIGS: [Config; 5] = [
+    hbfs(unseeded(Config::DFS_BAB)),
+    Config::HBFS_WDEG_EDAC,
+    hbfs(unseeded(d_way(Config::DFS_BAB_WDEG_EDAC))),
+    hbfs(unseeded(Config::DFS_BAB_WDEG_EDAC_RII)),
+    hbfs(with_rm(Config::DFS_BAB_WDEG_EDAC_RII)),
+];
 
 /// Solves with proof logging and returns the result, the model and the proof.
 fn solve_logged(instance: &Instance<i64>, config: Config, inputs: &Inputs) -> (Solved<i64>, String, String) {
@@ -263,6 +285,43 @@ proptest! {
     }
 
     #[test]
+    fn every_hbfs_proof_checks_and_bounds_the_optimum(
+        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+    ) {
+        check_finished(&instance, &assumptions, &HBFS_CONFIGS)?;
+    }
+
+    #[test]
+    fn a_stopped_hbfs_solve_proves_what_it_reports(
+        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+        nodes in 0..12_u64,
+    ) {
+        let inputs = Inputs {
+            assumptions,
+            limits: Limits { nodes: Some(nodes), ..Limits::default() },
+            ..Inputs::default()
+        };
+        for config in HBFS_CONFIGS {
+            let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
+            let (lower, upper) = proof_check::check(&opb, &proof).map_err(|error| {
+                TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}"))
+            })?;
+
+            let outcome = &solved.report.outcome;
+            let cost = outcome.solution().map(|solution| i128::from(solution.cost()));
+            prop_assert_eq!(upper, cost, "{:?}", config);
+            let expected = match outcome {
+                Outcome::Optimal(_) | Outcome::Infeasible => upper,
+                // The offset before the root.
+                Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+                    Some(lower_bound.map_or(i128::from(instance.offset()), i128::from))
+                }
+            };
+            prop_assert_eq!(lower, expected, "{:?}", config);
+        }
+    }
+
+    #[test]
     fn a_stopped_solve_proves_no_more_than_it_reports(
         (instance, assumptions) in prop_oneof![instances(), rii_instances()],
         nodes in 0..4_u64,
@@ -366,8 +425,11 @@ fn uncolourable_triangle() -> Instance<i64> {
 fn search_proves_infeasibility_below_the_root() {
     let instance = uncolourable_triangle();
     assert_eq!(optimum(&instance, &[]), None);
-    for config in [Config::DFS_BAB, d_way(Config::DFS_BAB)] {
-        let config = Config { seed: None, ..config };
+    for config in [Config::DFS_BAB, d_way(Config::DFS_BAB)]
+        .into_iter()
+        .flat_map(|config| [config, hbfs(config)])
+    {
+        let config = unseeded(config);
 
         let (solved, opb, proof) = solve_logged(&instance, config, &Inputs::default());
 
@@ -419,6 +481,68 @@ fn an_unseeded_search_stopped_at_once_proves_the_offset() {
     let (lower, upper) = proof_check::check(&opb, &proof).unwrap();
     assert!(lower.is_some_and(|lower| lower >= i128::from(instance.offset())));
     assert_eq!(upper, None);
+}
+
+/// The instance on which HBFS discards an open node that the incumbent
+/// prunes.
+fn discarding_instance() -> Instance<i64> {
+    let parameters = Regalloc {
+        nodes: 8,
+        program_points: 10,
+        max_live_range: 5,
+        registers: 2,
+        single_percent: 50,
+        remat_percent: 30,
+        coalesce_percent: 20,
+        max_cost: 9,
+    };
+    regalloc(&parameters, 79, |draw| draw).unwrap()
+}
+
+#[test]
+fn an_hbfs_proof_covers_its_discarded_open_nodes() {
+    let instance = discarding_instance();
+
+    check_finished(&instance, &[], &[Config::HBFS_WDEG_EDAC]).unwrap();
+}
+
+#[test]
+fn the_checker_rejects_a_stopped_hbfs_bound_raised_by_one() {
+    let inputs = Inputs {
+        limits: Limits {
+            nodes: Some(6),
+            ..Limits::default()
+        },
+        ..Inputs::default()
+    };
+    let (solved, opb, proof) = solve_logged(&discarding_instance(), Config::HBFS_WDEG_EDAC, &inputs);
+    let Outcome::Feasible {
+        lower_bound: Some(reported),
+        ..
+    } = solved.report.outcome
+    else {
+        panic!("{:?}", solved.report.outcome);
+    };
+    assert_eq!(proof_check::check(&opb, &proof).unwrap().0, Some(i128::from(reported)));
+
+    let mutated = raise_lower_bound(&proof);
+
+    let error = proof_check::check(&opb, &mutated).unwrap_err();
+    assert!(error.contains("does not prove the lower bound"), "{error}");
+}
+
+/// Returns `proof` with the lower bound of its conclusion raised by one.
+fn raise_lower_bound(proof: &str) -> String {
+    let mut lines: Vec<String> = proof.lines().map(str::to_owned).collect();
+    let conclusion = lines
+        .iter_mut()
+        .find(|line| line.starts_with("conclusion BOUNDS "))
+        .expect("a proof concludes");
+    let mut tokens: Vec<String> = conclusion.split_whitespace().map(str::to_owned).collect();
+    let lower: i128 = tokens[2].parse().expect("the lower bound is finite");
+    tokens[2] = (lower + 1).to_string();
+    *conclusion = tokens.join(" ");
+    lines.join("\n") + "\n"
 }
 
 /// The instance of `proofs_of_searches_that_prune_branches_check` for
@@ -638,25 +762,6 @@ fn f64_costs_are_refused_before_writing() {
     let result = solve_exact(&instance, Config::DFS_BAB, &Inputs::default(), &mut opb, &mut proof);
 
     assert!(matches!(result, Err(ProofError::InexactCosts)), "{result:?}");
-    assert!(opb.is_empty() && proof.is_empty());
-}
-
-#[test]
-fn hbfs_is_refused_before_writing() {
-    let (mut opb, mut proof) = (Vec::new(), Vec::new());
-
-    let result = solve_exact(
-        &two_nodes(),
-        Config::HBFS_WDEG_EDAC,
-        &Inputs::default(),
-        &mut opb,
-        &mut proof,
-    );
-
-    assert!(
-        matches!(result, Err(ProofError::Unsupported(Unsupported::Hbfs))),
-        "{result:?}"
-    );
     assert!(opb.is_empty() && proof.is_empty());
 }
 

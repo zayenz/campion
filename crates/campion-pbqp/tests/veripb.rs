@@ -5,12 +5,13 @@
 //! at its cost, and reject one that logs an infeasible assignment. It must
 //! accept every proof that `proof::solve_exact` writes for the fixtures, for
 //! seeded generated instances, with and without assumptions, under both
-//! branching modes, with RII and under node limits, for RII over the edges
-//! it created, with RM, for an instance that search proves infeasible, and for
-//! clause pairs that a proof introduces before its normalisation step and at
-//! a cost move. A finished solve's proof must
-//! prove its result, and a proof
-//! with a mutated removal step must fail. At the ends of the i64 cost range,
+//! branching modes and both strategies, with RII and under node limits, for
+//! RII over the edges it created, with RM, for an instance that search proves
+//! infeasible, for an HBFS solve that discards open nodes, finished and
+//! stopped, and for clause pairs that a proof introduces before its
+//! normalisation step and at a cost move. A finished solve's proof must prove
+//! its result, a stopped HBFS solve's proof the lower bound it reports, and a
+//! proof with a mutated removal step must fail. At the ends of the i64 cost range,
 //! VeriPB must accept proofs whose `pol` sums leave i64 and reject one whose
 //! factor is one unit short.
 //!
@@ -25,8 +26,8 @@ use std::process::{Command, Output};
 mod mutation;
 
 use campion_core::{Limits, Outcome, SolutionChecker};
-use campion_pbqp::exact::{Branching, Config, Decision, Inputs, Solved};
-use campion_pbqp::generators::{Uniform, uniform};
+use campion_pbqp::exact::{Branching, Config, Decision, Inputs, Solved, Strategy};
+use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::proof::{Variable, solve_exact, write_opb};
 use campion_pbqp::runner::BruteForce;
 use campion_pbqp::{Assignment, Instance, NodeId, brute_force};
@@ -203,7 +204,7 @@ fn veripb_accepts_the_optimum_and_rejects_an_infeasible_assignment() {
 }
 
 /// Every exact configuration.
-const CONFIGS: [Config; 11] = [
+const CONFIGS: [Config; 13] = [
     Config::DFS_BAB,
     Config::DFS_BAB_WDEG,
     Config::DFS_BAB_FDAC,
@@ -215,6 +216,8 @@ const CONFIGS: [Config; 11] = [
     Config::DFS_BAB_RII,
     Config::DFS_BAB_WDEG_FDAC_RII,
     Config::DFS_BAB_WDEG_EDAC_RII,
+    Config::HBFS_WDEG_EDAC,
+    hbfs(Config::DFS_BAB_WDEG_EDAC_RII),
 ];
 
 /// The bounds that VeriPB verified, as it prints them, `INF` included.
@@ -226,7 +229,8 @@ struct Verified {
 
 /// Solves `instance` with proof logging into `directory`, asserts that
 /// VeriPB accepts the proof and, if the solve finished, that the proof
-/// proves its result. Returns the solve's result.
+/// proves its result, or, if an HBFS solve stopped, the lower bound it
+/// reports. Returns the solve's result.
 fn assert_proof_accepted(
     veripb: &Path,
     directory: &Path,
@@ -246,7 +250,13 @@ fn assert_proof_accepted(
     let proved = match &solved.report.outcome {
         Outcome::Optimal(solution) => Some(solution.cost().to_string()),
         Outcome::Infeasible => Some("INF".to_owned()),
-        Outcome::Feasible { .. } | Outcome::Unknown { .. } => None,
+        Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+            if config.strategy == Strategy::Hbfs {
+                let reported = lower_bound.unwrap_or(instance.offset());
+                assert_eq!(verified.lower, reported.to_string(), "{name}");
+            }
+            None
+        }
     };
     if let Some(result) = proved {
         let expected = Verified {
@@ -278,6 +288,13 @@ const fn d_way(config: Config) -> Config {
     }
 }
 
+const fn hbfs(config: Config) -> Config {
+    Config {
+        strategy: Strategy::Hbfs,
+        ..config
+    }
+}
+
 #[test]
 #[ignore = "tier 2: needs VeriPB; run `just veripb`"]
 fn veripb_accepts_the_proofs_of_exact_solves_of_the_fixtures() {
@@ -296,6 +313,7 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_the_fixtures() {
             ("dfs-bab-wdeg-edac", Config::DFS_BAB_WDEG_EDAC),
             ("dfs-bab-rii", Config::DFS_BAB_RII),
             ("dfs-bab-wdeg-edac-rii", Config::DFS_BAB_WDEG_EDAC_RII),
+            ("hbfs-wdeg-edac", Config::HBFS_WDEG_EDAC),
         ] {
             let free = Inputs::default();
             assert_proof_accepted(
@@ -447,10 +465,48 @@ fn veripb_accepts_a_proof_that_search_refutes_an_instance() {
         builder.add_edge(nodes[first], nodes[second], different).unwrap();
     }
     let triangle = builder.build().unwrap();
-    for (name, config) in [("binary", Config::DFS_BAB), ("d-way", d_way(Config::DFS_BAB))] {
+    for (name, config) in [
+        ("binary", Config::DFS_BAB),
+        ("d-way", d_way(Config::DFS_BAB)),
+        ("hbfs-binary", hbfs(Config::DFS_BAB)),
+        ("hbfs-d-way", hbfs(d_way(Config::DFS_BAB))),
+    ] {
         let config = Config { seed: None, ..config };
         let solved = assert_proof_accepted(&veripb, &directory, name, &triangle, config, &Inputs::default());
         assert_eq!(solved.report.outcome, Outcome::Infeasible, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_an_hbfs_solve_that_discards_open_nodes() {
+    let veripb = veripb();
+    let directory = directory("veripb-hbfs");
+    // The instance of the tier-1 test an_hbfs_proof_covers_its_discarded_open_nodes.
+    let parameters = Regalloc {
+        nodes: 8,
+        program_points: 10,
+        max_live_range: 5,
+        registers: 2,
+        single_percent: 50,
+        remat_percent: 30,
+        coalesce_percent: 20,
+        max_cost: 9,
+    };
+    let instance = regalloc(&parameters, 79, |draw| draw).unwrap();
+    for nodes in [None, Some(2), Some(6), Some(12), Some(30)] {
+        let inputs = Inputs {
+            limits: Limits {
+                nodes,
+                ..Limits::default()
+            },
+            ..Inputs::default()
+        };
+        let name = format!(
+            "regalloc-79-{}",
+            nodes.map_or("all".to_owned(), |nodes| nodes.to_string())
+        );
+        assert_proof_accepted(&veripb, &directory, &name, &instance, Config::HBFS_WDEG_EDAC, &inputs);
     }
 }
 

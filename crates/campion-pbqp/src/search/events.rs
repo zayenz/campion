@@ -11,13 +11,15 @@
 //! [`Branch`](SearchEventKind::Branch), [`Prune`](SearchEventKind::Prune),
 //! [`Fail`](SearchEventKind::Fail), [`Leaf`](SearchEventKind::Leaf),
 //! [`Close`](SearchEventKind::Close), and the frontier events
-//! [`Suspend`](SearchEventKind::Suspend), [`Restore`](SearchEventKind::Restore)
-//! and [`Discard`](SearchEventKind::Discard)) carry their costs and the upper
+//! [`Suspend`](SearchEventKind::Suspend), [`Park`](SearchEventKind::Park),
+//! [`Restore`](SearchEventKind::Restore) and
+//! [`Discard`](SearchEventKind::Discard)) carry their costs and the upper
 //! bound in the normalised scale, like kernel events. [`Solution`](SearchEventKind::Solution)
 //! and [`LowerBound`](SearchEventKind::LowerBound) carry costs in the caller's
 //! scale, like the result.
 
 use super::Decision;
+use crate::model::NodeId;
 use crate::working::{NoObserver, WorkerId};
 
 /// Receives every event of a search.
@@ -64,18 +66,21 @@ pub(crate) struct SearchEvent<'e, C> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum SearchEventKind<'e, C> {
     /// The search node at `path` propagated to a stable state and will
-    /// branch. `constant` is its c₀ and `upper_bound` the bound it pruned
-    /// with, both normalised.
+    /// branch on `node`. `constant` is its c₀ and `upper_bound` the bound it
+    /// pruned with, both normalised.
     Open {
         path: &'e [Decision],
+        node: NodeId,
         constant: C,
         upper_bound: C,
     },
-    /// The search applies `decision` below the node at `path`. `constant` is
-    /// the node's c₀ and `upper_bound` the cutoff in force, both normalised.
+    /// The search applies `decision` below the node at `path`, entering the
+    /// region whose lower bound is `bound`. `constant` is the node's c₀ and
+    /// `upper_bound` the cutoff in force, all normalised.
     Branch {
         path: &'e [Decision],
         decision: Decision,
+        bound: C,
         constant: C,
         upper_bound: C,
     },
@@ -117,13 +122,22 @@ pub(crate) enum SearchEventKind<'e, C> {
     /// The branch `decision` of the node at `path`, whose region has lower
     /// bound `bound`, leaves the node for the open list of a frontier search
     /// without being explored. `constant` is the c₀ the node opened with and
-    /// `upper_bound` the cutoff in force, all normalised. A node whose
-    /// remaining branches are all suspended leaves the search without a
-    /// `Close`, since its region is not closed.
+    /// `upper_bound` the cutoff in force, all normalised. The node's `Park`
+    /// follows its suspended branches.
     Suspend {
         path: &'e [Decision],
         decision: Decision,
         bound: C,
+        constant: C,
+        upper_bound: C,
+    },
+    /// The open node at `path` leaves a suspended dive without a `Close`,
+    /// since its region is not closed: its unexplored branches went to the
+    /// open list, each with a `Suspend`, and its explored ones closed or
+    /// were parked. `constant` is the c₀ the node opened with and
+    /// `upper_bound` the cutoff in force, both normalised.
+    Park {
+        path: &'e [Decision],
         constant: C,
         upper_bound: C,
     },
@@ -174,12 +188,14 @@ impl<C> Default for SearchRecorder<C> {
 pub(crate) enum RecordedSearch<C> {
     Open {
         path: Vec<Decision>,
+        node: NodeId,
         constant: C,
         upper_bound: C,
     },
     Branch {
         path: Vec<Decision>,
         decision: Decision,
+        bound: C,
         constant: C,
         upper_bound: C,
     },
@@ -212,6 +228,11 @@ pub(crate) enum RecordedSearch<C> {
         constant: C,
         upper_bound: C,
     },
+    Park {
+        path: Vec<Decision>,
+        constant: C,
+        upper_bound: C,
+    },
     Restore {
         path: Vec<Decision>,
         decision: Decision,
@@ -239,21 +260,25 @@ impl<C: Copy> SearchObserver<C> for SearchRecorder<C> {
         self.0.push(match event.kind {
             SearchEventKind::Open {
                 path,
+                node,
                 constant,
                 upper_bound,
             } => RecordedSearch::Open {
                 path: path.to_vec(),
+                node,
                 constant,
                 upper_bound,
             },
             SearchEventKind::Branch {
                 path,
                 decision,
+                bound,
                 constant,
                 upper_bound,
             } => RecordedSearch::Branch {
                 path: path.to_vec(),
                 decision,
+                bound,
                 constant,
                 upper_bound,
             },
@@ -307,6 +332,15 @@ impl<C: Copy> SearchObserver<C> for SearchRecorder<C> {
                 path: path.to_vec(),
                 decision,
                 bound,
+                constant,
+                upper_bound,
+            },
+            SearchEventKind::Park {
+                path,
+                constant,
+                upper_bound,
+            } => RecordedSearch::Park {
+                path: path.to_vec(),
                 constant,
                 upper_bound,
             },

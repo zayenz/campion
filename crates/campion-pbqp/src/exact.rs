@@ -301,7 +301,8 @@ pub enum Strategy {
     /// - **Ordering.** dom/wdeg weights and the last conflict persist across
     ///   jumps.
     ///
-    /// Proof mode refuses it ([`ProofError::Unsupported`](crate::proof::ProofError::Unsupported)).
+    /// Proof mode logs it sequentially, and the proof of a stopped solve
+    /// concludes the lower bound it reports ([`proof`](crate::proof)).
     Hbfs,
 }
 
@@ -618,6 +619,7 @@ impl<C, O: Observer<C> + ?Sized> SearchObserver<C> for ObserverAdapter<'_, O> {
             | SearchEventKind::Leaf { .. }
             | SearchEventKind::Close { .. }
             | SearchEventKind::Suspend { .. }
+            | SearchEventKind::Park { .. }
             | SearchEventKind::Restore { .. }
             | SearchEventKind::Discard { .. } => return,
         };

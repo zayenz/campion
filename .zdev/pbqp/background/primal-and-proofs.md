@@ -129,6 +129,57 @@ counts with and without proofs match on every instance that finished.
   CELAR6-SUB0 and the time-limited example.wcsp dfs-bab run above, every
   proof checks in well under a second.
 
+## Measured HBFS proof overhead (pbqp-060)
+
+*(Measured, pbqp-060)*: one `just proof-check` run over
+`benchmarks/pbqp-proof.toml` on the pbqp-060 working tree, based on 93ffdf0,
+on the M1 Max. rustc 1.98.1, VeriPB 3.0.2, 600 s VeriPB timeout. The fix made
+after the run touches only a proof path that no manifest instance reaches.
+The run accepted 64 proofs, rejected none and had one timeout, CELAR6-SUB0
+under `dfs-bab-wdeg-edac-rii`, which was already known. Load was 15 at the
+start and rose to about 617 from other sessions, so the two CELAR6-SUB0 VeriPB
+times below are probably inflated, and so is the ratio between them. A
+re-time found no quiet window. "HBFS" is `pbqp.hbfs_wdeg_edac`, and "DFS" is
+`pbqp.dfs_bab_wdeg_edac`. Every row is optimal under both, and node counts
+with and without proofs match.
+
+| Instance | Solver | Solve s | Logged s | Nodes | Proof bytes | VeriPB s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| example.wcsp | DFS | 0.07 | 0.12 | 915 | 3,433,316 | 0.25 |
+| example.wcsp | HBFS | 0.05 | 0.10 | 763 | 2,941,366 | 0.19 |
+| CELAR6-SUB0.wcsp | DFS | 0.32 | 0.48 | 116 | 2,098,199 | 99.89 |
+| CELAR6-SUB0.wcsp | HBFS | 0.36 | 0.65 | 227 | 5,189,346 | 583.90 |
+| regalloc-10-1.pbqp | DFS | 0.01 | 0.01 | 23 | 19,670 | 0.01 |
+| regalloc-10-1.pbqp | HBFS | 0.01 | 0.01 | 23 | 26,049 | 0.01 |
+| uniform-16-1.pbqp | DFS | 0.01 | 0.01 | 8 | 9,381 | 0.01 |
+| uniform-16-1.pbqp | HBFS | 0.01 | 0.01 | 8 | 9,456 | 0.01 |
+| mbedtls_to_psa_error.0 | DFS | 0.04 | 0.17 | 1 | 14,096,916 | 2.16 |
+| mbedtls_to_psa_error.0 | HBFS | 0.03 | 0.15 | 1 | 14,096,916 | 0.89 |
+
+The other eight instances (warehouse.wcsp, smallLibfirmGraph.json,
+problematic.json, grid-4x4-1, isel-12-1, generateSortTail.1, str_lower.0 and
+sqlite3SrcListDelete.0) take one or three nodes. They write the same proof
+under both solvers, and each checks in at most 0.05 s.
+
+- **Logging.** HBFS's logging overhead is close to DFS's: example.wcsp goes
+  from 0.05 to 0.10 s under HBFS and from 0.07 to 0.12 s under DFS, and
+  CELAR6-SUB0 from 0.36 to 0.65 s against 0.32 to 0.48 s.
+- **Proof size.** The two strategies explore different trees, so compare
+  bytes per node. example.wcsp writes 3.9 KB per node under HBFS and 3.8 KB
+  under DFS. CELAR6-SUB0 writes 22.9 KB per node under HBFS and 18.1 KB under
+  DFS. The extra comes from re-deriving a restored node's state from the root
+  and from the closing walk. On CELAR6-SUB0, HBFS also needs twice the nodes,
+  so its proof is 2.5× larger.
+- **Checking.** CELAR6-SUB0 dominates again. HBFS's 5.2 MB proof checked in
+  584 s, just under the 600 s timeout, against 100 s for DFS's 2.1 MB proof.
+  Both ran under heavy load. Recheck on a quiet machine before relying on
+  CELAR6-SUB0 fitting the timeout under HBFS.
+- **Coverage.** Tier-1 tests check HBFS proofs of brute-forceable generated
+  instances, and of stopped solves at node limits whose proved bounds equal
+  the reported ones. They also include a hand-built event stream for the
+  floor prune justified through parked ancestors, which no generated solve
+  reached. Tier-2 VeriPB tests accept all of them.
+
 ## Q1. Encoding PBQP in pseudo-Boolean form
 
 **(a) Local-polytope encoding.** This is the tuple encoding with which CPLEX
@@ -431,8 +482,16 @@ for the PBQP form.
 
 - Every derived constraint is a nogood over decision literals, so
   derivations are path-local. Sequential HBFS logs clauses as nodes close; a
-  suspended node's parent clause follows once its children close. Nothing
-  new is needed. *Inference.*
+  suspended node's parent clause follows once its children close. *Built in
+  pbqp-060.* The log keeps a parked tree that mirrors the open list. Each
+  parked node keeps its clauses and its moves as sparse terms, while its D is
+  deleted from the proof. A restored node is logged as a new node below the
+  root, re-derived by its replay. Discarded nodes are covered at the end by
+  a closing walk that re-derives the D's it needs, one path at a time. A
+  stopped solve proves exactly its reported lower bound L. A guard literal
+  `lb` is introduced by two `red` steps, the parked tree is closed under
+  objective ≤ L−1, and the resulting unit gives objective ≥ L. Measured
+  overhead is in the pbqp-060 section above.
 - **Parallel.** Each worker writes a fragment deriving ¬P for each closed
   path P. A merger writes every `soli` first **in decreasing cost order**
   (soli checks feasibility against earlier improving constraints, so a worse

@@ -237,6 +237,7 @@ fn cutoff<C: Copy>(event: &RecordedSearch<C>) -> Option<C> {
         | RecordedSearch::Leaf { upper_bound, .. }
         | RecordedSearch::Close { upper_bound, .. }
         | RecordedSearch::Suspend { upper_bound, .. }
+        | RecordedSearch::Park { upper_bound, .. }
         | RecordedSearch::Restore { upper_bound, .. }
         | RecordedSearch::Discard { upper_bound, .. } => Some(*upper_bound),
         RecordedSearch::Solution { .. } | RecordedSearch::LowerBound { .. } => None,
@@ -264,7 +265,8 @@ fn check_path_costs(events: &[RecordedSearch<i64>]) -> Result<(), TestCaseError>
             }
             RecordedSearch::Branch { path, constant, .. }
             | RecordedSearch::Close { path, constant, .. }
-            | RecordedSearch::Suspend { path, constant, .. } => {
+            | RecordedSearch::Suspend { path, constant, .. }
+            | RecordedSearch::Park { path, constant, .. } => {
                 prop_assert_eq!(opened_with(path), Some(*constant), "{:?}", event);
             }
             RecordedSearch::Prune {
@@ -275,6 +277,34 @@ fn check_path_costs(events: &[RecordedSearch<i64>]) -> Result<(), TestCaseError>
             }
             RecordedSearch::Restore { bound, .. } => prop_assert!(*bound < upper_bound, "{:?}", event),
             RecordedSearch::Discard { bound, .. } => prop_assert!(*bound >= upper_bound, "{:?}", event),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Checks that the frames nest: `Open` pushes one and `Close` or `Park` pops
+/// the top one, and a frame's suspended branches come just before its
+/// `Park`.
+fn check_frames<C: std::fmt::Debug>(events: &[RecordedSearch<C>]) -> Result<(), TestCaseError> {
+    let mut stack: Vec<&[Decision]> = Vec::new();
+    let mut suspending: Option<&[Decision]> = None;
+    for event in events {
+        if let RecordedSearch::Suspend { path, .. } = event {
+            prop_assert_eq!(stack.last().copied(), Some(path.as_slice()), "{:?}", event);
+            prop_assert!(suspending.is_none_or(|frame| frame == path), "{:?}", event);
+            suspending = Some(path);
+            continue;
+        }
+        if let Some(frame) = suspending.take() {
+            let parks = matches!(event, RecordedSearch::Park { path, .. } if path == frame);
+            prop_assert!(parks, "{:?} follows the suspended branches of {:?}", event, frame);
+        }
+        match event {
+            RecordedSearch::Open { path, .. } => stack.push(path),
+            RecordedSearch::Close { path, .. } | RecordedSearch::Park { path, .. } => {
+                prop_assert_eq!(stack.pop(), Some(path.as_slice()), "{:?}", event);
+            }
             _ => {}
         }
     }
@@ -366,6 +396,7 @@ fn check_events(instance: &Instance<i64>, config: Config) -> Result<(), TestCase
     let report = &solved.report;
     prop_assert_eq!(nodes_below_root(&events) as u64, report.statistics.nodes - 1);
     check_path_costs(&events)?;
+    check_frames(&events)?;
     check_open_nodes(&events)?;
 
     let solutions = solutions(&events);

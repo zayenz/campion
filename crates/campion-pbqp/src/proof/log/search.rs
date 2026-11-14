@@ -2,6 +2,7 @@
 //! holds, and the steps of the search events, as the [log's
 //! documentation](super) describes.
 
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::iter;
 
@@ -32,7 +33,7 @@ impl Held {
     }
 
     /// Returns the id if the node derived it.
-    fn owned_id(self) -> Option<ConstraintId> {
+    pub(super) fn owned_id(self) -> Option<ConstraintId> {
         self.is_owned.then_some(self.id)
     }
 }
@@ -47,14 +48,21 @@ pub(super) struct Scope {
     /// The clauses of the node's removals below the root, which hold only
     /// while the node is open.
     pub(super) clauses: Vec<ConstraintId>,
+    /// Under HBFS, every term that D took in since the node started from
+    /// the D it shares, summed, so that a parked node can derive its D
+    /// again.
+    pub(super) recorded: Option<BTreeMap<ConstraintId, u128>>,
 }
 
 impl Scope {
-    pub(super) fn new(derived: Held) -> Self {
+    /// Returns the scope of a node that starts from `derived`, and records
+    /// its terms if `records`.
+    pub(super) fn new(derived: Held, records: bool) -> Self {
         Self {
             derived,
             bound_step: None,
             clauses: Vec::new(),
+            recorded: records.then(BTreeMap::new),
         }
     }
 
@@ -64,6 +72,7 @@ impl Scope {
             derived: Held::shared(self.derived.id),
             bound_step: self.bound_step.map(|step| Held::shared(step.id)),
             clauses: Vec::new(),
+            recorded: self.recorded.as_ref().map(|_| BTreeMap::new()),
         }
     }
 
@@ -76,6 +85,11 @@ impl Scope {
     ) -> io::Result<()> {
         if terms.is_empty() {
             return Ok(());
+        }
+        if let Some(recorded) = &mut self.recorded {
+            for &(id, amount) in &terms {
+                *recorded.entry(id).or_default() += amount;
+            }
         }
         let previous = self.derived;
         // VeriPB adds each term to the sum so far, so the dense D goes last,
@@ -120,16 +134,27 @@ impl Scope {
 #[derive(Debug)]
 pub(super) struct Frame {
     pub(super) scope: Scope,
-    /// The clauses ¬P of the node's closed children.
-    nogoods: Vec<ConstraintId>,
-    /// The node that the frame branches on, once a branch starts.
-    branched: Option<NodeId>,
+    /// The clauses ¬P of the node's closed children, and under HBFS of its
+    /// pruned ones.
+    pub(super) nogoods: Vec<ConstraintId>,
+    /// The node that the frame branches on.
+    pub(super) branched: NodeId,
     /// Whether DFS skipped a branch whose bound reached the top, which the
     /// node's C then sets false when the node closes.
     has_pruned: bool,
     /// The point of the trail where the node opened, which each branch and
     /// the close undo to.
-    mark: Mark,
+    pub(super) mark: Mark,
+    /// The last decision of the node's path, `None` at the root.
+    pub(super) decision: Option<Decision>,
+    /// The node's c₀ when it opened.
+    pub(super) constant: i64,
+    /// Under HBFS, the bound of the region that the node's branch or restore
+    /// entered, `None` at the root.
+    pub(super) bound: Option<i64>,
+    /// Under HBFS, how many of the node's branches a suspended dive sent to
+    /// the open list.
+    pub(super) suspended: usize,
 }
 
 impl<W: Write> State<'_, W> {
@@ -145,12 +170,25 @@ impl<W: Write> State<'_, W> {
             return Ok(());
         }
         match event.kind {
-            SearchEventKind::Open { .. } => self.open(),
-            SearchEventKind::Branch { path, decision, .. } => {
+            SearchEventKind::Open { node, constant, .. } => self.open(node, constant),
+            SearchEventKind::Branch {
+                path, decision, bound, ..
+            } => {
                 self.branch(path, decision);
+                if let Some(frontier) = &mut self.frontier {
+                    frontier.enter(bound);
+                }
                 Ok(())
             }
-            SearchEventKind::Prune { .. } => {
+            SearchEventKind::Prune {
+                path,
+                decision,
+                upper_bound,
+                ..
+            } => {
+                if self.frontier.is_some() {
+                    return self.refute_pruned(path, decision, upper_bound);
+                }
                 self.frames
                     .last_mut()
                     .expect("a pruned branch leaves an open node")
@@ -164,25 +202,50 @@ impl<W: Write> State<'_, W> {
             } => self.fail(path, constant, upper_bound),
             SearchEventKind::Leaf { path, upper_bound, .. } => self.leaf(path, upper_bound),
             SearchEventKind::Close { path, .. } => self.close(path),
-            SearchEventKind::Suspend { .. } | SearchEventKind::Restore { .. } | SearchEventKind::Discard { .. } => {
-                unreachable!("proof mode refuses HBFS")
+            SearchEventKind::Suspend { .. } => {
+                self.frames
+                    .last_mut()
+                    .expect("a suspended branch leaves an open node")
+                    .suspended += 1;
+                Ok(())
+            }
+            SearchEventKind::Park { .. } => self.park(),
+            SearchEventKind::Restore {
+                path, decision, bound, ..
+            } => {
+                self.restore(path, decision, bound);
+                Ok(())
+            }
+            SearchEventKind::Discard { path, .. } => {
+                self.discard(path);
+                Ok(())
             }
             SearchEventKind::Solution { .. } | SearchEventKind::LowerBound { .. } => unreachable!("handled above"),
         }
     }
 
-    /// Pushes the propagating node as a frame, with its D up to date and
-    /// clean: its children's moves start from it.
-    fn open(&mut self) -> io::Result<()> {
+    /// Pushes the propagating node, whose c₀ is `constant`, as a frame that
+    /// branches on `branched`, with its D up to date and clean: its
+    /// children's moves start from it.
+    fn open(&mut self, branched: NodeId, constant: i64) -> io::Result<()> {
         let terms = self.take_moves();
         let mut scope = self.node.take().expect(PROPAGATING);
         scope.take_moves(&mut self.proof, terms)?;
+        let mark = self.trail.mark();
+        let bound = match &mut self.frontier {
+            Some(frontier) => frontier.open(self.frames.is_empty(), constant, mark),
+            None => None,
+        };
         self.frames.push(Frame {
             scope,
             nogoods: Vec::new(),
-            branched: None,
+            branched,
             has_pruned: false,
-            mark: self.trail.mark(),
+            mark,
+            decision: self.path.last().copied(),
+            constant,
+            bound,
+            suspended: 0,
         });
         Ok(())
     }
@@ -191,7 +254,6 @@ impl<W: Write> State<'_, W> {
     fn branch(&mut self, path: &[Decision], decision: Decision) {
         debug_assert!(self.node.is_none(), "the previous search node ended");
         let frame = self.frames.last_mut().expect("a branch leaves an open node");
-        frame.branched = Some(decision.node());
         self.node = Some(frame.scope.child());
         let mark = frame.mark;
         self.undo_to(mark);
@@ -231,8 +293,7 @@ impl<W: Write> State<'_, W> {
         let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
         let node = self.node.take().expect(PROPAGATING);
         self.proof.delete(node.into_owned())?;
-        self.hand_up(refuted);
-        Ok(())
+        self.hand_up(refuted)
     }
 
     /// Derives ¬P for the top frame at `path`, whose branches are all closed,
@@ -246,6 +307,7 @@ impl<W: Write> State<'_, W> {
             branched,
             has_pruned,
             mark,
+            ..
         } = self.frames.pop().expect("a close follows its open");
         // The removals below the node go before their clauses do.
         self.undo_to(mark);
@@ -256,32 +318,43 @@ impl<W: Write> State<'_, W> {
             scope.derive_bound_step(&mut self.proof, solution)?;
             Vec::new()
         } else {
-            let node = branched.expect("a node whose branches were not all pruned branched");
-            nogoods.iter().copied().chain(self.exactly_one_hints(node)).collect()
+            nogoods
+                .iter()
+                .copied()
+                .chain(self.exactly_one_hints(branched))
+                .collect()
         };
         let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
         self.proof.delete(scope.into_owned().chain(nogoods))?;
-        self.hand_up(refuted);
-        Ok(())
+        self.hand_up(refuted)
     }
 
-    /// Returns the log to the state of the top frame when it opened, as DFS
-    /// returned the kernel to its checkpoint.
-    fn undo_to(&mut self, mark: Mark) {
+    /// Returns the log to the state of a node when it opened, as DFS returned
+    /// the kernel to its checkpoint.
+    pub(super) fn undo_to(&mut self, mark: Mark) {
         self.trail.undo_to(mark, &mut self.residuals, &mut self.deaths);
         self.moves.clear();
     }
 
-    /// Keeps a closed node's clause in its parent, or ends the proof if the
-    /// node is the root, whose clause is the empty one.
-    fn hand_up(&mut self, refuted: ConstraintId) {
-        match self.frames.last_mut() {
-            Some(parent) => parent.nogoods.push(refuted),
-            None => {
-                self.end = RootEnd::Contradiction { hint: refuted };
-                self.phase = Phase::Ended;
-            }
+    /// Keeps a closed node's clause in its parent: the top frame, or under
+    /// HBFS the parked node that the dive restored below. Ends the proof if
+    /// the node is the root, whose clause is the empty one.
+    fn hand_up(&mut self, refuted: ConstraintId) -> io::Result<()> {
+        if let Some(parent) = self.frames.last_mut() {
+            parent.nogoods.push(refuted);
+            return Ok(());
         }
+        if let Some(parent) = self.frontier.as_mut().and_then(super::frontier::Frontier::end_dive) {
+            return self.hand_to_parked(parent, refuted);
+        }
+        self.end_proof(refuted);
+        Ok(())
+    }
+
+    /// Ends the proof with the root's clause, the empty one.
+    pub(super) fn end_proof(&mut self, refuted: ConstraintId) {
+        self.end = RootEnd::Contradiction { hint: refuted };
+        self.phase = Phase::Ended;
     }
 }
 

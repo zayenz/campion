@@ -352,9 +352,11 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// before the root propagated.
     ///
     /// The proof log mirrors the stack from the search events, so their
-    /// order is a contract: `Open` pushes a frame and `Close` pops it,
-    /// `Branch` comes after the undo to its frame's checkpoint, and `Fail`
-    /// or `Leaf` ends a search node that does not open.
+    /// order is a contract: `Open` pushes a frame, and `Close` or, when a
+    /// dive is suspended, `Park` pops it, `Branch` comes after the undo to
+    /// its frame's checkpoint, and `Fail` or `Leaf` ends a search node that
+    /// does not open. [`suspend`](Self::suspend) gives each frame's `Suspend`
+    /// events before its `Park`.
     pub(super) fn start(&mut self) -> Option<Started> {
         if self.must_stop() {
             return None;
@@ -423,12 +425,14 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Empties the stack after a suspended dive, and passes each branch still
     /// open to `each`, the frames from the top and each frame's branches
-    /// with the next one to explore last. A frame leaves without `Close`,
-    /// since its region is not closed, and each branch with `Suspend`.
+    /// with the next one to explore last. Each branch leaves with `Suspend`,
+    /// and then its frame with `Park` rather than `Close`, since its region
+    /// is not closed.
     pub(super) fn suspend(&mut self, mut each: impl FnMut(Suspended<C>)) {
         let upper_bound = self.view.upper_bound();
         while let Some(frame) = self.stack.pop() {
             let path = &self.state.path()[..frame.depth];
+            let constant = frame.constant;
             for branch in frame.branches {
                 emit(
                     self.observer,
@@ -436,7 +440,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                         path,
                         decision: branch.decision,
                         bound: branch.bound,
-                        constant: frame.constant,
+                        constant,
                         upper_bound,
                     },
                 );
@@ -446,6 +450,14 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                     bound: branch.bound,
                 });
             }
+            emit(
+                self.observer,
+                SearchEventKind::Park {
+                    path,
+                    constant,
+                    upper_bound,
+                },
+            );
         }
     }
 
@@ -588,6 +600,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             SearchEventKind::Branch {
                 path,
                 decision,
+                bound: branch.bound,
                 constant,
                 upper_bound,
             },
@@ -652,6 +665,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             self.observer,
             SearchEventKind::Open {
                 path,
+                node,
                 constant,
                 upper_bound,
             },

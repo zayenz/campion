@@ -169,6 +169,21 @@ fn an_rii_algorithm_writes_a_proof() {
 }
 
 #[test]
+fn hbfs_writes_a_proof() {
+    let (opb, proof) = (output("solve-tiny-hbfs.opb"), output("solve-tiny-hbfs.pbp"));
+    let paths = [opb.to_str().unwrap(), proof.to_str().unwrap()];
+
+    let output = solve(
+        &tiny(),
+        &["--algorithm", "hbfs-wdeg-edac", "--opb", paths[0], "--proof", paths[1]],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let proof = std::fs::read_to_string(&proof).unwrap();
+    assert!(proof.contains(" 1750000 ;\nend pseudo-Boolean proof ;\n"), "{proof}");
+}
+
+#[test]
 fn proof_needs_a_model_file() {
     let output = solve(&tiny(), &["--proof", output("alone.pbp").to_str().unwrap()]);
 
@@ -186,7 +201,7 @@ fn only_branch_and_bound_writes_proofs() {
     );
 
     assert_eq!(output.status.code(), Some(USAGE_EXIT));
-    assert!(text(&output.stderr).contains("only the dfs-bab algorithms write proofs"));
+    assert!(text(&output.stderr).contains("only the branch-and-bound algorithms write proofs"));
     assert!(!opb.exists() && !proof.exists());
 }
 

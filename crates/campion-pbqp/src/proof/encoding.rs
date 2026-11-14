@@ -90,7 +90,7 @@ impl<'a> Encoding<'a> {
 
     /// Returns the objective's terms: the finite, non-zero costs of every
     /// option and then of every tuple pair's entries.
-    fn objective(&self) -> impl Iterator<Item = (i64, Literal<Variable>)> + '_ {
+    pub(crate) fn objective(&self) -> impl Iterator<Item = (i64, Literal<Variable>)> + '_ {
         let options = option_costs(self.instance).map(|(node, option, cost)| (Variable::Node { node, option }, cost));
         let tuple_pairs = self.pairs.iter().filter(|pair| !pair.is_clause_pair());
         let entries = tuple_pairs.flat_map(NodePair::entries);

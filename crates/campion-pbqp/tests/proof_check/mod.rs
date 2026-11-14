@@ -9,12 +9,12 @@
 //! with hints `: id …`, only the hinted ones, which must be live. A `red`
 //! step must not map an objective variable, and the constraint and every
 //! live constraint that mentions a mapped variable must, under the witness,
-//! follow by RUP from the live constraints and the negated constraint.
-//! VeriPB checks the same constraints but may also prove a goal by other
-//! means than RUP, so this check is the stricter of the two. A
-//! conclusion's hint must leave no negative reparametrised cost, objective
-//! minus hint, which is what VeriPB needs to read the bound off the hint,
-//! plus the objective's constant.
+//! follow from the live constraints and the negated constraint: by RUP, or
+//! because the negated constraint implies it syntactically. VeriPB checks
+//! the same constraints but may also prove a goal by other means, so this
+//! check is the stricter of the two. A conclusion's hint must leave no
+//! negative reparametrised cost, objective minus hint, which is what VeriPB
+//! needs to read the bound off the hint, plus the objective's constant.
 //!
 //! A `soli` solution is propagated over the core constraints only, the model
 //! and those that `core id` moved, and must then satisfy every live
@@ -130,6 +130,19 @@ impl Linear {
     /// Returns the smallest value the left side can take under `values`.
     fn smallest(&self, values: &HashMap<String, bool>) -> i128 {
         -self.scaled(-1).largest(values)
+    }
+
+    /// Returns whether every assignment that satisfies `self` satisfies
+    /// `other`, judged term by term: `self`'s degree, less what each term
+    /// of `self` may exceed `other`'s by, reaches `other`'s degree.
+    fn implies(&self, other: &Self) -> bool {
+        let names: BTreeSet<&String> = self.terms.keys().chain(other.terms.keys()).collect();
+        let coefficient = |linear: &Self, name: &String| linear.terms.get(name).copied().unwrap_or(0);
+        let excess: i128 = names
+            .into_iter()
+            .map(|name| (coefficient(self, name) - coefficient(other, name)).max(0))
+            .sum();
+        self.degree - excess >= other.degree
     }
 }
 
@@ -357,8 +370,12 @@ fn redundant(live: &BTreeMap<u64, Linear>, objective: &Linear, step: &[&str]) ->
         .values()
         .filter(|constraint| constraint.terms.keys().any(|name| witness.contains_key(name)));
     for constraint in iter::once(&claim).chain(affected) {
-        let goal = constraint.substituted(&witness).negated();
-        let premises = live.values().chain([&negation, &goal]);
+        let goal = constraint.substituted(&witness);
+        if negation.implies(&goal) {
+            continue;
+        }
+        let negated_goal = goal.negated();
+        let premises = live.values().chain([&negation, &negated_goal]);
         if propagate(premises, HashMap::new()).is_some() {
             return Err(format!("{constraint:?} does not follow under the witness"));
         }

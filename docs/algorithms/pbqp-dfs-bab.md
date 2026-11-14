@@ -314,11 +314,13 @@ rising global lower bound while it runs, where the bound of depth-first search
 rises only as the open regions of its earliest branches close. It is reported
 only when it rises. dom/wdeg weights carry across jumps. The rustdoc of `exact::Strategy::Hbfs` states the node
 order, what counts as a backtrack, the Z rule and how the lower bound is
-computed. Proof mode refuses it with `ProofError::Unsupported`, since HBFS has
-no proof logging yet.
+computed. Proof mode logs it like depth-first search: a node that a dive
+leaves open keeps its clauses until every branch below it is closed, and the
+proof of a stopped solve concludes the lower bound that the search reports.
 
 It is a benchmark id for comparing search strategies, not a registered
-algorithm, so the command line and the bindings do not offer it. Its manifests
+algorithm. The command line offers it as `--algorithm hbfs-wdeg-edac`, so
+that `just proof-check` can run it, and the bindings do not. Its manifests
 list the same instances as `benchmarks/pbqp-gap.toml`, `pbqp-mid.toml` and
 `pbqp-compiler.toml`:
 

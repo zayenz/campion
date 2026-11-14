@@ -58,9 +58,6 @@ impl From<ProofError> for ffi::SolveError {
             ProofError::InexactCosts => Self::InexactCosts,
             ProofError::Solve(error) => error.into(),
             ProofError::Io(_) => Self::Io,
-            ProofError::Unsupported(_) => {
-                unreachable!("ExactConfig offers only depth-first configurations, which proof mode supports")
-            }
         }
     }
 }
