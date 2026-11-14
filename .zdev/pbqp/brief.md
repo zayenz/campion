@@ -425,6 +425,18 @@ keep their meaning in earlier records. After S2 the order is:
 6. S5b;
 7. S7.
 
+**Amendment (settled 2026-11-14).** The order above stays for S3, S4 and S7,
+but S5b's bound work no longer waits for them. Restricted DEE (`pbqp-079`),
+VAC at the root (`pbqp-081`), the interchangeable-register and colouring-core
+investigations (`pbqp-085`, `pbqp-086`), CABS/DP search (`pbqp-087`), the
+fragmentation measurement (`pbqp-088`) and bucket elimination (`pbqp-102`)
+depend only on the exact engine and the elimination order of `pbqp-070`, and the harness tasks `pbqp-069`,
+`pbqp-070` and `pbqp-073` depend only on what is built. They run beside S3.
+The reason is the recorded evidence: the pairwise track is solved, and five
+compiler instances stay at the root bound under every configuration
+([toulbar2-gap.md](background/toulbar2-gap.md)), so the bound limits both
+tracks and parallel search multiplies an engine whose bound is the limiter.
+
 The reasons:
 
 - The gap to toulbar2 is mostly bound and ordering
@@ -865,7 +877,11 @@ Every run records:
 - nodes per second.
 
 Runs use fixed hardware, recorded commit and configuration, and seeded
-generators. Results are stored as machine-readable JSON or CSV, separately
+generators. A timing run that chooses a default or states a figure on a
+documentation page records the one-minute load average before and after, and
+is repeated when either exceeds the machine's core count (rule added
+2026-11-14, after recorded runs saw load averages up to 617 from parallel
+sessions). Node counts and proved optima do not depend on load. Results are stored as machine-readable JSON or CSV, separately
 from the code.
 
 The baselines are:
