@@ -42,7 +42,10 @@
 //! ```
 //!
 //! [`cpm`] finds the earliest and latest starts, the slacks and a critical path
-//! of a project's lag network, ignoring resources.
+//! of a project's lag network, ignoring resources. [`stn`] decides whether a
+//! lag network with cycles, as maximum lags make, admits a schedule, with the
+//! earliest starts or a cycle of lags with a positive total as the witness, and
+//! finds its minimal network on request.
 //!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native project format and reads RCPSP/max files in the
@@ -57,9 +60,11 @@ pub mod cpm;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+mod lag_checks;
 mod model;
 #[cfg(feature = "runner")]
 pub mod runner;
+pub mod stn;
 
 pub use builder::{BuildError, ProjectBuilder};
 pub use check::Violation;

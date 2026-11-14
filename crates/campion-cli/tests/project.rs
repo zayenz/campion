@@ -1,4 +1,5 @@
-//! Runs `campion project cpm` on native project files.
+//! Runs `campion project cpm` and `campion project stn` on native project and RCPSP/max
+//! files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -8,17 +9,25 @@ use serde_json::{Value, json};
 const ERROR_EXIT: i32 = 1;
 const INFEASIBLE_EXIT: i32 = 3;
 
-fn project_fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../campion-project-scheduling/tests/fixtures/{name}.project"))
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../campion-project-scheduling/tests/fixtures/{name}"))
 }
 
-fn cpm(instance: &Path, options: &[&str]) -> Output {
+fn project(command: &str, instance: &Path, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_campion"))
-        .args(["project", "cpm"])
+        .args(["project", command])
         .arg(instance)
         .args(options)
         .output()
         .unwrap()
+}
+
+fn cpm(instance: &Path, options: &[&str]) -> Output {
+    project("cpm", instance, options)
+}
+
+fn stn(instance: &Path, options: &[&str]) -> Output {
+    project("stn", instance, options)
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -27,7 +36,7 @@ fn text(bytes: &[u8]) -> &str {
 
 #[test]
 fn cpm_prints_the_duration_and_earliest_starts() {
-    let output = cpm(&project_fixture("textbook"), &[]);
+    let output = cpm(&fixture("textbook.project"), &[]);
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
@@ -38,7 +47,7 @@ fn cpm_prints_the_duration_and_earliest_starts() {
 
 #[test]
 fn the_json_option_prints_the_run_record() {
-    let output = cpm(&project_fixture("textbook"), &["--json"]);
+    let output = cpm(&fixture("textbook.project"), &["--json"]);
 
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -50,7 +59,7 @@ fn the_json_option_prints_the_run_record() {
 
 #[test]
 fn a_missed_deadline_exits_as_infeasible() {
-    let output = cpm(&project_fixture("late-deadline"), &[]);
+    let output = cpm(&fixture("late-deadline.project"), &[]);
 
     assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
     assert_eq!(text(&output.stdout), "status: Infeasible\n");
@@ -58,11 +67,65 @@ fn a_missed_deadline_exits_as_infeasible() {
 
 #[test]
 fn a_cyclic_network_is_an_error_that_points_to_stn() {
-    let output = cpm(&project_fixture("cyclic"), &[]);
+    let output = cpm(&fixture("cyclic.project"), &[]);
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     assert_eq!(text(&output.stdout), "");
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot solve"), "{error}");
     assert!(error.contains("stn"), "{error}");
+}
+
+#[test]
+fn stn_prints_the_start_sum_and_earliest_starts() {
+    let output = stn(&fixture("cyclic.project"), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 2\nassignment: 0 2\n");
+}
+
+#[test]
+fn stn_prints_the_minimal_network_on_request() {
+    let output = stn(&fixture("small.sch"), &["--minimal-network"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 19\nassignment: 0 0 4 6 9\nminimal network: 0 0 4 6 9; -inf 0 4 6 9; \
+         -inf -6 0 2 5; -inf -inf -inf 0 3; -inf -inf -inf -inf 0\n"
+    );
+}
+
+#[test]
+fn stn_reads_rcpsp_max_files_without_the_minimal_network() {
+    let output = stn(&fixture("small.sch"), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "project.stn");
+    assert_eq!(record["solution"]["cost"], 19);
+    assert_eq!(
+        record["solution"]["certificate"],
+        json!({ "earliest_starts": [0, 0, 4, 6, 9] })
+    );
+}
+
+#[test]
+fn stn_json_holds_the_minimal_network_with_null_for_no_lag() {
+    let output = stn(&fixture("textbook.project"), &["--minimal-network", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["configuration"]["minimal_network"], "true");
+    let certificate = &record["solution"]["certificate"];
+    assert_eq!(certificate["earliest_starts"], json!([0, 0, 3, 3, 7, 6]));
+    assert_eq!(certificate["minimal_network"][0], json!([0, null, 3, 3, 7, 6]));
+}
+
+#[test]
+fn a_positive_cycle_of_lags_exits_as_infeasible() {
+    let output = stn(&fixture("inconsistent.project"), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
 }

@@ -86,7 +86,7 @@ use campion_pbqp::formats;
 use campion_pbqp::generators::{Grid, Isel, Pairwise, Regalloc, Uniform, grid, isel, regalloc, uniform};
 use campion_project_scheduling::Project;
 use campion_project_scheduling::formats::project;
-use campion_project_scheduling::generators::{self, Network as ProjectNetwork};
+use campion_project_scheduling::generators::{self, MaximumLags, Network as ProjectNetwork};
 use campion_stable_matching::formats::{write_roommates, write_two_sided};
 use campion_stable_matching::generators::{UniformRoommates, UniformTwoSided};
 use campion_stable_matching::{Roommates, TwoSided};
@@ -226,6 +226,9 @@ pub enum Source {
     /// The output of [`generators::precedence_only`], a project of lags without
     /// resources.
     PrecedenceOnly(GeneratedPrecedenceOnly),
+    /// The output of [`generators::maximum_lags`], a feasible project of minimum and
+    /// maximum lags without resources.
+    MaximumLags(GeneratedMaximumLags),
     /// The output of [`UniformTwoSided::generate`].
     UniformTwoSided(GeneratedUniformTwoSided),
     /// The output of [`UniformRoommates::generate`].
@@ -931,6 +934,44 @@ impl GeneratedPrecedenceOnly {
     }
 }
 
+/// The seed and parameters of a [`generators::maximum_lags`] project.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedMaximumLags {
+    seed: u64,
+    activities: usize,
+    max_duration: u32,
+    arc_percent: u32,
+    max_lag_offset: u32,
+    maximum_lag_percent: u32,
+    max_slack: u32,
+}
+
+impl GeneratedMaximumLags {
+    /// Generates the project and returns its native file, or the reason the parameters
+    /// give no project.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let project = self.project()?;
+        let mut file = Vec::new();
+        project::write(&project, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn project(&self) -> Result<Project, String> {
+        let parameters = MaximumLags {
+            network: ProjectNetwork {
+                activities: self.activities,
+                max_duration: self.max_duration,
+                arc_percent: self.arc_percent,
+                max_lag_offset: self.max_lag_offset,
+            },
+            maximum_lag_percent: self.maximum_lag_percent,
+            max_slack: self.max_slack,
+        };
+        generators::maximum_lags(&parameters, self.seed).map_err(|error| error.to_string())
+    }
+}
+
 /// The seed and parameters of a [`UniformTwoSided`] instance.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1078,7 +1119,8 @@ mod tests {
     use campion_path_search::{dag_paths, dijkstra, floyd_warshall, johnson};
     use campion_pbqp::runner::BruteForce;
     use campion_project_scheduling::cpm;
-    use campion_project_scheduling::runner::Cpm;
+    use campion_project_scheduling::runner::{Cpm, Stn};
+    use campion_project_scheduling::stn::{self, Consistency, Options as StnOptions};
     use campion_runner::{Adapter, CostValue, RecordedCost, run};
     use campion_stable_matching::brute_force::{
         BruteForceError::TooManyCandidates, roommates_stable_matchings, two_sided_stable_matchings,
@@ -1921,6 +1963,41 @@ mod tests {
             assert_eq!(cpm::check(&project, &analysis), Ok(()), "{}", entry.name);
             assert_eq!(solution.cost, CostValue::Integer(analysis.duration), "{}", entry.name);
             assert_eq!(solution.certificate, analysis.earliest_starts, "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_stn_manifest_holds_checked_results() {
+        let name = "project-stn";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Stn::default().solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Stn::default(), &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let Source::MaximumLags(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let project = generator.project().unwrap();
+            let consistency = stn::solve(&project, StnOptions::default()).unwrap();
+            assert_eq!(stn::check(&project, &consistency), Ok(()), "{}", entry.name);
+            let Consistency::Consistent(analysis) = consistency else {
+                panic!("{} is inconsistent", entry.name);
+            };
+            assert_eq!(solution.cost, CostValue::Integer(analysis.start_sum), "{}", entry.name);
+            assert_eq!(
+                solution.certificate.earliest_starts, analysis.earliest_starts,
+                "{}",
+                entry.name
+            );
         }
         fs::remove_dir_all(directory).unwrap();
     }

@@ -2,7 +2,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use super::Analysis;
-use crate::model::{ActivityId, Precedence, PrecedenceId, Project};
+use crate::lag_checks::{first_broken_lag, first_unanchored, lag_excess, tight_lags};
+use crate::model::{ActivityId, PrecedenceId, Project};
 
 /// Confirms `analysis` from `project` alone, sharing no code with
 /// [`solve`](super::solve), and reports the first problem it finds.
@@ -147,47 +148,6 @@ fn check_latest_starts(project: &Project, starts: &[i64], horizon: i64) -> Resul
 
 fn finish(project: &Project, starts: &[i64], activity: ActivityId) -> i128 {
     i128::from(starts[activity.0]) + i128::from(project.duration(activity))
-}
-
-/// Returns how far `starts` exceed the precedence's lag: below zero if they
-/// break it, and zero if it is tight.
-fn lag_excess(precedence: &Precedence, starts: &[i64]) -> i128 {
-    i128::from(starts[precedence.to.0]) - i128::from(starts[precedence.from.0]) - i128::from(precedence.lag)
-}
-
-fn first_broken_lag(project: &Project, starts: &[i64]) -> Option<PrecedenceId> {
-    let is_broken = |precedence: &Precedence| lag_excess(precedence, starts) < 0;
-    project.precedences().iter().position(is_broken).map(PrecedenceId)
-}
-
-/// Returns the (from, to) activities of each precedence that `starts` meet
-/// with equality.
-fn tight_lags<'a>(project: &'a Project, starts: &'a [i64]) -> impl Iterator<Item = (ActivityId, ActivityId)> + 'a {
-    project
-        .precedences()
-        .iter()
-        .filter(|precedence| lag_excess(precedence, starts) == 0)
-        .map(|precedence| (precedence.from, precedence.to))
-}
-
-/// Returns the activity of lowest id that no sequence of `steps`, each from an
-/// activity index to another, reaches from an activity marked in `roots`.
-fn first_unanchored(roots: Vec<bool>, steps: impl Iterator<Item = (usize, usize)>) -> Option<ActivityId> {
-    let mut successors = vec![Vec::new(); roots.len()];
-    for (from, to) in steps {
-        successors[from].push(to);
-    }
-    let mut anchored = roots;
-    let mut pending: Vec<usize> = (0..anchored.len()).filter(|&index| anchored[index]).collect();
-    while let Some(index) = pending.pop() {
-        for &next in &successors[index] {
-            if !anchored[next] {
-                anchored[next] = true;
-                pending.push(next);
-            }
-        }
-    }
-    anchored.iter().position(|&is_anchored| !is_anchored).map(ActivityId)
 }
 
 /// The reason an [`Analysis`] is not the critical path analysis of a

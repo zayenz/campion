@@ -33,7 +33,7 @@ use campion_path_search::runner::{
     BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
 };
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic};
-use campion_project_scheduling::runner::Cpm;
+use campion_project_scheduling::runner::{Cpm, Stn};
 use campion_runner::{Adapter, RunError, run};
 use campion_stable_matching::runner::{GaleShapley, Irving};
 use clap::Parser;
@@ -149,6 +149,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "flow.network_simplex" => run_fixed(NetworkSimplex, &manifest, &cache, out),
         "flow.chinese_postman" => run_fixed(ChinesePostman, &manifest, &cache, out),
         "project.cpm" => run_fixed(Cpm, &manifest, &cache, out),
+        "project.stn" => run_fixed(Stn::default(), &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
         "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, out),

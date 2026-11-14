@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-005"
 key = "stn"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,13 +21,22 @@ Read "Recorded cost" and "Model semantics (2026-11-11)" in the brief: (i, j, l) 
 
 ## Done when
 
-- [ ] On a consistent network, a checker confirms the earliest starts as feasible and least: it rejects a feasible but non-earliest claimed schedule. On precedence-only projects the starts agree with `project.cpm`.
-- [ ] An inconsistent network gives a cycle of the project's lags with positive total, which a checker confirms. This includes a network whose inconsistent cycle lies in a component disconnected from the rest. The adapter reports `Infeasible`.
-- [ ] The minimal network agrees with Bellman-Ford from every activity on generated networks.
-- [ ] `campion project stn` works on a native file and on an `.sch` file, with and without the minimal network. `benchmarks/project-stn.toml` holds at least three consistent generated instances of rising size and runs through `campion-bench`.
-- [ ] `docs/algorithms/project-stn.md` exists.
+- [x] On a consistent network, a checker confirms the earliest starts as feasible and least: it rejects a feasible but non-earliest claimed schedule. On precedence-only projects the starts agree with `project.cpm`.
+- [x] An inconsistent network gives a cycle of the project's lags with positive total, which a checker confirms. This includes a network whose inconsistent cycle lies in a component disconnected from the rest. The adapter reports `Infeasible`.
+- [x] The minimal network agrees with Bellman-Ford from every activity on generated networks.
+- [x] `campion project stn` works on a native file and on an `.sch` file, with and without the minimal network. `benchmarks/project-stn.toml` holds at least three consistent generated instances of rising size and runs through `campion-bench`.
+- [x] `docs/algorithms/project-stn.md` exists.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/project-stn.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-project`.
+
+## Result
+
+Add project.stn: Bellman-Ford from a time origin gives the earliest starts or a positive cycle of lags, Floyd-Warshall gives the minimal network on request, with a checker, runner adapter, campion project stn, a benchmark manifest and a docs page.
+
+Validation:
+
+- just rust passed (fmt, Clippy -D warnings, workspace tests, rustdoc -D warnings)
+- just bench benchmarks/project-stn.toml passed: three optimal records (845, 14090, 995827) with no contradictions

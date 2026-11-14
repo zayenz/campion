@@ -14,7 +14,7 @@ publish = false
 default = ["formats"]
 formats = ["dep:gecode-iris"]
 generators = []
-runner = ["dep:campion-runner", "formats"]
+runner = ["dep:campion-runner", "dep:serde", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
@@ -22,6 +22,7 @@ campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
 campion-runner = { path = "../campion-runner", optional = true }
 gecode-iris = { version = "0.1.0", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
 # Turns on `generators` and `runner` for every test run, so that `just rust`

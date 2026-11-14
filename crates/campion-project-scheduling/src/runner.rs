@@ -11,9 +11,11 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
-//! The adapters read Campion's native project format, whatever the file's
-//! extension. The runner still needs an extension to exist, so generated
-//! instances use `.project`. Times are `i64`, so results are exact.
+//! [`Cpm`] reads Campion's native project format, whatever the file's
+//! extension. [`Stn`] reads RCPSP/max files in the ProGen/max layout when the
+//! extension is `.sch`, and the native format otherwise. The runner still
+//! needs an extension to exist, so generated instances use `.project`. Times
+//! are `i64`, so results are exact.
 //!
 //! [`Cpm`] records the project duration as its cost and the earliest starts,
 //! in activity order, as its certificate. They meet every lag and the deadline,
@@ -23,6 +25,16 @@
 //! network, or times beyond the range of the search, are errors, which the
 //! runner reports as failed solves.
 //!
+//! [`Stn`] records the sum of the earliest starts as its cost, and an
+//! [`StnCertificate`] of the earliest starts, with the minimal network when
+//! `minimal_network` is set. The earliest starts meet every lag and the
+//! deadline, but not the resources. Its id is the same in both modes, and the
+//! record's solver configuration holds `minimal_network`, `true` or `false`.
+//! A cycle of lags with a positive total, or a deadline below the earliest
+//! duration, makes the project infeasible, and the run record has no place for
+//! the cycle, which the library returns. Times beyond the range of the searches
+//! and a start sum that overflows are errors.
+//!
 //! These algorithms run to completion, so they ignore [`Limits`], and they
 //! count no search nodes, so `statistics.nodes` is zero.
 
@@ -31,10 +43,12 @@ use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
+use serde::Serialize;
 
 use crate::Project;
 use crate::cpm::{self, CpmError};
-use crate::formats::project;
+use crate::formats::{project, rcpsp_max};
+use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
 
 /// Runs [`cpm::solve`] on native project files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -78,4 +92,88 @@ impl Adapter for Cpm {
             },
         })
     }
+}
+
+/// Runs [`stn::solve`] on native project and RCPSP/max files. Its id is the
+/// same with and without the minimal network.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Stn {
+    /// Whether to find the minimal network too. The default is not to.
+    pub minimal_network: bool,
+}
+
+/// The certificate of [`Stn`] in a run record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StnCertificate {
+    /// Each activity's earliest start, in activity order.
+    pub earliest_starts: Vec<i64>,
+    /// The minimal network's lags, one row per activity: the lag from activity
+    /// i to activity j is entry j of row i, or `None` if no path of lags joins
+    /// them. It is left out of the record when it was not asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimal_network: Option<Vec<Vec<Option<i64>>>>,
+}
+
+impl Adapter for Stn {
+    type Instance = Project;
+    type Cost = i64;
+    type Assignment = StnCertificate;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "project.stn".to_owned(),
+            configuration: BTreeMap::from([("minimal_network".to_owned(), self.minimal_network.to_string())]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        match format {
+            "sch" => Ok(rcpsp_max::read(bytes)?),
+            _ => Ok(project::read(bytes)?),
+        }
+    }
+
+    fn digits(&self, _project: &Project) -> u32 {
+        0
+    }
+
+    fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, StnCertificate>, FamilyError> {
+        let start = Instant::now();
+        let options = Options {
+            minimal_network: self.minimal_network,
+        };
+        let outcome = match stn::solve(project, options) {
+            Ok(Consistency::Consistent(analysis)) => {
+                let certificate = StnCertificate {
+                    minimal_network: analysis
+                        .minimal_network
+                        .map(|network| network_rows(&network, project.activity_count())),
+                    earliest_starts: analysis.earliest_starts,
+                };
+                Outcome::Optimal(Solution::new(certificate, analysis.start_sum).expect("a start sum is finite"))
+            }
+            Ok(Consistency::Inconsistent { .. }) | Err(StnError::DeadlineBelowDuration { .. }) => Outcome::Infeasible,
+            Err(error) => return Err(error.into()),
+        };
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// Splits the n × n lags of `network` into one row per activity.
+fn network_rows(network: &MinimalNetwork, activities: usize) -> Vec<Vec<Option<i64>>> {
+    if activities == 0 {
+        return Vec::new();
+    }
+    network
+        .lags
+        .chunks_exact(activities)
+        .map(<[Option<i64>]>::to_vec)
+        .collect()
 }

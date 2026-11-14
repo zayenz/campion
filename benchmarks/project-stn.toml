@@ -1,0 +1,65 @@
+# Generated temporal networks of minimum and maximum lags for the simple temporal network
+# solver.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_project_scheduling::generators::maximum_lags the projects: the acyclic network of
+# precedence_only, with durations from 0 to max_duration and for each pair i < j an arc with
+# chance arc_percent whose lag is the duration of i plus an offset of either sign up to
+# max_lag_offset, and then for each pair i < j a maximum lag with chance maximum_lag_percent
+# that leaves a slack of up to max_slack in the earliest schedule. The maximum lags close
+# cycles, but the earliest schedule of the minimum lags meets them, so every project is
+# consistent. No project has resources or a deadline.
+#
+# The recorded cost is the sum of the earliest starts, and the certificate the earliest
+# starts. The solver is exact, so each optimum is its own result, which the manifest test
+# confirms with campion_project_scheduling::stn::check when it solves each project again.
+#
+# Each sha256 pins maximum_lags and the output of the native project writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable. The recorded run belongs to the task that promotes project scheduling.
+
+solver = "project.stn"
+time_limit_seconds = 60
+
+[[instance]]
+name = "maximum-lags-30-1.project"
+sha256 = "3a3070b6c0f9774052cf5eaafe2c895560c0156308f0b918ecb164092bfbae56"
+known = { optimum = "845" }
+
+[instance.source.maximum_lags]
+seed = 1
+activities = 30
+max_duration = 20
+arc_percent = 20
+max_lag_offset = 5
+maximum_lag_percent = 10
+max_slack = 10
+
+[[instance]]
+name = "maximum-lags-300-1.project"
+sha256 = "e05b2dc0246a49ba18181d0a3c7751c65ee904b0766badffabd5adc1ef2245fa"
+known = { optimum = "14090" }
+
+[instance.source.maximum_lags]
+seed = 1
+activities = 300
+max_duration = 20
+arc_percent = 2
+max_lag_offset = 5
+maximum_lag_percent = 1
+max_slack = 10
+
+[[instance]]
+name = "maximum-lags-3000-1.project"
+sha256 = "e78d801ad52a46e6ee7f06efdc03430691b14d12032d8b8b6e4f9e51f227e019"
+known = { optimum = "995827" }
+
+[instance.source.maximum_lags]
+seed = 1
+activities = 3000
+max_duration = 20
+arc_percent = 1
+max_lag_offset = 5
+maximum_lag_percent = 1
+max_slack = 10

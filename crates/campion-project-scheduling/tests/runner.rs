@@ -1,10 +1,10 @@
-//! Runs the adapters on native project files.
+//! Runs the adapters on native project and RCPSP/max files.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_project_scheduling::cpm::CpmError;
-use campion_project_scheduling::runner::Cpm;
+use campion_project_scheduling::runner::{Cpm, Stn, StnCertificate};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -45,4 +45,54 @@ fn cpm_reports_a_cyclic_network_as_an_error() {
         source.downcast_ref::<CpmError>(),
         Some(CpmError::Cyclic { .. })
     ));
+}
+
+#[test]
+fn stn_records_the_start_sum_and_earliest_starts() {
+    let record = run(&Stn::default(), &fixture("cyclic.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "project.stn");
+    assert_eq!(record.solver.configuration["minimal_network"], "false");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(2),
+            certificate: StnCertificate {
+                earliest_starts: vec![0, 2],
+                minimal_network: None,
+            },
+        })
+    );
+}
+
+#[test]
+fn stn_records_the_minimal_network_on_request() {
+    let stn = Stn { minimal_network: true };
+    let record = run(&stn, &fixture("cyclic.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["minimal_network"], "true");
+    let certificate = record.solution.unwrap().certificate;
+    assert_eq!(
+        certificate.minimal_network,
+        Some(vec![vec![Some(0), Some(2)], vec![Some(-4), Some(0)]])
+    );
+}
+
+#[test]
+fn stn_reads_rcpsp_max_files() {
+    let record = run(&Stn::default(), &fixture("small.sch"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Optimal);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(19));
+    assert_eq!(solution.certificate.earliest_starts, [0, 0, 4, 6, 9]);
+}
+
+#[test]
+fn stn_reports_a_positive_cycle_as_infeasible() {
+    let record = run(&Stn::default(), &fixture("inconsistent.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
 }

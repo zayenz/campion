@@ -69,6 +69,7 @@ impl Cache {
             Source::SeriesParallel(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::Netgen(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::PrecedenceOnly(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::MaximumLags(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::UniformTwoSided(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::UniformRoommates(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::GaussianMixture(generator) => materialise(generator.generate(), &entry.name, &part)?,
