@@ -1125,9 +1125,11 @@ mod tests {
     use campion_stable_matching::brute_force::{
         BruteForceError::TooManyCandidates, roommates_stable_matchings, two_sided_stable_matchings,
     };
+    use campion_stable_matching::check::Pair;
+    use campion_stable_matching::optimal::{self, Objective};
     use campion_stable_matching::roommates::RoommatesOutcome;
-    use campion_stable_matching::runner::{GaleShapley, Irving};
-    use campion_stable_matching::{gale_shapley, roommates};
+    use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
+    use campion_stable_matching::{AgentId, gale_shapley, roommates};
 
     use super::*;
     use crate::cache::Cache;
@@ -2080,6 +2082,64 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_optimal_manifest_holds_checked_results() {
+        let name = "stable-matching-optimal";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = Optimal::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let CostValue::Integer(cost) = record.solution.unwrap().cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this instance to the file.
+            let Source::UniformTwoSided(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let result = optimal::stable_matching(&instance, Objective::Egalitarian).unwrap();
+            assert_eq!(
+                instance.check_optimal(Objective::Egalitarian, &result),
+                Ok(()),
+                "{}",
+                entry.name
+            );
+            assert_eq!(result.cost, cost, "{}", entry.name);
+
+            match two_sided_stable_matchings(&instance) {
+                Ok(oracle) => {
+                    let cheapest = oracle.iter().map(|matching| rank_sum(&instance, matching)).min();
+                    assert_eq!(cheapest, Some(cost), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyCandidates) => {}
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns the sum of every matched agent's rank of its partner, counting from
+    /// one, read from the lists.
+    fn rank_sum(instance: &TwoSided, matching: &[Pair]) -> i64 {
+        let rank = |list: &[AgentId], agent: AgentId| list.iter().position(|&listed| listed == agent).unwrap() + 1;
+        let ranks = matching.iter().map(|pair| {
+            rank(instance.proposer_list(pair.proposer), pair.receiver)
+                + rank(instance.receiver_list(pair.receiver), pair.proposer)
+        });
+        ranks.sum::<usize>() as i64
     }
 
     #[test]

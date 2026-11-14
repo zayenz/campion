@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-006"
 key = "optimal"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -25,14 +25,23 @@ Use the rotation poset from `rotations`. Give each rotation the change in cost t
 
 ## Done when
 
-- [ ] The egalitarian cost and the minimum weight equal the oracle's minimum over all stable matchings on small generated instances, with complete and incomplete lists.
-- [ ] Every result's cut passes `check_cut`, its closed set maps to the reported matching, that matching passes the blocking-pair checker, and its rotation network validates against the preferences.
-- [ ] A tampered cut, a tampered rotation and a tampered precedence arc are each rejected.
-- [ ] Ranks or weights whose sums could overflow give an error, and an instance with a capacity above one gives the typed error.
-- [ ] A property test shows that relabelling the agents leaves the optimal cost unchanged.
-- [ ] `campion stable-matching optimal` works on a file in both modes, and `benchmarks/stable-matching-optimal.toml` and `docs/algorithms/stable-matching-optimal.md` exist.
+- [x] The egalitarian cost and the minimum weight equal the oracle's minimum over all stable matchings on small generated instances, with complete and incomplete lists.
+- [x] Every result's cut passes `check_cut`, its closed set maps to the reported matching, that matching passes the blocking-pair checker, and its rotation network validates against the preferences.
+- [x] A tampered cut, a tampered rotation and a tampered precedence arc are each rejected.
+- [x] Ranks or weights whose sums could overflow give an error, and an instance with a capacity above one gives the typed error.
+- [x] A property test shows that relabelling the agents leaves the optimal cost unchanged.
+- [x] `campion stable-matching optimal` works on a file in both modes, and `benchmarks/stable-matching-optimal.toml` and `docs/algorithms/stable-matching-optimal.md` exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/stable-matching-optimal.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-stable`.
+
+## Result
+
+Egalitarian and minimum-weight stable marriage from the rotation poset as a minimum-weight closed set solved by a FlowWorkspace min cut, with a certificate (cut, rotation network replay, closed-set matching) checked from the input; reached as campion stable-matching optimal with a manifest and documentation page.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests, rustdoc -D warnings)
+- just bench benchmarks/stable-matching-optimal.toml exited 0 with the expected dirty-checkout warning; all entries matched known optima

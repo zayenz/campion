@@ -12,18 +12,27 @@
 //! ```
 //!
 //! The adapters read Campion's [text format](crate::formats), whatever the file's
-//! extension; instances use `.stable`. Weights in the file are read and ignored.
+//! extension; instances use `.stable`. Only [`Optimal`] in weight mode uses the
+//! weights in the file; the other adapters read and ignore them.
 //!
 //! The certificate gives, per proposer of a two-sided instance or per agent of a
 //! roommates instance, its partner counted from one as in the file, or 0 if it is
-//! unmatched. The cost is the number of matched agents, which the
-//! [checker](crate::check) recomputes, so every stable matching of an instance
-//! has the same cost. A roommates instance without a stable matching is
+//! unmatched. Except for [`Optimal`], the cost is the number of matched agents,
+//! which the [checker](crate::check) recomputes, so every stable matching of an
+//! instance has the same cost. A roommates instance without a stable matching is
 //! infeasible.
 //!
 //! [`GaleShapley`] reports the proposer-optimal matching of a two-sided
 //! instance, and a roommates file is an error, which the runner reports as a
 //! failed read.
+//!
+//! [`Optimal`] reports the stable marriage of least cost that
+//! [`optimal::stable_matching`] finds, and its cost under the objective, which
+//! the configuration's `mode` names: `egalitarian` or `weight`. A roommates file
+//! is a failed read, and a hospitals file, a file without weights in weight mode
+//! or costs past the [range](crate::optimal#range) are a failed solve. The run
+//! record has no room for the certificate of optimality;
+//! [`TwoSided::check_optimal`] checks the one that the library returns.
 //!
 //! [`Irving`] reports the stable matching that
 //! [`roommates::stable_matching`] finds, and a two-sided file is an error, which
@@ -48,9 +57,10 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::check::{Pair, Violation};
 use crate::formats::{self, Instance};
+use crate::optimal::Objective;
 use crate::roommates::RoommatesOutcome;
 use crate::{AgentId, Roommates, TwoSided};
-use crate::{brute_force, gale_shapley, roommates};
+use crate::{brute_force, gale_shapley, optimal, roommates};
 
 /// Runs [`gale_shapley::stable_matching`] on a two-sided instance.
 #[derive(Debug, Clone, Copy, Default)]
@@ -70,10 +80,7 @@ impl Adapter for GaleShapley {
     }
 
     fn read(&self, _format: &str, bytes: &[u8]) -> Result<TwoSided, FamilyError> {
-        match formats::read(bytes)? {
-            Instance::TwoSided(instance) => Ok(instance),
-            Instance::Roommates(_) => Err(Box::new(NotTwoSided)),
-        }
+        read_two_sided(bytes)
     }
 
     fn digits(&self, _instance: &TwoSided) -> u32 {
@@ -98,7 +105,7 @@ impl Adapter for GaleShapley {
     }
 }
 
-/// The error of [`GaleShapley`] on a roommates file.
+/// The error of [`GaleShapley`] and [`Optimal`] on a roommates file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotTwoSided;
 
@@ -106,12 +113,59 @@ impl Display for NotTwoSided {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "Gale-Shapley takes a marriage or hospitals file, not a roommates file"
+            "the solver takes a marriage or hospitals file, not a roommates file"
         )
     }
 }
 
 impl Error for NotTwoSided {}
+
+/// Runs [`optimal::stable_matching`] on a marriage instance under `objective`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Optimal {
+    /// What to minimise. The default is the egalitarian cost.
+    pub objective: Objective,
+}
+
+impl Adapter for Optimal {
+    type Instance = TwoSided;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        let mode = match self.objective {
+            Objective::Egalitarian => "egalitarian",
+            Objective::Weight => "weight",
+        };
+        SolverInfo {
+            id: "stable.optimal".to_owned(),
+            configuration: BTreeMap::from([("mode".to_owned(), mode.to_owned())]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<TwoSided, FamilyError> {
+        read_two_sided(bytes)
+    }
+
+    fn digits(&self, _instance: &TwoSided) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &TwoSided, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let result = optimal::stable_matching(instance, self.objective)?;
+        let solution = Solution::new(proposer_partners(instance, &result.matching), result.cost)
+            .expect("the range of optimal costs keeps them finite");
+        Ok(Report {
+            outcome: Outcome::Optimal(solution),
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
 
 /// Runs [`roommates::stable_matching`] on a roommates instance.
 #[derive(Debug, Clone, Copy, Default)]
@@ -225,6 +279,14 @@ impl Adapter for BruteForce {
                 elapsed: start.elapsed(),
             },
         })
+    }
+}
+
+/// Reads a two-sided file, refusing a roommates file with [`NotTwoSided`].
+fn read_two_sided(bytes: &[u8]) -> Result<TwoSided, FamilyError> {
+    match formats::read(bytes)? {
+        Instance::TwoSided(instance) => Ok(instance),
+        Instance::Roommates(_) => Err(Box::new(NotTwoSided)),
     }
 }
 

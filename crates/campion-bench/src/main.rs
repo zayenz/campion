@@ -36,7 +36,7 @@ use campion_pbqp::exact;
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic, Portfolio};
 use campion_project_scheduling::runner::{Cpm, Stn};
 use campion_runner::{Adapter, RunError, run};
-use campion_stable_matching::runner::{GaleShapley, Irving};
+use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
 use clap::Parser;
 use serde::Deserialize;
 
@@ -156,6 +156,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "project.stn" => run_fixed(Stn::default(), &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
+        "stable.optimal" => run_fixed(Optimal::default(), &manifest, &cache, out),
         "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, out),
         "clustering.hamerly" => run_entries(hamerly_adapter, &manifest, &cache, out),
         "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),

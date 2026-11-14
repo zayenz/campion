@@ -3,9 +3,9 @@
 # Tasks: stable-matching
 
 - Total: 11
-- Ready: 3
+- Ready: 2
 - Blocked: 3
-- Done: 5
+- Done: 6
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@
 | [stable-matching-003](tasks/003-add-gale-shapley.md) | Add Gale-Shapley | done | stable-matching-002 |
 | [stable-matching-004](tasks/004-add-irving-s-stable-roommates.md) | Add Irving's stable roommates | done | stable-matching-003 |
 | [stable-matching-005](tasks/005-add-the-rotation-poset-of-stable-marriage.md) | Add the rotation poset of stable marriage | done | stable-matching-003 |
-| [stable-matching-006](tasks/006-add-egalitarian-and-minimum-weight-stable-marriage.md) | Add egalitarian and minimum-weight stable marriage | ready | stable-matching-005, graph-014 (graph: done) |
+| [stable-matching-006](tasks/006-add-egalitarian-and-minimum-weight-stable-marriage.md) | Add egalitarian and minimum-weight stable marriage | done | stable-matching-005, graph-014 (graph: done) |
 | [stable-matching-007](tasks/007-promote-stable-matching-to-preview.md) | Promote optimal stable matching to preview | blocked | stable-matching-006, stable-matching-011 |
 | [stable-matching-008](tasks/008-reach-stable-matching-from-python.md) | Reach stable matching from Python | blocked | stable-matching-007 |
 | [stable-matching-009](tasks/009-reach-stable-matching-from-c.md) | Reach stable matching from C++ | blocked | stable-matching-007 |

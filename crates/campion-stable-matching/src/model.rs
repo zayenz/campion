@@ -130,10 +130,27 @@ impl TwoSided {
         Some(&weights[proposer.index()])
     }
 
+    /// Returns every proposer's weights, aligned with its list, or `None` for an
+    /// instance without weights.
+    pub(crate) fn weights(&self) -> Option<&[Vec<i64>]> {
+        self.weights.as_deref()
+    }
+
     /// Returns the rank that the receiver at `position` of `proposer`'s list
     /// gives `proposer`.
     pub(crate) fn receiver_rank(&self, proposer: AgentId, position: usize) -> u32 {
         self.receiver_ranks[proposer.index()][position]
+    }
+
+    /// Returns the marriage instance in which the receivers propose to the
+    /// proposers, every capacity one and no weights.
+    pub(crate) fn swapped(&self) -> TwoSided {
+        TwoSided::new(
+            self.receiver_lists.clone(),
+            self.proposer_lists.clone(),
+            vec![1; self.proposer_lists.len()],
+        )
+        .expect("an instance with its sides swapped is valid")
     }
 }
 

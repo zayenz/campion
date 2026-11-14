@@ -1,0 +1,63 @@
+# Generated stable marriage instances for the egalitarian stable marriage by a minimum cut
+# over the rotation poset.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_stable_matching::generators::UniformTwoSided the instances: each proposer and
+# receiver accept each other with a chance of acceptance_percent in a hundred, every agent
+# ranks the agents it accepts in a uniformly random order, and max_capacity 1 makes every
+# instance stable marriage. The entries hold incomplete lists, complete lists and sparse
+# lists with more proposers than receivers.
+#
+# The solver runs in its default egalitarian mode, so the recorded cost is the least sum of
+# every matched agent's rank of its partner, counting from one, over all stable matchings.
+# The first optimum comes from the oracle, campion_stable_matching::brute_force. The other
+# two are too large for it, so they are the solver's own results accepted by
+# TwoSided::check_optimal. They catch regressions, and the manifest test checks each result
+# again.
+#
+# Each sha256 pins UniformTwoSided and the output of the stable matching writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# Every marriage instance has a stable matching, so every instance is feasible. The recorded
+# run belongs to the task that promotes the stable matching algorithms.
+
+solver = "stable.optimal"
+time_limit_seconds = 60
+
+[[instance]]
+name = "marriage-6-6-1.stable"
+sha256 = "799ee979d7b65646416aa48b9e2cea36c5a3bad7e343ed7aa7a84ee8567b262d"
+known = { optimum = "21" }
+
+[instance.source.uniform_two_sided]
+seed = 1
+proposers = 6
+receivers = 6
+acceptance_percent = 70
+max_capacity = 1
+
+[[instance]]
+name = "marriage-300-1.stable"
+sha256 = "e460049d028c3b600db3dc3f1be0865043dbcc1a87bd623a5f3863d3a1ee7c39"
+known = { optimum = "10293" }
+
+[instance.source.uniform_two_sided]
+seed = 1
+proposers = 300
+receivers = 300
+acceptance_percent = 100
+max_capacity = 1
+
+[[instance]]
+name = "marriage-2000-1500-1.stable"
+sha256 = "eef1dfd0dfd145051312817b6613204fba3a7a4b0371017e14fc1cbd3eabde47"
+known = { optimum = "46743" }
+
+[instance.source.uniform_two_sided]
+seed = 1
+proposers = 2000
+receivers = 1500
+acceptance_percent = 5
+max_capacity = 1

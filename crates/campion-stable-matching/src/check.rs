@@ -286,6 +286,6 @@ impl Roommates {
 }
 
 /// Returns the position of `agent` in `list`.
-fn position_in(list: &[AgentId], agent: AgentId) -> Option<usize> {
+pub(crate) fn position_in(list: &[AgentId], agent: AgentId) -> Option<usize> {
     list.iter().position(|&listed| listed == agent)
 }

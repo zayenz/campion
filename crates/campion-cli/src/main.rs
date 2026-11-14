@@ -36,7 +36,8 @@ use campion_pbqp::proof::write_opb;
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ProvedExact};
 use campion_project_scheduling::runner::{Cpm, Stn, StnCertificate};
 use campion_runner::{Adapter, CostValue, RunRecord, read, run};
-use campion_stable_matching::runner::{GaleShapley, Irving};
+use campion_stable_matching::optimal::Objective;
+use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde::{Serialize, Serializer};
@@ -213,6 +214,10 @@ enum StableMatchingCommand {
     /// that none exists
     #[command(after_help = EXIT_CODES)]
     Roommates(RoommatesArgs),
+    /// Find an egalitarian stable marriage, or with `--weighted` one of least total
+    /// weight, from the rotation poset by a minimum cut
+    #[command(after_help = EXIT_CODES)]
+    Optimal(OptimalArgs),
 }
 
 #[derive(Subcommand)]
@@ -630,6 +635,22 @@ struct RoommatesArgs {
 }
 
 #[derive(Args)]
+struct OptimalArgs {
+    /// The `marriage` file in Campion's stable matching format, which may be compressed
+    /// as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// Minimise the total weight of the pairs, from the file's weight lines, instead of
+    /// the sum of ranks
+    #[arg(long)]
+    weighted: bool,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct CpmArgs {
     /// The native project file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
@@ -985,6 +1006,16 @@ fn main() -> ExitCode {
         Family::StableMatching {
             command: StableMatchingCommand::Roommates(args),
         } => solve(&Irving, &args.instance, args.json),
+        Family::StableMatching {
+            command: StableMatchingCommand::Optimal(args),
+        } => {
+            let objective = if args.weighted {
+                Objective::Weight
+            } else {
+                Objective::Egalitarian
+            };
+            solve(&Optimal { objective }, &args.instance, args.json)
+        }
         Family::Clustering {
             command: ClusteringCommand::Kmeans(args),
         } => solve_kmeans(&args),

@@ -222,7 +222,8 @@ pub fn rotation_poset(instance: &TwoSided) -> Result<RotationPoset, CapacityAbov
     })
 }
 
-fn confirm_marriage(instance: &TwoSided) -> Result<(), CapacityAboveOne> {
+/// Confirms that every receiver has capacity one.
+pub(crate) fn confirm_marriage(instance: &TwoSided) -> Result<(), CapacityAboveOne> {
     let mut receivers = (0..instance.receiver_count()).map(AgentId::new);
     match receivers.find(|&receiver| instance.capacity(receiver) > 1) {
         Some(receiver) => Err(CapacityAboveOne {
@@ -236,19 +237,7 @@ fn confirm_marriage(instance: &TwoSided) -> Result<(), CapacityAboveOne> {
 /// Returns the receiver-optimal stable matching of a marriage instance, found by
 /// letting the receivers propose.
 fn receiver_optimal(instance: &TwoSided) -> Vec<Pair> {
-    let proposers = (0..instance.proposer_count()).map(AgentId::new);
-    let receivers = (0..instance.receiver_count()).map(AgentId::new);
-    let swapped = TwoSided::new(
-        receivers
-            .map(|receiver| instance.receiver_list(receiver).to_vec())
-            .collect(),
-        proposers
-            .map(|proposer| instance.proposer_list(proposer).to_vec())
-            .collect(),
-        vec![1; instance.proposer_count() as usize],
-    )
-    .expect("a marriage instance with its sides swapped is valid");
-    let pairs = gale_shapley::stable_matching(&swapped).into_iter();
+    let pairs = gale_shapley::stable_matching(&instance.swapped()).into_iter();
     pairs
         .map(|pair| Pair {
             proposer: pair.receiver,

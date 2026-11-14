@@ -1,5 +1,5 @@
-//! Runs `campion stable-matching two-sided` and `campion stable-matching roommates` on
-//! Campion's stable matching files.
+//! Runs `campion stable-matching two-sided`, `roommates` and `optimal` on Campion's
+//! stable matching files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -28,6 +28,10 @@ fn two_sided(instance: &Path, options: &[&str]) -> Output {
 
 fn roommates(instance: &Path) -> Output {
     stable_matching("roommates", instance, &[])
+}
+
+fn optimal(instance: &Path, options: &[&str]) -> Output {
+    stable_matching("optimal", instance, options)
 }
 
 fn text(bytes: &[u8]) -> &str {
@@ -86,4 +90,41 @@ fn roommates_refuses_a_two_sided_file() {
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     assert_eq!(text(&output.stdout), "");
     assert!(text(&output.stderr).contains("not a marriage or hospitals file"));
+}
+
+#[test]
+fn optimal_prints_the_egalitarian_and_the_lightest_marriage() {
+    let egalitarian = optimal(&stable_fixture("marriage"), &[]);
+    let lightest = optimal(&stable_fixture("marriage"), &["--weighted"]);
+
+    assert_eq!(egalitarian.status.code(), Some(0));
+    assert_eq!(
+        text(&egalitarian.stdout),
+        "status: Optimal\ncost: 15\nassignment: 1 4 3 2\n"
+    );
+    assert_eq!(lightest.status.code(), Some(0));
+    assert_eq!(
+        text(&lightest.stdout),
+        "status: Optimal\ncost: 8\nassignment: 1 4 2 3\n"
+    );
+}
+
+#[test]
+fn optimal_records_its_mode() {
+    let output = optimal(&stable_fixture("marriage"), &["--weighted", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "stable.optimal");
+    assert_eq!(record["solver"]["configuration"]["mode"], "weight");
+    assert_eq!(record["solution"]["cost"], 8);
+}
+
+#[test]
+fn optimal_refuses_a_roommates_file() {
+    let output = optimal(&stable_fixture("roommates"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    assert!(text(&output.stderr).contains("not a roommates file"));
 }
