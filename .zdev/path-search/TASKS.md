@@ -2,9 +2,9 @@
 
 # Tasks: path-search
 
-- Total: 19
+- Total: 20
 - Ready: 3
-- Blocked: 3
+- Blocked: 4
 - Done: 13
 
 | ID | Task | State | Blocked by |
@@ -28,3 +28,4 @@
 | [path-search-017](tasks/017-reach-the-cycle-solvers-from-c.md) | Reach the cycle solvers from C++ | ready | path-search-014 |
 | [path-search-018](tasks/018-reach-a-bidirectional-dijkstra-and-yen-from-python.md) | Reach A*, bidirectional Dijkstra and Yen from Python | blocked | path-search-015 |
 | [path-search-019](tasks/019-reach-a-bidirectional-dijkstra-and-yen-from-c.md) | Reach A*, bidirectional Dijkstra and Yen from C++ | blocked | path-search-015 |
+| [path-search-020](tasks/020-cross-check-the-path-search-solvers-against-networkx-and-sci.md) | Cross-check the path-search solvers against NetworkX and SciPy | blocked | network-005 (network: open) |
