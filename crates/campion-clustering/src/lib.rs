@@ -27,6 +27,8 @@
 //!   checker.
 //! - [`lloyd`] holds Lloyd's algorithm, and [`hamerly`] Hamerly's acceleration of it,
 //!   which gives the same iterates with fewer distance computations.
+//! - [`minibatch`] holds Sculley's mini-batch k-means, which trains on random batches
+//!   of points.
 //! - [`kmeans_1d`] holds the exact dynamic programme for one-dimensional points.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
 //! - [`formats`] reads and writes points and labels as text.
@@ -45,6 +47,7 @@ pub mod hamerly;
 pub mod kmeans;
 pub mod kmeans_1d;
 pub mod lloyd;
+pub mod minibatch;
 pub mod points;
 mod random;
 #[cfg(feature = "runner")]

@@ -113,6 +113,31 @@ fn kmeans_1d_proves_the_optimum_of_points_on_a_line() {
 }
 
 #[test]
+fn minibatch_reports_its_training_apart_from_the_final_pass() {
+    let options = [
+        "-k",
+        "2",
+        "--seed",
+        "1",
+        "--algorithm",
+        "minibatch",
+        "--batch-size",
+        "2",
+        "--max-iterations",
+        "3",
+    ];
+    let output = kmeans(&two_pairs(), &options);
+
+    assert_eq!(output.status.code(), Some(0));
+    // The trained centroids are not the clusters' means, which give the cost.
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 1\nlabels: 0 0 1 1\ncentroids: 0 1; 10 10.500000000000002\n\
+         training: 3 batches, 6 rows\nfinal pass: 4 rows\n"
+    );
+}
+
+#[test]
 fn a_file_that_cannot_be_read_or_solved_is_an_error() {
     let not_points =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-clique/tests/fixtures/two-triangles.dimacs");
@@ -144,13 +169,15 @@ fn a_file_that_cannot_be_read_or_solved_is_an_error() {
 }
 
 #[test]
-fn zero_clusters_or_a_lloyd_option_with_an_exact_algorithm_is_a_usage_error() {
-    let cases: [&[&str]; 5] = [
+fn zero_clusters_or_an_option_the_algorithm_does_not_take_is_a_usage_error() {
+    let cases: [&[&str]; 7] = [
         &["-k", "0"],
         &["-k", "2", "--algorithm", "brute-force", "--seed", "1"],
         &["-k", "2", "--algorithm", "brute-force", "--seeding", "uniform"],
         &["-k", "2", "--algorithm", "brute-force", "--max-iterations", "5"],
         &["-k", "2", "--algorithm", "kmeans-1d", "--seed", "1"],
+        &["-k", "2", "--batch-size", "2"],
+        &["-k", "2", "--algorithm", "minibatch", "--batch-size", "0"],
     ];
     for options in cases {
         let output = kmeans(&two_pairs(), options);

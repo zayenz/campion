@@ -1,0 +1,179 @@
+# Mini-batch k-means
+
+Maturity: experimental, on its way to preview. The module is
+`campion_clustering::minibatch`, which is its final path, and its id in run records and
+`algorithms.toml` is `clustering.minibatch`. A later task records its benchmark results
+and promotes it with the other k-means algorithms. The facade reaches it as
+`campion::clustering::minibatch` with the `clustering` feature, which is not a default
+feature. It has no Python or C++ interface yet.
+
+## What it does
+
+`minibatch::solve` takes a `kmeans::Instance` and trains k centroids on random batches
+of points instead of every point, so each batch costs O(b·k·d) for a batch of b points,
+whatever the number of points. After training, one full assignment pass labels every
+point with its nearest trained centroid. The result is reported as feasible: it is
+neither a proven optimum nor, in general, a local optimum of Lloyd's algorithm.
+
+`minibatch::Options` holds the seeding and its seed, as for
+[Lloyd's algorithm](clustering-lloyd.md), the batch size and the batch cap,
+`max_iterations`. The defaults are greedy k-means++ seeding with seed 0 and 100 batches
+of 1,024 points, scikit-learn's batch size.
+
+`solve` returns a `minibatch::Run`, which holds:
+
+- `report`: the `kmeans::Clustering`, with the labels of the final pass and the trained
+  centroids, its cost, and statistics that count completed training batches as nodes;
+- `training`: the training batches completed and the rows, points with repeats, they
+  drew;
+- `final_pass`: the rows of the final assignment pass, which is every point.
+
+The trained centroids are not the means of the final clusters. The cost is the
+partition SSE of the labels, the sum of squared distances from each point to the mean
+of its cluster, which the checker recomputes from the labels. Comparing the trained
+centroids with another implementation's needs the nearest-centroid SSE instead, which
+Campion does not report.
+
+## The algorithm
+
+It follows Algorithm 1 of Sculley, "Web-scale k-means clustering" (WWW 2010):
+
+1. Choose k initial centres with the seeding, and set every centroid's count to zero.
+2. For each batch, draw b points uniformly at random, with replacement.
+3. Match every point of the batch to its nearest centroid of lowest index, all against
+   the centroids as the batch found them.
+4. In batch order, add one to the count c of the point's centroid and move the centroid
+   to (1 − 1/c) times itself plus 1/c times the point.
+5. After the last batch, give every point its nearest trained centroid of lowest index.
+
+The step 1/c makes each centroid the running mean of the points it has taken, the first
+of which replaces its seed. Counts carry over from batch to batch, so the steps shrink
+and the centroids settle. The update is computed in `f64` and rounded to the coordinate
+type. The batches come from the crate's SplitMix64 generator, seeded with the seed with
+its bits flipped by a fixed mask, so the seed gives the same batches on every platform
+and in every release, apart from the seeding's draws.
+
+Unlike Lloyd's algorithm, there is no empty-cluster repair: a trained centroid may be
+nearest to no point, and its cluster is then empty. The checker accepts such a
+clustering, and its cost is that of the non-empty clusters.
+
+Training takes O(t·b·k·d) time for t batches, and the final pass O(n·k·d). Extra space is
+O(n + b + k·d), for the labels, the batch and the centroids.
+
+## Limits
+
+`max_iterations` caps the training batches. `Limits.time` is checked before each batch,
+so a limit that has already expired gives no batches at all and labels from the seeds.
+`Limits.nodes` is not used. The final assignment pass runs whatever the limits, after
+training, and does not count towards them, so every run labels every point and returns
+a clustering the checker accepts. The `training` field and the record's certificate
+show how much training happened apart from that pass.
+
+## Checking a result
+
+The result is a `kmeans::Clustering`, which the `kmeans::Instance` checker accepts as for
+Lloyd: it recomputes the partition SSE from the labels and the points alone.
+
+Tests check one batch by hand: with centroids 1 and 12, the batch 0, 2, 4, 10 moves the
+first centroid 1 → 0 → 1 → 2 and the second to 10, and a second batch with the counts
+carried over moves them by 1/2 and 1/4. Another shows that a batch matches its points
+before it moves any centroid. Results repeat for a seed in `f32` and `f64`, the checker
+accepts each, and none is below the brute-force optimum on small instances. An
+iteration cap and an expired time limit each return a feasible clustering of every
+point that the checker accepts, with the batches that ran.
+
+## Measured quality
+
+A regression test in `crates/campion-clustering/tests/minibatch.rs` runs a fixed corpus
+of Gaussian mixtures from `campion_clustering::generators::gaussian_mixture`, each with k
+its number of components. Mini-batch k-means runs 100 batches of 256 points; Lloyd runs
+with its defaults, at most 300 iterations. Both use greedy k-means++ seeding with seeds
+0, 1 and 2. The table gives mini-batch's partition SSE divided by Lloyd's:
+
+| Points | Dimension | k | Centre range | Deviation | Mixture seed | Seed 0 | Seed 1 | Seed 2 |
+| -----: | --------: | -: | -----------: | --------: | -----------: | -----: | -----: | -----: |
+| 1,280 | 2 | 4 | 100 | 15 | 1 | 1.000016 | 0.999904 | 1.001386 |
+| 5,000 | 4 | 8 | 100 | 20 | 2 | 1.000060 | 1.002722 | 1.000118 |
+| 10,000 | 8 | 16 | 100 | 30 | 3 | 1.000199 | 1.001287 | 1.144175 |
+
+These are measurements of this code on this corpus, not a guarantee: another seed,
+batch size or data set can give a different ratio, on either side of one. Mini-batch's
+SSE is mostly within 0.3% of Lloyd's here, once below it, and once 14% above it, where
+Lloyd reached a better local optimum from the same seeds. The test fails if a ratio
+changes, so a change to the algorithm's arithmetic or random draws shows up here.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- clustering kmeans crates/campion-clustering/tests/fixtures/two-pairs.points -k 2 --seed 1 --algorithm minibatch --batch-size 2 --max-iterations 3
+```
+
+```text
+status: Feasible
+cost: 1
+labels: 0 0 1 1
+centroids: 0 1; 10 10.500000000000002
+training: 3 batches, 6 rows
+final pass: 4 rows
+```
+
+`--algorithm minibatch` takes `-k`, `--seeding` and `--seed` as Lloyd does, which
+[Lloyd's page](clustering-lloyd.md#command-line) describes, and `--batch-size` and
+`--max-iterations`, the batch cap, with the defaults above. `--time-limit` stops
+training before the next batch once that many seconds have passed. The `centroids` line
+gives the trained centroids, here not the clusters' means, and the last two lines the
+work of training and of the final pass. `--batch-size` with another algorithm is a usage
+error, with exit code 2.
+
+With `--json`, the record's solver configuration holds the clusters, the seeding, the
+`batch_size` and the `max_iterations`, and the record's seed is the seed. The
+certificate holds the `labels` and the `centroids`, as for Lloyd, and `training`, with
+`batches` and `rows`, and `final_pass`, with `rows`. The statistics count the training
+batches as nodes.
+
+## Rust
+
+```rust
+use campion_clustering::kmeans::Instance;
+use campion_clustering::{Points, minibatch};
+use campion_core::{Limits, SolutionChecker};
+use std::num::NonZeroUsize;
+
+// Two pairs of points, one around (0, 0.5) and one around (10, 10.5).
+let points = Points::new(vec![0.0, 0.0, 0.0, 1.0, 10.0, 10.0, 10.0, 11.0], 4, 2)?;
+let instance = Instance::new(points.view(), 2)?;
+let options = minibatch::Options {
+    seed: 1,
+    batch_size: NonZeroUsize::new(2).unwrap(),
+    ..minibatch::Options::default()
+};
+
+let run = minibatch::solve(&instance, options, Limits::default())?;
+let clustering = run.report.outcome.solution().unwrap();
+assert_eq!(clustering.cost(), 1.0);
+assert_eq!(instance.check(clustering), Ok(()));
+assert_eq!(run.training.rows, 200);
+```
+
+## Benchmarks
+
+`benchmarks/clustering-minibatch.toml` holds the instances of
+`benchmarks/clustering-lloyd.toml`: three overlapping Gaussian mixtures, up to 50,000
+points in 8 dimensions with 16 clusters, whose known values are the partition SSE of the
+generating components. Each entry's options give k, seed 1, 100 batches and a batch size
+of 1,024, so the smallest instance trains for about a hundred epochs and the largest for
+about two. The manifest test solves each instance, checks the labels with the checker
+and recomputes each known value. Results are not committed. To run them:
+
+```sh
+just bench benchmarks/clustering-minibatch.toml > target/clustering-minibatch.jsonl
+```
+
+## References
+
+- D. Sculley, Web-scale k-means clustering, Proceedings of the 19th International
+  Conference on World Wide Web (WWW), 2010.
+- D. Arthur and S. Vassilvitskii, k-means++: the advantages of careful seeding, SODA
+  2007.
+- F. Pedregosa et al., Scikit-learn: machine learning in Python, Journal of Machine
+  Learning Research 12, 2011, for greedy k-means++ and the default batch size.

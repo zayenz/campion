@@ -324,3 +324,10 @@ family = "clustering"
 module = "campion_clustering::kmeans_1d"
 maturity = "experimental"
 source = "Grønlund, Larsen, Mathiasen, Nielsen, Schneider and Song, Fast exact k-means, k-medians and Bregman divergence clustering in 1D, 2017, with segment costs from centred double-double prefix sums"
+
+[[algorithm]]
+id = "clustering.minibatch"
+family = "clustering"
+module = "campion_clustering::minibatch"
+maturity = "experimental"
+source = "Sculley, Web-scale k-means clustering, WWW 2010, Algorithm 1, with labels from a final full assignment pass to the trained centroids"

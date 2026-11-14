@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-006"
 key = "minibatch"
 area = "clustering"
-status = "open"
+status = "done"
 afk = true
 blocked_by = ["clustering-003"]
 +++
@@ -19,11 +19,20 @@ Read the mini-batch item and "Labels for stochastic methods" in the [brief](../b
 
 ## Done when
 
-- [ ] A hand-computed batch verifies the 1/count updates, and results are deterministic for a seed and accepted by the checker.
-- [ ] On a fixed, documented corpus of generated Gaussian mixtures, a regression test records seeds, seeding, batch size, iteration budget and SSE relative to Lloyd's, and the page reports these as measured evidence, not a guarantee.
-- [ ] An iteration cap and an already-expired time limit each return a checker-accepted `Feasible` clustering with every point labelled. The library result and CLI/bench record report completed training batches and rows separately from the final full assignment pass, which does not consume the training budget.
-- [ ] `benchmarks/clustering-minibatch.toml` runs with no contradiction, the page exists and the registry test passes.
+- [x] A hand-computed batch verifies the 1/count updates, and results are deterministic for a seed and accepted by the checker.
+- [x] On a fixed, documented corpus of generated Gaussian mixtures, a regression test records seeds, seeding, batch size, iteration budget and SSE relative to Lloyd's, and the page reports these as measured evidence, not a guarantee.
+- [x] An iteration cap and an already-expired time limit each return a checker-accepted `Feasible` clustering with every point labelled. The library result and CLI/bench record report completed training batches and rows separately from the final full assignment pass, which does not consume the training budget.
+- [x] `benchmarks/clustering-minibatch.toml` runs with no contradiction, the page exists and the registry test passes.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add Sculley's mini-batch k-means to campion-clustering with seeded batches, per-centroid learning rates, iteration and time caps, a separate final assignment pass, CLI and bench support, a benchmark manifest, an algorithm page and a registry entry.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, rustdoc -D warnings)
+- Independent verification passed against snapshot W9a8ac8824b6ed258

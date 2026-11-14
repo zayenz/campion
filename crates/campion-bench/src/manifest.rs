@@ -2203,6 +2203,11 @@ mod tests {
     }
 
     #[test]
+    fn the_minibatch_manifest_holds_checked_results() {
+        assert_clustering_manifest_holds("clustering-minibatch", crate::minibatch_adapter, |_, _, _| {});
+    }
+
+    #[test]
     fn the_kmeans_brute_force_manifest_holds_checked_results() {
         let lloyd_is_never_below = |entry: &Entry, points: &Points<f64>, optimum: f64| {
             let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
@@ -2258,7 +2263,8 @@ mod tests {
         build: impl Fn(&Options) -> Result<A, String>,
         check_entry: impl Fn(&Entry, &Points<f64>, f64),
     ) where
-        A: Adapter<Assignment = KMeansCertificate>,
+        A: Adapter,
+        A::Assignment: Into<KMeansCertificate>,
     {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
@@ -2290,9 +2296,10 @@ mod tests {
             let CostValue::Float(cost) = solution.cost else {
                 panic!("{} has no finite cost", entry.name);
             };
+            let certificate: KMeansCertificate = solution.certificate.into();
             let found = Clustering {
-                labels: solution.certificate.labels,
-                centroids: solution.certificate.centroids.concat(),
+                labels: certificate.labels,
+                centroids: certificate.centroids.concat(),
             };
             assert_eq!(instance.recompute_cost(&found), Ok(cost), "{}", entry.name);
 

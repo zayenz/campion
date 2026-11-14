@@ -15,8 +15,10 @@ use campion_clique::runner::{
     BruteForce as CliqueBruteForce, MaxClique, MaxIndependentSet, MinVertexCover, ProvedMaxClique,
 };
 use campion_clustering::kmeans::seeding::Seeding;
-use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd};
+use campion_clustering::runner::{
+    BruteForce as KMeansBruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd, MiniBatch, MiniBatchCertificate,
+};
+use campion_clustering::{lloyd, minibatch};
 use campion_core::{Limits, Status};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::degree::{self, AssortativityError};
@@ -714,24 +716,31 @@ struct KMeansArgs {
     clusters: NonZeroUsize,
 
     /// The algorithm to run. Lloyd finds a local optimum. Hamerly finds the same one
-    /// with fewer distance computations. Kmeans-1d proves the optimum of points in one
+    /// with fewer distance computations. Minibatch trains on random batches of points,
+    /// then labels every point with its nearest trained centroid. Kmeans-1d proves the optimum of points in one
     /// dimension by dynamic programming. Brute force tries every partition and proves
     /// the optimum, so it takes at most 12 points
     #[arg(long, value_enum, default_value_t = KMeansAlgorithm::Lloyd)]
     algorithm: KMeansAlgorithm,
 
-    /// The seed of the seeding of Lloyd or Hamerly, by default 0
+    /// The seed of the seeding of Lloyd, Hamerly or Minibatch, and of Minibatch's
+    /// batches, by default 0
     #[arg(long)]
     seed: Option<u64>,
 
-    /// How Lloyd or Hamerly chooses its initial centres: `uniform`, `k-means++` or
-    /// `greedy-k-means++`, which is the default
+    /// How Lloyd, Hamerly or Minibatch chooses its initial centres: `uniform`,
+    /// `k-means++` or `greedy-k-means++`, which is the default
     #[arg(long, value_name = "NAME")]
     seeding: Option<Seeding>,
 
-    /// The most iterations Lloyd or Hamerly runs, by default 300
+    /// The most iterations Lloyd or Hamerly runs, by default 300, or the most batches
+    /// Minibatch trains on, by default 100
     #[arg(long, value_name = "COUNT")]
     max_iterations: Option<NonZeroU32>,
+
+    /// The points in each of Minibatch's batches, drawn with replacement, by default 1024
+    #[arg(long, value_name = "COUNT")]
+    batch_size: Option<NonZeroUsize>,
 
     /// Stop the solve after this many seconds, with the best solution found
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
@@ -746,6 +755,8 @@ struct KMeansArgs {
 enum KMeansAlgorithm {
     Lloyd,
     Hamerly,
+    #[value(name = "minibatch")]
+    MiniBatch,
     #[value(name = "kmeans-1d")]
     KMeans1d,
     BruteForce,
@@ -1076,6 +1087,11 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
         ..Limits::default()
     };
     let clusters = args.clusters.get();
+    if args.batch_size.is_some() && !matches!(args.algorithm, KMeansAlgorithm::MiniBatch) {
+        Cli::command()
+            .error(ErrorKind::ArgumentConflict, "--batch-size applies only to minibatch")
+            .exit();
+    }
     let defaults = lloyd::Options::default();
     let options = lloyd::Options {
         seeding: args.seeding.unwrap_or(defaults.seeding),
@@ -1086,6 +1102,10 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
         KMeansAlgorithm::Lloyd => solve_with_limits(&Lloyd { clusters, options }, &args.instance, limits, args.json),
         KMeansAlgorithm::Hamerly => {
             solve_with_limits(&Hamerly { clusters, options }, &args.instance, limits, args.json)
+        }
+        KMeansAlgorithm::MiniBatch => {
+            let options = minibatch_options(args);
+            solve_with_limits(&MiniBatch { clusters, options }, &args.instance, limits, args.json)
         }
         KMeansAlgorithm::KMeans1d => {
             refuse_iteration_options(args);
@@ -1098,6 +1118,18 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
     }
 }
 
+/// Returns the options of mini-batch k-means that `args` give, with
+/// [`minibatch::Options::default`] for any left out.
+fn minibatch_options(args: &KMeansArgs) -> minibatch::Options {
+    let defaults = minibatch::Options::default();
+    minibatch::Options {
+        seeding: args.seeding.unwrap_or(defaults.seeding),
+        seed: args.seed.unwrap_or(defaults.seed),
+        batch_size: args.batch_size.unwrap_or(defaults.batch_size),
+        max_iterations: args.max_iterations.unwrap_or(defaults.max_iterations),
+    }
+}
+
 /// Exits with a usage error if `args` give an option of the iterative algorithms, which
 /// the exact ones do not take.
 fn refuse_iteration_options(args: &KMeansArgs) {
@@ -1106,7 +1138,7 @@ fn refuse_iteration_options(args: &KMeansArgs) {
         Cli::command()
             .error(
                 ErrorKind::ArgumentConflict,
-                "--seed, --seeding and --max-iterations apply only to lloyd and hamerly",
+                "--seed, --seeding and --max-iterations apply only to lloyd, hamerly and minibatch",
             )
             .exit();
     }
@@ -1382,6 +1414,20 @@ impl Certificate for KMeansCertificate {
     fn summary(&self) -> String {
         let centroids: Vec<String> = self.centroids.iter().map(|centroid| spaced(centroid)).collect();
         format!("labels: {}\ncentroids: {}", spaced(&self.labels), centroids.join("; "))
+    }
+}
+
+/// The labels and centroids as for [`KMeansCertificate`], then the training batches and
+/// rows on one line and the rows of the final assignment pass on another.
+impl Certificate for MiniBatchCertificate {
+    fn summary(&self) -> String {
+        format!(
+            "{}\ntraining: {} batches, {} rows\nfinal pass: {} rows",
+            self.clustering.summary(),
+            self.training.batches,
+            self.training.rows,
+            self.final_pass.rows
+        )
     }
 }
 

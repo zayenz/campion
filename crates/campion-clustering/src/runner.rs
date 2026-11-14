@@ -13,22 +13,25 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
-//! [`Lloyd`] runs [`lloyd::solve`], [`Hamerly`] runs [`hamerly::solve`], [`KMeans1d`]
-//! runs [`kmeans_1d::solve`] and [`BruteForce`] runs the oracle, [`brute_force::solve`]. Each reads a
-//! [points file](crate::formats), whatever the file's extension, as `f64` points;
-//! instances use `.points`. The number of clusters is not part of the file, so each
-//! adapter holds it, and the record's solver configuration shows it as `clusters`. The
-//! configurations of Lloyd and Hamerly also hold their `seeding`, by its
-//! [name](crate::kmeans::seeding), and their `max_iterations`, or `none` for no cap, and
-//! the record's seed is their seed.
+//! [`Lloyd`] runs [`lloyd::solve`], [`Hamerly`] runs [`hamerly::solve`], [`MiniBatch`]
+//! runs [`minibatch::solve`], [`KMeans1d`] runs [`kmeans_1d::solve`] and [`BruteForce`]
+//! runs the oracle, [`brute_force::solve`]. Each reads a [points file](crate::formats),
+//! whatever the file's extension, as `f64` points; instances use `.points`. The number
+//! of clusters is not part of the file, so each adapter holds it, and the record's
+//! solver configuration shows it as `clusters`. The configurations of Lloyd and Hamerly
+//! also hold their `seeding`, by its [name](crate::kmeans::seeding), and their
+//! `max_iterations`, or `none` for no cap, and the record's seed is their seed.
+//! Mini-batch's configuration holds its `seeding`, `batch_size` and `max_iterations`,
+//! and the record's seed is its seed.
 //!
 //! The certificate is a [`KMeansCertificate`]: each point's label, counted from zero,
-//! and the centroids. The cost is the partition SSE, which the
-//! [checker](crate::kmeans) recomputes from the labels. Every adapter honours
-//! `Limits.time`, and brute force `Limits.nodes` as well, as their solvers describe.
-//! More clusters than points, more points than brute force takes, points in more than
-//! one dimension for the exact one-dimensional solver, or arithmetic out of range is an
-//! error, which the runner reports as a failed solve.
+//! and the centroids. Mini-batch's is a [`MiniBatchCertificate`], which adds the work
+//! of its training batches and of its final assignment pass. The cost is the partition
+//! SSE, which the [checker](crate::kmeans) recomputes from the labels. Every adapter
+//! honours `Limits.time`, and brute force `Limits.nodes` as well, as their solvers
+//! describe. More clusters than points, more points than brute force takes, points in
+//! more than one dimension for the exact one-dimensional solver, or arithmetic out of
+//! range is an error, which the runner reports as a failed solve.
 
 use std::collections::BTreeMap;
 
@@ -38,8 +41,9 @@ use serde::Serialize;
 
 use crate::formats;
 use crate::kmeans::{Clustering, Instance};
+use crate::minibatch::{FinalPass, Training};
 use crate::points::Points;
-use crate::{brute_force, hamerly, kmeans_1d, lloyd};
+use crate::{brute_force, hamerly, kmeans_1d, lloyd, minibatch};
 
 /// A k-means result as a run record holds it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -94,7 +98,10 @@ impl Adapter for Lloyd {
     fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
         let instance = Instance::new(points.view(), self.clusters)?;
         let report = lloyd::solve(&instance, self.options, limits)?;
-        Ok(with_certificate(report, points.view().dimension()))
+        let dimension = points.view().dimension();
+        Ok(with_certificate(report, |clustering| {
+            KMeansCertificate::new(clustering, dimension)
+        }))
     }
 }
 
@@ -127,7 +134,78 @@ impl Adapter for Hamerly {
     fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
         let instance = Instance::new(points.view(), self.clusters)?;
         let report = hamerly::solve(&instance, self.options, limits)?;
-        Ok(with_certificate(report, points.view().dimension()))
+        let dimension = points.view().dimension();
+        Ok(with_certificate(report, |clustering| {
+            KMeansCertificate::new(clustering, dimension)
+        }))
+    }
+}
+
+/// A mini-batch k-means result as a run record holds it: the clustering, with the
+/// trained centroids, and the work of training apart from the final assignment pass.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MiniBatchCertificate {
+    /// The labels of the final pass and the trained centroids, which the record shows
+    /// as the fields of a [`KMeansCertificate`].
+    #[serde(flatten)]
+    pub clustering: KMeansCertificate,
+    /// The training batches completed and the points they drew.
+    pub training: Training,
+    /// The points that the final pass assigned.
+    pub final_pass: FinalPass,
+}
+
+impl From<MiniBatchCertificate> for KMeansCertificate {
+    /// Keeps the clustering and drops the work.
+    fn from(certificate: MiniBatchCertificate) -> Self {
+        certificate.clustering
+    }
+}
+
+/// Runs [`minibatch::solve`] on a points file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MiniBatch {
+    /// The number of clusters, k.
+    pub clusters: usize,
+    /// The seeding, seed, batch size and batch cap.
+    pub options: minibatch::Options,
+}
+
+impl Adapter for MiniBatch {
+    type Instance = Points<f64>;
+    type Cost = f64;
+    type Assignment = MiniBatchCertificate;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "clustering.minibatch".to_owned(),
+            configuration: BTreeMap::from([
+                ("clusters".to_owned(), self.clusters.to_string()),
+                ("seeding".to_owned(), self.options.seeding.to_string()),
+                ("batch_size".to_owned(), self.options.batch_size.to_string()),
+                ("max_iterations".to_owned(), self.options.max_iterations.to_string()),
+            ]),
+            seed: Some(self.options.seed),
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
+        Ok(formats::read_points(bytes)?)
+    }
+
+    fn digits(&self, _points: &Points<f64>) -> u32 {
+        0
+    }
+
+    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, MiniBatchCertificate>, FamilyError> {
+        let instance = Instance::new(points.view(), self.clusters)?;
+        let run = minibatch::solve(&instance, self.options, limits)?;
+        let dimension = points.view().dimension();
+        Ok(with_certificate(run.report, |clustering| MiniBatchCertificate {
+            clustering: KMeansCertificate::new(clustering, dimension),
+            training: run.training,
+            final_pass: run.final_pass,
+        }))
     }
 }
 
@@ -180,7 +258,10 @@ impl Adapter for KMeans1d {
     fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
         let instance = Instance::new(points.view(), self.clusters)?;
         let report = kmeans_1d::solve(&instance, limits)?;
-        Ok(with_certificate(report, points.view().dimension()))
+        let dimension = points.view().dimension();
+        Ok(with_certificate(report, |clustering| {
+            KMeansCertificate::new(clustering, dimension)
+        }))
     }
 }
 
@@ -215,15 +296,21 @@ impl Adapter for BruteForce {
     fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
         let instance = Instance::new(points.view(), self.clusters)?;
         let report = brute_force::solve(&instance, limits)?;
-        Ok(with_certificate(report, points.view().dimension()))
+        let dimension = points.view().dimension();
+        Ok(with_certificate(report, |clustering| {
+            KMeansCertificate::new(clustering, dimension)
+        }))
     }
 }
 
-/// Replaces the clustering of the report's solution by its certificate, for points in
-/// `dimension` dimensions.
-fn with_certificate(report: Report<f64, Clustering<f64>>, dimension: usize) -> Report<f64, KMeansCertificate> {
+/// Replaces the clustering of the report's solution by the certificate that `certify`
+/// makes of it.
+fn with_certificate<C>(
+    report: Report<f64, Clustering<f64>>,
+    certify: impl Fn(&Clustering<f64>) -> C,
+) -> Report<f64, C> {
     let certified = |solution: Solution<f64, Clustering<f64>>| {
-        let certificate = KMeansCertificate::new(solution.assignment(), dimension);
+        let certificate = certify(solution.assignment());
         Solution::new(certificate, solution.cost()).expect("the cost was already finite")
     };
     let outcome = match report.outcome {

@@ -22,8 +22,8 @@ use std::process::ExitCode;
 
 use campion_clique::runner::{MaxClique, MaxIndependentSet, MinVertexCover};
 use campion_clustering::kmeans::seeding::Seeding;
-use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeans1d, Lloyd};
+use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeans1d, Lloyd, MiniBatch};
+use campion_clustering::{lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
@@ -167,6 +167,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clique.min_vertex_cover" => run_fixed(MinVertexCover, &manifest, &cache, out),
         "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, out),
         "clustering.hamerly" => run_entries(hamerly_adapter, &manifest, &cache, out),
+        "clustering.minibatch" => run_entries(minibatch_adapter, &manifest, &cache, out),
         "clustering.kmeans_1d" => run_entries(kmeans_1d_adapter, &manifest, &cache, out),
         "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
@@ -298,6 +299,39 @@ fn iteration_options(options: &Options) -> Result<(usize, lloyd::Options), Strin
         max_iterations: parsed.max_iterations.or(defaults.max_iterations),
     };
     Ok((parsed.k.get(), options))
+}
+
+/// Builds the `clustering.minibatch` adapter of an entry from its options: `k`, the
+/// number of clusters, and optionally `seed`, `seeding` by its name, `batch_size` and
+/// `max_iterations`, the batch cap. An option left out takes the value of
+/// [`minibatch::Options::default`], as on the command line.
+fn minibatch_adapter(options: &Options) -> Result<MiniBatch, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct MiniBatchOptions {
+        k: NonZeroUsize,
+        seed: Option<u64>,
+        seeding: Option<String>,
+        batch_size: Option<NonZeroUsize>,
+        max_iterations: Option<NonZeroU32>,
+    }
+
+    let parsed: MiniBatchOptions = options.parse()?;
+    let defaults = minibatch::Options::default();
+    let seeding = match parsed.seeding {
+        Some(name) => name.parse::<Seeding>().map_err(|error| error.to_string())?,
+        None => defaults.seeding,
+    };
+    let options = minibatch::Options {
+        seeding,
+        seed: parsed.seed.unwrap_or(defaults.seed),
+        batch_size: parsed.batch_size.unwrap_or(defaults.batch_size),
+        max_iterations: parsed.max_iterations.unwrap_or(defaults.max_iterations),
+    };
+    Ok(MiniBatch {
+        clusters: parsed.k.get(),
+        options,
+    })
 }
 
 /// Builds the `clustering.kmeans_1d` adapter of an entry from its one option, as
@@ -690,6 +724,32 @@ mod tests {
     }
 
     #[test]
+    fn minibatch_entries_record_training_apart_from_the_final_pass() {
+        let (url, digest) = two_pairs_source();
+        let options = "{ k = 2, seed = 1, batch_size = 3, max_iterations = 5 }";
+        let manifest = clustering_manifest("clustering.minibatch", &url, digest, options);
+        let directory = env::temp_dir().join(format!("campion-bench-minibatch-{}", process::id()));
+        let mut out = Vec::new();
+
+        let result = run_entries(minibatch_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let line: Value = serde_json::from_slice(&out).unwrap();
+        let run = &line["run"];
+        assert_eq!(
+            run["solver"]["configuration"],
+            json!({ "clusters": "2", "seeding": "greedy-k-means++", "batch_size": "3", "max_iterations": "5" })
+        );
+        assert_eq!(run["solver"]["seed"], 1);
+        assert_eq!(run["statistics"]["nodes"], 5);
+        let certificate = &run["solution"]["certificate"];
+        assert_eq!(certificate["labels"], json!([0, 0, 1, 1]));
+        assert_eq!(certificate["training"], json!({ "batches": 5, "rows": 15 }));
+        assert_eq!(certificate["final_pass"], json!({ "rows": 4 }));
+    }
+
+    #[test]
     fn clustering_options_are_refused_before_any_fetch() {
         let missing = "file:///nonexistent/two-pairs.points";
         let (_, digest) = two_pairs_source();
@@ -701,6 +761,7 @@ mod tests {
                 "'kmeans++' is not a seeding",
             ),
             ("clustering.brute_force", "{ k = 2, seed = 1 }", "unknown field `seed`"),
+            ("clustering.minibatch", "{ k = 2, batch_size = 0 }", "nonzero"),
         ];
         for (solver, options, message) in cases {
             let manifest = clustering_manifest(solver, missing, digest, options);
@@ -709,6 +770,7 @@ mod tests {
 
             let result = match solver {
                 "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, &mut out),
+                "clustering.minibatch" => run_entries(minibatch_adapter, &manifest, &cache, &mut out),
                 _ => run_entries(kmeans_brute_force_adapter, &manifest, &cache, &mut out),
             };
 
