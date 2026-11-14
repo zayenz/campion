@@ -20,6 +20,7 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use campion_clique::runner::{MaxClique, MaxIndependentSet, MinVertexCover};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
 use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeans1d, Lloyd};
@@ -100,7 +101,8 @@ fn main() -> ExitCode {
 /// declares the keys it accepts, and an adapter that reports the settings it
 /// uses in its [`SolverInfo`](campion_runner::SolverInfo). A new family's crate
 /// must become a dependency of this one. If the solver's instances are generated, add a
-/// generator to [`Source`](manifest::Source) too.
+/// generator to [`Source`](manifest::Source) too. The manifests of a solver whose known
+/// values are maxima set `objective = "maximise"`.
 fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     let manifest = Manifest::load(&cli.manifest)?;
     let cache = Cache::new(cli.cache.clone());
@@ -160,6 +162,9 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
         "stable.optimal" => run_fixed(Optimal::default(), &manifest, &cache, out),
+        "clique.max_clique" => run_fixed(MaxClique, &manifest, &cache, out),
+        "clique.max_independent_set" => run_fixed(MaxIndependentSet, &manifest, &cache, out),
+        "clique.min_vertex_cover" => run_fixed(MinVertexCover, &manifest, &cache, out),
         "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, out),
         "clustering.hamerly" => run_entries(hamerly_adapter, &manifest, &cache, out),
         "clustering.kmeans_1d" => run_entries(kmeans_1d_adapter, &manifest, &cache, out),
@@ -198,7 +203,10 @@ fn run_entries<A: Adapter>(
             name: entry.name.clone(),
             source,
         })?;
-        let contradiction = entry.known.as_ref().and_then(|known| known.contradiction(&record));
+        let contradiction = entry
+            .known
+            .as_ref()
+            .and_then(|known| known.contradiction(&record, manifest.objective));
         let line = BenchRecord::new(entry, commit.as_ref(), &hardware, contradiction.as_deref(), &record);
         let json = serde_json::to_string(&line).expect("a bench record has only JSON-safe values");
         writeln!(out, "{json}").map_err(BenchError::Output)?;

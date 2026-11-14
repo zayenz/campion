@@ -1,0 +1,99 @@
+# PACE 2019 vertex cover instances for the maximum independent set solver.
+#
+# The complement of a vertex cover is an independent set, so a graph of n nodes and cover
+# number t has independence number n - t, and this manifest reuses the inputs of
+# clique-min-vertex-cover.toml with that optimum. Each has at most 176 nodes, so every
+# component of its kernel fits the solver's limit of 2048 nodes.
+#
+# The instances are the PACE 2019 vertex cover (exact track) public instances 001 to 019
+# with odd numbers, as first published at https://pacechallenge.org/2019/vc/vc_exact/ in
+# the archive pace2019-vc-exact-public.tar.bz2. PACE later renumbered the set, so these
+# files are not the later vc-exact files of the same names. PACE publishes the instances
+# under CC BY 4.0 (https://doi.org/10.5281/zenodo.3354609) and hosts them only in
+# archives, which the runner does not open. The manifest fetches the copies in James
+# Trimble's Peaty repository, pinned to a commit:
+# https://github.com/jamestrimble/peaty/tree/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances.
+# Their SHA-1 sums equal those in PACE's
+# https://pacechallenge.org/files/pace2019-vc-exact-public-shasums.txt. The files are
+# fetched into target/bench-cache, which is ignored, and never committed. Each is a
+# `.hgr` file whose `p td` line campion_graph::formats::read_graph reads as a PACE graph.
+#
+# PACE publishes no optimal values. Each cover number below is proven by the HiGHS
+# mixed-integer solver through SciPy 1.18.1 (scipy.optimize.milp) on the standard
+# formulation, one binary variable per node and one covering constraint per edge, run on
+# 2026-11-14 on the fetched files. Peaty, a PACE 2019 entry, ships the files as its
+# sample instances.
+#
+# Instance 009 is left out, because neither HiGHS nor the solver proved its optimum
+# within a few minutes on 2026-11-14.
+#
+# The recorded cost is the independent set's size, which the solver maximises, so the
+# manifest sets `objective = "maximise"`. The recorded run belongs to the task that
+# promotes the clique solvers.
+
+solver = "clique.max_independent_set"
+objective = "maximise"
+time_limit_seconds = 60
+
+# 176 nodes and cover number 132.
+[[instance]]
+name = "vc-exact_001.hgr"
+sha256 = "9ff57606f6cb6f3390f09f50ce9bc4154cc8659fd05e6e1768b16f21f27a2337"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_001.hgr" }
+known = { optimum = "44" }
+
+# 160 nodes and cover number 120.
+[[instance]]
+name = "vc-exact_003.hgr"
+sha256 = "81425234f5a65d541a5c1e1e7c9cb4a971e1b9fd5d4c0f11acc2857aa8ccb8dc"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_003.hgr" }
+known = { optimum = "40" }
+
+# 168 nodes and cover number 126.
+[[instance]]
+name = "vc-exact_005.hgr"
+sha256 = "fea885184728c082f7f4a3afab6ac420ee84f4a1df3e1b7f2e4bfe90f0d1a844"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_005.hgr" }
+known = { optimum = "42" }
+
+# 147 nodes and cover number 138.
+[[instance]]
+name = "vc-exact_007.hgr"
+sha256 = "b919547497361463d66f606e70c6d070bb68bc386830a72718968d25d7c4c55c"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_007.hgr" }
+known = { optimum = "9" }
+
+# 113 nodes and cover number 98.
+[[instance]]
+name = "vc-exact_011.hgr"
+sha256 = "aa6b66a6652d1a6b2038a70d67ce7a3a253ad2ed0e2b070b95a4cb3004044d03"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_011.hgr" }
+known = { optimum = "15" }
+
+# 167 nodes and cover number 139.
+[[instance]]
+name = "vc-exact_013.hgr"
+sha256 = "8bde1995cfb1a6ddfb03e58597999210b838543170f05a9c3bbda1993801eaed"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_013.hgr" }
+known = { optimum = "28" }
+
+# 120 nodes and cover number 98.
+[[instance]]
+name = "vc-exact_015.hgr"
+sha256 = "049fc05b959ec17a4f4d702253e74e5d2bd6bfbbc92934391322b1ef4f90ca88"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_015.hgr" }
+known = { optimum = "22" }
+
+# 135 nodes and cover number 101.
+[[instance]]
+name = "vc-exact_017.hgr"
+sha256 = "1ab41d85cf0b3a0ab4530d27077873da747192f8715fb40f34247af90850274c"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_017.hgr" }
+known = { optimum = "34" }
+
+# 149 nodes and cover number 113.
+[[instance]]
+name = "vc-exact_019.hgr"
+sha256 = "5fc641b8d805c71453ec29d54d6dc3ef4b105353bbba3c30e73f51a19fce4806"
+source = { url = "https://raw.githubusercontent.com/jamestrimble/peaty/24563fd5f47eb35e09f9076412a607a36e278d5a/sample-instances/vc-exact_019.hgr" }
+known = { optimum = "36" }

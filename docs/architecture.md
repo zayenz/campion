@@ -304,7 +304,10 @@ One changelog has a section per family.
   so the two differ for a compressed instance.
 - **Known values** are decimal strings holding the real cost, because a TOML
   float would round them. `best_bound` is the cost of the best known solution,
-  which is an upper bound on the optimum of a minimising family. A result that
+  which is an upper bound on the optimum of a minimising family. A manifest
+  whose solver maximises, such as `clique.max_clique`, sets
+  `objective = "maximise"`, and its known values and checks run the other way,
+  with recorded costs still the objective's value. A result that
   contradicts a known value is reported, and the run exits with code 3. An
   `i64` cost is compared with it exactly, and an `f64` cost matches it within
   a relative tolerance of 1e-9, so that rounding is no contradiction.

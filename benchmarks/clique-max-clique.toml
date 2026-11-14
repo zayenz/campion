@@ -1,0 +1,182 @@
+# DIMACS maximum clique instances for the branch-and-bound clique solver.
+#
+# These are graphs of the Second DIMACS Implementation Challenge (1992-1993), whose
+# originals are at http://archive.dimacs.rutgers.edu/pub/challenge/graph/benchmarks/clique/
+# in DIMACS's binary `.clq.b` format, which the runner does not read. The manifest
+# fetches the ASCII `p edge` copies in Marijn Heule's clicolcom repository, pinned to a
+# commit: https://github.com/marijnheule/clicolcom. Each copy has the same nodes and
+# edges as its DIMACS original, as decoding the binary files showed on 2026-11-14.
+# Neither DIMACS nor the repository states a licence, so the files are fetched into
+# target/bench-cache, which is ignored, and never committed. Papers that use the graphs
+# cite the challenge: D. S. Johnson and M. A. Trick (eds.), "Cliques, Coloring, and
+# Satisfiability", DIMACS Series 26, AMS, 1996.
+#
+# The recorded cost is the clique's size, which the solver maximises, so the manifest
+# sets `objective = "maximise"`. Each known optimum is the clique number in Table 1 of
+# P. Prosser, "Exact algorithms for maximum clique: a computational study",
+# https://arxiv.org/abs/1207.4616, where MCQ, MCSa and MCSb all prove it.
+#
+# The set keeps the instances that the solver proved optimal within the limit on
+# 2026-11-14, brock200_1 in about half of it on an idle machine. MANN_a27, p_hat300-3, san200_0.9_1, san200_0.9_2 and san200_0.9_3 stopped
+# there below their optima, and are left out until the solver reaches them. The recorded
+# run belongs to the task that promotes the clique solvers.
+
+solver = "clique.max_clique"
+objective = "maximise"
+time_limit_seconds = 60
+
+[[instance]]
+name = "brock200_1.clq"
+sha256 = "0c5c657ab1f45643647e15cb4ddfd6cff4d4603e9214ef4284e9b3b02a13b01e"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/brock200_1.clq" }
+known = { optimum = "21" }
+
+[[instance]]
+name = "brock200_2.clq"
+sha256 = "cf0df58a005b7428bd90cfb0e264ea26714f8fc8daaf6014a5b6f4a2ebc2a96b"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/brock200_2.clq" }
+known = { optimum = "12" }
+
+[[instance]]
+name = "brock200_3.clq"
+sha256 = "648a5e956ea9a26305ff459e3fe7cf8c19424a73fae3b6c548d16c9e26ec6002"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/brock200_3.clq" }
+known = { optimum = "15" }
+
+[[instance]]
+name = "brock200_4.clq"
+sha256 = "bd328199b76e096d397144ec4716e64e97f699f233db5a93c332fd6a50720920"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/brock200_4.clq" }
+known = { optimum = "17" }
+
+[[instance]]
+name = "c-fat200-1.clq"
+sha256 = "f2b4367402e319d073fd2166bab1d6c23658892cd9636078fce34a5d57c29542"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/c-fat200-1.clq" }
+known = { optimum = "12" }
+
+[[instance]]
+name = "c-fat200-2.clq"
+sha256 = "01cd021b977eafc89f040c579dafd403caece402ddbc9fe504eb677ff4c476ce"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/c-fat200-2.clq" }
+known = { optimum = "24" }
+
+[[instance]]
+name = "c-fat200-5.clq"
+sha256 = "fc7d08bf6d03974561e39eee4b2ca0ec6224131eeb8d8c9628385a8037b664b4"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/c-fat200-5.clq" }
+known = { optimum = "58" }
+
+[[instance]]
+name = "c-fat500-1.clq"
+sha256 = "89adba61baa7ced3e17863ffbd23094c40461b4f9908434c86bdabf31235c63a"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/c-fat500-1.clq" }
+known = { optimum = "14" }
+
+[[instance]]
+name = "c-fat500-10.clq"
+sha256 = "b2608fd79f632f3f11f9f3c022d6055eba009c635485e2c6b8b16ba21b0b6364"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/c-fat500-10.clq" }
+known = { optimum = "126" }
+
+[[instance]]
+name = "hamming6-2.clq"
+sha256 = "e6eeb35b9c7f97c67235e15b51f11b992b04b869279143134d97992ccc6277ef"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/hamming6-2.clq" }
+known = { optimum = "32" }
+
+[[instance]]
+name = "hamming6-4.clq"
+sha256 = "d0aa6b788120fa975e9d539eeef3de6adb2ff86cb39655066a7ce04d6588b6ea"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/hamming6-4.clq" }
+known = { optimum = "4" }
+
+[[instance]]
+name = "hamming8-2.clq"
+sha256 = "0a08df4db3a7bd18f26a3fce82509825374c4d16aa60d00460515e380061df40"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/hamming8-2.clq" }
+known = { optimum = "128" }
+
+[[instance]]
+name = "hamming8-4.clq"
+sha256 = "8eb771df70ab33547cb264d9e3ae984efa58d630e553488dd698d90242350c19"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/hamming8-4.clq" }
+known = { optimum = "16" }
+
+[[instance]]
+name = "johnson8-2-4.clq"
+sha256 = "23dfefff70b1c58d73b6a59639f968b97773419a211d0c316e0b1986a2c90448"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/johnson8-2-4.clq" }
+known = { optimum = "4" }
+
+[[instance]]
+name = "johnson8-4-4.clq"
+sha256 = "8726f0f27045ce02873befdd765727224d76a8c8b12770ef8a7d94cd022c0e84"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/johnson8-4-4.clq" }
+known = { optimum = "14" }
+
+[[instance]]
+name = "johnson16-2-4.clq"
+sha256 = "8c43cf6057ac3321cb037b6e49c9fa0dab4be0fa510e4b8b085444516d58c87a"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/johnson16-2-4.clq" }
+known = { optimum = "8" }
+
+[[instance]]
+name = "keller4.clq"
+sha256 = "8e6f47821d19b4050a59cb9dc9578a9e4011b2bda2125dedcf266068a9a5e7eb"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/keller4.clq" }
+known = { optimum = "11" }
+
+[[instance]]
+name = "MANN_a9.clq"
+sha256 = "fb61f5f3c19a6a449adb5432fc1aa3fecaff2710dd4a974e293a3f5ba84dbd3b"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/MANN_a9.clq" }
+known = { optimum = "16" }
+
+[[instance]]
+name = "p_hat300-1.clq"
+sha256 = "adc29439a74035b3c1f47bd877b82368e969fe631d76d7b85d0dd3d245f5f524"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/p_hat300-1.clq" }
+known = { optimum = "8" }
+
+[[instance]]
+name = "p_hat300-2.clq"
+sha256 = "088fd89fccc9650244505c0a7ab630176509448176a8145658bf4aeffa8a5f81"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/p_hat300-2.clq" }
+known = { optimum = "25" }
+
+[[instance]]
+name = "p_hat500-1.clq"
+sha256 = "f82c87de961daa071dd3ef1ed2dafa44d64a18856993cea511f4001cadeec7a1"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/p_hat500-1.clq" }
+known = { optimum = "9" }
+
+[[instance]]
+name = "san200_0.7_1.clq"
+sha256 = "7fa7133ae785919d380241d94a6a218dfe9371cdb21ffcd4cc4ec80e4ca97374"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san200_0.7_1.clq" }
+known = { optimum = "30" }
+
+[[instance]]
+name = "san200_0.7_2.clq"
+sha256 = "6adc65e2f156b55532c7b8f7a306dd98e9fbe646a0091d41aa6763717c5d87eb"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san200_0.7_2.clq" }
+known = { optimum = "18" }
+
+[[instance]]
+name = "san400_0.5_1.clq"
+sha256 = "e59e6cdfa5110220a961f38fa2e901bd4f4074e7d581a0d275e8ba5d3958cb2e"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san400_0.5_1.clq" }
+known = { optimum = "13" }
+
+[[instance]]
+name = "san400_0.7_1.clq"
+sha256 = "076c9202f38530f19982cb16aefd4c0e67c52619c130ebc40d8a37931d4a9cc6"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/san400_0.7_1.clq" }
+known = { optimum = "40" }
+
+[[instance]]
+name = "sanr200_0.7.clq"
+sha256 = "ff7ee40689c9890fe8037281cdd25574b2392337feaef837c39e20f7b295a8a9"
+source = { url = "https://raw.githubusercontent.com/marijnheule/clicolcom/4932048642da2144f387961b595112277afff82f/DIMACS-Max-Clique/sanr200_0.7.clq" }
+known = { optimum = "18" }

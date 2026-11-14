@@ -149,6 +149,7 @@ dependencies = [
 name = "campion-bench"
 version = "0.0.0"
 dependencies = [
+ "campion-clique",
  "campion-clustering",
  "campion-core",
  "campion-flow",

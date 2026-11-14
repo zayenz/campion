@@ -31,6 +31,9 @@
 //!   know.
 //! - `time_limit_seconds` is the limit of every run, so that a set has the one
 //!   fixed limit that PAR2 needs.
+//! - `objective` is optional, and says which way the solver optimises the
+//!   recorded cost: `minimise`, the default, or `maximise`. The check of a
+//!   `known` value follows it, as [`Objective`] describes.
 //! - `node_limit` is optional, and stops every run after that many search
 //!   nodes as well, so that two solver versions can be compared on the same
 //!   work. No committed manifest sets it.
@@ -93,7 +96,7 @@ use campion_stable_matching::{Roommates, TwoSided};
 use serde::Deserialize;
 
 use crate::BenchError;
-use crate::known::Known;
+use crate::known::{Known, Objective};
 use crate::options::Options;
 
 /// A set of instances and the limit to run them with.
@@ -105,6 +108,9 @@ pub struct Manifest {
     time_limit_seconds: u64,
     #[serde(default)]
     node_limit: Option<u64>,
+    /// Which way the solver optimises the recorded cost.
+    #[serde(default)]
+    pub objective: Objective,
     #[serde(rename = "instance")]
     pub instances: Vec<Entry>,
 }
@@ -1380,7 +1386,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1424,7 +1430,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&HopcroftKarp, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1476,7 +1482,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Edmonds, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1529,7 +1535,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1578,7 +1584,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&ShortestAugmentingPath, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1635,7 +1641,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Dinic, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1697,7 +1703,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&StoerWagner, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1751,7 +1757,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1813,7 +1819,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1900,7 +1906,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1949,7 +1955,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&ChinesePostman, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -1993,7 +1999,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Cpm, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let Source::PrecedenceOnly(generator) = &entry.source else {
@@ -2021,7 +2027,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Stn::default(), &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let Source::MaximumLags(generator) = &entry.source else {
@@ -2057,7 +2063,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&GaleShapley, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);
@@ -2096,7 +2102,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Irving, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);
@@ -2138,7 +2144,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);
@@ -2265,7 +2271,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             // The checksum ties these points to the file.
             let (points, clusters) = match &entry.source {
@@ -2376,7 +2382,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -2443,7 +2449,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -2528,7 +2534,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -2602,7 +2608,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -2661,7 +2667,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             // The checksum ties this graph to the file, as in the Dijkstra manifest test.
             let Source::RootedGnm(generator) = &entry.source else {
@@ -2709,7 +2715,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             // The checksum ties this graph to the file, as in the Dijkstra manifest test.
             let Source::TimedRootedGnm(generator) = &entry.source else {
@@ -2844,7 +2850,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Tarjan, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -2901,7 +2907,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&BatageljZaversnik, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -2955,7 +2961,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
             assert_eq!(record.status, Status::Optimal, "{}", entry.name);
 
             // The checksum ties this graph to the file, and it saves reading a large file a
@@ -3035,7 +3041,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
             assert_eq!(record.status, Status::Optimal, "{}", entry.name);
 
             // The checksum ties this graph to the file, and it saves reading a large file a
@@ -3090,7 +3096,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             // The checksum ties this graph to the file, and it saves reading a large file a
             // second time, which takes seconds in a debug build.
@@ -3145,7 +3151,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&EdgeIterator, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             // The checksum ties this graph to the file, and it saves reading a large
@@ -3187,7 +3193,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&WangCheng, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(max_truss) = solution.cost else {
@@ -3262,7 +3268,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Gusfield, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {

@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-008"
 key = "manifests"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 blocked_by = ["clique-005", "clique-007", "clique-003"]
@@ -25,10 +25,19 @@ The brief requires agreement with known optima on DIMACS clique and PACE 2019 ve
 
 ## Done when
 
-- [ ] `known.rs` takes the objective's direction from the run or the manifest, documents where it comes from, and unit tests cover each maximised case above and show the minimising cases unchanged.
-- [ ] `benchmarks/clique-max-clique.toml`, `benchmarks/clique-min-vertex-cover.toml` and `benchmarks/clique-max-independent-set.toml` list instances with checksums and known optima cited from their sources, the last giving n − τ for each reused cover instance, and each runs with no contradiction.
+- [x] `known.rs` takes the objective's direction from the run or the manifest, documents where it comes from, and unit tests cover each maximised case above and show the minimising cases unchanged.
+- [x] `benchmarks/clique-max-clique.toml`, `benchmarks/clique-min-vertex-cover.toml` and `benchmarks/clique-max-independent-set.toml` list instances with checksums and known optima cited from their sources, the last giving n − τ for each reused cover instance, and each runs with no contradiction.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on the three manifests; a dirty-checkout warning is expected, and the recorded run belongs to promote.
+
+## Result
+
+Add an Objective (Minimise default, Maximise) to campion-bench known-optimum checks, read from an optional manifest objective field, and add fetch-only pinned DIMACS max-clique and PACE vertex-cover/independent-set benchmark manifests with cited or MILP-proven optima.
+
+Validation:
+
+- cargo fmt --check, clippy -D warnings, cargo test --workspace and cargo doc -D warnings (the steps of just rust) pass
+- just bench on all three clique manifests exits 0 with no contradictions: max clique 26/26 optimal; vertex cover and independent set 7 optimal, 017 and 019 feasible at the optimal size
