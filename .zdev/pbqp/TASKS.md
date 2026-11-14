@@ -2,9 +2,9 @@
 
 # Tasks: pbqp
 
-- Total: 113
+- Total: 114
 - Ready: 15
-- Blocked: 27
+- Blocked: 28
 - Done: 71
 
 | ID | Task | Slice | State | Blocked by |
@@ -122,3 +122,4 @@
 | [pbqp-111](tasks/111-remove-the-blanket-dead-code-allowance-on-the-working-state.md) | Remove the blanket dead-code allowance on the working state | — | done | — |
 | [pbqp-112](tasks/112-prune-the-brief-to-decisions-current-state-and-open-question.md) | Prune the brief to decisions, current state and open questions | — | ready | — |
 | [pbqp-113](tasks/113-cut-the-per-node-cost-of-reparametrised-cost-reads-and-suppo.md) | Cut the per-node cost of reparametrised cost reads and support checks | perf | done | pbqp-108 |
+| [pbqp-114](tasks/114-cut-the-per-node-cost-of-full-supports-nc-scans-and-worklist.md) | Cut the per-node cost of full supports, NC scans and worklist pushes | perf | blocked | pbqp-110 |
