@@ -9,6 +9,7 @@ use campion_graph::assignment::{
     minimum_assignment,
 };
 use campion_graph::brute_force::{BruteForceError, MAX_ASSIGNMENT_NODES, assignment_cost, dense_assignment_cost};
+use campion_graph::generators::{RandomBipartite, fill_weights, random_bipartite};
 use campion_graph::{EdgeId, Graph, NodeId, Sides, SidesError};
 use campion_testkit::{lowest_accepted_cost, property_config, scrambled, shuffled};
 use proptest::prelude::*;
@@ -1355,4 +1356,211 @@ fn a_resolve_naming_an_unknown_node_is_refused_and_keeps_the_result() {
     );
     assert_eq!(workspace.columns(), [Some(1), Some(0), Some(2)]);
     assert_eq!(UnknownNode { node: node(6) }.to_string(), "there is no node 6");
+}
+
+/// Returns the forced cost of each pair of `matrix`, from a solve.
+fn dense_forced_costs(matrix: &Matrix<i64>) -> Vec<i64> {
+    let mut workspace = DenseAssignmentWorkspace::new();
+    workspace.solve(&matrix.instance());
+    workspace.compute_forced_costs(&matrix.instance());
+    workspace.forced_costs().to_vec()
+}
+
+fn sparse_forced_costs(bipartite: &Bipartite) -> Vec<i64> {
+    let instance = Instance::new(&bipartite.graph, &bipartite.sides, &bipartite.costs).unwrap();
+    let mut workspace = AssignmentWorkspace::new();
+    workspace.solve(&instance);
+    workspace.compute_forced_costs(&instance);
+    workspace.forced_costs().to_vec()
+}
+
+/// Returns `matrix` without one row and one column.
+fn without(matrix: &Matrix<i64>, row: usize, column: usize) -> Matrix<i64> {
+    let width = matrix.columns as usize;
+    let costs = matrix
+        .costs
+        .iter()
+        .enumerate()
+        .filter(|&(position, _)| position / width != row && position % width != column)
+        .map(|(_, &cost)| cost)
+        .collect();
+    Matrix {
+        rows: matrix.rows - 1,
+        columns: matrix.columns - 1,
+        costs,
+    }
+}
+
+/// Returns, per pair of `matrix`, its cost plus the `value` of the matrix without its
+/// row and column, or infinity if the pair is forbidden or that value is `None`.
+fn dense_forced_by(matrix: &Matrix<i64>, value: impl Fn(&Matrix<i64>) -> Option<i64>) -> Vec<i64> {
+    let width = matrix.columns as usize;
+    let forced = |(position, &cost): (usize, &i64)| {
+        if cost == FORBIDDEN {
+            return FORBIDDEN;
+        }
+        let rest = value(&without(matrix, position / width, position % width));
+        rest.map_or(FORBIDDEN, |rest| rest + cost)
+    };
+    matrix.costs.iter().enumerate().map(forced).collect()
+}
+
+fn dense_oracle_value(matrix: &Matrix<i64>) -> Option<i64> {
+    dense_assignment_cost(matrix.rows, matrix.columns, &matrix.costs).unwrap()
+}
+
+/// Returns `bipartite` with every other edge at either end of `edge` forbidden, so
+/// that an assignment has to use `edge`.
+fn forcing(bipartite: &Bipartite, edge: EdgeId) -> Bipartite {
+    let mut costs = bipartite.costs.clone();
+    for end in bipartite.graph.ends(edge) {
+        for arc in bipartite.graph.arcs(end).iter().filter(|arc| arc.edge() != edge) {
+            costs[arc.edge().index()] = FORBIDDEN;
+        }
+    }
+    Bipartite {
+        costs,
+        ..bipartite.clone()
+    }
+}
+
+/// Returns, per edge of `bipartite`, the `value` of the graph that has to use it, or
+/// infinity if the edge is a self-loop, is forbidden or that value is `None`.
+fn sparse_forced_by(bipartite: &Bipartite, value: impl Fn(&Bipartite) -> Option<i64>) -> Vec<i64> {
+    let forced = |edge: EdgeId| {
+        let [first, second] = bipartite.graph.ends(edge);
+        if first == second || bipartite.costs[edge.index()] == FORBIDDEN {
+            return FORBIDDEN;
+        }
+        value(&forcing(bipartite, edge)).unwrap_or(FORBIDDEN)
+    };
+    (0..bipartite.graph.edge_count()).map(EdgeId::new).map(forced).collect()
+}
+
+fn sparse_oracle_value(bipartite: &Bipartite) -> Option<i64> {
+    assignment_cost(&bipartite.graph, &bipartite.sides, &bipartite.costs).unwrap()
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn dense_forced_costs_agree_with_the_oracle_and_solves_from_scratch(seed in any::<u64>()) {
+        let matrix = matrix_from(seed);
+        let forced = dense_forced_costs(&matrix);
+        prop_assert_eq!(&forced, &dense_forced_by(&matrix, dense_oracle_value));
+        prop_assert_eq!(&forced, &dense_forced_by(&matrix, dense_value));
+    }
+
+    #[test]
+    fn sparse_forced_costs_agree_with_the_oracle_and_solves_from_scratch(seed in any::<u64>()) {
+        let bipartite = bipartite_from(seed);
+        let forced = sparse_forced_costs(&bipartite);
+        prop_assert_eq!(&forced, &sparse_forced_by(&bipartite, sparse_oracle_value));
+        prop_assert_eq!(&forced, &sparse_forced_by(&bipartite, sparse_value));
+    }
+
+    #[test]
+    fn forced_costs_after_a_resolve_agree_with_those_after_a_solve(seed in any::<u64>()) {
+        let mut matrix = matrix_from(seed);
+        let mut dense = DenseAssignmentWorkspace::new();
+        dense.solve(&matrix.instance());
+        let mut bipartite = bipartite_from(seed);
+        let mut sparse = AssignmentWorkspace::new();
+        sparse.solve(&Instance::new(&bipartite.graph, &bipartite.sides, &bipartite.costs).unwrap());
+        for step in 0..4 {
+            let changed = change_matrix(&mut matrix, seed, step);
+            dense.reoptimise(&matrix.instance(), changed.as_slice()).unwrap();
+            dense.compute_forced_costs(&matrix.instance());
+            prop_assert_eq!(dense.forced_costs(), dense_forced_costs(&matrix));
+
+            let changed = change_bipartite(&mut bipartite, seed, step);
+            let instance = Instance::new(&bipartite.graph, &bipartite.sides, &bipartite.costs).unwrap();
+            sparse.reoptimise(&instance, changed.as_slice()).unwrap();
+            sparse.compute_forced_costs(&instance);
+            prop_assert_eq!(sparse.forced_costs(), sparse_forced_costs(&bipartite));
+        }
+    }
+}
+
+#[test]
+fn forced_costs_of_instances_too_large_for_the_oracle_agree_with_solves_from_scratch() {
+    for (index, (rows, columns)) in [(12, 12), (12, 15), (15, 12)].into_iter().enumerate() {
+        let seed = scrambled(19, index);
+        let costs = (0..(rows * columns) as usize)
+            .map(|position| cost_from(seed, position))
+            .collect();
+        let matrix = Matrix { rows, columns, costs };
+        let forced = dense_forced_costs(&matrix);
+        assert!(forced.iter().any(|&cost| cost != FORBIDDEN), "{rows} × {columns}");
+        assert_eq!(forced, dense_forced_by(&matrix, dense_value), "{rows} × {columns}");
+
+        let RandomBipartite { graph, sides } = random_bipartite(rows, columns, 6 * rows.max(columns), seed).unwrap();
+        let mut costs = vec![0; graph.edge_count() as usize];
+        fill_weights(&mut costs, -20..=20, seed).unwrap();
+        let bipartite = Bipartite { graph, sides, costs };
+        let forced = sparse_forced_costs(&bipartite);
+        assert!(forced.iter().any(|&cost| cost != FORBIDDEN), "{rows} + {columns}");
+        assert_eq!(forced, sparse_forced_by(&bipartite, sparse_value), "{rows} + {columns}");
+    }
+}
+
+#[test]
+fn parallel_edges_get_their_own_forced_costs() {
+    let graph = graph(4, &[(0, 2), (2, 0), (0, 3), (1, 2), (1, 3)]);
+    let sides = Sides::new(&graph, vec![false, false, true, true]).unwrap();
+    let bipartite = Bipartite {
+        graph,
+        sides,
+        costs: vec![1, 6, 4, 2, 2],
+    };
+
+    // The optimum pairs 0 with 3 and 1 with 2, at a cost of 6.
+    assert_eq!(sparse_forced_costs(&bipartite), [3, 8, 6, 6, 3]);
+}
+
+#[test]
+fn a_forbidden_pair_and_a_pair_that_strands_a_row_cost_infinity() {
+    let matrix = Matrix {
+        rows: 2,
+        columns: 2,
+        costs: vec![1, 2, FORBIDDEN, 3],
+    };
+
+    // Forcing row 0 onto column 1 leaves row 1 only the forbidden column 0.
+    assert_eq!(dense_forced_costs(&matrix), [4, FORBIDDEN, FORBIDDEN, 4]);
+}
+
+#[test]
+fn every_forced_cost_of_an_infeasible_instance_is_infinite() {
+    let matrix = Matrix {
+        rows: 2,
+        columns: 3,
+        costs: vec![1, FORBIDDEN, FORBIDDEN, 2, FORBIDDEN, FORBIDDEN],
+    };
+    assert_eq!(dense_forced_costs(&matrix), [FORBIDDEN; 6]);
+
+    let (graph, sides) = square();
+    let bipartite = Bipartite {
+        graph,
+        sides,
+        costs: vec![1, FORBIDDEN, 2, FORBIDDEN],
+    };
+    assert_eq!(sparse_forced_costs(&bipartite), [FORBIDDEN; 4]);
+}
+
+#[test]
+fn forced_costs_of_another_shape_solve_it_first_and_a_solve_clears_them() {
+    let mut workspace = DenseAssignmentWorkspace::new();
+    workspace.solve(&DenseInstance::new(2, 3, &[1, 2, 3, 4, 5, 6]).unwrap());
+    let tall = Matrix {
+        rows: 3,
+        columns: 2,
+        costs: vec![1, 2, 3, 4, 5, 6],
+    };
+
+    workspace.compute_forced_costs(&tall.instance());
+    assert_eq!(workspace.forced_costs(), dense_forced_costs(&tall));
+    workspace.solve(&tall.instance());
+    assert!(workspace.forced_costs().is_empty());
 }

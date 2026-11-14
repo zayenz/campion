@@ -31,7 +31,9 @@
 //! These solves run to completion, so they take no limits. [`AssignmentWorkspace`]
 //! and [`DenseAssignmentWorkspace`] repeat them without allocating, and solve again
 //! from the last result after some costs change, as
-//! [Workspaces and reoptimisation](#workspaces-and-reoptimisation) describes.
+//! [Workspaces and reoptimisation](#workspaces-and-reoptimisation) describes. From an
+//! optimal result they also give the least cost of an assignment that uses each pair,
+//! as [Forced-pair costs](#forced-pair-costs) describes.
 //!
 //! # The algorithm
 //!
@@ -94,6 +96,46 @@
 //!   for the assignment problem with changing costs, technical report
 //!   CMU-RI-TR-07-27, Robotics Institute, Carnegie Mellon University, 2007.
 //!
+//! # Forced-pair costs
+//!
+//! The workspaces' `compute_forced_costs` gives the forced cost of every pair, which
+//! is the least cost of a complete assignment that uses it, and `forced_costs` returns
+//! the result. A dense result is a row-major matrix of the instance's shape. A sparse
+//! result has one cost per [`EdgeId`], because forcing concerns one edge, so parallel
+//! edges get their own costs, which differ by their difference in cost. A self-loop,
+//! a forbidden pair and a pair that no complete assignment can use get infinity, and
+//! after an infeasible result every pair does. The instance must be that of the last
+//! solve or re-solve, and with other sides or another shape this solves it from
+//! scratch first. A solve or a re-solve empties the result, so it is never stale.
+//!
+//! Take the smaller side as rows, with potentials u, and the larger as columns, with
+//! potentials v, and write opt for the optimal cost. Forcing row i onto column j at
+//! cost c frees j's row l and i's column k. Let D be the reduced length of the
+//! shortest alternating path from l to k that avoids j, or 0 if k is j. Then the
+//! forced cost is c + opt − u_i − v_j + D. Without i and j, the potentials stay
+//! feasible and the rest of the assignment stays tight, so, as in a step of the
+//! successive shortest path algorithm, one augmentation from l to k completes an
+//! optimal assignment, and the potentials telescope along it.
+//!
+//! On a rectangular problem, picture one padding row per free column, which costs 0
+//! to every column and has potential 0. Condition 3 of [Checking](#checking) makes the
+//! potentials those of this square problem, with each free column matched to a
+//! padding row. The padding rows are alike, so one hub node stands for them all. A
+//! path enters it through any free column and leaves it for a matched column x at a
+//! reduced cost of −v_x. The hub is a node of the search, and not a shortcut taken
+//! afterwards, because the shortest path to k can pass through it on the way to
+//! another row.
+//!
+//! One Dijkstra on reduced costs from each row l, with l's column removed, gives D for
+//! every row paired with l's column at once, because row i is reached only through
+//! its own column. One more, from the hub, serves every free column. Each scans at
+//! most r columns and the hub, so the whole takes O(r²c) time on a matrix, which is
+//! O(n³) when square, and O(r(m + r²)) on a graph. Once warm, it allocates nothing.
+//!
+//! The costs are exact for an optimal result with its potentials. If an undeclared
+//! cost fell before a re-solve, they can be wrong, and nothing panics. With `f64`,
+//! rounding can make them inexact, as it can the solve.
+//!
 //! # Range
 //!
 //! [`Cost::plus`] saturates, so entry refuses costs that could reach the end of the
@@ -106,6 +148,8 @@
 //!
 //! A re-solve stays within the same bound with M taken over every instance since the
 //! last solve from scratch, because each of them passed this check with the same r.
+//! Forced-pair costs need no more range, because every sum that they compute stays
+//! below 15rM.
 //!
 //! # `f64`
 //!
@@ -155,6 +199,7 @@ use campion_core::Cost;
 use crate::{EdgeId, Graph, NodeId, Sides, SidesError, View};
 
 mod check;
+mod forced;
 mod search;
 mod workspace;
 
@@ -467,7 +512,16 @@ fn confirm_costs<C: Cost>(expected: u64, costs: &[C]) -> Result<(), AssignmentEr
 /// path is a raw cost of its own instance, and the bound needs only that matched pairs
 /// are tight, which a repair keeps. A matched row has u = c + v, so |u| ≤ (4r − 1)M. Distances are at most (6r − 3)M, and the largest
 /// intermediate is `base.plus(cost)`, at most (10r − 3)M. Stage updates and the total,
-/// at most rM, are smaller. So all values stay below 16rM.
+/// at most rM, are smaller.
+///
+/// Forced-pair costs search on the same potentials with every row matched, so
+/// u = c − v ≥ −M. A detour visits at most r rows, and a padding arc costs 0, so its raw
+/// cost is again at most (2r − 1)M in magnitude. Its distance is that raw cost minus the
+/// u of its first row, which the padding lacks, and minus the v of its last column, so
+/// it lies within (6r − 2)M of 0. Every relaxed value and the hub's distance are such
+/// distances, and `base.plus(cost)` is at most (10r − 2)M in magnitude. In the forced
+/// cost, D − u is at most (10r − 3)M, then minus v (14r − 5)M, plus the optimum
+/// (15r − 5)M, and plus the pair's cost (15r − 4)M. So all values stay below 16rM.
 fn confirm_range<C: Cost>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(), AssignmentError> {
     if fits_range(rows, costs) {
         Ok(())

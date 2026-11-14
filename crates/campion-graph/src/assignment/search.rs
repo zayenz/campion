@@ -369,8 +369,8 @@ impl<C: Cost> Search<C> {
     }
 }
 
-/// Empties `values` and fills it with `len` copies of `value`.
-fn refill<T: Clone>(values: &mut Vec<T>, len: usize, value: T) {
+/// Empties `values` and fills it with `len` copies of `value`, keeping its capacity.
+pub(super) fn refill<T: Clone>(values: &mut Vec<T>, len: usize, value: T) {
     values.clear();
     values.resize(len, value);
 }

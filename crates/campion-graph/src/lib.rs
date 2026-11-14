@@ -140,8 +140,8 @@
 //! [`assignment::dense_minimum_assignment`] for a cost matrix. Both take rectangular
 //! shapes and forbidden pairs, and their potentials certify the result.
 //! [`assignment::AssignmentWorkspace`] and [`assignment::DenseAssignmentWorkspace`]
-//! repeat the solve without allocating, and solve again from the last result after
-//! costs change:
+//! repeat the solve without allocating, solve again from the last result after costs
+//! change, and give the least cost of an assignment that uses each pair:
 //!
 //! ```
 //! use campion_graph::assignment::{AssignmentOutcome, DenseInstance, dense_minimum_assignment};

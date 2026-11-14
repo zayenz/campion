@@ -1,6 +1,7 @@
 //! Shows that a warm [`AssignmentWorkspace`] or [`DenseAssignmentWorkspace`] allocates
-//! nothing, whether it solves from scratch or again after a change. This binary
-//! installs the counting allocator, so it holds only what needs it.
+//! nothing, whether it solves from scratch or again after a change, or computes
+//! forced-pair costs. This binary installs the counting allocator, so it holds only
+//! what needs it.
 
 use campion_graph::assignment::{
     AssignmentStatus, AssignmentWorkspace, DenseAssignmentWorkspace, DenseInstance, Instance,
@@ -25,9 +26,14 @@ fn costs(count: usize, seed: u64) -> Vec<i64> {
     costs
 }
 
+fn finite_count(costs: &[i64]) -> usize {
+    costs.iter().filter(|&&cost| cost != FORBIDDEN).count()
+}
+
 /// Solves a matrix, then repeats the solve and re-solves after a row change, a
 /// column change, a newly forbidden pair, and a change that makes it infeasible and
-/// back, all while counting allocations.
+/// back, all while counting allocations. Forced-pair costs follow the solve, the
+/// first re-solve and the infeasible one.
 fn assert_dense_reuse_allocates_nothing(rows: u32, columns: u32, seed: u64) {
     let mut costs = costs((rows * columns) as usize, seed);
     let mut saved = costs.clone();
@@ -42,18 +48,26 @@ fn assert_dense_reuse_allocates_nothing(rows: u32, columns: u32, seed: u64) {
         ((0..rows as usize).map(|row| at(row, 0)).collect(), NodeId::new(rows))
     };
     let mut workspace = DenseAssignmentWorkspace::new();
-    workspace.solve(&DenseInstance::new(rows, columns, &costs).unwrap());
+    let instance = DenseInstance::new(rows, columns, &costs).unwrap();
+    workspace.solve(&instance);
+    workspace.compute_forced_costs(&instance);
     let mut statuses = [Optimal; 6];
     let mut searches = 0;
+    let mut finite_counts = [0; 3];
 
     let allocations = allocations_in(|| {
-        statuses[0] = workspace.solve(&DenseInstance::new(rows, columns, &costs).unwrap());
+        let instance = DenseInstance::new(rows, columns, &costs).unwrap();
+        statuses[0] = workspace.solve(&instance);
+        workspace.compute_forced_costs(&instance);
+        finite_counts[0] = finite_count(workspace.forced_costs());
 
         let unchosen = workspace.columns()[1].map_or(0, |column| (column as usize + 1) % columns as usize);
         costs[at(1, unchosen)] = CHEAP;
         let instance = DenseInstance::new(rows, columns, &costs).unwrap();
         statuses[1] = workspace.reoptimise(&instance, &[NodeId::new(1)]).unwrap();
         searches = workspace.searches();
+        workspace.compute_forced_costs(&instance);
+        finite_counts[1] = finite_count(workspace.forced_costs());
 
         costs[at(2, 0)] = CHEAP;
         let instance = DenseInstance::new(rows, columns, &costs).unwrap();
@@ -70,6 +84,8 @@ fn assert_dense_reuse_allocates_nothing(rows: u32, columns: u32, seed: u64) {
         }
         let instance = DenseInstance::new(rows, columns, &costs).unwrap();
         statuses[4] = workspace.reoptimise(&instance, &[]).unwrap();
+        workspace.compute_forced_costs(&instance);
+        finite_counts[2] = finite_count(workspace.forced_costs());
 
         costs.copy_from_slice(&saved);
         let instance = DenseInstance::new(rows, columns, &costs).unwrap();
@@ -79,6 +95,7 @@ fn assert_dense_reuse_allocates_nothing(rows: u32, columns: u32, seed: u64) {
     assert_eq!(allocations, 0);
     assert!(searches > 0);
     assert_eq!(statuses, [Optimal, Optimal, Optimal, Optimal, Infeasible, Optimal]);
+    assert_eq!(finite_counts.map(|count| count > 0), [true, true, false]);
 }
 
 /// Does for a graph what [`assert_dense_reuse_allocates_nothing`] does for a matrix.
@@ -93,12 +110,18 @@ fn assert_sparse_reuse_allocates_nothing(left: u32, right: u32, seed: u64) {
     };
     let edges_of = |node: NodeId| graph.arcs(node).iter().map(|arc| arc.edge());
     let mut workspace = AssignmentWorkspace::new();
-    workspace.solve(&Instance::new(&graph, &sides, &costs).unwrap());
+    let instance = Instance::new(&graph, &sides, &costs).unwrap();
+    workspace.solve(&instance);
+    workspace.compute_forced_costs(&instance);
     let mut statuses = [Optimal; 6];
     let mut searches = 0;
+    let mut finite_counts = [0; 3];
 
     let allocations = allocations_in(|| {
-        statuses[0] = workspace.solve(&Instance::new(&graph, &sides, &costs).unwrap());
+        let instance = Instance::new(&graph, &sides, &costs).unwrap();
+        statuses[0] = workspace.solve(&instance);
+        workspace.compute_forced_costs(&instance);
+        finite_counts[0] = finite_count(workspace.forced_costs());
 
         let is_unchosen = |edge: &EdgeId| workspace.edges().binary_search(edge).is_err();
         let unchosen = edges_of(smaller).find(is_unchosen).unwrap();
@@ -106,6 +129,8 @@ fn assert_sparse_reuse_allocates_nothing(left: u32, right: u32, seed: u64) {
         let instance = Instance::new(&graph, &sides, &costs).unwrap();
         statuses[1] = workspace.reoptimise(&instance, &[smaller]).unwrap();
         searches = workspace.searches();
+        workspace.compute_forced_costs(&instance);
+        finite_counts[1] = finite_count(workspace.forced_costs());
 
         let edge = edges_of(larger).next().unwrap();
         costs[edge.index()] = CHEAP;
@@ -122,6 +147,8 @@ fn assert_sparse_reuse_allocates_nothing(left: u32, right: u32, seed: u64) {
         }
         let instance = Instance::new(&graph, &sides, &costs).unwrap();
         statuses[4] = workspace.reoptimise(&instance, &[]).unwrap();
+        workspace.compute_forced_costs(&instance);
+        finite_counts[2] = finite_count(workspace.forced_costs());
 
         costs.copy_from_slice(&saved);
         let instance = Instance::new(&graph, &sides, &costs).unwrap();
@@ -131,6 +158,7 @@ fn assert_sparse_reuse_allocates_nothing(left: u32, right: u32, seed: u64) {
     assert_eq!(allocations, 0);
     assert!(searches > 0);
     assert_eq!(statuses, [Optimal, Optimal, Optimal, Optimal, Infeasible, Optimal]);
+    assert_eq!(finite_counts.map(|count| count > 0), [true, true, false]);
 }
 
 #[test]

@@ -8,7 +8,8 @@ use std::iter::zip;
 
 use campion_core::Cost;
 
-use super::search::{Choices, Search};
+use super::forced::DetourSearch;
+use super::search::{Choices, Search, refill};
 use super::{Assignment, AssignmentOutcome, DenseAssignment, DenseInstance, IN_RANGE, Instance, Model};
 use crate::spanning::checked_total;
 use crate::{EdgeId, NodeId};
@@ -78,6 +79,9 @@ pub struct AssignmentWorkspace<C> {
     potentials: Vec<C>,
     cost: C,
     violator: Vec<NodeId>,
+    detours: DetourSearch<C>,
+    /// Per edge, its forced cost, or nothing since the last solve or re-solve.
+    forced_costs: Vec<C>,
 }
 
 impl<C: Cost> Default for AssignmentWorkspace<C> {
@@ -89,6 +93,8 @@ impl<C: Cost> Default for AssignmentWorkspace<C> {
             potentials: Vec::new(),
             cost: C::ZERO,
             violator: Vec::new(),
+            detours: DetourSearch::default(),
+            forced_costs: Vec::new(),
         }
     }
 }
@@ -135,6 +141,61 @@ impl<C: Cost> AssignmentWorkspace<C> {
         let rows = changed.iter().filter(is_row).map(position);
         let is_complete = self.search.reoptimise(&choices, columns, rows);
         Ok(self.record_result(instance, is_complete))
+    }
+
+    /// Computes, per edge, the least cost of a complete assignment that uses it, which
+    /// [`forced_costs`](Self::forced_costs) then returns, as
+    /// [Forced-pair costs](super#forced-pair-costs) describes. A self-loop, an
+    /// infinite edge and an edge that no complete assignment can use get infinity, and
+    /// so does every edge after an infeasible result. `instance` must be that of the
+    /// last solve or re-solve. With other sides, this solves it from scratch first.
+    ///
+    /// ```
+    /// use campion_graph::assignment::{AssignmentWorkspace, Instance};
+    /// use campion_graph::{Graph, Sides};
+    ///
+    /// // Edges 0 and 1 join the same pair at different costs.
+    /// let graph = Graph::from_edges(4, &[0, 0, 0, 1], &[2, 2, 3, 3])?;
+    /// let sides = Sides::new(&graph, vec![false, false, true, true])?;
+    /// let costs = [1, 4, 2, 3];
+    /// let instance = Instance::new(&graph, &sides, &costs)?;
+    ///
+    /// let mut workspace = AssignmentWorkspace::new();
+    /// workspace.solve(&instance);
+    /// workspace.compute_forced_costs(&instance);
+    /// // Forcing edge 2 leaves node 1 with no partner.
+    /// assert_eq!(workspace.forced_costs(), [4, 7, i64::MAX, 4]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn compute_forced_costs(&mut self, instance: &Instance<'_, C>) {
+        if !self.partition.is_partition_of(instance) {
+            self.solve(instance);
+        }
+        let Self {
+            search,
+            partition,
+            cost,
+            detours,
+            forced_costs,
+            ..
+        } = self;
+        refill(forced_costs, instance.costs.len(), C::INFINITY);
+        let choices = SparseChoices {
+            instance: *instance,
+            partition,
+        };
+        detours.for_each_column(search, &choices, *cost, |column, forced| {
+            // An edge crosses the sides, so its end on the larger side visits it once.
+            choices.for_each_edge(partition.columns[column], |row, edge, pair_cost| {
+                forced_costs[edge.index()] = forced.forced_cost(row, pair_cost);
+            });
+        });
+    }
+
+    /// Returns, per edge, the cost that [`compute_forced_costs`](Self::compute_forced_costs)
+    /// computed, or nothing if it has not run since the last solve or re-solve.
+    pub fn forced_costs(&self) -> &[C] {
+        &self.forced_costs
     }
 
     /// Returns the chosen edges, in ascending id order, as [`Assignment::edges`]
@@ -209,6 +270,7 @@ impl<C: Cost> AssignmentWorkspace<C> {
         self.edges.clear();
         self.potentials.clear();
         self.violator.clear();
+        self.forced_costs.clear();
         self.cost = C::ZERO;
         if !is_complete {
             let violator = self.search.violator().iter().map(|&row| rows[row as usize]);
@@ -307,6 +369,10 @@ pub struct DenseAssignmentWorkspace<C> {
     transposed: Vec<C>,
     cost: C,
     violator: Vec<NodeId>,
+    detours: DetourSearch<C>,
+    /// The forced cost of each pair in row-major order, or nothing since the last
+    /// solve or re-solve.
+    forced_costs: Vec<C>,
 }
 
 impl<C: Cost> Default for DenseAssignmentWorkspace<C> {
@@ -318,6 +384,8 @@ impl<C: Cost> Default for DenseAssignmentWorkspace<C> {
             transposed: Vec::new(),
             cost: C::ZERO,
             violator: Vec::new(),
+            detours: DetourSearch::default(),
+            forced_costs: Vec::new(),
         }
     }
 }
@@ -371,6 +439,43 @@ impl<C: Cost> DenseAssignmentWorkspace<C> {
             self.search.reoptimise(&choices, matrix_columns, matrix_rows)
         };
         Ok(self.record_result(instance, is_complete))
+    }
+
+    /// Computes, per pair, the least cost of a complete assignment that uses it, which
+    /// [`forced_costs`](Self::forced_costs) then returns, as
+    /// [Forced-pair costs](super#forced-pair-costs) describes. A forbidden pair and a
+    /// pair that no complete assignment can use get infinity, and so does every pair
+    /// after an infeasible result. `instance` must be that of the last solve or
+    /// re-solve. With another shape, this solves it from scratch first.
+    pub fn compute_forced_costs(&mut self, instance: &DenseInstance<'_, C>) {
+        if (instance.rows, instance.columns) != (self.row_count, self.column_count) {
+            self.solve(instance);
+        }
+        let is_tall = self.is_tall();
+        let width = self.column_count as usize;
+        let Self {
+            search,
+            transposed,
+            cost,
+            detours,
+            forced_costs,
+            ..
+        } = self;
+        refill(forced_costs, instance.costs.len(), C::INFINITY);
+        let choices = oriented_choices(instance, transposed);
+        detours.for_each_column(search, &choices, *cost, |column, forced| {
+            choices.for_each_choice_in_column(column, |row, pair_cost| {
+                let (matrix_row, matrix_column) = if is_tall { (column, row) } else { (row, column) };
+                forced_costs[matrix_row * width + matrix_column] = forced.forced_cost(row, pair_cost);
+            });
+        });
+    }
+
+    /// Returns the cost of each pair in row-major order that
+    /// [`compute_forced_costs`](Self::compute_forced_costs) computed, or nothing if it
+    /// has not run since the last solve or re-solve.
+    pub fn forced_costs(&self) -> &[C] {
+        &self.forced_costs
     }
 
     /// Returns, per row, its column, or `None` if it is free, as
@@ -452,6 +557,7 @@ impl<C: Cost> DenseAssignmentWorkspace<C> {
     /// if `is_complete` holds, and returns its status.
     fn record_result(&mut self, instance: &DenseInstance<'_, C>, is_complete: bool) -> AssignmentStatus {
         self.violator.clear();
+        self.forced_costs.clear();
         self.cost = C::ZERO;
         if !is_complete {
             let first = if self.is_tall() { self.row_count } else { 0 };
@@ -577,26 +683,27 @@ struct SparseChoices<'a, C> {
 }
 
 impl<C: Cost> SparseChoices<'_, C> {
-    /// Calls `visit` with the position within its side and the cost of each finite
-    /// edge of `node` other than a self-loop.
-    fn for_each_neighbour(&self, node: NodeId, mut visit: impl FnMut(usize, C)) {
+    /// Calls `visit` with the neighbour's position within its side, the edge and the
+    /// cost of each finite edge of `node` other than a self-loop.
+    fn for_each_edge(&self, node: NodeId, mut visit: impl FnMut(usize, EdgeId, C)) {
         let Instance { graph, costs, .. } = self.instance;
         for &arc in graph.arcs(node) {
-            let (head, cost) = (graph.head(arc), costs[arc.edge().index()]);
+            let (head, edge) = (graph.head(arc), arc.edge());
+            let cost = costs[edge.index()];
             if head != node && !cost.is_infinite() {
-                visit(self.partition.positions[head.index()] as usize, cost);
+                visit(self.partition.positions[head.index()] as usize, edge, cost);
             }
         }
     }
 }
 
 impl<C: Cost> Choices<C> for SparseChoices<'_, C> {
-    fn for_each_choice(&self, row: usize, visit: impl FnMut(usize, C)) {
-        self.for_each_neighbour(self.partition.rows[row], visit);
+    fn for_each_choice(&self, row: usize, mut visit: impl FnMut(usize, C)) {
+        self.for_each_edge(self.partition.rows[row], |column, _, cost| visit(column, cost));
     }
 
-    fn for_each_choice_in_column(&self, column: usize, visit: impl FnMut(usize, C)) {
-        self.for_each_neighbour(self.partition.columns[column], visit);
+    fn for_each_choice_in_column(&self, column: usize, mut visit: impl FnMut(usize, C)) {
+        self.for_each_edge(self.partition.columns[column], |row, _, cost| visit(row, cost));
     }
 
     fn cheapest_cost(&self, row: usize, column: usize) -> Option<C> {

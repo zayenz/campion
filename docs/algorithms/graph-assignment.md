@@ -39,6 +39,17 @@ solve from scratch, with potentials that `check_potentials` accepts, and its ran
 the one below with M taken over every instance since the last solve from scratch. The
 `assignment` module documentation gives the full contract.
 
+Their `compute_forced_costs` gives, from an optimal result, the forced cost of every
+pair: the least cost of a complete assignment that uses it. `forced_costs` returns a
+row-major matrix for dense input and a cost per edge for sparse input, so unequal-cost
+parallel edges get their own costs. On rectangular input, forcing applies to pairs of
+the smaller side. A self-loop, a forbidden pair and a pair whose forcing leaves no
+complete assignment cost infinity, and after an infeasible result every pair does. One
+Dijkstra per row on reduced costs from the optimal potentials, plus one for the free
+columns, gives every cost in O(r²c) time on a matrix and O(r(m + r²)) on a graph, with
+no allocation once warm. The instance must be that of the last solve or re-solve, and
+a solve or re-solve empties the result. The costs need no more range than the solve.
+
 The algorithm runs one shortest augmenting path search per node of the smaller side,
 on reduced costs, with no initialisation phase. Each search keeps a list of the
 columns it has reached, so both forms share one loop. For r nodes on the smaller side

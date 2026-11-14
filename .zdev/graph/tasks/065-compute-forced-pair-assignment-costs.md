@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-065"
 key = "forced-pair-costs"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -21,11 +21,22 @@ A2 in the [roadmap note](../../_notes/roadmap-2026-11.md), section 2, and "Assig
 
 ## Done when
 
-- [ ] Every forced-pair cost equals a forced assignment solved from scratch, with the pair fixed and its row and column removed, on generated dense and sparse, square and rectangular instances, and agrees with brute force on small ones.
-- [ ] Forbidden pairs and pairs whose forcing leaves no complete assignment report infinity.
-- [ ] Once warm, computing every forced-pair cost allocates nothing, shown by a test with a counting allocator.
-- [ ] A sparse instance with unequal-cost parallel edges gives each edge its own forced cost.
+- [x] Every forced-pair cost equals a forced assignment solved from scratch, with the pair fixed and its row and column removed, on generated dense and sparse, square and rectangular instances, and agrees with brute force on small ones.
+- [x] Forbidden pairs and pairs whose forcing leaves no complete assignment report infinity.
+- [x] Once warm, computing every forced-pair cost allocates nothing, shown by a test with a counting allocator.
+- [x] A sparse instance with unequal-cost parallel edges gives each edge its own forced cost.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Forced-assignment costs for every edge after a warm solve, computed by an allocation-free detour search in a new forced module; forbidden and stranding pairs give infinity, parallel edges get their own costs
+
+Validation:
+
+- cargo fmt --check passed
+- cargo clippy -D warnings passed
+- cargo test --workspace --locked passed, including forced-cost property, infeasibility, parallel-edge and allocation tests
+- cargo doc with RUSTDOCFLAGS=-D warnings passed
