@@ -240,3 +240,10 @@ family = "clustering"
 module = "campion_clustering::lloyd"
 maturity = "experimental"
 source = "Lloyd, Least squares quantization in PCM, 1982; seeding by k-means++ from Arthur and Vassilvitskii, k-means++: the advantages of careful seeding, 2007, and greedy k-means++ as in scikit-learn"
+
+[[algorithm]]
+id = "clustering.hamerly"
+family = "clustering"
+module = "campion_clustering::hamerly"
+maturity = "experimental"
+source = "Hamerly, Making k-means even faster, SDM 2010, with bounds widened for rounding so that it gives Lloyd's iterates exactly"

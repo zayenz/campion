@@ -2088,6 +2088,16 @@ mod tests {
     }
 
     #[test]
+    fn the_hamerly_manifest_holds_checked_results() {
+        let lloyd_agrees = |entry: &Entry, points: &Points<f64>, cost: f64| {
+            let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
+            let report = lloyd.solve(points, Limits::default()).unwrap();
+            assert_eq!(report.outcome.solution().unwrap().cost(), cost, "{}", entry.name);
+        };
+        assert_clustering_manifest_holds("clustering-hamerly", crate::hamerly_adapter, lloyd_agrees);
+    }
+
+    #[test]
     fn the_kmeans_brute_force_manifest_holds_checked_results() {
         let lloyd_is_never_below = |entry: &Entry, points: &Points<f64>, optimum: f64| {
             let lloyd = crate::lloyd_adapter(&entry.options).unwrap();

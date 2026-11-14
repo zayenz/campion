@@ -18,6 +18,9 @@ point to the mean of its cluster. Lloyd's algorithm finds a local optimum of it,
 necessarily the global one, so it reports the result as feasible. Points may have `f32`
 or `f64` coordinates. Sums and the reported SSE are always `f64`.
 
+[Hamerly's algorithm](clustering-hamerly.md) gives the same iterates with fewer distance
+computations.
+
 `lloyd::Options` holds the seeding, its seed and the iteration cap. The default is greedy
 k-means++ with seed 0 and at most 300 iterations, as in scikit-learn. A seed gives the
 same result on every platform and in every release.

@@ -15,7 +15,9 @@ pub(crate) const CHUNK_POINTS: usize = 1024;
 
 /// What an assignment step found.
 pub(crate) struct Pass<T> {
-    /// Each point's squared distance to the centroid of its new label.
+    /// Each point's squared distance to the centroid of its new label, which
+    /// [`repair_empty`] reads. A step may leave it empty when every cluster has a member,
+    /// since repair then reads none.
     pub(crate) distances: Vec<T>,
     /// The cluster sums of the new labels.
     pub(crate) sums: ClusterSums,
@@ -173,23 +175,49 @@ pub(crate) fn squared_distance<T: Coordinate>(first: &[T], second: &[T]) -> T {
     })
 }
 
-struct Nearest<T> {
-    label: usize,
-    distance: T,
+/// Each point's squared distance to the centroid of its label, as [`Pass::distances`]
+/// holds them.
+pub(crate) fn label_distances<T: Coordinate>(points: PointsView<'_, T>, centroids: &[T], labels: &[usize]) -> Vec<T> {
+    let dimension = points.dimension();
+    zip(points.coordinates().chunks_exact(dimension), labels)
+        .map(|(point, &label)| squared_distance(point, &centroids[label * dimension..(label + 1) * dimension]))
+        .collect()
 }
 
-/// Returns the nearest centroid to `point`, with the tie rule of [`assign`].
-fn nearest_centroid<T: Coordinate>(point: &[T], centroids: &[T], current: usize) -> Nearest<T> {
+/// The nearest centroid to a point, and how near the others come.
+pub(crate) struct Nearest<T> {
+    /// The label of the nearest centroid.
+    pub(crate) label: usize,
+    /// The squared distance to that centroid.
+    pub(crate) distance: T,
+    /// The least squared distance to any other centroid, or `None` if there is no other.
+    pub(crate) runner_up: Option<T>,
+}
+
+/// Returns the nearest centroid to `point`, with the tie rule of [`assign`], after
+/// computing exactly one squared distance per centroid.
+pub(crate) fn nearest_centroid<T: Coordinate>(point: &[T], centroids: &[T], current: usize) -> Nearest<T> {
     let dimension = point.len();
-    let centroid = |label: usize| &centroids[label * dimension..(label + 1) * dimension];
     let mut nearest = Nearest {
         label: current,
-        distance: squared_distance(point, centroid(current)),
+        distance: squared_distance(point, &centroids[current * dimension..(current + 1) * dimension]),
+        runner_up: None,
     };
     for (label, centroid) in centroids.chunks_exact(dimension).enumerate() {
+        if label == current {
+            continue;
+        }
         let distance = squared_distance(point, centroid);
-        if distance < nearest.distance {
-            nearest = Nearest { label, distance };
+        let displaced = if distance < nearest.distance {
+            let displaced = nearest.distance;
+            nearest.label = label;
+            nearest.distance = distance;
+            displaced
+        } else {
+            distance
+        };
+        if nearest.runner_up.is_none_or(|runner_up| displaced < runner_up) {
+            nearest.runner_up = Some(displaced);
         }
     }
     nearest

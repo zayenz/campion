@@ -16,7 +16,7 @@ use campion_clique::runner::{
 };
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce as KMeansBruteForce, KMeansCertificate, Lloyd};
+use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeansCertificate, Lloyd};
 use campion_core::{Limits, Status};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::degree::{self, AssortativityError};
@@ -664,21 +664,22 @@ struct KMeansArgs {
     #[arg(short = 'k', long)]
     clusters: NonZeroUsize,
 
-    /// The algorithm to run. Lloyd finds a local optimum. Brute force tries every
-    /// partition and proves the optimum, so it takes at most 12 points
+    /// The algorithm to run. Lloyd finds a local optimum. Hamerly finds the same one
+    /// with fewer distance computations. Brute force tries every partition and proves
+    /// the optimum, so it takes at most 12 points
     #[arg(long, value_enum, default_value_t = KMeansAlgorithm::Lloyd)]
     algorithm: KMeansAlgorithm,
 
-    /// The seed of Lloyd's seeding, by default 0
+    /// The seed of the seeding of Lloyd or Hamerly, by default 0
     #[arg(long)]
     seed: Option<u64>,
 
-    /// How Lloyd chooses its initial centres: `uniform`, `k-means++` or
+    /// How Lloyd or Hamerly chooses its initial centres: `uniform`, `k-means++` or
     /// `greedy-k-means++`, which is the default
     #[arg(long, value_name = "NAME")]
     seeding: Option<Seeding>,
 
-    /// The most iterations Lloyd runs, by default 300
+    /// The most iterations Lloyd or Hamerly runs, by default 300
     #[arg(long, value_name = "COUNT")]
     max_iterations: Option<NonZeroU32>,
 
@@ -694,6 +695,7 @@ struct KMeansArgs {
 #[derive(Clone, Copy, ValueEnum)]
 enum KMeansAlgorithm {
     Lloyd,
+    Hamerly,
     BruteForce,
 }
 
@@ -991,23 +993,24 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
         ..Limits::default()
     };
     let clusters = args.clusters.get();
+    let defaults = lloyd::Options::default();
+    let options = lloyd::Options {
+        seeding: args.seeding.unwrap_or(defaults.seeding),
+        seed: args.seed.unwrap_or(defaults.seed),
+        max_iterations: args.max_iterations.or(defaults.max_iterations),
+    };
     match args.algorithm {
-        KMeansAlgorithm::Lloyd => {
-            let defaults = lloyd::Options::default();
-            let options = lloyd::Options {
-                seeding: args.seeding.unwrap_or(defaults.seeding),
-                seed: args.seed.unwrap_or(defaults.seed),
-                max_iterations: args.max_iterations.or(defaults.max_iterations),
-            };
-            solve_with_limits(&Lloyd { clusters, options }, &args.instance, limits, args.json)
+        KMeansAlgorithm::Lloyd => solve_with_limits(&Lloyd { clusters, options }, &args.instance, limits, args.json),
+        KMeansAlgorithm::Hamerly => {
+            solve_with_limits(&Hamerly { clusters, options }, &args.instance, limits, args.json)
         }
         KMeansAlgorithm::BruteForce => {
-            let has_lloyd_option = args.seed.is_some() || args.seeding.is_some() || args.max_iterations.is_some();
-            if has_lloyd_option {
+            let has_iteration_option = args.seed.is_some() || args.seeding.is_some() || args.max_iterations.is_some();
+            if has_iteration_option {
                 Cli::command()
                     .error(
                         ErrorKind::ArgumentConflict,
-                        "--seed, --seeding and --max-iterations apply only to lloyd",
+                        "--seed, --seeding and --max-iterations apply only to lloyd and hamerly",
                     )
                     .exit();
             }

@@ -22,7 +22,7 @@ use std::process::ExitCode;
 
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce as KMeansBruteForce, Lloyd};
+use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, Lloyd};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
@@ -154,6 +154,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
         "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, out),
+        "clustering.hamerly" => run_entries(hamerly_adapter, &manifest, &cache, out),
         "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
@@ -221,34 +222,46 @@ fn run_fixed<A: Adapter + Clone>(
     run_entries(build, manifest, cache, out)
 }
 
-/// Builds the `clustering.lloyd` adapter of an entry from its options: `k`, the number
-/// of clusters, and optionally `seed`, `seeding` by its name, and `max_iterations`. An
-/// option left out takes the value of [`lloyd::Options::default`], as on the command
-/// line.
+/// Builds the `clustering.lloyd` adapter of an entry from its options, as
+/// [`iteration_options`] reads them.
 fn lloyd_adapter(options: &Options) -> Result<Lloyd, String> {
+    let (clusters, options) = iteration_options(options)?;
+    Ok(Lloyd { clusters, options })
+}
+
+/// Builds the `clustering.hamerly` adapter of an entry from its options, as
+/// [`iteration_options`] reads them.
+fn hamerly_adapter(options: &Options) -> Result<Hamerly, String> {
+    let (clusters, options) = iteration_options(options)?;
+    Ok(Hamerly { clusters, options })
+}
+
+/// Reads the options of Lloyd's iterations, which Hamerly shares: `k`, the number of
+/// clusters, and optionally `seed`, `seeding` by its name, and `max_iterations`. An
+/// option left out takes the value of [`lloyd::Options::default`], as on the command
+/// line. Returns the number of clusters and the solver's options.
+fn iteration_options(options: &Options) -> Result<(usize, lloyd::Options), String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct LloydOptions {
+    struct IterationOptions {
         k: NonZeroUsize,
         seed: Option<u64>,
         seeding: Option<String>,
         max_iterations: Option<NonZeroU32>,
     }
 
-    let parsed: LloydOptions = options.parse()?;
+    let parsed: IterationOptions = options.parse()?;
     let defaults = lloyd::Options::default();
     let seeding = match parsed.seeding {
         Some(name) => name.parse::<Seeding>().map_err(|error| error.to_string())?,
         None => defaults.seeding,
     };
-    Ok(Lloyd {
-        clusters: parsed.k.get(),
-        options: lloyd::Options {
-            seeding,
-            seed: parsed.seed.unwrap_or(defaults.seed),
-            max_iterations: parsed.max_iterations.or(defaults.max_iterations),
-        },
-    })
+    let options = lloyd::Options {
+        seeding,
+        seed: parsed.seed.unwrap_or(defaults.seed),
+        max_iterations: parsed.max_iterations.or(defaults.max_iterations),
+    };
+    Ok((parsed.k.get(), options))
 }
 
 /// Builds the `clustering.brute_force` adapter of an entry from its one option, `k`,

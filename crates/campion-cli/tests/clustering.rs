@@ -71,6 +71,22 @@ fn the_json_record_holds_labels_that_pass_the_checker() {
 }
 
 #[test]
+fn hamerly_prints_what_lloyd_prints() {
+    let lloyd = kmeans(&two_pairs(), &["-k", "2", "--seed", "1", "--json"]);
+    let hamerly = kmeans(
+        &two_pairs(),
+        &["-k", "2", "--seed", "1", "--algorithm", "hamerly", "--json"],
+    );
+
+    assert_eq!(hamerly.status.code(), Some(0));
+    let lloyd: Value = serde_json::from_slice(&lloyd.stdout).unwrap();
+    let hamerly: Value = serde_json::from_slice(&hamerly.stdout).unwrap();
+    assert_eq!(hamerly["solver"]["id"], "clustering.hamerly");
+    assert_eq!(hamerly["solver"]["configuration"], lloyd["solver"]["configuration"]);
+    assert_eq!(hamerly["solution"], lloyd["solution"]);
+}
+
+#[test]
 fn brute_force_proves_the_clustering_optimal() {
     let output = kmeans(&two_pairs(), &["-k", "2", "--algorithm", "brute-force", "--json"]);
 

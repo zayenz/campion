@@ -25,7 +25,8 @@
 //! - [`points`] holds the point sets and their validation.
 //! - [`kmeans`] holds the k-means instance, its result, the seeding methods and the
 //!   checker.
-//! - [`lloyd`] holds Lloyd's algorithm.
+//! - [`lloyd`] holds Lloyd's algorithm, and [`hamerly`] Hamerly's acceleration of it,
+//!   which gives the same iterates with fewer distance computations.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
 //! - [`formats`] reads and writes points and labels as text.
 //! - `generators` holds seeded point generators, behind the `generators` feature, and
@@ -39,6 +40,7 @@ pub mod brute_force;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod hamerly;
 pub mod kmeans;
 pub mod lloyd;
 pub mod points;

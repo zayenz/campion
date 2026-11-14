@@ -4,21 +4,21 @@
 
 - Total: 20
 - Ready: 4
-- Blocked: 13
-- Done: 3
+- Blocked: 12
+- Done: 4
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
 | [clustering-001](tasks/001-add-campion-clustering-with-lloyd-s-k-means.md) | Add campion-clustering with Lloyd's k-means | done | — |
 | [clustering-002](tasks/002-carry-per-entry-options-and-float-costs-through-the-runner-a.md) | Carry per-entry options and float costs through the runner and bench | done | — |
 | [clustering-003](tasks/003-run-lloyd-and-the-oracle-from-the-command-line-and-from-mani.md) | Run Lloyd and the oracle from the command line and from manifests | done | clustering-001, clustering-002 |
-| [clustering-004](tasks/004-add-hamerly-s-accelerated-k-means.md) | Add Hamerly's accelerated k-means | ready | clustering-003 |
+| [clustering-004](tasks/004-add-hamerly-s-accelerated-k-means.md) | Add Hamerly's accelerated k-means | done | clustering-003 |
 | [clustering-005](tasks/005-add-exact-one-dimensional-k-means.md) | Add exact one-dimensional k-means | ready | clustering-003 |
 | [clustering-006](tasks/006-add-sculley-s-mini-batch-k-means.md) | Add Sculley's mini-batch k-means | ready | clustering-003 |
 | [clustering-007](tasks/007-assign-points-in-parallel-behind-a-feature.md) | Assign points in parallel behind a feature | blocked | clustering-004, clustering-006 |
 | [clustering-008](tasks/008-add-e-means-as-an-experimental-algorithm.md) | Add e-means as an experimental algorithm | blocked | clustering-007 |
 | [clustering-009](tasks/009-read-fvecs-bvecs-and-fbin-point-files.md) | Read fvecs, bvecs and fbin point files | ready | clustering-003 |
-| [clustering-010](tasks/010-add-fr-nti-benchmark-manifests-for-k-means.md) | Add Fränti benchmark manifests for k-means | blocked | clustering-004 |
+| [clustering-010](tasks/010-add-fr-nti-benchmark-manifests-for-k-means.md) | Add Fränti benchmark manifests for k-means | ready | clustering-004 |
 | [clustering-011](tasks/011-measure-e-means-against-lloyd-mini-batch-and-faiss.md) | Measure e-means against Lloyd, mini-batch and Faiss | blocked | clustering-008, clustering-009 |
 | [clustering-012](tasks/012-add-dissimilarity-matrices-and-or-library-p-median-input.md) | Add dissimilarity matrices and OR-Library p-median input | blocked | clustering-003, clustering-007 |
 | [clustering-013](tasks/013-add-fasterpam-k-medoids.md) | Add FasterPAM k-medoids | blocked | clustering-012 |

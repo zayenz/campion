@@ -32,15 +32,16 @@
 //! - Centroids are the clusters' means, summed in `f64` and rounded to the coordinate
 //!   type.
 
+use std::mem;
 use std::num::NonZeroU32;
 use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 
-use crate::kmeans::kernel::{self, ClusterSums};
+use crate::kmeans::kernel::{self, ClusterSums, Pass};
 use crate::kmeans::seeding::{Seeding, initial_centres};
 use crate::kmeans::{Clustering, Instance, NumericRangeError, partition_sse};
-use crate::points::Coordinate;
+use crate::points::{Coordinate, PointsView};
 
 /// The configuration of [`solve`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +83,65 @@ pub fn solve<T: Coordinate>(
     options: Options,
     limits: Limits,
 ) -> Result<Report<f64, Clustering<T>>, NumericRangeError> {
+    iterate(instance, options, limits, &mut FullScan::default())
+}
+
+/// The assignment step of an iteration, which [`iterate`] runs.
+///
+/// Every step must move the points exactly as [`kernel::assign`] does, so that each
+/// gives Lloyd's iterates.
+pub(crate) trait AssignmentStep<T> {
+    /// Moves each point in `labels` to its nearest centroid by the rule of
+    /// [`kernel::assign`], and returns what it found.
+    fn assign(
+        &mut self,
+        points: PointsView<'_, T>,
+        centroids: &[T],
+        labels: &mut [usize],
+    ) -> Result<Pass<T>, NumericRangeError>;
+
+    /// Learns that the centroids moved from `previous` to `current`, with each point
+    /// labelled as in `labels`. `was_repaired` tells whether the empty-cluster repair
+    /// moved points after the last [`assign`](Self::assign).
+    fn centroids_moved(&mut self, labels: &[usize], previous: &[T], current: &[T], was_repaired: bool);
+
+    /// Returns how many point-centroid distances the step has computed.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests compare the counts"))]
+    fn distance_count(&self) -> u64;
+}
+
+/// Lloyd's own assignment step, which compares each point with every centroid.
+#[derive(Debug, Default)]
+pub(crate) struct FullScan {
+    distance_count: u64,
+}
+
+impl<T: Coordinate> AssignmentStep<T> for FullScan {
+    fn assign(
+        &mut self,
+        points: PointsView<'_, T>,
+        centroids: &[T],
+        labels: &mut [usize],
+    ) -> Result<Pass<T>, NumericRangeError> {
+        self.distance_count += (labels.len() * (centroids.len() / points.dimension())) as u64;
+        kernel::assign(points, centroids, labels)
+    }
+
+    fn centroids_moved(&mut self, _labels: &[usize], _previous: &[T], _current: &[T], _was_repaired: bool) {}
+
+    fn distance_count(&self) -> u64 {
+        self.distance_count
+    }
+}
+
+/// Runs Lloyd's iterations on `instance` with `step` as the assignment step, under the
+/// rules, options and limits of [`solve`].
+pub(crate) fn iterate<T: Coordinate>(
+    instance: &Instance<'_, T>,
+    options: Options,
+    limits: Limits,
+    step: &mut impl AssignmentStep<T>,
+) -> Result<Report<f64, Clustering<T>>, NumericRangeError> {
     let start = Instant::now();
     let points = instance.points();
     let centres = initial_centres(instance, options.seeding, options.seed)?;
@@ -93,7 +153,7 @@ pub fn solve<T: Coordinate>(
     let mut labels = vec![0; points.point_count()];
     let mut statistics = Statistics::default();
     loop {
-        let pass = kernel::assign(points, &centroids, &mut labels)?;
+        let pass = step.assign(points, &centroids, &mut labels)?;
         let was_repaired = kernel::repair_empty(&mut labels, &pass.distances, pass.sums.sizes());
         // The seeds are not the means of the first labels, so the first step never
         // converges.
@@ -106,7 +166,8 @@ pub fn solve<T: Coordinate>(
         } else {
             pass.sums
         };
-        centroids = sums.means()?;
+        let previous = mem::replace(&mut centroids, sums.means()?);
+        step.centroids_moved(&labels, &previous, &centroids, was_repaired);
         statistics.nodes += 1;
         statistics.elapsed = start.elapsed();
         let is_capped = options

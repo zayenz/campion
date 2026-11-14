@@ -13,17 +13,18 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
-//! [`Lloyd`] runs [`lloyd::solve`] and [`BruteForce`] runs the oracle,
-//! [`brute_force::solve`]. Both read a [points file](crate::formats), whatever the file's
-//! extension, as `f64` points; instances use `.points`. The number of clusters is not
-//! part of the file, so each adapter holds it, and the record's solver configuration
-//! shows it as `clusters`. Lloyd's configuration also holds its `seeding`, by its
-//! [name](crate::kmeans::seeding), and its `max_iterations`, or `none` for no cap, and
-//! the record's seed is its seed.
+//! [`Lloyd`] runs [`lloyd::solve`], [`Hamerly`] runs [`hamerly::solve`] and
+//! [`BruteForce`] runs the oracle, [`brute_force::solve`]. Each reads a
+//! [points file](crate::formats), whatever the file's extension, as `f64` points;
+//! instances use `.points`. The number of clusters is not part of the file, so each
+//! adapter holds it, and the record's solver configuration shows it as `clusters`. The
+//! configurations of Lloyd and Hamerly also hold their `seeding`, by its
+//! [name](crate::kmeans::seeding), and their `max_iterations`, or `none` for no cap, and
+//! the record's seed is their seed.
 //!
 //! The certificate is a [`KMeansCertificate`]: each point's label, counted from zero,
 //! and the centroids. The cost is the partition SSE, which the
-//! [checker](crate::kmeans) recomputes from the labels. Both adapters honour
+//! [checker](crate::kmeans) recomputes from the labels. Every adapter honours
 //! `Limits.time`, and brute force `Limits.nodes` as well, as their solvers describe.
 //! More clusters than points, more points than brute force takes, or arithmetic out of
 //! range is an error, which the runner reports as a failed solve.
@@ -37,7 +38,7 @@ use serde::Serialize;
 use crate::formats;
 use crate::kmeans::{Clustering, Instance};
 use crate::points::Points;
-use crate::{brute_force, lloyd};
+use crate::{brute_force, hamerly, lloyd};
 
 /// A k-means result as a run record holds it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -78,19 +79,7 @@ impl Adapter for Lloyd {
     type Assignment = KMeansCertificate;
 
     fn solver(&self) -> SolverInfo {
-        let max_iterations = match self.options.max_iterations {
-            Some(cap) => cap.to_string(),
-            None => "none".to_owned(),
-        };
-        SolverInfo {
-            id: "clustering.lloyd".to_owned(),
-            configuration: BTreeMap::from([
-                ("clusters".to_owned(), self.clusters.to_string()),
-                ("seeding".to_owned(), self.options.seeding.to_string()),
-                ("max_iterations".to_owned(), max_iterations),
-            ]),
-            seed: Some(self.options.seed),
-        }
+        iterative_solver("clustering.lloyd", self.clusters, self.options)
     }
 
     fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
@@ -105,6 +94,57 @@ impl Adapter for Lloyd {
         let instance = Instance::new(points.view(), self.clusters)?;
         let report = lloyd::solve(&instance, self.options, limits)?;
         Ok(with_certificate(report, points.view().dimension()))
+    }
+}
+
+/// Runs [`hamerly::solve`] on a points file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hamerly {
+    /// The number of clusters, k.
+    pub clusters: usize,
+    /// The seeding, seed and iteration cap.
+    pub options: hamerly::Options,
+}
+
+impl Adapter for Hamerly {
+    type Instance = Points<f64>;
+    type Cost = f64;
+    type Assignment = KMeansCertificate;
+
+    fn solver(&self) -> SolverInfo {
+        iterative_solver("clustering.hamerly", self.clusters, self.options)
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
+        Ok(formats::read_points(bytes)?)
+    }
+
+    fn digits(&self, _points: &Points<f64>) -> u32 {
+        0
+    }
+
+    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        let instance = Instance::new(points.view(), self.clusters)?;
+        let report = hamerly::solve(&instance, self.options, limits)?;
+        Ok(with_certificate(report, points.view().dimension()))
+    }
+}
+
+/// Describes the solver `id`, which iterates as Lloyd does, for `clusters` clusters
+/// and `options`.
+fn iterative_solver(id: &str, clusters: usize, options: lloyd::Options) -> SolverInfo {
+    let max_iterations = match options.max_iterations {
+        Some(cap) => cap.to_string(),
+        None => "none".to_owned(),
+    };
+    SolverInfo {
+        id: id.to_owned(),
+        configuration: BTreeMap::from([
+            ("clusters".to_owned(), clusters.to_string()),
+            ("seeding".to_owned(), options.seeding.to_string()),
+            ("max_iterations".to_owned(), max_iterations),
+        ]),
+        seed: Some(options.seed),
     }
 }
 

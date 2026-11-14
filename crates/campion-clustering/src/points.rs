@@ -41,6 +41,14 @@ pub trait Coordinate:
     /// Zero, where a sum of distance terms starts.
     const ZERO: Self;
 
+    /// The difference between 1 and the next larger coordinate, which bounds the
+    /// relative rounding error of one operation.
+    const EPSILON: Self;
+
+    /// The smallest positive normal coordinate, below which rounding error is absolute
+    /// rather than relative.
+    const MIN_POSITIVE: Self;
+
     /// Converts this coordinate to `f64`, which is exact.
     fn to_f64(self) -> f64;
 
@@ -53,6 +61,8 @@ pub trait Coordinate:
 
 impl Coordinate for f32 {
     const ZERO: Self = 0.0;
+    const EPSILON: Self = f32::EPSILON;
+    const MIN_POSITIVE: Self = f32::MIN_POSITIVE;
 
     fn to_f64(self) -> f64 {
         f64::from(self)
@@ -69,6 +79,8 @@ impl Coordinate for f32 {
 
 impl Coordinate for f64 {
     const ZERO: Self = 0.0;
+    const EPSILON: Self = f64::EPSILON;
+    const MIN_POSITIVE: Self = f64::MIN_POSITIVE;
 
     fn to_f64(self) -> f64 {
         self

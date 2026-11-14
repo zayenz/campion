@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce, KMeansCertificate, Lloyd};
+use campion_clustering::runner::{BruteForce, Hamerly, KMeansCertificate, Lloyd};
 use campion_core::{Limits, Status};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -65,6 +65,24 @@ fn lloyd_finds_the_best_clustering_and_records_its_options() {
     let mut centroids = solution.certificate.centroids;
     centroids.sort_by(|a, b| a.partial_cmp(b).unwrap());
     assert_eq!(centroids, [[0.0, 0.5], [10.0, 10.5]]);
+}
+
+#[test]
+fn hamerly_records_its_id_and_lloyds_result() {
+    let options = lloyd::Options {
+        seed: 1,
+        ..lloyd::Options::default()
+    };
+    let lloyd = run(&Lloyd { clusters: 2, options }, &two_pairs(), Limits::default()).unwrap();
+    let hamerly = Hamerly { clusters: 2, options };
+
+    let record = run(&hamerly, &two_pairs(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "clustering.hamerly");
+    assert_eq!(record.solver.configuration, lloyd.solver.configuration);
+    assert_eq!(record.solver.seed, Some(1));
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.solution, lloyd.solution);
 }
 
 #[test]
