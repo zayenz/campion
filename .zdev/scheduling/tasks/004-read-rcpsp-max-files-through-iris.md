@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-004"
 key = "rcpsp-max-format"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,10 +21,19 @@ Read "Formats" and "Fetch-only sources" in the brief and "Model semantics (2026-
 
 ## Done when
 
-- [ ] A hand-made `.sch` fixture reads into the model, with its activities, durations, demands and capacities.
-- [ ] Tests assert the lag mapping: each positive lag is a precedence (i, j, l), and each negative lag, a maximum lag, becomes a precedence with a negative weight.
-- [ ] A malformed file gives a typed error that names the line, and a file the builder refuses gives the builder's error.
+- [x] A hand-made `.sch` fixture reads into the model, with its activities, durations, demands and capacities.
+- [x] Tests assert the lag mapping: each positive lag is a precedence (i, j, l), and each negative lag, a maximum lag, becomes a precedence with a negative weight.
+- [x] A malformed file gives a typed error that names the line, and a file the builder refuses gives the builder's error.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Read RCPSP/max (ProGen/max .sch) files through iris into the project model: positive lags become precedences and maximum lags become negative-lag precedences in the swapped direction; malformed files give typed Layout errors with the line, and builder refusals report the record's line.
+
+Validation:
+
+- just rust passed (fmt --check, clippy -D warnings, workspace tests including doctests, rustdoc -D warnings)
+- Independent verification against snapshot W7b9a9f18210db122 passed

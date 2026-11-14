@@ -1,0 +1,41 @@
+# The layout of RCPSP/max instances as ProGen/max writes them (`.sch` files).
+# campion-project-scheduling hands the values to its project builder, which
+# refuses negative durations, capacities and demands, demands above a capacity,
+# self-precedences, and times too large to add up.
+#
+# The header gives the number of real activities and of renewable,
+# non-renewable and doubly constrained resources; only renewable resources
+# occur. The real activities lie between a dummy source, 0, and a dummy sink,
+# so there are two more activity records than real activities. Each activity
+# has a precedence record, listing its successors and then one bracketed lag
+# per successor, and later a resource record with its duration and one demand
+# per resource. The capacities come last.
+format rcpsp-max
+
+line "{real_count:0..2147483645} {resource_count:0..2147483647} 0 0"
+let activity_count = real_count + 2
+
+# Splits the bracketed lags, such as `[-5]`, into three tokens.
+tokens "[]"
+
+# Every activity has exactly one mode.
+repeat activity_count {
+  index 0
+  expect "1"
+  successor_count: 0..<activity_count
+  successor[successor_count]: 0..<activity_count
+  repeat successor_count {
+    expect "["
+    lag: int
+    expect "]"
+  }
+}
+
+repeat activity_count {
+  index 0
+  expect "1"
+  duration: int
+  demand[resource_count]: int
+}
+
+capacity[resource_count]: int

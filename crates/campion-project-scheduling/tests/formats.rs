@@ -1,9 +1,11 @@
-use campion_project_scheduling::formats::project;
+use std::path::Path;
+
 use campion_project_scheduling::formats::{ReadError, ReadErrorKind};
+use campion_project_scheduling::formats::{project, rcpsp_max};
 use campion_project_scheduling::generators::{
     MaximumLags, Network, ResourceConstrained, maximum_lags, precedence_only, resource_constrained,
 };
-use campion_project_scheduling::{ActivityId, BuildError, Project, ResourceId};
+use campion_project_scheduling::{ActivityId, BuildError, Precedence, Project, ResourceId};
 
 const NETWORK: Network = Network {
     activities: 10,
@@ -124,4 +126,123 @@ fn a_project_too_large_to_add_up_has_no_line() {
             kind: ReadErrorKind::Build(BuildError::TimeRange),
         }
     );
+}
+
+fn read_fixture(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+    std::fs::read(path).unwrap()
+}
+
+fn precedence(from: usize, to: usize, lag: i64) -> Precedence {
+    Precedence {
+        from: ActivityId::new(from),
+        to: ActivityId::new(to),
+        lag,
+    }
+}
+
+#[test]
+fn an_rcpsp_max_file_reads_its_activities_and_resources() {
+    let read = rcpsp_max::read(&read_fixture("small.sch")).unwrap();
+
+    let activities = (0..read.activity_count()).map(ActivityId::new);
+    let durations: Vec<_> = activities.clone().map(|activity| read.duration(activity)).collect();
+    assert_eq!(durations, [0, 5, 2, 3, 0]);
+    let resources = [ResourceId::new(0), ResourceId::new(1)];
+    assert_eq!(read.resource_count(), 2);
+    assert_eq!(resources.map(|resource| read.capacity(resource)), [3, 4]);
+    let demands: Vec<_> = activities
+        .map(|activity| resources.map(|resource| read.demand(activity, resource)))
+        .collect();
+    assert_eq!(demands, [[0, 0], [2, 1], [1, 4], [3, 0], [0, 0]]);
+    assert_eq!(read.deadline(), None);
+}
+
+#[test]
+fn rcpsp_max_lags_become_precedences_of_either_sign() {
+    let read = rcpsp_max::read(&read_fixture("small.sch")).unwrap();
+
+    // The lag -6 from 2 to 1 is a maximum lag of 6 from 1 to 2.
+    let expected = [
+        precedence(0, 1, 0),
+        precedence(0, 2, 0),
+        precedence(0, 3, 0),
+        precedence(1, 2, 4),
+        precedence(1, 4, 5),
+        precedence(2, 3, 2),
+        precedence(2, 1, -6),
+        precedence(3, 4, 3),
+    ];
+    assert_eq!(read.precedences(), expected);
+}
+
+#[test]
+fn an_rcpsp_max_file_with_crlf_and_spaces_reads() {
+    let file = b"0 1 0 0\r\n0 1 1 1 [0]\r\n1 1 0\r\n0 1 0 0\r\n1 1 0 0\r\n5\r\n";
+    let read = rcpsp_max::read(file).unwrap();
+    assert_eq!(read.activity_count(), 2);
+    assert_eq!(read.precedences(), [precedence(0, 1, 0)]);
+    assert_eq!(read.capacity(ResourceId::new(0)), 5);
+}
+
+#[test]
+fn a_malformed_rcpsp_max_file_names_its_line() {
+    // The successor 3 of the source does not exist.
+    let unknown_successor = b"1\t0\t0\t0\n0\t1\t1\t3\t[0]\n1\t1\t0\n2\t1\t0\n0\t1\t0\n1\t1\t2\n2\t1\t0\n";
+    let error = rcpsp_max::read(unknown_successor).unwrap_err();
+    assert_eq!(error.line, Some(2));
+    assert!(matches!(error.kind, ReadErrorKind::Layout { .. }));
+
+    // The lag of the second activity has lost its brackets.
+    let bare_lag = b"0\t0\t0\t0\n0\t1\t1\t1\t[0]\n1\t1\t0\t7\n0\t1\t0\n1\t1\t0\n";
+    let error = rcpsp_max::read(bare_lag).unwrap_err();
+    assert_eq!(error.line, Some(3));
+    assert!(matches!(error.kind, ReadErrorKind::Layout { .. }));
+
+    // Non-renewable resources are not RCPSP/max.
+    let error = rcpsp_max::read(b"0\t0\t1\t0\n").unwrap_err();
+    assert_eq!(error.line, Some(1));
+    assert!(matches!(error.kind, ReadErrorKind::Layout { .. }));
+}
+
+#[test]
+fn a_refused_rcpsp_max_value_gives_the_builders_error_at_its_record() {
+    // Activity 1 demands 3 of a resource with capacity 2.
+    let demand_above_capacity = b"1\t1\t0\t0
+0\t1\t1\t1\t[0]
+1\t1\t1\t2\t[4]
+2\t1\t0
+
+0\t1\t0\t0
+1\t1\t4\t3
+2\t1\t0\t0
+2
+";
+    let error = rcpsp_max::read(demand_above_capacity).unwrap_err();
+    let expected = BuildError::DemandAboveCapacity {
+        activity: ActivityId::new(1),
+        resource: ResourceId::new(0),
+        demand: 3,
+        capacity: 2,
+    };
+    assert_eq!(
+        error,
+        ReadError {
+            line: Some(7),
+            kind: ReadErrorKind::Build(expected),
+        }
+    );
+
+    let self_precedence = b"0\t0\t0\t0\n0\t1\t1\t1\t[0]\n1\t1\t1\t1\t[0]\n0\t1\t0\n1\t1\t0\n";
+    let error = rcpsp_max::read(self_precedence).unwrap_err();
+    assert_eq!(error.line, Some(3));
+    assert_eq!(
+        error.kind,
+        ReadErrorKind::Build(BuildError::SelfPrecedence(ActivityId::new(1)))
+    );
+
+    let negative_capacity = b"0\t1\t0\t0\n0\t1\t0\n1\t1\t0\n0\t1\t0\t0\n1\t1\t0\t0\n-1\n";
+    let error = rcpsp_max::read(negative_capacity).unwrap_err();
+    assert_eq!(error.line, Some(6));
+    assert_eq!(error.kind, ReadErrorKind::Build(BuildError::NegativeCapacity(-1)));
 }

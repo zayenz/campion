@@ -11,6 +11,7 @@ use gecode_iris::Failure;
 use crate::BuildError;
 
 pub mod project;
+pub mod rcpsp_max;
 
 /// The bytes that separate tokens in Iris.
 const SEPARATORS: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
@@ -73,11 +74,23 @@ fn layout_error(failure: Failure) -> ReadError {
 /// those that start with `keyword`. Iris data has no positions, so this finds
 /// the line in a file that Iris has accepted.
 fn record_line(input: &[u8], keyword: &str, index: usize) -> Option<usize> {
+    let starts = first_tokens(input).filter(|&(_, token)| token == Some(keyword));
+    starts.map(|(line, _)| line).nth(index)
+}
+
+/// Returns the line, counted from one, of the line with data at `index`,
+/// skipping blank lines, in a file that Iris has accepted.
+fn data_line(input: &[u8], index: usize) -> Option<usize> {
+    let data_lines = first_tokens(input).filter(|(_, token)| token.is_some());
+    data_lines.map(|(line, _)| line).nth(index)
+}
+
+/// Returns each line of a file that Iris has accepted, counted from one, with
+/// its first token, if any.
+fn first_tokens(input: &[u8]) -> impl Iterator<Item = (usize, Option<&str>)> {
     let text = str::from_utf8(input).expect("Iris accepted the input, so it is UTF-8");
-    let numbered = text.split('\n').enumerate();
-    let starts = numbered.filter(|(_, line)| {
+    text.split('\n').enumerate().map(|(index, line)| {
         let first_token = line.split(SEPARATORS).find(|token| !token.is_empty());
-        first_token == Some(keyword)
-    });
-    starts.map(|(line, _)| line + 1).nth(index)
+        (index + 1, first_token)
+    })
 }
