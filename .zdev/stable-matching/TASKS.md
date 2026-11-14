@@ -2,8 +2,8 @@
 
 # Tasks: stable-matching
 
-- Total: 10
-- Ready: 2
+- Total: 11
+- Ready: 3
 - Blocked: 3
 - Done: 5
 
@@ -19,3 +19,4 @@
 | [stable-matching-008](tasks/008-reach-stable-matching-from-python.md) | Reach stable matching from Python | blocked | stable-matching-007 |
 | [stable-matching-009](tasks/009-reach-stable-matching-from-c.md) | Reach stable matching from C++ | blocked | stable-matching-007 |
 | [stable-matching-010](tasks/010-cross-check-stable-matching-against-a-reference-library.md) | Cross-check stable matching against a reference library | ready | stable-matching-003, stable-matching-004 |
+| [stable-matching-011](tasks/011-promote-gale-shapley-and-stable-roommates-to-preview.md) | Promote Gale-Shapley and stable roommates to preview | ready | — |
