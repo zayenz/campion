@@ -702,8 +702,10 @@ enum KMeansAlgorithm {
 
 #[derive(Args)]
 struct CliqueSolveArgs {
-    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
-    /// costs are ignored
+    /// The graph file, which may be compressed as `.gz`, `.xz` or `.zst`. A `p edge` or
+    /// `p col` line makes it DIMACS and a `p td` or `p tw` line PACE `.gr`, whatever the
+    /// extension. Files without a `p` line are read as `campion graph tree-decomposition`
+    /// reads them. Its costs are ignored
     instance: PathBuf,
 
     /// The problem to solve

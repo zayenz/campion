@@ -18,10 +18,13 @@
 //! [`MinVertexCover`] runs [`vertex_cover::solve`]. With the `proof` feature, `ProvedMaxClique` runs
 //! `proof::solve` and writes the OPB model and the VeriPB proof to two files.
 //!
-//! The adapters read DIMACS `p edge` files, whatever the file's extension, and ignore the
-//! edges' costs. The runner still needs an extension to exist, so generated instances use
-//! `.dimacs`. The problem is in the record's solver configuration, as `max-clique`,
-//! `max-independent-set` or `min-vertex-cover`.
+//! The adapters read graphs with [`formats::read_graph`]. A DIMACS `p edge` or `p col` file
+//! and a PACE 2019 vertex cover `.gr` file, whose line says `p td`, are read by their `p`
+//! line, whatever the file's extension, and the edges' costs are ignored. A file without a
+//! `p` line is read in the collection layout that its extension names. The runner still
+//! needs an extension to exist, so generated instances use `.dimacs`. The problem is in
+//! the record's solver configuration, as `max-clique`, `max-independent-set` or
+//! `min-vertex-cover`.
 //!
 //! The certificate is the solution's nodes in ascending order, counting from zero, so file
 //! node 1 is node 0. The cost is their number, the problem's objective value, which a
@@ -38,14 +41,14 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Outcome, Report, Solution};
-use campion_graph::NodeId;
-use campion_graph::formats::edge::{self, WeightedGraph};
+use campion_graph::formats;
+use campion_graph::{Graph, NodeId};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::model::{Instance, Problem};
 use crate::{brute_force, independent_set, max_clique, vertex_cover};
 
-/// Runs [`brute_force::solve`] on `p edge` files.
+/// Runs [`brute_force::solve`] on graph files.
 #[derive(Debug, Clone, Copy)]
 pub struct BruteForce {
     /// The problem to solve. The default is [`Problem::MaxClique`].
@@ -61,7 +64,7 @@ impl Default for BruteForce {
 }
 
 impl Adapter for BruteForce {
-    type Instance = WeightedGraph;
+    type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
 
@@ -69,26 +72,26 @@ impl Adapter for BruteForce {
         solver_info("clique.brute_force", self.problem)
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
-        Ok(edge::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
     }
 
-    fn digits(&self, _file: &WeightedGraph) -> u32 {
+    fn digits(&self, _graph: &Graph) -> u32 {
         0
     }
 
-    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        let report = brute_force::solve(&Instance::new(&file.graph, self.problem), limits)?;
+    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let report = brute_force::solve(&Instance::new(graph, self.problem), limits)?;
         Ok(with_node_indices(report))
     }
 }
 
-/// Runs [`max_clique::solve`] on `p edge` files.
+/// Runs [`max_clique::solve`] on graph files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MaxClique;
 
 impl Adapter for MaxClique {
-    type Instance = WeightedGraph;
+    type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
 
@@ -96,25 +99,25 @@ impl Adapter for MaxClique {
         solver_info("clique.max_clique", Problem::MaxClique)
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
-        Ok(edge::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
     }
 
-    fn digits(&self, _file: &WeightedGraph) -> u32 {
+    fn digits(&self, _graph: &Graph) -> u32 {
         0
     }
 
-    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        Ok(with_node_indices(max_clique::solve(&file.graph, limits)))
+    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        Ok(with_node_indices(max_clique::solve(graph, limits)))
     }
 }
 
-/// Runs [`independent_set::solve`] on `p edge` files.
+/// Runs [`independent_set::solve`] on graph files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MaxIndependentSet;
 
 impl Adapter for MaxIndependentSet {
-    type Instance = WeightedGraph;
+    type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
 
@@ -122,25 +125,25 @@ impl Adapter for MaxIndependentSet {
         solver_info("clique.max_independent_set", Problem::MaxIndependentSet)
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
-        Ok(edge::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
     }
 
-    fn digits(&self, _file: &WeightedGraph) -> u32 {
+    fn digits(&self, _graph: &Graph) -> u32 {
         0
     }
 
-    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        Ok(with_node_indices(independent_set::solve(&file.graph, limits)?))
+    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        Ok(with_node_indices(independent_set::solve(graph, limits)?))
     }
 }
 
-/// Runs [`vertex_cover::solve`] on `p edge` files.
+/// Runs [`vertex_cover::solve`] on graph files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MinVertexCover;
 
 impl Adapter for MinVertexCover {
-    type Instance = WeightedGraph;
+    type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
 
@@ -148,20 +151,20 @@ impl Adapter for MinVertexCover {
         solver_info("clique.min_vertex_cover", Problem::MinVertexCover)
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
-        Ok(edge::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
     }
 
-    fn digits(&self, _file: &WeightedGraph) -> u32 {
+    fn digits(&self, _graph: &Graph) -> u32 {
         0
     }
 
-    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        Ok(with_node_indices(vertex_cover::solve(&file.graph, limits)?))
+    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        Ok(with_node_indices(vertex_cover::solve(graph, limits)?))
     }
 }
 
-/// Runs [`proof::solve`](crate::proof::solve) on `p edge` files for
+/// Runs [`proof::solve`](crate::proof::solve) on graph files for
 /// [`Problem::MaxClique`], and writes the OPB model to `opb` and the VeriPB proof to
 /// `proof`. Its solver id is that of [`MaxClique`], which runs the same solve.
 ///
@@ -178,7 +181,7 @@ pub struct ProvedMaxClique {
 
 #[cfg(feature = "proof")]
 impl Adapter for ProvedMaxClique {
-    type Instance = WeightedGraph;
+    type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
 
@@ -186,15 +189,15 @@ impl Adapter for ProvedMaxClique {
         MaxClique.solver()
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
-        Ok(edge::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
+        Ok(formats::read_graph(format, bytes)?)
     }
 
-    fn digits(&self, _file: &WeightedGraph) -> u32 {
+    fn digits(&self, _graph: &Graph) -> u32 {
         0
     }
 
-    fn solve(&self, file: &WeightedGraph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
         if same_destination(&self.opb, &self.proof) {
             return Err(format!(
                 "the model and the proof need different files, not {}",
@@ -204,7 +207,7 @@ impl Adapter for ProvedMaxClique {
         }
         let opb = create(&self.opb)?;
         let proof = create(&self.proof).inspect_err(|_| remove(&[&self.opb]))?;
-        let instance = Instance::new(&file.graph, Problem::MaxClique);
+        let instance = Instance::new(graph, Problem::MaxClique);
         crate::proof::solve(&instance, limits, opb, proof)
             .map(with_node_indices)
             .map_err(|error| {

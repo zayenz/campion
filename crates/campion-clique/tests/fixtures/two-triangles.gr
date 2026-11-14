@@ -1,0 +1,11 @@
+c The graph of two-triangles.dimacs in the PACE 2019 vertex cover layout.
+p td 6 9
+1 2
+2 3
+3 1
+3 4
+4 5
+5 6
+6 4
+1 1
+2 1

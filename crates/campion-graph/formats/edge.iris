@@ -1,5 +1,6 @@
-# The DIMACS `p edge` layout, which the matching and colouring challenges share.
-# A matching file gives each edge a cost, and a colouring file does not. Both
+# The DIMACS `p edge` layout, which the matching and colouring challenges share,
+# and the `p col` layout of the colouring challenge, which has the same lines. A
+# matching file gives each edge a cost, and a colouring file does not. Both
 # forms may mix in one file, and an edge with no cost has cost 1.
 #
 # Ids are 1-based. The largest edge count is the limit of a `Graph`. The largest
@@ -11,7 +12,8 @@ format dimacs-edge
 
 comment "c"
 
-line "p edge {node_count:0..268435456} {edge_count:0..2147483647}"
+line "p {problem:word} {node_count:0..268435456} {edge_count:0..2147483647}"
+check problem == "edge" || problem == "col" "expected `p edge` or `p col`"
 
 repeat until eof {
   let cost = 1

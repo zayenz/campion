@@ -16,6 +16,7 @@ fn edge_count(suffix: &str, input: &[u8]) -> u32 {
 fn a_p_line_or_a_banner_decides_whatever_the_suffix() {
     for suffix in ["txt", "graph", "mtx", "dimacs", ""] {
         assert_eq!(edge_count(suffix, DIMACS), 2, "{suffix}");
+        assert_eq!(edge_count(suffix, b"p col 3 2\ne 1 2\ne 2 3\n"), 2, "{suffix}");
         assert_eq!(edge_count(suffix, MATRIX_MARKET), 2, "{suffix}");
     }
 }

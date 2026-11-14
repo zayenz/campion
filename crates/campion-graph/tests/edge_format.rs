@@ -1,4 +1,5 @@
-//! The public behaviour of the DIMACS `p edge` reader and writers.
+//! The public behaviour of the DIMACS `p edge` reader and writers, and of the reader on
+//! `p col` files.
 
 use campion_graph::Graph;
 use campion_graph::formats::edge::{self, WeightedGraph};
@@ -48,6 +49,37 @@ fn colouring_and_matching_forms_read_alike() {
 
     assert_eq!(colouring.weights, [1, 1]);
     assert_eq!(colouring, matching);
+}
+
+#[test]
+fn a_col_file_reads_as_its_edge_twin() {
+    let edge_file = edge::read(b"p edge 3 2\ne 1 2\ne 3 2 4\n").unwrap();
+
+    assert_eq!(
+        edge::read(b"c colouring\np col 3 2\ne 1 2\ne 3 2 4\n").unwrap(),
+        edge_file
+    );
+}
+
+#[test]
+fn col_mistakes_are_reported_as_edge_mistakes() {
+    assert_eq!(line_of("p col 3 2\ne 1 2\ne 1 4\n"), Some(3));
+    assert!(layout_message("p col 3 2\ne 1 2\ne 1 4\n").contains("1..3"));
+    assert_eq!(
+        edge::read(b"c header\np col 3 3\ne 1 2\n"),
+        Err(ReadError {
+            line: Some(2),
+            kind: ReadErrorKind::EdgeCount { declared: 3, found: 1 },
+        })
+    );
+}
+
+#[test]
+fn another_problem_is_reported_at_the_p_line() {
+    for input in ["c header\np tw 3 1\ne 1 2\n", "c header\np colour 3 1\ne 1 2\n"] {
+        assert_eq!(line_of(input), Some(2), "{input}");
+        assert!(layout_message(input).contains("`p edge` or `p col`"), "{input}");
+    }
 }
 
 #[test]

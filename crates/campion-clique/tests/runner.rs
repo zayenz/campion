@@ -1,9 +1,11 @@
-//! The adapter through `campion-runner`, on a `p edge` file with hand-checked optima.
+//! The adapter through `campion-runner`, on graph files with hand-checked optima.
 //!
 //! `two-triangles.dimacs` holds the triangles 1, 2, 3 and 4, 5, 6 of the file, joined by
 //! the edge 3-4, with a self-loop and a parallel edge with a cost. Counting nodes from zero,
 //! the largest cliques are 0, 1, 2 and 3, 4, 5, the first of them 0, 1, 2. The first
 //! largest independent set is 0, 3 and the first smallest vertex cover 0, 1, 3, 4.
+//! `two-triangles.col` and `two-triangles.gr` hold the same graph with `p col` and `p td`
+//! lines.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +15,11 @@ use campion_core::{Limits, Status};
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
 fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-triangles.dimacs")
+    fixture_named("two-triangles.dimacs")
+}
+
+fn fixture_named(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
 
 fn solution(nodes: &[usize]) -> Option<RecordedSolution<Vec<usize>>> {
@@ -84,4 +90,15 @@ fn the_kernel_solvers_find_a_largest_independent_set_and_a_smallest_cover() {
 #[test]
 fn brute_force_defaults_to_maximum_clique() {
     assert_eq!(BruteForce::default().solver().configuration["problem"], "max-clique");
+}
+
+#[test]
+fn col_and_vertex_cover_files_read_by_their_p_line() {
+    let expected = run(&BruteForce::default(), &fixture(), Limits::default()).unwrap();
+    for name in ["two-triangles.col", "two-triangles.gr"] {
+        let record = run(&BruteForce::default(), &fixture_named(name), Limits::default()).unwrap();
+
+        assert_eq!(record.status, Status::Optimal, "{name}");
+        assert_eq!(record.solution, expected.solution, "{name}");
+    }
 }

@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-003"
 key = "formats"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -25,9 +25,18 @@ The brief lists DIMACS `p edge` and `p col` through `campion-graph`'s readers an
 
 ## Done when
 
-- [ ] campion-graph reads `p col` files and PACE 2019 `.gr` files with a `p td` line through the shared PACE reader, with focused tests of each layout's errors, and its format documentation says so.
-- [ ] The clique adapter reads all three by their `p` line, and `campion clique solve` runs the oracle on a committed tiny fixture of each.
+- [x] campion-graph reads `p col` files and PACE 2019 `.gr` files with a `p td` line through the shared PACE reader, with focused tests of each layout's errors, and its format documentation says so.
+- [x] The clique adapter reads all three by their `p` line, and `campion clique solve` runs the oracle on a committed tiny fixture of each.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion-graph reads DIMACS p col through the edge reader and PACE 2019 p td .gr files through the shared PACE reader; the clique runner adapters and campion clique solve read all three layouts by their p line via formats::read_graph, with committed fixtures.
+
+Validation:
+
+- just rust passed
+- git diff --check clean

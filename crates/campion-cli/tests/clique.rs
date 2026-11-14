@@ -1,4 +1,4 @@
-//! Runs `campion clique solve` on `p edge` files.
+//! Runs `campion clique solve` on `p edge`, `p col` and PACE `p td` files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -15,6 +15,16 @@ fn fixture(path: &str) -> PathBuf {
 /// Two triangles joined by an edge, as `crates/campion-clique/tests/runner.rs` describes.
 fn two_triangles() -> PathBuf {
     fixture("../campion-clique/tests/fixtures/two-triangles.dimacs")
+}
+
+/// The same graph in the colouring layout, with a `p col` line.
+fn two_triangles_col() -> PathBuf {
+    fixture("../campion-clique/tests/fixtures/two-triangles.col")
+}
+
+/// The same graph in the PACE 2019 vertex cover layout, with a `p td` line.
+fn two_triangles_gr() -> PathBuf {
+    fixture("../campion-clique/tests/fixtures/two-triangles.gr")
 }
 
 fn solve(instance: &Path, options: &[&str]) -> Output {
@@ -36,6 +46,16 @@ fn solve_finds_a_maximum_clique_by_default() {
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 0 1 2\n");
+}
+
+#[test]
+fn solve_reads_col_and_vertex_cover_files() {
+    for instance in [two_triangles_col(), two_triangles_gr()] {
+        let output = solve(&instance, &["--problem", "min-vertex-cover"]);
+
+        assert_eq!(output.status.code(), Some(0), "{}", instance.display());
+        assert_eq!(text(&output.stdout), "status: Optimal\ncost: 4\nassignment: 0 1 3 4\n");
+    }
 }
 
 #[test]

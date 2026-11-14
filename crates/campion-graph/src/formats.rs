@@ -19,10 +19,10 @@
 //!
 //! # Graph layouts
 //!
-//! [`read_graph`] reads an undirected graph from a `p edge` file, a PACE `.gr`
-//! file or the layouts that public graph collections use. Content decides first,
-//! and the file's suffix, as the runner passes it, decides otherwise, because a
-//! METIS file and an edge list can look alike:
+//! [`read_graph`] reads an undirected graph from a `p edge` or `p col` file, a
+//! PACE `.gr` file or the layouts that public graph collections use. Content
+//! decides first, and the file's suffix, as the runner passes it, decides
+//! otherwise, because a METIS file and an edge list can look alike:
 //!
 //! | The file                                | Its layout              |
 //! |-----------------------------------------|-------------------------|
@@ -80,7 +80,7 @@ const MATRIX_MARKET_BANNER: &[u8] = b"%%MatrixMarket";
 /// An instance in any of the DIMACS forms, from [`read`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instance {
-    /// A `p edge` file.
+    /// A `p edge` or `p col` file.
     Edge(edge::WeightedGraph),
     /// A `p asn` file.
     Assignment(asn::Assignment),
@@ -101,7 +101,7 @@ pub fn read(input: &[u8]) -> Result<Instance, ReadError> {
     let text = String::from_utf8_lossy(input);
     let first_line = data_lines(&text, &DIMACS_COMMENTS).next();
     match first_line.and_then(|(_, line)| problem_of(line)) {
-        Some("edge") => edge::read(input).map(Instance::Edge),
+        Some("edge" | "col") => edge::read(input).map(Instance::Edge),
         Some("asn") => asn::read(input).map(Instance::Assignment),
         Some("max") => max::read(input).map(Instance::MaxFlow),
         Some("min") => min::read(input).map(Instance::MinCostFlow),
@@ -109,7 +109,7 @@ pub fn read(input: &[u8]) -> Result<Instance, ReadError> {
         _ => Err(ReadError {
             line: Some(first_line.map_or(text.split('\n').count(), |(line, _)| line)),
             kind: ReadErrorKind::Layout {
-                message: "expected a `p` line for edge, asn, max, min or sp".to_owned(),
+                message: "expected a `p` line for edge, col, asn, max, min or sp".to_owned(),
             },
         }),
     }

@@ -1,4 +1,5 @@
-//! The graph format of the PACE treewidth challenge, a `.gr` file:
+//! The graph format of the PACE treewidth and vertex cover challenges, a `.gr`
+//! file:
 //!
 //! ```
 //! use campion_graph::formats::pace_gr;
@@ -24,8 +25,9 @@
 //! Parallel edges and self-loops are kept. Ids, comments, the edge count and the
 //! limit on declared nodes are as in [`edge`](super::edge#reading).
 //!
-//! [`read`] does not check the problem on the `p` line, so it also reads the
-//! graphs of the PACE vertex cover challenge, whose line says `p td`.
+//! [`read`] also reads the graphs of the PACE 2019 vertex cover challenge, whose
+//! line says `p td` and which have the same edge lines. Another problem on the
+//! `p` line is a [`Layout`](super::ReadErrorKind::Layout) error at that line.
 //! [`write()`] writes `p tw`, and reading its output returns an equal graph.
 
 use std::io;

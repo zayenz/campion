@@ -39,7 +39,8 @@
 //!
 //! Unlike the polynomial graph algorithms, the solvers honour
 //! [`Limits`](campion_core::Limits). The `runner` feature adds the `campion-runner`
-//! adapters, which read DIMACS `p edge` files through `campion-graph`.
+//! adapters, which read graph files, DIMACS `p edge` or `p col` and PACE `.gr` among them,
+//! through `campion_graph::formats::read_graph`.
 
 pub mod brute_force;
 #[cfg(feature = "generators")]

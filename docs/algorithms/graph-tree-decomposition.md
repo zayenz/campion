@@ -126,9 +126,8 @@ and a file it cannot write prints an error and exits with code 1 before it solve
 
 `campion_graph::formats::pace_gr` reads and writes the graphs of the PACE treewidth
 challenge: a `p tw NODES EDGES` line and one `FIRST SECOND` line per edge, with nodes
-counted from one. Its reader does not check the problem on the `p` line, so it also reads
-the PACE vertex cover graphs, whose line says `p td`, and `formats::read_graph` sends
-both to it. `formats::pace_td` reads and writes `.td` files: an `s td BAGS LARGEST NODES`
+counted from one. Its reader also reads the PACE 2019 vertex cover graphs, whose line
+says `p td`, and refuses any other problem. `formats::read_graph` sends both to it. `formats::pace_td` reads and writes `.td` files: an `s td BAGS LARGEST NODES`
 line, one `b BAG NODE...` line per bag and one `FIRST SECOND` line per tree edge, as a
 `GraphDecomposition` of the node count and a `TreeDecomposition`. Its reader checks the
 layout, a line for every bag and a largest bag of the declared size, and leaves the

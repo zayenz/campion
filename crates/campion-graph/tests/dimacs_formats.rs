@@ -280,6 +280,7 @@ fn read_follows_the_p_line() {
     let read = |input: &[u8]| formats::read(input).unwrap();
 
     assert!(matches!(read(b"c header\n\n p  edge 2 1\ne 1 2\n"), Instance::Edge(_)));
+    assert!(matches!(read(b"p col 2 1\ne 1 2\n"), Instance::Edge(_)));
     assert!(matches!(read(b"p\tasn 2 1\nn 1\na 1 2 3\n"), Instance::Assignment(_)));
     assert!(matches!(read(b"p max 2 0\nn 1 s\nn 2 t\n"), Instance::MaxFlow(_)));
     assert!(matches!(read(b"p min 2 0\n"), Instance::MinCostFlow(_)));

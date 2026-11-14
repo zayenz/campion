@@ -62,7 +62,7 @@ fn assert_accepted(directory: &Path, name: &str, graph: &Graph, limits: Limits) 
 
 fn two_triangles() -> Graph {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-triangles.dimacs");
-    campion_runner::read(&MaxClique, &path).unwrap().graph
+    campion_runner::read(&MaxClique, &path).unwrap()
 }
 
 #[test]

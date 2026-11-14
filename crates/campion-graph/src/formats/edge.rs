@@ -1,5 +1,5 @@
 //! The DIMACS `p edge` format, which the matching and colouring challenges
-//! share:
+//! share, and its `p col` form:
 //!
 //! ```
 //! use campion_graph::formats::edge;
@@ -21,15 +21,17 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! A file has a `p edge NODES EDGES` line, then one `e FIRST SECOND [COST]` line
-//! per edge. Ids count from one in a file and from zero in a [`Graph`], so file
-//! id 1 is node 0, and id 0 is an error. The `i`-th `e` line becomes edge `i`,
-//! with its ends in the file's order. Parallel edges and self-loops are kept.
+//! A file has a `p edge NODES EDGES` line, or `p col NODES EDGES`, then one
+//! `e FIRST SECOND [COST]` line per edge. Ids count from one in a file and from
+//! zero in a [`Graph`], so file id 1 is node 0, and id 0 is an error. The `i`-th
+//! `e` line becomes edge `i`, with its ends in the file's order. Parallel edges
+//! and self-loops are kept.
 //!
 //! # Reading
 //!
 //! The matching form has a cost on each edge, and the colouring form has none.
 //! [`read`] takes both, even in one file, and an edge with no cost has cost 1.
+//! It takes either problem on the `p` line, and the two read alike.
 //! Costs are `i64` integers and may be negative.
 //!
 //! Lines that start with `c` as a word are comments, and they and blank lines
@@ -46,9 +48,9 @@
 //! # Writing
 //!
 //! [`write()`] puts a cost on every edge, and [`write_unweighted`] on none. The
-//! second gives the colouring form, so its weights read back as 1. Both keep
-//! edge order and the order of each edge's ends, so reading returns an equal
-//! graph.
+//! second gives the colouring form, so its weights read back as 1. Both write a
+//! `p edge` line and keep edge order and the order of each edge's ends, so
+//! reading returns an equal graph.
 
 use std::io;
 

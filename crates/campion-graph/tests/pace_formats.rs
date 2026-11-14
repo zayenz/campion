@@ -67,10 +67,33 @@ fn the_decomposition_fixture_is_a_tree_decomposition_of_the_graph_fixture() {
 }
 
 #[test]
-fn the_graph_reader_ignores_the_problem_so_that_vertex_cover_files_read() {
+fn a_vertex_cover_file_reads_as_its_treewidth_twin() {
     let treewidth = pace_gr::read(b"p tw 3 2\n1 2\n2 3\n").unwrap();
 
     assert_eq!(pace_gr::read(b"p td 3 2\n1 2\n2 3\n").unwrap(), treewidth);
+}
+
+#[test]
+fn vertex_cover_mistakes_are_reported_as_treewidth_mistakes() {
+    let error = graph_error("c header\np td 3 1\n1 4\n");
+    assert!(matches!(error.kind, ReadErrorKind::Layout { .. }), "{error}");
+    assert_eq!(error.line, Some(3));
+    assert_eq!(
+        graph_error("p td 3 2\n1 2\n"),
+        ReadError {
+            line: Some(1),
+            kind: ReadErrorKind::EdgeCount { declared: 2, found: 1 },
+        }
+    );
+}
+
+#[test]
+fn another_problem_is_reported_at_the_p_line() {
+    for input in ["c header\np edge 3 1\n1 2\n", "c header\np vc 3 1\n1 2\n"] {
+        let error = graph_error(input);
+        assert_eq!(error.line, Some(2), "{input:?}: {error}");
+        assert!(error.to_string().contains("`p tw` or `p td`"), "{input:?}: {error}");
+    }
 }
 
 #[test]
