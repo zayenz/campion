@@ -1,0 +1,74 @@
+# The layout of Campion's native machine-scheduling format. machine.md
+# specifies the format. campion-machine-scheduling hands the values to its
+# instance builder, which refuses machine environments without a machine,
+# speeds below 1, negative times and weights, malformed step tables, step tables
+# outside the fmax objective, missing due dates, preemption on unequal machines,
+# precedence cycles, and values too large to add up.
+#
+# The header gives the record counts. The machines, objective and preemption
+# lines follow, then one record per job, in id order from 0, and the due dates,
+# step tables and precedences. A job record holds one processing time, or one
+# per machine on unrelated machines.
+format campion-machine
+
+comment "#"
+
+line "machine-scheduling {job_count:0..2147483647} {due_date_count:0..2147483647} {step_table_count:0..2147483647} {precedence_count:0..2147483647}"
+
+expect "machines"
+environment: word
+check environment == "single" || environment == "identical"
+  || environment == "uniform" || environment == "unrelated"
+  "the machines are single, identical, uniform or unrelated"
+if environment == "single" {
+  let machine_count = 1
+} else {
+  machine_count: 0..2147483647
+}
+if environment == "uniform" {
+  speed[machine_count]: int
+}
+if environment == "unrelated" {
+  let time_count = machine_count
+} else {
+  let time_count = 1
+}
+
+expect "objective"
+objective: word
+check objective == "cmax" || objective == "lmax" || objective == "sum-wc"
+  || objective == "sum-u" || objective == "sum-wu" || objective == "sum-wt"
+  || objective == "fmax"
+  "the objective is cmax, lmax, sum-wc, sum-u, sum-wu, sum-wt or fmax"
+
+expect "preemption"
+preemption: word
+check preemption == "yes" || preemption == "no" "preemption is yes or no"
+
+repeat job_count {
+  expect "job"
+  index 0
+  release_date: int
+  weight: int
+  processing_time[time_count]: int
+}
+
+repeat due_date_count {
+  line "due {due_job:0..<job_count} {due_date:int}"
+}
+
+let has_one_due_date_per_job = distinct(due_job)
+check has_one_due_date_per_job "a job has at most one due date"
+
+repeat step_table_count {
+  expect "steps"
+  step_job: 0..<job_count
+  step_count: 0..2147483647
+  step[step_count][2]: int
+}
+let has_one_step_table_per_job = distinct(step_job)
+check has_one_step_table_per_job "a job has at most one step table"
+
+repeat precedence_count {
+  line "precedence {before:0..<job_count} {after:0..<job_count}"
+}

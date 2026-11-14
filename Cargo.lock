@@ -259,6 +259,7 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-machine-scheduling",
+ "gecode-iris",
 ]
 
 [[package]]

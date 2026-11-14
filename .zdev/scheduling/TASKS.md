@@ -4,8 +4,8 @@
 
 - Total: 47
 - Ready: 6
-- Blocked: 35
-- Done: 6
+- Blocked: 34
+- Done: 7
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -24,8 +24,8 @@
 | [scheduling-013](tasks/013-reach-project-scheduling-from-python.md) | Reach project scheduling from Python | blocked | scheduling-012 |
 | [scheduling-014](tasks/014-reach-project-scheduling-from-c.md) | Reach project scheduling from C++ | blocked | scheduling-012 |
 | [scheduling-015](tasks/015-add-campion-machine-scheduling-with-its-model-checker-and-ge.md) | Add campion-machine-scheduling with its model, checker and generator | done | — |
-| [scheduling-016](tasks/016-read-and-write-the-native-machine-scheduling-format-through.md) | Read and write the native machine-scheduling format through Iris | ready | scheduling-015 |
-| [scheduling-017](tasks/017-add-the-brute-force-oracle-for-machine-scheduling.md) | Add the brute-force oracle for machine scheduling | blocked | scheduling-016 |
+| [scheduling-016](tasks/016-read-and-write-the-native-machine-scheduling-format-through.md) | Read and write the native machine-scheduling format through Iris | done | scheduling-015 |
+| [scheduling-017](tasks/017-add-the-brute-force-oracle-for-machine-scheduling.md) | Add the brute-force oracle for machine scheduling | ready | scheduling-016 |
 | [scheduling-018](tasks/018-add-smith-s-rule-and-edd-with-the-machine-command.md) | Add Smith's rule and EDD with the machine command | blocked | scheduling-017 |
 | [scheduling-019](tasks/019-minimise-late-jobs-with-moore-hodgson-and-the-lawler-moore-p.md) | Minimise late jobs with Moore-Hodgson and the Lawler-Moore program | blocked | scheduling-018 |
 | [scheduling-020](tasks/020-add-lawler-s-algorithm-for-1-prec-fmax.md) | Add Lawler's algorithm for 1\|prec\|fmax | blocked | scheduling-018 |

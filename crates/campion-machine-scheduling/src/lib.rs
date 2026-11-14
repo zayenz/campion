@@ -52,11 +52,14 @@
 //! # Ok::<(), campion_machine_scheduling::BuildError>(())
 //! ```
 //!
-//! The `generators` feature adds the `generators` module of seeded instance
-//! generators.
+//! The default `formats` feature adds the [`formats`] module, which reads and
+//! writes Campion's native machine-scheduling format. The `generators` feature
+//! adds the `generators` module of seeded instance generators.
 
 mod builder;
 mod check;
+#[cfg(feature = "formats")]
+pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod model;
