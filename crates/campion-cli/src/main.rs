@@ -28,7 +28,8 @@ use campion_graph::runner::{
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_path_search::runner::{
-    BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
+    AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
+    MinRatioCycle,
 };
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
@@ -184,6 +185,9 @@ enum PathSearchCommand {
     /// Find a shortest path between two nodes through a contraction hierarchy
     #[command(after_help = EXIT_CODES)]
     Hierarchy(HierarchyArgs),
+    /// Find a shortest path between two nodes by bidirectional Dijkstra or A* search
+    #[command(after_help = EXIT_CODES)]
+    PointToPoint(PointToPointArgs),
     /// Find a cycle of least mean weight, recorded to six decimal digits
     #[command(after_help = EXIT_CODES)]
     MinMeanCycle(MinMeanCycleArgs),
@@ -566,6 +570,29 @@ struct HierarchyArgs {
 }
 
 #[derive(Args)]
+struct PointToPointArgs {
+    /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The source, numbered from one as in the file
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    source: u32,
+
+    /// The target, numbered from one as in the file. The default is the last node
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    target: Option<u32>,
+
+    /// The algorithm to run. A* takes the zero heuristic, so it is Dijkstra's algorithm
+    /// stopped at the target
+    #[arg(long, value_enum, default_value_t = PointToPointAlgorithm::Bidirectional)]
+    algorithm: PointToPointAlgorithm,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
 struct MinMeanCycleArgs {
     /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
@@ -806,6 +833,12 @@ enum AllPairsAlgorithm {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum PointToPointAlgorithm {
+    Bidirectional,
+    Astar,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum PathAlgorithm {
     Dijkstra,
     BellmanFord,
@@ -972,6 +1005,18 @@ fn main() -> ExitCode {
                 target: args.target.map(|target| NodeId::new(target - 1)),
             };
             solve(&adapter, &args.instance, args.json)
+        }
+        Family::PathSearch {
+            command: PathSearchCommand::PointToPoint(args),
+        } => {
+            let source = NodeId::new(args.source - 1);
+            let target = args.target.map(|target| NodeId::new(target - 1));
+            match args.algorithm {
+                PointToPointAlgorithm::Bidirectional => {
+                    solve(&Bidirectional { source, target }, &args.instance, args.json)
+                }
+                PointToPointAlgorithm::Astar => solve(&AStar { source, target }, &args.instance, args.json),
+            }
         }
         Family::PathSearch {
             command: PathSearchCommand::MinMeanCycle(args),

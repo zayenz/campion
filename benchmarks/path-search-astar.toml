@@ -1,0 +1,67 @@
+# Generated road-like grids for a shortest path between two nodes by A* search.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# Each graph is grid_digraph, a grid whose edges run both ways as two arcs, each with its own
+# weight from 1 to 1000. The shape has no randomness, so the seed is the weights' alone.
+#
+# A file has no heuristic, so the command uses the zero heuristic, which the run record's
+# solver configuration names as heuristic = "zero". A* is then Dijkstra's algorithm stopped at
+# the target, and the time measures that, not a guided search.
+#
+# The recorded cost is the one distance from the first node, the default source, to the last
+# node, the default target, at opposite corners. The certificate is the path's edge ids. The
+# first optimum comes from the oracle, campion_path_search::brute_force. The other two are
+# too large for it, so they come from Dijkstra's algorithm, whose result its checker accepts,
+# and the manifest test checks every recorded path with check_query, which compares it with a
+# checked Dijkstra solve. It also asserts that each path too large for the oracle has more
+# arcs than the fewest, so a search by the number of arcs would fail it.
+#
+# Every arc has a finite weight and runs both ways, so the target is always reachable. A run
+# that reports the instance infeasible contradicts the optimum, as does a different distance.
+#
+# Each sha256 pins grid_digraph, fill_weights and the output of the `p sp` writer. A change to
+# any of them must update this file in the same commit, and earlier results are then not
+# comparable. The instances and optima are those of path-search-contraction-hierarchy.toml.
+#
+# The recorded run belongs to the task that promotes the point-to-point algorithms.
+
+solver = "path-search.astar"
+time_limit_seconds = 60
+
+[[instance]]
+name = "grid-digraph-4x4-1.dimacs"
+sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
+known = { optimum = "1690" }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 4
+columns = 4
+min_weight = 1
+max_weight = 1000
+
+[[instance]]
+name = "grid-digraph-30x30-1.dimacs"
+sha256 = "7f01a7e7f7a58abede59b8295a33c13183aeb26f8d7958feb9687dc01819ff59"
+known = { optimum = "14041" }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 30
+columns = 30
+min_weight = 1
+max_weight = 1000
+
+[[instance]]
+name = "grid-digraph-100x100-1.dimacs"
+sha256 = "7837c1ac97688b2b5bcb266eceb5919678ff4d34ed6c90c588b6fb3f1377673f"
+known = { optimum = "45862" }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 100
+columns = 100
+min_weight = 1
+max_weight = 1000

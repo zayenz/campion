@@ -32,6 +32,10 @@
 //! then answers repeated queries between two nodes much faster than Dijkstra's algorithm,
 //! with the same distances and a path of original edges.
 //!
+//! For a single query between two nodes, [`astar`] searches towards the target with a
+//! consistent heuristic, and [`bidirectional`] searches from both ends at once. Both stop
+//! early and give the distance of Dijkstra's algorithm with a path.
+//!
 //! [`min_mean_cycle`] finds a cycle of least mean weight in a
 //! [`Digraph`](campion_graph::Digraph) by Howard's policy iteration, with potentials
 //! that prove no cycle has a lower mean. [`min_ratio_cycle`] finds a cycle of least weight
@@ -49,6 +53,8 @@
 //! - [`johnson`] holds Johnson's algorithm.
 //! - [`contraction_hierarchy`] holds contraction hierarchies, their query workspace and
 //!   the check of a query.
+//! - [`astar`] holds A* search and its reusable workspace.
+//! - [`bidirectional`] holds bidirectional Dijkstra and its reusable workspace.
 //! - [`min_mean_cycle`] holds the minimum mean cycle problem, Howard's policy iteration
 //!   and the checks of its results.
 //! - [`min_ratio_cycle`] holds the minimum ratio cycle problem and the checks of its
@@ -65,7 +71,9 @@
 //! [`Instance`]: single_source::Instance
 
 pub mod all_pairs;
+pub mod astar;
 pub mod bellman_ford;
+pub mod bidirectional;
 pub mod brute_force;
 pub mod contraction_hierarchy;
 pub mod dag_paths;
@@ -76,6 +84,7 @@ pub mod formats;
 pub mod girth;
 mod howard;
 pub mod johnson;
+mod labels;
 pub mod min_mean_cycle;
 pub mod min_ratio_cycle;
 #[cfg(feature = "runner")]

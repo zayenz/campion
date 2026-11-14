@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-012"
 key = "point-to-point"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,15 +21,25 @@ The brief's "Additions" give the ids `path-search.astar` and `path-search.bidire
 
 ## Done when
 
-- [ ] Both give Dijkstra's distance for sampled pairs on generated digraphs and undirected graphs, and A* does so with the zero heuristic and with consistent non-zero ones.
-- [ ] A hand-made graph with an inconsistent heuristic, one arc where h(u) > w(u, v) + h(v), gives the typed error.
-- [ ] A violation on an arc the search would never relax (s→t weight 10, s→a 1, a→t 1, heuristics s 0, a 100, t 0) still gives the typed error.
-- [ ] The returned path is a real path of the reported length, and an unreachable target gives an infeasible outcome.
-- [ ] Each workspace repeats a query without allocating, shown by a test with a counting allocator.
-- [ ] A property test shows that permuting the edges leaves the distance unchanged.
-- [ ] Both are reached from `campion path-search` on a `p sp` file, A*'s run record names the zero heuristic in its configuration, and `benchmarks/path-search-astar.toml`, `benchmarks/path-search-bidirectional.toml` and a documentation page for each exist.
+- [x] Both give Dijkstra's distance for sampled pairs on generated digraphs and undirected graphs, and A* does so with the zero heuristic and with consistent non-zero ones.
+- [x] A hand-made graph with an inconsistent heuristic, one arc where h(u) > w(u, v) + h(v), gives the typed error.
+- [x] A violation on an arc the search would never relax (s→t weight 10, s→a 1, a→t 1, heuristics s 0, a 100, t 0) still gives the typed error.
+- [x] The returned path is a real path of the reported length, and an unreachable target gives an infeasible outcome.
+- [x] Each workspace repeats a query without allocating, shown by a test with a counting allocator.
+- [x] A property test shows that permuting the edges leaves the distance unchanged.
+- [x] Both are reached from `campion path-search` on a `p sp` file, A*'s run record names the zero heuristic in its configuration, and `benchmarks/path-search-astar.toml`, `benchmarks/path-search-bidirectional.toml` and a documentation page for each exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on both new manifests; a dirty-checkout warning is expected here, and the recorded runs belong to `promote-point-to-point`.
+
+## Result
+
+A* with a caller heuristic (consistency checked on every arc before searching, typed error on violation) and bidirectional Dijkstra give point-to-point shortest paths checked against Dijkstra, with allocation-free repeated queries, campion path-search commands, benchmark manifests and documentation pages.
+
+Validation:
+
+- just rust passed
+- just bench on benchmarks/path-search-astar.toml and benchmarks/path-search-bidirectional.toml passed
+- git diff --check passed after the documentation repair

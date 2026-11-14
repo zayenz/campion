@@ -29,8 +29,8 @@ use campion_core::{Limits, Status};
 use campion_graph::formats::sp;
 use campion_graph::{Digraph, NodeId};
 use campion_path_search::runner::{
-    BellmanFord, BruteForce, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
-    MinRatioCycle,
+    AStar, BellmanFord, Bidirectional, BruteForce, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson,
+    MinMeanCycle, MinRatioCycle,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, run};
 
@@ -272,6 +272,56 @@ fn the_hierarchy_refuses_a_negative_weight_and_an_unknown_target() {
         unknown.to_string().ends_with("the graph has 4 nodes and no node 8"),
         "{unknown}"
     );
+}
+
+#[test]
+fn astar_and_bidirectional_find_a_path_to_a_given_target() {
+    let target = Some(NodeId::new(2));
+    let astar = run(
+        &AStar {
+            target,
+            ..AStar::default()
+        },
+        &fixture(),
+        Limits::default(),
+    )
+    .unwrap();
+    let bidirectional = run(
+        &Bidirectional {
+            target,
+            ..Bidirectional::default()
+        },
+        &fixture(),
+        Limits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(astar.solver.id, "path-search.astar");
+    assert_eq!(astar.solver.configuration["heuristic"], "zero");
+    assert_eq!(bidirectional.solver.id, "path-search.bidirectional");
+    let path = Some(RecordedSolution {
+        cost: CostValue::Integer(3),
+        certificate: vec![0, 3],
+    });
+    for record in [astar, bidirectional] {
+        assert_eq!(record.solver.configuration["source"], "1");
+        assert_eq!(record.solver.configuration["target"], "3");
+        assert_eq!(record.costs.digits, 0);
+        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(record.solution, path);
+    }
+}
+
+#[test]
+fn an_unreachable_default_target_is_infeasible_for_astar_and_bidirectional() {
+    let astar = run(&AStar::default(), &fixture(), Limits::default()).unwrap();
+    let bidirectional = run(&Bidirectional::default(), &fixture(), Limits::default()).unwrap();
+
+    for record in [astar, bidirectional] {
+        assert_eq!(record.solver.configuration["target"], "last");
+        assert_eq!(record.status, Status::Infeasible);
+        assert_eq!(record.solution, None);
+    }
 }
 
 #[test]

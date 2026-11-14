@@ -46,6 +46,13 @@
 //! range are errors. Its elapsed time includes preprocessing, which dominates it, so it
 //! does not measure a query.
 //!
+//! [`AStar`] and [`Bidirectional`] find one shortest path from a source to a target by
+//! [A* search](crate::astar) and by [bidirectional Dijkstra](crate::bidirectional), with
+//! the certificate, cost, configuration, defaults and errors of [`ContractionHierarchy`]
+//! and no preprocessing. A file has no heuristic, so [`AStar`] uses the zero heuristic,
+//! which its configuration names as `heuristic` `zero`, and is then Dijkstra's algorithm
+//! stopped at the target.
+//!
 //! [`MinMeanCycle`] finds a cycle of least mean weight. Its certificate is the cycle's edge
 //! ids, counting from zero in file order, from its start back to it. The library keeps the
 //! exact rational mean, which the run record cannot, so its `digits` is 6 and its cost is
@@ -78,12 +85,14 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
-use campion_graph::NodeId;
 use campion_graph::formats::sp;
+use campion_graph::{EdgeId, NodeId};
 use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo};
 
 use crate::all_pairs::{self, AllPairsError};
+use crate::astar::AStarWorkspace;
 use crate::bellman_ford::{self, ShortestPathsOutcome};
+use crate::bidirectional::BidirectionalWorkspace;
 use crate::brute_force::{self, BruteForceError};
 use crate::contraction_hierarchy::{self, QueryWorkspace};
 use crate::formats::{self, TimedDigraph};
@@ -344,12 +353,7 @@ impl Adapter for ContractionHierarchy {
     type Assignment = Vec<usize>;
 
     fn solver(&self) -> SolverInfo {
-        let mut solver = solver_info("path-search.contraction_hierarchy", self.source);
-        let target = self
-            .target
-            .map_or_else(|| "last".to_owned(), |target| (target.index() + 1).to_string());
-        solver.configuration.insert("target".to_owned(), target);
-        solver
+        point_to_point_solver_info("path-search.contraction_hierarchy", self.source, self.target)
     }
 
     fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
@@ -363,16 +367,9 @@ impl Adapter for ContractionHierarchy {
     fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
         let start = Instant::now();
         let hierarchy = contraction_hierarchy::ContractionHierarchy::build(&file.graph, &file.weights)?;
-        let last = NodeId::new(file.graph.node_count().saturating_sub(1));
         let mut workspace = QueryWorkspace::new();
-        workspace.query(&hierarchy, self.source, self.target.unwrap_or(last))?;
-        let outcome = match workspace.distance() {
-            Some(distance) => {
-                let path = workspace.path().iter().map(|edge| edge.index()).collect();
-                Outcome::Optimal(Solution::new(path, distance).expect("a distance is finite"))
-            }
-            None => Outcome::Infeasible,
-        };
+        workspace.query(&hierarchy, self.source, self.target.unwrap_or(last_node(file)))?;
+        let outcome = route_outcome(workspace.distance(), workspace.path());
         Ok(Report {
             outcome,
             statistics: Statistics {
@@ -380,6 +377,140 @@ impl Adapter for ContractionHierarchy {
                 elapsed: start.elapsed(),
             },
         })
+    }
+}
+
+/// Runs an [`astar`](crate::astar) query on `p sp` files, with the zero heuristic, because a file has no
+/// heuristic to give. It is then Dijkstra's algorithm stopped at the target.
+#[derive(Debug, Clone, Copy)]
+pub struct AStar {
+    /// The source, counting nodes from zero. The default is the file's first node.
+    pub source: NodeId,
+    /// The target, counting nodes from zero, or `None` for the file's last node, which is
+    /// the default.
+    pub target: Option<NodeId>,
+}
+
+impl Default for AStar {
+    fn default() -> Self {
+        Self {
+            source: NodeId::new(0),
+            target: None,
+        }
+    }
+}
+
+impl Adapter for AStar {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        let mut solver = point_to_point_solver_info("path-search.astar", self.source, self.target);
+        solver.configuration.insert("heuristic".to_owned(), "zero".to_owned());
+        solver
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let instance = Instance::directed(&file.graph, &file.weights, self.source)?;
+        let heuristic = vec![0; file.graph.node_count() as usize];
+        let mut workspace = AStarWorkspace::new();
+        workspace.query(&instance, self.target.unwrap_or(last_node(file)), &heuristic)?;
+        Ok(Report {
+            outcome: route_outcome(workspace.distance(), workspace.path()),
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// Runs a [`bidirectional`](crate::bidirectional) query on `p sp` files.
+#[derive(Debug, Clone, Copy)]
+pub struct Bidirectional {
+    /// The source, counting nodes from zero. The default is the file's first node.
+    pub source: NodeId,
+    /// The target, counting nodes from zero, or `None` for the file's last node, which is
+    /// the default.
+    pub target: Option<NodeId>,
+}
+
+impl Default for Bidirectional {
+    fn default() -> Self {
+        Self {
+            source: NodeId::new(0),
+            target: None,
+        }
+    }
+}
+
+impl Adapter for Bidirectional {
+    type Instance = sp::WeightedDigraph;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+
+    fn solver(&self) -> SolverInfo {
+        point_to_point_solver_info("path-search.bidirectional", self.source, self.target)
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<sp::WeightedDigraph, FamilyError> {
+        Ok(sp::read(bytes)?)
+    }
+
+    fn digits(&self, _file: &sp::WeightedDigraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &sp::WeightedDigraph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let instance = Instance::directed(&file.graph, &file.weights, self.source)?;
+        let mut workspace = BidirectionalWorkspace::new();
+        workspace.query(&instance, self.target.unwrap_or(last_node(file)))?;
+        Ok(Report {
+            outcome: route_outcome(workspace.distance(), workspace.path()),
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// Returns the solver of a query between two nodes, with its source and target in the
+/// configuration, numbered from one, and `last` for the default target.
+fn point_to_point_solver_info(id: &str, source: NodeId, target: Option<NodeId>) -> SolverInfo {
+    let mut solver = solver_info(id, source);
+    let target = target.map_or_else(|| "last".to_owned(), |target| (target.index() + 1).to_string());
+    solver.configuration.insert("target".to_owned(), target);
+    solver
+}
+
+/// Returns the file's last node, the default target, or node 0 for a file with no node,
+/// which the query then refuses.
+fn last_node(file: &sp::WeightedDigraph) -> NodeId {
+    NodeId::new(file.graph.node_count().saturating_sub(1))
+}
+
+/// Returns the answer to a query between two nodes as a proven optimum, whose certificate
+/// is the path's edge ids and whose cost is the distance, or as infeasible if the target is
+/// unreachable.
+fn route_outcome(distance: Option<i64>, path: &[EdgeId]) -> Outcome<i64, Vec<usize>> {
+    match distance {
+        Some(distance) => {
+            let edges = path.iter().map(|edge| edge.index()).collect();
+            Outcome::Optimal(Solution::new(edges, distance).expect("a distance is finite"))
+        }
+        None => Outcome::Infeasible,
     }
 }
 

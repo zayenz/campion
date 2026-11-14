@@ -1,6 +1,6 @@
 //! Runs `campion path-search shortest-paths`, `campion path-search dag-paths`,
 //! `campion path-search all-pairs`, `campion path-search hierarchy`,
-//! `campion path-search min-mean-cycle` and `campion path-search min-ratio-cycle` on
+//! `campion path-search point-to-point`, `campion path-search min-mean-cycle` and `campion path-search min-ratio-cycle` on
 //! instance files.
 
 use std::path::{Path, PathBuf};
@@ -351,6 +351,81 @@ fn a_hierarchy_target_beyond_the_file_a_negative_weight_and_overflow_cannot_be_s
         let output = hierarchy(&instance, &[option, value]);
         assert_fails_with(&output, "error: cannot solve");
         assert!(text(&output.stderr).trim_end().ends_with(reason), "{reason}");
+    }
+}
+
+fn point_to_point(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["path-search", "point-to-point"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn point_to_point_prints_the_distance_and_the_edges_with_either_algorithm() {
+    for algorithm in ["bidirectional", "astar"] {
+        let output = point_to_point(&tiny(), &["--target", "3", "--algorithm", algorithm]);
+
+        assert_eq!(output.status.code(), Some(0), "{algorithm}");
+        assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 0 3\n");
+    }
+}
+
+#[test]
+fn point_to_point_finds_the_last_node_unreachable_by_default() {
+    let output = point_to_point(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn astar_names_its_zero_heuristic_in_the_record() {
+    let output = point_to_point(
+        &tiny(),
+        &["--source", "2", "--target", "1", "--algorithm", "astar", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "path-search.astar");
+    assert_eq!(record["solver"]["configuration"]["heuristic"], "zero");
+    assert_eq!(record["solver"]["configuration"]["source"], "2");
+    assert_eq!(record["solver"]["configuration"]["target"], "1");
+    assert_eq!(record["solution"]["cost"], 1);
+    assert_eq!(record["solution"]["certificate"], json!([3, 4]));
+}
+
+#[test]
+fn bidirectional_is_the_default_point_to_point_algorithm() {
+    let output = point_to_point(&tiny(), &["--target", "3", "--json"]);
+
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "path-search.bidirectional");
+}
+
+#[test]
+fn a_point_to_point_target_beyond_the_file_and_a_negative_weight_cannot_be_solved() {
+    let cases = [
+        (tiny(), "--target", "9", "the graph has 4 nodes and no target 8"),
+        (
+            path_search_fixture("negative-sp"),
+            "--source",
+            "1",
+            "edge 2 has a negative weight",
+        ),
+    ];
+    for algorithm in ["bidirectional", "astar"] {
+        for (instance, option, value, reason) in &cases {
+            let output = point_to_point(instance, &[option, value, "--algorithm", algorithm]);
+            assert_fails_with(&output, "error: cannot solve");
+            assert!(
+                text(&output.stderr).trim_end().ends_with(reason),
+                "{algorithm}: {reason}"
+            );
+        }
     }
 }
 

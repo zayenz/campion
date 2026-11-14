@@ -30,7 +30,8 @@ use campion_graph::runner::{
     Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_path_search::runner::{
-    BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
+    AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
+    MinRatioCycle,
 };
 use campion_pbqp::exact;
 use campion_pbqp::runner::{BruteForce, Exact, Heuristic, Portfolio};
@@ -147,6 +148,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.floyd_warshall" => run_fixed(FloydWarshall, &manifest, &cache, out),
         "path-search.johnson" => run_fixed(Johnson, &manifest, &cache, out),
         "path-search.contraction_hierarchy" => run_fixed(ContractionHierarchy::default(), &manifest, &cache, out),
+        "path-search.astar" => run_fixed(AStar::default(), &manifest, &cache, out),
+        "path-search.bidirectional" => run_fixed(Bidirectional::default(), &manifest, &cache, out),
         "path-search.min_mean_cycle" => run_fixed(MinMeanCycle, &manifest, &cache, out),
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
         "flow.ssp" => run_fixed(Ssp, &manifest, &cache, out),

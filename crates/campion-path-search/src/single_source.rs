@@ -419,6 +419,15 @@ impl<'a> Network<'a> {
         }
     }
 
+    /// Returns the arcs a path can take into `node`, each leaving `node` against its edge,
+    /// so that its head is where the path comes from. They are sorted by head, then arc id.
+    pub(crate) fn reverse_search_arcs(self, node: NodeId) -> &'a [ArcId] {
+        match self {
+            Self::Directed(graph) => graph.in_arcs(node),
+            Self::Undirected(graph) => graph.arcs(node),
+        }
+    }
+
     /// Returns how many arcs a search can take in all: one per directed edge and two per
     /// undirected one.
     pub(crate) fn arc_count(self) -> usize {

@@ -1151,7 +1151,8 @@ mod tests {
     use campion_path_search::min_mean_cycle::{self, MinMeanCycleOutcome};
     use campion_path_search::min_ratio_cycle::MinRatioCycleOutcome;
     use campion_path_search::runner::{
-        BellmanFord, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle, MinRatioCycle,
+        AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson,
+        MinMeanCycle, MinRatioCycle,
     };
     use campion_path_search::single_source::{self, ShortestPaths};
     use campion_path_search::{dag_paths, dijkstra, floyd_warshall, johnson};
@@ -2317,20 +2318,63 @@ mod tests {
 
     #[test]
     fn the_contraction_hierarchy_manifest_holds_checked_results() {
-        let name = "path-search-contraction-hierarchy";
+        let mut shortcut_checks = 0;
+        assert_point_to_point_manifest_holds_checked_results(
+            "path-search-contraction-hierarchy",
+            &ContractionHierarchy::default(),
+            |entry, graph, weights| {
+                // A query on a hierarchy without shortcuts would be a plain search. Building
+                // the largest hierarchy a second time would double the test's time in a debug
+                // build.
+                if graph.node_count() <= 1000 {
+                    let hierarchy = Hierarchy::build(graph, weights).unwrap();
+                    assert!(hierarchy.shortcut_count() > 0, "{} has no shortcuts", entry.name);
+                    shortcut_checks += 1;
+                }
+            },
+        );
+        assert!(shortcut_checks > 1);
+    }
+
+    #[test]
+    fn the_astar_manifest_holds_checked_results() {
+        let adapter = AStar::default();
+        assert_eq!(adapter.solver().configuration["heuristic"], "zero");
+        assert_point_to_point_manifest_holds_checked_results("path-search-astar", &adapter, |_, _, _| {});
+    }
+
+    #[test]
+    fn the_bidirectional_manifest_holds_checked_results() {
+        assert_point_to_point_manifest_holds_checked_results(
+            "path-search-bidirectional",
+            &Bidirectional::default(),
+            |_, _, _| {},
+        );
+    }
+
+    /// Runs `adapter` on every instance of the manifest `name`, a generated grid digraph
+    /// queried from its first node to its last, and checks each path with `check_query`. It
+    /// compares the distance with the oracle where the oracle fits, and elsewhere asserts
+    /// that the path has more arcs than the fewest. It passes each entry's graph and weights
+    /// to `check_entry` for checks of its own.
+    fn assert_point_to_point_manifest_holds_checked_results<A>(
+        name: &str,
+        adapter: &A,
+        mut check_entry: impl FnMut(&Entry, &Digraph, &[i64]),
+    ) where
+        A: Adapter<Instance = sp::WeightedDigraph, Cost = i64, Assignment = Vec<usize>>,
+    {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
-        let adapter = ContractionHierarchy::default();
         assert_eq!(manifest.solver, adapter.solver().id);
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
         let cache = Cache::new(directory.clone());
         let mut oracle_checks = 0;
         let mut search_checks = 0;
-        let mut shortcut_checks = 0;
 
         for entry in &manifest.instances {
             let file = cache.instance(entry).unwrap();
-            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
@@ -2356,14 +2400,7 @@ mod tests {
                 "{}",
                 entry.name
             );
-
-            // A query on a hierarchy without shortcuts would be a plain search. Building the
-            // largest hierarchy a second time would double the test's time in a debug build.
-            if graph.node_count() <= 1000 {
-                let hierarchy = Hierarchy::build(&graph, &weights).unwrap();
-                assert!(hierarchy.shortcut_count() > 0, "{} has no shortcuts", entry.name);
-                shortcut_checks += 1;
-            }
+            check_entry(entry, &graph, &weights);
 
             match campion_path_search::brute_force::shortest_distances(&instance) {
                 Ok(oracle) => {
@@ -2386,7 +2423,6 @@ mod tests {
         }
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
-        assert!(shortcut_checks > 1);
         fs::remove_dir_all(directory).unwrap();
     }
 

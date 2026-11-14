@@ -1,0 +1,144 @@
+# A* search
+
+Maturity: on its way to preview. The module is `campion_path_search::astar`, reached
+through the facade as `campion::path_search::astar`, and its id in run records is
+`path-search.astar`. A later task records its benchmark results and adds its registry
+entry, so `algorithms.toml` does not list it yet. Python and C++ do not reach it yet.
+
+## What it does
+
+A* search finds a shortest path between two nodes of a `Digraph` or a `Graph` with `i64`
+weights that are not negative, guided by a heuristic that estimates each node's distance to
+the target. An `AStarWorkspace` takes a `single_source::Instance`, which holds the graph, the
+weights and the source, a target, and one heuristic value per node. It answers with the
+distance that Dijkstra's algorithm gives, or `None` if the target is unreachable, and a
+shortest path of edge ids. `contraction_hierarchy::check_query` confirms an answer against a
+checked Dijkstra solve.
+
+An infinite weight makes its edge absent. A query from a node to itself has distance zero and
+an empty path. Self-loops never shorten a path, and of parallel edges the lightest serves.
+
+## The heuristic
+
+The heuristic must be consistent: h(u) ≤ w(u, v) + h(v) for every arc u → v of finite weight
+w, in both directions for an edge of a `Graph`. Every value must be between zero and
+2⁶² − 1, half of `i64::MAX`. A heuristic of zero everywhere is consistent, and A* is then
+Dijkstra's algorithm stopped at the target.
+
+Before it searches, a query checks every arc of the graph, in O(n + m) time, and refuses the
+first that breaks consistency with `AStarError::InconsistentHeuristic`, which names the edge,
+its tail and its head. The search stops at the target and leaves most arcs unseen, so a
+violation on an arc it would never relax is refused too. An admissible heuristic that is not
+consistent is refused as well, because A* would then have to settle nodes again.
+
+A query checks, in this order, that no weight is negative, that the target is a node, that
+there is one heuristic value per node, that each is in range, and that the heuristic is
+consistent. A refused query keeps the workspace's previous answer.
+
+## The algorithm
+
+A* orders nodes by their distance from the source plus their heuristic value, with a 4-ary
+heap and lazy deletion, and stops when the target comes out of the heap. It is Dijkstra's
+algorithm on the reduced weights w(u, v) − h(u) + h(v), which consistency makes non-negative,
+so a node's distance is final when it first comes out. It takes O((n + m) log m) time in the
+worst case, and a heuristic closer to the true distances settles fewer nodes.
+
+## Ties and determinism
+
+Ties in the heap go to the lower node id, each node's arcs are tried in the graph's order,
+and a node keeps the first edge that reached its final distance. So a repeated query returns
+the same path. Among tied shortest paths the one returned can differ from Dijkstra's, but the
+distance is the same.
+
+## The workspace
+
+The workspace resets only the nodes its last query reached, so a query that stops early costs
+no more than the part of the graph it searched. Once it has answered a query, a query on a
+graph with no more nodes and no more arcs allocates nothing.
+
+## Why `i64` only, and the range
+
+A* compares sums of a distance and a heuristic value, so on `f64` rounding could order two
+nodes differently from their exact values and settle a node too early. On `i64` every sum is
+exact. The instance applies the range rule of [Dijkstra's page](path-search-dijkstra.md):
+with W the largest finite weight and k 4n rounded up to a power of two, kW must be below
+`i64::MAX`, and L = kW / 2 bounds every shortest distance. A search drops any tentative
+distance above L, which is below half of `i64::MAX`, so a distance plus a heuristic value of
+at most 2⁶² − 1 stays below `i64::MAX`, which is infinity. The bound on the heuristic does not
+depend on the weights.
+
+## Checking
+
+A distance between two nodes has no compact certificate, so `check_query` is a cross-check.
+It runs Dijkstra's algorithm from the source, checks that result, and compares the claimed
+distance. It then confirms that the path is a simple path of finite-weight edges from the
+source to the target whose weights, added in path order, give the distance. On `i64` a passed
+check proves the answer.
+
+## Testing
+
+Tests compare every distance with Dijkstra's on generated grid digraphs, random digraphs and
+undirected graphs, every pair on small graphs and sampled pairs on larger ones, with the zero
+heuristic, with halved distances to the target, and with the number of grid steps to the
+target, and pass each answer through `check_query`. A property test covers small digraphs
+with zero, parallel and infinite edges and self-loops, and another shows that permuting the
+edges leaves every distance unchanged. Hand-made graphs check each refusal, including a
+violation on an arc the search would never relax, and a counting allocator shows that a warm
+workspace does not allocate.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- path-search point-to-point crates/campion-path-search/tests/fixtures/tiny-sp.dimacs --target 3 --algorithm astar
+```
+
+```text
+status: Optimal
+cost: 3
+assignment: 0 3
+```
+
+`campion path-search point-to-point --algorithm astar` reads a DIMACS `p sp` file and answers
+one query. A file has no heuristic, so the command uses the zero heuristic, which the run
+record's solver configuration names as `"heuristic": "zero"`. Its time therefore measures
+Dijkstra's algorithm stopped at the target, not a guided search. `--source` defaults to the
+first node and `--target` to the last, both counted from one. The cost is the distance and the
+assignment lists the path's edge ids, counted from zero in file order. An unreachable target
+is `Infeasible`, as is the default target here, node 4, which nothing reaches. A target the
+file does not have, a negative weight and weights out of range are errors.
+
+## Rust
+
+```rust
+use campion_graph::{Digraph, EdgeId, NodeId};
+use campion_path_search::astar::AStarWorkspace;
+use campion_path_search::contraction_hierarchy::check_query;
+use campion_path_search::single_source::Instance;
+
+// The direct arc 0 → 2 is heavier than the way through node 1.
+let graph = Digraph::from_edges(3, &[0, 0, 1], &[2, 1, 2])?;
+let instance = Instance::directed(&graph, &[10, 1, 1], NodeId::new(0))?;
+// A lower bound on each node's distance to node 2.
+let heuristic = [2, 1, 0];
+
+let mut workspace = AStarWorkspace::new();
+workspace.query(&instance, NodeId::new(2), &heuristic)?;
+assert_eq!(workspace.distance(), Some(2));
+assert_eq!(workspace.path(), [EdgeId::new(1), EdgeId::new(2)]);
+assert_eq!(check_query(&instance, NodeId::new(2), workspace.distance(), workspace.path()), Ok(()));
+```
+
+## Measured results
+
+`benchmarks/path-search-astar.toml` holds the three generated grids of the contraction
+hierarchy's manifest, 4 × 4, 30 × 30 and 100 × 100 nodes whose arcs run both ways, with
+weights from 1 to 1000, and the same optima. Each run queries from the first node to the last
+with the zero heuristic. The manifest test checks every result with `check_query` and
+compares it with the brute-force oracle where the oracle fits. Where it does not, the test
+asserts that the path has more edges than the fewest possible, which a search counting arcs
+would miss. Measured figures come with the promotion of the point-to-point algorithms.
+
+## References
+
+- P. E. Hart, N. J. Nilsson and B. Raphael, A formal basis for the heuristic determination of
+  minimum cost paths, IEEE Transactions on Systems Science and Cybernetics 4(2), 1968.
