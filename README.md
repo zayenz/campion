@@ -29,7 +29,11 @@ minimum cut, the [Gusfield cut tree](docs/algorithms/graph-cut-tree.md),
 [Edmonds'](docs/algorithms/graph-edmonds.md) maximum matching,
 [weighted matching](docs/algorithms/graph-weighted-blossom.md) on general graphs,
 [strongly connected components](docs/algorithms/graph-scc.md), the
-[minimum arborescence](docs/algorithms/graph-arborescence.md), and the shortest
+[minimum arborescence](docs/algorithms/graph-arborescence.md), the
+[degeneracy order](docs/algorithms/graph-degeneracy.md),
+[DSATUR colouring](docs/algorithms/graph-dsatur.md),
+[chordal recognition](docs/algorithms/graph-chordal.md), the min-fill and min-degree
+[tree decompositions](docs/algorithms/graph-tree-decomposition.md), and the shortest
 paths of [Dijkstra](docs/algorithms/path-search-dijkstra.md),
 [Bellman-Ford](docs/algorithms/path-search-bellman-ford.md),
 [DAG paths](docs/algorithms/path-search-dag-paths.md),

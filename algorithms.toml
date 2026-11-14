@@ -193,6 +193,41 @@ maturity = "preview"
 source = "Howard's policy iteration as in Cochet-Terrasson, Cohen, Gaubert, McGettrick and Quadrat, Numerical computation of spectral elements in max-plus algebra, 1998; Dasdan, Irani and Gupta, Efficient algorithms for optimum cycle mean and optimum cost to time ratio problems, 1999"
 
 [[algorithm]]
+id = "graph.degeneracy"
+family = "graph"
+module = "campion_graph::degeneracy"
+maturity = "preview"
+source = "Batagelj and Zaveršnik, An O(m) algorithm for cores decomposition of networks, 2003"
+
+[[algorithm]]
+id = "graph.dsatur"
+family = "graph"
+module = "campion_graph::colouring"
+maturity = "preview"
+source = "Brélaz, New methods to color the vertices of a graph, 1979"
+
+[[algorithm]]
+id = "graph.chordal"
+family = "graph"
+module = "campion_graph::chordal"
+maturity = "preview"
+source = "Tarjan and Yannakakis, Simple linear-time algorithms to test chordality of graphs, test acyclicity of hypergraphs, and selectively reduce acyclic hypergraphs, 1984"
+
+[[algorithm]]
+id = "graph.min_fill"
+family = "graph"
+module = "campion_graph::tree_decomposition"
+maturity = "preview"
+source = "The min-fill heuristic as surveyed in Bodlaender and Koster, Treewidth computations I. Upper bounds, 2010"
+
+[[algorithm]]
+id = "graph.min_degree"
+family = "graph"
+module = "campion_graph::tree_decomposition"
+maturity = "preview"
+source = "The min-degree heuristic as surveyed in Bodlaender and Koster, Treewidth computations I. Upper bounds, 2010"
+
+[[algorithm]]
 id = "graph.brute_force"
 family = "graph"
 module = "campion_graph::brute_force"

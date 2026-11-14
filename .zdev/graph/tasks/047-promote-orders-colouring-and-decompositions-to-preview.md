@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-047"
 key = "promote-orders"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -21,11 +21,21 @@ Stage G9 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). R
 
 ## Done when
 
-- [ ] A clean run of the degeneracy, DSATUR, chordal, min-fill and min-degree manifests gives lines with `dirty` false and no contradiction.
-- [ ] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] The documentation pages state the measured figures and their commit.
+- [x] A clean run of the degeneracy, DSATUR, chordal, min-fill and min-degree manifests gives lines with `dirty` false and no contradiction.
+- [x] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] The documentation pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check graph`.
+
+## Result
+
+Promoted degeneracy, DSATUR, chordal recognition and min-fill/min-degree tree decompositions to preview: registry entries in algorithms.toml, registry test coverage, measured results with commit and reproduce commands on each page, and README listing.
+
+Validation:
+
+- just rust (fmt, clippy -D warnings, registry and graph tests); cargo test --workspace --locked and cargo doc -D warnings passed
+- All five benchmark manifests run clean from HEAD 27c45e97: dirty false, no contradiction, status optimal, figures match pages
+- zdev check graph and git diff --check clean

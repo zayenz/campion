@@ -1,10 +1,8 @@
 # Chordal recognition
 
-Maturity: on its way to preview. The module is `campion_graph::chordal`, which is its
-final path, and its id in run records is `graph.chordal`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::graph::chordal`. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_graph::chordal`, reached through the facade as
+`campion::graph::chordal`, and its id in run records is `graph.chordal`.
+It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -143,19 +141,31 @@ let cycle = recognise(&square).unwrap_err();
 assert_eq!(Instance::new(&square).check_chordless_cycle(&cycle.nodes), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-chordal.toml` measures maximum cardinality search on three generated
-chordal graphs, because a graph that is not chordal is infeasible and a manifest's
-instances must be feasible. Every optimum is proven: the first entry's by the clique
-oracle, the k-tree's by its structure, because its largest cliques have k + 1 nodes, and
-the large random chordal graph's by its certificate, a perfect elimination order with a
-clique as large as the largest that the order gives. The task that promotes the orders,
-colouring and decompositions records their figures here. To run them:
+These figures come from `benchmarks/graph-chordal.toml`, which has a 60-second time limit.
+They were measured at commit `27c45e97` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
 just bench benchmarks/graph-chordal.toml > target/graph-chordal.jsonl
 ```
+
+| Instance | Nodes | Edges | Largest clique | Microseconds |
+|---|---:|---:|---:|---:|
+| `random-chordal-16-4.dimacs` | 16 | 29 | 5 | 49.750 |
+| `k-tree-2000-8.dimacs` | 2,000 | 15,964 | 9 | 433.958 |
+| `random-chordal-20000-12.dimacs` | 20,000 | 39,744 | 9 | 2,551.500 |
+
+All three runs finished with an optimal outcome and no contradiction.
+
+The manifest holds three generated chordal graphs, because a graph that is not chordal is
+infeasible and a manifest's instances must be feasible. Every optimum is proven: the first
+entry's by the clique oracle, the k-tree's by its structure, because its largest cliques
+have k + 1 nodes, and the large random chordal graph's by its certificate, a perfect
+elimination order with a clique as large as the largest that the order gives.
 
 `just crosscheck` runs the command on the same instances and compares the verdict with
 NetworkX's `is_chordal`, and the clique size with the largest of

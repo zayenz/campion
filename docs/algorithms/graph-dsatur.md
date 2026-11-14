@@ -1,10 +1,8 @@
 # Greedy colouring
 
-Maturity: on its way to preview. The module is `campion_graph::colouring`, which is its
-final path, and its id in run records is `graph.dsatur`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::graph::colouring`. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_graph::colouring`, reached through the facade as
+`campion::graph::colouring`, and its id in run records is `graph.dsatur`.
+It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -129,20 +127,32 @@ assert_eq!(instance.check_colouring(&colouring.colours, colouring.colour_count),
 assert_eq!(instance.check_clique(&clique), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-dsatur.toml` measures DSATUR, the default, on three generated graphs.
-Largest-first, smallest-last and RLF are modes of the same solver, which tests cover and
-no manifest measures. Every optimum is proven rather than taken from a heuristic: the
-first entry's from the oracle, and the two k-trees' from their structure, because a
-k-tree's largest cliques have k + 1 nodes and it is chordal, so it needs exactly k + 1
-colours. The greedy clique finds such a clique, so a run proves those optima itself. The
-task that promotes the orders, colouring and decompositions records their figures here.
-To run them:
+These figures come from `benchmarks/graph-dsatur.toml`, which has a 60-second time limit
+and measures DSATUR, the default. They were measured at commit `27c45e97` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
 just bench benchmarks/graph-dsatur.toml > target/graph-dsatur.jsonl
 ```
+
+| Instance | Nodes | Edges | Colours | Microseconds |
+|---|---:|---:|---:|---:|
+| `gnm-16-1.dimacs` | 16 | 64 | 5 | 103.500 |
+| `k-tree-1000-8.dimacs` | 1,000 | 7,964 | 9 | 957.583 |
+| `k-tree-20000-10.dimacs` | 20,000 | 199,945 | 11 | 20,995.375 |
+
+All three runs finished with an optimal outcome and no contradiction: each colouring
+used as many colours as the known chromatic number.
+
+Largest-first, smallest-last and RLF are modes of the same solver, which tests cover and
+no manifest measures. Every optimum is proven rather than taken from a heuristic: the
+first entry's from the oracle, and the two k-trees' from their structure, because a
+k-tree's largest cliques have k + 1 nodes and it is chordal, so it needs exactly k + 1
+colours. The greedy clique finds such a clique, so a run proves those optima itself.
 
 `just crosscheck` runs all four heuristics on the same instances and confirms with
 NetworkX that each colouring is proper, uses the reported number of colours and at most

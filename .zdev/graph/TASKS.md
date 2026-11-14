@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 90
-- Ready: 17
-- Blocked: 16
-- Done: 57
+- Ready: 18
+- Blocked: 14
+- Done: 58
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -55,9 +55,9 @@
 | [graph-044](tasks/044-add-min-fill-and-min-degree-tree-decompositions.md) | Add min-fill and min-degree tree decompositions | done | graph-043 |
 | [graph-045](tasks/045-read-and-write-pace-tree-decompositions.md) | Read and write PACE tree decompositions | done | graph-044 |
 | [graph-046](tasks/046-add-mcs-m-minimal-elimination-orders.md) | Add MCS-M minimal elimination orders | done | graph-044 |
-| [graph-047](tasks/047-promote-orders-colouring-and-decompositions-to-preview.md) | Promote orders, colouring and decompositions to preview | ready | graph-041, graph-042, graph-043, graph-044 |
-| [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | blocked | graph-047 |
-| [graph-049](tasks/049-reach-orders-colouring-and-decompositions-from-c.md) | Reach orders, colouring and decompositions from C++ | blocked | graph-047 |
+| [graph-047](tasks/047-promote-orders-colouring-and-decompositions-to-preview.md) | Promote orders, colouring and decompositions to preview | done | graph-041, graph-042, graph-043, graph-044 |
+| [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | ready | graph-047 |
+| [graph-049](tasks/049-reach-orders-colouring-and-decompositions-from-c.md) | Reach orders, colouring and decompositions from C++ | ready | graph-047 |
 | [graph-050](tasks/050-add-dominator-trees-with-a-low-high-certificate.md) | Add dominator trees with a low-high certificate | ready | graph-037 |
 | [graph-051](tasks/051-solve-2-sat-over-strongly-connected-components.md) | Solve 2-SAT over strongly connected components | ready | — |
 | [graph-052](tasks/052-add-transitive-closure-and-reduction.md) | Add transitive closure and reduction | done | — |

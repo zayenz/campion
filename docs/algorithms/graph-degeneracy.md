@@ -1,10 +1,8 @@
 # Core decomposition and degeneracy
 
-Maturity: on its way to preview. The module is `campion_graph::degeneracy`, which is its
-final path, and its id in run records is `graph.degeneracy`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::graph::degeneracy`. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_graph::degeneracy`, reached through the facade as
+`campion::graph::degeneracy`, and its id in run records is `graph.degeneracy`.
+It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -116,17 +114,29 @@ let instance = Instance::new(&graph);
 assert_eq!(instance.check_decomposition(&cores.core_numbers, &cores.order, cores.degeneracy), Ok(()));
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-degeneracy.toml` holds three random graphs with eight edges per node,
-which gives cores of several sizes. The first entry's degeneracy comes from the oracle,
-and the other two are the solver's own results, accepted by its checker. The task that
-promotes the orders, colouring and decompositions records their figures here. To run
-them:
+These figures come from `benchmarks/graph-degeneracy.toml`, which has a 60-second time
+limit. They were measured at commit `27c45e97` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
 just bench benchmarks/graph-degeneracy.toml > target/graph-degeneracy.jsonl
 ```
+
+| Instance | Nodes | Edges | Degeneracy | Microseconds |
+|---|---:|---:|---:|---:|
+| `gnm-16-1.dimacs` | 16 | 64 | 6 | 17.709 |
+| `gnm-1000-1.dimacs` | 1,000 | 8,000 | 11 | 461.417 |
+| `gnm-50000-1.dimacs` | 50,000 | 400,000 | 11 | 385,900.708 |
+
+All three runs finished with an optimal outcome and no contradiction.
+
+The manifest holds three random graphs with eight edges per node, which gives cores of
+several sizes. The first entry's degeneracy comes from the oracle, and the other two are
+the solver's own results, accepted by its checker.
 
 `just crosscheck` compares the degeneracy and every core number with NetworkX's
 `core_number` on the same instances.

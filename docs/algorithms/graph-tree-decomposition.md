@@ -1,10 +1,9 @@
 # Min-fill and min-degree tree decompositions
 
-Maturity: on its way to preview. The module is `campion_graph::tree_decomposition`, which
-is its final path, and its ids in run records are `graph.min_fill` and
-`graph.min_degree`. A later task records their benchmark results and adds their registry
-entries, so `algorithms.toml` does not list them yet. The facade reaches it as
-`campion::graph::tree_decomposition`. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_graph::tree_decomposition`, reached through the
+facade as `campion::graph::tree_decomposition`, and its ids in run records are
+`graph.min_fill` and `graph.min_degree`. MCS-M is not measured or registered on its own.
+It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -164,23 +163,38 @@ assert_eq!(Instance::new(&square).check_tree_decomposition(&elimination.decompos
 assert_eq!(min_degree(&square).decomposition.width(), 2);
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-min-fill.toml` measures min-fill on three generated chordal graphs and
-`benchmarks/graph-min-degree.toml` measures min-degree on three generated k-trees. A
-heuristic's width can depend on how it breaks ties, so each manifest holds graphs on which
-it does not: min-fill adds no fill on a chordal graph, and min-degree none on a k-tree.
-Every optimum is proven: the first entry's by the treewidth oracle, a k-tree's by its
-structure, because its largest cliques have k + 1 nodes, and the large random chordal
-graph's by its certificate, a valid decomposition one narrower than the largest clique.
-Each run proves its optimum itself, because the degeneracy of a chordal graph meets its
-treewidth. The task that promotes the orders, colouring and decompositions records their
-figures here. To run them:
+These figures come from `benchmarks/graph-min-fill.toml` and
+`benchmarks/graph-min-degree.toml`, which each have a 60-second time limit. They were measured at commit `27c45e97` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
 
 ```sh
 just bench benchmarks/graph-min-fill.toml > target/graph-min-fill.jsonl
 just bench benchmarks/graph-min-degree.toml > target/graph-min-degree.jsonl
 ```
+
+| Heuristic | Instance | Nodes | Edges | Width | Microseconds |
+|---|---|---:|---:|---:|---:|
+| min-fill | `random-chordal-16-4.dimacs` | 16 | 29 | 4 | 114.375 |
+| min-fill | `k-tree-1000-8.dimacs` | 1,000 | 7,964 | 8 | 6,349.791 |
+| min-fill | `random-chordal-2000-12.dimacs` | 2,000 | 3,861 | 5 | 2,337.917 |
+| min-degree | `k-tree-16-4.dimacs` | 16 | 54 | 4 | 123.333 |
+| min-degree | `k-tree-1000-8.dimacs` | 1,000 | 7,964 | 8 | 6,313.750 |
+| min-degree | `k-tree-2000-8.dimacs` | 2,000 | 15,964 | 8 | 24,689.792 |
+
+All six runs finished with an optimal outcome and no contradiction.
+
+The min-fill manifest holds three generated chordal graphs and the min-degree manifest
+three generated k-trees. A heuristic's width can depend on how it breaks ties, so each
+manifest holds graphs on which it does not: min-fill adds no fill on a chordal graph, and
+min-degree none on a k-tree. Every optimum is proven: the first entry's by the treewidth
+oracle, a k-tree's by its structure, because its largest cliques have k + 1 nodes, and the
+large random chordal graph's by its certificate, a valid decomposition one narrower than
+the largest clique. Each run proves its optimum itself, because the degeneracy of a
+chordal graph meets its treewidth.
 
 `just crosscheck` runs the command on the same instances and compares each width with
 NetworkX's `treewidth_min_fill_in` or `treewidth_min_degree`.
