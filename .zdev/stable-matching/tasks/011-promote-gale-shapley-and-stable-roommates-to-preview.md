@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-011"
 key = "promote-marriage-roommates"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -21,11 +21,21 @@ Both solvers are done with manifests `benchmarks/stable-matching-gale-shapley.to
 
 ## Done when
 
-- [ ] A clean run of both manifests gives lines with `dirty` false and no contradiction.
-- [ ] `stable.gale_shapley` and `stable.roommates` have preview entries in `algorithms.toml`, and the registry test passes.
-- [ ] `campion-stable-matching` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and both pages state the measured figures and their commit.
+- [x] A clean run of both manifests gives lines with `dirty` false and no contradiction.
+- [x] `stable.gale_shapley` and `stable.roommates` have preview entries in `algorithms.toml`, and the registry test passes.
+- [x] `campion-stable-matching` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and both pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check stable-matching`.
+
+## Result
+
+Promoted stable.gale_shapley and stable.roommates to preview with recorded clean benchmark figures, published campion-stable-matching and added it to the facade's default features
+
+Validation:
+
+- just rust passed
+- zdev check stable-matching passed
+- git diff --check passed

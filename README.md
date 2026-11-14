@@ -38,7 +38,7 @@ family, and each page states its maturity.
 | `crates/campion-project-scheduling` | CPM, temporal networks and RCPSP (unpublished) |
 | `crates/campion-proof` | VeriPB proof logging: OPB models and proof steps |
 | `crates/campion-runner` | Uniform solver runner and JSON run record |
-| `crates/campion-stable-matching` | Stable marriage, hospitals/residents and roommates (unpublished) |
+| `crates/campion-stable-matching` | Stable marriage, hospitals/residents and roommates |
 | `crates/campion-testkit` | Unpublished test helpers shared by the families |
 | `bindings/python` | PyO3 extension (`campion-python`) and the typed `campion` Python package |
 | `bindings/cpp` | Diplomat bridge (`campion-ffi`), generated header-only C++ API and CMake project |

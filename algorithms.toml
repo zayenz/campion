@@ -277,6 +277,20 @@ maturity = "experimental"
 source = "Cycle cancelling after a feasible flow by augmenting paths, written for Campion from Klein, A primal method for minimal cost flows, 1967"
 
 [[algorithm]]
+id = "stable.gale_shapley"
+family = "stable-matching"
+module = "campion_stable_matching::gale_shapley"
+maturity = "preview"
+source = "Gale and Shapley, College admissions and the stability of marriage, 1962"
+
+[[algorithm]]
+id = "stable.roommates"
+family = "stable-matching"
+module = "campion_stable_matching::roommates"
+maturity = "preview"
+source = "Irving, An efficient algorithm for the stable roommates problem, 1985, for incomplete lists as in Gusfield and Irving, The Stable Marriage Problem, 1989; odd parties from Tan, A necessary and sufficient condition for the existence of a complete stable matching, 1991"
+
+[[algorithm]]
 id = "stable.brute_force"
 family = "stable-matching"
 module = "campion_stable_matching::brute_force"

@@ -3,8 +3,8 @@
 Maturity: on its way to preview. The module is `campion_stable_matching::optimal`, which
 is its final path, and its id in run records is `stable.optimal`. A later task records its
 benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::stable_matching::optimal` with the `stable-matching`
-feature, which is not a default feature. It has no Python or C++ interface yet.
+The facade reaches it as `campion::stable_matching::optimal` with the default
+`stable-matching` feature. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -148,8 +148,8 @@ past the range and an instance that the model refuses print an error and exit wi
 
 ## Rust
 
-The crate is not published yet, so depend on it by path, or on the facade with the
-`stable-matching` feature.
+Depend on `campion-stable-matching`, or on the facade, whose default `stable-matching`
+feature includes it.
 
 ```rust
 use campion_stable_matching::check::Pair;
