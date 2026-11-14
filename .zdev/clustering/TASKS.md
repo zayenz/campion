@@ -2,8 +2,8 @@
 
 # Tasks: clustering
 
-- Total: 20
-- Ready: 4
+- Total: 21
+- Ready: 5
 - Blocked: 12
 - Done: 4
 
@@ -29,3 +29,4 @@
 | [clustering-018](tasks/018-promote-the-classic-clustering-algorithms-to-preview.md) | Promote the classic clustering algorithms to preview | blocked | clustering-017, clustering-005, clustering-013, clustering-014, clustering-010 |
 | [clustering-019](tasks/019-reach-clustering-from-python.md) | Reach clustering from Python | blocked | clustering-018 |
 | [clustering-020](tasks/020-reach-clustering-from-c.md) | Reach clustering from C++ | blocked | clustering-018 |
+| [clustering-021](tasks/021-decide-where-ari-and-nmi-live.md) | Decide where ARI and NMI live | ready | — |
