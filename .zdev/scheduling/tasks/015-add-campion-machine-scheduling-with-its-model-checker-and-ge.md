@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-015"
 key = "machine-model"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -25,14 +25,24 @@ Read the [brief](../brief.md): the crate table, with the objectives Cmax, Lmax, 
 
 ## Done when
 
-- [ ] A test builds an instance for each machine environment and each objective through the public builder, including fmax with weighted lateness and with step tables.
-- [ ] The builder rejects invalid references, negative times, negative fmax weights, step tables that decrease or whose times do not increase, speeds below 1, a precedence cycle and values whose objective could overflow, each with a typed error.
-- [ ] On uniform machines, the checker takes job j's duration on machine i as ceil(p_j / s_i), shown by a hand-checked fixture.
-- [ ] The checker accepts hand-checked preemptive and non-preemptive schedules. It rejects overlapping pieces on a machine, a job on two machines at once, a start before the release date, a broken precedence, missing work and preemption where it is off, each with a typed violation, and a wrong claimed objective with `CheckError::WrongCost`.
-- [ ] Seeded generators behind `generators` produce instances for each environment, with optional release dates, due dates, weights and precedences, and the same seed gives the same instance.
-- [ ] The crate is a workspace member with `publish = false`.
+- [x] A test builds an instance for each machine environment and each objective through the public builder, including fmax with weighted lateness and with step tables.
+- [x] The builder rejects invalid references, negative times, negative fmax weights, step tables that decrease or whose times do not increase, speeds below 1, a precedence cycle and values whose objective could overflow, each with a typed error.
+- [x] On uniform machines, the checker takes job j's duration on machine i as ceil(p_j / s_i), shown by a hand-checked fixture.
+- [x] The checker accepts hand-checked preemptive and non-preemptive schedules. It rejects overlapping pieces on a machine, a job on two machines at once, a start before the release date, a broken precedence, missing work and preemption where it is off, each with a typed violation, and a wrong claimed objective with `CheckError::WrongCost`.
+- [x] Seeded generators behind `generators` produce instances for each environment, with optional release dates, due dates, weights and precedences, and the same seed gives the same instance.
+- [x] The crate is a workspace member with `publish = false`.
 
 ## Validation
 
 - Run `just rust`.
 - Run `cargo test -p campion-machine-scheduling --features generators`.
+
+## Result
+
+Added the campion-machine-scheduling crate: a validated builder for single, identical, uniform and unrelated machine instances with seven objectives, a SolutionChecker that recomputes the objective with checked arithmetic and reports typed violations, and seeded generators behind the generators feature.
+
+Validation:
+
+- just rust passed (fmt check, workspace clippy -D warnings, workspace tests, rustdoc -D warnings)
+- cargo test -p campion-machine-scheduling --features generators --locked passed
+- cargo clippy -p campion-machine-scheduling --lib without features was clean

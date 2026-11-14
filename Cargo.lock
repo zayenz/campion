@@ -253,6 +253,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-machine-scheduling"
+version = "0.0.0"
+dependencies = [
+ "campion-core",
+ "campion-machine-scheduling",
+]
+
+[[package]]
 name = "campion-path-search"
 version = "0.0.0"
 dependencies = [

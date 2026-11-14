@@ -1,0 +1,66 @@
+//! Machine scheduling for Campion: jobs on one, identical, uniform or
+//! unrelated machines.
+//!
+//! An [`Instance`] has jobs with processing times, release dates, due dates,
+//! weights and precedences on a [`Machines`] environment, an [`Objective`] to
+//! minimise and a preemption flag. [`InstanceBuilder`] checks an instance as it
+//! grows. There is no α|β|γ dispatcher: each algorithm checks its own
+//! preconditions with queries such as [`Instance::has_release_dates`].
+//!
+//! The model's semantics are:
+//!
+//! - A schedule is a list of [`Piece`]s, each the half-open interval
+//!   [start, end) in which a machine works on a job. Without preemption each
+//!   job has exactly one piece.
+//! - Job j takes p_j on one or identical machines, ⌈p_j / s_i⌉ on a uniform
+//!   machine of integer speed s_i ≥ 1, and its own p_ij on unrelated machines.
+//! - Preemption is allowed only on one or identical machines. A preempted job
+//!   has positive pieces that do p_j work in total and never run at once.
+//! - A job starts S_j at its first piece, no earlier than its release date,
+//!   and completes C_j at the end of its last piece. A [`Precedence`] means
+//!   that S_after ≥ C_before.
+//! - The objectives are Cmax = max C_j, Lmax = max (C_j − d_j),
+//!   ΣwC = Σ w_j·C_j, ΣU = |{j : C_j > d_j}|, ΣwU = Σ_{C_j > d_j} w_j,
+//!   ΣwT = Σ w_j·max(0, C_j − d_j) and fmax = max f_j(C_j). An instance
+//!   without jobs costs 0 under every objective. Weights default to 1 and are
+//!   non-negative, so every objective is regular.
+//! - Under fmax, a job's cost f_j is its weighted lateness w_j·(C_j − d_j), or
+//!   in its place a non-decreasing step function of integer (time, cost)
+//!   [`Step`]s. f_j(C) is the cost of the last step whose time is at most C,
+//!   and the first cost applies before the first time.
+//!
+//! `Instance` implements [`SolutionChecker`](campion_core::SolutionChecker),
+//! which recomputes the objective of a [`Schedule`] from the model alone and
+//! reports each problem as a [`Violation`]:
+//!
+//! ```
+//! use campion_core::{Solution, SolutionChecker};
+//! use campion_machine_scheduling::{Instance, MachineId, Machines, Objective, Piece};
+//!
+//! let mut builder = Instance::builder(Machines::Uniform { speeds: vec![1, 2] }, Objective::Makespan);
+//! let short = builder.add_job(2)?;
+//! let long = builder.add_job(5)?;
+//! let instance = builder.build()?;
+//!
+//! // The long job takes ⌈5 / 2⌉ = 3 on the machine of speed 2.
+//! let (slow, fast) = (MachineId::new(0), MachineId::new(1));
+//! let schedule = vec![
+//!     Piece { machine: slow, job: short, start: 0, end: 2 },
+//!     Piece { machine: fast, job: long, start: 0, end: 3 },
+//! ];
+//! assert_eq!(instance.check(&Solution::new(schedule, 3).unwrap()), Ok(()));
+//! # Ok::<(), campion_machine_scheduling::BuildError>(())
+//! ```
+//!
+//! The `generators` feature adds the `generators` module of seeded instance
+//! generators.
+
+mod builder;
+mod check;
+#[cfg(feature = "generators")]
+pub mod generators;
+mod model;
+
+pub use builder::{BuildError, InstanceBuilder};
+pub use check::Violation;
+pub use model::{CostFunction, Instance, JobId, MachineId, Machines, Objective, Piece, Precedence, Schedule, Step};
