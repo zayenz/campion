@@ -104,7 +104,7 @@ pub use campion_flow as flow;
 #[cfg(feature = "project-scheduling")]
 pub use campion_project_scheduling as project_scheduling;
 
-/// Stable marriage and hospitals/residents, from `campion-stable-matching`.
+/// Stable marriage, hospitals/residents and stable roommates, from `campion-stable-matching`.
 ///
 /// ```
 /// use campion::stable_matching::check::Pair;

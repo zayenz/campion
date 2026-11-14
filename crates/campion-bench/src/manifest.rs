@@ -85,9 +85,9 @@ use campion_pbqp::generators::{Grid, Isel, Pairwise, Regalloc, Uniform, grid, is
 use campion_project_scheduling::Project;
 use campion_project_scheduling::formats::project;
 use campion_project_scheduling::generators::{self, Network as ProjectNetwork};
-use campion_stable_matching::TwoSided;
-use campion_stable_matching::formats::write_two_sided;
-use campion_stable_matching::generators::UniformTwoSided;
+use campion_stable_matching::formats::{write_roommates, write_two_sided};
+use campion_stable_matching::generators::{UniformRoommates, UniformTwoSided};
+use campion_stable_matching::{Roommates, TwoSided};
 use serde::Deserialize;
 
 use crate::BenchError;
@@ -226,6 +226,8 @@ pub enum Source {
     PrecedenceOnly(GeneratedPrecedenceOnly),
     /// The output of [`UniformTwoSided::generate`].
     UniformTwoSided(GeneratedUniformTwoSided),
+    /// The output of [`UniformRoommates::generate`].
+    UniformRoommates(GeneratedUniformRoommates),
 }
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -957,6 +959,34 @@ impl GeneratedUniformTwoSided {
     }
 }
 
+/// The seed and parameters of a [`UniformRoommates`] instance.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedUniformRoommates {
+    seed: u64,
+    agents: u32,
+    acceptance_percent: u32,
+}
+
+impl GeneratedUniformRoommates {
+    /// Generates the instance and returns its file in Campion's stable matching format,
+    /// or the reason the parameters give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let instance = self.instance()?;
+        let mut file = Vec::new();
+        write_roommates(&instance, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn instance(&self) -> Result<Roommates, String> {
+        let parameters = UniformRoommates {
+            agents: self.agents,
+            acceptance_percent: self.acceptance_percent,
+        };
+        parameters.generate(self.seed).map_err(|error| error.to_string())
+    }
+}
+
 fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>, String> {
     let graph = graph.map_err(|error| error.to_string())?;
     let mut file = Vec::new();
@@ -1008,9 +1038,12 @@ mod tests {
     use campion_project_scheduling::cpm;
     use campion_project_scheduling::runner::Cpm;
     use campion_runner::{Adapter, CostValue, RecordedCost, run};
-    use campion_stable_matching::brute_force::{BruteForceError::TooManyCandidates, two_sided_stable_matchings};
-    use campion_stable_matching::gale_shapley;
-    use campion_stable_matching::runner::GaleShapley;
+    use campion_stable_matching::brute_force::{
+        BruteForceError::TooManyCandidates, roommates_stable_matchings, two_sided_stable_matchings,
+    };
+    use campion_stable_matching::roommates::RoommatesOutcome;
+    use campion_stable_matching::runner::{GaleShapley, Irving};
+    use campion_stable_matching::{gale_shapley, roommates};
 
     use super::*;
     use crate::cache::Cache;
@@ -1840,6 +1873,47 @@ mod tests {
             match two_sided_stable_matchings(&instance) {
                 Ok(oracle) => {
                     assert_eq!(oracle[0], matching, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(TooManyCandidates) => {}
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_roommates_manifest_holds_checked_results() {
+        let name = "stable-matching-roommates";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Irving.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Irving, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let CostValue::Integer(cost) = record.solution.unwrap().cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this instance to the file.
+            let Source::UniformRoommates(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let RoommatesOutcome::Stable(matching) = roommates::stable_matching(&instance) else {
+                panic!("{} has no stable matching", entry.name);
+            };
+            assert_eq!(instance.recompute_cost(&matching), Ok(cost), "{}", entry.name);
+
+            match roommates_stable_matchings(&instance) {
+                Ok(oracle) => {
+                    assert!(oracle.contains(&matching), "{}", entry.name);
                     oracle_checks += 1;
                 }
                 Err(TooManyCandidates) => {}

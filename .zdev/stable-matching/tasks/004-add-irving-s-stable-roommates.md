@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-004"
 key = "roommates"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -21,15 +21,25 @@ Irving 1985 (brief "Sources"): phase one is a proposal sequence that shortens th
 
 ## Done when
 
-- [ ] On small generated instances Irving finds a stable matching exactly when the oracle finds one, and every matching it returns passes the checker.
-- [ ] Non-existence is an outcome, not an error, and either comes with a witness that an independent check accepts and that a test tampers with, or is covered by oracle agreement alone, as the result records.
-- [ ] An incomplete instance with an isolated agent, one with an empty list, gives a stable matching that leaves that agent unmatched, and the checker accepts it.
-- [ ] The complete-list instance a: b,c,d; b: c,a,d; c: a,b,d; d: a,b,c reports that no stable matching exists.
-- [ ] Hand-made instances from the literature, with and without a stable matching, give the expected answers.
-- [ ] A property test shows that relabelling the agents leaves the existence and size of the result unchanged.
-- [ ] `campion stable-matching roommates` works on a file, and `benchmarks/stable-matching-roommates.toml` and `docs/algorithms/stable-matching-roommates.md` exist.
+- [x] On small generated instances Irving finds a stable matching exactly when the oracle finds one, and every matching it returns passes the checker.
+- [x] Non-existence is an outcome, not an error, and either comes with a witness that an independent check accepts and that a test tampers with, or is covered by oracle agreement alone, as the result records.
+- [x] An incomplete instance with an isolated agent, one with an empty list, gives a stable matching that leaves that agent unmatched, and the checker accepts it.
+- [x] The complete-list instance a: b,c,d; b: c,a,d; c: a,b,d; d: a,b,c reports that no stable matching exists.
+- [x] Hand-made instances from the literature, with and without a stable matching, give the expected answers.
+- [x] A property test shows that relabelling the agents leaves the existence and size of the result unchanged.
+- [x] `campion stable-matching roommates` works on a file, and `benchmarks/stable-matching-roommates.toml` and `docs/algorithms/stable-matching-roommates.md` exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/stable-matching-roommates.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-stable`.
+
+## Result
+
+Irving's stable roommates algorithm for incomplete lists (Gusfield and Irving 1989, §4.5) returns a stable matching or RoommatesOutcome::Infeasible as an outcome, reached as 'campion stable-matching roommates' with a manifest and documentation page. Decision: non-existence comes with Tan's stable-partition witness, because Roommates::check_no_stable_matching checks a partition from the input independently in linear time; a test tampers with it six ways. The page states that what the witness proves rests on Tan's theorem.
+
+Validation:
+
+- just rust passed: fmt, clippy -D warnings, workspace tests including oracle agreement on 720 generated instances, the relabelling proptest and the bench manifest test, and docs
+- just bench benchmarks/stable-matching-roommates.toml solved all three instances optimally, with the expected dirty-checkout warning
+- Independent verification against snapshot W87c4bcfad0c7c977 passed

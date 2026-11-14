@@ -25,12 +25,17 @@
 //! instance, and a roommates file is an error, which the runner reports as a
 //! failed read.
 //!
+//! [`Irving`] reports the stable matching that
+//! [`roommates::stable_matching`] finds, and a two-sided file is an error, which
+//! the runner reports as a failed read. The run record of an infeasible instance
+//! has no room for the stable partition that proves it; the library returns that.
+//!
 //! [`BruteForce`] reports the first matching of the
 //! [oracle](crate::brute_force): the proposer-optimal one of a two-sided
 //! instance. An instance too large for it is an error, which the runner reports
 //! as a failed solve.
 //!
-//! Both adapters run to completion, so they ignore [`Limits`], and they count no
+//! The adapters run to completion, so they ignore [`Limits`], and they count no
 //! search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
@@ -43,8 +48,9 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::check::{Pair, Violation};
 use crate::formats::{self, Instance};
+use crate::roommates::RoommatesOutcome;
 use crate::{AgentId, Roommates, TwoSided};
-use crate::{brute_force, gale_shapley};
+use crate::{brute_force, gale_shapley, roommates};
 
 /// Runs [`gale_shapley::stable_matching`] on a two-sided instance.
 #[derive(Debug, Clone, Copy, Default)]
@@ -106,6 +112,72 @@ impl Display for NotTwoSided {
 }
 
 impl Error for NotTwoSided {}
+
+/// Runs [`roommates::stable_matching`] on a roommates instance.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Irving;
+
+impl Adapter for Irving {
+    type Instance = Roommates;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "stable.roommates".to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Roommates, FamilyError> {
+        match formats::read(bytes)? {
+            Instance::Roommates(instance) => Ok(instance),
+            Instance::TwoSided(_) => Err(Box::new(NotRoommates)),
+        }
+    }
+
+    fn digits(&self, _instance: &Roommates) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Roommates, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let outcome = match roommates::stable_matching(instance) {
+            RoommatesOutcome::Stable(matching) => {
+                // The number of matched agents, as the checker counts it, without
+                // the check's time in the solve's.
+                let cost = 2 * matching.len() as i64;
+                let solution =
+                    Solution::new(roommate_partners(instance, &matching), cost).expect("a count of agents is finite");
+                Outcome::Optimal(solution)
+            }
+            RoommatesOutcome::Infeasible { .. } => Outcome::Infeasible,
+        };
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// The error of [`Irving`] on a two-sided file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotRoommates;
+
+impl Display for NotRoommates {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "Irving's algorithm takes a roommates file, not a marriage or hospitals file"
+        )
+    }
+}
+
+impl Error for NotRoommates {}
 
 /// Runs [`brute_force::two_sided_stable_matchings`] or
 /// [`brute_force::roommates_stable_matchings`], as the file's kind requires.

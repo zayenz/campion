@@ -36,6 +36,8 @@
 //!
 //! - [`gale_shapley`] finds the proposer-optimal stable matching of a two-sided
 //!   instance.
+//! - [`roommates`] finds a stable matching of a roommates instance by Irving's
+//!   algorithm, or a stable partition that proves that none exists.
 //! - [`formats`] reads and writes both kinds in Campion's text format.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
 //! - `generators` holds seeded instance generators, behind the `generators`
@@ -50,6 +52,7 @@ pub mod gale_shapley;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod model;
+pub mod roommates;
 #[cfg(feature = "runner")]
 pub mod runner;
 
