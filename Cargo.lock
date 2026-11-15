@@ -244,7 +244,6 @@ dependencies = [
  "campion-flow",
  "campion-graph",
  "campion-path-search",
- "campion-proof",
  "campion-runner",
  "campion-testkit",
  "proptest",
@@ -367,7 +366,6 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-graph",
- "campion-proof",
  "campion-runner",
  "campion-stable-matching",
  "campion-testkit",

@@ -115,7 +115,7 @@ contains:
 - an exhaustive brute-force oracle for small instances;
 - instance generators;
 - its runner adapter;
-- experimental algorithms in an `experimental` module.
+- speculative algorithms in an `experimental` module, when it has any.
 
 Features of a family crate:
 
@@ -126,6 +126,8 @@ Features of a family crate:
 | `generators` | Instance generators, shared by tests and benchmarks | no |
 | `proof` | Proof logging through `campion-proof` | no |
 | `experimental` | The `experimental` module | no |
+
+A crate declares only the features that gate some of its code.
 
 ### Embedding in other solvers
 
@@ -241,16 +243,19 @@ Every algorithm has one of three maturity levels:
 
 - The registry is one file, `algorithms.toml` at the repository root, with an
   entry per algorithm: identifier, family, module path, maturity level and
-  source. A test keeps it consistent with the code.
-- Experimental code lives in its own family's crate under `experimental::`,
-  behind the `experimental` feature. It is never in default features, the
-  bindings or the facade's defaults. There is no cross-family "misc" or
-  "experimental" crate.
-- A family's brute-force oracle is exempt from that placement. Every family
-  crate needs its oracle, so it stays at its oracle module path, outside
-  `experimental::` and the `experimental` feature, at any maturity level. Its
-  level is still recorded in `algorithms.toml`, and the binding restrictions
-  and promotion gates still apply.
+  source. A test keeps it consistent with the code, and fails when a solver
+  that a runner adapter exposes has no entry.
+- A solver gets its entry, at experimental, in the task that makes it
+  runnable. A promotion task changes the level; it does not add the entry.
+- Ordinary new algorithms live at their final module path. Speculative work
+  lives in its own family's crate under `experimental::`, behind the
+  `experimental` feature, which is never in default features, the bindings or
+  the facade's defaults. There is no cross-family "misc" or "experimental"
+  crate.
+- A family's brute-force oracle stays at its oracle module path at any
+  maturity level, because every family crate needs its oracle. Its level is
+  still recorded in `algorithms.toml`, and the binding restrictions and
+  promotion gates still apply.
 - An experimental algorithm that breaks CI is fixed or deleted. Deleted code
   remains in the git history.
 - A new family crate stays unpublished until it has a preview algorithm. The

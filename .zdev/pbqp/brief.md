@@ -451,9 +451,11 @@ builds the working state to D15–D19, even though S1 does not search yet.
 
 **Maturity (settled 2026-11-08).** Following the graph and path-search
 areas, new algorithms are built in ordinary modules, not under
-`experimental::`. A promotion task registers each one at preview in
-`algorithms.toml`, with recorded results, a documentation page and CLI
-access (`docs/architecture.md`, Maturity). Bindings expose an algorithm only
+`experimental::`. Each solver gets its `algorithms.toml` entry, at
+experimental, in the task that makes it runnable; a promotion task only
+raises it to preview, with recorded results, a documentation page and CLI
+access (`docs/architecture.md`, Maturity; user decision of 2026-11-14,
+`structure-012`). Bindings expose an algorithm only
 after it is promoted.
 
 | Stage | Content | Exit criterion |

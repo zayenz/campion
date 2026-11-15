@@ -37,6 +37,10 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use crate::brute_force::DistanceMatrix;
 use crate::diameter;
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &["network.diameter", "network.brute_force"];
+
 /// Runs [`diameter::solve`], iFUB from a 4-Sweep start, on the graph layouts that
 /// [`formats::read_graph`] reads.
 #[derive(Debug, Clone, Copy, Default)]

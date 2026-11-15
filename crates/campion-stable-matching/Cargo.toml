@@ -13,13 +13,10 @@ default = ["formats"]
 formats = ["dep:gecode-iris"]
 generators = []
 runner = ["dep:campion-runner", "formats"]
-proof = ["dep:campion-proof"]
-experimental = []
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
-campion-proof = { path = "../campion-proof", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
 gecode-iris = { version = "0.1.0", optional = true }
 

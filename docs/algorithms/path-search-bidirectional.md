@@ -1,10 +1,10 @@
 # Bidirectional Dijkstra
 
-Maturity: on its way to preview. The module is `campion_path_search::bidirectional`,
-reached through the facade as `campion::path_search::bidirectional`, and its id in run
-records is `path-search.bidirectional`. A later task records its benchmark results and
-adds its registry entry, so `algorithms.toml` does not list it yet. Python and C++ do not
-reach it yet.
+Maturity: experimental, on its way to preview. The module is
+`campion_path_search::bidirectional`, reached through the facade as
+`campion::path_search::bidirectional`, and its id in run records and `algorithms.toml` is
+`path-search.bidirectional`. A later task records its benchmark results and promotes it.
+Python and C++ do not reach it yet.
 
 ## What it does
 

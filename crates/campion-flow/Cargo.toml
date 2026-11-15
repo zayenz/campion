@@ -12,15 +12,12 @@ readme = "../../README.md"
 default = ["formats"]
 formats = ["campion-graph/formats"]
 generators = []
-proof = ["dep:campion-proof"]
 runner = ["dep:campion-runner", "formats"]
-experimental = []
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
-campion-proof = { path = "../campion-proof", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
 
 [dev-dependencies]

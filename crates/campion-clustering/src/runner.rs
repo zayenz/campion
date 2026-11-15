@@ -45,6 +45,16 @@ use crate::minibatch::{FinalPass, Training};
 use crate::points::Points;
 use crate::{brute_force, hamerly, kmeans_1d, lloyd, minibatch};
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &[
+    "clustering.lloyd",
+    "clustering.hamerly",
+    "clustering.minibatch",
+    "clustering.kmeans_1d",
+    "clustering.brute_force",
+];
+
 /// A k-means result as a run record holds it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct KMeansCertificate {

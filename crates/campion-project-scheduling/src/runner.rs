@@ -50,6 +50,10 @@ use crate::cpm::{self, CpmError};
 use crate::formats::{project, rcpsp_max};
 use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &["project.cpm", "project.stn"];
+
 /// Runs [`cpm::solve`] on native project files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cpm;

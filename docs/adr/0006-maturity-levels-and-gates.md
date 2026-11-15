@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-04.
+Accepted, 2026-11-04. Amended 2026-11-14.
 
 ## Context
 
@@ -20,21 +20,35 @@ Every algorithm is experimental, preview or stable, recorded in the registry
   documentation page, and access from the command line.
 - **Stable:** a reviewed API, Python and C++ bindings, and semver guarantees.
 
-Experimental code lives in its own family's crate under `experimental::`
-behind an `experimental` feature. It is excluded from default features, the
-facade's defaults and the bindings. An experimental algorithm that breaks CI is
-fixed or deleted. A new family crate stays unpublished until it has a preview
-algorithm.
+A solver gets its registry entry, at experimental, in the task that makes it
+runnable through a runner adapter. A promotion task later changes the level;
+it does not add the entry. A test fails when a runnable solver has no entry.
 
-A family's brute-force oracle is exempt from the module and feature placement,
-because every family crate needs its oracle. It stays at its oracle module path
-at any maturity level. The registry still records its level, and the binding
-restrictions and promotion gates still apply.
+Ordinary new algorithms live at their final module path in their family's
+crate. Speculative work, which may well be deleted, lives under
+`experimental::` behind an `experimental` feature, excluded from default
+features, the facade's defaults and the bindings. Bindings expose only preview
+and stable algorithms, whatever their module. An experimental algorithm that
+breaks CI is fixed or deleted. A new family crate stays unpublished until it
+has a preview algorithm.
+
+A family's brute-force oracle stays at its oracle module path at any maturity
+level, because every family crate needs its oracle. The registry still records
+its level, and the binding restrictions and promotion gates still apply.
+
+### Amendment, 2026-11-14
+
+The decision first placed all experimental code under `experimental::`.
+Families instead built known algorithms in ordinary modules and, following
+their briefs, registered them only on promotion, so runnable solvers went
+unrecorded. The user settled the rule above instead: the entry comes with the
+adapter, and `experimental::` is reserved for speculative work.
 
 ## Consequences
 
 Experiments share CI, oracles and benchmarks with the rest of their family, and
-promotion needs no code moves between crates. The gates add work for every
+promotion needs no code moves between crates. The registry lists every runnable
+solver, so its maturity is always on record. The gates add work for every
 algorithm, in proportion to its level.
 
 ## Alternatives considered

@@ -30,6 +30,34 @@ use crate::formats::{self, FileCost};
 use crate::heuristic::{self, Config};
 use crate::{Assignment, Instance, brute_force};
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &[
+    "pbqp.brute_force",
+    "pbqp.rn_llvm",
+    "pbqp.rn_early_llvm",
+    "pbqp.rn_early_ratio",
+    "pbqp.dfs_bab",
+    "pbqp.dfs_bab_rii",
+    "pbqp.dfs_bab_wdeg",
+    "pbqp.dfs_bab_fdac",
+    "pbqp.dfs_bab_edac",
+    "pbqp.dfs_bab_ratio",
+    "pbqp.dfs_bab_max_degree",
+    "pbqp.dfs_bab_wdeg_fdac",
+    "pbqp.dfs_bab_wdeg_edac",
+    "pbqp.dfs_bab_wdeg_fdac_rii",
+    "pbqp.dfs_bab_wdeg_edac_rii",
+    "pbqp.hbfs_wdeg_edac",
+    "pbqp.dfs_bab_wdeg_edac_luby",
+    "pbqp.dfs_bab_wdeg_fdac_alt",
+    "pbqp.dfs_bab_wdeg_edac_alt",
+    "pbqp.dfs_bab_wdeg_edac_dee",
+    "pbqp.dfs_bab_wdeg_edac_dee_sns",
+    "pbqp.phbfs_wdeg_edac",
+    "pbqp.portfolio",
+];
+
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
 /// reads: `pbqp`, `pbqpgraph`, pbqp-papa `json`, `wcsp`, `cfn`, `uai` and
 /// QAPLIB `dat`. Each reader keeps its default digits.
@@ -437,5 +465,20 @@ fn read<C: FileCost>(format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyEr
         "uai" => Ok(formats::uai::read(bytes)?),
         "dat" => Ok(formats::qaplib::read(bytes)?),
         other => Err(format!("the PBQP adapter cannot read the format '{other}'").into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solver_ids_hold_every_named_exact_configuration() {
+        let missing: Vec<_> = exact::Config::NAMED
+            .iter()
+            .map(|&(_, id)| id)
+            .filter(|id| !SOLVER_IDS.contains(id))
+            .collect();
+        assert_eq!(missing, Vec::<&str>::new());
     }
 }

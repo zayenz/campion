@@ -111,6 +111,23 @@ use crate::single_source::{Instance, distance_sum};
 use crate::yen::{self, SimplePath};
 use crate::{dag_paths, dijkstra, floyd_warshall, johnson};
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &[
+    "path-search.dijkstra",
+    "path-search.bellman_ford",
+    "path-search.dag_paths",
+    "path-search.brute_force",
+    "path-search.floyd_warshall",
+    "path-search.johnson",
+    "path-search.contraction_hierarchy",
+    "path-search.astar",
+    "path-search.bidirectional",
+    "path-search.yen",
+    "path-search.min_mean_cycle",
+    "path-search.min_ratio_cycle",
+];
+
 /// Runs [`dijkstra::shortest_paths`] on `p sp` files.
 #[derive(Debug, Clone, Copy)]
 pub struct Dijkstra {

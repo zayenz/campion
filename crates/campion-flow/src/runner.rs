@@ -52,6 +52,15 @@ use crate::chinese_postman::{self, PostmanOutcome};
 use crate::network::{FlowOutcome, Network};
 use crate::{brute_force, network_simplex, ssp};
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &[
+    "flow.ssp",
+    "flow.network_simplex",
+    "flow.brute_force",
+    "flow.chinese_postman",
+];
+
 /// Runs [`ssp::solve`] on `p min` files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Ssp;

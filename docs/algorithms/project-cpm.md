@@ -1,10 +1,11 @@
 # The critical path method
 
-Maturity: on its way to preview. The module is `campion_project_scheduling::cpm`, which is
-its final path, and its id in run records is `project.cpm`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::project_scheduling::cpm` with the `project-scheduling`
-feature, which is not a default feature. It has no Python or C++ interface yet.
+Maturity: experimental, on its way to preview. The module is
+`campion_project_scheduling::cpm`, which is its final path, and its id in run records and
+`algorithms.toml` is `project.cpm`. A later task records its benchmark results and
+promotes it. The facade reaches it as `campion::project_scheduling::cpm` with the
+`project-scheduling` feature, which is not a default feature. It has no Python or C++
+interface yet.
 
 ## What it does
 

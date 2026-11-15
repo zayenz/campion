@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-012"
 key = "registry-on-landing"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -26,13 +26,21 @@ The user settled this rule on 2026-11-14: an algorithm gets its registry entry, 
 
 ## Done when
 
-- [ ] ADR 0006 and the architecture's Maturity section state the rule above, and the graph, path-search and PBQP briefs agree with it.
-- [ ] Each of the 17 ids has an entry at experimental, or at preview where a promotion task already put it.
-- [ ] A test fails when a solver id that a family's runner adapter exposes has no entry and is not in the PBQP configuration list, and when an entry names no adapter id or module; its failure message states the rule.
-- [ ] `campion-flow` and `campion-stable-matching` no longer declare features that gate no code.
-- [ ] `AGENTS.md` states the rule in one sentence and says it overrides older task or brief text that leaves the entry to a promotion task.
+- [x] ADR 0006 and the architecture's Maturity section state the rule above, and the graph, path-search and PBQP briefs agree with it.
+- [x] Each of the 17 ids has an entry at experimental, or at preview where a promotion task already put it.
+- [x] A test fails when a solver id that a family's runner adapter exposes has no entry and is not in the PBQP configuration list, and when an entry names no adapter id or module; its failure message states the rule.
+- [x] `campion-flow` and `campion-stable-matching` no longer declare features that gate no code.
+- [x] `AGENTS.md` states the rule in one sentence and says it overrides older task or brief text that leaves the entry to a promotion task.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check --format json`.
+
+## Result
+
+Every runnable solver now has its algorithms.toml entry at experimental when it lands, and promotion only raises it to preview. The registry test checks both directions against each family's SOLVER_IDS. ADR 0006, the architecture, AGENTS.md and the graph, path-search and PBQP briefs state the rule. Flow and stable matching drop features that gated no code.
+
+Validation:
+
+- just rust passed; zdev check ok; git diff --check clean; independent verifier pass

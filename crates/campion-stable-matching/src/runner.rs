@@ -62,6 +62,15 @@ use crate::roommates::RoommatesOutcome;
 use crate::{AgentId, Roommates, TwoSided};
 use crate::{brute_force, gale_shapley, optimal, roommates};
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &[
+    "stable.gale_shapley",
+    "stable.optimal",
+    "stable.roommates",
+    "stable.brute_force",
+];
+
 /// Runs [`gale_shapley::stable_matching`] on a two-sided instance.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GaleShapley;

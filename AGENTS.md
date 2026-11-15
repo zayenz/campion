@@ -16,7 +16,9 @@ as `campion-pbqp`, `campion-path-search` and `campion-flow`), the
 `campion-runner`, `campion-cli` and `campion-bench` tools, the `campion` facade
 and the bindings; `docs/architecture.md` lists them all. Its decisions are in
 `docs/adr/`; follow both when adding crates. `algorithms.toml` records each
-solver's maturity. Run `zdev status` to see the zdev areas and their plans.
+solver's maturity: a task that makes a solver runnable adds its entry at
+experimental, and this overrides older task or brief text that leaves the entry
+to a promotion task. Run `zdev status` to see the zdev areas and their plans.
 
 - `campion-python` builds the `campion._campion` extension with PyO3 and
   maturin from `bindings/python`. The typed Python package lives in

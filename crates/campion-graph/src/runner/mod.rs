@@ -118,6 +118,31 @@ pub use matchings::*;
 pub use measures::*;
 pub use parameters::*;
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &[
+    "graph.kruskal",
+    "graph.filter_kruskal",
+    "graph.prim",
+    "graph.brute_force",
+    "graph.hopcroft_karp",
+    "graph.edmonds",
+    "graph.weighted_blossom",
+    "graph.assignment",
+    "graph.dinic",
+    "graph.stoer_wagner",
+    "graph.cut_tree",
+    "graph.scc",
+    "graph.degeneracy",
+    "graph.dsatur",
+    "graph.triangles",
+    "graph.k_truss",
+    "graph.chordal",
+    "graph.min_fill",
+    "graph.min_degree",
+    "graph.arborescence",
+];
+
 fn solver_info(id: &str) -> SolverInfo {
     SolverInfo {
         id: id.to_owned(),

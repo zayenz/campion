@@ -40,6 +40,10 @@ use serde::Serialize;
 use crate::formats::machine;
 use crate::{ClassError, Instance, Schedule, Sequence, brute_force, edd, smith};
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &["machine.brute_force", "machine.smith", "machine.edd"];
+
 /// Runs [`brute_force::solve`] on native machine-scheduling files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BruteForce;

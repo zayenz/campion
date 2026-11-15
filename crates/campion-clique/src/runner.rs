@@ -48,6 +48,15 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use crate::model::{Instance, Problem};
 use crate::{brute_force, independent_set, max_clique, vertex_cover};
 
+/// Every solver id that the adapters of this module report. Each one needs an
+/// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
+pub const SOLVER_IDS: &[&str] = &[
+    "clique.brute_force",
+    "clique.max_clique",
+    "clique.max_independent_set",
+    "clique.min_vertex_cover",
+];
+
 /// Runs [`brute_force::solve`] on graph files.
 #[derive(Debug, Clone, Copy)]
 pub struct BruteForce {

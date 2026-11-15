@@ -1,5 +1,11 @@
 //! Keeps `algorithms.toml` consistent with the code.
 //!
+//! Every solver id in a family's `runner::SOLVER_IDS` needs an entry, unless it
+//! is one of the PBQP benchmark configurations in `PBQP_CONFIGURATION_IDS`, and
+//! every entry needs an id that one of those lists holds. A solver gets its
+//! entry, at experimental, in the task that makes it runnable; a promotion task
+//! only raises the level. A new family's `SOLVER_IDS` joins `algorithm_ids`.
+//!
 //! The compiler checks the module paths in `MODULES`, and an entry may only
 //! name a module listed there. A new algorithm therefore needs its module
 //! added to the `checked_modules!` call as well as its entry in the registry.
@@ -13,6 +19,52 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 const MATURITY_LEVELS: [&str; 3] = ["experimental", "preview", "stable"];
+
+/// The rule that a missing entry breaks, for the failure message.
+const RULE: &str = "every solver that a runner adapter exposes gets its entry, at experimental, \
+    in the task that makes it runnable, whatever older task or brief text says; \
+    a promotion task only raises the level";
+
+/// The PBQP runner's ids that name benchmark configurations of a registered
+/// algorithm rather than algorithms of their own, so they need no entry.
+const PBQP_CONFIGURATION_IDS: [&str; 16] = [
+    "pbqp.dfs_bab_rii",
+    "pbqp.dfs_bab_wdeg",
+    "pbqp.dfs_bab_fdac",
+    "pbqp.dfs_bab_edac",
+    "pbqp.dfs_bab_ratio",
+    "pbqp.dfs_bab_max_degree",
+    "pbqp.dfs_bab_wdeg_fdac",
+    "pbqp.dfs_bab_wdeg_fdac_rii",
+    "pbqp.dfs_bab_wdeg_edac_rii",
+    "pbqp.hbfs_wdeg_edac",
+    "pbqp.dfs_bab_wdeg_edac_luby",
+    "pbqp.dfs_bab_wdeg_fdac_alt",
+    "pbqp.dfs_bab_wdeg_edac_dee",
+    "pbqp.dfs_bab_wdeg_edac_dee_sns",
+    "pbqp.phbfs_wdeg_edac",
+    "pbqp.portfolio",
+];
+
+/// The ids that the families' runner adapters report, which need an entry.
+fn algorithm_ids() -> Vec<&'static str> {
+    [
+        campion_pbqp::runner::SOLVER_IDS,
+        campion_graph::runner::SOLVER_IDS,
+        campion_path_search::runner::SOLVER_IDS,
+        campion_clique::runner::SOLVER_IDS,
+        campion_flow::runner::SOLVER_IDS,
+        campion_stable_matching::runner::SOLVER_IDS,
+        campion_clustering::runner::SOLVER_IDS,
+        campion_project_scheduling::runner::SOLVER_IDS,
+        campion_network::runner::SOLVER_IDS,
+        campion_machine_scheduling::runner::SOLVER_IDS,
+    ]
+    .concat()
+    .into_iter()
+    .filter(|id| !PBQP_CONFIGURATION_IDS.contains(id))
+    .collect()
+}
 
 /// Imports each module, which fails the build if it is not public, and lists
 /// the paths in `MODULES`.
@@ -45,7 +97,9 @@ checked_modules!(
     campion_graph::tree_decomposition,
     campion_graph::triangles,
     campion_graph::truss,
+    campion_path_search::astar,
     campion_path_search::bellman_ford,
+    campion_path_search::bidirectional,
     campion_path_search::brute_force,
     campion_path_search::contraction_hierarchy,
     campion_path_search::dag_paths,
@@ -54,6 +108,7 @@ checked_modules!(
     campion_path_search::johnson,
     campion_path_search::min_mean_cycle,
     campion_path_search::min_ratio_cycle,
+    campion_path_search::yen,
     campion_network::brute_force,
     campion_network::diameter,
     campion_clique::brute_force,
@@ -75,7 +130,9 @@ checked_modules!(
     campion_clustering::minibatch,
     campion_machine_scheduling::brute_force,
     campion_machine_scheduling::edd,
-    campion_machine_scheduling::smith
+    campion_machine_scheduling::smith,
+    campion_project_scheduling::cpm,
+    campion_project_scheduling::stn,
 );
 
 #[derive(Deserialize)]
@@ -93,8 +150,9 @@ struct Algorithm {
     source: String,
 }
 
-/// Lists what is wrong with the registry text.
-fn problems(registry: &str) -> Vec<String> {
+/// Lists what is wrong with the registry text, given the ids of the runnable
+/// algorithms.
+fn problems(registry: &str, algorithm_ids: &[&str]) -> Vec<String> {
     let registry: Registry = toml::from_str(registry).unwrap();
     let mut problems = Vec::new();
     let mut ids = HashSet::new();
@@ -106,8 +164,11 @@ fn problems(registry: &str) -> Vec<String> {
         source,
     } in &registry.algorithms
     {
-        if !ids.insert(id) {
+        if !ids.insert(id.as_str()) {
             problems.push(format!("{id}: registered twice"));
+        }
+        if !algorithm_ids.contains(&id.as_str()) {
+            problems.push(format!("{id}: no runner adapter exposes this algorithm"));
         }
         let is_in_family = module.starts_with(&format!("campion_{}::", family.replace('-', "_")));
         if !is_in_family || !MODULES.contains(&module.as_str()) {
@@ -120,8 +181,21 @@ fn problems(registry: &str) -> Vec<String> {
             problems.push(format!("{id}: no source"));
         }
     }
+    for id in algorithm_ids.iter().filter(|id| !ids.contains(*id)) {
+        problems.push(format!("{id}: a runner adapter exposes it but it has no entry; {RULE}"));
+    }
     problems
 }
+
+/// A valid entry for the id `example`.
+const EXAMPLE_ENTRY: &str = r#"
+    [[algorithm]]
+    id = "example"
+    family = "pbqp"
+    module = "campion_pbqp::exact"
+    maturity = "preview"
+    source = "A paper"
+    "#;
 
 fn problems_of_entry(module: &str, maturity: &str, source: &str) -> Vec<String> {
     let registry = format!(
@@ -134,13 +208,30 @@ fn problems_of_entry(module: &str, maturity: &str, source: &str) -> Vec<String> 
         source = "{source}"
         "#
     );
-    problems(&registry)
+    problems(&registry, &["example"])
 }
 
 #[test]
 fn the_registry_agrees_with_the_code() {
     let registry = include_str!("../../../algorithms.toml");
-    assert_eq!(problems(registry), Vec::<String>::new());
+    assert_eq!(problems(registry, &algorithm_ids()), Vec::<String>::new());
+}
+
+#[test]
+fn a_runnable_algorithm_must_have_an_entry() {
+    let problems = problems(EXAMPLE_ENTRY, &["example", "unregistered"]);
+    assert_eq!(
+        problems,
+        [format!(
+            "unregistered: a runner adapter exposes it but it has no entry; {RULE}"
+        )]
+    );
+}
+
+#[test]
+fn an_entry_must_name_a_runnable_algorithm() {
+    let problems = problems(EXAMPLE_ENTRY, &[]);
+    assert_eq!(problems, ["example: no runner adapter exposes this algorithm"]);
 }
 
 #[test]
@@ -161,17 +252,7 @@ fn a_module_must_be_a_checked_module_of_the_family() {
 
 #[test]
 fn an_id_must_be_registered_once() {
-    let entry = r#"
-        [[algorithm]]
-        id = "example"
-        family = "pbqp"
-        module = "campion_pbqp::exact"
-        maturity = "preview"
-        source = "A paper"
-        "#;
-
-    let problems = problems(&entry.repeat(2));
-
+    let problems = problems(&EXAMPLE_ENTRY.repeat(2), &["example"]);
     assert_eq!(problems, ["example: registered twice"]);
 }
 

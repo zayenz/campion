@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 22
-- Ready: 11
+- Ready: 10
 - Blocked: 0
-- Done: 11
+- Done: 12
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@
 | [structure-009](tasks/009-solve-pbqp-from-c.md) | Solve PBQP from C++ | done | structure-007 |
 | [structure-010](tasks/010-build-the-prebuilt-c-archive.md) | Build the prebuilt C++ archive | done | structure-009 |
 | [structure-011](tasks/011-bring-agents-md-the-readme-and-the-architecture-in-line-with.md) | Bring AGENTS.md, the README and the architecture in line with the code | done | — |
-| [structure-012](tasks/012-register-every-runnable-solver-in-algorithms-toml-when-it-la.md) | Register every runnable solver in algorithms.toml when it lands | ready | — |
+| [structure-012](tasks/012-register-every-runnable-solver-in-algorithms-toml-when-it-la.md) | Register every runnable solver in algorithms.toml when it lands | done | — |
 | [structure-013](tasks/013-share-one-seeded-generator-in-a-campion-random-crate.md) | Share one seeded generator in a campion-random crate | ready | — |
 | [structure-014](tasks/014-write-down-the-family-api-conventions-and-the-embedding-witn.md) | Write down the family API conventions and the embedding witnesses | ready | — |
 | [structure-015](tasks/015-forbid-unsafe-code-through-workspace-lints.md) | Forbid unsafe code through workspace lints | ready | — |
