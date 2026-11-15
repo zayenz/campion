@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-009"
 key = "cpp"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,9 +21,17 @@ Follow the `campion/path_search` bridge in `bindings/cpp/src/path_search.rs` and
 
 ## Done when
 
-- [ ] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] A builder error is reported to C++, a roommates instance without a stable matching gives the infeasible outcome, and the generated headers are committed.
+- [x] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] A builder error is reported to C++, a roommates instance without a stable matching gives the infeasible outcome, and the generated headers are committed.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Added a Diplomat bridge exposing gale_shapley, irving and optimal through campion::stable_matching with TwoSided and Roommates builders and Iris-backed readers, one ctest per solver on the committed fixtures, regenerated headers, and C++ sections in the three algorithm pages.
+
+Validation:
+
+- just check exited 0: cargo fmt, clippy, workspace tests, docs, Python build and tests (609 passed), ffi-check, CMake build, ctest 9 of 9 including campion_stable_matching, clang-format, clang-tidy and the archive consumer test.

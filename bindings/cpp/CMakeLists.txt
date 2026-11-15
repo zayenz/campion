@@ -37,7 +37,7 @@ endif()
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
   corrosion_set_features(campion_ffi FEATURES panic-injection)
   set(CAMPION_FIXTURES "${CMAKE_CURRENT_LIST_DIR}/../../crates")
-  foreach(test smoke graph flows matching directed path_search min_cost_flow clique)
+  foreach(test smoke graph flows matching directed path_search min_cost_flow clique stable_matching)
     add_executable(campion_${test} tests/${test}.cpp)
     target_link_libraries(campion_${test} PRIVATE Campion::campion)
     set_target_properties(campion_${test} PROPERTIES CXX_EXTENSIONS OFF)
@@ -70,6 +70,10 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
   target_compile_definitions(
     campion_min_cost_flow PRIVATE
     CAMPION_FLOW_FIXTURES="${CAMPION_FIXTURES}/campion-flow/tests/fixtures"
+  )
+  target_compile_definitions(
+    campion_stable_matching PRIVATE
+    CAMPION_STABLE_MATCHING_FIXTURES="${CAMPION_FIXTURES}/campion-stable-matching/tests/fixtures"
   )
   target_compile_definitions(
     campion_matching PRIVATE

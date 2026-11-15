@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_stable_matching::optimal`, reached through the
 facade as `campion::stable_matching::optimal`, and its id in run records is
-`stable.optimal`. Python reaches it as `campion.stable_matching.optimal`. It has no C++
-interface yet.
+`stable.optimal`. Python reaches it as `campion.stable_matching.optimal`, and C++ as
+`campion::stable_matching::optimal`.
 
 ## What it does
 
@@ -204,6 +204,50 @@ with each proposer's receiver, or -1 for an unmatched proposer, and whose `cost`
 result, use the Rust ones. A capacity above one, the weight objective without weights,
 costs past the [range](#range-and-errors), an unknown objective and everything that the
 model refuses raise `ValueError`. The solve releases the GIL.
+
+## C++
+
+`campion::stable_matching::optimal` takes a `stable_matching::TwoSided` with every capacity
+one and an `Objective`, `Egalitarian` or `Weight`. `TwoSidedBuilder::add_weighted_proposer`
+gives a proposer one weight per entry of its list; once one proposer has weights, every
+proposer needs them. This is the instance of the Rust example:
+
+```cpp
+#include <campion/stable_matching/Objective.hpp>
+#include <campion/stable_matching/OptimalMatching.hpp>
+#include <campion/stable_matching/TwoSided.hpp>
+#include <campion/stable_matching/TwoSidedBuilder.hpp>
+#include <campion/stable_matching/free_functions.hpp>
+
+namespace stable_matching = campion::stable_matching;
+
+// Each proposer ranks a different receiver first, and each receiver ranks first the
+// proposer that ranks it second. Both matchings are stable, and their ranks tie.
+auto builder = stable_matching::TwoSidedBuilder::create();
+builder->add_weighted_proposer(std::array<uint32_t, 2>{0, 1}, std::array<int64_t, 2>{4, 1});
+builder->add_weighted_proposer(std::array<uint32_t, 2>{1, 0}, std::array<int64_t, 2>{3, 1});
+builder->add_receiver(std::array<uint32_t, 2>{1, 0}, 1);
+builder->add_receiver(std::array<uint32_t, 2>{0, 1}, 1);
+
+auto marriage = builder->build().ok().value();
+auto lightest = stable_matching::optimal(*marriage, stable_matching::Objective::Weight).ok().value();
+// lightest->receivers() holds 1 and 0, and lightest->cost() is 2.
+```
+
+Lists hold agent ids counting from zero, one less than in a file, best first, and an
+agent lists another exactly when that one lists it back. Each `add_` call returns the new
+agent's id, and no call keeps a span. `build` leaves the builder empty, even when it
+refuses the lists with a `stable_matching::ModelError` such as `Asymmetric`. `read`
+instead takes the bytes of a file in Campion's stable matching format, though not a
+compressed one, and refuses a file of the other kind with `ReadError::OtherKind`.
+
+The result's `receivers()` hold each proposer's receiver as an `int64_t`, or -1 for an
+unmatched proposer, and `cost()` its cost under the objective. They match Rust's exactly,
+and the span stays valid while the result lives. C++ has no certificate and no checker, so
+to check a result, use the Rust ones. Each refusal is an error result rather than an
+exception, a `stable_matching::SolveError`: `CapacityAboveOne`, `NoWeights` for the weight
+objective without weights, `Overflow` for costs past the [range](#range-and-errors), and
+`Panic` for a bug.
 
 ## Measured results
 

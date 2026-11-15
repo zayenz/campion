@@ -23,6 +23,7 @@ campion-flow = { path = "../../crates/campion-flow", default-features = false }
 campion-graph = { path = "../../crates/campion-graph", default-features = false }
 campion-path-search = { path = "../../crates/campion-path-search" }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false, features = ["proof"] }
+campion-stable-matching = { path = "../../crates/campion-stable-matching" }
 diplomat = "=0.17.0"
 diplomat-runtime = "=0.16.1"
 

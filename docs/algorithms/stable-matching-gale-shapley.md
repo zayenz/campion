@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_stable_matching::gale_shapley`, reached through
 the facade as `campion::stable_matching::gale_shapley`, and its id in run records is
-`stable.gale_shapley`. Python reaches it as `campion.stable_matching.gale_shapley`. It has
-no C++ interface yet.
+`stable.gale_shapley`. Python reaches it as `campion.stable_matching.gale_shapley`, and C++
+as `campion::stable_matching::gale_shapley`.
 
 ## What it does
 
@@ -145,6 +145,47 @@ The result is a read-only NumPy `int64` array with each proposer's receiver, or 
 unmatched proposer, and matches Rust's exactly. Python has no checker, so to check a
 result, use the Rust one. Everything that the model refuses raises `ValueError`, as does an
 id or a capacity outside 32 bits. The solve releases the GIL.
+
+## C++
+
+`campion::stable_matching::gale_shapley` takes a `stable_matching::TwoSided`, built by a
+`TwoSidedBuilder` from each proposer's list of receivers and each receiver's list of
+proposers with its capacity, or read by `TwoSided::read`. This is the instance of the Rust
+example:
+
+```cpp
+#include <campion/stable_matching/TwoSided.hpp>
+#include <campion/stable_matching/TwoSidedBuilder.hpp>
+#include <campion/stable_matching/TwoSidedMatching.hpp>
+#include <campion/stable_matching/free_functions.hpp>
+
+namespace stable_matching = campion::stable_matching;
+
+// Three residents and two hospitals: hospital 0 has two places and hospital 1 one, and
+// resident 2 accepts only hospital 1.
+auto builder = stable_matching::TwoSidedBuilder::create();
+builder->add_proposer(std::array<uint32_t, 2>{0, 1});
+builder->add_proposer(std::array<uint32_t, 2>{1, 0});
+builder->add_proposer(std::array<uint32_t, 1>{1});
+builder->add_receiver(std::array<uint32_t, 2>{1, 0}, 2);
+builder->add_receiver(std::array<uint32_t, 3>{0, 2, 1}, 1);
+
+auto hospitals = builder->build().ok().value();
+auto matching = stable_matching::gale_shapley(*hospitals).ok().value();
+// matching->receivers() holds 0, 0 and 1.
+```
+
+Lists hold agent ids counting from zero, one less than in a file, best first, and an
+agent lists another exactly when that one lists it back. Each `add_` call returns the new
+agent's id, and no call keeps a span. `build` leaves the builder empty, even when it
+refuses the lists with a `stable_matching::ModelError` such as `Asymmetric`. `read`
+instead takes the bytes of a file in Campion's stable matching format, though not a
+compressed one, and refuses a file of the other kind with `ReadError::OtherKind`.
+
+The result's `receivers()` hold each proposer's receiver as an `int64_t`, or -1 for an
+unmatched proposer, and match Rust's exactly. The span stays valid while the result lives.
+C++ has no checker, so to check a result, use the Rust one. The only error the solve
+returns is `SolveError::Panic`, for a bug.
 
 ## Measured results
 

@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_stable_matching::roommates`, reached through the
 facade as `campion::stable_matching::roommates`, and its id in run records is
-`stable.roommates`. Python reaches it as `campion.stable_matching.irving`. It has no C++
-interface yet.
+`stable.roommates`. Python reaches it as `campion.stable_matching.irving`, and C++ as
+`campion::stable_matching::irving`.
 
 ## What it does
 
@@ -192,6 +192,49 @@ an unmatched agent. Without one the result is a `StablePartition`, whose `partie
 lists of agent ids as in `RoommatesOutcome::Infeasible`. Both match Rust's exactly. Python
 has no checker, so to check a result, use the Rust one. Everything that the model refuses
 raises `ValueError`, as does an id outside 32 bits. The solve releases the GIL.
+
+## C++
+
+`campion::stable_matching::irving` takes a `stable_matching::Roommates`, built by a
+`RoommatesBuilder` from each agent's list of other agents, or read by `Roommates::read`.
+This is Gale and Shapley's instance without a stable matching:
+
+```cpp
+#include <campion/stable_matching/Roommates.hpp>
+#include <campion/stable_matching/RoommatesBuilder.hpp>
+#include <campion/stable_matching/RoommatesOutcome.hpp>
+#include <campion/stable_matching/free_functions.hpp>
+
+namespace stable_matching = campion::stable_matching;
+
+// Agents 0 to 2 rank each other in a cycle, and everyone ranks agent 3 last.
+auto builder = stable_matching::RoommatesBuilder::create();
+builder->add_agent(std::array<uint32_t, 3>{1, 2, 3});
+builder->add_agent(std::array<uint32_t, 3>{2, 0, 3});
+builder->add_agent(std::array<uint32_t, 3>{0, 1, 3});
+builder->add_agent(std::array<uint32_t, 3>{0, 1, 2});
+
+auto unstable = builder->build().ok().value();
+auto outcome = stable_matching::irving(*unstable).ok().value();
+// outcome->status() is RoommatesStatus::Infeasible, outcome->party_agents() holds 0, 1
+// and 2, and outcome->party_offsets() 0 and 3.
+```
+
+Lists hold agent ids counting from zero, one less than in a file, best first, and an
+agent lists another exactly when that one lists it back. Each `add_` call returns the new
+agent's id, and no call keeps a span. `build` leaves the builder empty, even when it
+refuses the lists with a `stable_matching::ModelError` such as `Asymmetric`. `read`
+instead takes the bytes of a file in Campion's stable matching format, though not a
+compressed one, and refuses a file of the other kind with `ReadError::OtherKind`. `add_weighted_agent` gives an agent's
+pairs weights, which the solve ignores.
+
+The outcome's `status()` is a `RoommatesStatus`. After `Stable`, `roommates()` holds each
+agent's roommate as an `int64_t`, or -1 for an unmatched agent. After `Infeasible`, the
+parties of `RoommatesOutcome::Infeasible` are flattened: party `i` holds the agents of
+`party_agents()` from `party_offsets()[i]` up to `party_offsets()[i + 1]`. Both match
+Rust's exactly, and the spans stay valid while the outcome lives. C++ has no checker, so
+to check a result, use the Rust one. The only error the solve returns is
+`SolveError::Panic`, for a bug.
 
 ## Measured results
 
