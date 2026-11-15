@@ -208,8 +208,9 @@ dynamic Hungarian algorithm (CMU-RI-TR-07-27).
   their final module path, with no stay in `experimental::`. An algorithm task
   delivers the library code, tests, adapter, command, manifest and documentation
   page. Measured figures must come from a clean commit that already holds the
-  algorithm, so a later promotion task per stage states them on its pages and adds
-  the registry entries, as `graph-009` did. Preview's cross-check is a second
+  algorithm, so a later promotion task per stage states them on its pages and raises
+  the registry entries to preview. Every runnable solver gets its registry entry
+  at experimental when it lands (user decision of 2026-11-14, `structure-012`). Preview's cross-check is a second
   algorithm in the crate where one exists. Building blocks that solve no problem
   of their own, such as union-find, BFS and components, have no registry entry
   or command. The brute-force oracles sit at `campion_graph::brute_force`, an
