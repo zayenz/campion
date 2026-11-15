@@ -12,6 +12,9 @@ publish = false
 
 [features]
 default = ["formats"]
+# Speculative algorithms under `experimental::`, which may change or disappear. Never a
+# default, and no binding or facade feature turns it on.
+experimental = []
 formats = ["dep:gecode-iris"]
 generators = []
 # Runs the k-means assignment step on rayon, with the same results as the serial build.
@@ -26,9 +29,9 @@ rayon = { version = "1.12", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
-# Turns on `generators`, `parallel` and `runner` for every test run, so that
-# `just rust` covers them.
-campion-clustering = { path = ".", features = ["generators", "parallel", "runner"] }
+# Turns on `experimental`, `generators`, `parallel` and `runner` for every test run, so
+# that `just rust` covers them.
+campion-clustering = { path = ".", features = ["experimental", "generators", "parallel", "runner"] }
 campion-testkit = { path = "../campion-testkit" }
 divan = "0.1.21"
 proptest = "1"

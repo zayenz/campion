@@ -5,9 +5,9 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::time::Duration;
 
 use campion_clustering::generators::{GaussianMixture, gaussian_mixture, uniform_points};
-use campion_clustering::kmeans::Instance;
 use campion_clustering::kmeans::seeding::Seeding;
-use campion_clustering::minibatch::{self, FinalPass, Run, Training};
+use campion_clustering::kmeans::{FinalPass, Instance};
+use campion_clustering::minibatch::{self, Run, Training};
 use campion_clustering::{Coordinate, Points, brute_force, lloyd};
 use campion_core::{Limits, SolutionChecker, Status};
 

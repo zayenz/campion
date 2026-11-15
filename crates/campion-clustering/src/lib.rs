@@ -34,9 +34,12 @@
 //! - [`formats`] reads and writes points and labels as text.
 //! - `generators` holds seeded point generators, behind the `generators` feature, and
 //!   `runner` the `campion-runner` adapters, behind the `runner` feature.
+//! - `experimental` holds algorithms that are still being explored, behind the
+//!   `experimental` feature, which is never a default: `experimental::e_means`, the
+//!   e-means mini-batch method.
 //!
 //! The `parallel` feature, off by default, runs the k-means assignment step of Lloyd,
-//! Hamerly and mini-batch on rayon's current thread pool. Points go in chunks of a size
+//! Hamerly, mini-batch and e-means on rayon's current thread pool. Points go in chunks of a size
 //! that does not depend on the threads, and the chunks' sums are combined in chunk
 //! order, so results are bit for bit those of the serial build. A pool of one thread
 //! runs the serial code.
@@ -45,6 +48,8 @@
 //! gives the same result on every platform and in every release.
 
 pub mod brute_force;
+#[cfg(feature = "experimental")]
+pub mod experimental;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]

@@ -2349,6 +2349,12 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "clustering-experimental")]
+    fn the_e_means_manifest_holds_checked_results() {
+        assert_clustering_manifest_holds("clustering-e-means", crate::e_means_adapter, |_, _, _| {});
+    }
+
+    #[test]
     fn the_kmeans_brute_force_manifest_holds_checked_results() {
         let lloyd_is_never_below = |entry: &Entry, points: &Points<f64>, optimum: f64| {
             let lloyd = crate::lloyd_adapter(&entry.options).unwrap();

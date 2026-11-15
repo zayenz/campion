@@ -225,7 +225,37 @@ impl ClusterSums {
         sums
     }
 
-    fn zero(clusters: usize, dimension: usize) -> Self {
+    /// Sums the points `rows` of `points`, with `labels` their clusters, each below
+    /// `clusters`, in chunks of [`CHUNK_POINTS`] rows, so that the same rows and labels
+    /// give the same bits whatever the threads.
+    #[cfg(feature = "experimental")]
+    pub(crate) fn of_rows<T: Coordinate>(
+        points: PointsView<'_, T>,
+        rows: &[usize],
+        labels: &[usize],
+        clusters: usize,
+    ) -> Self {
+        let dimension = points.dimension();
+        let mut sums = Self::zero(clusters, dimension);
+        let Ok(()) = map_chunks(
+            zip(rows.chunks(CHUNK_POINTS), labels.chunks(CHUNK_POINTS)),
+            |(rows, labels)| {
+                let mut chunk_sums = Self::zero(clusters, dimension);
+                for (&row, &label) in zip(rows, labels) {
+                    chunk_sums.add_point(points.point(row), label);
+                }
+                chunk_sums
+            },
+            |chunk_sums| -> Result<(), Infallible> {
+                sums.add(&chunk_sums);
+                Ok(())
+            },
+        );
+        sums
+    }
+
+    /// Returns sums of `clusters` empty clusters of points in `dimension` dimensions.
+    pub(crate) fn zero(clusters: usize, dimension: usize) -> Self {
         Self {
             sums: vec![0.0; clusters * dimension],
             sizes: vec![0; clusters],
@@ -236,15 +266,21 @@ impl ClusterSums {
     fn of_chunk<T: Coordinate>(chunk: &[T], labels: &[usize], clusters: usize, dimension: usize) -> Self {
         let mut sums = Self::zero(clusters, dimension);
         for (point, &label) in zip(chunk.chunks_exact(dimension), labels) {
-            sums.sizes[label] += 1;
-            for (sum, coordinate) in zip(&mut sums.sums[label * dimension..], point) {
-                *sum += coordinate.to_f64();
-            }
+            sums.add_point(point, label);
         }
         sums
     }
 
-    fn add(&mut self, other: &Self) {
+    /// Adds `point` to the cluster `label`.
+    fn add_point<T: Coordinate>(&mut self, point: &[T], label: usize) {
+        self.sizes[label] += 1;
+        for (sum, coordinate) in zip(&mut self.sums[label * point.len()..], point) {
+            *sum += coordinate.to_f64();
+        }
+    }
+
+    /// Adds the sums and sizes of `other`, cluster by cluster.
+    pub(crate) fn add(&mut self, other: &Self) {
         zip(&mut self.sums, &other.sums).for_each(|(sum, other)| *sum += other);
         zip(&mut self.sizes, &other.sizes).for_each(|(size, other)| *size += other);
     }
@@ -252,6 +288,13 @@ impl ClusterSums {
     /// Returns each cluster's number of members.
     pub(crate) fn sizes(&self) -> &[usize] {
         &self.sizes
+    }
+
+    /// Returns the coordinate sums of the cluster `label`.
+    #[cfg(feature = "experimental")]
+    pub(crate) fn sum(&self, label: usize) -> &[f64] {
+        let dimension = self.sums.len() / self.sizes.len();
+        &self.sums[label * dimension..(label + 1) * dimension]
     }
 
     /// Returns the clusters' means, k × d coordinates row-major, each divided in `f64`

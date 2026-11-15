@@ -75,6 +75,15 @@ pub struct Clustering<T> {
     pub centroids: Vec<T>,
 }
 
+/// The work of the final assignment pass of mini-batch k-means or e-means, which runs
+/// after training whatever the limits, so that every point has a label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "runner", derive(serde::Serialize))]
+pub struct FinalPass {
+    /// The points assigned, which is every point.
+    pub rows: usize,
+}
+
 /// The reason an instance cannot be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstanceError {

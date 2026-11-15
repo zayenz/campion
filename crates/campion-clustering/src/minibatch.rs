@@ -50,7 +50,7 @@ use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 
 use crate::kmeans::kernel;
 use crate::kmeans::seeding::{Seeding, initial_centres};
-use crate::kmeans::{Clustering, Instance, NumericRangeError, partition_sse};
+use crate::kmeans::{Clustering, FinalPass, Instance, NumericRangeError, partition_sse};
 use crate::points::{Coordinate, PointsView};
 use crate::random::SplitMix64;
 
@@ -106,14 +106,6 @@ pub struct Training {
     pub batches: u64,
     /// The points drawn by those batches, repeats included.
     pub rows: u64,
-}
-
-/// The work of the final assignment pass, which runs whatever the limits and the cap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "runner", derive(serde::Serialize))]
-pub struct FinalPass {
-    /// The points assigned, which is every point.
-    pub rows: usize,
 }
 
 /// Runs mini-batch k-means on `instance` and reports its clustering as feasible, with

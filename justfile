@@ -27,11 +27,13 @@ fmt: python-env
     uv run --locked --no-sync ruff format bindings/python
     {{ cpp_sources }} | xargs uv run --locked --no-sync clang-format -i
 
-# Check the Rust workspace: format, Clippy, tests and docs.
+# Check the Rust workspace: format, Clippy, tests and docs, with the command and bench also built with experimental clustering.
 rust:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
+    cargo clippy -p campion-cli -p campion-bench --all-targets --locked --features campion-cli/clustering-experimental,campion-bench/clustering-experimental -- -D warnings
+    cargo test -p campion-cli -p campion-bench --locked --features campion-cli/clustering-experimental,campion-bench/clustering-experimental
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
 # Test the Rust workspace with the minimum supported Rust version.

@@ -57,6 +57,10 @@ pub trait Coordinate:
 
     /// Returns whether this coordinate is neither NaN nor infinite.
     fn is_finite(self) -> bool;
+
+    /// Returns the least coordinate greater than this one, one unit in the last place
+    /// up.
+    fn next_up(self) -> Self;
 }
 
 impl Coordinate for f32 {
@@ -75,6 +79,10 @@ impl Coordinate for f32 {
     fn is_finite(self) -> bool {
         f32::is_finite(self)
     }
+
+    fn next_up(self) -> Self {
+        f32::next_up(self)
+    }
 }
 
 impl Coordinate for f64 {
@@ -92,6 +100,10 @@ impl Coordinate for f64 {
 
     fn is_finite(self) -> bool {
         f64::is_finite(self)
+    }
+
+    fn next_up(self) -> Self {
+        f64::next_up(self)
     }
 }
 

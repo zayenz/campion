@@ -421,6 +421,13 @@ maturity = "experimental"
 source = "Sculley, Web-scale k-means clustering, WWW 2010, Algorithm 1, with labels from a final full assignment pass to the trained centroids"
 
 [[algorithm]]
+id = "clustering.e_means"
+family = "clustering"
+module = "campion_clustering::experimental::e_means"
+maturity = "experimental"
+source = "Bessa, Mazaré, Szilvasy, Touvron, Picard, Douze and Jégou, e-means: outperforming k-means (in one-tenth the epochs), arXiv 2611.09501, 2026; schedule, scaling laws, revival and last-pass finalisation as in Faiss's reference code, contrib/e_means, with labels from a final full assignment pass"
+
+[[algorithm]]
 id = "machine.brute_force"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::brute_force"

@@ -9,6 +9,11 @@ description = "The benchmark harness for Campion's solvers"
 readme = "../../README.md"
 publish = false
 
+[features]
+# Adds the experimental e-means, `clustering.e_means`, to the solvers that manifests may
+# name. Not a default.
+clustering-experimental = ["campion-clustering/experimental"]
+
 [dependencies]
 campion-clique = { path = "../campion-clique", features = ["runner"] }
 campion-clustering = { path = "../campion-clustering", features = ["generators", "parallel", "runner"] }

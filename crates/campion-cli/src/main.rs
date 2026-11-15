@@ -14,10 +14,14 @@ use campion_clique::Problem;
 use campion_clique::runner::{
     BruteForce as CliqueBruteForce, MaxClique, MaxIndependentSet, MinVertexCover, ProvedMaxClique,
 };
+#[cfg(feature = "clustering-experimental")]
+use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::runner::{
     BruteForce as KMeansBruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd, MiniBatch, MiniBatchCertificate,
 };
+#[cfg(feature = "clustering-experimental")]
+use campion_clustering::runner::{EMeans, EMeansCertificate};
 use campion_clustering::{lloyd, minibatch};
 use campion_core::{Limits, Status};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
@@ -808,18 +812,30 @@ struct KMeansArgs {
     /// The algorithm to run. Lloyd finds a local optimum. Hamerly finds the same one
     /// with fewer distance computations. Minibatch trains on random batches of points,
     /// then labels every point with its nearest trained centroid. Kmeans-1d proves the optimum of points in one
-    /// dimension by dynamic programming. Brute force tries every partition and proves
-    /// the optimum, so it takes at most 12 points
+    /// dimension by dynamic programming.
+    #[cfg_attr(
+        feature = "clustering-experimental",
+        doc = "E-means, which is experimental, trains on shuffled batches for a budget of epochs,"
+    )]
+    #[cfg_attr(
+        feature = "clustering-experimental",
+        doc = "then labels every point with its nearest final centroid."
+    )]
+    /// Brute force tries every partition and proves the optimum, so it takes at most 12
+    /// points
     #[arg(long, value_enum, default_value_t = KMeansAlgorithm::Lloyd)]
     algorithm: KMeansAlgorithm,
 
-    /// The seed of the seeding of Lloyd, Hamerly or Minibatch, and of Minibatch's
-    /// batches, by default 0
+    /// The seed of the seeding and of any other random choices, by default 0
     #[arg(long)]
     seed: Option<u64>,
 
-    /// How Lloyd, Hamerly or Minibatch chooses its initial centres: `uniform`,
-    /// `k-means++` or `greedy-k-means++`, which is the default
+    /// How the seeded algorithms choose their initial centres: `uniform`, `k-means++` or
+    /// `greedy-k-means++`, which is the default
+    #[cfg_attr(
+        feature = "clustering-experimental",
+        doc = "except for e-means, which uses `uniform`"
+    )]
     #[arg(long, value_name = "NAME")]
     seeding: Option<Seeding>,
 
@@ -829,8 +845,26 @@ struct KMeansArgs {
     max_iterations: Option<NonZeroU32>,
 
     /// The points in each of Minibatch's batches, drawn with replacement, by default 1024
+    #[cfg_attr(
+        feature = "clustering-experimental",
+        arg(
+            help = "The points in each batch of Minibatch, drawn with replacement, by default 1024, \
+                    or of e-means, by default from its scaling law"
+        )
+    )]
     #[arg(long, value_name = "COUNT")]
     batch_size: Option<NonZeroUsize>,
+
+    /// The training budget of e-means in passes over the points, above zero and possibly
+    /// fractional, such as 2.5. E-means needs it
+    #[cfg(feature = "clustering-experimental")]
+    #[arg(long, value_parser = parse_epochs)]
+    epochs: Option<Epochs>,
+
+    /// The step of e-means's first batch, in (0, 1], by default from its scaling law
+    #[cfg(feature = "clustering-experimental")]
+    #[arg(long, value_name = "STEP", value_parser = parse_peak_step)]
+    peak_step: Option<PeakStep>,
 
     /// Stop the solve after this many seconds, with the best solution found
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
@@ -850,6 +884,9 @@ enum KMeansAlgorithm {
     #[value(name = "kmeans-1d")]
     KMeans1d,
     BruteForce,
+    #[cfg(feature = "clustering-experimental")]
+    #[value(name = "e-means")]
+    EMeans,
 }
 
 #[derive(Args)]
@@ -1202,11 +1239,13 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
         ..Limits::default()
     };
     let clusters = args.clusters.get();
-    if args.batch_size.is_some() && !matches!(args.algorithm, KMeansAlgorithm::MiniBatch) {
+    if args.batch_size.is_some() && !takes_batch_size(args.algorithm) {
         Cli::command()
-            .error(ErrorKind::ArgumentConflict, "--batch-size applies only to minibatch")
+            .error(ErrorKind::ArgumentConflict, BATCH_SIZE_CONFLICT)
             .exit();
     }
+    #[cfg(feature = "clustering-experimental")]
+    refuse_e_means_options(args);
     let defaults = lloyd::Options::default();
     let options = lloyd::Options {
         seeding: args.seeding.unwrap_or(defaults.seeding),
@@ -1230,6 +1269,36 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
             refuse_iteration_options(args);
             solve_with_limits(&KMeansBruteForce { clusters }, &args.instance, limits, args.json)
         }
+        #[cfg(feature = "clustering-experimental")]
+        KMeansAlgorithm::EMeans => {
+            let options = e_means_options(args);
+            solve_with_limits(&EMeans { clusters, options }, &args.instance, limits, args.json)
+        }
+    }
+}
+
+#[cfg(not(feature = "clustering-experimental"))]
+const BATCH_SIZE_CONFLICT: &str = "--batch-size applies only to minibatch";
+#[cfg(feature = "clustering-experimental")]
+const BATCH_SIZE_CONFLICT: &str = "--batch-size applies only to minibatch and e-means";
+
+#[cfg(not(feature = "clustering-experimental"))]
+const ITERATION_OPTIONS_CONFLICT: &str =
+    "--seed, --seeding and --max-iterations apply only to lloyd, hamerly and minibatch";
+#[cfg(feature = "clustering-experimental")]
+const ITERATION_OPTIONS_CONFLICT: &str =
+    "--seed and --seeding apply only to lloyd, hamerly, minibatch and e-means, and --max-iterations to the first three";
+
+/// Returns whether `algorithm` trains on batches of points, whose size `--batch-size`
+/// sets.
+fn takes_batch_size(algorithm: KMeansAlgorithm) -> bool {
+    match algorithm {
+        KMeansAlgorithm::MiniBatch => true,
+        #[cfg(feature = "clustering-experimental")]
+        KMeansAlgorithm::EMeans => true,
+        KMeansAlgorithm::Lloyd | KMeansAlgorithm::Hamerly | KMeansAlgorithm::KMeans1d | KMeansAlgorithm::BruteForce => {
+            false
+        }
     }
 }
 
@@ -1251,12 +1320,68 @@ fn refuse_iteration_options(args: &KMeansArgs) {
     let has_iteration_option = args.seed.is_some() || args.seeding.is_some() || args.max_iterations.is_some();
     if has_iteration_option {
         Cli::command()
+            .error(ErrorKind::ArgumentConflict, ITERATION_OPTIONS_CONFLICT)
+            .exit();
+    }
+}
+
+/// Returns the options of e-means that `args` give, with uniform seeding, as in the
+/// reference code, and seed 0 for any left out, and the scaling laws for a batch size
+/// or peak step left out. Exits with a usage error without `--epochs`, which has no
+/// default, or with `--max-iterations`.
+#[cfg(feature = "clustering-experimental")]
+fn e_means_options(args: &KMeansArgs) -> e_means::Options {
+    if args.max_iterations.is_some() {
+        Cli::command()
             .error(
                 ErrorKind::ArgumentConflict,
-                "--seed, --seeding and --max-iterations apply only to lloyd, hamerly and minibatch",
+                "--max-iterations does not apply to e-means, whose training --epochs bounds",
             )
             .exit();
     }
+    let Some(epochs) = args.epochs else {
+        Cli::command()
+            .error(ErrorKind::MissingRequiredArgument, "e-means needs --epochs")
+            .exit()
+    };
+    e_means::Options {
+        seeding: args.seeding.unwrap_or(Seeding::Uniform),
+        seed: args.seed.unwrap_or(0),
+        epochs,
+        batch_size: args.batch_size.map(BatchSize::from),
+        peak_step: args.peak_step,
+    }
+}
+
+/// Exits with a usage error if `args` give an option of e-means for another algorithm.
+#[cfg(feature = "clustering-experimental")]
+fn refuse_e_means_options(args: &KMeansArgs) {
+    let is_e_means = matches!(args.algorithm, KMeansAlgorithm::EMeans);
+    if !is_e_means && (args.epochs.is_some() || args.peak_step.is_some()) {
+        Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--epochs and --peak-step apply only to e-means",
+            )
+            .exit();
+    }
+}
+
+/// Parses an epoch budget for e-means.
+#[cfg(feature = "clustering-experimental")]
+fn parse_epochs(text: &str) -> Result<Epochs, String> {
+    Epochs::new(parse_number(text)?).map_err(|error| error.to_string())
+}
+
+/// Parses a peak step for e-means.
+#[cfg(feature = "clustering-experimental")]
+fn parse_peak_step(text: &str) -> Result<PeakStep, String> {
+    PeakStep::new(parse_number(text)?).map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "clustering-experimental")]
+fn parse_number(text: &str) -> Result<f64, String> {
+    text.parse().map_err(|_| format!("'{text}' is not a number"))
 }
 
 fn solve_clique(args: &CliqueSolveArgs) -> ExitCode {
@@ -1554,6 +1679,22 @@ impl Certificate for MiniBatchCertificate {
             self.clustering.summary(),
             self.training.batches,
             self.training.rows,
+            self.final_pass.rows
+        )
+    }
+}
+
+/// The labels and centroids as for [`KMeansCertificate`], then the training batches,
+/// rows and epochs on one line and the rows of the final assignment pass on another.
+#[cfg(feature = "clustering-experimental")]
+impl Certificate for EMeansCertificate {
+    fn summary(&self) -> String {
+        format!(
+            "{}\ntraining: {} batches, {} rows, {} epochs\nfinal pass: {} rows",
+            self.clustering.summary(),
+            self.training.batches,
+            self.training.rows,
+            self.training.epochs,
             self.final_pass.rows
         )
     }

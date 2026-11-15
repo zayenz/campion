@@ -21,7 +21,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_clique::runner::{MaxClique, MaxIndependentSet, MinVertexCover};
+#[cfg(feature = "clustering-experimental")]
+use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::seeding::Seeding;
+#[cfg(feature = "clustering-experimental")]
+use campion_clustering::runner::EMeans;
 use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeans1d, Lloyd, MiniBatch};
 use campion_clustering::{lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
@@ -183,6 +187,15 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clustering.minibatch" => run_entries(minibatch_adapter, &manifest, &cache, out),
         "clustering.kmeans_1d" => run_entries(kmeans_1d_adapter, &manifest, &cache, out),
         "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
+        #[cfg(feature = "clustering-experimental")]
+        "clustering.e_means" => run_entries(e_means_adapter, &manifest, &cache, out),
+        #[cfg(not(feature = "clustering-experimental"))]
+        "clustering.e_means" => Err(BenchError::Manifest {
+            path: cli.manifest.clone(),
+            reason: "the experimental solver 'clustering.e_means' needs campion-bench built with the \
+                     clustering-experimental feature"
+                .to_owned(),
+        }),
         unknown => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
             reason: format!("the solver '{unknown}' is unknown"),
@@ -356,6 +369,43 @@ fn minibatch_adapter(options: &Options) -> Result<MiniBatch, String> {
         max_iterations: parsed.max_iterations.unwrap_or(defaults.max_iterations),
     };
     Ok(MiniBatch {
+        clusters: parsed.k.get(),
+        options,
+    })
+}
+
+/// Builds the `clustering.e_means` adapter of an entry from its options: `k`, the number
+/// of clusters, `epochs`, the training budget, which has no default, and optionally
+/// `seed`, by default 0, `seeding` by its name, by default `uniform` as in the reference
+/// code, and `batch_size` and `peak_step`, by default from the scaling laws, as on the
+/// command line.
+#[cfg(feature = "clustering-experimental")]
+fn e_means_adapter(options: &Options) -> Result<EMeans, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EMeansOptions {
+        k: NonZeroUsize,
+        seed: Option<u64>,
+        seeding: Option<String>,
+        epochs: f64,
+        batch_size: Option<NonZeroUsize>,
+        peak_step: Option<f64>,
+    }
+
+    let parsed: EMeansOptions = options.parse()?;
+    let seeding = match parsed.seeding {
+        Some(name) => name.parse::<Seeding>().map_err(|error| error.to_string())?,
+        None => Seeding::Uniform,
+    };
+    let peak_step = parsed.peak_step.map(PeakStep::new).transpose();
+    let options = e_means::Options {
+        seeding,
+        seed: parsed.seed.unwrap_or(0),
+        epochs: Epochs::new(parsed.epochs).map_err(|error| error.to_string())?,
+        batch_size: parsed.batch_size.map(BatchSize::from),
+        peak_step: peak_step.map_err(|error| error.to_string())?,
+    };
+    Ok(EMeans {
         clusters: parsed.k.get(),
         options,
     })
@@ -821,6 +871,87 @@ mod tests {
         assert_eq!(certificate["labels"], json!([0, 0, 1, 1]));
         assert_eq!(certificate["training"], json!({ "batches": 5, "rows": 15 }));
         assert_eq!(certificate["final_pass"], json!({ "rows": 4 }));
+    }
+
+    #[test]
+    #[cfg(feature = "clustering-experimental")]
+    fn e_means_entries_record_training_apart_from_the_final_pass() {
+        let (url, digest) = two_pairs_source();
+        // Three epochs of two batches, and a tenth of an epoch, whose 0.4 rows round to
+        // none, so no batch runs.
+        let cases = [
+            (
+                "{ k = 2, epochs = 3, batch_size = 2, peak_step = 0.5 }",
+                "3",
+                6,
+                12,
+                3.0,
+            ),
+            (
+                "{ k = 2, epochs = 0.1, batch_size = 2, peak_step = 0.5 }",
+                "0.1",
+                0,
+                0,
+                0.0,
+            ),
+        ];
+        for (options, epochs, batches, rows, trained_epochs) in cases {
+            let manifest = clustering_manifest("clustering.e_means", &url, digest, options);
+            let directory = env::temp_dir().join(format!("campion-bench-e-means-{}", process::id()));
+            let mut out = Vec::new();
+
+            let result = run_entries(e_means_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+
+            fs::remove_dir_all(directory).unwrap();
+            assert_eq!(result.unwrap(), 0);
+            let line: Value = serde_json::from_slice(&out).unwrap();
+            let run = &line["run"];
+            assert_eq!(
+                run["solver"]["configuration"],
+                json!({ "clusters": "2", "seeding": "uniform", "epochs": epochs, "batch_size": "2", "peak_step": "0.5" })
+            );
+            assert_eq!(run["solver"]["seed"], 0);
+            assert_eq!(run["statistics"]["nodes"], batches);
+            let certificate = &run["solution"]["certificate"];
+            assert_eq!(certificate["labels"].as_array().unwrap().len(), 4);
+            assert_eq!(
+                certificate["training"],
+                json!({ "batches": batches, "rows": rows, "epochs": trained_epochs })
+            );
+            assert_eq!(certificate["final_pass"], json!({ "rows": 4 }));
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "clustering-experimental")]
+    fn e_means_options_are_refused_before_any_fetch() {
+        let missing = "file:///nonexistent/two-pairs.points";
+        let (_, digest) = two_pairs_source();
+        let cases = [
+            ("{ k = 2 }", "missing field `epochs`"),
+            (
+                "{ k = 2, epochs = 0 }",
+                "the epoch budget 0 is not a finite number above zero",
+            ),
+            ("{ k = 2, epochs = 1, batch_size = 0 }", "nonzero"),
+            ("{ k = 2, epochs = 1, peak_step = 1.5 }", "the peak step 1.5 is not"),
+            (
+                "{ k = 2, epochs = 1, max_iterations = 5 }",
+                "unknown field `max_iterations`",
+            ),
+        ];
+        for (options, message) in cases {
+            let manifest = clustering_manifest("clustering.e_means", missing, digest, options);
+            let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
+            let mut out = Vec::new();
+
+            let result = run_entries(e_means_adapter, &manifest, &cache, &mut out);
+
+            let Err(BenchError::Options { reason, .. }) = result else {
+                panic!("expected an options error for {options}, got {result:?}");
+            };
+            assert!(reason.contains(message), "{reason}");
+        }
     }
 
     #[test]

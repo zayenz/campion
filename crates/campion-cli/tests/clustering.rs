@@ -186,3 +186,140 @@ fn zero_clusters_or_an_option_the_algorithm_does_not_take_is_a_usage_error() {
         assert_eq!(text(&output.stdout), "");
     }
 }
+
+/// `--algorithm e-means`, which needs the `clustering-experimental` feature.
+#[cfg(feature = "clustering-experimental")]
+mod e_means {
+    use super::*;
+
+    const EXPLICIT: [&str; 10] = [
+        "-k",
+        "2",
+        "--algorithm",
+        "e-means",
+        "--epochs",
+        "3",
+        "--batch-size",
+        "2",
+        "--peak-step",
+        "0.5",
+    ];
+
+    #[test]
+    fn e_means_reports_its_training_apart_from_the_final_pass() {
+        let output = kmeans(&two_pairs(), &EXPLICIT);
+
+        assert_eq!(output.status.code(), Some(0));
+        // Three passes of two batches of two points.
+        assert_eq!(
+            text(&output.stdout),
+            "status: Feasible\ncost: 1\nlabels: 1 1 0 0\ncentroids: 10 10.5; 0 0.5\n\
+             training: 6 batches, 12 rows, 3 epochs\nfinal pass: 4 rows\n"
+        );
+    }
+
+    #[test]
+    fn the_json_record_holds_the_schedule_and_labels_that_pass_the_checker() {
+        let output = kmeans(&two_pairs(), &[&EXPLICIT[..], &["--seed", "4", "--json"]].concat());
+
+        assert_eq!(output.status.code(), Some(0));
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["solver"]["id"], "clustering.e_means");
+        assert_eq!(
+            record["solver"]["configuration"],
+            json!({ "clusters": "2", "seeding": "uniform", "epochs": "3", "batch_size": "2", "peak_step": "0.5" })
+        );
+        assert_eq!(record["solver"]["seed"], 4);
+        assert_eq!(record["statistics"]["nodes"], 6);
+        let certificate = &record["solution"]["certificate"];
+        assert_eq!(
+            certificate["schedule"],
+            json!({ "batch_size": 2, "peak_step": 0.5, "batches": 6 })
+        );
+        assert_eq!(
+            certificate["training"],
+            json!({ "batches": 6, "rows": 12, "epochs": 3.0 })
+        );
+        assert_eq!(certificate["final_pass"], json!({ "rows": 4 }));
+
+        let points = read_points(&fs::read(two_pairs()).unwrap()).unwrap();
+        let instance = Instance::new(points.view(), 2).unwrap();
+        let labels: Vec<usize> = serde_json::from_value(certificate["labels"].clone()).unwrap();
+        let clustering = Clustering {
+            labels,
+            centroids: vec![0.0; 4],
+        };
+        assert_eq!(
+            instance.recompute_cost(&clustering),
+            Ok(record["solution"]["cost"].as_f64().unwrap())
+        );
+    }
+
+    #[test]
+    fn the_scaling_laws_choose_what_the_options_leave_out() {
+        let output = kmeans(
+            &two_pairs(),
+            &["-k", "2", "--algorithm", "e-means", "--epochs", "1", "--json"],
+        );
+
+        assert_eq!(output.status.code(), Some(0));
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let configuration = &record["solver"]["configuration"];
+        assert_eq!(configuration["batch_size"], "auto");
+        assert_eq!(configuration["peak_step"], "auto");
+        // The quality law gives a batch of one point for four points in two dimensions.
+        let schedule = &record["solution"]["certificate"]["schedule"];
+        assert_eq!(schedule["batch_size"], 1);
+        assert_eq!(schedule["batches"], 4);
+        let peak_step = schedule["peak_step"].as_f64().unwrap();
+        assert!(peak_step > 0.0 && peak_step <= 1.0, "{peak_step}");
+    }
+
+    #[test]
+    fn a_budget_of_no_rows_still_labels_every_point() {
+        // 0.1 · 4 = 0.4 rows round to 0, so the labels come from the seeds.
+        let options = ["-k", "2", "--algorithm", "e-means", "--epochs", "0.1"];
+        let output = kmeans(&two_pairs(), &options);
+
+        assert_eq!(output.status.code(), Some(0));
+        let stdout = text(&output.stdout);
+        assert!(stdout.starts_with("status: Feasible\n"), "{stdout}");
+        assert!(
+            stdout.ends_with("training: 0 batches, 0 rows, 0 epochs\nfinal pass: 4 rows\n"),
+            "{stdout}"
+        );
+    }
+
+    #[test]
+    fn options_out_of_range_or_for_another_algorithm_are_usage_errors() {
+        let cases: [(&[&str], &str); 6] = [
+            (
+                &["--epochs", "0"],
+                "the epoch budget 0 is not a finite number above zero",
+            ),
+            (&["--epochs", "1", "--peak-step", "1.5"], "the peak step 1.5 is not"),
+            (&["--epochs", "1", "--batch-size", "0"], "--batch-size"),
+            (&[], "e-means needs --epochs"),
+            (
+                &["--epochs", "1", "--max-iterations", "5"],
+                "--max-iterations does not apply",
+            ),
+            (&["--epochs", "abc"], "'abc' is not a number"),
+        ];
+        for (options, message) in cases {
+            let options = [&["-k", "2", "--algorithm", "e-means"], options].concat();
+            let output = kmeans(&two_pairs(), &options);
+
+            assert_eq!(output.status.code(), Some(USAGE_EXIT), "{options:?}");
+            assert_eq!(text(&output.stdout), "");
+            assert!(text(&output.stderr).contains(message), "{}", text(&output.stderr));
+        }
+
+        for options in [["-k", "2", "--epochs", "1"], ["-k", "2", "--peak-step", "0.5"]] {
+            let output = kmeans(&two_pairs(), &options);
+
+            assert_eq!(output.status.code(), Some(USAGE_EXIT), "{options:?}");
+            assert!(text(&output.stderr).contains("apply only to e-means"));
+        }
+    }
+}

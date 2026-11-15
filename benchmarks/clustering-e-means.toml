@@ -1,0 +1,79 @@
+# Generated Gaussian mixtures for e-means, which is experimental.
+#
+# clustering.e_means lives in campion_clustering::experimental behind the crate's
+# `experimental` feature, so campion-bench runs this manifest only when built with its
+# `clustering-experimental` feature:
+#
+#   cargo run --release --locked -p campion-bench --features clustering-experimental -- benchmarks/clustering-e-means.toml
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_clustering::generators::gaussian_mixture the points: centres drawn uniformly
+# from [-centre_range, centre_range) on each axis, and point i around centre i mod
+# clusters, with each coordinate's deviation from the centre a near-normal draw times
+# deviation. The instances are those of clustering-lloyd.toml.
+#
+# The options give k, the generator's number of clusters, the seed of the seeding, the
+# shuffles and the revival draws, the epoch budget, the batch size and the peak step.
+# The seeding is uniform by default, as in the reference code. Each entry trains for
+# three epochs in batches of 256 points from a peak step of 0.5, set explicitly because
+# the scaling laws are fitted to far larger problems. The record's certificate holds the
+# planned schedule, and the batches, rows and epochs of training apart from the final
+# assignment pass.
+#
+# Each known value is the partition SSE of the generating components, with point i in
+# cluster i mod clusters, as the k-means checker computes it from the generated points.
+# That partition is a clustering, so its SSE bounds the optimum from above, and e-means
+# may find a lower or a higher one. The manifest test recomputes each value and checks
+# each certificate's labels with the checker.
+#
+# Each sha256 pins gaussian_mixture and the output of the points writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# e-means is promoted only on measured evidence on SIFT and DEEP subsets, which a later
+# task records; these instances only show that it runs and is checked.
+
+solver = "clustering.e_means"
+time_limit_seconds = 60
+[[instance]]
+name = "gaussian-1000-2-4-1.points"
+sha256 = "2c6ee97c71345067b20324a6440b4b1ab7155a721d58d60ea8629c07952d64ea"
+known = { best_bound = "819102.01631597" }
+options = { k = 4, seed = 1, epochs = 3, batch_size = 256, peak_step = 0.5 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 1000
+dimension = 2
+clusters = 4
+centre_range = 100.0
+deviation = 20.0
+
+[[instance]]
+name = "gaussian-10000-4-8-1.points"
+sha256 = "cb523b8ee4225173d296137fb082aaf5de997b1a242d3bd2efcce8c3b223260a"
+known = { best_bound = "25010796.839249" }
+options = { k = 8, seed = 1, epochs = 3, batch_size = 256, peak_step = 0.5 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 10000
+dimension = 4
+clusters = 8
+centre_range = 100.0
+deviation = 25.0
+
+[[instance]]
+name = "gaussian-50000-8-16-1.points"
+sha256 = "0561ffb00c885e35b045855ac2e4bcd5006a32eb3409e78ba7688ecf9a9a7e9e"
+known = { best_bound = "361097436.05470" }
+options = { k = 16, seed = 1, epochs = 3, batch_size = 256, peak_step = 0.5 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 50000
+dimension = 8
+clusters = 16
+centre_range = 100.0
+deviation = 30.0

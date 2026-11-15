@@ -24,9 +24,15 @@
 //! Mini-batch's configuration holds its `seeding`, `batch_size` and `max_iterations`,
 //! and the record's seed is its seed.
 //!
+//! With the `experimental` feature, `EMeans` runs `experimental::e_means::solve`, as
+//! `clustering.e_means`. Its configuration holds its `seeding`, `epochs`, and its
+//! `batch_size` and `peak_step`, each a value or `auto` for the scaling laws, and the
+//! record's seed is its seed.
+//!
 //! The certificate is a [`KMeansCertificate`]: each point's label, counted from zero,
 //! and the centroids. Mini-batch's is a [`MiniBatchCertificate`], which adds the work
-//! of its training batches and of its final assignment pass. The cost is the partition
+//! of its training batches and of its final assignment pass. e-means's is an
+//! `EMeansCertificate`, which adds its planned schedule as well. The cost is the partition
 //! SSE, which the [checker](crate::kmeans) recomputes from the labels. Every adapter
 //! honours `Limits.time`, and brute force `Limits.nodes` as well, as their solvers
 //! describe. More clusters than points, more points than brute force takes, points in
@@ -39,9 +45,11 @@ use campion_core::{Limits, Outcome, Report, Solution};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
+#[cfg(feature = "experimental")]
+use crate::experimental::e_means;
 use crate::formats;
-use crate::kmeans::{Clustering, Instance};
-use crate::minibatch::{FinalPass, Training};
+use crate::kmeans::{Clustering, FinalPass, Instance};
+use crate::minibatch::Training;
 use crate::points::Points;
 use crate::{brute_force, hamerly, kmeans_1d, lloyd, minibatch};
 
@@ -51,6 +59,8 @@ pub const SOLVER_IDS: &[&str] = &[
     "clustering.lloyd",
     "clustering.hamerly",
     "clustering.minibatch",
+    #[cfg(feature = "experimental")]
+    "clustering.e_means",
     "clustering.kmeans_1d",
     "clustering.brute_force",
 ];
@@ -213,6 +223,91 @@ impl Adapter for MiniBatch {
         let dimension = points.view().dimension();
         Ok(with_certificate(run.report, |clustering| MiniBatchCertificate {
             clustering: KMeansCertificate::new(clustering, dimension),
+            training: run.training,
+            final_pass: run.final_pass,
+        }))
+    }
+}
+
+/// An e-means result as a run record holds it: the clustering, with the finalised
+/// centroids, the planned schedule, and the work of training apart from the final
+/// assignment pass.
+#[cfg(feature = "experimental")]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EMeansCertificate {
+    /// The labels of the final pass and the finalised centroids, which the record shows
+    /// as the fields of a [`KMeansCertificate`].
+    #[serde(flatten)]
+    pub clustering: KMeansCertificate,
+    /// The batch size, peak step and number of batches that training planned.
+    pub schedule: e_means::Schedule,
+    /// The training batches completed, the points they took and those as epochs.
+    pub training: e_means::Training,
+    /// The points that the final pass assigned.
+    pub final_pass: FinalPass,
+}
+
+#[cfg(feature = "experimental")]
+impl From<EMeansCertificate> for KMeansCertificate {
+    /// Keeps the clustering and drops the schedule and the work.
+    fn from(certificate: EMeansCertificate) -> Self {
+        certificate.clustering
+    }
+}
+
+/// Runs [`e_means::solve`] on a points file.
+#[cfg(feature = "experimental")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EMeans {
+    /// The number of clusters, k.
+    pub clusters: usize,
+    /// The seeding, seed, epoch budget, and batch size and peak step if explicit.
+    pub options: e_means::Options,
+}
+
+#[cfg(feature = "experimental")]
+impl Adapter for EMeans {
+    type Instance = Points<f64>;
+    type Cost = f64;
+    type Assignment = EMeansCertificate;
+
+    fn solver(&self) -> SolverInfo {
+        let options = self.options;
+        let or_auto = |value: Option<String>| value.unwrap_or_else(|| "auto".to_owned());
+        SolverInfo {
+            id: "clustering.e_means".to_owned(),
+            configuration: BTreeMap::from([
+                ("clusters".to_owned(), self.clusters.to_string()),
+                ("seeding".to_owned(), options.seeding.to_string()),
+                ("epochs".to_owned(), options.epochs.get().to_string()),
+                (
+                    "batch_size".to_owned(),
+                    or_auto(options.batch_size.map(|size| size.get().to_string())),
+                ),
+                (
+                    "peak_step".to_owned(),
+                    or_auto(options.peak_step.map(|step| step.get().to_string())),
+                ),
+            ]),
+            seed: Some(options.seed),
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
+        Ok(formats::read_points(bytes)?)
+    }
+
+    fn digits(&self, _points: &Points<f64>) -> u32 {
+        0
+    }
+
+    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, EMeansCertificate>, FamilyError> {
+        let instance = Instance::new(points.view(), self.clusters)?;
+        let run = e_means::solve(&instance, self.options, limits)?;
+        let dimension = points.view().dimension();
+        Ok(with_certificate(run.report, |clustering| EMeansCertificate {
+            clustering: KMeansCertificate::new(clustering, dimension),
+            schedule: run.schedule,
             training: run.training,
             final_pass: run.final_pass,
         }))

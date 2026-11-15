@@ -1,11 +1,12 @@
-//! With the `parallel` feature, Lloyd, Hamerly and mini-batch k-means give the same bits
-//! on rayon pools of several threads as the serial kernel, which a pool of one thread
-//! runs.
+//! With the `parallel` feature, Lloyd, Hamerly, mini-batch k-means and e-means give the
+//! same bits on rayon pools of several threads as the serial kernel, which a pool of one
+//! thread runs.
 
 #![cfg(feature = "parallel")]
 
 use std::num::{NonZeroU32, NonZeroUsize};
 
+use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::generators::{GaussianMixture, gaussian_mixture};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmeans::{Clustering, Instance};
@@ -119,4 +120,38 @@ fn minibatch_matches_serial_in_f32() {
 #[test]
 fn minibatch_matches_serial_in_f64() {
     minibatch_matches_serial::<f64>();
+}
+
+fn e_means_matches_serial<T: Coordinate>() {
+    for seed in 0..3 {
+        let points = mixture::<T>(seed);
+        // Four times as many clusters as components, in three dimensions, so that some
+        // fall out of use: revival, after the fifth and tenth batches, splits clusters
+        // for one of these seeds in each coordinate type.
+        // Batches of 1100 points take two chunks, so their matching and sums are shared
+        // out. A fractional budget gives passes of 4500, 2250 and 4500 points, the last
+        // of which finalises.
+        let instance = Instance::new(points.view(), 4 * CLUSTERS).unwrap();
+        let options = e_means::Options {
+            seeding: Seeding::Uniform,
+            seed,
+            epochs: Epochs::new(2.5).unwrap(),
+            batch_size: Some(BatchSize::new(1100).unwrap()),
+            peak_step: Some(PeakStep::new(0.5).unwrap()),
+        };
+        assert_matches_serial(|| {
+            let run = e_means::solve(&instance, options, Limits::default()).unwrap();
+            Bits::of(&run.report)
+        });
+    }
+}
+
+#[test]
+fn e_means_matches_serial_in_f32() {
+    e_means_matches_serial::<f32>();
+}
+
+#[test]
+fn e_means_matches_serial_in_f64() {
+    e_means_matches_serial::<f64>();
 }
