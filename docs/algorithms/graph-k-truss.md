@@ -1,9 +1,8 @@
 # k-truss decomposition
 
-Maturity: on its way to preview. The module is `campion_graph::truss`, which is its
-final path, and its id in run records is `graph.k_truss`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::graph::truss`. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_graph::truss`, reached through the facade as
+`campion::graph::truss`, and its id in run records is `graph.k_truss`. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -118,17 +117,31 @@ let cycle = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
 assert_eq!(truss_decomposition(&SimpleGraph::underlying(&cycle)).max_truss, 3);
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-k-truss.toml` holds the instances of the triangles manifest: a dense
-random graph of 16 nodes, a ring of 800 cliques of five nodes, and a sparse random graph
-of 50,000 nodes. The first entry's largest truss number comes from the oracle, and the
-other two are the solver's own results, which the manifest test confirms with the
-checker. The task that promotes the graph measures records the figures here. To run it:
+These figures come from `benchmarks/graph-k-truss.toml`, which has a 60-second time
+limit. They were measured at commit `01719130` on an Apple M1 Max with 10 logical
+cores and 64 GiB of memory, running macOS. The time is that of the solve alone, from one
+run of each instance. To reproduce them, run this from a clean checkout. The output is
+evidence, so it is not committed.
 
 ```sh
 just bench benchmarks/graph-k-truss.toml > target/graph-k-truss.jsonl
 ```
+
+| Instance | Nodes | Edges | Largest truss number | Microseconds |
+|---|---:|---:|---:|---:|
+| `gnm-16-1.dimacs` | 16 | 64 | 5 | 76 |
+| `ring-of-cliques-800x5-1.dimacs` | 4,000 | 9,600 | 5 | 970 |
+| `gnm-50000-1.dimacs` | 50,000 | 400,000 | 3 | 1,553,120 |
+
+All three runs finished with an optimal outcome, matching the known optimum, and no
+contradiction.
+
+The manifest holds the instances of the triangles manifest: a dense random graph of 16
+nodes, a ring of 800 cliques of five nodes, and a sparse random graph of 50,000 nodes.
+The first entry's largest truss number comes from the oracle, and the other two are the
+solver's own results, which the manifest test confirms with the checker.
 
 `just crosscheck` compares, for each k from 2 to one past the largest truss number, the
 number of edges in the k-truss with NetworkX's `k_truss` on the simple graph.

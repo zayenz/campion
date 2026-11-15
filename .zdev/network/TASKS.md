@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 24
-- Ready: 3
-- Blocked: 16
-- Done: 5
+- Ready: 4
+- Blocked: 14
+- Done: 6
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -24,10 +24,10 @@
 | [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | blocked | network-012 |
 | [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | blocked | network-012 |
 | [network-015](tasks/015-add-hits-hubs-and-authorities.md) | Add HITS hubs and authorities | blocked | network-012 |
-| [network-016](tasks/016-promote-triangles-and-k-truss-to-preview.md) | Promote triangles and k-truss to preview | ready | network-002, network-004, network-003 |
+| [network-016](tasks/016-promote-triangles-and-k-truss-to-preview.md) | Promote triangles and k-truss to preview | done | network-002, network-004, network-003 |
 | [network-017](tasks/017-promote-network-measures-to-preview.md) | Promote the distance measures to preview | blocked | network-005, network-006, network-007, network-008, network-022 |
-| [network-018](tasks/018-reach-triangles-clustering-and-k-truss-from-python.md) | Reach triangles, clustering and k-truss from Python | blocked | network-016 |
-| [network-019](tasks/019-reach-triangles-clustering-and-k-truss-from-c.md) | Reach triangles, clustering and k-truss from C++ | blocked | network-016 |
+| [network-018](tasks/018-reach-triangles-clustering-and-k-truss-from-python.md) | Reach triangles, clustering and k-truss from Python | ready | network-016 |
+| [network-019](tasks/019-reach-triangles-clustering-and-k-truss-from-c.md) | Reach triangles, clustering and k-truss from C++ | ready | network-016 |
 | [network-020](tasks/020-reach-network-measures-from-python.md) | Reach network measures from Python | blocked | network-017, network-023, network-024 |
 | [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | blocked | network-017, network-023, network-024 |
 | [network-022](tasks/022-add-the-weighted-and-directed-diameter-with-the-networkx-cro.md) | Add the weighted and directed diameter with the NetworkX cross-check | ready | network-005 |

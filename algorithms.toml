@@ -235,6 +235,20 @@ maturity = "preview"
 source = "The min-degree heuristic as surveyed in Bodlaender and Koster, Treewidth computations I. Upper bounds, 2010"
 
 [[algorithm]]
+id = "graph.triangles"
+family = "graph"
+module = "campion_graph::triangles"
+maturity = "preview"
+source = "The edge iterator with degree orientation as in Ortmann and Brandes, Triangle listing algorithms: back from the diversion, 2014"
+
+[[algorithm]]
+id = "graph.k_truss"
+family = "graph"
+module = "campion_graph::truss"
+maturity = "preview"
+source = "Wang and Cheng, Truss decomposition in massive networks, 2012"
+
+[[algorithm]]
 id = "graph.brute_force"
 family = "graph"
 module = "campion_graph::brute_force"

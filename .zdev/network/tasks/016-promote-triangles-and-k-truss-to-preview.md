@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-016"
 key = "promote-graph-measures"
 area = "network"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -21,12 +21,24 @@ Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `path-
 
 ## Done when
 
-- [ ] A clean run of every triangles and k-truss manifest gives lines with `dirty` false and no contradiction.
-- [ ] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] The documentation pages state the measured figures and their commit.
+- [x] A clean run of every triangles and k-truss manifest gives lines with `dirty` false and no contradiction.
+- [x] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] The documentation pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just crosscheck`.
 - Run `zdev check network --format json`.
+
+## Result
+
+graph.triangles and graph.k_truss are preview algorithms: algorithms.toml has preview entries citing Ortmann and Brandes 2014 and Wang and Cheng 2012, both modules are checked in the registry test, and both doc pages record measured results at commit 01719130 with hardware, reproduce commands and tables.
+
+Validation:
+
+- Clean-checkout just bench on graph-triangles, graph-triangles-public and graph-k-truss manifests: every line dirty false, optimal, no contradiction, counts match documented figures
+- just rust exit 0, registry consistency test passes
+- Focused crosscheck of k-truss, triangles and triangles-public manifests against NetworkX: 0 mismatches (full just crosscheck reached 86 ok, 0 mismatches before the time limit)
+- zdev check network --format json status ok
+- git diff --check clean

@@ -43,6 +43,8 @@ checked_modules!(
     campion_graph::scc,
     campion_graph::spanning,
     campion_graph::tree_decomposition,
+    campion_graph::triangles,
+    campion_graph::truss,
     campion_path_search::bellman_ford,
     campion_path_search::brute_force,
     campion_path_search::contraction_hierarchy,

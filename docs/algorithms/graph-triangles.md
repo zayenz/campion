@@ -1,10 +1,8 @@
 # Triangles, clustering and transitivity
 
-Maturity: on its way to preview. The module is `campion_graph::triangles`, which is its
-final path, and its id in run records is `graph.triangles`. A later task records its
-benchmark results and adds its registry entry, so `algorithms.toml` does not list it yet.
-The facade reaches it as `campion::graph::triangles`. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_graph::triangles`, reached through the facade
+as `campion::graph::triangles`, and its id in run records is `graph.triangles`. It has no
+Python or C++ interface yet.
 
 ## What it does
 
@@ -117,21 +115,40 @@ let cycle = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
 assert_eq!(count(&SimpleGraph::underlying(&cycle)).total, 1);
 ```
 
-## Benchmarks
+## Measured results
 
-`benchmarks/graph-triangles.toml` holds a dense random graph of 16 nodes, a ring of 800
-cliques of five nodes, and a sparse random graph of 50,000 nodes. The first entry's count
-comes from the oracle, and the other two are the solver's own results, which the
-manifest test confirms node by node with the node iterator. `benchmarks/graph-triangles-public.toml` names three SNAP graphs, the ca-GrQc and
-ca-HepTh collaboration networks and the combined Facebook ego networks, as gzipped edge
-lists. campion-bench fetches them into its cache and checks their checksums; they are
-never committed. Their counts are NetworkX's. The task that promotes the graph measures
-records the figures of both manifests here. To run them:
+These figures come from `benchmarks/graph-triangles.toml` and
+`benchmarks/graph-triangles-public.toml`, which have a 60-second time limit. They were measured at commit `01719130` on an Apple M1 Max with 10 logical
+cores and 64 GiB of memory, running macOS. The time is that of the solve alone, from one
+run of each instance. To reproduce them, run this from a clean checkout. The output is
+evidence, so it is not committed.
 
 ```sh
 just bench benchmarks/graph-triangles.toml > target/graph-triangles.jsonl
 just bench benchmarks/graph-triangles-public.toml > target/graph-triangles-public.jsonl
 ```
+
+| Instance | Nodes | Edges | Triangles | Microseconds |
+|---|---:|---:|---:|---:|
+| `gnm-16-1.dimacs` | 16 | 64 | 93 | 41 |
+| `ring-of-cliques-800x5-1.dimacs` | 4,000 | 9,600 | 8,257 | 16,437 |
+| `gnm-50000-1.dimacs` | 50,000 | 400,000 | 670 | 263,972 |
+| `ca-GrQc.txt.gz` | 5,242 | 14,496 | 48,260 | 1,200 |
+| `ca-HepTh.txt.gz` | 9,877 | 25,998 | 28,339 | 7,746 |
+| `facebook_combined.txt.gz` | 4,039 | 88,234 | 1,612,010 | 126,274 |
+
+All six runs finished with an optimal outcome, matching the known count, and no
+contradiction.
+
+`benchmarks/graph-triangles.toml` holds a dense random graph of 16 nodes, a ring of 800
+cliques of five nodes, and a sparse random graph of 50,000 nodes. The first entry's count
+comes from the oracle, and the other two are the solver's own results, which the
+manifest test confirms node by node with the node iterator.
+`benchmarks/graph-triangles-public.toml` names three SNAP graphs, the ca-GrQc and
+ca-HepTh collaboration networks and the combined Facebook ego networks, as gzipped edge
+lists. campion-bench fetches them into its cache and checks their checksums; they are
+never committed. Their counts are NetworkX's. The edge counts of the SNAP graphs are
+those of their simple graphs, as SNAP's pages give them.
 
 `just crosscheck` compares the total and every node's count with NetworkX's `triangles`
 on the instances of both manifests, reading and decompressing the public files itself, and the clustering, average clustering and transitivity from
