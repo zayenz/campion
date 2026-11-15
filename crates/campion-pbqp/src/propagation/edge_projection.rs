@@ -331,7 +331,7 @@ fn revise_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
 /// `partners`, and supports the option of `line`: whether their
 /// reparametrised cost is zero. On f64 a cost a rounding error below zero
 /// counts as zero.
-fn is_support<C: Cost>(line: &ReparametrisedLine<'_, C>, partners: &Bitset, other: usize) -> bool {
+fn is_support<C: Cost, O: Orientation>(line: &ReparametrisedLine<'_, C, O>, partners: &Bitset, other: usize) -> bool {
     if !partners.contains(other) {
         return false;
     }
@@ -347,7 +347,7 @@ fn is_support<C: Cost>(line: &ReparametrisedLine<'_, C>, partners: &Bitset, othe
 /// Either way the caller projects the same amount, the least cost or zero,
 /// so stopping at the first support changes only which support becomes the
 /// residue.
-fn least_cost<C: Cost>(line: &ReparametrisedLine<'_, C>, partners: &Bitset) -> Option<(usize, C)> {
+fn least_cost<C: Cost, O: Orientation>(line: &ReparametrisedLine<'_, C, O>, partners: &Bitset) -> Option<(usize, C)> {
     let mut least: Option<(usize, C)> = None;
     for other in partners.iter() {
         let cost = line.cost(other);

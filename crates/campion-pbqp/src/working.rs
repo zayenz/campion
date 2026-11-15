@@ -223,7 +223,12 @@ impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
     /// `other` at the other one, as [`ReparametrisedLine::cost`] computes it.
     #[inline]
     pub(crate) fn cost(&self, own: usize, other: usize) -> C {
-        self.line(own).cost(other)
+        let matrix = self.base.matrix;
+        let index = match O::SIDE {
+            Side::First => own * matrix.cols() + other,
+            Side::Second => other * matrix.cols() + own,
+        };
+        reparametrised_entry(matrix.costs()[index], self.own_delta[own], self.other_delta[other])
     }
 
     /// Returns the costs of `own` at this endpoint with each option of the
@@ -233,17 +238,18 @@ impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
     ///
     /// Panics if `own` is not an option of this endpoint.
     #[inline]
-    pub(crate) fn line(&self, own: usize) -> ReparametrisedLine<'g, C> {
+    pub(crate) fn line(&self, own: usize) -> ReparametrisedLine<'g, C, O> {
         let matrix = self.base.matrix;
-        let (costs, stride) = match O::SIDE {
-            Side::First => (&matrix.costs()[own * matrix.cols()..][..matrix.cols()], 1),
-            Side::Second => (&matrix.costs()[own..], matrix.cols()),
+        let costs = match O::SIDE {
+            Side::First => &matrix.costs()[own * matrix.cols()..][..matrix.cols()],
+            Side::Second => &matrix.costs()[own..],
         };
         ReparametrisedLine {
             costs,
-            stride,
+            cols: matrix.cols(),
             own_delta: self.own_delta[own],
             other_delta: self.other_delta,
+            orientation: PhantomData,
         }
     }
 
@@ -255,18 +261,23 @@ impl<'g, C: Cost, O: Orientation> ReparametrisedMatrix<'g, C, O> {
 }
 
 /// The reparametrised costs of one option a at one endpoint of an edge,
-/// C(a, b) − Δ(a) − Δ(b) for each option b of the other endpoint.
+/// C(a, b) − Δ(a) − Δ(b) for each option b of the other endpoint. The
+/// orientation fixes where the cost with b lies: a row (at the first
+/// endpoint) holds it at b, a column (at the second) at `b * cols`.
 #[derive(Debug)]
-pub(crate) struct ReparametrisedLine<'g, C> {
-    /// The base costs of a: the cost with b is at `b * stride`.
+pub(crate) struct ReparametrisedLine<'g, C, O> {
+    /// The base costs of a, from its row or the start of its column on.
     costs: &'g [C],
-    stride: usize,
+    /// The matrix's column count, the distance between the entries of a
+    /// column; rows do not use it.
+    cols: usize,
     own_delta: C,
     /// Δ of the other endpoint, one entry per option b.
     other_delta: &'g [C],
+    orientation: PhantomData<O>,
 }
 
-impl<C: Cost> ReparametrisedLine<'_, C> {
+impl<C: Cost, O: Orientation> ReparametrisedLine<'_, C, O> {
     /// Returns the reparametrised cost of a with `other`. It is ∞ wherever
     /// the base cost is, without a look at the ∞ mask: Δ is finite, and
     /// subtracting a finite cost from ∞ leaves ∞ on i64 and f64.
@@ -282,11 +293,22 @@ impl<C: Cost> ReparametrisedLine<'_, C> {
     /// Panics if `other` is not an option of the other endpoint.
     #[inline]
     pub(crate) fn cost(&self, other: usize) -> C {
-        let base = self.costs[other * self.stride];
-        let cost = base.minus_sum(self.own_delta, self.other_delta[other]);
-        debug_assert!(cost.is_infinite() || !base.is_infinite(), "an ∞ base cost stays ∞");
-        cost
+        let index = match O::SIDE {
+            Side::First => other,
+            Side::Second => other * self.cols,
+        };
+        reparametrised_entry(self.costs[index], self.own_delta, self.other_delta[other])
     }
+}
+
+/// Returns the reparametrised cost `base` − `own_delta` − `other_delta`, the
+/// one expression that line and matrix reads share, so that both round
+/// alike on f64.
+#[inline]
+fn reparametrised_entry<C: Cost>(base: C, own_delta: C, other_delta: C) -> C {
+    let cost = base.minus_sum(own_delta, other_delta);
+    debug_assert!(cost.is_infinite() || !base.is_infinite(), "an ∞ base cost stays ∞");
+    cost
 }
 
 /// An entry of a node's adjacency list.
@@ -1950,7 +1972,8 @@ mod tests {
 
     /// Checks that every assignment within the domains costs what the
     /// instance's normalised tables and the `created` matrices, oldest first,
-    /// say, and that both endpoints read the same reparametrised matrices.
+    /// say, and that both endpoints read the same reparametrised matrices,
+    /// by entry and by line.
     fn assert_costs_kept<C: Cost>(
         graph: &WorkingGraph<'_, C>,
         assignments: &[Assignment],
@@ -1979,7 +2002,10 @@ mod tests {
             );
             for row in 0..instance.domain_size(first) {
                 for col in 0..instance.domain_size(second) {
-                    prop_assert_eq!(at_first.cost(row, col), at_second.cost(col, row));
+                    let cost = at_first.cost(row, col);
+                    prop_assert_eq!(at_second.cost(col, row), cost);
+                    prop_assert_eq!(at_first.line(row).cost(col), cost);
+                    prop_assert_eq!(at_second.line(col).cost(row), cost);
                 }
             }
         }

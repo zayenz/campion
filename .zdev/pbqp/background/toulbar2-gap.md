@@ -923,6 +923,170 @@ rows with a constant stride, and the same line type would serve the
 did not cut. The build-profile figures of pbqp-108 remain the user's
 decision.
 
+### Orientation-typed lines per node (pbqp-118)
+
+**Provenance.** Measured on 15 November 2026 on the same Apple M1 Max with
+64 GB and macOS 27.0.1, rustc 1.98.1, with the workspace's default release
+profile (16 codegen units, no LTO). The base binary was built and run from
+a clean detached worktree of `7f434ed` at `target/pbqp-118/base`, so its
+records say `dirty` false. Each step and the final tree are that commit
+plus the uncommitted pbqp-118 diff, so they say `7f434ed` with `dirty`
+true. A build of the unchanged tree in the main worktree is byte-identical
+to the base binary. One run at a time, on a shared machine: one-minute
+load averages were 546–566 during the base series, 368–655 during the step
+and ablation series and 513–531 during the final series, far above the
+brief's limit of 10, which could not be met. Instructions retired are the
+primary figure; cycles and user CPU are only indicative.
+
+**Method.** As for pbqp-117 above: `pbqp.dfs_bab_wdeg_edac` at node limits
+N and 2N, three pairs, the median of (2N − N)/N, and `pbqp.dfs_bab` on
+CELAR6-SUB1. Each step was measured on top of the steps kept before it and
+kept if it cut CELAR6-SUB1 by more than 2%, or cap131 or regalloc-30-1 by
+2% without a loss on CELAR6-SUB1. The typed line alone could also stay as
+a design change if CELAR6-SUB1 moved by no more than ±1% and no series lost
+more than 1%. Before each series, the disassembly (`objdump -d`, the LLVM
+tool behind `otool -tV`) confirmed that the step changed the loop it meant
+to change.
+
+| Instance (N) | Instructions per node | Cycles per node | User µs per node |
+|---|---:|---:|---:|
+| CELAR6-SUB1 (20,000) | 1.026 M → 1.001 M (−2.4%) | 217 k → 212 k | 91.5 → 94.0 |
+| cap131 (250) | 1.769 M → 1.696 M (−4.2%) | 302 k → 319 k | 120 → 120 |
+| regalloc-30-1 (20,000) | 0.318 M → 0.312 M (−1.9%) | 85 k → 84 k | 37.5 → 34.5 |
+| CELAR6-SUB1, `pbqp.dfs_bab` (20,000) | 0.135 M → 0.131 M (−3.0%) | 30 k → 27 k | 13.0 → 12.0 |
+
+The base equals pbqp-117's final figure (1.026 M against 1.024 M on
+CELAR6-SUB1). Under this load the cycle and user-time figures move both
+ways and carry no weight.
+
+| Step | CELAR6-SUB1 | Other instances | Kept |
+|---|---:|---|---|
+| 1. `ReparametrisedLine<'g, C, O>`: the line takes the orientation marker, so a row reads its entries at stride 1 and only a column multiplies | 1.026 → 1.037 M (+1.1%) | cap131 +3.3%, regalloc +5.6%, `dfs_bab` +2.1% | no |
+| 1b. As 1, with `#[inline(never)]` on `least_cost` and `is_support` | 1.026 → 1.053 M (+2.6%) | cap131 +5.0%, regalloc +7.1%, `dfs_bab` +3.6% | no |
+| 2. Rows carry the partner Δ cut to the row's length, so an inlined row scan bounds-checks both slices at once | 1.026 → 1.048 M (+2.1%) | cap131 +5.6%, regalloc +6.7%, `dfs_bab` +3.9% | no |
+| 3. `least_cost` keeps its running minimum as `find_full_support` does, with ∞ falling through both tests instead of an `Option` and an explicit ∞ test | 1.026 → 1.008 M (−1.8%) | cap131 −0.5%, regalloc −0.1%, `dfs_bab` −1.6% | no |
+| 4. `ReparametrisedMatrix::cost` indexes the flat matrix instead of building a line per call; line and matrix reads share one private `reparametrised_entry` | 1.026 → 1.018 M (−0.8%) | cap131 −3.2%, regalloc −0.6%, `dfs_bab` −1.1% | yes |
+| 1 on 4. The typed line of step 1, on step 4 | 1.018 → 1.002 M (−1.6%) | cap131 −0.7%, regalloc −1.4%, `dfs_bab` −2.4% | yes, as a design change |
+| 2 on 1 and 4 | 1.002 → 0.994 M (−0.7%) | cap131 +0.8%, regalloc +0.7%, `dfs_bab` +1.2% | no |
+| 3 on 1 and 4 | 1.002 → 0.984 M (−1.7%) | cap131 +1.6%, regalloc +1.3%, `dfs_bab` +0.1% | no |
+
+Steps 1, 1b and 2 lost on every series, `dfs_bab` included, though step 2
+touches no code that `dfs_bab` runs. In each of those binaries the crate's
+16 codegen units are partitioned differently from the base: the hard
+propagation and reduction steps leave `Engine::run`, the degree-two
+reductions merge into `Reductions::step`, and many functions that the
+change does not touch are laid out anew. A build of the unchanged tree
+reproduces the base byte for byte, so this is not noise between builds:
+the edits to `working.rs` move the crate across a partition boundary.
+Steps 3 and 4 kept the base partition, and so did step 1 once step 4 was
+in. Steps 2 and 3 on top of steps 1 and 4 flipped it again, and lost on
+cap131 and regalloc-30-1. Step 3 cut CELAR6-SUB1 by 1.7–1.8% in both
+contexts but never met the rule.
+
+To separate the code from the partition, the base, step 1 and the final
+tree were also built with `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`, set in
+the environment, which leaves the workspace profile unchanged. This was a
+diagnostic only; the keep rule used the default profile:
+
+| One codegen unit | CELAR6-SUB1 | cap131 | regalloc-30-1 | `dfs_bab` |
+|---|---:|---:|---:|---:|
+| Base | 1.005 M | 1.748 M | 0.311 M | 0.132 M |
+| Step 1 on the base | −0.8% | −0.2% | −1.2% | −0.7% |
+| Final tree | −1.9% | −3.5% | −1.9% | −1.7% |
+
+With one unit the typed line helps on its own, and the final tree gains
+about what it gains under the default profile, so the kept gain is not a
+partition accident. The base itself runs 2.1% fewer instructions per node
+on CELAR6-SUB1 with one unit than with 16.
+
+The disassembly shows what each step changed. Step 1 removes the `mul` of
+the runtime stride from row scans, one of about 30 instructions per entry;
+column scans keep it, as the stride of a column is the matrix's column
+count. Because each orientation now has one caller, LLVM inlines both
+copies of `least_cost` and `is_support` into `EdgeProjection::step`. That
+is the effect pbqp-117's step 3 forced with `#[inline(always)]`, and 1b,
+which kept them out of line, was worse. Step 4 takes the per-pair loop in
+`least_extensions` from 21 to 18 instructions and one bounds check fewer,
+because it no longer builds a line slice per read. Step 3 takes the
+running-minimum loop from 30 to 22 instructions. Every step reads the same
+entries in the same order through the same `minus_sum(Δ(own),
+Δ(partner))`, so i64 and f64 results are the same without a rounding
+argument (D2).
+
+`find_full_support`'s `#[inline(always)]` from pbqp-114 was removed from
+the final tree as an ablation:
+
+| Without | CELAR6-SUB1 | cap131 | regalloc-30-1 | `dfs_bab` |
+|---|---:|---:|---:|---:|
+| `#[inline(always)]` on `find_full_support` | +2.2% | +2.0% | +2.4% | −0.2% |
+
+So the attribute stays. No kept step adds an attribute.
+
+**Search is unchanged.** The checks against the base binary:
+
+- The node-limited gap sweep (100,000 nodes, `target/pbqp-118/sweep.sh`)
+  ran the 17 sequential named configurations and the portfolio and
+  `pbqp.phbfs_wdeg_edac` at one thread on the 8 gap instances: 152 records
+  per binary, 119 proved and 33 stopped at the node limit. Status, cost,
+  lower bound and nodes differ in none of them (`compare.py`). The clock
+  never fired, and no unproved run stopped below the node limit.
+- Every N and 2N pair of every measured series matches the base pair
+  (`seriescmp.py`): 156 pairs over the steps, the dropped attempts, the
+  ablation, the final tree and the one-unit diagnostics, 0 mismatches.
+- Proof logs from finished solves of `benchmarks/pbqp-proof.toml` under the
+  seven proof-logging algorithms (`proofs.py`, then `proofcmp.py`): the 87
+  runs that finished under both binaries wrote byte-identical models and
+  proofs (174 files) with equal node counts. The 4 runs that the 10 s clock
+  stopped under both were skipped, and VeriPB was not needed.
+
+**Profile.** xctrace Time Profiler on the 2N manifest of CELAR6-SUB1, as
+before, with the scripts in `target/pbqp-118/profile/`; the record script
+now builds both profile binaries. The run took 4,723 ms of samples before
+and 4,681 ms after, loads 456–523 and 509–587. Self time by phase:
+
+| Phase | Before | After |
+|---|---:|---:|
+| DAC and EAC full supports | 30.0% | 31.4% |
+| AC* edge projection | 28.5% | 26.1% |
+| Reductions | 11.4% | 12.3% |
+| NC buckets (unary projection) | 10.1% | 9.2% |
+| Reading the instance and setup | 5.5% | 5.5% |
+| Allocation and copying | 3.8% | 4.0% |
+| Engine queues and change feed | 3.5% | 4.1% |
+| Hard propagation | 3.0% | 3.5% |
+| Trail and undo | 2.8% | 2.8% |
+
+`least_cost`, with the helpers inlined into it, took 14.4% of the samples
+before, in one copy for both orientations. After, the row copy takes 6.2%
+and the column copy 6.5%, 12.7% together. In the full-support phase,
+`find_full_support` has 16.6% (row scans 12.0%, column scans 4.6%),
+`give_oriented` 5.7% and `least_extensions` 5.1%. The top functions after,
+with inlined helpers folded into their callers, are `find_full_support`
+(8.0%), `least_cost` (7.8%), `propagate` (7.5%), the reparametrised
+`cost` (6.2%) and `overflowing_sub` (5.7%).
+
+*Inference:* the typed line was worth about 1% on its own, as the
+disassembly predicted: the stride was one instruction per row entry. The
+gain the task asks for comes mostly from step 4, a cheaper matrix read.
+Two targets remain, and both need a decision. First, the reparametrised
+cost itself: `cost` and `overflowing_sub` together take 11.9% of self time
+in the scans of AC* and the full supports. Each entry pays two overflow
+branches and the i64 `minus_sum` release assert that both Δ are finite.
+Relaxing that assert changes campion-core's panic contract, so it needs
+the user. Second, the codegen-unit partition: edits to `working.rs` move
+the crate between partitions worth 2–7% per node, which hides changes of
+1–2% such as step 3. One codegen unit, or a per-package override for
+`campion-pbqp`, would remove the effect and cut 1.5–2% more. That is a
+build-profile change and, like pbqp-108's figures, the user's decision.
+Until it is made, step 3 is worth retrying after any change that moves
+the partition.
+
+*Decisions (2026-11-15):* the user approved relaxing the i64 `minus_sum`
+finiteness assert to a `debug_assert!`, which pbqp-119 measures, and chose
+to keep the default release profile. Keep decisions stay on the default
+profile; a one-codegen-unit build set by environment variable serves only
+as a diagnostic for partition flips.
+
 ### Evidence for open questions 13 and 15
 
 **RII during search (question 13).** Stage 3, per family, with
@@ -1079,6 +1243,34 @@ python3 $P/summarize.py $P/results/base.jsonl $P/results/steps.jsonl $P/results/
 python3 $P/seriescmp.py base $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl
 python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
 python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
+(cd $P/profile && python3 phases.py base.xml final.xml && python3 fssplit.py base.xml final.xml)
+```
+
+The pbqp-118 measurements copy the same scripts to `target/pbqp-118/`,
+with their paths changed. `ablate.py` has the `no-ffs-inline` variant, and
+`profile/record.sh` builds both the base and the final profile binary
+before it records. The base is a clean detached worktree of `7f434ed` at
+`target/pbqp-118/base`. Step labels are `step1`, `step1b`, `step2`,
+`step3`, `step4`, `step1on4`, `step2on14` and `step3on14`, each built from
+its own tree; each `bin/LABEL/diff.patch` holds that tree's diff. The
+one-codegen-unit diagnostics were built with
+`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1` in their own target directories and
+run with `series.sh` into `results/cgu1.jsonl`:
+
+```sh
+P=target/pbqp-118
+$P/queue.sh $P/results/base.jsonl base
+$P/build.sh step4 && $P/queue.sh $P/results/steps.jsonl step4   # and so on for each step
+$P/build.sh final
+$P/ablation.sh no-ffs-inline
+$P/queue.sh $P/results/final.jsonl final
+$P/queue-final.sh
+$P/series.sh cgu1-final $P/bin/cgu1-final $P/results/cgu1.jsonl   # after a one-unit build
+python3 $P/summarize.py $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl $P/results/cgu1.jsonl
+python3 $P/seriescmp.py base $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl $P/results/cgu1.jsonl
+python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
+python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
+$P/profile/record.sh
 (cd $P/profile && python3 phases.py base.xml final.xml && python3 fssplit.py base.xml final.xml)
 ```
 

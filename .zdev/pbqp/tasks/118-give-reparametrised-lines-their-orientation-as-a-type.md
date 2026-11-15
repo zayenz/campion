@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-118"
 key = "orientation-typed-lines"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -28,11 +28,19 @@ pbqp-117's after-profile, in its subsection of [toulbar2-gap.md](../background/t
 
 ## Done when
 
-- [ ] A node-limited sweep of every sequential named configuration and the 1-thread portfolio and phbfs on the `benchmarks/pbqp-gap.toml` instances finds no difference in status, cost, lower bound or nodes against the base, and proofs from finished solves of `benchmarks/pbqp-proof.toml` are byte-identical.
-- [ ] `toulbar2-gap.md` records instructions, cycles and user CPU per node before and after on CELAR6-SUB1, cap131 and regalloc-30-1, with commit and load average, a per-change table including dropped attempts and the reasons, and the after-profile's next target.
-- [ ] Proof logging still passes its tier 1 tests.
+- [x] A node-limited sweep of every sequential named configuration and the 1-thread portfolio and phbfs on the `benchmarks/pbqp-gap.toml` instances finds no difference in status, cost, lower bound or nodes against the base, and proofs from finished solves of `benchmarks/pbqp-proof.toml` are byte-identical.
+- [x] `toulbar2-gap.md` records instructions, cycles and user CPU per node before and after on CELAR6-SUB1, cap131 and regalloc-30-1, with commit and load average, a per-change table including dropped attempts and the reasons, and the after-profile's next target.
+- [x] Proof logging still passes its tier 1 tests.
 
 ## Validation
 
 - Run `just check`.
 - Run the identity sweep and proof cmp against a base build.
+
+## Result
+
+ReparametrisedLine is generic over the existing orientation marker, so a row line reads with stride 1 and a column line with a known stride, and ReparametrisedMatrix::cost reads the flat matrix through one shared reparametrised_entry instead of building a line per call. Instructions per node fell 2.4% on CELAR6-SUB1 (1.026 M to 1.001 M), 4.2% on cap131, 1.9% on regalloc-30-1 and 3.0% for dfs_bab. The typed line alone is worth about 1%; most of the gain is the flat-matrix read. The row partner cut and a least_cost fold were dropped. Edits to working.rs flip the 16-codegen-unit partition by 2-7% per node, which the write-up records with a one-unit diagnostic. The user then kept the default release profile and approved relaxing the i64 minus_sum assert (pbqp-119).
+
+Validation:
+
+- just check exit 0 after the last code change. Series: 156 N/2N pairs, 0 mismatches. Identity sweep: 152 records, 0 mismatches. Proof cmp: 174 files byte-identical. The verifier reran cargo test in release and debug, clippy with and without default features, fmt, fresh 1,000-node checks and 28 regenerated proofs: all match. Load 368-655, so instructions are the primary figure.
