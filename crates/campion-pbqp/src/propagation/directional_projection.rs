@@ -92,7 +92,7 @@ impl DacOrder {
 
 /// The directional projection class.
 #[derive(Debug, Clone)]
-pub(super) struct DirectionalProjection {
+pub(super) struct DirectionalProjection<C> {
     /// The order the class moves cost along.
     order: DacOrder,
     /// The positions in `order` of the nodes whose propagator is to run,
@@ -109,14 +109,14 @@ pub(super) struct DirectionalProjection {
     may_restart: bool,
     /// The residual full supports of the earlier endpoint of each edge in
     /// each order, kept across waves, runs, orders and undo.
-    full_supports: FullSupports,
+    full_supports: FullSupports<C>,
     /// Scratch space for the edges a step revises.
     earlier: Vec<GraphEdge>,
 }
 
-impl DirectionalProjection {
+impl<C: Cost> DirectionalProjection<C> {
     /// Queues every node, in ascending order.
-    pub(super) fn new<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Self {
+    pub(super) fn new<Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>) -> Self {
         let nodes = graph.node_count();
         Self {
             order: DacOrder::Ascending,
@@ -186,7 +186,7 @@ impl DirectionalProjection {
     }
 }
 
-impl<C: Cost> PropagatorClass<C> for DirectionalProjection {
+impl<C: Cost> PropagatorClass<C> for DirectionalProjection<C> {
     /// Queues a node that lost an option or into one of whose unary costs an
     /// edge moved cost, the later endpoint of a live edge that was extended
     /// or created, and lets a new wave start after a removal, a disconnection

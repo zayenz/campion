@@ -220,8 +220,8 @@ pub(crate) struct Engine<C> {
     reductions: Option<Reductions>,
     unary_projection: Option<UnaryProjection<C>>,
     edge_projection: Option<EdgeProjection<C>>,
-    directional_projection: Option<DirectionalProjection>,
-    existential_projection: Option<ExistentialProjection>,
+    directional_projection: Option<DirectionalProjection<C>>,
+    existential_projection: Option<ExistentialProjection<C>>,
     dead_end_elimination: Option<DeadEndElimination>,
     /// The graph's history token when the last run ended, if it reached a
     /// fixpoint, under which the residual supports are trusted.
@@ -1210,7 +1210,7 @@ mod tests {
     /// Checks that `full_supports` answers every live option of both
     /// endpoints of every live edge as a scan does.
     fn check_residual_full_supports(
-        full_supports: &mut FullSupports,
+        full_supports: &mut FullSupports<i64>,
         graph: &WorkingGraph<'_, i64>,
     ) -> Result<(), TestCaseError> {
         let live = (0..graph.edge_count())
@@ -1236,7 +1236,7 @@ mod tests {
     /// Checks that giving full supports across the `side` endpoint of `edge`
     /// with `full_supports` changes `graph` as it does with no residues.
     fn check_give_ignores_residues(
-        full_supports: &mut FullSupports,
+        full_supports: &mut FullSupports<i64>,
         graph: &mut WorkingGraph<'_, i64>,
         edge: GraphEdge,
         side: Side,

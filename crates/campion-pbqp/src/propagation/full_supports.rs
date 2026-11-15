@@ -35,12 +35,32 @@ use crate::working::{
     AtFirst, AtSecond, EdgeGeneration, GraphEdge, Observer, Orientation, ReparametrisedMatrix, Side, WorkingGraph,
 };
 
-/// The residual full supports of the edge endpoints that one class revises.
-#[derive(Debug, Clone, Default)]
-pub(super) struct FullSupports {
+/// The residual full supports of the edge endpoints that one class revises,
+/// and scratch space for the repair.
+#[derive(Debug, Clone)]
+pub(super) struct FullSupports<C> {
     /// The residues of each endpoint, numbered by [`endpoint_index`], or
     /// `None` until the class first asks about that endpoint.
     endpoints: Vec<Option<Residues>>,
+    /// Scratch space for the options of the endpoint being repaired that
+    /// lack a full support, in ascending order, each with P(a) and then the
+    /// least edge cost it projects. No call reads it before writing it.
+    lacking: Vec<(usize, C)>,
+    /// Scratch space for the partner options to extend into the edge, in
+    /// ascending order, each with its amount. No call reads it before
+    /// writing it.
+    extensions: Vec<(usize, C)>,
+}
+
+// By hand, as a derive would ask for `C: Default`.
+impl<C> Default for FullSupports<C> {
+    fn default() -> Self {
+        Self {
+            endpoints: Vec::new(),
+            lacking: Vec::new(),
+            extensions: Vec::new(),
+        }
+    }
 }
 
 /// The residues of one edge endpoint.
@@ -65,14 +85,14 @@ enum FullSupport<C> {
     Unpayable,
 }
 
-impl FullSupports {
+impl<C: Cost> FullSupports<C> {
     /// Gives each live option of the `side` endpoint of `edge` a full support
     /// at the other endpoint, and returns whether any option needed one,
     /// which raised its unary cost. Sets `blamed` to `edge` before it writes.
     ///
     /// It never removes an option or disconnects an edge, and every move is
     /// an extension or a projection of the kernel.
-    pub(super) fn give<C: Cost, Obs: Observer<C>>(
+    pub(super) fn give<Obs: Observer<C>>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
         edge: GraphEdge,
@@ -80,8 +100,8 @@ impl FullSupports {
         blamed: &mut Option<GraphEdge>,
     ) -> bool {
         match side {
-            Side::First => self.give_oriented::<C, Obs, AtFirst>(graph, edge, blamed),
-            Side::Second => self.give_oriented::<C, Obs, AtSecond>(graph, edge, blamed),
+            Side::First => self.give_oriented::<Obs, AtFirst>(graph, edge, blamed),
+            Side::Second => self.give_oriented::<Obs, AtSecond>(graph, edge, blamed),
         }
     }
 
@@ -89,7 +109,7 @@ impl FullSupports {
     /// option b at the other endpoint whose full cost C̃(option, b) + c̃(b) is
     /// not above zero, the test by which [`give`](Self::give) leaves an
     /// option alone. Records the b it finds as the residue of `option`.
-    pub(super) fn is_supported<C: Cost, Obs: Observer<C>>(
+    pub(super) fn is_supported<Obs: Observer<C>>(
         &mut self,
         graph: &WorkingGraph<'_, C, Obs>,
         edge: GraphEdge,
@@ -97,45 +117,44 @@ impl FullSupports {
         option: usize,
     ) -> bool {
         match side {
-            Side::First => self.is_supported_oriented::<C, Obs, AtFirst>(graph, edge, option),
-            Side::Second => self.is_supported_oriented::<C, Obs, AtSecond>(graph, edge, option),
+            Side::First => self.is_supported_oriented::<Obs, AtFirst>(graph, edge, option),
+            Side::Second => self.is_supported_oriented::<Obs, AtSecond>(graph, edge, option),
         }
     }
 
-    fn give_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
+    fn give_oriented<Obs: Observer<C>, O: Orientation>(
         &mut self,
         graph: &mut WorkingGraph<'_, C, Obs>,
         edge: GraphEdge,
         blamed: &mut Option<GraphEdge>,
     ) -> bool {
-        let costs = self.full_support_costs::<C, Obs, O>(graph, edge);
-        if costs.is_empty() {
+        let partner = graph.endpoint(edge, O::SIDE.other());
+        let matrix = graph.reparametrised::<O>(edge);
+        self.find_lacking(graph, &matrix, edge);
+        if self.lacking.is_empty() {
             return false;
         }
-        let extensions = least_extensions::<C, Obs, O>(graph, edge, &costs);
+        least_extensions(graph, &matrix, partner, &self.lacking, &mut self.extensions);
         *blamed = Some(edge);
-        for (other, amount) in extensions {
+        for &(other, amount) in &self.extensions {
             graph.extend_edge(edge, O::SIDE.other(), other, amount);
         }
         // A projection writes only its own option's Δ and unary cost, which
         // the other options' least costs do not read, so all of them are
-        // read through one matrix view before any is projected.
-        let partner = graph.endpoint(edge, O::SIDE.other());
+        // read through one matrix view before any is projected. P(a) is not
+        // read again, so each least cost takes its place.
         let matrix = graph.reparametrised::<O>(edge);
-        let projections: Vec<(usize, C)> = costs
-            .into_iter()
-            .map(|(own, _)| {
-                let line = matrix.line(own);
-                (own, lowest(graph.domain(partner).iter().map(|other| line.cost(other))))
-            })
-            .collect();
-        for (own, least) in projections {
+        for (own, cost) in &mut self.lacking {
+            let line = matrix.line(*own);
+            *cost = lowest(graph.domain(partner).iter().map(|other| line.cost(other)));
+        }
+        for &(own, least) in &self.lacking {
             graph.project_edge(edge, O::SIDE, own, at_least_zero(least));
         }
         true
     }
 
-    fn is_supported_oriented<C: Cost, Obs: Observer<C>, O: Orientation>(
+    fn is_supported_oriented<Obs: Observer<C>, O: Orientation>(
         &mut self,
         graph: &WorkingGraph<'_, C, Obs>,
         edge: GraphEdge,
@@ -143,7 +162,7 @@ impl FullSupports {
     ) -> bool {
         let partner = graph.endpoint(edge, O::SIDE.other());
         let matrix = graph.reparametrised::<O>(edge);
-        let residues = self.residues(graph, edge, O::SIDE);
+        let residues = endpoint_residues(&mut self.endpoints, graph, edge, O::SIDE);
         match find_full_support(graph, &matrix, partner, own, residues[own]) {
             FullSupport::Found(other) => {
                 residues[own] = Some(other);
@@ -153,63 +172,64 @@ impl FullSupports {
         }
     }
 
-    /// Returns each live option a of the endpoint `O` of `edge` whose full
-    /// support costs more than zero, with that cost P(a), in ascending order
-    /// of a. Records the cheapest partner option of each as its residue, as
-    /// the repair is about to make it a full support.
+    /// Fills `lacking` with each live option a of the endpoint `O` of `edge`
+    /// whose full support costs more than zero, with that cost P(a), in
+    /// ascending order of a. Records the cheapest partner option of each as
+    /// its residue, as the repair is about to make it a full support.
     ///
     /// An option whose P(a) is ∞ is left out, as no extension can pay for it.
     /// That happens only when a stopped run dropped the work of hard
     /// propagation or the projections.
-    fn full_support_costs<C: Cost, Obs: Observer<C>, O: Orientation>(
+    fn find_lacking<Obs: Observer<C>, O: Orientation>(
         &mut self,
         graph: &WorkingGraph<'_, C, Obs>,
+        matrix: &ReparametrisedMatrix<'_, C, O>,
         edge: GraphEdge,
-    ) -> Vec<(usize, C)> {
+    ) {
         let partner = graph.endpoint(edge, O::SIDE.other());
-        let matrix = graph.reparametrised::<O>(edge);
-        let residues = self.residues(graph, edge, O::SIDE);
-        let mut costs = Vec::new();
+        let residues = endpoint_residues(&mut self.endpoints, graph, edge, O::SIDE);
+        self.lacking.clear();
         for own in graph.domain(graph.endpoint(edge, O::SIDE)).iter() {
-            match find_full_support(graph, &matrix, partner, own, residues[own]) {
+            match find_full_support(graph, matrix, partner, own, residues[own]) {
                 FullSupport::Found(other) => residues[own] = Some(other),
                 FullSupport::Lacking { cheapest, cost } => {
                     residues[own] = Some(cheapest);
-                    costs.push((own, cost));
+                    self.lacking.push((own, cost));
                 }
                 FullSupport::Unpayable => {}
             }
         }
-        costs
-    }
-
-    /// Returns the residues of the `side` endpoint of `edge`, fresh if the
-    /// endpoint has none for the edge's generation.
-    fn residues<C: Cost, Obs: Observer<C>>(
-        &mut self,
-        graph: &WorkingGraph<'_, C, Obs>,
-        edge: GraphEdge,
-        side: Side,
-    ) -> &mut [Option<usize>] {
-        let index = endpoint_index(edge, side);
-        if index >= self.endpoints.len() {
-            self.endpoints.resize(index + 1, None);
-        }
-        let generation = graph.edge_generation(edge);
-        let slot = &mut self.endpoints[index];
-        if slot.as_ref().is_none_or(|residues| residues.generation != generation) {
-            let options = graph.domain(graph.endpoint(edge, side)).len();
-            *slot = Some(Residues {
-                generation,
-                supports: vec![None; options],
-            });
-        }
-        &mut slot.as_mut().expect("the slot was just filled").supports
     }
 }
 
+/// Returns the residues in `endpoints` of the `side` endpoint of `edge`,
+/// fresh if the endpoint has none for the edge's generation.
+fn endpoint_residues<'r, C: Cost, Obs: Observer<C>>(
+    endpoints: &'r mut Vec<Option<Residues>>,
+    graph: &WorkingGraph<'_, C, Obs>,
+    edge: GraphEdge,
+    side: Side,
+) -> &'r mut [Option<usize>] {
+    let index = endpoint_index(edge, side);
+    if index >= endpoints.len() {
+        endpoints.resize(index + 1, None);
+    }
+    let generation = graph.edge_generation(edge);
+    let slot = &mut endpoints[index];
+    if slot.as_ref().is_none_or(|residues| residues.generation != generation) {
+        let options = graph.domain(graph.endpoint(edge, side)).len();
+        *slot = Some(Residues {
+            generation,
+            supports: vec![None; options],
+        });
+    }
+    &mut slot.as_mut().expect("the slot was just filled").supports
+}
+
 /// Returns what the live options of `partner` offer `own`, checking
-/// `residue` before it scans them.
+/// `residue` before it scans them. Most calls end at that check, which reads
+/// one unary cost, so the view of the partner's unary costs that the scan
+/// reads is built only after it fails.
 #[inline(always)]
 fn find_full_support<C: Cost, Obs: Observer<C>, O: Orientation>(
     graph: &WorkingGraph<'_, C, Obs>,
@@ -219,19 +239,19 @@ fn find_full_support<C: Cost, Obs: Observer<C>, O: Orientation>(
     residue: Option<usize>,
 ) -> FullSupport<C> {
     let line = matrix.line(own);
-    let full_cost = |other| line.cost(other).plus(graph.unary_cost(partner, other));
     let domain = graph.domain(partner);
     if let Some(other) = residue
         && domain.contains(other)
-        && full_cost(other) <= C::ZERO
+        && line.cost(other).plus(graph.unary_cost(partner, other)) <= C::ZERO
     {
         return FullSupport::Found(other);
     }
     // The same fold as `lowest`, so that `cost` is P(own) bit for bit.
+    let unary = graph.unary_costs(partner);
     let mut cheapest = None;
     let mut least = C::INFINITY;
     for other in domain.iter() {
-        let cost = full_cost(other);
+        let cost = line.cost(other).plus(unary.cost(other));
         if cost <= C::ZERO {
             return FullSupport::Found(other);
         }
@@ -246,37 +266,34 @@ fn find_full_support<C: Cost, Obs: Observer<C>, O: Orientation>(
     }
 }
 
-/// Returns, for each live option b of the partner of the endpoint `O` of
-/// `edge`, the least amount to extend c̃(b) into the edge so that every
-/// option a in `costs` can pay its full support cost P(a) from the edge: the
-/// largest P(a) − C̃(a, b) over the a with a finite C̃(a, b). Leaves out
+/// Sets `extensions` to each live option b of `partner` with the least
+/// amount to extend c̃(b) into the edge that `matrix` reads so that every
+/// option a in `lacking` can pay its full support cost P(a) from the edge:
+/// the largest P(a) − C̃(a, b) over the a with a finite C̃(a, b). Leaves out
 /// options with nothing to extend.
 ///
 /// The amount never exceeds c̃(b). With exact arithmetic P(a) ≤ C̃(a, b) + c̃(b)
 /// already ensures that, but on f64 rounding alone could pass it.
 fn least_extensions<C: Cost, Obs: Observer<C>, O: Orientation>(
     graph: &WorkingGraph<'_, C, Obs>,
-    edge: GraphEdge,
-    costs: &[(usize, C)],
-) -> Vec<(usize, C)> {
-    let partner = graph.endpoint(edge, O::SIDE.other());
-    let matrix = graph.reparametrised::<O>(edge);
-    graph
-        .domain(partner)
-        .iter()
-        .filter_map(|other| {
-            let unary = graph.unary_cost(partner, other);
-            if unary.is_infinite() {
-                return None;
-            }
-            let needed = costs
-                .iter()
-                .map(|&(own, cost)| (cost, matrix.cost(own, other)))
-                .filter(|(_, edge_cost)| !edge_cost.is_infinite())
-                .map(|(cost, edge_cost)| cost.minus(edge_cost))
-                .fold(C::ZERO, |most, need| if need > most { need } else { most });
-            let amount = at_least_zero(if needed > unary { unary } else { needed });
-            (amount > C::ZERO).then_some((other, amount))
-        })
-        .collect()
+    matrix: &ReparametrisedMatrix<'_, C, O>,
+    partner: NodeId,
+    lacking: &[(usize, C)],
+    extensions: &mut Vec<(usize, C)>,
+) {
+    extensions.clear();
+    extensions.extend(graph.domain(partner).iter().filter_map(|other| {
+        let unary = graph.unary_cost(partner, other);
+        if unary.is_infinite() {
+            return None;
+        }
+        let needed = lacking
+            .iter()
+            .map(|&(own, cost)| (cost, matrix.cost(own, other)))
+            .filter(|(_, edge_cost)| !edge_cost.is_infinite())
+            .map(|(cost, edge_cost)| cost.minus(edge_cost))
+            .fold(C::ZERO, |most, need| if need > most { need } else { most });
+        let amount = at_least_zero(if needed > unary { unary } else { needed });
+        (amount > C::ZERO).then_some((other, amount))
+    }));
 }

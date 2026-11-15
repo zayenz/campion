@@ -49,7 +49,7 @@ use crate::working::{Adjacent, GraphChange, GraphEdge, Observer, WorkingGraph};
 
 /// The existential projection class.
 #[derive(Debug, Clone)]
-pub(super) struct ExistentialProjection {
+pub(super) struct ExistentialProjection<C> {
     /// Nodes that lost an option or one of whose unary costs rose since the
     /// candidates were last refilled.
     changed: Bitset,
@@ -64,14 +64,14 @@ pub(super) struct ExistentialProjection {
     is_exhausted: bool,
     /// The residual full supports of both endpoints of each edge, kept across
     /// runs and undo.
-    full_supports: FullSupports,
+    full_supports: FullSupports<C>,
     /// Scratch space for the adjacency of the node a step repairs.
     entries: Vec<Adjacent>,
 }
 
-impl ExistentialProjection {
+impl<C: Cost> ExistentialProjection<C> {
     /// Queues every node as a candidate, with `budget` repairs per run.
-    pub(super) fn new<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, budget: u64) -> Self {
+    pub(super) fn new<Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, budget: u64) -> Self {
         let nodes = graph.node_count();
         Self {
             changed: Bitset::new(nodes),
@@ -108,7 +108,7 @@ impl ExistentialProjection {
 
     /// Pops the next candidate, refilling the candidates from the changed
     /// nodes first if there are none.
-    fn pop<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>) -> Option<usize> {
+    fn pop<Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>) -> Option<usize> {
         if let Some(index) = self.candidates.pop() {
             return Some(index);
         }
@@ -126,7 +126,7 @@ impl ExistentialProjection {
     }
 }
 
-impl<C: Cost> PropagatorClass<C> for ExistentialProjection {
+impl<C: Cost> PropagatorClass<C> for ExistentialProjection<C> {
     /// Marks a node that lost an option, or into one of whose unary costs an
     /// edge moved cost, as changed. Queues both endpoints of a created edge,
     /// and the endpoint across a live edge from an extended option: with
@@ -196,7 +196,7 @@ impl<C: Cost> PropagatorClass<C> for ExistentialProjection {
 /// full cost with it is not above zero, consulting and updating
 /// `full_supports`.
 fn is_existentially_supported<C: Cost, Obs: Observer<C>>(
-    full_supports: &mut FullSupports,
+    full_supports: &mut FullSupports<C>,
     graph: &WorkingGraph<'_, C, Obs>,
     node: NodeId,
 ) -> bool {

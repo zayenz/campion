@@ -791,6 +791,138 @@ pbqp-108 (thin LTO −1.5%, `codegen-units = 1` −4.3%, fat LTO with
 decision; some of what the inline attributes here buy is what LTO and one
 codegen unit would also give.
 
+### Full-support repairs and AC* least costs per node (pbqp-117)
+
+**Provenance.** Measured on 15 November 2026 on the same Apple M1 Max with
+64 GB and macOS 27.0.1, rustc 1.98.1, with the workspace's default release
+profile (16 codegen units, no LTO). The base binary was built and run from
+a clean detached worktree of `ee828c4` at `target/pbqp-117/base`, so its
+records say `dirty` false. Each step and the final tree are that commit
+plus the uncommitted pbqp-117 diff, so their records say `ee828c4` with
+`dirty` true; the final binary is byte-identical to that of step 4, whose
+tree differs only in a doc comment. One run at a time, on a shared machine:
+one-minute load averages were 563–681 during the base series, 507–632
+during the step and ablation series and 506–533 during the final series,
+far above the brief's limit of 10, which could not be met. Instructions
+retired are the primary figure; wall-clock time is not used, and cycles and
+user CPU are only indicative.
+
+**Method.** As for pbqp-113 and pbqp-114 above: `pbqp.dfs_bab_wdeg_edac`
+under `/usr/bin/time -l` at node limits N and 2N, three pairs, the median of
+(2N − N)/N. Each step was measured on top of the steps kept before it and
+kept if it cut CELAR6-SUB1 instructions per node by more than 2%, or cut
+cap131 or regalloc-30-1 by 2% without a loss on CELAR6-SUB1. Every pair of
+every series, the dropped steps and the ablation binary included, equals
+the base's pair in status, cost, lower bound and node counts.
+
+| Instance (N) | Instructions per node | Cycles per node | User µs per node |
+|---|---:|---:|---:|
+| CELAR6-SUB1 (20,000) | 1.102 M → 1.024 M (−7.1%) | 253 k → 227 k (−10%) | 112.0 → 97.0 (−13%) |
+| cap131 (250) | 1.869 M → 1.774 M (−5.1%) | 403 k → 380 k | 200 → 160 |
+| regalloc-30-1 (20,000) | 0.349 M → 0.319 M (−8.7%) | 96 k → 90 k (−6%) | 38.0 → 39.0 |
+| CELAR6-SUB1, `pbqp.dfs_bab` (20,000) | 0.141 M → 0.134 M (−5.6%) | 28 k → 27 k | 11.5 → 11.5 |
+
+The base is 1.0% above pbqp-114's final figure on CELAR6-SUB1 (1.102 M
+against 1.091 M), from the commits between them. cap131's user time is
+quantised to 40 µs per node, as before.
+
+| Step | CELAR6-SUB1 | Other instances | Kept |
+|---|---:|---|---|
+| 1. `least_extensions` loops over the lacking own options outside, one line each, folding each need into a per-partner entry, with `for_each` over the partner's domain | 1.102 → 1.100 M (−0.2%) | cap131 +1.3%, regalloc +0.6%, `dfs_bab` −0.9% | no |
+| 1b. As 1, with a plain `for` | 1.102 → 1.082 M (−1.8%) | cap131 +1.1%, regalloc +0.4%, `dfs_bab` −0.2% | no |
+| 2 on 1b. The repair's three vectors replaced by scratch space in `FullSupports<C>` | 1.082 → 1.061 M (−1.9%) | cap131 −2.9%, regalloc −5.1%, `dfs_bab` −2.2% | no, 0.8% above 2 alone |
+| 2. On the base: `FullSupports` becomes generic over the cost and keeps the options lacking a full support and the extensions as scratch space, the least projected costs overwriting P(a), and the repair reads its first matrix view once | 1.102 → 1.052 M (−4.5%) | cap131 −5.1%, regalloc −8.9%, `dfs_bab` −5.5% | yes |
+| 3. `#[inline(always)]` on AC*'s `least_cost` and `is_support`, on step 2 | 1.052 → 1.038 M (−1.3%) | cap131 −0.3%, regalloc −1.1%, `dfs_bab` −2.9% | no |
+| 4. `find_full_support` reads the partner's unary costs through one view, `WorkingGraph::unary_costs`, built only after the residue check fails, on step 2 | 1.052 → 1.027 M (−2.4%) | cap131 −0.5%, regalloc 0.0%, `dfs_bab` −0.5% | yes |
+
+Step 1 builds each line once, but it stores every need into the
+per-partner entries, with a bounds check, where the old fold over own
+options kept the running maximum in a register; on top of step 2 it lost
+0.8–4.6% against step 2 alone, so the partner-major fold stays. Step 2
+removes up to three allocations per repair, and the allocator's share of
+the profile fell from 5.3% to 3.9% (below). `dfs_bab`, which runs no full
+supports, also fell 5.5% with step 2; *inference:* part of step 2's gain on
+the other instances is code layout across the 16 codegen units, from the
+engine's projection fields changing type, not the repair itself. Step 3
+helped AC* alone (`dfs_bab` −2.9%) but missed the rule on the three
+instances, and plain `#[inline]` was not tried after it. Step 4 is
+pbqp-114's dropped unary view (attempts 3 to 3c) with the view built
+lazily, the orientation still generic and `unary_cost` untouched, and it
+pays: pbqp-114's inference that EAC built the view for calls that end at
+the residue check holds. Every step reuses the expressions the code
+already computes in the same order, so i64 and f64 results are the same
+without a rounding argument.
+
+The new attributes were then removed from the final tree:
+
+| Without | CELAR6-SUB1 | cap131 | regalloc-30-1 | `dfs_bab` |
+|---|---:|---:|---:|---:|
+| `#[inline]` on `WorkingGraph::unary_costs` and `UnaryCosts::cost` | +3.5% | +4.3% | +7.0% | +4.9% |
+
+Without them the view is a call of its own in every scan, and the binary
+is slower than step 2 alone, so the final tree keeps both.
+
+**Search is unchanged.** The checks against the base binary:
+
+- The node-limited gap sweep (100,000 nodes, `target/pbqp-117/sweep.sh`)
+  ran the 17 sequential named configurations, those of pbqp-114 plus
+  `dfs_bab_wdeg_edac_dee` and `dfs_bab_wdeg_edac_dee_sns`, and the
+  portfolio and `pbqp.phbfs_wdeg_edac` at one thread, on the 8 gap
+  instances: 152 records per binary, 119 proved and 33 stopped at the node
+  limit. Status, cost, lower bound and nodes differ in none of them
+  (`compare.py`). The clock never fired, and no unproved run stopped below
+  the node limit. Multi-threaded runs were left out.
+- Every N and 2N pair of every measured series, 84 pairs over the steps,
+  the dropped attempts and the ablation binary and 12 of the final tree,
+  matches the base pair (`seriescmp.py`): 0 mismatches.
+- Proof logs from finished solves of `benchmarks/pbqp-proof.toml` under the
+  seven proof-logging algorithms (`proofs.py`, then `proofcmp.py`): the 86
+  runs that finished under both binaries wrote byte-identical models and
+  proofs (172 files) with equal node counts. The 5 runs that the 10 s clock
+  stopped under both were skipped, and VeriPB was not needed.
+
+**Profile.** xctrace Time Profiler on the 2N manifest of CELAR6-SUB1, as
+before, with the scripts in `target/pbqp-117/profile/`. The run took
+4,636 ms of samples before and 4,575 ms after, loads 644–685 and 680–700.
+Self time by phase:
+
+| Phase | Before | After |
+|---|---:|---:|
+| DAC and EAC full supports | 31.3% | 28.9% |
+| AC* edge projection | 27.6% | 29.1% |
+| Reductions | 10.3% | 11.8% |
+| NC buckets (unary projection) | 9.1% | 9.7% |
+| Reading the instance and setup | 5.6% | 6.3% |
+| Allocation and copying | 5.3% | 3.9% |
+| Engine queues and change feed | 4.5% | 3.3% |
+| Hard propagation | 2.6% | 3.1% |
+| Trail and undo | 2.7% | 2.9% |
+
+The full-support phase by function:
+
+| Function | Before | After |
+|---|---:|---:|
+| `find_full_support` | 16.9% | 14.8% |
+| `least_extensions` | 5.4% | 5.4% |
+| `give_oriented`, `full_support_costs` | 5.3% | 5.5% |
+| `directional_projection`, `existential_projection` | 2.7% | 1.8% |
+| `is_supported_oriented`, `is_existentially_supported` | 0.9% | 1.4% |
+
+After the change `full_support_costs` is `find_lacking`, inlined into
+`give_oriented`. The top functions after are AC*'s `least_cost` (10.4%),
+`find_full_support` (8.6%) and `propagate` (7.0%).
+
+*Inference:* AC* is now the largest phase, and its `least_cost` the
+largest single function. Its scan takes an orientation-erased line, so
+out of line the stride is a runtime value; forcing it inline (step 3) gave
+2.9% on `dfs_bab` but little with full supports on. The next per-node
+target is that scan: a line whose orientation, and so its stride, is a
+type parameter would let `least_cost` stay out of line and still read
+rows with a constant stride, and the same line type would serve the
+`matrix.cost` reads of `least_extensions` (5.4%), which an own-major loop
+did not cut. The build-profile figures of pbqp-108 remain the user's
+decision.
+
 ### Evidence for open questions 13 and 15
 
 **RII during search (question 13).** Stage 3, per family, with
@@ -919,6 +1051,29 @@ $P/series.sh base $P/bin/base $P/results/base.jsonl $PWD/$P/base
 $P/step.sh step1 $P/results/steps.jsonl   # and so on for each step
 $P/ablation.sh no-worklist-inline no-worklist-cold no-ffs-inline no-members-inline
 $P/step.sh final $P/results/final.jsonl
+$P/queue-final.sh
+python3 $P/summarize.py $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl
+python3 $P/seriescmp.py base $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl
+python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
+python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
+(cd $P/profile && python3 phases.py base.xml final.xml && python3 fssplit.py base.xml final.xml)
+```
+
+The pbqp-117 measurements copy the same scripts to `target/pbqp-117/`,
+with their paths changed: `sweep.sh` also runs the two DEE configurations,
+`build.sh` builds the current tree into `bin/LABEL`, `queue.sh` runs the
+series of built binaries one at a time, `ablation.sh` rebuilds the final
+tree without one attribute group, `queue-final.sh` runs both sweeps and
+both proof sets, and `profile/record.sh` builds the final profile binary
+and records both profiles. The base is a clean detached worktree of
+`ee828c4` at `target/pbqp-117/base`, built in its own target directory:
+
+```sh
+P=target/pbqp-117
+$P/queue.sh $P/results/base.jsonl base
+$P/build.sh step2 && $P/queue.sh $P/results/steps.jsonl step2   # and so on for each step
+$P/ablation.sh no-unary-inline
+$P/queue.sh $P/results/final.jsonl final
 $P/queue-final.sh
 python3 $P/summarize.py $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl
 python3 $P/seriescmp.py base $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl

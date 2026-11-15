@@ -672,6 +672,16 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         self.unary[self.unary_index(node, option)].minus(self.projected[node.0])
     }
 
+    /// Returns the reparametrised unary costs c̃ of the options of `node`,
+    /// for a scan over them.
+    #[inline]
+    pub(crate) fn unary_costs(&self, node: NodeId) -> UnaryCosts<'_, C> {
+        UnaryCosts {
+            raw: &self.unary[self.unary_starts[node.0]..self.unary_starts[node.0 + 1]],
+            projected: self.projected[node.0],
+        }
+    }
+
     /// Returns the largest reparametrised unary cost c̃ over the live options
     /// of `node`, or zero if none is above zero.
     pub(crate) fn largest_unary_cost(&self, node: NodeId) -> C {
@@ -1742,6 +1752,22 @@ fn sum_of_matrices<C: Cost>(instance: &Instance<C>, sources: &[EdgeId]) -> Matri
         }
     }
     Matrix::new(first.rows(), first.cols(), costs)
+}
+
+/// The reparametrised unary costs of one node's options.
+#[derive(Debug)]
+pub(crate) struct UnaryCosts<'g, C> {
+    /// The unary cost of each option before the node's projected amount.
+    raw: &'g [C],
+    projected: C,
+}
+
+impl<C: Cost> UnaryCosts<'_, C> {
+    /// Returns c̃ of `option`, as [`WorkingGraph::unary_cost`] computes it.
+    #[inline]
+    pub(crate) fn cost(&self, option: usize) -> C {
+        self.raw[option].minus(self.projected)
+    }
 }
 
 /// The least and the largest reparametrised unary cost over the live options
