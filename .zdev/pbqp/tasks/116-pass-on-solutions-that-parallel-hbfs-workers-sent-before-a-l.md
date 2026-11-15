@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-116"
 key = "phbfs-limit-solutions"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -27,10 +27,18 @@ The parallel HBFS master passes on every improving solution a worker sent before
 
 ## Done when
 
-- [ ] `Master::handle` passes on solutions unless the observer requested a stop, and the module doc and the `is_stopping` doc say so.
-- [ ] A scripted master schedule in `search/phbfs/tests.rs` shows solutions queued before a limit stop reaching the observer, and fails without the change.
-- [ ] The proptest seed that reproduced the race is kept in `parallel_hbfs.proptest-regressions`, and the property passes repeatedly.
+- [x] `Master::handle` passes on solutions unless the observer requested a stop, and the module doc and the `is_stopping` doc say so.
+- [x] A scripted master schedule in `search/phbfs/tests.rs` shows solutions queued before a limit stop reaching the observer, and fails without the change.
+- [x] The proptest seed that reproduced the race is kept in `parallel_hbfs.proptest-regressions`, and the property passes repeatedly.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+The parallel HBFS master now passes on every improving solution a worker sent before a limit stopped the search, so one-thread phbfs reports the same solutions as sequential HBFS. Only the observer's own stop request silences further solutions, which keeps the observer-stop tests. A scripted master schedule covers the race and fails without the change, and the proptest seed that reproduced it is kept.
+
+Validation:
+
+- one_thread_repeats_sequential_hbfs failed 3 of 12 runs on d5cef40 and passed 12 of 12 with the fix; the verifier passed it 10 more times. cargo test -p campion-pbqp in release, clippy with -D warnings, cargo fmt --check and git diff --check pass.

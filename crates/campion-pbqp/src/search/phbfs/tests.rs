@@ -231,6 +231,40 @@ fn a_stop_with_a_lease_in_flight_claims_no_proof() {
     assert_eq!(recorder.seen, [Seen::Bound(2), Seen::Solution(5)]);
 }
 
+/// A worker can reach a limit before the master reads the solutions it
+/// sent. The master sees the stop with the first of them, and still passes
+/// on the rest, as sequential search reports every solution it finds before
+/// the limit.
+#[test]
+fn solutions_sent_before_a_limit_are_passed_on() {
+    let instance = instance();
+    let incumbent = Incumbent::new();
+    let mut view = IncumbentView::new(&instance, &incumbent);
+    let control = Control::new(Limits::default());
+    let mut recorder = Recorder::default();
+    let mut master = Master::new(&mut view, &mut recorder, &control, setup(), 1);
+
+    let (holder, root) = dispatch(&mut master).remove(0);
+    offer(&incumbent, 6);
+    offer(&incumbent, 5);
+    control.stop();
+    master.handle(solution(holder, 6));
+    master.handle(solution(holder, 5));
+    master.handle(probe(holder, &root, &[], vec![opened(0, 1, 4)], 5));
+    assert!(master.is_finished());
+
+    let outcome = master.finish(explored(1)).report.outcome;
+    let solution = CoreSolution::new(vec![5], 5).unwrap();
+    assert_eq!(
+        outcome,
+        SolveOutcome::Feasible {
+            solution,
+            lower_bound: Some(4)
+        }
+    );
+    assert_eq!(recorder.seen, [Seen::Solution(6), Seen::Solution(5)]);
+}
+
 /// The root's probe returns region A of bound 2 and region B of bound 1.
 /// While A is out, B's probe closes B and the bound rises to 2, at most A's
 /// bound, and the observer asks to stop. Whether A then returns stopped or

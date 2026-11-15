@@ -35,8 +35,11 @@
 //!   its lease back untouched, so the final bound covers every region.
 //! - **Observer.** Workers send their solutions to the master, which passes
 //!   on those cheaper than every one passed on before, and the global lower
-//!   bounds. Workers' path events and their own lower bounds, which cover
-//!   only their leased regions, stay on their threads.
+//!   bounds. Solutions still arrive after a limit stops the search, since a
+//!   worker may reach the limit before the master reads what it sent; only
+//!   the observer's own stop request ends them. Workers' path events and
+//!   their own lower bounds, which cover only their leased regions, stay on
+//!   their threads.
 
 use std::num::NonZeroUsize;
 use std::panic;
@@ -171,7 +174,8 @@ pub(super) struct Master<'m, 'a, C, O> {
     /// The highest lower bound reported, normalised.
     reported: Option<C>,
     /// Whether a limit, the observer or a panic stopped the search, after
-    /// which the master leases nothing and reports no bound.
+    /// which the master leases nothing and reports no bound. Solutions are
+    /// still passed on unless the observer asked to stop.
     is_stopping: bool,
     /// Whether a worker panicked, so that its lease never returns.
     has_panicked: bool,
@@ -232,7 +236,9 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
     pub(super) fn handle(&mut self, message: Message<C>) {
         match message.report {
             Report::Solution { cost, assignment } => {
-                if !self.is_stopping {
+                // A worker sends a solution before it notices a stop, so a
+                // limit leaves it to report, as sequential search would.
+                if !self.observer.is_stop_requested() {
                     self.view
                         .report_solution(cost, &assignment, message.worker, self.observer);
                 }

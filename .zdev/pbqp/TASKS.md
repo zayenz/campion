@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 117
-- Ready: 17
+- Ready: 16
 - Blocked: 26
-- Done: 74
+- Done: 75
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -124,5 +124,5 @@
 | [pbqp-113](tasks/113-cut-the-per-node-cost-of-reparametrised-cost-reads-and-suppo.md) | Cut the per-node cost of reparametrised cost reads and support checks | perf | done | pbqp-108 |
 | [pbqp-114](tasks/114-cut-the-per-node-cost-of-full-supports-nc-scans-and-worklist.md) | Cut the per-node cost of full supports, NC scans and worklist pushes | perf | done | pbqp-110 |
 | [pbqp-115](tasks/115-decide-the-default-between-edac-and-the-alternating-dac-root.md) | Decide the default between EDAC and the alternating-DAC root on a quiet machine | search | ready | pbqp-110 |
-| [pbqp-116](tasks/116-pass-on-solutions-that-parallel-hbfs-workers-sent-before-a-l.md) | Pass on solutions that parallel HBFS workers sent before a limit | search | ready | — |
+| [pbqp-116](tasks/116-pass-on-solutions-that-parallel-hbfs-workers-sent-before-a-l.md) | Pass on solutions that parallel HBFS workers sent before a limit | search | done | — |
 | [pbqp-117](tasks/117-cut-the-per-node-cost-of-full-support-repairs-and-ac-least-c.md) | Cut the per-node cost of full-support repairs and AC* least costs | perf | ready | — |
