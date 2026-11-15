@@ -64,6 +64,7 @@ checked_modules!(
     campion_flow::ssp,
     campion_stable_matching::brute_force,
     campion_stable_matching::gale_shapley,
+    campion_stable_matching::optimal,
     campion_stable_matching::roommates,
     campion_clustering::brute_force,
     campion_clustering::hamerly,

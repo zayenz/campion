@@ -333,6 +333,13 @@ maturity = "preview"
 source = "Irving, An efficient algorithm for the stable roommates problem, 1985, for incomplete lists as in Gusfield and Irving, The Stable Marriage Problem, 1989; odd parties from Tan, A necessary and sufficient condition for the existence of a complete stable matching, 1991"
 
 [[algorithm]]
+id = "stable.optimal"
+family = "stable-matching"
+module = "campion_stable_matching::optimal"
+maturity = "preview"
+source = "Irving, Leather and Gusfield, An efficient algorithm for the \"optimal\" stable marriage, 1987, as a minimum cut by Picard, Maximal closure of a graph and applications to combinatorial problems, 1976"
+
+[[algorithm]]
 id = "stable.brute_force"
 family = "stable-matching"
 module = "campion_stable_matching::brute_force"
