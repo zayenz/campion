@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-090"
 key = "split-oracle-runner"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -25,9 +25,18 @@ blocked_by = []
 
 ## Done when
 
-- [ ] Both are module directories split by problem group, and every public item keeps its path.
-- [ ] `just rust` passes with no test changed.
+- [x] Both are module directories split by problem group, and every public item keeps its path.
+- [x] `just rust` passes with no test changed.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Split campion-graph's brute_force.rs and runner.rs into brute_force/ and runner/ directories with one module per problem group, re-exported so every public path is unchanged.
+
+Validation:
+
+- just rust passed
+- Independent verification confirmed a pure move: no code lines added, removed or changed apart from use/mod declarations, module headings and one rustdoc link path

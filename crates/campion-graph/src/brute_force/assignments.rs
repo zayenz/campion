@@ -1,0 +1,83 @@
+//! The oracles of assignments.
+
+use campion_core::Cost;
+
+use super::{BruteForceError, MAX_ASSIGNMENT_NODES};
+use crate::assignment::{self, DenseInstance, Model};
+use crate::{Graph, NodeId, Sides};
+
+/// Finds the cost of a least-cost assignment of `graph`, with the meaning of
+/// [`assignment::minimum_assignment`], by trying every way to give the nodes of the
+/// smaller side distinct partners. Returns `None` if no complete assignment exists.
+///
+/// ```
+/// use campion_graph::{Graph, Sides, brute_force};
+///
+/// let graph = Graph::from_edges(3, &[0, 0], &[1, 2])?;
+/// let sides = Sides::new(&graph, vec![false, true, true])?;
+///
+/// assert_eq!(brute_force::assignment_cost(&graph, &sides, &[5, 1]), Ok(Some(1)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// The total is a plain sum in the order of the smaller side, so with `f64` it can
+/// differ from the solver's by rounding.
+///
+/// Returns [`BruteForceError::TooManyNodes`] without searching if either side has
+/// more than [`MAX_ASSIGNMENT_NODES`] nodes.
+pub fn assignment_cost<C: Cost>(graph: &Graph, sides: &Sides, costs: &[C]) -> Result<Option<C>, BruteForceError> {
+    lowest_assignment_cost(&assignment::Instance::new(graph, sides, costs)?)
+}
+
+/// Finds the cost of a least-cost assignment of a matrix, with the meaning of
+/// [`assignment::dense_minimum_assignment`], as [`assignment_cost`] does.
+pub fn dense_assignment_cost<C: Cost>(rows: u32, columns: u32, costs: &[C]) -> Result<Option<C>, BruteForceError> {
+    lowest_assignment_cost(&DenseInstance::new(rows, columns, costs)?)
+}
+
+fn lowest_assignment_cost<C: Cost>(model: &impl Model<C>) -> Result<Option<C>, BruteForceError> {
+    let [_, larger] = model.side_sizes();
+    if larger > MAX_ASSIGNMENT_NODES {
+        return Err(BruteForceError::TooManyNodes { nodes: larger });
+    }
+    Ok(cheapest_completion(&cheapest_choices(model), 0, C::ZERO))
+}
+
+/// Returns, per node of the smaller side, the lowest cost to each node of the larger
+/// side, or `None` where they have no pair.
+fn cheapest_choices<C: Cost>(model: &impl Model<C>) -> Vec<Vec<Option<C>>> {
+    let (rows, columns): (Vec<NodeId>, Vec<NodeId>) = (0..model.node_count())
+        .map(NodeId::new)
+        .partition(|&node| model.is_on_smaller_side(node));
+    let position = |side: &[NodeId], node| side.binary_search(&node).expect("every end is on its side");
+
+    let mut choices = vec![vec![None; columns.len()]; rows.len()];
+    for pair in model.pairs() {
+        let [row, column] = pair.ends;
+        let choice: &mut Option<C> = &mut choices[position(&rows, row)][position(&columns, column)];
+        if choice.is_none_or(|lowest| pair.cost < lowest) {
+            *choice = Some(pair.cost);
+        }
+    }
+    choices
+}
+
+/// Returns the lowest `total` that gives each of `rows` a column outside `used`, or
+/// `None` if they cannot all have one. At most [`MAX_ASSIGNMENT_NODES`] columns fit
+/// the bits of `used`, and the recursion is no deeper than the rows.
+fn cheapest_completion<C: Cost>(rows: &[Vec<Option<C>>], used: u32, total: C) -> Option<C> {
+    let Some((row, rest)) = rows.split_first() else {
+        return Some(total);
+    };
+    let mut lowest = None;
+    for (column, &cost) in row.iter().enumerate() {
+        let Some(cost) = cost.filter(|_| used & 1 << column == 0) else {
+            continue;
+        };
+        let completed = cheapest_completion(rest, used | 1 << column, total.plus(cost));
+        if let Some(completed) = completed.filter(|&completed| lowest.is_none_or(|lowest| completed < lowest)) {
+            lowest = Some(completed);
+        }
+    }
+    lowest
+}

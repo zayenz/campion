@@ -1,0 +1,147 @@
+//! The adapters of flows, cuts and components.
+
+use std::time::Instant;
+
+use campion_core::{Limits, Report};
+use campion_runner::{Adapter, FamilyError, SolverInfo};
+
+use super::{infeasible_report, optimal_report, solver_info};
+use crate::cut::{self, CutOutcome};
+use crate::cut_tree;
+use crate::flow::{self, FlowOutcome};
+use crate::formats::edge::{self, WeightedGraph};
+use crate::formats::{max, sp};
+use crate::{Digraph, scc};
+
+/// Runs [`flow::maximum_flow`] on `p max` files. Validating the capacities counts
+/// towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Dinic;
+
+impl Adapter for Dinic {
+    type Instance = max::FlowNetwork;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.dinic")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<max::FlowNetwork, FamilyError> {
+        Ok(max::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &max::FlowNetwork) -> u32 {
+        0
+    }
+
+    fn solve(&self, network: &max::FlowNetwork, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let instance = flow::Instance::directed(&network.graph, &network.capacities, network.source, network.sink)?;
+        let outcome = flow::maximum_flow(&instance);
+        let elapsed = start.elapsed();
+        Ok(match outcome {
+            FlowOutcome::Optimal(found) => optimal_report(found.flows, found.value, elapsed),
+            FlowOutcome::Infeasible { .. } => infeasible_report(elapsed),
+        })
+    }
+}
+
+/// Runs [`cut::global_minimum_cut`] on `p edge` files. Validating the weights counts
+/// towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StoerWagner;
+
+impl Adapter for StoerWagner {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<bool>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.stoer_wagner")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<bool>>, FamilyError> {
+        let start = Instant::now();
+        let instance = cut::Instance::new(&file.graph, &file.weights)?;
+        let outcome = cut::global_minimum_cut(&instance);
+        let elapsed = start.elapsed();
+        Ok(match outcome {
+            CutOutcome::Optimal(found) => optimal_report(found.side, found.value, elapsed),
+            CutOutcome::Infeasible { .. } => infeasible_report(elapsed),
+        })
+    }
+}
+
+/// Runs [`cut_tree::minimum_cut_tree`] on `p edge` files. Validating the weights counts
+/// towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Gusfield;
+
+impl Adapter for Gusfield {
+    type Instance = WeightedGraph;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.cut_tree")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<WeightedGraph, FamilyError> {
+        Ok(edge::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &WeightedGraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &WeightedGraph, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let instance = cut_tree::Instance::new(&file.graph, &file.weights)?;
+        let tree = cut_tree::minimum_cut_tree(&instance);
+        let elapsed = start.elapsed();
+        let certificate = tree
+            .edges
+            .iter()
+            .flat_map(|edge| [edge.parent.index() as i64, edge.value])
+            .collect();
+        Ok(optimal_report(certificate, tree.total, elapsed))
+    }
+}
+
+/// Runs [`scc::strongly_connected_components`] on `p sp` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Tarjan;
+
+impl Adapter for Tarjan {
+    type Instance = Digraph;
+    type Cost = i64;
+    type Assignment = Vec<u32>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.scc")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Digraph, FamilyError> {
+        Ok(sp::read(bytes)?.graph)
+    }
+
+    fn digits(&self, _instance: &Digraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Digraph, _limits: Limits) -> Result<Report<i64, Vec<u32>>, FamilyError> {
+        let start = Instant::now();
+        let components = scc::strongly_connected_components(graph);
+        let elapsed = start.elapsed();
+        Ok(optimal_report(components.labels, i64::from(components.count), elapsed))
+    }
+}
