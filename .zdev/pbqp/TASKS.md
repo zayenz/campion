@@ -2,8 +2,8 @@
 
 # Tasks: pbqp
 
-- Total: 117
-- Ready: 15
+- Total: 118
+- Ready: 16
 - Blocked: 26
 - Done: 76
 
@@ -126,3 +126,4 @@
 | [pbqp-115](tasks/115-decide-the-default-between-edac-and-the-alternating-dac-root.md) | Decide the default between EDAC and the alternating-DAC root on a quiet machine | search | ready | pbqp-110 |
 | [pbqp-116](tasks/116-pass-on-solutions-that-parallel-hbfs-workers-sent-before-a-l.md) | Pass on solutions that parallel HBFS workers sent before a limit | search | done | — |
 | [pbqp-117](tasks/117-cut-the-per-node-cost-of-full-support-repairs-and-ac-least-c.md) | Cut the per-node cost of full-support repairs and AC* least costs | perf | done | — |
+| [pbqp-118](tasks/118-give-reparametrised-lines-their-orientation-as-a-type.md) | Give reparametrised lines their orientation as a type | perf | ready | pbqp-117 |
