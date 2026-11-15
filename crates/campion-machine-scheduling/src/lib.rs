@@ -59,7 +59,11 @@
 //! [`ClassError`] for an instance outside their class:
 //!
 //! - [`smith`], Smith's rule for 1‖ΣwjCj;
-//! - [`edd`], Jackson's earliest due date rule for 1‖Lmax.
+//! - [`edd`], Jackson's earliest due date rule for 1‖Lmax;
+//! - [`moore_hodgson`], Moore and Hodgson's algorithm for 1‖ΣUj;
+//! - [`lawler_moore`], Lawler and Moore's dynamic program for 1‖ΣwjUj, which
+//!   also refuses an instance whose table would be too large with a
+//!   [`LawlerMooreError`](lawler_moore::LawlerMooreError).
 //!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native machine-scheduling format. The `generators` feature
@@ -74,7 +78,9 @@ pub mod edd;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod lawler_moore;
 mod model;
+pub mod moore_hodgson;
 #[cfg(feature = "runner")]
 pub mod runner;
 mod sequence;

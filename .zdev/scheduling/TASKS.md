@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 47
-- Ready: 12
+- Ready: 11
 - Blocked: 26
-- Done: 9
+- Done: 10
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@
 | [scheduling-016](tasks/016-read-and-write-the-native-machine-scheduling-format-through.md) | Read and write the native machine-scheduling format through Iris | done | scheduling-015 |
 | [scheduling-017](tasks/017-add-the-brute-force-oracle-for-machine-scheduling.md) | Add the brute-force oracle for machine scheduling | done | scheduling-016 |
 | [scheduling-018](tasks/018-add-smith-s-rule-and-edd-with-the-machine-command.md) | Add Smith's rule and EDD with the machine command | done | scheduling-017 |
-| [scheduling-019](tasks/019-minimise-late-jobs-with-moore-hodgson-and-the-lawler-moore-p.md) | Minimise late jobs with Moore-Hodgson and the Lawler-Moore program | ready | scheduling-018 |
+| [scheduling-019](tasks/019-minimise-late-jobs-with-moore-hodgson-and-the-lawler-moore-p.md) | Minimise late jobs with Moore-Hodgson and the Lawler-Moore program | done | scheduling-018 |
 | [scheduling-020](tasks/020-add-lawler-s-algorithm-for-1-prec-fmax.md) | Add Lawler's algorithm for 1\|prec\|fmax | ready | scheduling-018 |
 | [scheduling-021](tasks/021-add-mcnaughton-list-scheduling-lpt-and-spt-for-identical-mac.md) | Add McNaughton, list scheduling, LPT and SPT for identical machines | ready | scheduling-018 |
 | [scheduling-022](tasks/022-solve-r-cj-as-an-assignment.md) | Solve R‖ΣCj as an assignment | ready | scheduling-018 |

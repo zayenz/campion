@@ -17,8 +17,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use crate::model::{Instance, JobId, Objective};
-use crate::sequence::{ClassError, Sequence, refuse_outside_class, run_in_order};
+use crate::model::{Instance, Objective};
+use crate::sequence::{ClassError, Sequence, due_date_order, refuse_outside_class, run_in_order};
 
 /// Minimises the maximum lateness max (C_j − d_j) on one machine by running
 /// the jobs in non-decreasing order of due date, ties broken by job id. The
@@ -30,12 +30,5 @@ use crate::sequence::{ClassError, Sequence, refuse_outside_class, run_in_order};
 /// preempt.
 pub fn solve(instance: &Instance) -> Result<Sequence, ClassError> {
     refuse_outside_class(instance, Objective::MaxLateness)?;
-    let mut order: Vec<JobId> = (0..instance.job_count()).map(JobId::new).collect();
-    order.sort_by_key(|&job| {
-        let due_date = instance
-            .due_date(job)
-            .expect("the builder requires due dates for the maximum lateness");
-        (due_date, job)
-    });
-    Ok(run_in_order(instance, order))
+    Ok(run_in_order(instance, due_date_order(instance)))
 }

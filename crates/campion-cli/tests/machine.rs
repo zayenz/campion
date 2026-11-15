@@ -76,3 +76,32 @@ fn an_instance_outside_the_class_is_an_error_that_names_the_reason() {
     assert!(error.starts_with("error: cannot solve"), "{error}");
     assert!(error.contains("the rule minimises MaxLateness"), "{error}");
 }
+
+#[test]
+fn moore_hodgson_prints_the_late_jobs_and_the_placements() {
+    let output = solve(&fixture("late-jobs.machine"), "moore-hodgson", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 1\nassignment: 0@0 7@0 2@0 3@0\n"
+    );
+}
+
+#[test]
+fn lawler_moore_prints_the_late_weight_and_the_placements() {
+    let output = solve(&fixture("weighted-late-jobs.machine"), "lawler-moore", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "machine.lawler_moore");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 1);
+    let starts: Vec<&Value> = record["solution"]["certificate"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|placement| &placement["start"])
+        .collect();
+    assert_eq!(starts, [&json!(8), &json!(0), &json!(3), &json!(4)]);
+}

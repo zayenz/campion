@@ -1,0 +1,15 @@
+# Four jobs on one machine, minimising the number of late jobs. Moore and
+# Hodgson's algorithm drops job 1, which would complete at 5 after its due
+# date 4, and runs jobs 0, 2 and 3 on time, then job 1 late.
+machine-scheduling 4 4 0 0
+machines single
+objective sum-u
+preemption no
+job 0 0 1 2
+job 1 0 1 3
+job 2 0 1 1
+job 3 0 1 4
+due 0 2
+due 1 4
+due 2 4
+due 3 9

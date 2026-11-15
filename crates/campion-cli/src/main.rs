@@ -29,7 +29,7 @@ use campion_graph::runner::{
     Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
-use campion_machine_scheduling::runner::{BruteForce as MachineBruteForce, Edd, Smith};
+use campion_machine_scheduling::runner::{BruteForce as MachineBruteForce, Edd, LawlerMoore, MooreHodgson, Smith};
 use campion_network::runner::Ifub;
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
@@ -757,7 +757,9 @@ struct MachineSolveArgs {
     /// The native machine-scheduling file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
-    /// The algorithm to run. Smith's rule solves 1||sum wjCj and the EDD rule 1||Lmax.
+    /// The algorithm to run. Smith's rule solves 1||sum wjCj, the EDD rule 1||Lmax,
+    /// Moore-Hodgson 1||sum Uj and the Lawler-Moore dynamic program 1||sum wjUj. The
+    /// dynamic program refuses an instance whose table would have more than 2^26 cells.
     /// Brute force tries every job order and machine assignment of a non-preemptive
     /// instance of any class, so it takes small instances only
     #[arg(long, value_enum)]
@@ -772,6 +774,8 @@ struct MachineSolveArgs {
 enum MachineAlgorithm {
     Smith,
     Edd,
+    MooreHodgson,
+    LawlerMoore,
     BruteForce,
 }
 
@@ -1166,6 +1170,8 @@ fn main() -> ExitCode {
         } => match args.algorithm {
             MachineAlgorithm::Smith => solve(&Smith, &args.instance, args.json),
             MachineAlgorithm::Edd => solve(&Edd, &args.instance, args.json),
+            MachineAlgorithm::MooreHodgson => solve(&MooreHodgson, &args.instance, args.json),
+            MachineAlgorithm::LawlerMoore => solve(&LawlerMoore, &args.instance, args.json),
             MachineAlgorithm::BruteForce => solve(&MachineBruteForce, &args.instance, args.json),
         },
         Family::StableMatching {

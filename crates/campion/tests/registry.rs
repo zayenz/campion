@@ -130,6 +130,8 @@ checked_modules!(
     campion_clustering::minibatch,
     campion_machine_scheduling::brute_force,
     campion_machine_scheduling::edd,
+    campion_machine_scheduling::lawler_moore,
+    campion_machine_scheduling::moore_hodgson,
     campion_machine_scheduling::smith,
     campion_project_scheduling::cpm,
     campion_project_scheduling::stn,

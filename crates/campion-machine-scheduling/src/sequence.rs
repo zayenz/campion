@@ -68,6 +68,35 @@ pub(crate) fn refuse_outside_class(instance: &Instance, objective: Objective) ->
     Ok(())
 }
 
+/// Returns the jobs in non-decreasing order of due date, ties broken by job
+/// id. Every job must have a due date.
+pub(crate) fn due_date_order(instance: &Instance) -> Vec<JobId> {
+    let mut order: Vec<JobId> = (0..instance.job_count()).map(JobId::new).collect();
+    order.sort_by_key(|&job| (due_date(instance, job), job));
+    order
+}
+
+/// Returns the due date of `job`, which the objective requires.
+pub(crate) fn due_date(instance: &Instance, job: JobId) -> i64 {
+    instance
+        .due_date(job)
+        .expect("the builder requires due dates for this objective")
+}
+
+/// Returns `on_time` followed by the other jobs in id order. Run first in
+/// their given order, the `on_time` jobs complete by their due dates.
+pub(crate) fn on_time_then_late(instance: &Instance, mut on_time: Vec<JobId>) -> Vec<JobId> {
+    let mut is_on_time = vec![false; instance.job_count()];
+    for job in &on_time {
+        is_on_time[job.index()] = true;
+    }
+    let late = (0..instance.job_count())
+        .map(JobId::new)
+        .filter(|job| !is_on_time[job.index()]);
+    on_time.extend(late);
+    on_time
+}
+
 /// Runs the jobs of a single-machine instance back to back from time 0 in
 /// `order`, which holds each job once.
 pub(crate) fn run_in_order(instance: &Instance, order: Vec<JobId>) -> Sequence {

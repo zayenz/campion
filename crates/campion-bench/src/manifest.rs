@@ -1017,6 +1017,10 @@ pub enum SingleMachineObjective {
     MaxLateness,
     #[serde(rename = "sum-wc")]
     WeightedCompletion,
+    #[serde(rename = "sum-u")]
+    LateJobs,
+    #[serde(rename = "sum-wu")]
+    WeightedLateJobs,
 }
 
 impl GeneratedSingleMachine {
@@ -1033,6 +1037,8 @@ impl GeneratedSingleMachine {
         let objective = match self.objective {
             SingleMachineObjective::MaxLateness => MachineObjective::MaxLateness,
             SingleMachineObjective::WeightedCompletion => MachineObjective::WeightedCompletion,
+            SingleMachineObjective::LateJobs => MachineObjective::LateJobs,
+            SingleMachineObjective::WeightedLateJobs => MachineObjective::WeightedLateJobs,
         };
         let parameters = MachineParameters {
             jobs: self.jobs,
@@ -1191,6 +1197,7 @@ fn unweighted_edge_file(graph: Result<Graph, GeneratorError>) -> Result<Vec<u8>,
 mod tests {
     use std::collections::{HashSet, VecDeque};
     use std::env;
+    use std::fmt::Debug;
     use std::path::PathBuf;
     use std::process;
 
@@ -1220,8 +1227,8 @@ mod tests {
         ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, directed_bfs, scc,
         tree_decomposition, triangles, truss,
     };
-    use campion_machine_scheduling::runner::{Edd, Placement, Smith};
-    use campion_machine_scheduling::{ClassError, Sequence, edd, smith};
+    use campion_machine_scheduling::runner::{Edd, LawlerMoore, MooreHodgson, Placement, Smith};
+    use campion_machine_scheduling::{Sequence, edd, lawler_moore, moore_hodgson, smith};
     use campion_network::brute_force::DistanceMatrix;
     use campion_network::diameter;
     use campion_network::runner::Ifub;
@@ -2135,13 +2142,23 @@ mod tests {
         assert_machine_manifest_checks("machine-edd", Edd, edd::solve);
     }
 
+    #[test]
+    fn the_moore_hodgson_manifest_holds_checked_results() {
+        assert_machine_manifest_checks("machine-moore-hodgson", MooreHodgson, moore_hodgson::solve);
+    }
+
+    #[test]
+    fn the_lawler_moore_manifest_holds_checked_results() {
+        assert_machine_manifest_checks("machine-lawler-moore", LawlerMoore, lawler_moore::solve);
+    }
+
     /// Runs `adapter` on each entry of the machine-scheduling manifest `name`, solves
     /// each instance again with `rule`, checks the schedule and compares it with the run
     /// record.
-    fn assert_machine_manifest_checks<A>(
+    fn assert_machine_manifest_checks<A, E: Debug>(
         name: &str,
         adapter: A,
-        rule: fn(&MachineInstance) -> Result<Sequence, ClassError>,
+        rule: fn(&MachineInstance) -> Result<Sequence, E>,
     ) where
         A: Adapter<Assignment = Vec<Placement>>,
     {

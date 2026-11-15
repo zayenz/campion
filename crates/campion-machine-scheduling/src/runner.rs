@@ -25,9 +25,12 @@
 //! tries as a node. A preemptive instance, and one with too many schedules to
 //! enumerate, are errors, which the runner reports as failed solves.
 //!
-//! [`Smith`] and [`Edd`] ignore [`Limits`], visit no nodes and always prove
-//! their schedule optimal. An instance outside a rule's class is a
-//! [`ClassError`], which the runner reports as a failed solve.
+//! [`Smith`], [`Edd`], [`MooreHodgson`] and [`LawlerMoore`] ignore
+//! [`Limits`], visit no nodes and always prove their schedule optimal. An
+//! instance outside a rule's class is a [`ClassError`](crate::ClassError),
+//! and one whose table is too large for [`LawlerMoore`] a
+//! [`LawlerMooreError`](lawler_moore::LawlerMooreError). The runner reports
+//! either as a failed solve.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -38,11 +41,17 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::machine;
-use crate::{ClassError, Instance, Schedule, Sequence, brute_force, edd, smith};
+use crate::{Instance, Schedule, Sequence, brute_force, edd, lawler_moore, moore_hodgson, smith};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["machine.brute_force", "machine.smith", "machine.edd"];
+pub const SOLVER_IDS: &[&str] = &[
+    "machine.brute_force",
+    "machine.smith",
+    "machine.edd",
+    "machine.moore_hodgson",
+    "machine.lawler_moore",
+];
 
 /// Runs [`brute_force::solve`] on native machine-scheduling files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -126,6 +135,58 @@ impl Adapter for Edd {
     }
 }
 
+/// Runs [`moore_hodgson::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MooreHodgson;
+
+impl Adapter for MooreHodgson {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.moore_hodgson")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        Ok(optimal_report(moore_hodgson::solve, instance)?)
+    }
+}
+
+/// Runs [`lawler_moore::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LawlerMoore;
+
+impl Adapter for LawlerMoore {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.lawler_moore")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        Ok(optimal_report(lawler_moore::solve, instance)?)
+    }
+}
+
 /// Where and when a job of a non-preemptive schedule runs, in a run record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Placement {
@@ -152,10 +213,10 @@ fn solver_info(id: &str) -> SolverInfo {
 }
 
 /// Runs a sequencing rule, which proves its schedule optimal, and times it.
-fn optimal_report(
-    rule: fn(&Instance) -> Result<Sequence, ClassError>,
+fn optimal_report<E>(
+    rule: fn(&Instance) -> Result<Sequence, E>,
     instance: &Instance,
-) -> Result<Report<i64, Vec<Placement>>, ClassError> {
+) -> Result<Report<i64, Vec<Placement>>, E> {
     let start = Instant::now();
     let sequence = rule(instance)?;
     let solution = Solution::new(placements(&sequence.schedule), sequence.value).expect("the cost is finite");

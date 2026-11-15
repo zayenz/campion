@@ -1,0 +1,15 @@
+# Four jobs on one machine, minimising the total weight of the late jobs.
+# Jobs 0 and 1 cannot both be on time, and job 1 weighs more, so jobs 1, 2
+# and 3 run on time and job 0 late, at a cost of 1.
+machine-scheduling 4 4 0 0
+machines single
+objective sum-wu
+preemption no
+job 0 0 1 2
+job 1 0 5 3
+job 2 0 1 1
+job 3 0 2 4
+due 0 2
+due 1 4
+due 2 4
+due 3 9

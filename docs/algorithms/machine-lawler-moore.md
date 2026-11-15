@@ -1,0 +1,141 @@
+# Lawler and Moore's dynamic program
+
+Maturity: experimental, on its way to preview. The module is
+`campion_machine_scheduling::lawler_moore`, which is its final path, and its id in run
+records and `algorithms.toml` is `machine.lawler_moore`. A later task records its
+benchmark results and promotes it with the other machine-scheduling algorithms. The facade
+reaches it as `campion::machine_scheduling::lawler_moore` with the `machine-scheduling`
+feature, which is not a default feature. It has no Python or C++ interface yet.
+
+## What it does
+
+Lawler and Moore's dynamic program solves 1‖ΣwjUj: jobs with processing times p_j, due
+dates d_j and weights w_j ≥ 0 on one machine, minimising the total weight of the late
+jobs, those with C_j > d_j. The problem is weakly NP-hard, and the program is
+pseudo-polynomial. Given a `campion_machine_scheduling::Instance`, `lawler_moore::solve`
+returns a `Sequence`:
+
+- `order`, the jobs in the order the machine runs them;
+- `schedule`, one piece per job in job order, back to back from time 0;
+- `value`, the total weight of the late jobs in the schedule, or 0 without jobs.
+
+## The algorithm
+
+Some optimal schedule runs its on-time jobs first, in non-decreasing order of due date,
+and the late jobs after them in any order. So the problem is to choose the heaviest set of
+jobs that can all be on time in due-date order.
+
+The program considers the jobs in due-date order, ties broken by job id. With
+T = min(Σ p_j, max d_j), it keeps for each total processing time t from 0 to T the largest
+weight of an on-time set of the jobs so far that takes exactly t. Job j can join a set of
+total t − p_j when t ≤ d_j, since it then completes at t. A table of one flag per job and
+total records which jobs joined, so that walking it backwards from the heaviest total
+recovers the set. Among equally heavy choices a job stays late, and among equally heavy
+totals the smallest wins. The program takes O(n·T) time and space for n jobs.
+
+The schedule runs the chosen jobs in due-date order, all on time, then the other jobs in
+id order.
+
+## Outcomes and errors
+
+`solve` returns a `LawlerMooreError`:
+
+- `OutsideClass` with a `ClassError` naming the first reason the instance is not
+  1‖ΣwjUj:
+  - `MachineEnvironment` for anything but `Machines::Single`, including one identical
+    machine;
+  - `ReleaseDates` if some job has a release date after 0;
+  - `Precedences` if the instance has any precedence;
+  - `Objective` with the required and the found objective for anything but
+    `Objective::WeightedLateJobs`. Unweighted instances belong to
+    [Moore and Hodgson's algorithm](machine-moore-hodgson.md), which is faster.
+- `TableTooLarge` with the number of cells, if the table's n·(T + 1) cells are more than
+  `lawler_moore::MAX_TABLE_CELLS`, 2^26. At one byte per cell that is 64 MiB. The check
+  comes before any allocation.
+
+The instance builder requires a due date for every job under the weighted number of late
+jobs. A preemptive instance is accepted, since without release dates preemption cannot
+lower the objective on one machine, and the schedule does not preempt. The value is a
+function of the instance, so permuting the jobs leaves it unchanged.
+
+## Tests
+
+- On small generated 1‖ΣwjUj instances the value agrees with the brute-force oracle
+  `machine.brute_force`, and the schedule passes the instance's checker.
+- On generated instances of up to 40 jobs with unit weights the value equals Moore and
+  Hodgson's.
+- A property test shows that adding the jobs in another order leaves the value unchanged.
+- An instance on one identical machine, with a release date, with a precedence or with
+  another objective gets its `ClassError`, and two jobs of time and due date 2^26 exceed
+  the table limit.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- machine solve crates/campion-machine-scheduling/tests/fixtures/weighted-late-jobs.machine --algorithm lawler-moore
+```
+
+```text
+status: Optimal
+cost: 1
+assignment: 8@0 0@0 3@0 4@0
+```
+
+`campion machine solve` reads Campion's native machine-scheduling format, which
+`crates/campion-machine-scheduling/formats/machine.md` specifies, and which may be
+compressed as `.gz`, `.xz` or `.zst`. The file needs an extension, but any extension will
+do, and generated instances use `.machine`. The `cost` line gives the total weight of the
+late jobs and the `assignment` line each job's placement in file order as
+`start@machine`. `--algorithm` is required; `smith`, `edd`, `moore-hodgson` and
+`brute-force` choose the other algorithms.
+
+`--json` prints the run record instead of the summary, with each placement as an object
+of `machine` and `start`, and `--help` lists the exit codes. A file that cannot be read,
+an instance outside the program's class and one whose table is too large print an error
+and exit with code 1. `statistics.nodes` is zero.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with the
+`machine-scheduling` feature.
+
+```rust
+use campion_core::{Solution, SolutionChecker};
+use campion_machine_scheduling::{Instance, JobId, Machines, Objective, lawler_moore};
+
+let mut builder = Instance::builder(Machines::Single, Objective::WeightedLateJobs);
+for (processing_time, due_date, weight) in [(2, 2, 1), (3, 4, 5), (1, 4, 1)] {
+    let job = builder.add_job(processing_time)?;
+    builder.set_due_date(job, due_date)?;
+    builder.set_weight(job, weight)?;
+}
+let instance = builder.build()?;
+
+let sequence = lawler_moore::solve(&instance)?;
+assert_eq!(sequence.order, [JobId::new(1), JobId::new(2), JobId::new(0)]);
+assert_eq!(sequence.value, 1);
+let solution = Solution::new(sequence.schedule, sequence.value).unwrap();
+assert_eq!(instance.check(&solution), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/machine-lawler-moore.toml` holds three instances from
+`campion_machine_scheduling::generators::generate`, of 100, 500 and 1,000 jobs on one
+machine, with processing times up to 100, due dates up to 25 per job, about half the
+expected total processing time, and weights up to 10. The largest needs about 2.5·10^7
+table cells, below the limit. The manifest test solves
+each instance again, checks the schedule and compares it with the run record. Results are
+not committed. The task that promotes machine scheduling records the figures here. To run
+them:
+
+```sh
+just bench benchmarks/machine-lawler-moore.toml > target/machine-lawler-moore.jsonl
+```
+
+## References
+
+- E. L. Lawler and J. M. Moore, A functional equation and its application to resource
+  allocation and sequencing problems, Management Science 16(1), 1969.
+- P. Brucker, Scheduling Algorithms, Springer: the single-machine chapter, on 1‖ΣwjUj.
+- M. L. Pinedo, Scheduling: Theory, Algorithms, and Systems, Springer.

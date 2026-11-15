@@ -442,6 +442,20 @@ maturity = "experimental"
 source = "Jackson, Scheduling a production line to minimize maximum tardiness, Research Report 43, Management Science Research Project, UCLA, 1955: the earliest due date rule for 1||Lmax"
 
 [[algorithm]]
+id = "machine.moore_hodgson"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::moore_hodgson"
+maturity = "experimental"
+source = "Moore, An n job, one machine sequencing algorithm for minimizing the number of tardy jobs, Management Science 15(1), 1968, with Hodgson's simplification: the algorithm for 1||sum Uj"
+
+[[algorithm]]
+id = "machine.lawler_moore"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::lawler_moore"
+maturity = "experimental"
+source = "Lawler and Moore, A functional equation and its application to resource allocation and sequencing problems, Management Science 16(1), 1969: the pseudo-polynomial dynamic program for 1||sum wjUj"
+
+[[algorithm]]
 id = "project.cpm"
 family = "project-scheduling"
 module = "campion_project_scheduling::cpm"
