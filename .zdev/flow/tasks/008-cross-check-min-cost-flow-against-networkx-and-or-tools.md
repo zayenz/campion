@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-008"
 key = "tier2-crosscheck"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,11 +21,22 @@ This is Tier 2 in `docs/architecture.md`, opt-in and outside ordinary CI, and th
 
 ## Done when
 
-- [ ] A `just` recipe runs the comparison and fails on any mismatch, and a passing run is reported in the task result.
-- [ ] It covers every instance of `benchmarks/flow-ssp.toml` and `benchmarks/flow-network-simplex.toml` with both solvers.
-- [ ] Ordinary `just check` does not need NetworkX or OR-tools.
+- [x] A `just` recipe runs the comparison and fails on any mismatch, and a passing run is reported in the task result.
+- [x] It covers every instance of `benchmarks/flow-ssp.toml` and `benchmarks/flow-network-simplex.toml` with both solvers.
+- [x] Ordinary `just check` does not need NetworkX or OR-tools.
 
 ## Validation
 
 - Run the new `just` recipe.
 - Run `just check`.
+
+## Result
+
+just crosscheck now cross-checks both campion flow min-cost algorithms (ssp, network-simplex) on every flow benchmark instance against NetworkX network_simplex and OR-tools SimpleMinCostFlow, reading instances through Iris with the crate's min.iris spec; gecode-iris and ortools added to the crosscheck dependency group.
+
+Validation:
+
+- just crosscheck exited 0 with 0 mismatches; all 24 flow comparisons ok
+- just check exited 0
+- ruff format --check and ruff check pass on benchmarks/crosscheck.py
+- ty check in the crosscheck environment adds no new diagnostics

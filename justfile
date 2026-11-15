@@ -42,7 +42,7 @@ msrv:
 bench manifest="benchmarks/pbqp-generated.toml":
     cargo run --release --locked -p campion-bench -- {{ manifest }}
 
-# Compare every graph and network command with NetworkX or SciPy on their manifests' instances.
+# Compare every graph and network command with NetworkX or SciPy, and min-cost flow with NetworkX and OR-tools, on their manifests' instances.
 crosscheck:
     cargo build --release --locked -p campion-cli -p campion-bench
     uv run --locked --isolated --only-group crosscheck python benchmarks/crosscheck.py target/release/campion target/release/campion-bench

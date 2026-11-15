@@ -29,7 +29,9 @@ Issues = "https://github.com/zayenz/campion/issues"
 
 [dependency-groups]
 crosscheck = [
+    "gecode-iris>=0.1.0",
     "networkx>=3.6.1",
+    "ortools>=9.15.6755",
     "scipy>=1.17.1",
 ]
 dev = [

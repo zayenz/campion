@@ -1,4 +1,5 @@
-"""Cross-checks Campion's graph and network commands against NetworkX and SciPy.
+"""Cross-checks Campion's graph, network and flow commands against NetworkX, SciPy and
+OR-tools.
 
 This is the opt-in Tier 2 check in docs/architecture.md. For every instance that a
 benchmarks/graph-*.toml or benchmarks/network-*.toml manifest names, it runs
@@ -7,6 +8,11 @@ the family that the manifest's solver id starts with, and compares the recorded 
 a reference library's. It compares values, not
 edges, because the libraries break ties differently. Every weight is an integer, so
 NetworkX's matching and SciPy's assignment are exact on these instances.
+
+It also runs both `campion flow min-cost <file> --json --algorithm ...` solvers on every
+instance of benchmarks/flow-ssp.toml and benchmarks/flow-network-simplex.toml, and compares
+each total cost with NetworkX's `network_simplex` and OR-tools' `SimpleMinCostFlow`. It reads
+those `p min` files with Iris and campion-graph's own reader spec.
 
 The manifests' files are DIMACS, except for the public graphs, which are edge lists,
 Matrix Market or METIS files that may be compressed as `.gz`, `.xz` or `.zst`. The
@@ -37,19 +43,24 @@ import time
 import tomllib
 import warnings
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
 from itertools import combinations
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import gecode_iris as iris
 import networkx as nx
 import numpy as np
+from ortools.graph.python import min_cost_flow
 from scipy.sparse import coo_array
 from scipy.sparse.csgraph import connected_components, maximum_bipartite_matching, min_weight_full_bipartite_matching
 
 INFINITY = 2**63 - 1
 CACHE = Path("target/bench-cache")
+MIN_COST_SPEC = Path("crates/campion-graph/formats/min.iris")
+FLOW_MANIFESTS = (Path("benchmarks/flow-ssp.toml"), Path("benchmarks/flow-network-simplex.toml"))
 
 
 Edge = tuple[int, int, int]
@@ -394,6 +405,92 @@ def unweighted_simple_graph(path: Path) -> Any:
     return graph
 
 
+@dataclass(frozen=True)
+class Arc:
+    tail: int
+    head: int
+    capacity: int
+    cost: int
+
+
+@dataclass(frozen=True)
+class FlowNetwork:
+    """A `p min` network without lower bounds: the supply of node v, numbered from one, at
+    index v - 1, a capacity of INFINITY for no limit, and the cost that the removed lower
+    bounds fix."""
+
+    supplies: list[int]
+    arcs: list[Arc]
+    fixed_cost: int
+
+
+@cache
+def flow_network(path: Path) -> FlowNetwork:
+    """Reads a `p min` file with Iris and moves each arc's lower bound into the supplies,
+    since neither reference library takes lower bounds: the bound leaves the tail, reaches
+    the head and shrinks the capacity, and its cost is fixed."""
+    data = iris.Spec.load(MIN_COST_SPEC).read(read_text(path).encode(), origin=str(path))
+    # The spec declares node_count an integer.
+    supplies = [0] * cast(int, data["node_count"])
+    for node, supply in zip(data.ints("node"), data.ints("supply"), strict=True):
+        # Node 0 marks an arc's row.
+        if node:
+            supplies[node - 1] = supply
+    arcs: list[Arc] = []
+    fixed_cost = 0
+    rows = zip(*(data.ints(name) for name in ("tail", "head", "lower", "capacity", "cost")), strict=True)
+    for tail, head, lower, capacity, unit_cost in rows:
+        # Tail 0 marks a node's row.
+        if not tail:
+            continue
+        supplies[tail - 1] -= lower
+        supplies[head - 1] += lower
+        fixed_cost += lower * unit_cost
+        arcs.append(Arc(tail, head, capacity if capacity == INFINITY else capacity - lower, unit_cost))
+    return FlowNetwork(supplies, arcs, fixed_cost)
+
+
+@cache
+def networkx_min_cost(path: Path) -> int | None:
+    """Returns the least total cost by NetworkX's network simplex, or None when no flow
+    meets the supplies. NetworkX takes demands, the negatives of supplies, and reads an
+    arc without a capacity as infinite."""
+    network = flow_network(path)
+    graph = nx.MultiDiGraph()
+    graph.add_nodes_from((node, {"demand": -supply}) for node, supply in enumerate(network.supplies, 1))
+    for arc in network.arcs:
+        limit = {} if arc.capacity == INFINITY else {"capacity": arc.capacity}
+        graph.add_edge(arc.tail, arc.head, weight=arc.cost, **limit)
+    try:
+        flow_cost, _ = nx.network_simplex(graph)
+    except nx.NetworkXUnfeasible:
+        return None
+    return network.fixed_cost + flow_cost
+
+
+@cache
+def ortools_min_cost(path: Path) -> int | None:
+    """Returns the least total cost by OR-tools' `SimpleMinCostFlow`, or None when no flow
+    meets the supplies. OR-tools takes supplies and numbers nodes from zero."""
+    network = flow_network(path)
+    solver = min_cost_flow.SimpleMinCostFlow()
+    solver.add_arcs_with_capacity_and_unit_cost(
+        np.array([arc.tail - 1 for arc in network.arcs], dtype=np.int32),
+        np.array([arc.head - 1 for arc in network.arcs], dtype=np.int32),
+        np.array([arc.capacity for arc in network.arcs], dtype=np.int64),
+        np.array([arc.cost for arc in network.arcs], dtype=np.int64),
+    )
+    solver.set_nodes_supplies(
+        np.arange(len(network.supplies), dtype=np.int32), np.array(network.supplies, dtype=np.int64)
+    )
+    status = solver.solve()
+    if status == solver.INFEASIBLE:
+        return None
+    if status != solver.OPTIMAL:
+        raise RuntimeError(f"OR-tools min-cost flow on {path} ended with status {status}")
+    return network.fixed_cost + solver.optimal_cost()
+
+
 def degree_statistics(path: Path) -> dict[str, Any]:
     """Returns NetworkX's degrees, histogram, assortativity, clustering and transitivity
     of the simple graph, with the extremes and exact mean of the degrees. The
@@ -451,7 +548,7 @@ def agree(ours: Any, theirs: Any) -> bool:
 
 
 def campion(binary: str, command: str, path: Path, *flags: str, family: str = "graph") -> dict[str, Any]:
-    """Runs a command of `family`, `graph` or `network`, with `--json` and returns what it
+    """Runs a command of `family`, `graph`, `network` or `flow`, with `--json` and returns what it
     prints: a run record, which is infeasible on exit code 3, or the values of
     `statistics`."""
     result = subprocess.run(
@@ -532,6 +629,11 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
         case "network.diameter":
             yield "diameter", cost(campion(binary, "diameter", path, family="network")), diameter(path)
+        case "flow.ssp" | "flow.network_simplex":
+            for algorithm in ("ssp", "network-simplex"):
+                ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))
+                yield f"{algorithm} networkx", ours, networkx_min_cost(path)
+                yield f"{algorithm} or-tools", ours, ortools_min_cost(path)
         case _:
             raise ValueError(f"no oracle for {solver}")
 
@@ -557,9 +659,7 @@ def report(section: str, name: str, results: Iterator[tuple[str, Any, Any]]) -> 
 def main(binary: str, bench: str) -> int:
     mismatches = 0
     benchmarks = Path("benchmarks")
-    manifests = sorted([*benchmarks.glob("graph-*.toml"), *benchmarks.glob("network-*.toml")])
-    if not manifests:
-        raise SystemExit("no benchmarks/graph-*.toml or network-*.toml manifests to compare")
+    manifests = [*sorted([*benchmarks.glob("graph-*.toml"), *benchmarks.glob("network-*.toml")]), *FLOW_MANIFESTS]
     edge_instances: dict[Path, str] = {}
     for manifest in manifests:
         spec = tomllib.loads(manifest.read_text())
