@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::chordal`, reached through the facade as
 `campion::graph::chordal`, and its id in run records is `graph.chordal`.
-It has no Python or C++ interface yet.
+Python reaches it as `campion.graph.recognise_chordal`. It has no C++ interface yet.
 
 ## What it does
 
@@ -140,6 +140,38 @@ let square = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
 let cycle = recognise(&square).unwrap_err();
 assert_eq!(Instance::new(&square).check_chordless_cycle(&cycle.nodes), Ok(()));
 ```
+
+## Python
+
+`campion.graph.recognise_chordal` gives the verdict of `recognise`, and on a chordal graph
+the clique, colouring and independent set of its order. This is the instance of the Rust
+example:
+
+```python
+from campion import graph
+
+# Two triangles that share the edge between nodes 1 and 2.
+diamond = graph.Graph(4, [0, 1, 2, 1, 2], [1, 2, 0, 3, 3])
+
+order = graph.recognise_chordal(diamond)
+print(order.order, order.colouring.clique, order.colouring.colour_count, order.independent_set)
+
+# A four-cycle has no chord.
+print(graph.recognise_chordal(graph.Graph(4, [0, 1, 2, 3], [1, 2, 3, 0])).nodes)
+```
+
+```text
+[3 1 2 0] [1 2 3] 3 [0 3]
+[1 2 3 0]
+```
+
+On a chordal graph it returns a `PerfectEliminationOrder`, whose `order` and
+`independent_set` are read-only `int64` arrays and whose `colouring` is a `Colouring`, as
+`greedy_colouring` returns, with the maximum clique as its `clique`. Otherwise it returns
+a `ChordlessCycle`, whose `nodes` are a read-only `int64` array in walking order. The
+results match Rust's exactly. Python has no checker, so to check a result, use the Rust
+one. A `Digraph` raises `TypeError`. The solve releases the GIL and runs to completion, so
+Ctrl-C has no effect until it returns.
 
 ## Measured results
 

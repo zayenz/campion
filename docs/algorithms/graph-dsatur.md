@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::colouring`, reached through the facade as
 `campion::graph::colouring`, and its id in run records is `graph.dsatur`.
-It has no Python or C++ interface yet.
+Python reaches it as `campion.graph.greedy_colouring`. It has no C++ interface yet.
 
 ## What it does
 
@@ -126,6 +126,35 @@ let instance = Instance::new(&graph);
 assert_eq!(instance.check_colouring(&colouring.colours, colouring.colour_count), Ok(()));
 assert_eq!(instance.check_clique(&clique), Ok(()));
 ```
+
+## Python
+
+`campion.graph.greedy_colouring` runs one heuristic and the greedy clique, as the command
+line does. Its `algorithm` is `"dsatur"`, the default, `"largest_first"`,
+`"smallest_last"` or `"rlf"`. This is the instance of the Rust example:
+
+```python
+from campion import graph
+
+# A triangle with a pendant node 3 on node 0.
+triangle = graph.Graph(4, [0, 1, 2, 0], [1, 2, 0, 3])
+
+colouring = graph.greedy_colouring(triangle)
+print(colouring.colours, colouring.colour_count, colouring.clique)
+print(graph.greedy_colouring(triangle, "rlf").colour_count)
+```
+
+```text
+[0 1 2 1] 3 [0 1 2]
+3
+```
+
+It returns a `Colouring`, whose `colours` and `clique` are read-only `int64` arrays and
+whose `colour_count` is an `int`. The clique is the one `greedy_clique` gives, so a
+colour count equal to its length proves the colouring optimal. The results match Rust's
+exactly. Python has no checker, so to check a result, use the Rust one. An unknown
+algorithm raises `ValueError` and a `Digraph` raises `TypeError`. The solve releases the
+GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

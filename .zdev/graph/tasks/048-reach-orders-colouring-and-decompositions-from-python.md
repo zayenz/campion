@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-048"
 key = "python-orders"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,8 +21,17 @@ Follow `python-directed` (`graph-033`): `bindings/python/src/graph.rs`, `binding
 
 ## Done when
 
-- [ ] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion.graph exposes core_decomposition, greedy_colouring (dsatur, largest_first, smallest_last, rlf), recognise_chordal and tree_decomposition (min_fill, min_degree) with read-only int64 certificate arrays, typed stubs, Iris-fixture pytests and documented Python examples.
+
+Validation:
+
+- just check exited 0 (fmt, clippy -D warnings, workspace tests, rustdoc, maturin develop, ruff, ty, pytest 609 passed, C++/ffi checks)
+- Independent verification passed against snapshot Waee9ff37c9d077c4; pytest expectations agree with crates/campion-cli/tests/graph.rs and documented Python examples print the documented output

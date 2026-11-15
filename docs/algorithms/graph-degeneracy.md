@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::degeneracy`, reached through the facade as
 `campion::graph::degeneracy`, and its id in run records is `graph.degeneracy`.
-It has no Python or C++ interface yet.
+Python reaches it as `campion.graph.core_decomposition`. It has no C++ interface yet.
 
 ## What it does
 
@@ -113,6 +113,31 @@ assert_eq!(cores.core().len(), 3);
 let instance = Instance::new(&graph);
 assert_eq!(instance.check_decomposition(&cores.core_numbers, &cores.order, cores.degeneracy), Ok(()));
 ```
+
+## Python
+
+`campion.graph` builds a `Graph` from a node count and two arrays of edge ends, and
+`core_decomposition` gives the answer of the Rust function. This is the instance of the
+Rust example:
+
+```python
+from campion import graph
+
+# A triangle with a pendant node 3 on node 0.
+triangle = graph.Graph(4, [0, 1, 2, 0], [1, 2, 0, 3])
+
+cores = graph.core_decomposition(triangle)
+print(cores.core_numbers, cores.order, cores.degeneracy)
+```
+
+```text
+[2 2 2 1] [3 0 2 1] 2
+```
+
+It returns a `CoreDecomposition`, whose `core_numbers` and `order` are read-only `int64`
+arrays and whose `degeneracy` is an `int`. The results match Rust's exactly. Python has
+no checker, so to check a result, use the Rust one. A `Digraph` raises `TypeError`. The
+solve releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

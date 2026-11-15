@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_graph::tree_decomposition`, reached through the
 facade as `campion::graph::tree_decomposition`, and its ids in run records are
 `graph.min_fill` and `graph.min_degree`. MCS-M is not measured or registered on its own.
-It has no Python or C++ interface yet.
+Python reaches min-fill and min-degree as `campion.graph.tree_decomposition`. It has no
+C++ interface yet.
 
 ## What it does
 
@@ -162,6 +163,38 @@ assert_eq!(elimination.decomposition.width(), 2);
 assert_eq!(Instance::new(&square).check_tree_decomposition(&elimination.decomposition), Ok(()));
 assert_eq!(min_degree(&square).decomposition.width(), 2);
 ```
+
+## Python
+
+`campion.graph.tree_decomposition` runs one heuristic, whose `algorithm` is `"min_fill"`,
+the default, or `"min_degree"`. MCS-M stays Rust-only. This is the instance of the Rust
+example:
+
+```python
+from campion import graph
+
+# A four-cycle needs one fill edge, which gives width 2.
+square = graph.Graph(4, [0, 1, 2, 3], [1, 2, 3, 0])
+
+found = graph.tree_decomposition(square)
+print(found.width, found.order, found.bag_nodes, found.bag_offsets)
+print(found.edges.tolist())
+print(graph.tree_decomposition(square, "min_degree").width)
+```
+
+```text
+2 [0 1 2 3] [0 1 3 1 2 3 2 3 3] [0 3 6 8 9]
+[[0, 1], [1, 2], [2, 3]]
+2
+```
+
+It returns a `TreeDecomposition`. Bag `i` holds `order[i]` and its later neighbours in the
+fill graph, which are `bag_nodes[bag_offsets[i]:bag_offsets[i + 1]]`, and each row of
+`edges`, of shape `(k, 2)`, joins two bags by index. All four are read-only `int64`
+arrays, and `width` is an `int`. Python does not return the fill edges. The results match
+Rust's exactly. Python has no checker, so to check a result, use the Rust one. An unknown
+algorithm raises `ValueError` and a `Digraph` raises `TypeError`. The solve releases the
+GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

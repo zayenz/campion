@@ -20,6 +20,8 @@ use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
+mod parameters;
+
 const ID_RANGE: &str = "node ids and counts must fit in 32 bits";
 
 pub(crate) fn value_error(error: impl Display) -> PyErr {
@@ -176,6 +178,16 @@ pub(crate) fn numpy_array<'py, T: ArrayElement>(
 /// Returns ids as a read-only NumPy `int64` array.
 pub(crate) fn id_array(py: Python<'_>, ids: impl Iterator<Item = usize>) -> PyResult<Py<PyAny>> {
     numpy_array(py, ids.map(|id| id as i64))
+}
+
+/// Returns where each of a run of groups starts in their concatenation, and where the
+/// last ends, as a read-only NumPy `int64` array, from the length of each group.
+pub(crate) fn offset_array(py: Python<'_>, lengths: impl Iterator<Item = usize>) -> PyResult<Py<PyAny>> {
+    let ends = lengths.scan(0, |end, length| {
+        *end += length;
+        Some(*end)
+    });
+    id_array(py, std::iter::once(0).chain(ends))
 }
 
 pub(crate) fn edge_array(py: Python<'_>, edges: &[EdgeId]) -> PyResult<Py<PyAny>> {
@@ -598,15 +610,11 @@ struct Duals {
 impl Duals {
     fn new<C: ArrayElement>(py: Python<'_>, duals: matching::Duals<C>) -> PyResult<Self> {
         let blossoms = &duals.blossoms;
-        let offsets = std::iter::once(0).chain(blossoms.iter().scan(0, |end, blossom| {
-            *end += blossom.nodes.len();
-            Some(*end)
-        }));
         let nodes = blossoms.iter().flat_map(|blossom| &blossom.nodes);
         Ok(Self {
             doubled_nodes: numpy_array(py, duals.doubled_nodes)?,
             blossom_nodes: id_array(py, nodes.map(|node| node.index()))?,
-            blossom_offsets: id_array(py, offsets)?,
+            blossom_offsets: offset_array(py, blossoms.iter().map(|blossom| blossom.nodes.len()))?,
             blossom_duals: numpy_array(py, blossoms.iter().map(|blossom| blossom.dual))?,
         })
     }
@@ -868,5 +876,11 @@ pub mod graph {
         maximum_bipartite_matching, maximum_cardinality_matching, maximum_flow, maximum_matching,
         maximum_weight_matching, minimum_arborescence, minimum_assignment, minimum_cut_tree, minimum_spanning_forest,
         minimum_weight_perfect_matching, strongly_connected_components, topological_order,
+    };
+
+    #[pymodule_export]
+    use super::parameters::{
+        ChordlessCycle, Colouring, CoreDecomposition, PerfectEliminationOrder, TreeDecomposition, core_decomposition,
+        greedy_colouring, recognise_chordal, tree_decomposition,
     };
 }

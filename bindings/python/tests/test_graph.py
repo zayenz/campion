@@ -1,7 +1,8 @@
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import gecode_iris as iris
 import numpy as np
 import pytest
 from campion import graph
@@ -9,6 +10,7 @@ from campion import graph
 FIXTURES = Path(__file__).parents[3] / "crates/campion-graph/tests/fixtures"
 TINY_FIXTURE = FIXTURES / "tiny-edge.dimacs"
 BOTH_KINDS = [graph.Graph, graph.Digraph]
+EDGE_SPEC = iris.Spec.load(Path(__file__).parents[3] / "crates/campion-graph/formats/edge.iris")
 
 
 def read_edges(path: Path) -> tuple[int, list[int], list[int], list[int]]:
@@ -1030,3 +1032,125 @@ def test_minimum_arborescence_weights_are_not_cast():
         graph.minimum_arborescence(graph.Digraph(2, [0], [1]), np.array([1], dtype=np.int32), 0)
     with pytest.raises(TypeError):
         graph.minimum_arborescence(graph.Digraph(2, [0], [1]), np.array([1], dtype=">i8"), 0)
+
+
+def read_edge_fixture(name: str) -> graph.Graph:
+    """Reads a DIMACS `p edge` fixture as a graph with Iris."""
+    path = FIXTURES / name
+    data = EDGE_SPEC.read(path.read_bytes(), origin=str(path))
+    # The spec declares node_count an integer.
+    node_count = cast(int, data["node_count"])
+    sources = [node - 1 for node in data.ints("first")]
+    targets = [node - 1 for node in data.ints("second")]
+    return graph.Graph(node_count, sources, targets)
+
+
+# The command-line tests in crates/campion-cli/tests/graph.rs assert the same results for
+# `tiny-edge.dimacs`: a triangle of nodes 0, 1 and 3 through a parallel edge, and node 2
+# with only a self-loop.
+
+
+def test_core_decomposition_solves_the_cli_fixture():
+    found = graph.core_decomposition(read_edge_fixture("tiny-edge.dimacs"))
+
+    assert found.core_numbers.dtype == np.int64
+    assert found.core_numbers.tolist() == [2, 2, 0, 2]
+    assert found.order.tolist() == [2, 3, 1, 0]
+    assert found.degeneracy == 2
+
+
+def test_dsatur_solves_the_cli_fixture():
+    found = graph.greedy_colouring(read_edge_fixture("tiny-edge.dimacs"))
+
+    assert found.colours.dtype == np.int64
+    assert found.colours.tolist() == [0, 1, 0, 2]
+    assert found.colour_count == 3
+    assert found.clique.tolist() == [0, 1, 3]
+
+
+@pytest.mark.parametrize("algorithm", ["dsatur", "largest_first", "smallest_last", "rlf"])
+def test_each_colouring_meets_the_clique_bound_on_the_cli_fixture(algorithm: Any):
+    found = graph.greedy_colouring(read_edge_fixture("tiny-edge.dimacs"), algorithm)
+
+    assert found.colour_count == 3
+    assert len(found.clique) == 3
+
+
+def test_chordal_recognition_solves_the_cli_fixture():
+    found = graph.recognise_chordal(read_edge_fixture("tiny-edge.dimacs"))
+
+    assert isinstance(found, graph.PerfectEliminationOrder)
+    assert found.order.tolist() == [2, 1, 3, 0]
+    assert found.colouring.clique.tolist() == [0, 1, 3]
+    assert found.colouring.colour_count == 3
+    assert found.colouring.colours.tolist() == [0, 2, 0, 1]
+    assert found.independent_set.tolist() == [1, 2]
+
+
+def test_a_graph_that_is_not_chordal_returns_a_chordless_cycle():
+    found = graph.recognise_chordal(read_edge_fixture("cut-edge.dimacs"))
+
+    # The command-line test of this fixture reports it infeasible.
+    assert isinstance(found, graph.ChordlessCycle)
+    assert found.nodes.dtype == np.int64
+    assert found.nodes.tolist() == [2, 6, 5, 1]
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "order", "bag_nodes", "bag_offsets", "edges"),
+    [
+        ("min_fill", [0, 1, 2, 3], [0, 1, 3, 1, 3, 2, 3], [0, 3, 5, 6, 7], [[0, 1], [1, 3], [2, 3]]),
+        ("min_degree", [2, 0, 1, 3], [2, 0, 1, 3, 1, 3, 3], [0, 1, 4, 6, 7], [[0, 3], [1, 2], [2, 3]]),
+    ],
+)
+def test_tree_decomposition_solves_the_cli_fixture(
+    algorithm: Any, order: list[int], bag_nodes: list[int], bag_offsets: list[int], edges: list[list[int]]
+):
+    found = graph.tree_decomposition(read_edge_fixture("tiny-edge.dimacs"), algorithm)
+
+    assert found.order.tolist() == order
+    assert found.bag_nodes.tolist() == bag_nodes
+    assert found.bag_offsets.tolist() == bag_offsets
+    assert found.edges.dtype == np.int64
+    assert found.edges.tolist() == edges
+    assert found.width == 2
+
+
+def test_tree_decomposition_of_no_nodes_has_no_bags():
+    found = graph.tree_decomposition(graph.Graph(0, [], []))
+
+    assert found.bag_offsets.tolist() == [0]
+    assert found.edges.shape == (0, 2)
+    assert found.width == 0
+
+
+def test_order_results_are_read_only():
+    tiny = read_edge_fixture("tiny-edge.dimacs")
+    cores = graph.core_decomposition(tiny)
+    colouring = graph.greedy_colouring(tiny)
+    chordal = graph.recognise_chordal(tiny)
+    assert isinstance(chordal, graph.PerfectEliminationOrder)
+    cycle = graph.recognise_chordal(read_edge_fixture("cut-edge.dimacs"))
+    assert isinstance(cycle, graph.ChordlessCycle)
+    decomposition = graph.tree_decomposition(tiny)
+
+    arrays = [cores.core_numbers, cores.order, colouring.colours, colouring.clique, chordal.order]
+    arrays += [chordal.independent_set, cycle.nodes, decomposition.order, decomposition.bag_nodes]
+    for array in [*arrays, decomposition.bag_offsets, decomposition.edges]:
+        with pytest.raises(ValueError):
+            array[0] = 0
+
+
+@pytest.mark.parametrize("solve", [graph.greedy_colouring, graph.tree_decomposition])
+def test_an_unknown_algorithm_is_refused(solve: Any):
+    with pytest.raises(ValueError, match="unknown"):
+        solve(graph.Graph(1, [], []), "exact")
+
+
+@pytest.mark.parametrize(
+    "solve",
+    [graph.core_decomposition, graph.greedy_colouring, graph.recognise_chordal, graph.tree_decomposition],
+)
+def test_orders_and_decompositions_refuse_digraphs(solve: Any):
+    with pytest.raises(TypeError):
+        solve(graph.Digraph(2, [0], [1]))

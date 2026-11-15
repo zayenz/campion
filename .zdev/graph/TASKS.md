@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 90
-- Ready: 17
+- Ready: 16
 - Blocked: 13
-- Done: 60
+- Done: 61
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -56,7 +56,7 @@
 | [graph-045](tasks/045-read-and-write-pace-tree-decompositions.md) | Read and write PACE tree decompositions | done | graph-044 |
 | [graph-046](tasks/046-add-mcs-m-minimal-elimination-orders.md) | Add MCS-M minimal elimination orders | done | graph-044 |
 | [graph-047](tasks/047-promote-orders-colouring-and-decompositions-to-preview.md) | Promote orders, colouring and decompositions to preview | done | graph-041, graph-042, graph-043, graph-044 |
-| [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | ready | graph-047 |
+| [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | done | graph-047 |
 | [graph-049](tasks/049-reach-orders-colouring-and-decompositions-from-c.md) | Reach orders, colouring and decompositions from C++ | ready | graph-047 |
 | [graph-050](tasks/050-add-dominator-trees-with-a-low-high-certificate.md) | Add dominator trees with a low-high certificate | ready | graph-037 |
 | [graph-051](tasks/051-solve-2-sat-over-strongly-connected-components.md) | Solve 2-SAT over strongly connected components | ready | — |

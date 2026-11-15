@@ -30,6 +30,8 @@ a range that each page in `docs/algorithms` gives keep it exact.
 These are preview algorithms, so their API may still change.
 """
 
+from typing import Literal, TypeAlias
+
 import numpy as np
 import numpy.typing as npt
 
@@ -58,6 +60,14 @@ Duals = _native.Duals
 WeightedMatching = _native.WeightedMatching
 LargestWeightedMatching = _native.LargestWeightedMatching
 Barrier = _native.Barrier
+CoreDecomposition = _native.CoreDecomposition
+Colouring = _native.Colouring
+PerfectEliminationOrder = _native.PerfectEliminationOrder
+ChordlessCycle = _native.ChordlessCycle
+TreeDecomposition = _native.TreeDecomposition
+
+ColouringAlgorithm: TypeAlias = Literal["dsatur", "largest_first", "smallest_last", "rlf"]
+EliminationAlgorithm: TypeAlias = Literal["min_fill", "min_degree"]
 
 __all__ = [
     "INF",
@@ -65,11 +75,16 @@ __all__ = [
     "Assignment",
     "Barrier",
     "BipartiteMatching",
+    "ChordlessCycle",
+    "Colouring",
+    "ColouringAlgorithm",
     "Condensation",
+    "CoreDecomposition",
     "CutTree",
     "Cycle",
     "Digraph",
     "Duals",
+    "EliminationAlgorithm",
     "Forest",
     "GeneralMatching",
     "GlobalCut",
@@ -79,11 +94,15 @@ __all__ = [
     "InfinitePath",
     "LargestWeightedMatching",
     "MaximumFlow",
+    "PerfectEliminationOrder",
     "StrongComponents",
+    "TreeDecomposition",
     "Unreachable",
     "WeightedMatching",
     "condensation",
+    "core_decomposition",
     "global_minimum_cut",
+    "greedy_colouring",
     "maximum_bipartite_matching",
     "maximum_cardinality_matching",
     "maximum_flow",
@@ -94,8 +113,10 @@ __all__ = [
     "minimum_cut_tree",
     "minimum_spanning_forest",
     "minimum_weight_perfect_matching",
+    "recognise_chordal",
     "strongly_connected_components",
     "topological_order",
+    "tree_decomposition",
 ]
 
 
@@ -453,3 +474,89 @@ def minimum_arborescence(graph: Digraph, weights: npt.ArrayLike, root: int) -> A
     range. Raises `TypeError` for any other dtype or if `graph` is a `Graph`.
     """
     return _native.minimum_arborescence(graph, _cost_array(weights), root)
+
+
+def core_decomposition(graph: Graph) -> CoreDecomposition:
+    """Returns the core number of every node of `graph` and a degeneracy order,
+    from preview Batagelj-Zaversnik.
+
+    A node's core number is the largest k such that it lies in a subgraph where
+    every node has at least k neighbours. Degrees count distinct neighbours, so
+    self-loops and parallel edges change nothing. `CoreDecomposition.core_numbers`
+    holds each node's core number and `order` every node once, in the order the
+    peeling removed them, both as read-only `int64` arrays. Core numbers never
+    fall along the order, and each node has at most `degeneracy` neighbours after
+    it. `degeneracy` is the largest core number, or 0 for a graph with no nodes.
+
+    Raises `TypeError` if `graph` is a `Digraph`.
+    """
+    return _native.core_decomposition(graph)
+
+
+def greedy_colouring(graph: Graph, algorithm: ColouringAlgorithm = "dsatur") -> Colouring:
+    """Returns a proper colouring of `graph` from a preview greedy heuristic,
+    with a clique that bounds the number of colours from below.
+
+    `algorithm` chooses the heuristic: `"dsatur"` for Brelaz's DSATUR,
+    `"largest_first"` for nodes by falling degree, `"smallest_last"` for the
+    reverse of the degeneracy order of `core_decomposition`, and `"rlf"` for
+    Leighton's recursive largest first. Self-loops are ignored and parallel
+    edges count once.
+
+    `Colouring.colours` holds each node's colour as a read-only `int64` array,
+    and adjacent nodes have different colours. `colour_count` is the number of
+    colours, each from 0 up to it used. `clique` holds a clique found greedily
+    from a node of largest degree, in the order it was found, as a read-only
+    `int64` array. Every colouring needs at least as many colours as it has
+    nodes, so when `colour_count` equals its length the colouring is optimal.
+    The results match the command line's `--algorithm` choice of the same name.
+
+    Raises `ValueError` for an unknown algorithm and `TypeError` if `graph` is a
+    `Digraph`.
+    """
+    return _native.greedy_colouring(graph, algorithm)
+
+
+def recognise_chordal(graph: Graph) -> PerfectEliminationOrder | ChordlessCycle:
+    """Decides whether `graph` is chordal, from preview maximum cardinality
+    search, and returns a perfect elimination order or a chordless cycle.
+
+    A graph is chordal when every cycle of four or more nodes has a chord.
+    Self-loops and parallel edges change nothing. On a chordal graph the result
+    is a `PerfectEliminationOrder`, whose `order` holds every node once, each
+    with its neighbours after it joined to each other. Its `colouring` is a
+    `Colouring` with as few colours as possible, whose `clique` is a largest
+    clique in ascending order, so the two have the same size. `independent_set`
+    is a largest independent set in ascending order.
+
+    Otherwise the result is a `ChordlessCycle`, whose `nodes` hold a cycle of
+    four or more nodes in walking order: each is joined to the next and the last
+    to the first, and no other two are joined. Every array is a read-only
+    `int64` array.
+
+    Raises `TypeError` if `graph` is a `Digraph`.
+    """
+    return _native.recognise_chordal(graph)
+
+
+def tree_decomposition(graph: Graph, algorithm: EliminationAlgorithm = "min_fill") -> TreeDecomposition:
+    """Returns a tree decomposition of `graph` from a preview greedy elimination
+    order.
+
+    `algorithm` chooses the next node to eliminate: `"min_fill"` takes the one
+    that adds the fewest fill edges, and `"min_degree"` the one with the fewest
+    remaining neighbours, the lowest id on a tie for both. Self-loops and
+    parallel edges change nothing.
+
+    `TreeDecomposition.order` holds the nodes in the order of elimination. Bag
+    `i` holds `order[i]` and its later neighbours in the fill graph, which are
+    `bag_nodes[bag_offsets[i]:bag_offsets[i + 1]]` in ascending order. `edges`
+    is a read-only `int64` array of shape `(k, 2)` whose rows join two bags by
+    index and form a tree on the bags, even when `graph` is disconnected. `width` is the size of the largest bag
+    minus one, or 0 for a graph with no nodes, and bounds the treewidth from
+    above. Every array is a read-only `int64` array.
+
+    Raises `ValueError` for an unknown algorithm and `TypeError` if `graph` is a
+    `Digraph`.
+    """
+    return _native.tree_decomposition(graph, algorithm)
