@@ -1,9 +1,8 @@
 # Yen's k shortest simple paths
 
-Maturity: experimental, on its way to preview. The module is `campion_path_search::yen`,
+Maturity: preview. The module is `campion_path_search::yen`,
 reached through the facade as `campion::path_search::yen`, and its id in run records and
-`algorithms.toml` is `path-search.yen`. A later task records its benchmark results and
-promotes it. Python and C++ do not reach it yet.
+`algorithms.toml` is `path-search.yen`. Python and C++ do not reach it yet.
 
 ## What it does
 
@@ -120,12 +119,30 @@ assert_eq!(paths[0].edges, [EdgeId::new(1), EdgeId::new(2)]);
 
 ## Measured results
 
+These figures come from `benchmarks/path-search-yen.toml`, which has a 60-second time
+limit. They were measured at commit `69cbe109` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
+
+```sh
+just bench benchmarks/path-search-yen.toml > target/path-search-yen.jsonl
+```
+
+| Instance | Nodes | Sum of ten lengths | Microseconds |
+|---|---:|---:|---:|
+| `grid-digraph-4x4-1.dimacs` | 16 | 22,756 | 133.792 |
+| `grid-digraph-20x20-1.dimacs` | 400 | 90,005 | 6,279.75 |
+| `grid-digraph-50x50-1.dimacs` | 2,500 | 230,915 | 152,593.792 |
+
+All three runs finished with an optimal outcome and no contradiction, and each matched its
+known optimum.
+
 `benchmarks/path-search-yen.toml` holds three generated grids of 4 × 4, 20 × 20 and 50 × 50
 nodes whose arcs run both ways, with weights from 1 to 1000. Each run finds ten paths from the
 first node to the last, and records the sum of their lengths. The manifest test checks every
 recorded path from the input, the first against a checked Dijkstra solve, and all ten against
-the oracle where it fits. Measured figures come with the promotion of the point-to-point
-algorithms.
+the oracle where it fits.
 
 ## References
 

@@ -207,21 +207,21 @@ source = "Howard's policy iteration as in Cochet-Terrasson, Cohen, Gaubert, McGe
 id = "path-search.astar"
 family = "path-search"
 module = "campion_path_search::astar"
-maturity = "experimental"
+maturity = "preview"
 source = "Hart, Nilsson and Raphael, A formal basis for the heuristic determination of minimum cost paths, 1968"
 
 [[algorithm]]
 id = "path-search.bidirectional"
 family = "path-search"
 module = "campion_path_search::bidirectional"
-maturity = "experimental"
+maturity = "preview"
 source = "Pohl, Bi-directional search, 1971; stopping rule from Goldberg and Harrelson, Computing the shortest path: A* search meets graph theory, 2005"
 
 [[algorithm]]
 id = "path-search.yen"
 family = "path-search"
 module = "campion_path_search::yen"
-maturity = "experimental"
+maturity = "preview"
 source = "Yen, Finding the k shortest loopless paths in a network, Management Science 17(11), 1971"
 
 [[algorithm]]

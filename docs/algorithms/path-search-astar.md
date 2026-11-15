@@ -1,9 +1,8 @@
 # A* search
 
-Maturity: experimental, on its way to preview. The module is `campion_path_search::astar`,
+Maturity: preview. The module is `campion_path_search::astar`,
 reached through the facade as `campion::path_search::astar`, and its id in run records and
-`algorithms.toml` is `path-search.astar`. A later task records its benchmark results and
-promotes it. Python and C++ do not reach it yet.
+`algorithms.toml` is `path-search.astar`. Python and C++ do not reach it yet.
 
 ## What it does
 
@@ -130,13 +129,32 @@ assert_eq!(check_query(&instance, NodeId::new(2), workspace.distance(), workspac
 
 ## Measured results
 
+These figures come from `benchmarks/path-search-astar.toml`, which has a 60-second time
+limit. They were measured at commit `69cbe109` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+is not committed.
+
+```sh
+just bench benchmarks/path-search-astar.toml > target/path-search-astar.jsonl
+```
+
+| Instance | Nodes | Distance | Microseconds |
+|---|---:|---:|---:|
+| `grid-digraph-4x4-1.dimacs` | 16 | 1,690 | 58.708 |
+| `grid-digraph-30x30-1.dimacs` | 900 | 14,041 | 92.666 |
+| `grid-digraph-100x100-1.dimacs` | 10,000 | 45,862 | 1,185.708 |
+
+All three runs finished with an optimal outcome and no contradiction, and each matched its
+known optimum.
+
 `benchmarks/path-search-astar.toml` holds the three generated grids of the contraction
 hierarchy's manifest, 4 × 4, 30 × 30 and 100 × 100 nodes whose arcs run both ways, with
 weights from 1 to 1000, and the same optima. Each run queries from the first node to the last
 with the zero heuristic. The manifest test checks every result with `check_query` and
 compares it with the brute-force oracle where the oracle fits. Where it does not, the test
 asserts that the path has more edges than the fewest possible, which a search counting arcs
-would miss. Measured figures come with the promotion of the point-to-point algorithms.
+would miss.
 
 ## References
 
