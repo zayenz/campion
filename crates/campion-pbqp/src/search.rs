@@ -440,6 +440,17 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         self.engine.set_dac_order(order);
     }
 
+    /// Has the next [`propagate`](Self::propagate) check every node over
+    /// every pair of its live options for dead-end elimination
+    /// ([`Engine::check_every_pair`]).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the state's classes do not include dead-end elimination.
+    pub(crate) fn check_every_pair(&mut self) {
+        self.engine.check_every_pair();
+    }
+
     /// Returns a checkpoint of the current point, which a stable or failed
     /// state can take. The checkpoint records the decision level and opens
     /// none.

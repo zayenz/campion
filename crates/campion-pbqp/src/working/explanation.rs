@@ -39,6 +39,10 @@ pub(crate) enum Reason<C> {
     Decision { id: DecisionId },
     /// An assumption of the search removed it, as a decision does.
     Assumption { id: DecisionId },
+    /// Option `witness` of the same node is no worse in every completion
+    /// whose cost with the option stays below `top`, the pruning top in
+    /// force: dead-end elimination.
+    Dominance { witness: usize, top: C },
 }
 
 /// Names one decision or assumption that search applied, so that the removals
@@ -100,6 +104,13 @@ impl InferenceId {
 /// - [`Bound`](Self::Bound) rests on every earlier removal of the history,
 ///   every removal before its own [`InferenceId`], because c₀ + c̃ bounds the
 ///   cost only given the current domains.
+/// - [`Dominance`](Self::Dominance) rests on every earlier removal too, for
+///   the same reason, and on its witness staying live. It is not a logical
+///   consequence: it keeps an assignment of least cost below `top`, not
+///   every one, and a later decision that removes the witness does not
+///   restore the option. A nogood or a removal shared between workers must
+///   not adopt it as an implied fact, since two workers that pick tied
+///   witnesses differently could together remove both options.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Explanation<'e, C> {
     Decision {
@@ -114,6 +125,12 @@ pub(crate) enum Explanation<'e, C> {
     Bound {
         top: C,
     },
+    /// `witness` is the option of the same node that replaces the removed
+    /// one, and `top` the pruning top in force, in the normalised scale.
+    Dominance {
+        witness: usize,
+        top: C,
+    },
 }
 
 #[cfg(test)]
@@ -121,7 +138,7 @@ impl<C: Cost> Explanation<'_, C> {
     /// Returns the guard of this step alone.
     pub(crate) fn scope(&self) -> Scope<C> {
         match self {
-            Explanation::Bound { top } => Scope {
+            Explanation::Bound { top } | Explanation::Dominance { top, .. } => Scope {
                 cutoff: *top,
                 is_assumed: false,
             },
@@ -148,6 +165,7 @@ impl<C: Clone + 'static> Explanation<'_, C> {
             Explanation::InfiniteUnary => Explanation::InfiniteUnary,
             Explanation::InfiniteSupport(support) => Explanation::InfiniteSupport(support.into_owned()),
             Explanation::Bound { top } => Explanation::Bound { top },
+            Explanation::Dominance { witness, top } => Explanation::Dominance { witness, top },
         }
     }
 }

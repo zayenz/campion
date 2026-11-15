@@ -27,7 +27,8 @@ result and twice the time limit otherwise. The solver's score averages the two t
 each weighs the same however many instances it holds. It ranks solvers by proved score,
 then by PAR2 score. Under an equal proved score, a PAR2 score less than 1% above the best counts
 as a tie, and a tie goes to the solver with fewer non-default features: consistency first
-(AC* before FDAC before EDAC, each before its variant with the alternating DAC root), then RII
+(AC* before FDAC before EDAC, each before its variant with the alternating DAC root), then dead-end
+elimination (off before restricted before restricted with the root's every-pair pass), then RII
 (off before on), then ordering (LLVM's rule
 before the others, which rank alike). Among tied solvers with equal features, the lower
 PAR2 score wins. It prints Markdown tables and writes the figures as JSON, to
@@ -57,6 +58,7 @@ CONTRADICTION_EXIT = 3
 # Less than this fraction above the best PAR2 score, solvers with the same proved score tie.
 TIE_MARGIN = 0.01
 CONSISTENCIES = ["", "fdac", "fdac_alt", "edac", "edac_alt"]
+DEAD_END_ELIMINATIONS = ["", "dee", "dee_sns"]
 
 
 def main() -> int:
@@ -198,18 +200,25 @@ def track_result(records: list[dict[str, Any]]) -> TrackResult:
     )
 
 
-def features(solver: str) -> tuple[int, int, int]:
-    """Returns the non-default features of a `pbqp.dfs_bab[_ORDER][_CONSISTENCY][_rii]` id as a key that
-    sorts fewer features first: the consistency's rank, whether RII is on, whether the ordering is not
-    LLVM's rule. The other orderings rank alike. A consistency with the alternating DAC root (`_alt`)
-    ranks just after the same consistency without it."""
+def features(solver: str) -> tuple[int, int, int, int]:
+    """Returns the non-default features of a `pbqp.dfs_bab[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii]` id
+    as a key that sorts fewer features first: the consistency's rank, the dead-end elimination's rank,
+    whether RII is on, whether the ordering is not LLVM's rule. The other orderings rank alike. A
+    consistency with the alternating DAC root (`_alt`) ranks just after the same consistency without
+    it."""
     match = re.fullmatch(
-        r"pbqp\.dfs_bab(?:_(ratio|max_degree|wdeg))?(?:_(fdac|edac|fdac_alt|edac_alt))?(_rii)?", solver
+        r"pbqp\.dfs_bab(?:_(ratio|max_degree|wdeg))?(?:_(fdac|edac|fdac_alt|edac_alt))?(?:_(dee|dee_sns))?(_rii)?",
+        solver,
     )
     if match is None:
-        raise SystemExit(f"{solver} is not an id of the form pbqp.dfs_bab[_ORDER][_CONSISTENCY][_rii]")
-    ordering, consistency, rii = match.groups()
-    return CONSISTENCIES.index(consistency or ""), int(rii is not None), int(ordering is not None)
+        raise SystemExit(f"{solver} is not an id of the form pbqp.dfs_bab[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii]")
+    ordering, consistency, dee, rii = match.groups()
+    return (
+        CONSISTENCIES.index(consistency or ""),
+        DEAD_END_ELIMINATIONS.index(dee or ""),
+        int(rii is not None),
+        int(ordering is not None),
+    )
 
 
 def mean(values: Iterable[float]) -> float:

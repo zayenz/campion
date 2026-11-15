@@ -704,6 +704,7 @@ impl<'a, W: Write> State<'a, W> {
             }
             Explanation::Decision { .. } => self.decision_death(node, option),
             Explanation::InfiniteUnary => unreachable!("only the model makes a unary cost ∞, and forbids the option"),
+            Explanation::Dominance { .. } => unreachable!("proof mode refuses dead-end elimination"),
         };
         self.deaths.record(node, option, death, &mut self.trail);
         Ok(())

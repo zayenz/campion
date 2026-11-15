@@ -58,6 +58,9 @@ impl From<ProofError> for ffi::SolveError {
             ProofError::InexactCosts => Self::InexactCosts,
             ProofError::Parallel { .. } => unreachable!("the C++ bridge's exact inputs always allow one thread"),
             ProofError::ParallelSearch => unreachable!("the C++ bridge offers only sequential configurations"),
+            ProofError::DeadEndElimination => {
+                unreachable!("the C++ bridge offers no configuration with dead-end elimination")
+            }
             ProofError::Solve(error) => error.into(),
             ProofError::Io(_) => Self::Io,
         }

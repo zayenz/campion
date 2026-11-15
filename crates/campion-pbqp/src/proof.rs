@@ -413,6 +413,10 @@ pub enum ProofError {
     /// one thread, while a proof logs a sequential search. Nothing was
     /// written.
     ParallelSearch,
+    /// The configuration removes options by dead-end elimination
+    /// ([`Config::dee`]), whose removals have no proof step yet. Nothing was
+    /// written.
+    DeadEndElimination,
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
     /// Writing failed.
@@ -425,6 +429,7 @@ impl Display for ProofError {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
             Self::Parallel { threads } => write!(formatter, "a proof logs one thread, not {threads}"),
             Self::ParallelSearch => write!(formatter, "a proof logs a sequential search, not a parallel one"),
+            Self::DeadEndElimination => write!(formatter, "proofs do not yet cover dead-end elimination"),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -436,7 +441,7 @@ impl Error for ProofError {
         match self {
             Self::Solve(error) => Some(error),
             Self::Io(error) => Some(error),
-            Self::InexactCosts | Self::Parallel { .. } | Self::ParallelSearch => None,
+            Self::InexactCosts | Self::Parallel { .. } | Self::ParallelSearch | Self::DeadEndElimination => None,
         }
     }
 }
@@ -459,7 +464,8 @@ impl From<io::Error> for ProofError {
 /// Returns [`ProofError::InexactCosts`] for `f64` costs,
 /// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one,
 /// [`ProofError::ParallelSearch`] for a configuration that searches in
-/// parallel, and [`ProofError::Solve`] for inputs that [`exact::solve`]
+/// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
+/// elimination, and [`ProofError::Solve`] for inputs that [`exact::solve`]
 /// refuses, all before writing anything, in that order. Returns [`ProofError::Io`] if
 /// writing fails.
 /// After an error, discard what the writers hold.
@@ -487,6 +493,9 @@ fn solve_with_proof(
     }
     if config.strategy == exact::Strategy::ParallelHbfs {
         return Err(ProofError::ParallelSearch);
+    }
+    if config.dee != exact::Dee::Off {
+        return Err(ProofError::DeadEndElimination);
     }
     exact::validate(instance, inputs).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);

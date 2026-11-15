@@ -7,7 +7,7 @@
 # pbqp.hbfs_wdeg_edac is a benchmark id, not a registered algorithm.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the twelve
+# as in pbqp-generated.toml. A change to either must update the thirteen
 # generated manifests in the same commit.
 #
 #   just bench benchmarks/pbqp-mid-hbfs.toml

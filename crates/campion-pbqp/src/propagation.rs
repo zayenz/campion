@@ -15,7 +15,10 @@
 //!    towards earlier nodes in a fixed order, in [`directional_projection`];
 //! 6. existential projection, which gives each node an option that is fully
 //!    supported on all its edges at once, within a budget of repairs per
-//!    run, in [`existential_projection`].
+//!    run, in [`existential_projection`];
+//! 7. dead-end elimination, which removes an option when another option of
+//!    its node is no worse in every completion below the upper bound, in
+//!    [`dead_end_elimination`].
 //!
 //! Classes are named for what their propagators do. The two projections
 //! together enforce what the soft-constraint literature calls AC*, and unary
@@ -23,7 +26,8 @@
 //! Schiex 2004 (Definition 17), which the brief calls NC. With directional
 //! projection as well they enforce FDAC*, AC* together with directional arc
 //! consistency (Larrosa & Schiex 2003), and with existential projection too,
-//! EDAC* (Larrosa, de Givry, Heras & Zytnicki 2005).
+//! EDAC* (Larrosa, de Givry, Heras & Zytnicki 2005). Dead-end elimination
+//! removes options and moves no cost, so it leaves the certificate as it is.
 //!
 //! Each step runs one propagator of the first class with queued work, so a
 //! later class runs only when every earlier queue is empty. A global staged
@@ -52,6 +56,7 @@
 //! reparametrised unary cost reaches `top`. Search derives `top` from its
 //! incumbent with [`PruningTop`].
 
+mod dead_end_elimination;
 mod directional_projection;
 mod edge_projection;
 mod existential_projection;
@@ -66,6 +71,7 @@ use campion_core::Cost;
 
 use crate::model::NodeId;
 use crate::working::{GraphChange, GraphEdge, HistoryToken, Observer, Side, WorkingGraph};
+use dead_end_elimination::DeadEndElimination;
 pub(crate) use directional_projection::DacOrder;
 use directional_projection::DirectionalProjection;
 use edge_projection::EdgeProjection;
@@ -128,6 +134,8 @@ pub(crate) struct Classes {
     /// The most repairs that existential projection makes in one run, if it
     /// runs, which needs directional projection.
     pub(crate) existential_projection: Option<u64>,
+    /// Whether dead-end elimination runs, which needs both projections.
+    pub(crate) dead_end_elimination: bool,
 }
 
 impl Classes {
@@ -139,6 +147,7 @@ impl Classes {
         edge_projection: false,
         directional_projection: false,
         existential_projection: None,
+        dead_end_elimination: false,
     };
 
     /// Exact search's classes: hard propagation, R0, RE and RI, and both
@@ -154,6 +163,7 @@ impl Classes {
         edge_projection: true,
         directional_projection: false,
         existential_projection: None,
+        dead_end_elimination: false,
     };
 }
 
@@ -212,6 +222,7 @@ pub(crate) struct Engine<C> {
     edge_projection: Option<EdgeProjection<C>>,
     directional_projection: Option<DirectionalProjection>,
     existential_projection: Option<ExistentialProjection>,
+    dead_end_elimination: Option<DeadEndElimination>,
     /// The graph's history token when the last run ended, if it reached a
     /// fixpoint, under which the residual supports are trusted.
     trusted: Option<HistoryToken>,
@@ -231,6 +242,7 @@ enum Class {
     EdgeProjection,
     DirectionalProjection,
     ExistentialProjection,
+    DeadEndElimination,
 }
 
 impl<C: Cost> Engine<C> {
@@ -241,9 +253,10 @@ impl<C: Cost> Engine<C> {
     ///
     /// # Panics
     ///
-    /// Panics if `classes` has directional projection without both
-    /// projections, whose fixpoints it relies on, or existential projection
-    /// without directional projection, since EDAC* is FDAC* with EAC.
+    /// Panics if `classes` has directional projection or dead-end
+    /// elimination without both projections, whose fixpoints they rely on,
+    /// or existential projection without directional projection, since EDAC*
+    /// is FDAC* with EAC.
     pub(crate) fn new<Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, classes: Classes) -> Self {
         assert!(
             !classes.directional_projection || (classes.unary_projection && classes.edge_projection),
@@ -252,6 +265,10 @@ impl<C: Cost> Engine<C> {
         assert!(
             classes.existential_projection.is_none() || classes.directional_projection,
             "existential projection runs only with directional projection"
+        );
+        assert!(
+            !classes.dead_end_elimination || (classes.unary_projection && classes.edge_projection),
+            "dead-end elimination runs only with both projections"
         );
         let engine = Self {
             hard: classes.hard.then(|| HardPropagation::new(graph)),
@@ -264,6 +281,7 @@ impl<C: Cost> Engine<C> {
             existential_projection: classes
                 .existential_projection
                 .map(|budget| ExistentialProjection::new(graph, budget)),
+            dead_end_elimination: classes.dead_end_elimination.then(|| DeadEndElimination::new(graph)),
             trusted: None,
             blamed: None,
             fell_back: false,
@@ -296,6 +314,7 @@ impl<C: Cost> Engine<C> {
             edge_projection: self.edge_projection.clone(),
             directional_projection: self.directional_projection.clone(),
             existential_projection: self.existential_projection.clone(),
+            dead_end_elimination: self.dead_end_elimination.clone(),
             trusted: (self.trusted == Some(parent.history())).then(|| graph.history()),
             blamed: None,
             fell_back: false,
@@ -356,6 +375,22 @@ impl<C: Cost> Engine<C> {
         if let Some(existential_projection) = &mut self.existential_projection {
             existential_projection.queue_every_node();
         }
+    }
+
+    /// Has the next run check every node once over every pair of its live
+    /// options for dead-end elimination, rather than only its restricted
+    /// pairs: toulbar2's soft neighbourhood substitutability (DEE=2). Later
+    /// checks in the same run, and every check of later runs, use the
+    /// restricted pairs. A fork keeps none of this queued work.
+    ///
+    /// # Panics
+    ///
+    /// Panics if dead-end elimination does not run.
+    pub(crate) fn check_every_pair(&mut self) {
+        self.dead_end_elimination
+            .as_mut()
+            .expect("only dead-end elimination checks pairs of options")
+            .check_every_pair();
     }
 
     /// Returns the edge of the latest edge step of the last run, the failing
@@ -465,6 +500,11 @@ impl<C: Cost> Engine<C> {
             }
             return Ok(Some(Class::ExistentialProjection));
         }
+        if let Some(dead_end_elimination) = &mut self.dead_end_elimination
+            && dead_end_elimination.step(graph, top, blamed)?
+        {
+            return Ok(Some(Class::DeadEndElimination));
+        }
         Ok(None)
     }
 
@@ -502,6 +542,11 @@ impl<C: Cost> Engine<C> {
             {
                 existential_projection.notify(graph, change);
             }
+            if let Some(dead_end_elimination) = &mut self.dead_end_elimination
+                && ran != Some(Class::DeadEndElimination)
+            {
+                dead_end_elimination.notify(graph, change);
+            }
         }
         graph.mark_changes_delivered();
     }
@@ -524,6 +569,9 @@ impl<C: Cost> Engine<C> {
         }
         if let Some(existential_projection) = &mut self.existential_projection {
             existential_projection.clear();
+        }
+        if let Some(dead_end_elimination) = &mut self.dead_end_elimination {
+            dead_end_elimination.clear();
         }
     }
 }
@@ -641,6 +689,7 @@ mod tests {
         edge_projection: false,
         directional_projection: false,
         existential_projection: None,
+        dead_end_elimination: false,
     };
 
     /// Both projections alone, so that every edge stays.
@@ -651,6 +700,7 @@ mod tests {
         edge_projection: true,
         directional_projection: false,
         existential_projection: None,
+        dead_end_elimination: false,
     };
 
     /// R0, RE and RI alone, the rules search runs by default.
@@ -672,6 +722,7 @@ mod tests {
             edge_projection: false,
             directional_projection: false,
             existential_projection: None,
+            dead_end_elimination: false,
         },
         Classes {
             hard: true,
@@ -680,6 +731,7 @@ mod tests {
             edge_projection: true,
             directional_projection: false,
             existential_projection: None,
+            dead_end_elimination: false,
         },
         FDAC,
         Classes {
@@ -701,6 +753,7 @@ mod tests {
         edge_projection: true,
         directional_projection: true,
         existential_projection: None,
+        dead_end_elimination: false,
     };
 
     /// Every class but existential projection with every elimination rule,
@@ -729,6 +782,7 @@ mod tests {
             edge_projection: false,
             directional_projection: false,
             existential_projection: None,
+            dead_end_elimination: false,
         },
         Classes {
             hard: true,
@@ -737,6 +791,7 @@ mod tests {
             edge_projection: false,
             directional_projection: false,
             existential_projection: None,
+            dead_end_elimination: false,
         },
         CERTIFIED[0],
         CERTIFIED[1],
@@ -747,6 +802,7 @@ mod tests {
             edge_projection: true,
             directional_projection: false,
             existential_projection: None,
+            dead_end_elimination: false,
         },
         CERTIFIED[2],
         FDAC_ALL_RULES,
@@ -755,14 +811,54 @@ mod tests {
         EDAC_ALL_RULES,
     ];
 
+    /// `classes` with dead-end elimination.
+    const fn with_dee(classes: Classes) -> Classes {
+        Classes {
+            dead_end_elimination: true,
+            ..classes
+        }
+    }
+
+    /// Dead-end elimination over AC*, FDAC*, EDAC* on budgets of one repair
+    /// and of 10,000, all after hard propagation and R0, RE and RI, and over
+    /// EDAC* with every elimination rule. Dead-end elimination keeps an
+    /// optimum below top but not every assignment below it, so these stay
+    /// out of the tests that check that every one survives.
+    const DEE: [Classes; 5] = [
+        with_dee(CERTIFIED[1]),
+        with_dee(CERTIFIED[2]),
+        with_dee(CERTIFIED[3]),
+        with_dee(CERTIFIED[4]),
+        with_dee(EDAC_ALL_RULES),
+    ];
+
+    /// Dead-end elimination over hard propagation and both projections,
+    /// with and without directional and existential projection, and no
+    /// reductions, so that every node stays and an assignment's cost can be
+    /// read from the instance alone.
+    const DEE_WITHOUT_REDUCTIONS: [Classes; 3] = [
+        with_dee(Classes {
+            hard: true,
+            ..PROJECTIONS
+        }),
+        with_dee(Classes {
+            hard: true,
+            ..projections_with(None)
+        }),
+        with_dee(Classes {
+            hard: true,
+            ..projections_with(Some(10_000))
+        }),
+    ];
+
     /// A drawn node and option, for a decision that removes the option.
     type Draw = (Index, Index);
 
     /// Removes the option that `draw` picks, as a decision, if its node is
     /// not eliminated and has another live option, and `is_allowed` accepts
     /// the node and option. Returns the node and option it removed.
-    fn decide_where<C: Cost>(
-        graph: &mut WorkingGraph<'_, C>,
+    fn decide_where<C: Cost, Obs: Observer<C>>(
+        graph: &mut WorkingGraph<'_, C, Obs>,
         (node, option): Draw,
         is_allowed: impl Fn(NodeId, usize) -> bool,
     ) -> Option<(NodeId, usize)> {
@@ -822,7 +918,7 @@ mod tests {
         domains
     }
 
-    fn domains(graph: &WorkingGraph<'_, i64>) -> Vec<Bitset> {
+    fn domains<Obs: Observer<i64>>(graph: &WorkingGraph<'_, i64, Obs>) -> Vec<Bitset> {
         (0..graph.node_count())
             .map(|node| graph.domain(NodeId::new(node)).clone())
             .collect()
@@ -863,6 +959,86 @@ mod tests {
         let mut kept = finite.iter().filter(|priced| priced.cost < top);
         prop_assert!(result.is_ok() || kept.clone().next().is_none());
         prop_assert!(kept.all(|priced| is_within_domains(graph, &priced.assignment)));
+        Ok(())
+    }
+
+    /// Checks that `result` wipes out only if no assignment in `finite` costs
+    /// less than `top`, and otherwise that one of least cost below `top`
+    /// keeps all its options live: the weaker soundness of dead-end
+    /// elimination.
+    fn check_keeps_an_optimum<C: Cost>(
+        graph: &WorkingGraph<'_, C>,
+        result: Result<Propagated, Wipeout>,
+        finite: &[Priced<C>],
+        top: C,
+    ) -> Result<(), TestCaseError> {
+        let below = finite.iter().filter(|priced| priced.cost < top);
+        let Some(least) = below
+            .clone()
+            .map(|priced| priced.cost)
+            .reduce(|a, b| if b < a { b } else { a })
+        else {
+            return Ok(());
+        };
+        prop_assert!(result.is_ok());
+        let mut optimal = below.filter(|priced| priced.cost == least);
+        prop_assert!(optimal.any(|priced| is_within_domains(graph, &priced.assignment)));
+        Ok(())
+    }
+
+    /// Returns the removals that `graph`'s recorder saw, oldest first, each
+    /// as its node, option and explanation.
+    fn removals(graph: &WorkingGraph<'_, i64, Recorder<i64>>) -> Vec<(NodeId, usize, Explanation<'static, i64>)> {
+        let events = graph.observer().0.iter();
+        events
+            .filter_map(|recorded| match recorded {
+                Recorded::Kernel(event) => match &event.kind {
+                    EventKind::OptionRemoved {
+                        node,
+                        option,
+                        explanation,
+                        ..
+                    } => Some((*node, *option, explanation.clone())),
+                    _ => None,
+                },
+                Recorded::NodeEliminated { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Checks every dominance removal that `graph`'s recorder saw against
+    /// the instance: within the domains just before it, which it rebuilds
+    /// from `initial` and the earlier removals, the witness is live, and
+    /// every assignment in `finite` that takes the removed option and costs
+    /// less than the removal's top costs no less with the witness instead.
+    fn check_dominance_witnesses(
+        graph: &WorkingGraph<'_, i64, Recorder<i64>>,
+        initial: &[Bitset],
+        finite: &[Priced<i64>],
+    ) -> Result<(), TestCaseError> {
+        let instance = graph.instance();
+        let mut domains = initial.to_vec();
+        for (node, option, explanation) in removals(graph) {
+            if let Explanation::Dominance { witness, top } = explanation {
+                prop_assert!(domains[node.index()].contains(witness));
+                let replaceable = finite.iter().filter(|priced| {
+                    priced.assignment[node.index()] == option
+                        && priced.cost < top
+                        && priced
+                            .assignment
+                            .iter()
+                            .enumerate()
+                            .all(|(at, &chosen)| domains[at].contains(chosen))
+                });
+                for priced in replaceable {
+                    let mut replaced = priced.assignment.clone();
+                    replaced[node.index()] = witness;
+                    let cost = instance.total_cost(&replaced).minus(instance.offset());
+                    prop_assert!(cost <= priced.cost, "{:?} for {:?}", replaced, priced);
+                }
+            }
+            domains[node.index()].remove(option);
+        }
         Ok(())
     }
 
@@ -1364,30 +1540,12 @@ mod tests {
             edge_projection: false,
             directional_projection: false,
             existential_projection: None,
+            dead_end_elimination: false,
         };
         let mut engine = Engine::new(&mut graph, unary_projection);
         let mut run = |graph: &mut WorkingGraph<'_, i64, Recorder<i64>>, top| {
             assert_eq!(engine.run(graph, Stop::AtFixpoint, top), Ok(Propagated::Fixpoint));
         };
-        let removals =
-            |graph: &WorkingGraph<'_, i64, Recorder<i64>>| -> Vec<(NodeId, usize, Explanation<'static, i64>)> {
-                let events = graph.observer().0.iter();
-                events
-                    .filter_map(|recorded| match recorded {
-                        Recorded::Kernel(event) => match &event.kind {
-                            EventKind::OptionRemoved {
-                                node,
-                                option,
-                                explanation,
-                                ..
-                            } => Some((*node, *option, explanation.clone())),
-                            _ => None,
-                        },
-                        Recorded::NodeEliminated { .. } => None,
-                    })
-                    .collect()
-            };
-
         run(&mut graph, INF);
         assert_eq!(graph.constant(), 3);
         assert_eq!(removals(&graph), []);
@@ -1502,6 +1660,160 @@ mod tests {
             ..PROJECTIONS
         };
         Engine::new(&mut graph, classes);
+    }
+
+    /// Both projections and dead-end elimination, without hard propagation
+    /// or reductions, so that every node and edge stays.
+    const DEE_ON_AC: Classes = with_dee(PROJECTIONS);
+
+    /// Two nodes a and b with the unary costs `a` and `b`, joined by an edge
+    /// whose rows, options of a, are `rows`, and the two nodes.
+    fn pair_instance<const A: usize, const B: usize>(
+        a: [i64; A],
+        b: [i64; B],
+        rows: [[i64; B]; A],
+    ) -> (Instance<i64>, NodeId, NodeId) {
+        let mut builder = Instance::builder();
+        let first = builder.add_node(a.to_vec()).unwrap();
+        let second = builder.add_node(b.to_vec()).unwrap();
+        let matrix = builder.add_matrix(A, B, rows.concat()).unwrap();
+        builder.add_edge(first, second, matrix).unwrap();
+        (builder.build().unwrap(), first, second)
+    }
+
+    /// Runs `classes` on `instance` to a fixpoint against `top`, after
+    /// queueing every pair if `every_pair`, and returns the graph.
+    fn run_recorded(
+        instance: &Instance<i64>,
+        classes: Classes,
+        top: i64,
+        every_pair: bool,
+    ) -> WorkingGraph<'_, i64, Recorder<i64>> {
+        let mut graph = WorkingGraph::with_observer(instance, WorkerId::default(), Recorder::default());
+        let mut engine = Engine::new(&mut graph, classes);
+        if every_pair {
+            engine.check_every_pair();
+        }
+        assert_eq!(engine.run(&mut graph, Stop::AtFixpoint, top), Ok(Propagated::Fixpoint));
+        graph
+    }
+
+    /// Option 1 of a costs 1 more than option 0 with every option of b, so
+    /// it never helps, but EDAC* has nothing to move: c₀ stays zero.
+    #[test]
+    fn dead_end_elimination_removes_an_option_that_edac_keeps() {
+        let (instance, a, _) = pair_instance([0, 0], [0, 0], [[0, 1], [1, 1]]);
+        let edac = projections_with(Some(10_000));
+
+        let kept = run_recorded(&instance, edac, INF, false);
+        let pruned = run_recorded(&instance, with_dee(edac), INF, false);
+
+        assert_eq!(kept.domain(a).count(), 2);
+        assert_eq!(pruned.domain(a).iter().collect::<Vec<_>>(), [0]);
+        assert_eq!(
+            removals(&pruned)[0],
+            (a, 1, Explanation::Dominance { witness: 0, top: INF })
+        );
+    }
+
+    /// Option 1 of a costs less than option 0 only with option 0 of b, at
+    /// cost 22, which a top of 11 rules out.
+    #[test]
+    fn a_finite_top_discards_the_partner_options_that_could_not_be_better() {
+        let (instance, a, b) = pair_instance([0, 2], [0, 10], [[0, 5], [20, 0]]);
+
+        let at_infinity = run_recorded(&instance, DEE_ON_AC, INF, false);
+        let below_eleven = run_recorded(&instance, DEE_ON_AC, 11, false);
+
+        assert_eq!(removals(&at_infinity), []);
+        assert_eq!(
+            removals(&below_eleven),
+            [
+                (a, 1, Explanation::Dominance { witness: 0, top: 11 }),
+                (b, 1, Explanation::Bound { top: 11 })
+            ]
+        );
+    }
+
+    /// Option 0 of a dominates option 2, and costs at most 2 with any
+    /// option of b, so every option whose own cost is at least 2 goes with
+    /// it in the same check.
+    #[test]
+    fn a_dominance_also_removes_every_option_at_least_the_witness_worst_cost() {
+        let (instance, a, _) = pair_instance([0, 3, 5], [0, 0], [[0, 2], [0, 0], [0, 0]]);
+
+        let graph = run_recorded(&instance, DEE_ON_AC, INF, false);
+
+        let at_a: Vec<_> = removals(&graph).into_iter().filter(|&(node, ..)| node == a).collect();
+        assert_eq!(
+            at_a,
+            [
+                (a, 1, Explanation::Dominance { witness: 0, top: INF }),
+                (a, 2, Explanation::Dominance { witness: 0, top: INF })
+            ]
+        );
+    }
+
+    /// Option 0 of a costs ∞ with option 1 of b, so it cannot dominate
+    /// option 1, but option 1 dominates it: the ∞ is never admissible.
+    #[test]
+    fn infinite_costs_neither_dominate_nor_reach_the_subtraction() {
+        let (instance, a, b) = pair_instance([0, 0], [0, 0], [[0, INF], [0, 0]]);
+
+        let graph = run_recorded(&instance, DEE_ON_AC, INF, false);
+
+        assert_eq!(
+            removals(&graph),
+            [
+                (a, 0, Explanation::Dominance { witness: 1, top: INF }),
+                (b, 1, Explanation::Dominance { witness: 0, top: INF })
+            ]
+        );
+    }
+
+    /// Identical options dominate each other, and the lowest stays.
+    #[test]
+    fn identical_options_leave_the_lowest() {
+        let mut builder = Instance::builder();
+        let node = builder.add_node(vec![2_i64, 2, 2]).unwrap();
+        let instance = builder.build().unwrap();
+
+        let graph = run_recorded(&instance, DEE_ON_AC, INF, false);
+
+        assert_eq!(graph.domain(node).iter().collect::<Vec<_>>(), [0]);
+        assert_eq!(
+            removals(&graph),
+            [
+                (node, 1, Explanation::Dominance { witness: 0, top: INF }),
+                (node, 2, Explanation::Dominance { witness: 0, top: INF })
+            ]
+        );
+    }
+
+    /// The restricted pair of a, options 0 and 2, is no dominance, but
+    /// option 0 dominates option 1, which only a check of every pair finds.
+    #[test]
+    fn checking_every_pair_finds_a_dominance_the_restricted_pair_misses() {
+        let (instance, a, _) = pair_instance([0, 1, 1], [0, 0], [[0, 3], [0, 3], [3, 0]]);
+
+        let restricted = run_recorded(&instance, DEE_ON_AC, INF, false);
+        let every_pair = run_recorded(&instance, DEE_ON_AC, INF, true);
+
+        assert_eq!(removals(&restricted), []);
+        assert_eq!(
+            removals(&every_pair),
+            [(a, 1, Explanation::Dominance { witness: 0, top: INF })]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "dead-end elimination runs only with both projections")]
+    fn dead_end_elimination_without_the_projections_is_refused() {
+        let mut builder = Instance::builder();
+        builder.add_node(vec![0_i64]).unwrap();
+        let instance = builder.build().unwrap();
+        let mut graph = WorkingGraph::new(&instance);
+        Engine::new(&mut graph, with_dee(HARD));
     }
 
     /// Two nodes x₀ and x₁ meet a later node y. Each x has a free option
@@ -1820,7 +2132,7 @@ mod tests {
             ending in endings(),
         ) {
             let kept = kept.index(draws.len() + 1);
-            for classes in CONFIGURATIONS {
+            for classes in CONFIGURATIONS.into_iter().chain(DEE) {
                 for stop in [Stop::AtFixpoint, Stop::AfterSteps(steps)] {
                     for top in tops(&finite_assignments(&instance)) {
                         let [mut abandoning, mut reference] = [(); 2].map(|()| {
@@ -1920,7 +2232,7 @@ mod tests {
             steps in 0..20_u64,
             draw in any::<Draw>(),
         ) {
-            for classes in CONFIGURATIONS {
+            for classes in CONFIGURATIONS.into_iter().chain(DEE) {
                 for stop in [Stop::AtFixpoint, Stop::AfterSteps(steps)] {
                     for top in tops(&finite_assignments(&instance)) {
                         let mut runs = [WorkingGraph::new(&instance), WorkingGraph::new(&instance)].map(|mut graph| {
@@ -2124,6 +2436,107 @@ mod tests {
                 decide_where(graph, draw, |_, _| true);
                 prop_assert_eq!(engine.run(graph, Stop::AtFixpoint, f64::INFINITY), decided);
                 prop_assert_eq!(&*graph, &propagated);
+            }
+        }
+
+        #[test]
+        fn dead_end_elimination_keeps_an_optimum_and_a_certified_bound(
+            instance in generated(|draw| draw),
+            draw in any::<Draw>(),
+            pick in any::<Index>(),
+        ) {
+            let finite = finite_assignments(&instance);
+            for classes in DEE {
+                // RD and RM create edges, which leave no certificate.
+                let is_certified = classes.reductions == Some(SEARCH_RULES);
+                for every_pair in [false, true] {
+                    for top in tops(&finite) {
+                        let mut graph = WorkingGraph::new(&instance);
+                        let mut engine = Engine::new(&mut graph, classes);
+                        if every_pair {
+                            engine.check_every_pair();
+                        }
+
+                        let result = engine.run(&mut graph, Stop::AtFixpoint, top);
+
+                        check_keeps_an_optimum(&graph, result, &finite, top)?;
+                        if result.is_err() {
+                            continue;
+                        }
+                        if is_certified {
+                            check_bound(&graph, classes, &finite, top, pick)?;
+                        }
+                        // A decision can remove a witness, so what stays is
+                        // an optimum of the assignments that the run kept.
+                        let mut kept = finite.clone();
+                        kept.retain(|priced| is_within_domains(&graph, &priced.assignment));
+                        if let Some((node, option)) = decide(&mut graph, draw) {
+                            let result = engine.run(&mut graph, Stop::AtFixpoint, top);
+                            kept.retain(|priced| priced.assignment[node.index()] != option);
+                            check_keeps_an_optimum(&graph, result, &kept, top)?;
+                            if is_certified && result.is_ok() {
+                                check_bound(&graph, classes, &kept, top, pick)?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn every_dominance_removal_has_a_witness_that_costs_no_more(
+            instance in generated(|draw| draw),
+            draw in any::<Draw>(),
+        ) {
+            let finite = finite_assignments(&instance);
+            for classes in DEE_WITHOUT_REDUCTIONS {
+                for every_pair in [false, true] {
+                    for top in tops(&finite) {
+                        let mut graph = WorkingGraph::with_observer(&instance, WorkerId::default(), Recorder::default());
+                        let initial = domains(&graph);
+                        let mut engine = Engine::new(&mut graph, classes);
+                        if every_pair {
+                            engine.check_every_pair();
+                        }
+                        if engine.run(&mut graph, Stop::AtFixpoint, top).is_ok()
+                            && decide_where(&mut graph, draw, |_, _| true).is_some()
+                        {
+                            // The check replays the decision as a removal.
+                            let _ = engine.run(&mut graph, Stop::AtFixpoint, top);
+                        }
+
+                        check_dominance_witnesses(&graph, &initial, &finite)?;
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn f64_dead_end_elimination_keeps_a_near_optimum_and_repeats(
+            instance in generated(|draw| draw as f64 / 10.0),
+        ) {
+            // In the caller's scale, as the solver's incumbent costs are.
+            let costs: Vec<(Assignment, f64)> = finite_assignments(&instance)
+                .into_iter()
+                .map(|priced| (priced.assignment.clone(), instance.total_cost(&priced.assignment)))
+                .collect();
+            let Some(optimum) = costs.iter().map(|&(_, cost)| cost).reduce(f64::min) else {
+                return Ok(());
+            };
+            let upper_bound = optimum.next_up().minus(instance.offset());
+            let top = f64::pruning_top(upper_bound, DEFAULT_EPSILON);
+            let near = optimum + DEFAULT_EPSILON * optimum.abs().max(1.0);
+            for classes in DEE {
+                let runs = [(); 2].map(|()| {
+                    let mut graph = WorkingGraph::new(&instance);
+                    let mut engine = Engine::new(&mut graph, classes);
+                    let result = engine.run(&mut graph, Stop::AtFixpoint, top);
+                    (graph, result)
+                });
+                prop_assert_eq!(&runs[0].0, &runs[1].0);
+                let (graph, result) = &runs[0];
+                prop_assert_eq!(*result, Ok(Propagated::Fixpoint));
+                prop_assert!(costs.iter().any(|(assignment, cost)| *cost <= near && is_within_domains(graph, assignment)));
             }
         }
     }

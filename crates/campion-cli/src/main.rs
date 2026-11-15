@@ -284,6 +284,9 @@ struct SolveArgs {
     /// branch and bound with dom/wdeg ordering and EDAC. The branch-and-bound
     /// solvers, of which `dfs-bab-wdeg-edac-alt` also propagates the root in
     /// the reverse DAC order, the `-rii` ones also run RII during search,
+    /// `dfs-bab-wdeg-edac-dee` adds restricted dead-end elimination and
+    /// `dfs-bab-wdeg-edac-dee-sns` soft neighbourhood substitutability at
+    /// the root, neither of which writes proofs,
     /// `hbfs-wdeg-edac` searches hybrid best-first and
     /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule, and brute force
     /// prove optimality, and the RN heuristics find a solution fast without
@@ -882,6 +885,8 @@ enum PbqpAlgorithm {
     HbfsWdegEdac,
     DfsBabWdegEdacLuby,
     DfsBabWdegEdacAlt,
+    DfsBabWdegEdacDee,
+    DfsBabWdegEdacDeeSns,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1253,6 +1258,9 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             PbqpAlgorithm::HbfsWdegEdac => Exact::<i64>::HBFS_WDEG_EDAC,
             PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY,
             PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT,
+            // The solve refuses these with its typed error.
+            PbqpAlgorithm::DfsBabWdegEdacDee => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE,
+            PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS,
             _ => Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -1279,6 +1287,12 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         }
         PbqpAlgorithm::DfsBabWdegEdacAlt => {
             solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT, instance, limits, json)
+        }
+        PbqpAlgorithm::DfsBabWdegEdacDee => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE, instance, limits, json)
+        }
+        PbqpAlgorithm::DfsBabWdegEdacDeeSns => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS, instance, limits, json)
         }
     }
 }

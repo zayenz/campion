@@ -1390,16 +1390,24 @@ fn sibling(path: &[Decision]) -> Vec<Decision> {
     sibling
 }
 
-/// Walks `before` on a state from a checkpoint of its root, forks it, and
-/// walks `after` on both, checking that each step gives the same result and
-/// leaves the same graph.
+/// Every elimination rule with EDAC and dead-end elimination, which keeps
+/// no hints for a fork.
+const DEE: Classes = Classes {
+    dead_end_elimination: true,
+    ..edac(ALL_RULES, 10_000)
+};
+
+/// Walks `before` on a state of `classes` from a checkpoint of its root,
+/// forks it, and walks `after` on both, checking that each step gives the
+/// same result and leaves the same graph.
 fn check_fork_behaves_as_its_parent<C: PruningTop>(
     instance: &Instance<C>,
+    classes: Classes,
     bounds: &[C],
     before: &[Step],
     after: &[Step],
 ) -> Result<(), TestCaseError> {
-    let mut parent = SearchState::new(instance, Settings::new(ALL_RULES), &[]);
+    let mut parent = SearchState::new(instance, Settings::new(classes), &[]);
     parent.propagate(bounds[0], Stop::AtFixpoint).unwrap();
     let mut checkpoints: Vec<Checkpoint> = parent.checkpoint().into_iter().collect();
     for step in before {
@@ -1475,7 +1483,9 @@ proptest! {
         after in steps(),
     ) {
         let bounds = upper_bounds(&finite_assignments(&instance));
-        check_fork_behaves_as_its_parent(&instance, &bounds, &before, &after)?;
+        for classes in [ALL_RULES, DEE] {
+            check_fork_behaves_as_its_parent(&instance, classes, &bounds, &before, &after)?;
+        }
     }
 
     #[test]
@@ -1484,7 +1494,9 @@ proptest! {
         before in steps(),
         after in steps(),
     ) {
-        check_fork_behaves_as_its_parent(&instance, &f64_bounds(&instance), &before, &after)?;
+        for classes in [ALL_RULES, DEE] {
+            check_fork_behaves_as_its_parent(&instance, classes, &f64_bounds(&instance), &before, &after)?;
+        }
     }
 
     #[test]

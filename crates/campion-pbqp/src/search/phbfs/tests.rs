@@ -28,6 +28,7 @@ fn setup() -> Setup {
         branching: Branching::Binary,
         settings: Settings::new(Classes::SEARCH),
         root_dac: RootDac::Once,
+        root_checks_every_pair: false,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     }

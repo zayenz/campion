@@ -30,7 +30,15 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         rii: false,
         rm: false,
         consistency: Consistency::AcStar,
+        dee: Dee::Off,
         strategy: super::Strategy::Dfs,
+    }
+}
+
+const fn with_dee(config: Config) -> Config {
+    Config {
+        dee: Dee::Restricted,
+        ..config
     }
 }
 
@@ -72,9 +80,11 @@ const fn with_luby(config: Config) -> Config {
 /// with a budget of one repair so that EAC falls back to FDAC during search,
 /// the named configurations, some of them with RII during search, HBFS in
 /// both branching modes, Luby restarts in both branching modes with a
-/// unit of one failure, so that small instances restart, and the alternating
-/// DAC root under DFS and HBFS.
-const CONFIGS: [Config; 32] = [
+/// unit of one failure, so that small instances restart, the alternating
+/// DAC root under DFS and HBFS, and dead-end elimination under AC*, FDAC and
+/// EDAC, with DFS and HBFS, with RII, and with the root's check of every
+/// pair.
+const CONFIGS: [Config; 38] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -107,6 +117,22 @@ const CONFIGS: [Config; 32] = [
     Config::DFS_BAB_WDEG_FDAC_ALT,
     Config::DFS_BAB_WDEG_EDAC_ALT,
     with_hbfs(Config::DFS_BAB_WDEG_EDAC_ALT),
+    Config::DFS_BAB_WDEG_EDAC_DEE,
+    Config::DFS_BAB_WDEG_EDAC_DEE_SNS,
+    with_dee(unseeded(Branching::DWay, Order::Rule(Selection::Llvm))),
+    with_dee(with_fdac(unseeded(Branching::Binary, Order::WeightedDegree))),
+    with_dee(Config::HBFS_WDEG_EDAC),
+    with_dee(Config::DFS_BAB_WDEG_EDAC_RII),
+];
+
+/// The configurations with dead-end elimination.
+const DEE: [Config; 6] = [
+    CONFIGS[32],
+    CONFIGS[33],
+    CONFIGS[34],
+    CONFIGS[35],
+    CONFIGS[36],
+    CONFIGS[37],
 ];
 
 /// The configurations searched by HBFS.
@@ -641,7 +667,7 @@ proptest! {
         let optimum = optimum(&instance);
         let configs = [CONFIGS[3], Config::DFS_BAB, CONFIGS[9], Config::DFS_BAB_WDEG];
         let directional = [CONFIGS[12], Config::DFS_BAB_FDAC, CONFIGS[15], Config::DFS_BAB_EDAC];
-        for config in configs.into_iter().chain(directional).chain(HBFS).chain(LUBY) {
+        for config in configs.into_iter().chain(directional).chain(HBFS).chain(LUBY).chain(DEE) {
             let nodes = solve_default(&instance, config).report.statistics.nodes;
             let mut limits = vec![1, nodes / 2, nodes.saturating_sub(1)];
             limits.retain(|&limit| (1..nodes).contains(&limit));
@@ -744,7 +770,10 @@ proptest! {
     #[test]
     fn root_certificate_checks(instance in instances(|draw| draw)) {
         let finite = finite_assignments(&instance);
-        for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[11], Config::DFS_BAB_FDAC, CONFIGS[14], CONFIGS[15], Config::DFS_BAB_EDAC, Config::HBFS_WDEG_EDAC, Config::DFS_BAB_WDEG_FDAC_ALT, Config::DFS_BAB_WDEG_EDAC_ALT, CONFIGS[31]] {
+        let certified = [Config::DFS_BAB, CONFIGS[4], CONFIGS[11], Config::DFS_BAB_FDAC, CONFIGS[14], CONFIGS[15], Config::DFS_BAB_EDAC, Config::HBFS_WDEG_EDAC, Config::DFS_BAB_WDEG_FDAC_ALT, Config::DFS_BAB_WDEG_EDAC_ALT, CONFIGS[31]];
+        // Dead-end elimination moves no cost and keeps an optimum, so the
+        // root's c₀ stays at most the optimum.
+        for config in certified.into_iter().chain([CONFIGS[32], CONFIGS[33], CONFIGS[34], CONFIGS[35], CONFIGS[36]]) {
             let certificate = solve_default(&instance, config).certificate;
             let certificate = certificate.expect("an i64 solve without RII or RM has a certificate");
             prop_assert_eq!(certificate.check(&instance), Ok(()));
@@ -780,7 +809,7 @@ proptest! {
     fn a_step_budget_keeps_claims_sound(instance in instances(|draw| draw), steps in 1..=4_u64) {
         let optimum = optimum(&instance);
         let configs = [CONFIGS[0], CONFIGS[4], Config::DFS_BAB, Config::DFS_BAB_RII, CONFIGS[9], Config::DFS_BAB_WDEG];
-        for config in configs.into_iter().chain(DIRECTIONAL).chain(HBFS) {
+        for config in configs.into_iter().chain(DIRECTIONAL).chain(HBFS).chain(DEE) {
             let (solved, _) = solve_recorded(&instance, config, Stop::AfterSteps(steps), &Inputs::default());
             let outcome = &solved.report.outcome;
             check_partial_claims(&instance, outcome, optimum)?;
@@ -1053,6 +1082,15 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::PHBFS_WDEG_EDAC.id(), Some("pbqp.phbfs_wdeg_edac"));
     assert_eq!(Config::DFS_BAB_WDEG_FDAC_ALT.id(), Some("pbqp.dfs_bab_wdeg_fdac_alt"));
     assert_eq!(Config::DFS_BAB_WDEG_EDAC_ALT.id(), Some("pbqp.dfs_bab_wdeg_edac_alt"));
+    assert_eq!(Config::DFS_BAB_WDEG_EDAC_DEE.id(), Some("pbqp.dfs_bab_wdeg_edac_dee"));
+    assert_eq!(
+        Config::DFS_BAB_WDEG_EDAC_DEE_SNS.id(),
+        Some("pbqp.dfs_bab_wdeg_edac_dee_sns")
+    );
+    assert_eq!(CONFIGS[34].id(), None);
+    for (config, id) in Config::NAMED {
+        assert_eq!(Config::from_id(id), Some(config));
+    }
     assert_eq!(CONFIGS[31].id(), None);
     assert_eq!(CONFIGS[27].id(), None);
     assert_eq!(CONFIGS[11].id(), None);
@@ -1145,6 +1183,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         branching: config.branching,
         settings: Settings::new(search_classes(config)),
         root_dac: root_dac(config.consistency),
+        root_checks_every_pair: false,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     };

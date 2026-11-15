@@ -827,6 +827,18 @@ fn parallel_search_is_refused_before_writing_even_on_one_thread() {
 }
 
 #[test]
+fn dead_end_elimination_is_refused_before_writing() {
+    for config in [Config::DFS_BAB_WDEG_EDAC_DEE, Config::DFS_BAB_WDEG_EDAC_DEE_SNS] {
+        let (mut opb, mut proof) = (Vec::new(), Vec::new());
+
+        let result = solve_exact(&two_nodes(), config, &Inputs::default(), &mut opb, &mut proof);
+
+        assert!(matches!(result, Err(ProofError::DeadEndElimination)), "{result:?}");
+        assert!(opb.is_empty() && proof.is_empty());
+    }
+}
+
+#[test]
 fn an_invalid_assumption_is_refused_before_writing() {
     let assumption = Decision::Assign {
         node: NodeId::new(5),

@@ -5,7 +5,8 @@
 //! [`Strategy::Hbfs`], by hybrid best-first search, which
 //! [`Strategy::ParallelHbfs`] runs on several threads. Each search node propagates hard ∞ constraints, the reductions
 //! R0, RE and RI, with RII if the configuration asks for it, and AC*, FDAC or
-//! EDAC, as [`Config::consistency`] selects, then
+//! EDAC, as [`Config::consistency`] selects, with dead-end elimination if
+//! [`Config::dee`] asks for it, then
 //! branches on the node that the [`Order`] picks, either on each option
 //! ([`Branching::DWay`]) or on assigning and then removing one option
 //! ([`Branching::Binary`]). The order is a stateless [`Selection`] rule, or
@@ -104,8 +105,9 @@
 //!   or `wdeg`, `consistency` is `ac`, `fdac`, `edac:BUDGET`, or `fdac_alt`
 //!   or `edac_alt:BUDGET` for the same with the alternating root passes of
 //!   [`RootDac::Alternating`], `branching` is `binary` or `dway`, `rii` and
-//!   `rm` are `on` or `off`, and `threads` is the smallest thread count, 1
-//!   if left out. For example,
+//!   `rm` are `on` or `off`, `dee` is `off`, `restricted` or `sns` for
+//!   [`Dee::RootSubstitutability`], and `threads` is the smallest thread
+//!   count, 1 if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
 //! - **Proofs.** Each worker prunes only with bounds read from the
 //!   incumbent, whose cost never rises. So a worker that exhausts its search,
@@ -134,7 +136,7 @@
 //! under [`Strategy::ParallelHbfs`].
 //!
 //! Proof mode logs one worker: [`proof::solve_exact`](crate::proof::solve_exact)
-//! refuses more than one thread, and parallel search.
+//! refuses more than one thread, parallel search, and dead-end elimination.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -390,6 +392,50 @@ pub enum RootDac {
     Alternating,
 }
 
+/// Whether and how propagation removes dominated options by dead-end
+/// elimination (DEE; de Givry, Prestwich & O'Sullivan 2013), after the soft
+/// arc consistency.
+///
+/// - **The test.** An option b of a node goes when another option a, its
+///   witness, is no worse in every completion whose cost with b stays below
+///   the upper bound: when a's unary cost plus, on each edge, the most that a
+///   costs more than b with an option of the neighbour that b can take below
+///   the bound, is at most b's unary cost. The same check also removes every
+///   other option whose unary cost is at least a's unary cost plus, on each
+///   edge, the most that a costs with any option of the neighbour. All of
+///   these costs are the reparametrised costs of the search node.
+/// - **What it keeps.** DEE moves no cost, so the lower bound and the
+///   certificate stay as they are. It keeps an optimal assignment but not
+///   every one, so the search still proves the optimum.
+/// - **When it runs.** At every search node, once hard propagation, the
+///   reductions and the soft arc consistency have reached their fixpoint, on
+///   the nodes whose options or costs changed and their neighbours.
+/// - **f64.** The comparisons are exact, with no tolerance. On f64 a removal
+///   can lose at most the rounding error of the reparametrised costs, within
+///   what an f64 result means (D2).
+/// - **Proofs.** [`proof::solve_exact`](crate::proof::solve_exact) refuses
+///   any configuration with DEE.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dee {
+    /// No dead-end elimination, toulbar2's DEE=0.
+    Off,
+    /// Restricted DEE (DEEr), toulbar2's DEE=1. Each check looks at one pair
+    /// of options of a node: a, the lowest option of least unary cost, and
+    /// b, the highest option of greatest unary cost. It tries a as b's
+    /// witness, then b as a's, and repeats on the new pair while either
+    /// removes an option. toulbar2 takes its EAC support value as a, so node
+    /// counts can differ from toulbar2's.
+    Restricted,
+    /// [`Restricted`](Self::Restricted) below the root, and at the root,
+    /// after the root reaches its fixpoint and any alternating DAC rounds,
+    /// one check of every node over every pair of its live options, in index
+    /// order: soft neighbourhood substitutability, toulbar2's DEE=2. toulbar2
+    /// repeats those checks until nothing changes; here each node gets them
+    /// once, and later checks of the root use the restricted pairs, which
+    /// bounds the cost of the root.
+    RootSubstitutability,
+}
+
 /// How the search explores the tree of search nodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strategy {
@@ -516,6 +562,8 @@ pub struct Config {
     pub rm: bool,
     /// The soft arc consistency that each search node enforces.
     pub consistency: Consistency,
+    /// Whether and how each search node removes dominated options.
+    pub dee: Dee,
     /// How the search explores the tree.
     pub strategy: Strategy,
 }
@@ -530,6 +578,7 @@ impl Config {
         rii: false,
         rm: false,
         consistency: Consistency::AcStar,
+        dee: Dee::Off,
         strategy: Strategy::Dfs,
     };
 
@@ -670,19 +719,40 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with restricted
+    /// dead-end elimination ([`Dee::Restricted`]):
+    /// `pbqp.dfs_bab_wdeg_edac_dee`. It is a benchmark id for measuring DEE,
+    /// not a registered algorithm.
+    pub const DFS_BAB_WDEG_EDAC_DEE: Self = Self {
+        dee: Dee::Restricted,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with soft
+    /// neighbourhood substitutability at the root and restricted dead-end
+    /// elimination below it ([`Dee::RootSubstitutability`]):
+    /// `pbqp.dfs_bab_wdeg_edac_dee_sns`. It is a benchmark id for measuring
+    /// DEE, not a registered algorithm.
+    pub const DFS_BAB_WDEG_EDAC_DEE_SNS: Self = Self {
+        dee: Dee::RootSubstitutability,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac` and
     /// `pbqp.dfs_bab_wdeg_edac_alt`; the others are benchmark ids.
     ///
     /// The benchmark ids follow
-    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_rii][_luby]`, each part naming a
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
     /// `hbfs` for [`Strategy::Hbfs`] or `phbfs` for
     /// [`Strategy::ParallelHbfs`], `ORDER` is `ratio`, `max_degree` or
     /// `wdeg`, `CONSISTENCY` is `fdac`, or `edac` with a budget of 10,000
     /// repairs, each with [`RootDac::Once`], or `fdac_alt` or `edac_alt` for
-    /// the same with [`RootDac::Alternating`], `_rii` turns on RII during
+    /// the same with [`RootDac::Alternating`], `_dee` turns on
+    /// [`Dee::Restricted`] and `_dee_sns` [`Dee::RootSubstitutability`],
+    /// `_rii` turns on RII during
     /// search, and `_luby` restarts on the Luby schedule with a unit of 100
     /// failures. Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
@@ -704,7 +774,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 16] = [
+    pub(crate) const NAMED: [(Self, &'static str); 18] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -721,6 +791,8 @@ impl Config {
         (Self::PHBFS_WDEG_EDAC, "pbqp.phbfs_wdeg_edac"),
         (Self::DFS_BAB_WDEG_FDAC_ALT, "pbqp.dfs_bab_wdeg_fdac_alt"),
         (Self::DFS_BAB_WDEG_EDAC_ALT, "pbqp.dfs_bab_wdeg_edac_alt"),
+        (Self::DFS_BAB_WDEG_EDAC_DEE, "pbqp.dfs_bab_wdeg_edac_dee"),
+        (Self::DFS_BAB_WDEG_EDAC_DEE_SNS, "pbqp.dfs_bab_wdeg_edac_dee_sns"),
     ];
 }
 
@@ -954,6 +1026,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         branching: config.branching,
         settings: Settings::new(search_classes(config)),
         root_dac: root_dac(config.consistency),
+        root_checks_every_pair: config.dee == Dee::RootSubstitutability,
         stop,
         worker,
     };
@@ -1074,6 +1147,7 @@ fn search_classes(config: Config) -> Classes {
         Consistency::Fdac { .. } => (true, None),
         Consistency::Edac { budget, .. } => (true, Some(budget)),
     };
+    classes.dead_end_elimination = config.dee != Dee::Off;
     classes
 }
 

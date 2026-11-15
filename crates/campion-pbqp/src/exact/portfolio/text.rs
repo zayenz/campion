@@ -11,7 +11,7 @@ use std::num::{NonZeroU64, NonZeroUsize};
 use std::str::FromStr;
 
 use super::{Portfolio, PortfolioError, Worker};
-use crate::exact::{Branching, Config, Consistency, Order, RootDac, Strategy};
+use crate::exact::{Branching, Config, Consistency, Dee, Order, RootDac, Strategy};
 use crate::heuristic::{self, Selection};
 
 /// Why a text is not a [`Portfolio`]. A worker's `index` is its position in
@@ -133,10 +133,11 @@ enum Setting {
     Branching,
     Rii,
     Rm,
+    Dee,
 }
 
 impl Setting {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Seed,
         Self::Strategy,
         Self::Order,
@@ -144,6 +145,7 @@ impl Setting {
         Self::Branching,
         Self::Rii,
         Self::Rm,
+        Self::Dee,
     ];
 
     fn name(self) -> &'static str {
@@ -155,6 +157,7 @@ impl Setting {
             Self::Branching => "branching",
             Self::Rii => "rii",
             Self::Rm => "rm",
+            Self::Dee => "dee",
         }
     }
 
@@ -207,6 +210,12 @@ impl Setting {
             .to_owned(),
             Self::Rii => switch(config.rii).to_owned(),
             Self::Rm => switch(config.rm).to_owned(),
+            Self::Dee => match config.dee {
+                Dee::Off => "off",
+                Dee::Restricted => "restricted",
+                Dee::RootSubstitutability => "sns",
+            }
+            .to_owned(),
         }
     }
 
@@ -281,6 +290,15 @@ impl Setting {
             },
             Self::Rm => Config {
                 rm: switch(value)?,
+                ..config
+            },
+            Self::Dee => Config {
+                dee: match value {
+                    "off" => Dee::Off,
+                    "restricted" => Dee::Restricted,
+                    "sns" => Dee::RootSubstitutability,
+                    _ => return None,
+                },
                 ..config
             },
         })

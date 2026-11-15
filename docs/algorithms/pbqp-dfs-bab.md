@@ -445,3 +445,76 @@ just bench benchmarks/pbqp-gap-edac-alt.toml > target/pbqp-gap-edac-alt.jsonl
 just bench benchmarks/pbqp-gap-fdac-alt.toml > target/pbqp-gap-fdac-alt.jsonl
 just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml benchmarks/pbqp-gap-fdac-alt.toml
 ```
+
+## Dead-end elimination
+
+`exact::Config::DFS_BAB_WDEG_EDAC_DEE` and `DFS_BAB_WDEG_EDAC_DEE_SNS`, with
+the ids `pbqp.dfs_bab_wdeg_edac_dee` and `pbqp.dfs_bab_wdeg_edac_dee_sns` in
+run records, are `pbqp.dfs_bab_wdeg_edac` with dead-end elimination
+(`exact::Dee`; de Givry, Prestwich & O'Sullivan 2013). It removes an option b
+of a node when another option a, its witness, is no worse in every completion
+that could still beat the upper bound. On the reparametrised costs, a check of
+a over b sums, over the node's edges, the most that a costs more than b with a
+partner option that b can take below the top. If that sum plus a's unary cost
+is at most b's unary cost, b goes, and so does every other option whose unary
+cost is at least the most a can cost with any completion. The comparisons are
+exact, with no tolerance. Dead-end elimination moves no cost, so the
+certificate of a bound is unchanged.
+
+`pbqp.dfs_bab_wdeg_edac_dee` checks each node's restricted pairs (DEEr, toulbar2's
+DEE=1): the lowest option of least unary cost against the highest option of
+greatest unary cost, both ways, repeated while a check removes an option. A
+node is checked again when it or a neighbour changes: it loses an option,
+cost moves between it and an edge, or an edge at it appears or goes. A rise
+of the lower bound or a fall of the top wakes nothing. It runs as the last
+propagation class, at the root and
+after every decision. `pbqp.dfs_bab_wdeg_edac_dee_sns` also checks every pair
+of every node once at the root, soft neighbourhood substitutability (toulbar2's
+DEE=2), and only restricted pairs afterwards. toulbar2 repeats its root pass
+until nothing changes; this one stops after one pass for each node. The text
+form reaches the setting on any configuration as `dee=off`, `dee=restricted`
+or `dee=sns`, for example `pbqp.dfs_bab_wdeg_edac_alt(dee=restricted)`.
+
+Dead-end elimination keeps an optimum but not every optimal assignment, and a
+removal does not survive a later decision that removes its witness. That is
+still complete: each region of the search keeps its own minimum. On `f64`
+costs a removal can lose at most the rounding error of the reparametrised
+costs. toulbar2 takes its EAC support value as the witness; Campion keeps none
+per node and takes the option of least unary cost, so node counts can differ
+from toulbar2's. Proof mode refuses both ids with
+`ProofError::DeadEndElimination`, because a dominance has no proof step yet.
+
+Measured on 15 November 2026 at the uncommitted change on c96043e, on the M1
+Max with the one-minute load between 600 and 700, so the times and PAR2 are
+pending a quiet machine. All three ids prove the same 42 of the 43 pairwise
+instances and the same 25 of the 30 compiler instances, with the same
+results. On the instances all three prove:
+
+| Track | Configuration | Nodes | Instructions retired |
+|---|---|---:|---:|
+| pairwise | `pbqp.dfs_bab_wdeg_edac` | 186,051 | 67.2 G |
+| pairwise | `pbqp.dfs_bab_wdeg_edac_dee` | 184,719 | 71.7 G |
+| pairwise | `pbqp.dfs_bab_wdeg_edac_dee_sns` | 181,388 | 68.3 G |
+| compiler | each of the three | 25 | 50.6 G |
+
+Dead-end elimination helps on the gap instances and grids, where it removes
+up to 59% of the nodes (cap131: 580, 314 and 240 nodes; 1.86, 1.50 and 0.84 G
+instructions). It costs up to 24% more instructions on the generated register
+allocation instances, which hold most of the pairwise nodes. The compiler
+instances that are proved are proved at the root, where it removes nothing
+that matters. On the five that none proves, 20,000 nodes each cost 2.6% more
+instructions with restricted pairs and 6.0% more with the root pass. The root
+bound rises on 5 of the 73 instances (uniform-40-1 from −4944 to −4787) and
+never falls.
+
+Its manifests list the same instances as `benchmarks/pbqp-gap.toml`,
+`pbqp-mid.toml` and `pbqp-compiler.toml`; `benchmarks/pbqp_study.py` derives
+those of `pbqp.dfs_bab_wdeg_edac_dee_sns`:
+
+```sh
+just bench benchmarks/pbqp-gap-dee.toml > target/pbqp-gap-dee.jsonl
+just bench benchmarks/pbqp-mid-dee.toml > target/pbqp-mid-dee.jsonl
+just bench benchmarks/pbqp-compiler-dee.toml > target/pbqp-compiler-dee.jsonl
+just pbqp-study run target/release/campion-bench target/pbqp-dee pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_edac_dee pbqp.dfs_bab_wdeg_edac_dee_sns
+just crosscheck-toulbar2 benchmarks/pbqp-gap-dee.toml benchmarks/pbqp-mid-dee.toml benchmarks/pbqp-compiler-dee.toml
+```

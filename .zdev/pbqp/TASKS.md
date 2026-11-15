@@ -4,8 +4,8 @@
 
 - Total: 115
 - Ready: 15
-- Blocked: 27
-- Done: 73
+- Blocked: 26
+- Done: 74
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -87,8 +87,8 @@
 | [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | blocked | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
 | [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | blocked | pbqp-076, pbqp-075 |
 | [pbqp-078](tasks/078-promote-the-chosen-primal-configurations.md) | Promote the chosen primal configurations | primal | blocked | pbqp-077 |
-| [pbqp-079](tasks/079-add-restricted-dee.md) | Add restricted DEE | search | ready | pbqp-053, pbqp-097 |
-| [pbqp-080](tasks/080-log-dominance-proofs-for-dee.md) | Log dominance proofs for DEE | search | blocked | pbqp-079 |
+| [pbqp-079](tasks/079-add-restricted-dee.md) | Add restricted DEE | search | done | pbqp-053, pbqp-097 |
+| [pbqp-080](tasks/080-log-dominance-proofs-for-dee.md) | Log dominance proofs for DEE | search | ready | pbqp-079 |
 | [pbqp-081](tasks/081-add-vac-at-the-root-on-a-scaled-instance.md) | Add VACε at the root on a scaled instance | search | ready | pbqp-053 |
 | [pbqp-082](tasks/082-extend-vac-reversibly-to-a-depth-limit.md) | Extend VACε reversibly to a depth limit | search | blocked | pbqp-081 |
 | [pbqp-083](tasks/083-log-proofs-for-vac.md) | Log proofs for VACε | search | blocked | pbqp-082 |

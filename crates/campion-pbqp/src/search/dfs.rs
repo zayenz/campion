@@ -65,6 +65,11 @@ pub(crate) struct Setup {
     /// How the root enforces DAC, which [`RootDac::Alternating`] allows only
     /// when `settings` run directional projection.
     pub(crate) root_dac: RootDac,
+    /// Whether the root, once stable, checks every node over every pair of
+    /// its live options for dead-end elimination
+    /// ([`Dee::RootSubstitutability`](crate::exact::Dee::RootSubstitutability)),
+    /// which `settings` must run.
+    pub(crate) root_checks_every_pair: bool,
     /// When propagation at a search node below the root stops. The root
     /// always propagates to its fixpoint.
     pub(crate) stop: Stop,
@@ -441,8 +446,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Propagates the root to its fixpoint, pruning with `upper_bound`, at
-    /// least the incumbent's bound, with the alternating DAC passes if the
-    /// setup asks for them, and checkpoints it. Returns the root, or `None`
+    /// least the incumbent's bound, with the alternating DAC passes and then
+    /// the check of every pair of options if the setup asks for them, and
+    /// checkpoints it. Returns the root, or `None`
     /// if a limit or the observer stopped the search first.
     ///
     /// Searches that propagate their roots under the same bound reach the
@@ -460,6 +466,13 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .expect("a new state takes any bound");
         if outcome == Outcome::Stable && self.setup.root_dac == RootDac::Alternating {
             outcome = self.alternate_dac_orders(upper_bound);
+        }
+        if outcome == Outcome::Stable && self.setup.root_checks_every_pair {
+            self.state.check_every_pair();
+            outcome = self
+                .state
+                .propagate(upper_bound, Stop::AtFixpoint)
+                .expect("the root's cutoff is `upper_bound`");
         }
         let outcome = match outcome {
             Outcome::Stable => RootOutcome::Stable,

@@ -368,6 +368,28 @@ fn the_default_portfolio_prints_its_workers() {
 }
 
 #[test]
+fn the_dee_setting_reaches_dead_end_elimination_on_any_configuration() {
+    let text = "pbqp.dfs_bab_wdeg_edac_alt(dee=restricted), pbqp.dfs_bab_wdeg_edac(dee=sns)";
+    let portfolio: Portfolio = text.parse().unwrap();
+
+    let configs: Vec<Config> = portfolio.workers().iter().map(|worker| worker.config).collect();
+    assert_eq!(
+        configs,
+        [
+            Config {
+                dee: Dee::Restricted,
+                ..Config::DFS_BAB_WDEG_EDAC_ALT
+            },
+            Config::DFS_BAB_WDEG_EDAC_DEE_SNS
+        ]
+    );
+    assert_eq!(
+        portfolio.to_string(),
+        "pbqp.dfs_bab_wdeg_edac_alt(dee=restricted), pbqp.dfs_bab_wdeg_edac_dee_sns"
+    );
+}
+
+#[test]
 fn a_thread_count_selects_workers_in_order() {
     let portfolio: Portfolio = "pbqp.dfs_bab(threads=3), pbqp.dfs_bab_rii, pbqp.dfs_bab_wdeg(threads=2), \
                                 pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac"
@@ -415,6 +437,14 @@ fn invalid_portfolios_are_refused() {
                 index: 0,
                 key: "strategy",
                 value: "luby:0".to_owned(),
+            },
+        ),
+        (
+            "pbqp.dfs_bab(dee=on)",
+            ParsePortfolioError::InvalidValue {
+                index: 0,
+                key: "dee",
+                value: "on".to_owned(),
             },
         ),
         (
@@ -499,12 +529,13 @@ fn workers() -> impl Strategy<Value = Worker> {
         (any::<u64>(), roots()).prop_map(|(budget, root)| Consistency::Edac { budget, root }),
     ];
     let branchings = prop_oneof![Just(Branching::Binary), Just(Branching::DWay)];
+    let dees = prop_oneof![Just(Dee::Off), Just(Dee::Restricted), Just(Dee::RootSubstitutability)];
     (
         (seeds, strategies, orders, consistencies),
-        (branchings, any::<bool>(), any::<bool>(), 1..=8_usize),
+        (branchings, any::<bool>(), any::<bool>(), dees, 1..=8_usize),
     )
         .prop_map(
-            |((seed, strategy, order, consistency), (branching, rii, rm, count))| Worker {
+            |((seed, strategy, order, consistency), (branching, rii, rm, dee, count))| Worker {
                 config: Config {
                     branching,
                     order,
@@ -512,6 +543,7 @@ fn workers() -> impl Strategy<Value = Worker> {
                     rii,
                     rm,
                     consistency,
+                    dee,
                     strategy,
                 },
                 threads: threads(count),
