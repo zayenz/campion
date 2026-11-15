@@ -2,8 +2,8 @@
 
 # Tasks: pbqp
 
-- Total: 118
-- Ready: 15
+- Total: 119
+- Ready: 16
 - Blocked: 26
 - Done: 77
 
@@ -127,3 +127,4 @@
 | [pbqp-116](tasks/116-pass-on-solutions-that-parallel-hbfs-workers-sent-before-a-l.md) | Pass on solutions that parallel HBFS workers sent before a limit | search | done | — |
 | [pbqp-117](tasks/117-cut-the-per-node-cost-of-full-support-repairs-and-ac-least-c.md) | Cut the per-node cost of full-support repairs and AC* least costs | perf | done | — |
 | [pbqp-118](tasks/118-give-reparametrised-lines-their-orientation-as-a-type.md) | Give reparametrised lines their orientation as a type | perf | done | pbqp-117 |
+| [pbqp-119](tasks/119-check-minus-sum-s-finite-subtrahends-only-in-debug-builds.md) | Check minus_sum's finite subtrahends only in debug builds | perf | ready | pbqp-118 |
