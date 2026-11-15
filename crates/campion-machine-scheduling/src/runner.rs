@@ -24,15 +24,21 @@
 //! [`BruteForce`] honours [`Limits`] and counts each complete schedule it
 //! tries as a node. A preemptive instance, and one with too many schedules to
 //! enumerate, are errors, which the runner reports as failed solves.
+//!
+//! [`Smith`] and [`Edd`] ignore [`Limits`], visit no nodes and always prove
+//! their schedule optimal. An instance outside a rule's class is a
+//! [`ClassError`], which the runner reports as a failed solve.
 
 use std::collections::BTreeMap;
+use std::fmt::{self, Display, Formatter};
+use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution};
+use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::machine;
-use crate::{Instance, Schedule, brute_force};
+use crate::{ClassError, Instance, Schedule, Sequence, brute_force, edd, smith};
 
 /// Runs [`brute_force::solve`] on native machine-scheduling files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -44,11 +50,7 @@ impl Adapter for BruteForce {
     type Assignment = Vec<Placement>;
 
     fn solver(&self) -> SolverInfo {
-        SolverInfo {
-            id: "machine.brute_force".to_owned(),
-            configuration: BTreeMap::new(),
-            seed: None,
-        }
+        solver_info("machine.brute_force")
     }
 
     fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
@@ -68,6 +70,58 @@ impl Adapter for BruteForce {
     }
 }
 
+/// Runs [`smith::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Smith;
+
+impl Adapter for Smith {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.smith")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        Ok(optimal_report(smith::solve, instance)?)
+    }
+}
+
+/// Runs [`edd::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Edd;
+
+impl Adapter for Edd {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.edd")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        Ok(optimal_report(edd::solve, instance)?)
+    }
+}
+
 /// Where and when a job of a non-preemptive schedule runs, in a run record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Placement {
@@ -77,19 +131,56 @@ pub struct Placement {
     pub start: i64,
 }
 
+/// Shows the placement as `start@machine`, for example `4@0`.
+impl Display for Placement {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}@{}", self.start, self.machine)
+    }
+}
+
+/// Describes the solver `id`, which has no configuration or seed.
+fn solver_info(id: &str) -> SolverInfo {
+    SolverInfo {
+        id: id.to_owned(),
+        configuration: BTreeMap::new(),
+        seed: None,
+    }
+}
+
+/// Runs a sequencing rule, which proves its schedule optimal, and times it.
+fn optimal_report(
+    rule: fn(&Instance) -> Result<Sequence, ClassError>,
+    instance: &Instance,
+) -> Result<Report<i64, Vec<Placement>>, ClassError> {
+    let start = Instant::now();
+    let sequence = rule(instance)?;
+    let solution = Solution::new(placements(&sequence.schedule), sequence.value).expect("the cost is finite");
+    Ok(Report {
+        outcome: Outcome::Optimal(solution),
+        statistics: Statistics {
+            nodes: 0,
+            elapsed: start.elapsed(),
+        },
+    })
+}
+
+/// Returns the placements of a schedule that has one piece per job, in job
+/// order.
+fn placements(schedule: &Schedule) -> Vec<Placement> {
+    schedule
+        .iter()
+        .map(|piece| Placement {
+            machine: piece.machine.index(),
+            start: piece.start,
+        })
+        .collect()
+}
+
 /// Replaces the schedule of the outcome's solution, which has one piece per
 /// job in job order, by its placements.
 fn placements_outcome(outcome: Outcome<i64, Schedule>) -> Outcome<i64, Vec<Placement>> {
     let with_placements = |solution: Solution<i64, Schedule>| {
-        let placements = solution
-            .assignment()
-            .iter()
-            .map(|piece| Placement {
-                machine: piece.machine.index(),
-                start: piece.start,
-            })
-            .collect();
-        Solution::new(placements, solution.cost()).expect("the cost was finite already")
+        Solution::new(placements(solution.assignment()), solution.cost()).expect("the cost was finite already")
     };
     match outcome {
         Outcome::Optimal(solution) => Outcome::Optimal(with_placements(solution)),

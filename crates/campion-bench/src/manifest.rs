@@ -40,7 +40,8 @@
 //! - `name` is the file name in the cache, with its format and compression
 //!   suffixes, because those tell the runner how to open the file. A generated
 //!   PBQP entry uses `.pbqp`, a generated graph entry `.dimacs`, a generated
-//!   stable matching entry `.stable` and a generated clustering entry `.points`.
+//!   stable matching entry `.stable`, a generated clustering entry `.points` and a
+//!   generated machine-scheduling entry `.machine`.
 //! - `sha256` covers the file as it was fetched or generated, before any
 //!   decompression, so it is checked before anything reads the file and it
 //!   matches what an upstream publishes. A record's `instance.sha256` covers the
@@ -59,7 +60,8 @@
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
 //! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min`, Campion's `p ratio`, Campion's native
-//! project format, Campion's stable matching format or the clustering points format. A
+//! project format, Campion's native machine-scheduling format, Campion's stable matching
+//! format or the clustering points format. A
 //! change to either must update the manifests and their known values in the same
 //! commit, and makes earlier results incomparable.
 
@@ -82,6 +84,11 @@ use campion_graph::generators::{
     series_parallel,
 };
 use campion_graph::{Digraph, Graph, NodeId};
+use campion_machine_scheduling::formats::machine;
+use campion_machine_scheduling::generators::{
+    self as machine_generators, Environment, Parameters as MachineParameters,
+};
+use campion_machine_scheduling::{Instance as MachineInstance, Objective as MachineObjective};
 use campion_path_search::formats::{self as path_formats, TimedDigraph};
 use campion_path_search::min_ratio_cycle;
 use campion_pbqp::Instance;
@@ -235,6 +242,9 @@ pub enum Source {
     /// The output of [`generators::maximum_lags`], a feasible project of minimum and
     /// maximum lags without resources.
     MaximumLags(GeneratedMaximumLags),
+    /// The output of [`machine_generators::generate`] on one
+    /// machine, without release dates or precedences.
+    SingleMachine(GeneratedSingleMachine),
     /// The output of [`UniformTwoSided::generate`].
     UniformTwoSided(GeneratedUniformTwoSided),
     /// The output of [`UniformRoommates::generate`].
@@ -984,6 +994,62 @@ impl GeneratedMaximumLags {
     }
 }
 
+/// The seed and parameters of a single-machine instance from
+/// [`machine_generators::generate`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedSingleMachine {
+    seed: u64,
+    jobs: usize,
+    objective: SingleMachineObjective,
+    max_processing_time: u32,
+    #[serde(default)]
+    max_due_date: Option<u32>,
+    #[serde(default)]
+    max_weight: Option<u32>,
+}
+
+/// The objective of a [`GeneratedSingleMachine`] instance, named as in the native
+/// machine-scheduling format.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub enum SingleMachineObjective {
+    #[serde(rename = "lmax")]
+    MaxLateness,
+    #[serde(rename = "sum-wc")]
+    WeightedCompletion,
+}
+
+impl GeneratedSingleMachine {
+    /// Generates the instance and returns its native file, or the reason the parameters
+    /// give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let instance = self.instance()?;
+        let mut file = Vec::new();
+        machine::write(&instance, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn instance(&self) -> Result<MachineInstance, String> {
+        let objective = match self.objective {
+            SingleMachineObjective::MaxLateness => MachineObjective::MaxLateness,
+            SingleMachineObjective::WeightedCompletion => MachineObjective::WeightedCompletion,
+        };
+        let parameters = MachineParameters {
+            jobs: self.jobs,
+            environment: Environment::Single,
+            objective,
+            max_processing_time: self.max_processing_time,
+            max_release_date: None,
+            max_due_date: self.max_due_date,
+            max_weight: self.max_weight,
+            max_steps: None,
+            precedence_percent: 0,
+            preemptive: false,
+        };
+        machine_generators::generate(&parameters, self.seed).map_err(|error| error.to_string())
+    }
+}
+
 /// The seed and parameters of a [`UniformTwoSided`] instance.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1154,6 +1220,8 @@ mod tests {
         ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, directed_bfs, scc,
         tree_decomposition, triangles, truss,
     };
+    use campion_machine_scheduling::runner::{Edd, Placement, Smith};
+    use campion_machine_scheduling::{ClassError, Sequence, edd, smith};
     use campion_network::brute_force::DistanceMatrix;
     use campion_network::diameter;
     use campion_network::runner::Ifub;
@@ -2053,6 +2121,54 @@ mod tests {
                 "{}",
                 entry.name
             );
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_smith_manifest_holds_checked_results() {
+        assert_machine_manifest_checks("machine-smith", Smith, smith::solve);
+    }
+
+    #[test]
+    fn the_edd_manifest_holds_checked_results() {
+        assert_machine_manifest_checks("machine-edd", Edd, edd::solve);
+    }
+
+    /// Runs `adapter` on each entry of the machine-scheduling manifest `name`, solves
+    /// each instance again with `rule`, checks the schedule and compares it with the run
+    /// record.
+    fn assert_machine_manifest_checks<A>(
+        name: &str,
+        adapter: A,
+        rule: fn(&MachineInstance) -> Result<Sequence, ClassError>,
+    ) where
+        A: Adapter<Assignment = Vec<Placement>>,
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let Source::SingleMachine(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let sequence = rule(&instance).unwrap();
+            let checked = Solution::new(sequence.schedule.clone(), sequence.value).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(sequence.value), "{}", entry.name);
+            let starts: Vec<i64> = solution.certificate.iter().map(|placement| placement.start).collect();
+            let expected: Vec<i64> = sequence.schedule.iter().map(|piece| piece.start).collect();
+            assert_eq!(starts, expected, "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
     }

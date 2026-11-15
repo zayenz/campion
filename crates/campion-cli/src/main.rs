@@ -29,6 +29,7 @@ use campion_graph::runner::{
     Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
+use campion_machine_scheduling::runner::{BruteForce as MachineBruteForce, Edd, Smith};
 use campion_network::runner::Ifub;
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
@@ -101,6 +102,11 @@ enum Family {
     Project {
         #[command(subcommand)]
         command: ProjectCommand,
+    },
+    /// Single- and parallel-machine scheduling
+    Machine {
+        #[command(subcommand)]
+        command: MachineCommand,
     },
     /// Stable matching under preferences
     StableMatching {
@@ -265,6 +271,14 @@ enum ProjectCommand {
     /// project infeasible
     #[command(after_help = EXIT_CODES)]
     Stn(StnArgs),
+}
+
+#[derive(Subcommand)]
+enum MachineCommand {
+    /// Solve the instance's problem with the chosen algorithm. Each rule refuses an
+    /// instance outside the α|β|γ class it solves
+    #[command(after_help = EXIT_CODES)]
+    Solve(MachineSolveArgs),
 }
 
 #[derive(Subcommand)]
@@ -739,6 +753,29 @@ struct CpmArgs {
 }
 
 #[derive(Args)]
+struct MachineSolveArgs {
+    /// The native machine-scheduling file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The algorithm to run. Smith's rule solves 1||sum wjCj and the EDD rule 1||Lmax.
+    /// Brute force tries every job order and machine assignment of a non-preemptive
+    /// instance of any class, so it takes small instances only
+    #[arg(long, value_enum)]
+    algorithm: MachineAlgorithm,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum MachineAlgorithm {
+    Smith,
+    Edd,
+    BruteForce,
+}
+
+#[derive(Args)]
 struct StnArgs {
     /// The native project file, or an RCPSP/max file in the ProGen/max layout if it ends in
     /// `.sch`. Either may be compressed as `.gz`, `.xz` or `.zst`
@@ -1124,6 +1161,13 @@ fn main() -> ExitCode {
             &args.instance,
             args.json,
         ),
+        Family::Machine {
+            command: MachineCommand::Solve(args),
+        } => match args.algorithm {
+            MachineAlgorithm::Smith => solve(&Smith, &args.instance, args.json),
+            MachineAlgorithm::Edd => solve(&Edd, &args.instance, args.json),
+            MachineAlgorithm::BruteForce => solve(&MachineBruteForce, &args.instance, args.json),
+        },
         Family::StableMatching {
             command: StableMatchingCommand::TwoSided(args),
         } => solve(&GaleShapley, &args.instance, args.json),

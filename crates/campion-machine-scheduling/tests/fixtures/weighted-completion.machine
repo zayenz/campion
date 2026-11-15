@@ -1,0 +1,11 @@
+# Four jobs on one machine, minimising the weighted completion. Smith's rule
+# runs job 2 (ratio 3), then jobs 0, 1 and 3 (ratio 1/2) in id order, which
+# complete at 1, 5, 7 and 13 for a cost of 3·1 + 2·5 + 1·7 + 3·13 = 59.
+machine-scheduling 4 0 0 0
+machines single
+objective sum-wc
+preemption no
+job 0 0 2 4
+job 1 0 1 2
+job 2 0 3 1
+job 3 0 3 6

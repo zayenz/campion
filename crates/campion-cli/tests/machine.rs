@@ -1,0 +1,78 @@
+//! Runs `campion machine solve` on native machine-scheduling files.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+const ERROR_EXIT: i32 = 1;
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../campion-machine-scheduling/tests/fixtures/{name}"))
+}
+
+fn solve(instance: &Path, algorithm: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["machine", "solve"])
+        .arg(instance)
+        .args(["--algorithm", algorithm])
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+fn text(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn smith_prints_the_weighted_completion_and_the_placements() {
+    let output = solve(&fixture("weighted-completion.machine"), "smith", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 59\nassignment: 1@0 5@0 0@0 7@0\n"
+    );
+}
+
+#[test]
+fn edd_prints_the_run_record_as_json() {
+    let output = solve(&fixture("lateness.machine"), "edd", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "machine.edd");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 1);
+    assert_eq!(
+        record["solution"]["certificate"],
+        json!([
+            { "machine": 0, "start": 2 },
+            { "machine": 0, "start": 0 },
+            { "machine": 0, "start": 5 },
+        ])
+    );
+}
+
+#[test]
+fn brute_force_agrees_with_edd() {
+    let output = solve(&fixture("lateness.machine"), "brute-force", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 1\nassignment: 2@0 0@0 5@0\n"
+    );
+}
+
+#[test]
+fn an_instance_outside_the_class_is_an_error_that_names_the_reason() {
+    let output = solve(&fixture("tardiness.machine"), "edd", &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+    assert!(error.contains("the rule minimises MaxLateness"), "{error}");
+}

@@ -387,3 +387,17 @@ family = "machine-scheduling"
 module = "campion_machine_scheduling::brute_force"
 maturity = "experimental"
 source = "Exhaustive enumeration of job orders and machine assignments, each scheduled semi-actively, written for Campion from the problem definition"
+
+[[algorithm]]
+id = "machine.smith"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::smith"
+maturity = "experimental"
+source = "Smith, Various optimizers for single-stage production, Naval Research Logistics Quarterly 3, 1956: the weighted shortest processing time rule for 1||sum wjCj"
+
+[[algorithm]]
+id = "machine.edd"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::edd"
+maturity = "experimental"
+source = "Jackson, Scheduling a production line to minimize maximum tardiness, Research Report 43, Management Science Research Project, UCLA, 1955: the earliest due date rule for 1||Lmax"

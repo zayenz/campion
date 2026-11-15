@@ -29,7 +29,7 @@ use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 
-use crate::model::{Instance, JobId, MachineId, Objective, Piece, Schedule};
+use crate::model::{Instance, JobId, MachineId, Piece, Schedule};
 
 /// The most schedules [`solve`] agrees to enumerate, counted as n!·mⁿ for n
 /// jobs on m machines. At this size a solve takes seconds.
@@ -235,48 +235,12 @@ impl<'a> Search<'a> {
             return ControlFlow::Break(());
         }
         self.statistics.nodes += 1;
-        let cost = objective_value(self.instance, &self.completions);
+        let cost = self.instance.objective_value(&self.completions);
         if self.best.as_ref().is_none_or(|best| cost < best.cost()) {
             let mut schedule = self.pieces.clone();
             schedule.sort_unstable_by_key(|piece| piece.job);
             self.best = Some(Solution::new(schedule, cost).expect("the builder keeps every objective value finite"));
         }
         ControlFlow::Continue(())
-    }
-}
-
-/// Computes the objective from the completion of every job, or 0 without
-/// jobs. It shares no code with the checker, which recomputes it on its own.
-///
-/// The builder keeps the objective of every schedule that completes by its
-/// horizon below `i64::MAX` without overflow, and semi-active schedules do.
-fn objective_value(instance: &Instance, completions: &[i64]) -> i64 {
-    let jobs = (0..instance.job_count()).map(JobId::new);
-    let completion = |job: JobId| completions[job.index()];
-    let lateness = |job: JobId| {
-        let due_date = instance
-            .due_date(job)
-            .expect("the builder requires due dates for this objective");
-        completion(job) - due_date
-    };
-    let is_late = |job: &JobId| lateness(*job) > 0;
-    match instance.objective() {
-        Objective::Makespan => jobs.map(completion).max().unwrap_or(0),
-        Objective::MaxLateness => jobs.map(lateness).max().unwrap_or(0),
-        Objective::WeightedCompletion => jobs.map(|job| instance.weight(job) * completion(job)).sum(),
-        Objective::LateJobs => jobs.filter(is_late).count() as i64,
-        Objective::WeightedLateJobs => jobs.filter(is_late).map(|job| instance.weight(job)).sum(),
-        Objective::WeightedTardiness => jobs.map(|job| instance.weight(job) * lateness(job).max(0)).sum(),
-        Objective::MaxCost => jobs
-            .map(|job| {
-                let cost_function = instance
-                    .cost_function(job)
-                    .expect("the builder requires a due date or step table for the maximum cost");
-                cost_function
-                    .at(completion(job))
-                    .expect("the builder keeps every cost within the horizon in range")
-            })
-            .max()
-            .unwrap_or(0),
     }
 }

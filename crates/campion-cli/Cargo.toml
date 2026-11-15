@@ -20,6 +20,7 @@ campion-clustering = { path = "../campion-clustering", features = ["runner"] }
 campion-core = { path = "../campion-core" }
 campion-flow = { path = "../campion-flow", features = ["runner"] }
 campion-graph = { path = "../campion-graph", features = ["runner"] }
+campion-machine-scheduling = { path = "../campion-machine-scheduling", features = ["runner"] }
 campion-network = { path = "../campion-network", features = ["runner"] }
 campion-path-search = { path = "../campion-path-search", features = ["runner"] }
 campion-pbqp = { path = "../campion-pbqp", features = ["proof", "runner"] }

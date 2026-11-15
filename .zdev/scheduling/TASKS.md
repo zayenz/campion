@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 47
-- Ready: 6
-- Blocked: 33
-- Done: 8
+- Ready: 12
+- Blocked: 26
+- Done: 9
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -26,16 +26,16 @@
 | [scheduling-015](tasks/015-add-campion-machine-scheduling-with-its-model-checker-and-ge.md) | Add campion-machine-scheduling with its model, checker and generator | done | — |
 | [scheduling-016](tasks/016-read-and-write-the-native-machine-scheduling-format-through.md) | Read and write the native machine-scheduling format through Iris | done | scheduling-015 |
 | [scheduling-017](tasks/017-add-the-brute-force-oracle-for-machine-scheduling.md) | Add the brute-force oracle for machine scheduling | done | scheduling-016 |
-| [scheduling-018](tasks/018-add-smith-s-rule-and-edd-with-the-machine-command.md) | Add Smith's rule and EDD with the machine command | ready | scheduling-017 |
-| [scheduling-019](tasks/019-minimise-late-jobs-with-moore-hodgson-and-the-lawler-moore-p.md) | Minimise late jobs with Moore-Hodgson and the Lawler-Moore program | blocked | scheduling-018 |
-| [scheduling-020](tasks/020-add-lawler-s-algorithm-for-1-prec-fmax.md) | Add Lawler's algorithm for 1\|prec\|fmax | blocked | scheduling-018 |
-| [scheduling-021](tasks/021-add-mcnaughton-list-scheduling-lpt-and-spt-for-identical-mac.md) | Add McNaughton, list scheduling, LPT and SPT for identical machines | blocked | scheduling-018 |
-| [scheduling-022](tasks/022-solve-r-cj-as-an-assignment.md) | Solve R‖ΣCj as an assignment | blocked | scheduling-018 |
-| [scheduling-023](tasks/023-add-fixed-intervals-with-activity-selection-and-weighted-int.md) | Add fixed intervals with activity selection and weighted interval scheduling | blocked | scheduling-018 |
+| [scheduling-018](tasks/018-add-smith-s-rule-and-edd-with-the-machine-command.md) | Add Smith's rule and EDD with the machine command | done | scheduling-017 |
+| [scheduling-019](tasks/019-minimise-late-jobs-with-moore-hodgson-and-the-lawler-moore-p.md) | Minimise late jobs with Moore-Hodgson and the Lawler-Moore program | ready | scheduling-018 |
+| [scheduling-020](tasks/020-add-lawler-s-algorithm-for-1-prec-fmax.md) | Add Lawler's algorithm for 1\|prec\|fmax | ready | scheduling-018 |
+| [scheduling-021](tasks/021-add-mcnaughton-list-scheduling-lpt-and-spt-for-identical-mac.md) | Add McNaughton, list scheduling, LPT and SPT for identical machines | ready | scheduling-018 |
+| [scheduling-022](tasks/022-solve-r-cj-as-an-assignment.md) | Solve R‖ΣCj as an assignment | ready | scheduling-018 |
+| [scheduling-023](tasks/023-add-fixed-intervals-with-activity-selection-and-weighted-int.md) | Add fixed intervals with activity selection and weighted interval scheduling | ready | scheduling-018 |
 | [scheduling-024](tasks/024-add-interval-partitioning-with-a-maximum-depth-witness.md) | Add interval partitioning with a maximum-depth witness | blocked | scheduling-023 |
-| [scheduling-025](tasks/025-add-jackson-s-preemptive-schedule-as-an-embeddable-workspace.md) | Add Jackson's preemptive schedule as an embeddable workspace | blocked | scheduling-018 |
+| [scheduling-025](tasks/025-add-jackson-s-preemptive-schedule-as-an-embeddable-workspace.md) | Add Jackson's preemptive schedule as an embeddable workspace | ready | scheduling-018 |
 | [scheduling-026](tasks/026-add-carlier-s-branch-and-bound-for-1-rj-lmax.md) | Add Carlier's branch and bound for 1\|rj\|Lmax | blocked | scheduling-025 |
-| [scheduling-027](tasks/027-add-the-subset-dynamic-program-for-1-wjtj.md) | Add the subset dynamic program for 1‖ΣwjTj | blocked | scheduling-018 |
+| [scheduling-027](tasks/027-add-the-subset-dynamic-program-for-1-wjtj.md) | Add the subset dynamic program for 1‖ΣwjTj | ready | scheduling-018 |
 | [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview | blocked | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026, scheduling-027 |
 | [scheduling-029](tasks/029-reach-machine-scheduling-from-python.md) | Reach machine scheduling from Python | blocked | scheduling-028 |
 | [scheduling-030](tasks/030-reach-machine-scheduling-from-c.md) | Reach machine scheduling from C++ | blocked | scheduling-028 |

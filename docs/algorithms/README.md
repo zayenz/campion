@@ -63,6 +63,11 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [The critical path method](project-cpm.md)
 - [Simple temporal networks](project-stn.md)
 
+## Machine scheduling
+
+- [Jackson's EDD rule](machine-edd.md)
+- [Smith's rule](machine-smith.md)
+
 ## Stable matching
 
 - [Gale-Shapley](stable-matching-gale-shapley.md)

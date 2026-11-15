@@ -55,6 +55,12 @@
 //! [`brute_force`] holds the oracle that tests compare the exact algorithms
 //! with on small instances.
 //!
+//! The single-machine sequencing rules return a [`Sequence`], or a
+//! [`ClassError`] for an instance outside their class:
+//!
+//! - [`smith`], Smith's rule for 1‖ΣwjCj;
+//! - [`edd`], Jackson's earliest due date rule for 1‖Lmax.
+//!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native machine-scheduling format. The `generators` feature
 //! adds the `generators` module of seeded instance generators, and the
@@ -63,6 +69,7 @@
 pub mod brute_force;
 mod builder;
 mod check;
+pub mod edd;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]
@@ -70,7 +77,10 @@ pub mod generators;
 mod model;
 #[cfg(feature = "runner")]
 pub mod runner;
+mod sequence;
+pub mod smith;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::Violation;
 pub use model::{CostFunction, Instance, JobId, MachineId, Machines, Objective, Piece, Precedence, Schedule, Step};
+pub use sequence::{ClassError, Sequence};

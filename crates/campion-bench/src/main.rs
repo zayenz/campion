@@ -30,6 +30,7 @@ use campion_graph::runner::{
     HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
     Tarjan, WangCheng, WeightedBlossom,
 };
+use campion_machine_scheduling::runner::{Edd, Smith};
 use campion_network::runner::Ifub;
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
@@ -167,6 +168,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "flow.chinese_postman" => run_fixed(ChinesePostman, &manifest, &cache, out),
         "project.cpm" => run_fixed(Cpm, &manifest, &cache, out),
         "project.stn" => run_fixed(Stn::default(), &manifest, &cache, out),
+        "machine.smith" => run_fixed(Smith, &manifest, &cache, out),
+        "machine.edd" => run_fixed(Edd, &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
         "stable.optimal" => run_fixed(Optimal::default(), &manifest, &cache, out),

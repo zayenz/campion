@@ -1,10 +1,11 @@
-//! Runs the brute-force adapter on native machine-scheduling files.
+//! Runs the brute-force, Smith and EDD adapters on native machine-scheduling files.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_machine_scheduling::brute_force::BruteForceError;
-use campion_machine_scheduling::runner::{BruteForce, Placement};
+use campion_machine_scheduling::runner::{BruteForce, Edd, Placement, Smith};
+use campion_machine_scheduling::{ClassError, Objective};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -52,5 +53,53 @@ fn reports_a_preemptive_instance_as_an_error() {
     assert_eq!(
         source.downcast_ref::<BruteForceError>(),
         Some(&BruteForceError::PreemptionAllowed)
+    );
+}
+
+#[test]
+fn smith_records_the_optimum_and_the_placements() {
+    let record = run(&Smith, &fixture("weighted-completion.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.smith");
+    assert_eq!(record.status, Status::Optimal);
+    let certificate = [1, 5, 0, 7].map(|start| Placement { machine: 0, start }).to_vec();
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(59),
+            certificate,
+        })
+    );
+}
+
+#[test]
+fn edd_records_the_optimum_and_the_placements() {
+    let record = run(&Edd, &fixture("lateness.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.edd");
+    assert_eq!(record.status, Status::Optimal);
+    let certificate = [2, 0, 5].map(|start| Placement { machine: 0, start }).to_vec();
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(1),
+            certificate,
+        })
+    );
+}
+
+#[test]
+fn reports_an_instance_outside_the_class_as_an_error() {
+    let error = run(&Smith, &fixture("lateness.machine"), Limits::default()).unwrap_err();
+
+    let RunError::Solve { source, .. } = error else {
+        panic!("an instance outside the class is a failed solve, not {error}")
+    };
+    assert_eq!(
+        source.downcast_ref::<ClassError>(),
+        Some(&ClassError::Objective {
+            required: Objective::WeightedCompletion,
+            found: Objective::MaxLateness,
+        })
     );
 }

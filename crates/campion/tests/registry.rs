@@ -71,7 +71,9 @@ checked_modules!(
     campion_clustering::kmeans_1d,
     campion_clustering::lloyd,
     campion_clustering::minibatch,
-    campion_machine_scheduling::brute_force
+    campion_machine_scheduling::brute_force,
+    campion_machine_scheduling::edd,
+    campion_machine_scheduling::smith
 );
 
 #[derive(Deserialize)]

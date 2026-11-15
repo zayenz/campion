@@ -1,0 +1,55 @@
+# Generated single-machine instances of 1||sum wjCj for Smith's rule.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_machine_scheduling::generators::generate the instances: jobs on one machine with
+# processing times from 0 to max_processing_time and weights from 0 to max_weight, without
+# release dates, due dates or precedences.
+#
+# The recorded cost is the weighted completion, and the certificate each job's placement.
+# Smith's rule is exact, so each optimum is the solver's own result, which the manifest test
+# confirms with the instance's checker, and with the brute-force oracle on small instances
+# in the crate's tests.
+#
+# Each sha256 pins generate and the output of the native machine-scheduling writer. A
+# change to either must update this file in the same commit, and earlier results are then
+# not comparable. The recorded run belongs to the task that promotes machine scheduling.
+
+solver = "machine.smith"
+time_limit_seconds = 60
+
+[[instance]]
+name = "single-machine-sum-wc-100-1.machine"
+sha256 = "f681d5842abf93f9f8a9753a6bb2f4177bd489e2c18e18ce13d1f5a8c72a94f8"
+known = { optimum = "621642" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 100
+objective = "sum-wc"
+max_processing_time = 100
+max_weight = 10
+
+[[instance]]
+name = "single-machine-sum-wc-1000-1.machine"
+sha256 = "775bf120ac5964f45fcd53cac5de0fa69c8462b6581fee5e869e082d154d0410"
+known = { optimum = "63839637" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 1000
+objective = "sum-wc"
+max_processing_time = 100
+max_weight = 10
+
+[[instance]]
+name = "single-machine-sum-wc-10000-1.machine"
+sha256 = "c763ff5bb899f7f9a425f2aa92e5a1f28af5a491a06d060794db2e5003d851aa"
+known = { optimum = "6132822967" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 10000
+objective = "sum-wc"
+max_processing_time = 100
+max_weight = 10

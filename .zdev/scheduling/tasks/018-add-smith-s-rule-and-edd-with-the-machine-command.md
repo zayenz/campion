@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-018"
 key = "smith-edd"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,13 +21,23 @@ This task carries the family through the command line, harness and facade (`camp
 
 ## Done when
 
-- [ ] Both rules agree with the oracle on small generated instances, and permuting the input order leaves the optimal value unchanged.
-- [ ] Each rule refuses release dates, precedences, other machine environments and other objectives with a typed error naming the reason.
-- [ ] Smith's order has non-increasing wj/pj, with ties broken by job id.
-- [ ] `campion machine` runs both rules on a native file. `benchmarks/machine-smith.toml` and `benchmarks/machine-edd.toml` each hold at least three generated instances of rising size and run through `campion-bench`.
-- [ ] Each rule has a page in `docs/algorithms/`, and with its feature on `campion::machine_scheduling` reaches the crate, which stays out of the facade's defaults.
+- [x] Both rules agree with the oracle on small generated instances, and permuting the input order leaves the optimal value unchanged.
+- [x] Each rule refuses release dates, precedences, other machine environments and other objectives with a typed error naming the reason.
+- [x] Smith's order has non-increasing wj/pj, with ties broken by job id.
+- [x] `campion machine` runs both rules on a native file. `benchmarks/machine-smith.toml` and `benchmarks/machine-edd.toml` each hold at least three generated instances of rising size and run through `campion-bench`.
+- [x] Each rule has a page in `docs/algorithms/`, and with its feature on `campion::machine_scheduling` reaches the crate, which stays out of the facade's defaults.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/machine-smith.toml`, `benchmarks/machine-edd.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-machine`.
+
+## Result
+
+Added Smith's rule for 1||sum wjCj and EDD for 1||Lmax with a shared single-machine sequencing module, typed out-of-class refusals, the campion machine solve command, generated 100/1,000/10,000-job benchmark manifests, algorithm docs and facade feature wiring.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, all tests, docs)
+- just bench ran machine-smith and machine-edd manifests with no contradictions
+- Independent verification against snapshot Wb502134e36d34121 passed with no findings

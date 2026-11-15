@@ -1,8 +1,8 @@
 //! Campion's algorithm families, each behind a Cargo feature of the same name.
 //!
 //! `pbqp`, `graph`, `path-search`, `flow`, `stable-matching` and `clique` are default
-//! features. `clustering`, `network` and `project-scheduling` are off by default until their
-//! algorithms reach preview.
+//! features. `clustering`, `machine-scheduling`, `network` and `project-scheduling` are off by
+//! default until their algorithms reach preview.
 
 /// Partitioned Boolean Quadratic Programming, from `campion-pbqp`.
 ///
@@ -117,6 +117,24 @@ pub use campion_flow as flow;
 /// ```
 #[cfg(feature = "project-scheduling")]
 pub use campion_project_scheduling as project_scheduling;
+
+/// Single-machine, parallel-machine and fixed-interval scheduling, from
+/// `campion-machine-scheduling`.
+///
+/// ```
+/// use campion::machine_scheduling::{Instance, Machines, Objective, smith};
+///
+/// let mut builder = Instance::builder(Machines::Single, Objective::WeightedCompletion);
+/// let long = builder.add_job(3)?;
+/// builder.add_job(1)?;
+/// builder.set_weight(long, 2)?;
+/// let instance = builder.build()?;
+///
+/// assert_eq!(smith::solve(&instance)?.value, 9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[cfg(feature = "machine-scheduling")]
+pub use campion_machine_scheduling as machine_scheduling;
 
 /// Stable marriage, hospitals/residents, stable roommates and egalitarian or minimum-weight
 /// stable marriage, from `campion-stable-matching`.

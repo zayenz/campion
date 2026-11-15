@@ -241,4 +241,40 @@ impl Instance {
     pub fn allows_preemption(&self) -> bool {
         self.preemptive
     }
+
+    /// Computes the objective from the completion of every job, or 0 without
+    /// jobs. It shares no code with the checker, which recomputes it on its own.
+    ///
+    /// The builder keeps the objective of every schedule that completes by its
+    /// horizon below `i64::MAX` without overflow, and the solvers' schedules do.
+    pub(crate) fn objective_value(&self, completions: &[i64]) -> i64 {
+        let jobs = (0..self.job_count()).map(JobId::new);
+        let completion = |job: JobId| completions[job.index()];
+        let lateness = |job: JobId| {
+            let due_date = self
+                .due_date(job)
+                .expect("the builder requires due dates for this objective");
+            completion(job) - due_date
+        };
+        let is_late = |job: &JobId| lateness(*job) > 0;
+        match self.objective() {
+            Objective::Makespan => jobs.map(completion).max().unwrap_or(0),
+            Objective::MaxLateness => jobs.map(lateness).max().unwrap_or(0),
+            Objective::WeightedCompletion => jobs.map(|job| self.weight(job) * completion(job)).sum(),
+            Objective::LateJobs => jobs.filter(is_late).count() as i64,
+            Objective::WeightedLateJobs => jobs.filter(is_late).map(|job| self.weight(job)).sum(),
+            Objective::WeightedTardiness => jobs.map(|job| self.weight(job) * lateness(job).max(0)).sum(),
+            Objective::MaxCost => jobs
+                .map(|job| {
+                    let cost_function = self
+                        .cost_function(job)
+                        .expect("the builder requires a due date or step table for the maximum cost");
+                    cost_function
+                        .at(completion(job))
+                        .expect("the builder keeps every cost within the horizon in range")
+                })
+                .max()
+                .unwrap_or(0),
+        }
+    }
 }
