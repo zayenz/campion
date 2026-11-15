@@ -88,8 +88,9 @@ fn the_json_option_prints_the_run_record() {
     assert_eq!(record["solution"]["certificate"], json!([0, 1, 3, 4]));
 }
 
-// The tests in `bindings/python/tests/test_clique.py` expect the same sets from Python for
-// the branch-and-bound tests on two-triangles and the Petersen graph.
+// The tests in `bindings/python/tests/test_clique.py` and `bindings/cpp/tests/clique.cpp`
+// expect the same sets from Python and C++ for the branch-and-bound tests on two-triangles
+// and the Petersen graph.
 #[test]
 fn branch_and_bound_finds_a_maximum_clique() {
     let output = solve(&two_triangles(), &["--algorithm", "branch-and-bound", "--json"]);

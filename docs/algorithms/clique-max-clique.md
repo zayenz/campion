@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_clique::max_clique`, reached through the facade
 as `campion::clique::max_clique`, and its id in run records is `clique.max_clique`. Python
-reaches it as `campion.clique.max_clique`. It has no C++ interface yet.
+reaches it as `campion.clique.max_clique`, and C++ as `campion::clique::max_clique`.
 
 ## What it does
 
@@ -136,6 +136,40 @@ clique so far, and `statistics.nodes` counts the search nodes. A negative, NaN o
 time limit raises `ValueError`, and a negative node limit `OverflowError`. Python writes no
 proofs, and has no checker. The solve releases the GIL and runs until it finishes or a limit
 stops it.
+
+## C++
+
+`campion::clique::max_clique` takes the `Graph` of `campion/graph` directly, with an
+optional time limit in seconds and an optional node limit. This is the instance of the Rust
+example:
+
+```cpp
+#include <campion/clique/Outcome.hpp>
+#include <campion/clique/free_functions.hpp>
+#include <campion/graph/Graph.hpp>
+
+namespace clique = campion::clique;
+namespace graph = campion::graph;
+
+// A triangle 0, 1, 2 with a pendant node 3 on node 2.
+const std::array<uint32_t, 4> sources{0, 1, 2, 2};
+const std::array<uint32_t, 4> targets{1, 2, 0, 3};
+
+auto triangle = graph::Graph::create(4, sources, targets).ok().value();
+auto outcome = clique::max_clique(*triangle, std::nullopt, std::nullopt).ok().value();
+// outcome->status() is Status::Optimal, and outcome->nodes() holds 0, 1 and 2.
+```
+
+The outcome's `nodes()` are `uint32_t` node ids in ascending order, counting from zero, and
+match Rust's exactly; the span stays valid while the outcome lives. The time limit and the
+node limit are the `Limits` above, with `std::nullopt` for none: a stopped solve has the
+status `Status::Feasible` with the best clique so far, and `statistics().nodes` counts the
+search nodes and `statistics().elapsed` the seconds. A solve is never infeasible or
+unknown.
+
+Each refusal is an error result rather than an exception, a `clique::SolveError`:
+`InvalidTimeLimit` for a negative, NaN or infinite time limit, and `Panic` for a bug. C++
+writes no proofs, and has no checker, so to check a result, use the Rust one.
 
 ## Measured results
 

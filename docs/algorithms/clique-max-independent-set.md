@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_clique::independent_set`, reached through the
 facade as `campion::clique::independent_set`, and its id in run records is
-`clique.max_independent_set`. Python reaches it as `campion.clique.max_independent_set`.
-It has no C++ interface yet.
+`clique.max_independent_set`. Python reaches it as `campion.clique.max_independent_set`,
+and C++ as `campion::clique::max_independent_set`.
 
 ## What it does
 
@@ -123,6 +123,32 @@ Status.Optimal [0 2]
 The result, the keyword arguments `time_limit` and `node_limit` and their errors are those
 of [maximum clique](clique-max-clique.md#python), with the [Limits](#limits) above. A
 component too large for the search raises `ValueError`.
+
+## C++
+
+`campion::clique::max_independent_set` takes the `Graph` of `campion/graph` directly. This
+is the instance of the Rust example:
+
+```cpp
+#include <campion/clique/Outcome.hpp>
+#include <campion/clique/free_functions.hpp>
+#include <campion/graph/Graph.hpp>
+
+namespace clique = campion::clique;
+namespace graph = campion::graph;
+
+// A cycle 0 to 4, which the kernel leaves open.
+const std::array<uint32_t, 5> sources{0, 1, 2, 3, 4};
+const std::array<uint32_t, 5> targets{1, 2, 3, 4, 0};
+
+auto cycle = graph::Graph::create(5, sources, targets).ok().value();
+auto outcome = clique::max_independent_set(*cycle, std::nullopt, std::nullopt).ok().value();
+// outcome->status() is Status::Optimal, and outcome->nodes() holds 0 and 2.
+```
+
+The outcome, the time and node limits and their errors are those of
+[maximum clique](clique-max-clique.md#c), with the [Limits](#limits) above. A component too
+large for the search gives `SolveError::ComponentTooLarge`.
 
 ## Measured results
 

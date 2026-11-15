@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_clique::vertex_cover`, reached through the facade
 as `campion::clique::vertex_cover`, and its id in run records is `clique.min_vertex_cover`.
-Python reaches it as `campion.clique.min_vertex_cover`. It has no C++ interface yet.
+Python reaches it as `campion.clique.min_vertex_cover`, and C++ as
+`campion::clique::min_vertex_cover`.
 
 ## What it does
 
@@ -108,6 +109,31 @@ Status.Optimal [1 3 4]
 
 The result, the limits and the errors are those of
 [maximum independent set](clique-max-independent-set.md#python).
+
+## C++
+
+`campion::clique::min_vertex_cover` takes the `Graph` of `campion/graph` directly. This is
+the instance of the Rust example:
+
+```cpp
+#include <campion/clique/Outcome.hpp>
+#include <campion/clique/free_functions.hpp>
+#include <campion/graph/Graph.hpp>
+
+namespace clique = campion::clique;
+namespace graph = campion::graph;
+
+// A cycle 0 to 4.
+const std::array<uint32_t, 5> sources{0, 1, 2, 3, 4};
+const std::array<uint32_t, 5> targets{1, 2, 3, 4, 0};
+
+auto cycle = graph::Graph::create(5, sources, targets).ok().value();
+auto outcome = clique::min_vertex_cover(*cycle, std::nullopt, std::nullopt).ok().value();
+// outcome->status() is Status::Optimal, and outcome->nodes() holds 1, 3 and 4.
+```
+
+The outcome, the limits and the errors are those of
+[maximum independent set](clique-max-independent-set.md#c).
 
 ## Measured results
 

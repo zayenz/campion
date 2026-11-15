@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-011"
 key = "cpp"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 blocked_by = ["clique-009"]
@@ -24,9 +24,18 @@ Follow the `campion/path_search` bridge (path-search-008) in `bindings/cpp`. Dip
 
 ## Done when
 
-- [ ] Each solver has a ctest on a committed fixture, including a node limit giving `Feasible`, and a CLI test asserts the same expected result.
-- [ ] The generated headers are committed and `just ffi-check` passes.
+- [x] Each solver has a ctest on a committed fixture, including a node limit giving `Feasible`, and a CLI test asserts the same expected result.
+- [x] The generated headers are committed and `just ffi-check` passes.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Bridged max_clique, max_independent_set and min_vertex_cover to C++ through Diplomat, returning status, ascending nodes and statistics or InvalidTimeLimit, ComponentTooLarge and Panic errors, with the campion_clique CTest and C++ sections in the algorithm docs.
+
+Validation:
+
+- just check passed (Rust tests, ruff, 609 pytest tests, 8/8 CTest tests including campion_clique, ffi-check, clang-format, clang-tidy, consumer build)
+- Independent verification against snapshot W8424e0c15ffec34a passed with no findings
