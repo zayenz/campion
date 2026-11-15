@@ -3,13 +3,16 @@
 //! `cycle-with-pendant.txt` is a six-cycle with a pendant node, of diameter 4 between
 //! nodes 1 and 6. `multigraph-path.dimacs` is a path of four nodes with weights, a
 //! parallel edge and a self-loop, of diameter 3 from node 3 to node 0, counting from
-//! zero.
+//! zero. `linked-pages.dimacs` is a `p sp` digraph of five pages with a self-loop, a
+//! doubled link and a page without out-links.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
-use campion_network::runner::{BruteForce, Ifub};
-use campion_runner::{Adapter, CostValue, RunError, run};
+use campion_graph::{Digraph, NodeId};
+use campion_network::pagerank::{self, Dangling, PageRankOptions};
+use campion_network::runner::{BruteForce, Ifub, LinkFile, PowerIteration};
+use campion_runner::{Adapter, CostValue, RunError, read, run};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/{name}"))
@@ -61,4 +64,61 @@ fn a_graph_without_a_diameter_fails_the_solve() {
         assert!(matches!(refusal(&Ifub, name), RunError::Solve { .. }), "{name}");
         assert!(matches!(refusal(&BruteForce, name), RunError::Solve { .. }), "{name}");
     }
+}
+
+#[test]
+fn power_iteration_records_the_iterations_and_the_scores() {
+    let adapter = PowerIteration {
+        alpha: 0.5,
+        dangling: Dangling::Uniform,
+        personalised: Vec::new(),
+    };
+    let (cost, certificate) = solved(&adapter, "linked-pages.dimacs");
+
+    let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
+    let options = PageRankOptions {
+        alpha: 0.5,
+        dangling: Dangling::Uniform,
+        ..PageRankOptions::default()
+    };
+    let found = pagerank::solve((&digraph).into(), &options).unwrap();
+    assert_eq!(cost, CostValue::Integer(found.iterations as i64));
+    assert_eq!(certificate.scores, found.scores);
+    assert_eq!((certificate.residual, certificate.converged), (found.residual, true));
+    assert_eq!(adapter.solver().id, "network.pagerank");
+}
+
+#[test]
+fn power_iteration_reads_a_p_sp_file_as_a_digraph_and_other_layouts_as_graphs() {
+    let adapter = PowerIteration::default();
+
+    assert!(matches!(
+        read(&adapter, &fixture("linked-pages.dimacs")),
+        Ok(LinkFile::Digraph(_))
+    ));
+    assert!(matches!(
+        read(&adapter, &fixture("cycle-with-pendant.txt")),
+        Ok(LinkFile::Graph(_))
+    ));
+}
+
+#[test]
+fn power_iteration_jumps_to_the_personalised_nodes() {
+    let adapter = PowerIteration {
+        personalised: vec![NodeId::new(4)],
+        ..PowerIteration::default()
+    };
+    let (_, certificate) = solved(&adapter, "linked-pages.dimacs");
+    // Page 4, counted from zero, links nowhere, so every jump and its own score return to it.
+    let largest = (0..5).max_by(|&first, &second| certificate.scores[first].total_cmp(&certificate.scores[second]));
+    assert_eq!(largest, Some(4));
+
+    let outside = PowerIteration {
+        personalised: vec![NodeId::new(5)],
+        ..PowerIteration::default()
+    };
+    assert!(matches!(
+        refusal(&outside, "linked-pages.dimacs"),
+        RunError::Solve { .. }
+    ));
 }

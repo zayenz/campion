@@ -285,6 +285,7 @@ dependencies = [
  "campion-runner",
  "campion-testkit",
  "proptest",
+ "serde",
 ]
 
 [[package]]

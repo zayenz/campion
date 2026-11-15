@@ -144,6 +144,24 @@ pub fn read_graph(suffix: &str, input: &[u8]) -> Result<Graph, ReadError> {
     }
 }
 
+/// Returns the problem that a DIMACS file's `p` line names, such as `edge` or `sp`, or
+/// `None` if the file's first line that is neither blank nor a comment is not a `p` line.
+///
+/// `input` holds the file's bytes, already decompressed. It lets a reader that takes
+/// several DIMACS forms and other layouts choose one without reading the file twice:
+///
+/// ```
+/// use campion_graph::formats;
+///
+/// assert_eq!(formats::dimacs_problem(b"c arcs\np sp 2 1\na 1 2 0\n").as_deref(), Some("sp"));
+/// assert_eq!(formats::dimacs_problem(b"# an edge list\n1 2\n"), None);
+/// ```
+pub fn dimacs_problem(input: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(input);
+    let (_, line) = data_lines(&text, &DIMACS_COMMENTS).next()?;
+    problem_of(line).map(str::to_owned)
+}
+
 /// Returns the problem that a `p` line names, or `None` for any other line.
 fn problem_of(line: &str) -> Option<&str> {
     let mut tokens = line.split(SEPARATORS).filter(|token| !token.is_empty());

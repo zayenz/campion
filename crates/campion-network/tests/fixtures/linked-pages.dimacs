@@ -1,0 +1,11 @@
+c Five pages: a cycle 1 -> 2 -> 3 -> 1 with a self-loop on page 3, a doubled link 1 -> 4,
+c a link 4 -> 2, and a link 2 -> 5 to page 5, which links nowhere. Weights are ignored.
+p sp 5 8
+a 1 2 0
+a 2 3 0
+a 3 1 0
+a 3 3 0
+a 1 4 0
+a 1 4 0
+a 4 2 0
+a 2 5 0

@@ -19,13 +19,19 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`pagerank::solve`] finds PageRank and personalised PageRank scores by power
+//! iteration, with a residual that [`pagerank::check`] recomputes. It counts every link,
+//! self-loops and parallel edges included, as NetworkX's `pagerank` does on a multigraph.
+//!
 //! - [`diameter`] holds iFUB, its reusable workspace and the checker.
-//! - [`brute_force`] holds the oracle that tests compare the measures with.
+//! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
+//! - [`brute_force`] holds the oracles that tests compare the measures with.
 //!
 //! The `runner` feature adds the `campion-runner` adapters, which read the graph layouts
 //! of `campion-graph`.
 
 pub mod brute_force;
 pub mod diameter;
+pub mod pagerank;
 #[cfg(feature = "runner")]
 pub mod runner;

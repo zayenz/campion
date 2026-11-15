@@ -33,7 +33,7 @@ family, and each page states its maturity.
 | `crates/campion-flow` | Minimum-cost flow on `campion-graph` digraphs |
 | `crates/campion-graph` | Graph data structures and graph algorithms |
 | `crates/campion-machine-scheduling` | Single-machine, parallel-machine and fixed-interval scheduling (unpublished) |
-| `crates/campion-network` | Network analysis on `campion-graph` graphs, starting with the diameter (unpublished) |
+| `crates/campion-network` | Network analysis on `campion-graph` graphs: the diameter and PageRank so far (unpublished) |
 | `crates/campion-path-search` | Shortest paths on `campion-graph` graphs |
 | `crates/campion-pbqp` | PBQP model and builder |
 | `crates/campion-project-scheduling` | CPM, temporal networks and RCPSP (unpublished) |

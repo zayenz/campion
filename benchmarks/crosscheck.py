@@ -9,6 +9,14 @@ a reference library's. It compares values, not
 edges, because the libraries break ties differently. Every weight is an integer, so
 NetworkX's matching and SciPy's assignment are exact on these instances.
 
+For `network.pagerank` it runs `campion network pagerank` with its defaults, with
+`--dangling uniform`, with `--alpha 0.5` and with `--personalise 1`, and compares each
+score vector with NetworkX's `pagerank` on the multigraph, read with Iris, in which every
+parallel edge and self-loop is a link. The 1-norm distance must be within the sum of the
+two error bounds: Campion's residual over 1 - alpha, and NetworkX's, which stops when a
+step moves the vector by less than N times its tolerance, so that its residual is below
+alpha times that. NetworkX runs with a tolerance of 1e-10 per node here.
+
 It also runs both `campion flow min-cost <file> --json --algorithm ...` solvers on every
 instance of benchmarks/flow-ssp.toml and benchmarks/flow-network-simplex.toml, and compares
 each total cost with NetworkX's `network_simplex` and OR-tools' `SimpleMinCostFlow`. It reads
@@ -60,6 +68,9 @@ from scipy.sparse.csgraph import connected_components, maximum_bipartite_matchin
 INFINITY = 2**63 - 1
 CACHE = Path("target/bench-cache")
 MIN_COST_SPEC = Path("crates/campion-graph/formats/min.iris")
+EDGE_SPEC = Path("crates/campion-graph/formats/edge.iris")
+SHORTEST_PATH_SPEC = Path("crates/campion-graph/formats/sp.iris")
+PAGERANK_TOLERANCE = 1e-10
 FLOW_MANIFESTS = (Path("benchmarks/flow-ssp.toml"), Path("benchmarks/flow-network-simplex.toml"))
 
 
@@ -405,6 +416,71 @@ def unweighted_simple_graph(path: Path) -> Any:
     return graph
 
 
+def link_graph(path: Path) -> Any:
+    """Reads a `p sp` file as a NetworkX multi-digraph, and a `p edge` file as a multigraph,
+    with Iris, keeping every parallel edge and self-loop and ignoring weights. Nodes count
+    from one."""
+    text = read_text(path)
+    directed = problem_of(text) == "sp"
+    spec, ends = (SHORTEST_PATH_SPEC, ("tail", "head")) if directed else (EDGE_SPEC, ("first", "second"))
+    data = iris.Spec.load(spec).read(text.encode(), origin=str(path))
+    graph = nx.MultiDiGraph() if directed else nx.MultiGraph()
+    # The spec declares node_count an integer.
+    graph.add_nodes_from(range(1, cast(int, data["node_count"]) + 1))
+    graph.add_edges_from(zip(*(data.ints(name) for name in ends), strict=True))
+    return graph
+
+
+@dataclass(frozen=True)
+class PageRankRun:
+    """One way to run `campion network pagerank`: alpha, whether dangling nodes send
+    their score uniformly rather than along the jumps, and the one node that jumps go to,
+    numbered from one, if not every node."""
+
+    what: str
+    alpha: float = 0.85
+    uniform_dangling: bool = False
+    personalised: int | None = None
+
+    def flags(self) -> list[str]:
+        flags = ["--alpha", str(self.alpha)]
+        if self.uniform_dangling:
+            flags += ["--dangling", "uniform"]
+        if self.personalised is not None:
+            flags += ["--personalise", str(self.personalised)]
+        return flags
+
+
+PAGERANK_RUNS = (
+    PageRankRun("pagerank"),
+    PageRankRun("uniform dangling", uniform_dangling=True),
+    PageRankRun("alpha 0.5", alpha=0.5),
+    PageRankRun("personalised", personalised=1),
+)
+
+
+def pagerank_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields, for each run of PAGERANK_RUNS, whether Campion's scores are within the two
+    error bounds of NetworkX's."""
+    graph = link_graph(path)
+    for run in PAGERANK_RUNS:
+        certificate = campion(binary, "pagerank", path, *run.flags(), family="network")["solution"]["certificate"]
+        theirs = nx.pagerank(
+            graph,
+            alpha=run.alpha,
+            personalization=None if run.personalised is None else {run.personalised: 1.0},
+            dangling={node: 1.0 for node in graph} if run.uniform_dangling else None,
+            tol=PAGERANK_TOLERANCE,
+            max_iter=10_000,
+        )
+        distance = sum(abs(ours - theirs[node]) for node, ours in enumerate(certificate["scores"], 1))
+        their_bound = run.alpha * graph.number_of_nodes() * PAGERANK_TOLERANCE / (1 - run.alpha)
+        # A little more for the rounding of the two distance sums.
+        allowance = certificate["error_bound"] + their_bound + 1e-12
+        verdict = "within bounds" if distance <= allowance else f"off by {distance:.3e} > {allowance:.3e}"
+        yield run.what, verdict, "within bounds"
+
+
 @dataclass(frozen=True)
 class Arc:
     tail: int
@@ -629,6 +705,8 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
         case "network.diameter":
             yield "diameter", cost(campion(binary, "diameter", path, family="network")), diameter(path)
+        case "network.pagerank":
+            yield from pagerank_checks(binary, path)
         case "flow.ssp" | "flow.network_simplex":
             for algorithm in ("ssp", "network-simplex"):
                 ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))

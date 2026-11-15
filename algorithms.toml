@@ -302,6 +302,13 @@ maturity = "experimental"
 source = "Crescenzi, Grossi, Habib, Lanzi and Marino, On computing the diameter of real-world undirected graphs, Theoretical Computer Science 514, 2013: iFUB from a 4-Sweep start"
 
 [[algorithm]]
+id = "network.pagerank"
+family = "network"
+module = "campion_network::pagerank"
+maturity = "experimental"
+source = "Page, Brin, Motwani and Winograd, The PageRank citation ranking: bringing order to the web, 1999; power iteration with a residual bound as in Gleich, Fast parallel PageRank: a linear system approach, 2004"
+
+[[algorithm]]
 id = "clique.max_clique"
 family = "clique"
 module = "campion_clique::max_clique"

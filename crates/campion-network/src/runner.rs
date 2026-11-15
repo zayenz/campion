@@ -11,9 +11,12 @@
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
-//! The adapters read the undirected graph layouts of [`formats::read_graph`]: a `p` line
-//! or a Matrix Market banner decides the layout, and otherwise the extension does. They
-//! ignore any weights, and count the edges of the simple graph, as [`diameter`] does.
+//! # Distances
+//!
+//! [`Ifub`] and [`BruteForce`] read the undirected graph layouts of
+//! [`formats::read_graph`]: a `p` line or a Matrix Market banner decides the layout, and
+//! otherwise the extension does. They ignore any weights, and count the edges of the
+//! simple graph, as [`diameter`] does.
 //!
 //! [`Ifub`] finds the diameter by [`diameter::solve`]. Its certificate is the witness
 //! pair, two nodes counted from zero whose distance is the diameter, and its cost is the
@@ -25,21 +28,37 @@
 //! errors, which the runner reports as failed solves. These algorithms run to
 //! completion, so they ignore [`Limits`], and their outcome is optimal. Neither counts
 //! search nodes, so `statistics.nodes` is zero.
+//!
+//! # PageRank
+//!
+//! [`PowerIteration`] finds PageRank scores by [`pagerank::solve`], with its alpha, its
+//! dangling policy and the nodes it personalises to. It reads a [`LinkFile`]: a DIMACS
+//! `p sp` file as a digraph, and the layouts of [`formats::read_graph`] as a graph, which
+//! counts as the digraph with both directions. It ignores any weights, and counts every
+//! link, self-loops and parallel edges included, as [`pagerank`] does.
+//!
+//! Its certificate, a [`PageRankCertificate`], holds the scores, their residual and error
+//! bound, and whether they converged. Its cost is the iteration count, narrowed to `i64` by
+//! a checked conversion. The outcome is optimal when the scores converged, and feasible
+//! when the iteration limit stopped them. It ignores [`Limits`], and `statistics.nodes` is
+//! zero.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::formats;
-use campion_graph::{Graph, NodeId, SimpleGraph};
+use campion_graph::{Digraph, Graph, NodeId, SimpleGraph};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
+use serde::Serialize;
 
 use crate::brute_force::DistanceMatrix;
 use crate::diameter;
+use crate::pagerank::{self, Dangling, Links, PageRankOptions};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["network.diameter", "network.brute_force"];
+pub const SOLVER_IDS: &[&str] = &["network.diameter", "network.brute_force", "network.pagerank"];
 
 /// Runs [`diameter::solve`], iFUB from a 4-Sweep start, on the graph layouts that
 /// [`formats::read_graph`] reads.
@@ -67,7 +86,11 @@ impl Adapter for Ifub {
         let start = Instant::now();
         let found = diameter::solve(&SimpleGraph::new(graph))?;
         let witness = found.witness.iter().map(|node| node.index()).collect();
-        Ok(optimal_report(witness, finite_cost(found.length)?, start.elapsed()))
+        Ok(optimal_report(
+            witness,
+            finite_cost(found.length, "diameter")?,
+            start.elapsed(),
+        ))
     }
 }
 
@@ -102,7 +125,157 @@ impl Adapter for BruteForce {
             .flat_map(|from| nodes().map(move |to| (from, to)))
             .map(|(from, to)| matrix.distance(from, to).expect("a graph with a diameter is connected"))
             .collect();
-        Ok(optimal_report(distances, finite_cost(length)?, start.elapsed()))
+        Ok(optimal_report(
+            distances,
+            finite_cost(length, "diameter")?,
+            start.elapsed(),
+        ))
+    }
+}
+
+/// Runs [`pagerank::solve`], power iteration, on a [`LinkFile`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PowerIteration {
+    /// The probability of following a link rather than jumping. The default is 0.85.
+    pub alpha: f64,
+    /// Where a node without out-links sends its score. The default follows the
+    /// personalisation, as NetworkX does.
+    pub dangling: Dangling,
+    /// The nodes that jumps go to, each with an equal share, counted once per listing.
+    /// The default, no nodes, jumps to every node uniformly.
+    pub personalised: Vec<NodeId>,
+}
+
+impl Default for PowerIteration {
+    fn default() -> Self {
+        Self {
+            alpha: PageRankOptions::default().alpha,
+            dangling: Dangling::default(),
+            personalised: Vec::new(),
+        }
+    }
+}
+
+/// A graph file as [`PowerIteration`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkFile {
+    /// A file in a layout of [`formats::read_graph`].
+    Graph(Graph),
+    /// A DIMACS `p sp` file.
+    Digraph(Digraph),
+}
+
+impl LinkFile {
+    /// Returns the links that PageRank follows in the file's graph.
+    pub fn links(&self) -> Links<'_> {
+        match self {
+            Self::Graph(graph) => graph.into(),
+            Self::Digraph(digraph) => digraph.into(),
+        }
+    }
+}
+
+/// The certificate of [`PowerIteration`] in a run record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PageRankCertificate {
+    /// Each node's score, counted from zero.
+    pub scores: Vec<f64>,
+    /// The residual of the scores, ‖x − (αPᵀx + (1−α)v)‖₁.
+    pub residual: f64,
+    /// The residual divided by 1 − α, which bounds the scores' 1-norm error.
+    pub error_bound: f64,
+    /// Whether the residual met the tolerance before the iteration limit.
+    pub converged: bool,
+}
+
+impl PowerIteration {
+    /// Returns the personalisation vector of a graph of `nodes` nodes, or `None` for the
+    /// uniform one, or an error if a personalised node is not in the graph.
+    fn personalisation(&self, nodes: u32) -> Result<Option<Vec<f64>>, FamilyError> {
+        if self.personalised.is_empty() {
+            return Ok(None);
+        }
+        let mut weights = vec![0.0; nodes as usize];
+        let share = 1.0 / self.personalised.len() as f64;
+        for node in &self.personalised {
+            let weight = weights
+                .get_mut(node.index())
+                .ok_or_else(|| format!("the graph has no node {} to personalise to", node.index() + 1))?;
+            *weight += share;
+        }
+        Ok(Some(weights))
+    }
+}
+
+impl Adapter for PowerIteration {
+    type Instance = LinkFile;
+    type Cost = i64;
+    type Assignment = PageRankCertificate;
+
+    fn solver(&self) -> SolverInfo {
+        let dangling = match self.dangling {
+            Dangling::Personalisation => "personalisation",
+            Dangling::Uniform => "uniform",
+        };
+        let personalised: Vec<String> = self.personalised.iter().map(|node| node.index().to_string()).collect();
+        let configuration = BTreeMap::from([
+            ("alpha".to_owned(), self.alpha.to_string()),
+            ("dangling".to_owned(), dangling.to_owned()),
+            ("personalised".to_owned(), personalised.join(" ")),
+        ]);
+        SolverInfo {
+            id: "network.pagerank".to_owned(),
+            configuration,
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<LinkFile, FamilyError> {
+        if formats::dimacs_problem(bytes).as_deref() == Some("sp") {
+            return Ok(LinkFile::Digraph(formats::sp::read(bytes)?.graph));
+        }
+        Ok(LinkFile::Graph(formats::read_graph(format, bytes)?))
+    }
+
+    fn digits(&self, _file: &LinkFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, PageRankCertificate>, FamilyError> {
+        let start = Instant::now();
+        let links = file.links();
+        let personalisation = self.personalisation(links.node_count())?;
+        let options = PageRankOptions {
+            alpha: self.alpha,
+            personalisation: personalisation.as_deref(),
+            dangling: self.dangling,
+            ..PageRankOptions::default()
+        };
+        let found = pagerank::solve(links, &options)?;
+        let cost = finite_cost(found.iterations, "iteration count")?;
+        let converged = found.converged;
+        let certificate = PageRankCertificate {
+            scores: found.scores,
+            residual: found.residual,
+            error_bound: found.error_bound,
+            converged,
+        };
+        let solution = Solution::new(certificate, cost).expect("a narrowed iteration count is finite");
+        let outcome = if converged {
+            Outcome::Optimal(solution)
+        } else {
+            Outcome::Feasible {
+                solution,
+                lower_bound: None,
+            }
+        };
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
     }
 }
 
@@ -114,12 +287,13 @@ fn solver_info(id: &str) -> SolverInfo {
     }
 }
 
-/// Narrows a diameter to a finite `i64` cost, or returns an error if it does not fit.
-fn finite_cost(length: u64) -> Result<i64, FamilyError> {
-    i64::try_from(length)
+/// Narrows `value`, the recorded summary named `what`, to a finite `i64` cost, or returns
+/// an error if it does not fit.
+fn finite_cost(value: u64, what: &str) -> Result<i64, FamilyError> {
+    i64::try_from(value)
         .ok()
         .filter(|cost| !cost.is_infinite())
-        .ok_or_else(|| format!("the diameter {length} does not fit in a finite 64-bit cost").into())
+        .ok_or_else(|| format!("the {what} {value} does not fit in a finite 64-bit cost").into())
 }
 
 /// Reports `certificate` as a proven optimum of the finite `cost`.

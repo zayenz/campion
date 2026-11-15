@@ -34,7 +34,8 @@ use campion_graph::runner::{
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_machine_scheduling::runner::{BruteForce as MachineBruteForce, Edd, LawlerMoore, MooreHodgson, Smith};
-use campion_network::runner::Ifub;
+use campion_network::pagerank::Dangling;
+use campion_network::runner::{Ifub, PageRankCertificate, PowerIteration};
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
     MinRatioCycle, Yen,
@@ -224,6 +225,12 @@ enum NetworkCommand {
     /// ignoring self-loops and counting parallel edges once
     #[command(after_help = EXIT_CODES)]
     Diameter(GraphFileArgs),
+    /// Find each node's PageRank score by power iteration, with the residual that bounds
+    /// the scores' error. The cost is the iteration count, and the status is feasible if
+    /// the iteration limit stopped the scores before they converged. Every link counts,
+    /// self-loops and parallel edges included
+    #[command(after_help = EXIT_CODES)]
+    Pagerank(PageRankArgs),
 }
 
 #[derive(Subcommand)]
@@ -477,6 +484,40 @@ struct GraphFileArgs {
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Args)]
+struct PageRankArgs {
+    /// The graph file, which may be compressed as `.gz`, `.xz` or `.zst`. A DIMACS `p sp`
+    /// file is a digraph. Any other file is a graph, whose edges link both ways, and its
+    /// layout is decided as for `campion network diameter`: another `p` line makes it
+    /// DIMACS `p edge`, a `%%MatrixMarket` banner Matrix Market, and otherwise the
+    /// extension decides. Its weights are ignored
+    instance: PathBuf,
+
+    /// The probability of following a link rather than jumping, strictly between 0 and 1
+    #[arg(long, default_value_t = 0.85)]
+    alpha: f64,
+
+    /// Where a node without out-links sends its score: along the personalisation, as
+    /// NetworkX does, or uniformly to every node
+    #[arg(long, value_enum, default_value_t = DanglingPolicy::Personalisation)]
+    dangling: DanglingPolicy,
+
+    /// Jump only to these nodes, numbered from one, with equal shares. An edge list's
+    /// nodes are its ids in ascending order. The default jumps to every node
+    #[arg(long, value_name = "NODES", value_delimiter = ',', value_parser = clap::value_parser!(u32).range(1..))]
+    personalise: Vec<u32>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DanglingPolicy {
+    Personalisation,
+    Uniform,
 }
 
 #[derive(Args)]
@@ -1178,6 +1219,19 @@ fn main() -> ExitCode {
         Family::Network {
             command: NetworkCommand::Diameter(args),
         } => solve(&Ifub, &args.instance, args.json),
+        Family::Network {
+            command: NetworkCommand::Pagerank(args),
+        } => {
+            let adapter = PowerIteration {
+                alpha: args.alpha,
+                dangling: match args.dangling {
+                    DanglingPolicy::Personalisation => Dangling::Personalisation,
+                    DanglingPolicy::Uniform => Dangling::Uniform,
+                },
+                personalised: args.personalise.iter().map(|&node| NodeId::new(node - 1)).collect(),
+            };
+            solve(&adapter, &args.instance, args.json)
+        }
         Family::Clique {
             command: CliqueCommand::Solve(args),
         } => solve_clique(&args),
@@ -1696,6 +1750,18 @@ impl Certificate for EMeansCertificate {
             self.training.rows,
             self.training.epochs,
             self.final_pass.rows
+        )
+    }
+}
+
+/// The scores on one `scores` line, then the residual and the error bound it gives.
+impl Certificate for PageRankCertificate {
+    fn summary(&self) -> String {
+        format!(
+            "scores: {}\nresidual: {:e}\nerror bound: {:e}",
+            spaced(&self.scores),
+            self.residual,
+            self.error_bound
         )
     }
 }

@@ -1,4 +1,4 @@
-//! Runs `campion network diameter` on instance files.
+//! Runs `campion network diameter` and `campion network pagerank` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -64,4 +64,89 @@ fn the_json_option_prints_the_run_record() {
 fn a_graph_without_a_diameter_is_an_error() {
     assert_fails_with(&diameter("disconnected.txt", &[]), "not connected");
     assert_fails_with(&diameter("empty.dimacs", &[]), "no node");
+}
+
+fn pagerank(name: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["network", "pagerank"])
+        .arg(network_fixture(name))
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+/// Returns the run record that a successful `--json` run printed.
+fn record(output: &Output) -> Value {
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn scores(record: &Value) -> Vec<f64> {
+    let scores = record["solution"]["certificate"]["scores"].as_array().unwrap();
+    scores.iter().map(|score| score.as_f64().unwrap()).collect()
+}
+
+#[test]
+fn pagerank_prints_the_scores_with_their_residual() {
+    let output = pagerank("linked-pages.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let lines: Vec<&str> = text(&output.stdout).lines().collect();
+    assert_eq!(lines[0], "status: Optimal");
+    assert!(lines[1].starts_with("cost: "), "{}", lines[1]);
+    assert_eq!(lines[2].split_whitespace().count(), 6, "{}", lines[2]);
+    assert!(lines[3].starts_with("residual: ") && lines[4].starts_with("error bound: "));
+}
+
+#[test]
+fn pagerank_takes_alpha_and_the_dangling_policy() {
+    // With alpha 1/2 and uniform dangling, the pages' exact scores are 3/17, 4/17, 4/17,
+    // 3/17 and 3/17.
+    let output = pagerank(
+        "linked-pages.dimacs",
+        &["--alpha", "0.5", "--dangling", "uniform", "--json"],
+    );
+
+    let record = record(&output);
+    assert_eq!(record["solver"]["id"], "network.pagerank");
+    assert_eq!(record["solver"]["configuration"]["alpha"], "0.5");
+    assert_eq!(record["status"], "optimal");
+    let bound = record["solution"]["certificate"]["error_bound"].as_f64().unwrap();
+    let exact = [3.0, 4.0, 4.0, 3.0, 3.0].map(|count| count / 17.0);
+    let error: f64 = scores(&record)
+        .iter()
+        .zip(exact)
+        .map(|(score, exact)| (score - exact).abs())
+        .sum();
+    assert!(error <= bound + 1e-15, "{error} > {bound}");
+}
+
+#[test]
+fn pagerank_reads_an_edge_list_as_a_graph() {
+    // The six-cycle's pendant node 6 has one neighbour, so it scores lowest.
+    let record = record(&pagerank("cycle-with-pendant.txt", &["--json"]));
+
+    let scores = scores(&record);
+    let lowest = (0..scores.len()).min_by(|&first, &second| scores[first].total_cmp(&scores[second]));
+    assert_eq!(lowest, Some(6));
+}
+
+#[test]
+fn pagerank_personalises_to_the_given_nodes() {
+    let uniform = scores(&record(&pagerank("linked-pages.dimacs", &["--json"])));
+    let personalised = scores(&record(&pagerank(
+        "linked-pages.dimacs",
+        &["--personalise", "4", "--json"],
+    )));
+
+    assert!(personalised[3] > uniform[3]);
+    assert_fails_with(&pagerank("linked-pages.dimacs", &["--personalise", "6"]), "no node 6");
+}
+
+#[test]
+fn an_alpha_outside_the_open_unit_interval_is_an_error() {
+    for alpha in ["0", "1", "-0.5"] {
+        let output = pagerank("linked-pages.dimacs", &[&format!("--alpha={alpha}")]);
+        assert_fails_with(&output, "alpha must be strictly between 0 and 1");
+    }
 }

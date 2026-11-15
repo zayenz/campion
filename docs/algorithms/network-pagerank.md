@@ -1,0 +1,169 @@
+# PageRank
+
+Maturity: experimental, on its way to preview. The module is `campion_network::pagerank`,
+which is its final path, and its id in run records and `algorithms.toml` is
+`network.pagerank`. A later task records its benchmark results and promotes it. The crate
+is not published yet, and the facade reaches it as `campion::network::pagerank` with the
+`network` feature, which is off by default. It has no Python or C++ interface yet.
+
+## What it does
+
+PageRank scores the nodes of a graph by a random surfer, who follows a link out of its
+node with probability α and otherwise jumps to a node drawn from the personalisation
+vector v. The scores are the stationary distribution x* = αPᵀx* + (1−α)v, where P is the
+row-stochastic transition matrix. Plain PageRank has the uniform v, and personalised
+PageRank any other.
+
+- `pagerank::solve` takes the `Links` of a `Graph` or `Digraph` and `PageRankOptions`, and
+  returns a `PageRank`: `scores`, one per node, `iterations`, `residual`, `error_bound` and
+  `converged`.
+- `pagerank::PageRankWorkspace` solves like `solve`, and keeps its buffers between solves,
+  so a warm workspace repeats a solve on a graph with no more nodes and arcs without
+  allocating.
+- `pagerank::check` recomputes the residual from the input and the scores alone.
+
+`PageRankOptions` holds:
+
+- `alpha`, strictly between 0 and 1, by default 0.85;
+- `personalisation`, one non-negative weight per node that sum to one within 1e-9, or
+  `None` for the uniform vector, the default;
+- `dangling`, where a node without out-links sends its score: `Dangling::Personalisation`
+  along v, the default and what NetworkX does, or `Dangling::Uniform` to every node
+  equally. Gleich calls these strongly and weakly preferential;
+- `tolerance`, by default 1e-12: the solve stops once the residual is at most n times it,
+  as NetworkX scales its tolerance;
+- `max_iterations`, by default 1000.
+
+An α outside (0, 1), a negative tolerance, and a personalisation vector of the wrong
+length, with a negative or non-finite weight, or whose weights do not sum to one, are
+errors, each a named `PageRankError`. An empty graph gives an empty vector after zero
+iterations. Reaching the iteration limit is not an error: the result holds the scores
+with their residual and error bound, and `converged` is false.
+
+## Graph semantics
+
+A `Digraph` counts each edge as a link from its source to its target. A `Graph` counts as
+the digraph with both directions of each edge, and its scores equal that digraph's
+exactly. Every link counts, as in NetworkX's `pagerank` on a multigraph, rather than the
+simple-graph view of the distance measures:
+
+- parallel edges count once each, so a node sends twice the share along a doubled edge;
+- a self-loop is one link from its node back to it, in a `Graph` too, so it adds one to
+  the node's out-degree and returns that share to the node.
+
+`Links::arcs` lists the links this way.
+
+## The algorithm
+
+Power iteration, as Gleich surveys it (Fast parallel PageRank: a linear system approach,
+2004). It starts from the uniform vector and replaces x with
+T(x) = αPᵀx + (1−α)v. Each step pulls: a node sums the shares x[u]/deg(u) over the tails
+u of its in-links in ascending order of u, and every other sum runs over the nodes in id
+order, so the result is a function of the input. The solve first copies the tails into
+one buffer, and a step takes O(n + m) time.
+
+Before each step it computes the residual r = ‖x − T(x)‖₁, and it returns x, not T(x),
+so that r is the residual of the returned scores. The iteration count is the number of
+steps taken.
+
+## The certificate and the checker
+
+Pᵀ does not increase the 1-norm of a vector, so x − x* = αPᵀ(x − x*) + (x − T(x)) gives
+‖x − x*‖₁ ≤ r/(1−α), whether or not the solve converged. That is `error_bound`.
+
+`pagerank::check` requires valid options, one finite score per node, a residual
+recomputed from the definition at most the claimed one, and an error bound at least the
+claimed residual over 1 − α. It recomputes the residual by pushing each link's share
+along `Links::arcs`, in another order than the solve, so it allows 8 (n + m) ε max(1, ‖x‖₁)
+for rounding, with ε the machine epsilon. Each failure is a named `PageRankViolation`.
+
+## The oracle
+
+`campion_network::brute_force::pagerank` solves (I − αPᵀ)x = (1−α)v directly by Gaussian
+elimination with partial pivoting, with P built from `Links::arcs`. The matrix is
+diagonally dominant by columns, so the solve is stable. It takes O(n³) time and O(n²)
+space, so it serves small graphs only. The tests compare the solve with it within the
+error bound on generated graphs and digraphs with dangling nodes, self-loops and parallel
+edges, under each dangling policy and with random personalisations.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- network pagerank crates/campion-network/tests/fixtures/linked-pages.dimacs --alpha 0.5 --dangling uniform
+```
+
+```text
+status: Optimal
+cost: 21
+scores: 0.17647058823549217 0.23529411764804198 0.23529411764603228 0.17647058823649703 0.17647058823393663
+residual: 4.694994393261709e-12
+error bound: 9.389988786523418e-12
+```
+
+`campion network pagerank` reads a DIMACS `p sp` file as a digraph. Any other file is a
+graph, in the layouts of `campion network diameter`: a DIMACS `p edge` file, a whitespace
+edge list, a Matrix Market coordinate file or a METIS graph, which may be compressed as
+`.gz`, `.xz` or `.zst`. The command ignores any weights.
+
+- `--alpha` sets α, by default 0.85.
+- `--dangling personalisation` or `--dangling uniform` sets the dangling policy, by
+  default `personalisation`.
+- `--personalise NODES` jumps only to these nodes, numbered from one and separated by
+  commas, with equal shares. An edge list's nodes are its ids in ascending order.
+
+The `cost` line is the iteration count, the `scores` line each node's score, counted from
+zero, and then come the residual and the error bound. Here five pages with a self-loop, a
+doubled link and a page without out-links have the exact scores 3/17, 4/17, 4/17, 3/17
+and 3/17, within the error bound.
+
+`--json` prints the run record instead, whose certificate holds `scores`, `residual`,
+`error_bound` and `converged`. The status is optimal when the scores converged and
+feasible when the iteration limit stopped them, and both exit with code 0. An instance that
+cannot be read, invalid options and a personalised node outside the graph print an error
+and exit with code 1. `statistics.nodes` is zero, and `--help` lists the exit codes.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`network` feature.
+
+```rust
+use campion_graph::Digraph;
+use campion_network::pagerank::{self, Dangling, PageRankOptions, PageRankWorkspace, check};
+
+// Five pages, with a self-loop on page 2, a doubled link 0 -> 3 and a page 4 without
+// out-links.
+let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4])?;
+let options = PageRankOptions { alpha: 0.5, dangling: Dangling::Uniform, ..PageRankOptions::default() };
+
+let found = pagerank::solve((&digraph).into(), &options)?;
+let exact = [3.0, 4.0, 4.0, 3.0, 3.0].map(|count| count / 17.0);
+let error: f64 = found.scores.iter().zip(exact).map(|(score, exact)| (score - exact).abs()).sum();
+assert!(found.converged && error <= found.error_bound);
+assert_eq!(check((&digraph).into(), &options, &found), Ok(()));
+
+// Personalised to page 0, with the default dangling policy, which follows the jumps.
+let weights = [1.0, 0.0, 0.0, 0.0, 0.0];
+let personalised = PageRankOptions { personalisation: Some(&weights), ..PageRankOptions::default() };
+// A workspace keeps its buffers, so a repeated solve allocates nothing.
+let mut workspace = PageRankWorkspace::new();
+assert!(workspace.solve((&digraph).into(), &personalised)?.scores[0] > found.scores[0]);
+```
+
+## Benchmarks
+
+`benchmarks/network-pagerank.toml` holds a dense random graph of 16 nodes and a ring of
+800 cliques of five nodes, which are undirected, and random digraphs of 40 and 5,000
+nodes with nodes without out-links. The recorded cost is the iteration count. The manifest
+test confirms each residual with `pagerank::check`, and compares the two smallest entries
+with the dense oracle. The task that promotes PageRank records the figures here. To run
+it:
+
+```sh
+just bench benchmarks/network-pagerank.toml > target/network-pagerank.jsonl
+```
+
+`just crosscheck` compares each score vector with NetworkX's `pagerank` on the multigraph,
+with the default options, with uniform dangling, with α = 0.5 and personalised to node 1.
+The 1-norm distance must be within Campion's error bound plus NetworkX's, which follows
+from its stopping rule at a tolerance of 1e-10 per node.

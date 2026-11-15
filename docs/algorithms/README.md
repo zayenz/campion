@@ -88,3 +88,4 @@ One page per algorithm, grouped by family. Each page states its maturity;
 ## Network analysis
 
 - [Diameter by iFUB](network-diameter.md)
+- [PageRank by power iteration](network-pagerank.md)
