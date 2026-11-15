@@ -630,6 +630,167 @@ scans for the largest unary cost per revision and the engine's worklist
 pushes. The build-profile figures of pbqp-108 (up to −7.3% instructions
 with fat LTO and `codegen-units = 1`) remain the user's decision.
 
+### Full supports, NC and worklist per node (pbqp-114)
+
+**Provenance.** Measured on 14 and 15 November 2026 on the same Apple M1 Max
+with 64 GB and macOS 27.0.1, rustc 1.98.1, with the workspace's default
+release profile (16 codegen units, no LTO). The base binary was built from a
+clean tree at `c96043e` and run from a clean detached worktree of that
+commit, so its records say `dirty` false. Each step and the final tree are
+that commit plus the uncommitted pbqp-114 diff, so their records say
+`c96043e` with `dirty` true. One run at a time, on a shared machine:
+one-minute load averages were 652–717 during the base series, 539–696
+during the step and ablation series and 601–620 during the final series,
+far above the brief's limit of 10, which could not be met. Instructions
+retired are the primary figure; wall-clock time is not used, and cycles and
+user CPU are only indicative.
+
+**Method.** As for pbqp-108 and pbqp-113 above: `pbqp.dfs_bab_wdeg_edac`
+under `/usr/bin/time -l` at node limits N and 2N, three pairs, the median of
+(2N − N)/N. Each step was measured on top of the steps kept before it and
+kept if it cut CELAR6-SUB1 instructions per node by more than 2%, or cut
+cap131 or regalloc-30-1 by 2% without a loss on CELAR6-SUB1. Every pair of
+every series, the dropped steps and the ablation binaries included, equals
+the base's pair in status, cost, lower bound and node counts.
+
+| Instance (N) | Instructions per node | Cycles per node | User µs per node |
+|---|---:|---:|---:|
+| CELAR6-SUB1 (20,000) | 1.222 M → 1.091 M (−10.8%) | 275 k → 248 k (−10%) | 113.5 → 107.0 (−6%) |
+| cap131 (250) | 2.162 M → 1.825 M (−15.6%) | 504 k → 330 k | 200 → 160 |
+| regalloc-30-1 (20,000) | 0.388 M → 0.339 M (−12.6%) | 112 k → 92 k (−18%) | 46.0 → 40.5 (−12%) |
+| CELAR6-SUB1, `pbqp.dfs_bab` (20,000) | 0.155 M → 0.137 M (−11.7%) | 32 k → 28 k (−12%) | 13.0 → 12.0 |
+
+The base is 0.4% above pbqp-113's final figure on CELAR6-SUB1 (1.222 M
+against 1.218 M), from the commits between them. cap131's cycles varied
+between 228 k and 504 k per node from one series to the next under this
+load, and its user time is quantised to 40 µs per node.
+
+| Step | CELAR6-SUB1 | Other instances | Kept |
+|---|---:|---|---|
+| 1. `Worklist::push` and `pop` inlined, with the growth of the queued marks in a cold function of its own | 1.222 → 1.154 M (−5.6%) | cap131 −13.6%, regalloc −8.5%, `dfs_bab` −10.1% | yes |
+| 2. NC finds a node's least and largest unary cost in one scan, `unary_cost_range`, rescans only after a removal, and files the node from that largest cost when it projects nothing (`refile_with_largest`) | 1.154 → 1.127 M (−2.4%) | cap131 −0.3%, regalloc −2.0%, `dfs_bab` −1.9% | yes |
+| 3. The partner's unary costs read through one view, `WorkingGraph::unary_costs`, in the full-support scans, with `unary_cost` delegating to it (pbqp-108's step 4 again) | 1.127 → 1.221 M (+8.4%) | cap131 +2.5%, regalloc +4.5%, `dfs_bab` +6.5% | no |
+| 3b. As 3, with `unary_cost` keeping its direct index, and `find_full_support` taking the line, the partner's domain and the view | 1.127 → 1.167 M (+3.6%) | cap131 −1.0%, regalloc +1.3%, `dfs_bab` −1.0% | no |
+| 3b with `#[inline]` on `find_full_support` | 1.168 M (+3.7%) | cap131 −0.4%, regalloc +1.8%, `dfs_bab` +0.1% | no |
+| 3c. As 3b, with `find_full_support` still generic over the orientation | 1.171 M (+3.9%) | cap131 −0.3%, regalloc +1.9%, `dfs_bab` +0.3% | no |
+| 4. `#[inline]` on `find_full_support`, on step 2 | 1.127 M (0.0%) | cap131 −1.5%, regalloc 0.0%, `dfs_bab` +0.4% | no |
+| 4b. `#[inline(always)]` on `find_full_support`, on step 2 | 1.127 → 1.123 M (−0.3%) | cap131 −2.8%, regalloc −1.9%, `dfs_bab` −0.3% | yes |
+| 5. `Bitset::iter` returns a named iterator, `bitset::Iter`, instead of a `flat_map` over `from_fn` | 1.123 → 1.097 M (−2.3%) | cap131 +2.8%, regalloc +1.8%, `dfs_bab` +2.7% | replaced by 5b |
+| 5b. As 5, with a `fold` of its own that runs over each word's bits in an inner loop | 1.123 → 1.091 M (−2.8%) | cap131 +1.6%, regalloc +1.3%, `dfs_bab` +1.8% | yes |
+
+Step 3 was tried again because pbqp-108's attempt measured the view while
+the line read was still an out-of-line call; with the line inlined, a
+disassembly of c96043e made while planning showed `unary_starts` and `projected` of the partner
+reloaded, with their bounds checks, for every entry of the scan. The view
+cost instructions in every form. Delegating `unary_cost` to it adds the
+slice's two bounds checks to every single read, which NC's folds and AC*
+make per option: `dfs_bab`, which runs no full supports, rose 6.5%. Without
+the delegation, `find_full_support` taking a prebuilt line was no longer
+generic over the orientation, so the line's stride was no longer a known
+constant, and its cost closure became a function of its own; `#[inline]`
+did not change that. *Inference:* keeping the orientation generic (3c) still costs 3.9%
+because EAC's `is_supported_oriented` builds the view for each option and
+edge, two loads and two checks, where most calls end at the residue check
+after one unary read. Step 4's `#[inline]` was ignored, and both copies of
+`find_full_support` stayed out of line; `#[inline(always)]` removes them.
+Step 5 sped up the external scans of the full supports but slowed the
+folds, which the `flat_map` had run inside its own loop; 5b's `fold` wins
+most of that back. Step 5b met the rule on CELAR6-SUB1 with small losses
+elsewhere; in the final tree, without the iterator's inline attributes (see
+below), the change from step 4b is −2.9% on CELAR6-SUB1, +0.8% on cap131,
+−0.6% on regalloc-30-1 and +0.4% for `dfs_bab`. Every step reuses a value
+the code already computes with the same expression, or changes only code
+layout, so i64 and f64 results are the same without a rounding argument.
+
+The new attributes were then removed one group at a time from the step 5b
+tree:
+
+| Without | CELAR6-SUB1 | cap131 | regalloc-30-1 | `dfs_bab` |
+|---|---:|---:|---:|---:|
+| `#[inline]` on `Worklist::push` and `pop` | +1.7% | +6.7% | +2.3% | +2.6% |
+| `#[cold]` and `#[inline(never)]` on the growth of the queued marks | −0.4% | 0.0% | −0.3% | +0.1% |
+| `#[inline(always)]` on `find_full_support` | +1.1% | +1.5% | +2.2% | +0.8% |
+| `#[inline]` on `Bitset::iter` and its iterator's `next` and `fold` | −0.6% | 0.0% | −2.2% | −1.5% |
+
+The final tree keeps the first and third groups. It drops the cold growth
+function, so `push` resizes inline as before, and the iterator's
+attributes. Its figures are those in the table above, 0.0%, −0.8%, −1.9%
+and −1.4% from step 5b.
+
+**Search is unchanged.** The checks against the base binary:
+
+- The node-limited gap sweep (100,000 nodes, `target/pbqp-114/sweep.sh`)
+  ran the 15 sequential named configurations, those of pbqp-113 plus
+  `dfs_bab_wdeg_fdac_alt` and `dfs_bab_wdeg_edac_alt`, and the portfolio and
+  `pbqp.phbfs_wdeg_edac` at one thread, on the 8 gap instances: 136
+  records per binary, 105 proved and 31 stopped at the node limit. Status,
+  cost, lower bound and nodes differ in none of them (`compare.py`). The
+  clock never fired, and no unproved run stopped below the node limit.
+  Multi-threaded runs, whose node counts are not deterministic, were left
+  out.
+- Every N and 2N pair of every measured series, 168 pairs over the steps,
+  the dropped attempts and the ablation binaries and 12 of the final tree,
+  matches the base pair (`seriescmp.py`): 0 mismatches.
+- Proof logs from finished solves of `benchmarks/pbqp-proof.toml` under the
+  seven proof-logging algorithms of `benchmarks/proof_check.py`, now with
+  `dfs-bab-wdeg-edac-alt` (`proofs.py`, then `proofcmp.py`): the 86 runs
+  that finished under both binaries wrote byte-identical models and proofs
+  (172 files) with equal node counts. The 5 runs that the 10 s clock
+  stopped under both were skipped, and VeriPB was not needed.
+- `benchmarks/pbqp-gap.toml` (default `pbqp.dfs_bab`, 60 s): the same 5 of 8
+  instances proved on each binary, with equal nodes and bounds. Its three
+  clock stops are not comparable under loads of 520–580.
+
+**Profile.** xctrace Time Profiler on the 2N manifest of CELAR6-SUB1, as
+before, with the scripts in `target/pbqp-114/profile/`; `fssplit.py` splits
+the full-support phase by the full-support function nearest each sample.
+The run took 4,885 ms of samples before and 4,645 ms after, loads 813–637
+and 726–634. Self time by phase:
+
+| Phase | Before | After |
+|---|---:|---:|
+| DAC and EAC full supports | 30.7% | 31.8% |
+| AC* edge projection | 25.1% | 26.4% |
+| Reductions | 12.8% | 12.0% |
+| NC buckets (unary projection) | 9.5% | 10.2% |
+| Reading the instance and setup | 5.0% | 5.7% |
+| Allocation and copying | 4.6% | 4.7% |
+| Engine queues and change feed | 5.8% | 4.5% |
+| Trail and undo | 1.9% | 2.8% |
+| Hard propagation | 3.7% | 0.9% |
+
+Shares follow the frames the line tables name, and more code is inlined
+into the search loop after the change, so small phases such as hard
+propagation move between rows. Before, `Worklist::push` and `pop` took 5.3%
+and 1.6% of self time; after, neither is a frame. The top functions after
+are AC*'s `least_cost` (9.3%) and `find_full_support` (8.8%), and NC's
+one-scan fold takes 2.9%. The full-support phase by function:
+
+| Function | Before | After |
+|---|---:|---:|
+| `find_full_support` | 17.5% | 16.8% |
+| `least_extensions` | 4.8% | 5.8% |
+| `give_oriented`, `full_support_costs` | 2.5% | 5.9% |
+| `directional_projection`, `existential_projection` | 4.8% | 2.2% |
+| `is_supported_oriented`, `is_existentially_supported` | 1.1% | 1.0% |
+
+Before, the scan was out of line, so its callers held only their own code;
+after, it is inlined into them.
+
+*Inference:* the worklist is no longer a target, and NC holds about a tenth
+of the profile. The full supports, at 32%, are still the largest phase. The
+scan in `find_full_support` is half of it, and `least_extensions`, which
+builds a line for each pair of own and partner option through
+`matrix.cost`, and `give_oriented`, which allocates three vectors per
+repair, hold most of the rest. The next per-node target is that repair
+outside the scan: `least_extensions`'s per-entry line and the allocations
+of `give_oriented`, whose scratch space would make `FullSupports` generic
+over the cost; then AC*'s `least_cost`. The build-profile figures of
+pbqp-108 (thin LTO −1.5%, `codegen-units = 1` −4.3%, fat LTO with
+`codegen-units = 1` −7.3%) were not measured again and remain the user's
+decision; some of what the inline attributes here buy is what LTO and one
+codegen unit would also give.
+
 ### Evidence for open questions 13 and 15
 
 **RII during search (question 13).** Stage 3, per family, with
@@ -740,6 +901,30 @@ python3 $P/seriescmp.py base $P/results/*.jsonl
 python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
 python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
 (cd $P/profile && python3 phases.py final.xml && python3 ncsplit.py final.xml)
+```
+
+The pbqp-114 measurements copy the same scripts to `target/pbqp-114/`, with
+their paths changed: `sweep.sh` runs the 15 sequential named configurations
+and the portfolio and `pbqp.phbfs_wdeg_edac` at one thread, `proofs.py` the
+seven proof-logging algorithms, and `seriescmp.py` is rewritten. The base
+binary is built from the clean tree at `c96043e` and run from a clean
+detached worktree at `target/pbqp-114/base`. `step.sh` builds the current
+tree into `bin/LABEL` and runs its series, `ablation.sh` rebuilds the step 5b
+tree without one attribute group at a time, and `queue-final.sh` runs both
+sweeps, both proof sets and both gap runs in turn:
+
+```sh
+P=target/pbqp-114
+$P/series.sh base $P/bin/base $P/results/base.jsonl $PWD/$P/base
+$P/step.sh step1 $P/results/steps.jsonl   # and so on for each step
+$P/ablation.sh no-worklist-inline no-worklist-cold no-ffs-inline no-members-inline
+$P/step.sh final $P/results/final.jsonl
+$P/queue-final.sh
+python3 $P/summarize.py $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl
+python3 $P/seriescmp.py base $P/results/base.jsonl $P/results/steps.jsonl $P/results/ablation.jsonl $P/results/final.jsonl
+python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
+python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
+(cd $P/profile && python3 phases.py base.xml final.xml && python3 fssplit.py base.xml final.xml)
 ```
 
 ## 6. Why toulbar2's EDAC root is stronger (pbqp-110)

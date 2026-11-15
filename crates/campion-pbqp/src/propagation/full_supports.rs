@@ -210,6 +210,7 @@ impl FullSupports {
 
 /// Returns what the live options of `partner` offer `own`, checking
 /// `residue` before it scans them.
+#[inline(always)]
 fn find_full_support<C: Cost, Obs: Observer<C>, O: Orientation>(
     graph: &WorkingGraph<'_, C, Obs>,
     matrix: &ReparametrisedMatrix<'_, C, O>,

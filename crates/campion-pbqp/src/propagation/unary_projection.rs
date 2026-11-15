@@ -18,8 +18,8 @@ use campion_core::Cost;
 
 use super::{PropagatorClass, Wipeout, Worklist};
 use crate::model::NodeId;
-use crate::reduction::{at_least_zero, lowest};
-use crate::working::{GraphChange, GraphEdge, Observer, Reason, WorkingGraph};
+use crate::reduction::at_least_zero;
+use crate::working::{GraphChange, GraphEdge, Observer, Reason, UnaryCostRange, WorkingGraph};
 
 /// The unary projection class.
 #[derive(Debug, Clone)]
@@ -54,10 +54,15 @@ impl<C: Cost> UnaryProjection<C> {
         if graph.is_eliminated(node) {
             return Ok(());
         }
-        prune(graph, node, top)?;
-        let least = lowest(graph.domain(node).iter().map(|option| graph.unary_cost(node, option)));
-        graph.project_unary(node, at_least_zero(least));
-        graph.refile(node);
+        let range = prune(graph, node, top)?;
+        let amount = at_least_zero(range.least);
+        graph.project_unary(node, amount);
+        // Projecting zero changes no cost, so the largest cost still holds.
+        if amount == C::ZERO {
+            graph.refile_with_largest(node, range.largest);
+        } else {
+            graph.refile(node);
+        }
         Ok(())
     }
 
@@ -77,8 +82,8 @@ impl<C: Cost> UnaryProjection<C> {
                 continue;
             }
             let options = graph.domain(node).count();
-            prune(graph, node, top)?;
-            graph.refile(node);
+            let range = prune(graph, node, top)?;
+            graph.refile_with_largest(node, range.largest);
             if graph.domain(node).count() < options {
                 self.nodes.push(index);
             }
@@ -137,22 +142,32 @@ impl<C: Cost> PropagatorClass<C> for UnaryProjection<C> {
 }
 
 /// Removes the live options of `node` whose unary cost is ∞, or whose cost
-/// plus c₀ reaches `top`. Returns a [`Wipeout`] if none is left.
-fn prune<C: Cost, Obs: Observer<C>>(graph: &mut WorkingGraph<'_, C, Obs>, node: NodeId, top: C) -> Result<(), Wipeout> {
-    if may_prune(graph, node, top) {
+/// plus c₀ reaches `top`, and returns the least and the largest cost of
+/// those left. Returns a [`Wipeout`] if none is left.
+///
+/// One scan finds both costs, and a second runs only when the first shows
+/// that some option may go.
+fn prune<C: Cost, Obs: Observer<C>>(
+    graph: &mut WorkingGraph<'_, C, Obs>,
+    node: NodeId,
+    top: C,
+) -> Result<UnaryCostRange<C>, Wipeout> {
+    let mut range = graph.unary_cost_range(node);
+    if may_prune(graph, range.largest, top) {
         remove_reaching_top(graph, node, top);
+        range = graph.unary_cost_range(node);
     }
     if graph.domain(node).count() == 0 {
         return Err(Wipeout { node });
     }
-    Ok(())
+    Ok(range)
 }
 
-/// Returns whether some live option of `node` may have an ∞ unary cost or
-/// one that reaches `top` from c₀: whether its largest cost does. Adding c₀
-/// is monotone, so no smaller cost reaches `top` if the largest does not.
-fn may_prune<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, node: NodeId, top: C) -> bool {
-    let largest = graph.largest_unary_cost(node);
+/// Returns whether some live option of a node whose largest cost is
+/// `largest` may have an ∞ unary cost or one that reaches `top` from c₀:
+/// whether the largest does. Adding c₀ is monotone, so no smaller cost
+/// reaches `top` if the largest does not.
+fn may_prune<C: Cost, Obs: Observer<C>>(graph: &WorkingGraph<'_, C, Obs>, largest: C, top: C) -> bool {
     largest.is_infinite() || (!top.is_infinite() && graph.constant().plus(largest) >= top)
 }
 

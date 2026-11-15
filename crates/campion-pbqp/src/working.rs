@@ -678,6 +678,24 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
         highest(self.domains[node.0].iter().map(|option| self.unary_cost(node, option)))
     }
 
+    /// Returns the least and the largest reparametrised unary cost c̃ over the
+    /// live options of `node` in one scan, each equal to what
+    /// [`lowest`](crate::reduction::lowest) and
+    /// [`largest_unary_cost`](Self::largest_unary_cost) return.
+    pub(crate) fn unary_cost_range(&self, node: NodeId) -> UnaryCostRange<C> {
+        let start = UnaryCostRange {
+            least: C::INFINITY,
+            largest: C::ZERO,
+        };
+        self.domains[node.0].iter().fold(start, |range, option| {
+            let cost = self.unary_cost(node, option);
+            UnaryCostRange {
+                least: if cost < range.least { cost } else { range.least },
+                largest: if cost > range.largest { cost } else { range.largest },
+            }
+        })
+    }
+
     /// Returns the normalised matrix of `edge`, read from the endpoint that
     /// `O` names, without the moved costs.
     pub(crate) fn matrix<O: Orientation>(&self, edge: GraphEdge) -> OrientedMatrix<'_, C, O> {
@@ -964,7 +982,15 @@ impl<'a, C: Cost, Obs: Observer<C>> WorkingGraph<'a, C, Obs> {
     /// Files `node` in the bucket of its largest live reparametrised unary
     /// cost, which may be lower than its bucket now. Undo restores the bucket.
     pub(crate) fn refile(&mut self, node: NodeId) {
-        self.file(node, self.buckets.bucket_holding(self.largest_unary_cost(node)));
+        self.refile_with_largest(node, self.largest_unary_cost(node));
+    }
+
+    /// Files `node` as [`refile`](Self::refile) does, from `largest`, the
+    /// largest cost of `node` that the caller has just computed and that no
+    /// change has touched since.
+    pub(crate) fn refile_with_largest(&mut self, node: NodeId, largest: C) {
+        debug_assert_eq!(largest, self.largest_unary_cost(node), "a stale largest cost");
+        self.file(node, self.buckets.bucket_holding(largest));
     }
 
     /// Returns every node that may have a live option whose reparametrised
@@ -1715,6 +1741,16 @@ fn sum_of_matrices<C: Cost>(instance: &Instance<C>, sources: &[EdgeId]) -> Matri
         }
     }
     Matrix::new(first.rows(), first.cols(), costs)
+}
+
+/// The least and the largest reparametrised unary cost over the live options
+/// of a node, from [`WorkingGraph::unary_cost_range`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct UnaryCostRange<C> {
+    /// The least cost, or ∞ if the node has no live option.
+    pub(crate) least: C,
+    /// The largest cost, or zero if none is above zero.
+    pub(crate) largest: C,
 }
 
 /// Returns the highest of `costs`, or zero if there are none or all are

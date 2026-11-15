@@ -568,6 +568,7 @@ impl Worklist {
     }
 
     /// Queues `index` unless it is already queued.
+    #[inline]
     fn push(&mut self, index: usize) {
         // Reductions create edges, so edge indices grow.
         if index >= self.queued.len() {
@@ -579,6 +580,7 @@ impl Worklist {
         }
     }
 
+    #[inline]
     fn pop(&mut self) -> Option<usize> {
         let index = self.queue.pop_front()?;
         self.queued[index] = false;

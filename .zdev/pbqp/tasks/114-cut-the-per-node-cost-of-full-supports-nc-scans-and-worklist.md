@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-114"
 key = "per-node-round-4"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -27,11 +27,19 @@ pbqp-113 cut instructions per node by 29% on CELAR6-SUB1 (1.716 M to 1.218 M). I
 
 ## Done when
 
-- [ ] A node-limited sweep of every sequential named configuration and the 1-thread portfolio and phbfs on the `benchmarks/pbqp-gap.toml` instances finds no difference in status, cost, lower bound or nodes against the base, and proofs from finished solves of `benchmarks/pbqp-proof.toml` are byte-identical.
-- [ ] `toulbar2-gap.md` records instructions, cycles and user CPU per node before and after on CELAR6-SUB1, cap131 and regalloc-30-1, with commit and load average, a per-change table including dropped attempts and the reasons, and the after-profile's next target.
-- [ ] Proof logging still passes its tier 1 tests.
+- [x] A node-limited sweep of every sequential named configuration and the 1-thread portfolio and phbfs on the `benchmarks/pbqp-gap.toml` instances finds no difference in status, cost, lower bound or nodes against the base, and proofs from finished solves of `benchmarks/pbqp-proof.toml` are byte-identical.
+- [x] `toulbar2-gap.md` records instructions, cycles and user CPU per node before and after on CELAR6-SUB1, cap131 and regalloc-30-1, with commit and load average, a per-change table including dropped attempts and the reasons, and the after-profile's next target.
+- [x] Proof logging still passes its tier 1 tests.
 
 ## Validation
 
 - Run `just check`.
 - Run the identity sweep and proof cmp against a base build.
+
+## Result
+
+Cut instructions per node by 10.8 percent on CELAR6-SUB1 (1.222 M to 1.091 M), 15.6 percent on cap131, 12.6 percent on regalloc-30-1 and 11.7 percent on plain dfs_bab, with search unchanged. Kept: inlined Worklist push and pop, one NC scan per revision (unary_cost_range, refile_with_largest), inline(always) on find_full_support, and a named Bitset iterator with its own fold. Dropped with figures: the UnaryCosts view in three forms (+3.6 to +8.4 percent; do not repeat without a new reason), plain inline on find_full_support, and the cold growth path and iterator inline attributes after ablation. Next target: least_extensions per-entry lines and give_oriented allocations, then AC* least_cost.
+
+Validation:
+
+- Identity sweep 136 records 0 mismatches (15 sequential ids plus portfolio and phbfs at one thread); series pairs 192 matched; 172 proof files byte-identical over seven algorithms; just check exit 0. Verifier found search identical and figures reproduced, with two minor findings (Bitset iterator edge-case test, a broken seriescmp command), fixed by the coordinator: new next/fold test passes and the command reports pairs=192 mismatches=0.

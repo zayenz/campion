@@ -24,6 +24,57 @@ impl Clone for Bitset {
     }
 }
 
+/// The indices in a [`Bitset`] in ascending order, from [`Bitset::iter`].
+#[derive(Debug, Clone)]
+pub(crate) struct Iter<'a> {
+    /// The words after the one in `rest`.
+    words: std::slice::Iter<'a, u64>,
+    /// The first index of the word in `rest`.
+    base: usize,
+    /// The bits of the current word not yet returned.
+    rest: u64,
+}
+
+impl Iterator for Iter<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        while self.rest == 0 {
+            self.rest = *self.words.next()?;
+            self.base += WORD_BITS;
+        }
+        let bit = self.rest.trailing_zeros() as usize;
+        self.rest &= self.rest - 1;
+        Some(self.base + bit)
+    }
+
+    /// Runs over each word's bits in an inner loop, which a fold compiles
+    /// to more tightly than repeated calls to [`next`](Self::next).
+    fn fold<B, F: FnMut(B, usize) -> B>(self, init: B, mut f: F) -> B {
+        let Self {
+            words,
+            mut base,
+            mut rest,
+        } = self;
+        let mut acc = init;
+        let mut words = words.copied();
+        loop {
+            while rest != 0 {
+                let bit = rest.trailing_zeros() as usize;
+                rest &= rest - 1;
+                acc = f(acc, base + bit);
+            }
+            match words.next() {
+                Some(word) => {
+                    rest = word;
+                    base += WORD_BITS;
+                }
+                None => return acc,
+            }
+        }
+    }
+}
+
 impl Bitset {
     /// Creates an empty set for the indices `0..len`.
     pub(crate) fn new(len: usize) -> Self {
@@ -44,18 +95,13 @@ impl Bitset {
     }
 
     /// Returns the indices in the set in ascending order.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.words.iter().enumerate().flat_map(|(position, &word)| {
-            let mut rest = word;
-            std::iter::from_fn(move || {
-                if rest == 0 {
-                    return None;
-                }
-                let bit = rest.trailing_zeros() as usize;
-                rest &= rest - 1;
-                Some(position * WORD_BITS + bit)
-            })
-        })
+    pub(crate) fn iter(&self) -> Iter<'_> {
+        let (&rest, words) = self.words.split_first().unwrap_or((&0, &[]));
+        Iter {
+            words: words.iter(),
+            base: 0,
+            rest,
+        }
     }
 
     /// Returns whether `index` is in the set.
@@ -127,6 +173,39 @@ mod tests {
         assert_eq!(set.iter().collect::<Vec<_>>(), [0, 64, 129]);
         assert!(set.contains(0) && set.contains(64) && set.contains(129));
         assert!(!set.contains(63) && !set.contains(1));
+    }
+
+    #[test]
+    fn next_and_fold_return_the_same_indices() {
+        let sparse = [0, 63, 64, 127, 128, 199];
+        let cases: [(usize, &[usize]); 4] = [
+            (0, &[]),
+            (130, &[]),
+            (200, &sparse),
+            (200, &(0..200).collect::<Vec<_>>()),
+        ];
+        for (len, indices) in cases {
+            let mut set = Bitset::new(len);
+            for &index in indices {
+                set.insert(index);
+            }
+            let by_next: Vec<usize> = set.iter().collect();
+            let by_fold = set.iter().fold(Vec::new(), |mut seen, index| {
+                seen.push(index);
+                seen
+            });
+            assert_eq!(by_next, indices);
+            assert_eq!(by_fold, indices);
+
+            // A fold after some calls to next returns the rest.
+            let mut iter = set.iter();
+            let first: Vec<usize> = iter.by_ref().take(2).collect();
+            let rest = iter.fold(Vec::new(), |mut seen, index| {
+                seen.push(index);
+                seen
+            });
+            assert_eq!([first, rest].concat(), indices);
+        }
     }
 
     #[test]
