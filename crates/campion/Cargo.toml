@@ -39,6 +39,7 @@ campion-clique = { path = "../campion-clique" }
 campion-clustering = { path = "../campion-clustering", default-features = false }
 campion-flow = { path = "../campion-flow" }
 campion-graph = { path = "../campion-graph", default-features = false }
+campion-machine-scheduling = { path = "../campion-machine-scheduling", default-features = false }
 campion-network = { path = "../campion-network" }
 campion-path-search = { path = "../campion-path-search" }
 campion-pbqp = { path = "../campion-pbqp", default-features = false }

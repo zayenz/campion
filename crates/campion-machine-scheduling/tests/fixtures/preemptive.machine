@@ -1,0 +1,6 @@
+# One job on one machine that may be preempted.
+machine-scheduling 1 0 0 0
+machines single
+objective cmax
+preemption yes
+job 0 0 1 1

@@ -1,0 +1,12 @@
+# Three jobs on one machine, minimising the weighted tardiness. The order
+# 2, 1, 0 is optimal at cost 4.
+machine-scheduling 3 3 0 0
+machines single
+objective sum-wt
+preemption no
+job 0 0 1 2
+job 1 0 2 3
+job 2 0 3 1
+due 0 2
+due 1 4
+due 2 2

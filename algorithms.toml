@@ -373,3 +373,10 @@ family = "clustering"
 module = "campion_clustering::minibatch"
 maturity = "experimental"
 source = "Sculley, Web-scale k-means clustering, WWW 2010, Algorithm 1, with labels from a final full assignment pass to the trained centroids"
+
+[[algorithm]]
+id = "machine.brute_force"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::brute_force"
+maturity = "experimental"
+source = "Exhaustive enumeration of job orders and machine assignments, each scheduled semi-actively, written for Campion from the problem definition"

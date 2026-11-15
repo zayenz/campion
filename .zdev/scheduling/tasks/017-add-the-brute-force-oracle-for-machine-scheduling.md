@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-017"
 key = "machine-oracle"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -21,11 +21,20 @@ Read "Brute-force oracles" in the brief. Schedule each order semi-actively: each
 
 ## Done when
 
-- [ ] The oracle returns the optimum on hand-solved fixtures for every objective, including ones with release dates and precedences.
-- [ ] A preemptive instance and an instance above the size limit are refused with typed errors, and stopping on a limit never reports `Optimal`.
-- [ ] A property test shows that permuting the input order of the jobs leaves the optimum unchanged.
-- [ ] `algorithms.toml` has an experimental `machine.brute_force` entry, and the registry test passes.
+- [x] The oracle returns the optimum on hand-solved fixtures for every objective, including ones with release dates and precedences.
+- [x] A preemptive instance and an instance above the size limit are refused with typed errors, and stopping on a limit never reports `Optimal`.
+- [x] A property test shows that permuting the input order of the jobs leaves the optimum unchanged.
+- [x] `algorithms.toml` has an experimental `machine.brute_force` entry, and the registry test passes.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added an experimental brute-force solver for small machine scheduling instances covering all seven objectives, with typed size and preemption refusals, node and time limits that never claim optimality, a runner adapter with placement certificates, hand-solved fixtures, a job-permutation proptest, and a registry entry.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests, rustdoc -D warnings)
+- Crate tests brute_force (14) and runner (3), the registry test and crate docs pass

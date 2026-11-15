@@ -137,6 +137,7 @@ dependencies = [
  "campion-clustering",
  "campion-flow",
  "campion-graph",
+ "campion-machine-scheduling",
  "campion-network",
  "campion-path-search",
  "campion-pbqp",
@@ -263,7 +264,10 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-machine-scheduling",
+ "campion-runner",
  "gecode-iris",
+ "proptest",
+ "serde",
 ]
 
 [[package]]

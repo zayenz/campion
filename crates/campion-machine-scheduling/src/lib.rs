@@ -52,10 +52,15 @@
 //! # Ok::<(), campion_machine_scheduling::BuildError>(())
 //! ```
 //!
+//! [`brute_force`] holds the oracle that tests compare the exact algorithms
+//! with on small instances.
+//!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native machine-scheduling format. The `generators` feature
-//! adds the `generators` module of seeded instance generators.
+//! adds the `generators` module of seeded instance generators, and the
+//! `runner` feature adds the `runner` module of `campion-runner` adapters.
 
+pub mod brute_force;
 mod builder;
 mod check;
 #[cfg(feature = "formats")]
@@ -63,6 +68,8 @@ pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod model;
+#[cfg(feature = "runner")]
+pub mod runner;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::Violation;
