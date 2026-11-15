@@ -88,6 +88,8 @@ fn the_json_option_prints_the_run_record() {
     assert_eq!(record["solution"]["certificate"], json!([0, 1, 3, 4]));
 }
 
+// The tests in `bindings/python/tests/test_clique.py` expect the same sets from Python for
+// the branch-and-bound tests on two-triangles and the Petersen graph.
 #[test]
 fn branch_and_bound_finds_a_maximum_clique() {
     let output = solve(&two_triangles(), &["--algorithm", "branch-and-bound", "--json"]);
@@ -96,7 +98,7 @@ fn branch_and_bound_finds_a_maximum_clique() {
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "clique.max_clique");
     assert_eq!(record["status"], "optimal");
-    assert_eq!(record["solution"]["cost"], 3);
+    assert_eq!(record["solution"]["certificate"], json!([3, 4, 5]));
 }
 
 #[test]
@@ -116,6 +118,28 @@ fn branch_and_bound_solves_independent_set_and_vertex_cover() {
         assert_eq!(record["solver"]["id"], id);
         assert_eq!(record["status"], "optimal");
         assert_eq!(record["solution"]["certificate"], certificate);
+    }
+}
+
+/// The Petersen graph, which the kernel leaves whole and whose colouring bound leaves a
+/// search.
+#[test]
+fn branch_and_bound_searches_the_petersen_graph() {
+    let cases = [
+        ("max-clique", json!([0, 1])),
+        ("max-independent-set", json!([0, 2, 8, 9])),
+        ("min-vertex-cover", json!([1, 3, 4, 5, 6, 7])),
+    ];
+    for (problem, certificate) in cases {
+        let output = solve(
+            &fixture("../campion-clique/tests/fixtures/petersen.dimacs"),
+            &["--algorithm", "branch-and-bound", "--problem", problem, "--json"],
+        );
+
+        assert_eq!(output.status.code(), Some(0), "{problem}");
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["status"], "optimal", "{problem}");
+        assert_eq!(record["solution"]["certificate"], certificate, "{problem}");
     }
 }
 

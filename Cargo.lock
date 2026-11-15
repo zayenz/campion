@@ -334,6 +334,7 @@ version = "0.0.0"
 name = "campion-python"
 version = "0.0.0"
 dependencies = [
+ "campion-clique",
  "campion-core",
  "campion-flow",
  "campion-graph",

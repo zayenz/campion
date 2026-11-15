@@ -37,6 +37,7 @@ crosscheck = [
 dev = [
     "clang-format==23.1.5",
     "clang-tidy==23.1.4",
+    "gecode-iris>=0.1.0",
     "maturin==1.16.0",
     "pytest==9.2.0",
     "ruff==0.17.3",

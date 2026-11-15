@@ -1,0 +1,21 @@
+c The Petersen graph: an outer cycle 1 to 5, an inner pentagram 6 to 10, and a spoke
+c from each outer node i to inner node i + 5. Its largest clique has 2 nodes, its
+c largest independent set 4 and its smallest vertex cover 6. It is 3-regular with all
+c half values in the vertex cover relaxation, so the kernel leaves it whole, and its
+c colouring bound of 3 leaves a search.
+p edge 10 15
+e 1 2
+e 2 3
+e 3 4
+e 4 5
+e 5 1
+e 6 8
+e 8 10
+e 10 7
+e 7 9
+e 9 6
+e 1 6
+e 2 7
+e 3 8
+e 4 9
+e 5 10

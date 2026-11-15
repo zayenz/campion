@@ -3,9 +3,9 @@
 # Tasks: clique
 
 - Total: 13
-- Ready: 4
+- Ready: 3
 - Blocked: 0
-- Done: 9
+- Done: 10
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@
 | [clique-007](tasks/007-solve-independent-set-and-vertex-cover-through-a-kernel-and.md) | Solve independent set and vertex cover through a kernel and the complement | done | clique-005 |
 | [clique-008](tasks/008-run-clique-independent-set-and-vertex-cover-manifests.md) | Run clique, independent set and vertex cover manifests | done | clique-005, clique-007, clique-003 |
 | [clique-009](tasks/009-promote-the-clique-solvers-to-preview.md) | Promote the clique solvers to preview | done | clique-008, clique-006 |
-| [clique-010](tasks/010-reach-the-clique-solvers-from-python.md) | Reach the clique solvers from Python | ready | clique-009 |
+| [clique-010](tasks/010-reach-the-clique-solvers-from-python.md) | Reach the clique solvers from Python | done | clique-009 |
 | [clique-011](tasks/011-reach-the-clique-solvers-from-c.md) | Reach the clique solvers from C++ | ready | clique-009 |
 | [clique-012](tasks/012-add-folding-and-domination-to-the-vertex-cover-kernel.md) | Add folding and domination to the vertex-cover kernel | ready | clique-003 |
 | [clique-013](tasks/013-report-an-upper-bound-when-a-maximum-clique-search-stops.md) | Report an upper bound when a maximum clique search stops | ready | — |

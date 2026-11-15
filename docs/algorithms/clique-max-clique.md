@@ -1,8 +1,8 @@
 # Maximum clique
 
 Maturity: preview. The module is `campion_clique::max_clique`, reached through the facade
-as `campion::clique::max_clique`, and its id in run records is `clique.max_clique`. It has
-no Python or C++ interface yet.
+as `campion::clique::max_clique`, and its id in run records is `clique.max_clique`. Python
+reaches it as `campion.clique.max_clique`. It has no C++ interface yet.
 
 ## What it does
 
@@ -109,6 +109,33 @@ let Outcome::Optimal(clique) = report.outcome else { unreachable!() };
 assert_eq!(clique.assignment(), &[NodeId::new(0), NodeId::new(1), NodeId::new(2)]);
 assert_eq!(Instance::new(&graph, Problem::MaxClique).check(&clique), Ok(()));
 ```
+
+## Python
+
+`campion.clique.max_clique` takes a `campion.graph.Graph` directly. This is the instance of
+the Rust example:
+
+```python
+from campion import clique, graph
+
+# A triangle 0, 1, 2 with a pendant node 3 on node 2.
+triangle = graph.Graph(4, [0, 1, 2, 2], [1, 2, 0, 3])
+
+result = clique.max_clique(triangle)
+print(result.status, result.nodes)
+```
+
+```text
+Status.Optimal [0 1 2]
+```
+
+The result's `nodes` are a read-only `int64` array of node ids in ascending order, counting
+from zero, and match Rust's exactly. The keyword arguments `time_limit`, in seconds, and
+`node_limit` are the `Limits` above: a stopped solve is `Status.Feasible` with the best
+clique so far, and `statistics.nodes` counts the search nodes. A negative, NaN or infinite
+time limit raises `ValueError`, and a negative node limit `OverflowError`. Python writes no
+proofs, and has no checker. The solve releases the GIL and runs until it finishes or a limit
+stops it.
 
 ## Measured results
 

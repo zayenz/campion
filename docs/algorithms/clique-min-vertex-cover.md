@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_clique::vertex_cover`, reached through the facade
 as `campion::clique::vertex_cover`, and its id in run records is `clique.min_vertex_cover`.
-It has no Python or C++ interface yet.
+Python reaches it as `campion.clique.min_vertex_cover`. It has no C++ interface yet.
 
 ## What it does
 
@@ -86,6 +86,28 @@ let Outcome::Optimal(cover) = report.outcome else { unreachable!() };
 assert_eq!(cover.cost(), 3);
 assert_eq!(Instance::new(&graph, Problem::MinVertexCover).check(&cover), Ok(()));
 ```
+
+## Python
+
+`campion.clique.min_vertex_cover` takes a `campion.graph.Graph` directly. This is the
+instance of the Rust example:
+
+```python
+from campion import clique, graph
+
+# A cycle 0 to 4.
+cycle = graph.Graph(5, [0, 1, 2, 3, 4], [1, 2, 3, 4, 0])
+
+result = clique.min_vertex_cover(cycle)
+print(result.status, result.nodes)
+```
+
+```text
+Status.Optimal [1 3 4]
+```
+
+The result, the limits and the errors are those of
+[maximum independent set](clique-max-independent-set.md#python).
 
 ## Measured results
 

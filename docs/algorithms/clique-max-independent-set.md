@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_clique::independent_set`, reached through the
 facade as `campion::clique::independent_set`, and its id in run records is
-`clique.max_independent_set`. It has no Python or C++ interface yet.
+`clique.max_independent_set`. Python reaches it as `campion.clique.max_independent_set`.
+It has no C++ interface yet.
 
 ## What it does
 
@@ -99,6 +100,29 @@ let Outcome::Optimal(set) = report.outcome else { unreachable!() };
 assert_eq!(set.cost(), 2);
 assert_eq!(Instance::new(&graph, Problem::MaxIndependentSet).check(&set), Ok(()));
 ```
+
+## Python
+
+`campion.clique.max_independent_set` takes a `campion.graph.Graph` directly. This is the
+instance of the Rust example:
+
+```python
+from campion import clique, graph
+
+# A cycle 0 to 4, which the kernel leaves open.
+cycle = graph.Graph(5, [0, 1, 2, 3, 4], [1, 2, 3, 4, 0])
+
+result = clique.max_independent_set(cycle)
+print(result.status, result.nodes)
+```
+
+```text
+Status.Optimal [0 2]
+```
+
+The result, the keyword arguments `time_limit` and `node_limit` and their errors are those
+of [maximum clique](clique-max-clique.md#python), with the [Limits](#limits) above. A
+component too large for the search raises `ValueError`.
 
 ## Measured results
 

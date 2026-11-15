@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-010"
 key = "python"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 blocked_by = ["clique-009"]
@@ -24,9 +24,18 @@ Follow `campion.path_search` (path-search-007): one extension shares the graph o
 
 ## Done when
 
-- [ ] Each solver has a pytest on a committed fixture, including a node limit giving `Feasible`, and a CLI test asserts the same expected result.
-- [ ] The stubs type the new module.
+- [x] Each solver has a pytest on a committed fixture, including a node limit giving `Feasible`, and a CLI test asserts the same expected result.
+- [x] The stubs type the new module.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Exposed every preview clique solver from campion.clique on campion.graph graphs, with typed stubs, pytest coverage on committed DIMACS fixtures read through the Iris edge spec (including node-limit Feasible cases), and matching CLI tests.
+
+Validation:
+
+- just check exited 0 (Rust tests, ruff, ty, 573 pytest tests, 7 CTest tests, clang-format, clang-tidy, consumer build)
+- Independent verification passed against snapshot W08f6556bc5b212ac
