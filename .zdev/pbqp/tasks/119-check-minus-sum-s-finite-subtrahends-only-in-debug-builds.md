@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-119"
 key = "minus-sum-debug-assert"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -28,11 +28,19 @@ pbqp-118's after-profile, in its subsection of [toulbar2-gap.md](../background/t
 
 ## Done when
 
-- [ ] The i64 `minus_sum` uses `debug_assert!` for finite subtrahends, its `# Panics` documentation becomes a stated precondition with the debug-only check, and any test that expects the panic runs only with debug assertions.
-- [ ] A node-limited sweep of every sequential named configuration and the 1-thread portfolio and phbfs on the `benchmarks/pbqp-gap.toml` instances finds no difference in status, cost, lower bound or nodes against the base, and proofs from finished solves of `benchmarks/pbqp-proof.toml` are byte-identical.
-- [ ] `toulbar2-gap.md` records instructions, cycles and user CPU per node before and after on CELAR6-SUB1, cap131 and regalloc-30-1, with commit and load average, the user's decision, and the after-profile's next target; if the change does not pay, it says so and the assert is restored.
+- [x] The i64 `minus_sum` uses `debug_assert!` for finite subtrahends, its `# Panics` documentation becomes a stated precondition with the debug-only check, and any test that expects the panic runs only with debug assertions.
+- [x] A node-limited sweep of every sequential named configuration and the 1-thread portfolio and phbfs on the `benchmarks/pbqp-gap.toml` instances finds no difference in status, cost, lower bound or nodes against the base, and proofs from finished solves of `benchmarks/pbqp-proof.toml` are byte-identical.
+- [x] `toulbar2-gap.md` records instructions, cycles and user CPU per node before and after on CELAR6-SUB1, cap131 and regalloc-30-1, with commit and load average, the user's decision, and the after-profile's next target; if the change does not pay, it says so and the assert is restored.
 
 ## Validation
 
 - Run `just check`.
 - Run the identity sweep and proof cmp against a base build.
+
+## Result
+
+i64 Cost::minus_sum checks finite subtrahends only in debug builds; precondition documented, panic test gated on debug assertions. Default profile instructions per node: CELAR6-SUB1 -2.6%, cap131 -2.7%, regalloc-30-1 -1.4%, dfs_bab -0.7%; one-codegen-unit diagnostic -5.2/-11.7/-4.5/-3.7% shows the gain is real. Search, sweep and proofs identical to the base.
+
+Validation:
+
+- just check passed; identity: 48/48 series pairs, 152/152 sweep records, 172 proof files byte-identical (rerun with retained binaries gave the same); verifier PASS on snapshot W0368cdbb15d7040e.

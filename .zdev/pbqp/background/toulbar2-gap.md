@@ -1087,6 +1087,117 @@ to keep the default release profile. Keep decisions stay on the default
 profile; a one-codegen-unit build set by environment variable serves only
 as a diagnostic for partition flips.
 
+### Finite subtrahends checked in debug builds (pbqp-119)
+
+**Provenance.** Measured on 15 November 2026 on the same machine and
+toolchain as pbqp-118, with the default release profile. The base binary
+was built and run from a clean detached worktree of `9160c15` at
+`target/pbqp-119/base`, so its records say `dirty` false; the final tree
+is `9160c15` plus the uncommitted pbqp-119 diff. One run at a time, on a
+shared machine: one-minute load averages were 469–499 during the base
+series, 406–502 during the final series, 449–481 during the one-unit
+diagnostic and 421–718 during the identity sweeps, far above the brief's
+limit of 10, which could not be met. Instructions retired are the primary
+figure; cycles and user CPU are only indicative.
+
+**Decision.** On 15 November 2026 the user approved relaxing the i64
+`Cost::minus_sum` check that neither subtrahend is ∞ from `assert!` to
+`debug_assert!`. The override's documentation now states finiteness as a
+precondition that only debug builds check; in a release build an ∞
+subtrahend is subtracted as the number `i64::MAX`. `Cost::minus`, the
+provided `minus_sum` and f64 keep their release checks, and the test that
+expects the panic runs only with debug assertions. The release profile
+stays at its defaults.
+
+**Method.** As for pbqp-118: `pbqp.dfs_bab_wdeg_edac` at node limits N and
+2N, three pairs, the median of (2N − N)/N, and `pbqp.dfs_bab` on
+CELAR6-SUB1. The keep rule was a cut in instructions per node on the
+default profile; the one-codegen-unit builds below serve only as a
+diagnostic for partition flips.
+
+| Instance (N) | Instructions per node | Cycles per node | User µs per node |
+|---|---:|---:|---:|
+| CELAR6-SUB1 (20,000) | 1.002 M → 0.976 M (−2.6%) | 232 k → 228 k | 100 → 101 |
+| cap131 (250) | 1.708 M → 1.662 M (−2.7%) | 371 k → 354 k | 160 → 160 |
+| regalloc-30-1 (20,000) | 0.312 M → 0.307 M (−1.4%) | 90 k → 90 k | 38.5 → 39.5 |
+| CELAR6-SUB1, `pbqp.dfs_bab` (20,000) | 0.129 M → 0.128 M (−0.7%) | 30 k → 27 k | 12.5 → 11.0 |
+
+The base matches pbqp-118's final figure (1.002 M against 1.001 M on
+CELAR6-SUB1). The final binary has the base's set of `campion-pbqp`
+functions, apart from one certificate helper that is now inlined, but
+blocks of those functions are laid out in a different order, and a 2.6%
+gain lies inside the 2–7% that pbqp-118 saw from partition flips. So the
+base and the final tree were also built with
+`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`, set in the environment, as a
+diagnostic:
+
+| One codegen unit | CELAR6-SUB1 | cap131 | regalloc-30-1 | `dfs_bab` |
+|---|---:|---:|---:|---:|
+| Base | 0.979 M | 1.692 M | 0.306 M | 0.128 M |
+| Final tree | 0.928 M (−5.2%) | 1.494 M (−11.7%) | 0.292 M (−4.5%) | 0.124 M (−3.7%) |
+
+The gain is real, and larger with one unit. The change is kept.
+
+The disassembly of the release `campion-bench` shows where it comes from.
+In `find_full_support`, inlined into `FullSupports::give`, and in the
+per-entry support scan inlined into `EdgeProjection::step`, each entry
+read lost the two compare-and-branch pairs on Δ, own and partner, and the
+partner Δ is now loaded only after the base cost has passed its ∞ test.
+Compares against ∞ fell from 37 to 24 in `step` and from 72 to 54 in
+`give`, and the functions shrank from 1,154 to 1,048 and from 1,706 to
+1,569 instructions. In the bitset-driven least-cost scan of `step` the Δ
+test is gone too, but LLVM now rematerialises the ∞ constant twice inside
+the loop, so that loop stays at 31 instructions on its common path.
+
+**Search is unchanged.** The checks against the base binary:
+
+- The node-limited gap sweep (100,000 nodes) ran the 17 sequential named
+  configurations and the portfolio and `pbqp.phbfs_wdeg_edac` at one
+  thread on the 8 gap instances: 152 records per binary, 119 proved and 33
+  stopped at the node limit. Status, cost, lower bound and nodes differ in
+  none of them. No unproved run stopped below the node limit.
+- Every N and 2N pair of every measured series, the one-unit diagnostic
+  included, matches the base pair: 48 pairs, 0 mismatches.
+- Proof logs from finished solves of `benchmarks/pbqp-proof.toml` under
+  the seven proof-logging algorithms: the 86 runs that finished under both
+  binaries wrote byte-identical models and proofs (172 files) with equal
+  node counts. The 10 s clock stopped 5 runs under both binaries, one more
+  than in pbqp-118; they were skipped, and VeriPB was not needed. A
+  second run of the same comparison with the retained `bin/base` and
+  `bin/final` binaries gave the same counts.
+
+**Profile and next target.** The profile was not rerun for this small
+change; pbqp-118's after-profile above stands. Each reparametrised entry
+still pays the two overflow branches of `checked_sub` and the ∞ test of
+the base cost, and the least-cost scan in `step` rematerialises the ∞
+constant on each entry. *Inference:* one codegen unit gains about twice
+what the default profile gains from this change, so the 16-unit partition
+still costs a few percent per node; with the default profile kept, that
+gap stays. pbqp-118's step 3, the running minimum in `least_cost`, is
+again worth retrying now that the layout has moved.
+
+**Reproducing.** The scripts are copies of pbqp-118's in
+`target/pbqp-119/`, with their paths changed; `disasm.py` counts the
+instructions, ∞ compares and panic calls of the hot i64 functions. The
+base is a clean detached worktree of `9160c15` at `target/pbqp-119/base`,
+and the one-unit binaries were built with
+`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1` in their own target directories:
+
+```sh
+P=target/pbqp-119
+$P/build.sh final
+python3 $P/disasm.py $P/bin/final/campion-bench 'FullSupports<i64>>::give' --dump
+$P/queue.sh $P/results/base.jsonl base
+$P/queue.sh $P/results/final.jsonl final
+$P/series.sh cgu1-base $P/bin/cgu1-base $P/results/cgu1.jsonl $PWD/$P/base   # after the one-unit builds
+$P/series.sh cgu1-final $P/bin/cgu1-final $P/results/cgu1.jsonl
+$P/queue-final.sh
+python3 $P/summarize.py $P/results/base.jsonl $P/results/final.jsonl $P/results/cgu1.jsonl
+python3 $P/seriescmp.py base $P/results/base.jsonl $P/results/final.jsonl $P/results/cgu1.jsonl
+python3 $P/compare.py $P/results/sweep-base $P/results/sweep-final
+python3 $P/proofcmp.py $P/results/proofs-base $P/results/proofs-final
+```
+
 ### Evidence for open questions 13 and 15
 
 **RII during search (question 13).** Stage 3, per family, with

@@ -71,9 +71,13 @@ pub trait Cost: Copy + PartialOrd + Debug {
     /// `self − a` lies between `self` and the result, and `self − (a + b)`
     /// otherwise, so that `a + b` lies between `a` and `b`.
     ///
+    /// `a` and `b` must be finite.
+    ///
     /// # Panics
     ///
-    /// Panics if `a` or `b` is infinity, as [`minus`](Cost::minus) does.
+    /// The provided method panics if `a` or `b` is infinity, as
+    /// [`minus`](Cost::minus) does. The `i64` implementation checks this only
+    /// in debug builds.
     #[inline]
     fn minus_sum(self, a: Self, b: Self) -> Self {
         if (a < Self::ZERO) == (b < Self::ZERO) {
@@ -116,9 +120,19 @@ impl Cost for i64 {
 
     /// Subtracts exactly, without the sign test of the provided method: the
     /// partial result is checked, and only an overflow takes the wide path.
+    ///
+    /// `a` and `b` must be finite. Only debug builds check this, because the
+    /// solvers call this method on every reparametrised matrix entry they
+    /// read, with terms that are finite by construction. A release build
+    /// subtracts an infinite `a` or `b` as the number `i64::MAX`, and the
+    /// result has no meaning.
+    ///
+    /// # Panics
+    ///
+    /// In debug builds, panics if `a` or `b` is infinity.
     #[inline]
     fn minus_sum(self, a: Self, b: Self) -> Self {
-        assert!(a != Self::INFINITY && b != Self::INFINITY, "cannot subtract infinity");
+        debug_assert!(a != Self::INFINITY && b != Self::INFINITY, "cannot subtract infinity");
         if self == Self::INFINITY {
             return Self::INFINITY;
         }
@@ -275,6 +289,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(debug_assertions)]
     #[should_panic(expected = "cannot subtract infinity")]
     fn i64_minus_sum_refuses_to_subtract_infinity() {
         1_i64.minus_sum(0, i64::INFINITY);
