@@ -342,6 +342,7 @@ dependencies = [
  "campion-graph",
  "campion-path-search",
  "campion-pbqp",
+ "campion-stable-matching",
  "pyo3",
 ]
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-008"
 key = "python"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,9 +21,18 @@ Follow the `campion.path_search` binding: `bindings/python/src/path_search.rs`, 
 
 ## Done when
 
-- [ ] Each solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] Asymmetric acceptability raises a Python exception, and a roommates instance without a stable matching gives the infeasible outcome.
+- [x] Each solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Asymmetric acceptability raises a Python exception, and a roommates instance without a stable matching gives the infeasible outcome.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion.stable_matching exposes gale_shapley, irving and optimal (egalitarian and weight objectives) over TwoSided and Roommates instances built from preference lists with optional capacities and weights, plus read through the Rust formats::read; errors map to ValueError, solves release the GIL, stubs and algorithm docs updated, and pytest covers each solver on the committed fixtures.
+
+Validation:
+
+- just check exited 0 (rustfmt, Clippy -D warnings, workspace tests, docs, maturin develop, ruff, ty, pytest 591 passed, C++ build, ctest, clang-format, clang-tidy, archive test)
+- Independent verification passed against snapshot W40818c64816fac60 with no findings

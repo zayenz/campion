@@ -7,6 +7,7 @@ mod flow;
 mod graph;
 mod path_search;
 mod pbqp;
+mod stable_matching;
 
 #[pymodule(gil_used = false)]
 mod _campion {
@@ -26,6 +27,9 @@ mod _campion {
 
     #[pymodule_export]
     use crate::pbqp::pbqp;
+
+    #[pymodule_export]
+    use crate::stable_matching::stable_matching;
 
     /// Returns the Campion version.
     #[pyfunction]

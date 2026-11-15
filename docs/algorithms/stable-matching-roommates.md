@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_stable_matching::roommates`, reached through the
 facade as `campion::stable_matching::roommates`, and its id in run records is
-`stable.roommates`. It has no Python or C++ interface yet.
+`stable.roommates`. Python reaches it as `campion.stable_matching.irving`. It has no C++
+interface yet.
 
 ## What it does
 
@@ -159,6 +160,38 @@ match stable_matching(&instance) {
     }
 }
 ```
+
+## Python
+
+`campion.stable_matching.irving` takes a `campion.stable_matching.Roommates`, built from
+each agent's list of other agents. This is the instance of the Rust example, and then Gale
+and Shapley's instance without a stable matching:
+
+```python
+from campion import stable_matching
+
+# Four agents: agent 3 accepts only agent 0.
+print(stable_matching.irving(stable_matching.Roommates([[1, 3, 2], [2, 0], [0, 1], [0]])))
+
+# Agents 0 to 2 rank each other in a cycle, and everyone ranks agent 3 last.
+unstable = stable_matching.Roommates([[1, 2, 3], [2, 0, 3], [0, 1, 3], [0, 1, 2]])
+print(stable_matching.irving(unstable).parties)
+```
+
+```text
+[3 2 1 0]
+[[0, 1, 2]]
+```
+
+Lists hold agent ids counting from zero, one less than in a file, best first, and an
+agent lists another exactly when that one lists it back. `stable_matching.read` reads a
+file in Campion's stable matching format instead, though not a compressed one.
+
+A stable matching is a read-only NumPy `int64` array with each agent's roommate, or -1 for
+an unmatched agent. Without one the result is a `StablePartition`, whose `parties` are
+lists of agent ids as in `RoommatesOutcome::Infeasible`. Both match Rust's exactly. Python
+has no checker, so to check a result, use the Rust one. Everything that the model refuses
+raises `ValueError`, as does an id outside 32 bits. The solve releases the GIL.
 
 ## Measured results
 

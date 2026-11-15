@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_stable_matching::optimal`, reached through the
 facade as `campion::stable_matching::optimal`, and its id in run records is
-`stable.optimal`. It has no Python or C++ interface yet.
+`stable.optimal`. Python reaches it as `campion.stable_matching.optimal`. It has no C++
+interface yet.
 
 ## What it does
 
@@ -170,6 +171,39 @@ assert_eq!(lightest.matching, [pair(0, 1), pair(1, 0)]);
 assert_eq!(lightest.cost, 2);
 assert_eq!(instance.check_optimal(Objective::Weight, &lightest), Ok(()));
 ```
+
+## Python
+
+`campion.stable_matching.optimal` takes a `campion.stable_matching.TwoSided` with every
+capacity one, the default, and an objective, `"egalitarian"` by default or `"weight"`.
+Weights have one row per proposer, with one weight per entry of its list. This is the
+instance of the Rust example:
+
+```python
+from campion import stable_matching
+
+# Each proposer ranks a different receiver first, and each receiver ranks first the
+# proposer that ranks it second. Both matchings are stable, and their ranks tie.
+marriage = stable_matching.TwoSided([[0, 1], [1, 0]], [[1, 0], [0, 1]], weights=[[4, 1], [3, 1]])
+
+lightest = stable_matching.optimal(marriage, "weight")
+print(lightest.receivers, lightest.cost)
+```
+
+```text
+[1 0] 2
+```
+
+Lists hold agent ids counting from zero, one less than in a file, best first, and an
+agent lists another exactly when that one lists it back. `stable_matching.read` reads a
+file in Campion's stable matching format instead, though not a compressed one.
+
+The result is an `OptimalMatching`, whose `receivers` are a read-only NumPy `int64` array
+with each proposer's receiver, or -1 for an unmatched proposer, and whose `cost` is an
+`int`. They match Rust's exactly. Python has no certificate and no checker, so to check a
+result, use the Rust ones. A capacity above one, the weight objective without weights,
+costs past the [range](#range-and-errors), an unknown objective and everything that the
+model refuses raise `ValueError`. The solve releases the GIL.
 
 ## Measured results
 

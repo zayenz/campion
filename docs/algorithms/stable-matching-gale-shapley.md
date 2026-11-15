@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_stable_matching::gale_shapley`, reached through
 the facade as `campion::stable_matching::gale_shapley`, and its id in run records is
-`stable.gale_shapley`. It has no Python or C++ interface yet.
+`stable.gale_shapley`. Python reaches it as `campion.stable_matching.gale_shapley`. It has
+no C++ interface yet.
 
 ## What it does
 
@@ -116,6 +117,34 @@ let pair = |proposer, receiver| Pair { proposer: AgentId::new(proposer), receive
 assert_eq!(matching, [pair(0, 0), pair(1, 0), pair(2, 1)]);
 assert_eq!(instance.recompute_cost(&matching), Ok(6));
 ```
+
+## Python
+
+`campion.stable_matching.gale_shapley` takes a `campion.stable_matching.TwoSided`, built
+from each proposer's list of receivers, each receiver's list of proposers and an optional
+capacity per receiver, one by default. This is the instance of the Rust example:
+
+```python
+from campion import stable_matching
+
+# Three residents and two hospitals: hospital 0 has two places and hospital 1 one, and
+# resident 2 accepts only hospital 1.
+hospitals = stable_matching.TwoSided([[0, 1], [1, 0], [1]], [[1, 0], [0, 2, 1]], capacities=[2, 1])
+print(stable_matching.gale_shapley(hospitals))
+```
+
+```text
+[0 0 1]
+```
+
+Lists hold agent ids counting from zero, one less than in a file, best first, and an
+agent lists another exactly when that one lists it back. `stable_matching.read` reads a
+file in Campion's stable matching format instead, though not a compressed one.
+
+The result is a read-only NumPy `int64` array with each proposer's receiver, or -1 for an
+unmatched proposer, and matches Rust's exactly. Python has no checker, so to check a
+result, use the Rust one. Everything that the model refuses raises `ValueError`, as does an
+id or a capacity outside 32 bits. The solve releases the GIL.
 
 ## Measured results
 
