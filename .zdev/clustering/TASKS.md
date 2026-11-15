@@ -4,8 +4,8 @@
 
 - Total: 21
 - Ready: 5
-- Blocked: 10
-- Done: 6
+- Blocked: 9
+- Done: 7
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -15,8 +15,8 @@
 | [clustering-004](tasks/004-add-hamerly-s-accelerated-k-means.md) | Add Hamerly's accelerated k-means | done | clustering-003 |
 | [clustering-005](tasks/005-add-exact-one-dimensional-k-means.md) | Add exact one-dimensional k-means | done | clustering-003 |
 | [clustering-006](tasks/006-add-sculley-s-mini-batch-k-means.md) | Add Sculley's mini-batch k-means | done | clustering-003 |
-| [clustering-007](tasks/007-assign-points-in-parallel-behind-a-feature.md) | Assign points in parallel behind a feature | ready | clustering-004, clustering-006 |
-| [clustering-008](tasks/008-add-e-means-as-an-experimental-algorithm.md) | Add e-means as an experimental algorithm | blocked | clustering-007 |
+| [clustering-007](tasks/007-assign-points-in-parallel-behind-a-feature.md) | Assign points in parallel behind a feature | done | clustering-004, clustering-006 |
+| [clustering-008](tasks/008-add-e-means-as-an-experimental-algorithm.md) | Add e-means as an experimental algorithm | ready | clustering-007 |
 | [clustering-009](tasks/009-read-fvecs-bvecs-and-fbin-point-files.md) | Read fvecs, bvecs and fbin point files | ready | clustering-003 |
 | [clustering-010](tasks/010-add-fr-nti-benchmark-manifests-for-k-means.md) | Add Fränti benchmark manifests for k-means | ready | clustering-004 |
 | [clustering-011](tasks/011-measure-e-means-against-lloyd-mini-batch-and-faiss.md) | Measure e-means against Lloyd, mini-batch and Faiss | blocked | clustering-008, clustering-009 |

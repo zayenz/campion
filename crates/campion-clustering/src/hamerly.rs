@@ -42,7 +42,7 @@ use std::marker::PhantomData;
 
 use campion_core::{Limits, Report};
 
-use crate::kmeans::kernel::{self, ClusterSums, Pass, squared_distance};
+use crate::kmeans::kernel::{self, CHUNK_POINTS, ClusterSums, Pass, squared_distance};
 use crate::kmeans::{Clustering, Instance, NumericRangeError};
 use crate::lloyd::{self, AssignmentStep};
 use crate::points::{Coordinate, PointsView};
@@ -131,34 +131,20 @@ impl<T: Coordinate> AssignmentStep<T> for BoundedScan<T> {
         let separations = self.separations(centroids);
         let slack = self.slack;
         let mut labels_changed = false;
-        let points_and_bounds = zip(points.coordinates().chunks_exact(dimension), &mut self.bounds);
-        for ((point, bounds), label) in zip(points_and_bounds, labels.iter_mut()) {
-            let others_beyond = bounds.lower.max(slack.below(separations[*label] - bounds.upper));
-            if slack.is_kept(bounds.upper, others_beyond) {
-                continue;
-            }
-            if others_beyond > 0.0 {
-                let centroid = &centroids[*label * dimension..(*label + 1) * dimension];
-                bounds.upper = slack.upper_distance(squared_distance(point, centroid));
-                self.distance_count += 1;
-                if slack.is_kept(bounds.upper, others_beyond) {
-                    continue;
-                }
-            }
-            let nearest = kernel::nearest_centroid(point, centroids, *label);
-            self.distance_count += clusters as u64;
-            if !nearest.distance.is_finite() {
-                return Err(NumericRangeError);
-            }
-            labels_changed |= nearest.label != *label;
-            *label = nearest.label;
-            *bounds = Bounds {
-                upper: slack.upper_distance(nearest.distance),
-                lower: nearest
-                    .runner_up
-                    .map_or(f64::INFINITY, |runner_up| slack.lower_distance(runner_up)),
-            };
-        }
+        let points_and_bounds = zip(
+            points.coordinates().chunks(CHUNK_POINTS * dimension),
+            self.bounds.chunks_mut(CHUNK_POINTS),
+        );
+        kernel::map_chunks(
+            zip(points_and_bounds, labels.chunks_mut(CHUNK_POINTS)),
+            |((chunk, bounds), labels)| scan_chunk(chunk, bounds, labels, centroids, &separations, slack),
+            |chunk_scan| {
+                let chunk_scan = chunk_scan?;
+                labels_changed |= chunk_scan.labels_changed;
+                self.distance_count += chunk_scan.distance_count;
+                Ok(())
+            },
+        )?;
         let sums = ClusterSums::of_labels(points, labels, clusters);
         let distances = if sums.sizes().contains(&0) {
             self.distance_count += labels.len() as u64;
@@ -192,6 +178,60 @@ impl<T: Coordinate> AssignmentStep<T> for BoundedScan<T> {
     fn distance_count(&self) -> u64 {
         self.distance_count
     }
+}
+
+/// What [`scan_chunk`] found in one chunk.
+struct ChunkScan {
+    labels_changed: bool,
+    distance_count: u64,
+}
+
+/// Runs Hamerly's assignment step on one chunk of points, with their bounds and labels:
+/// each point that the bounds do not show keeps its cluster moves to its nearest
+/// centroid by Lloyd's rule, and its bounds are tightened. `separations` are each
+/// centroid's distances to its nearest other, as [`BoundedScan::separations`] gives them.
+fn scan_chunk<T: Coordinate>(
+    chunk: &[T],
+    bounds: &mut [Bounds],
+    labels: &mut [usize],
+    centroids: &[T],
+    separations: &[f64],
+    slack: Slack<T>,
+) -> Result<ChunkScan, NumericRangeError> {
+    let dimension = chunk.len() / labels.len();
+    let clusters = centroids.len() / dimension;
+    let mut scan = ChunkScan {
+        labels_changed: false,
+        distance_count: 0,
+    };
+    for ((point, bounds), label) in zip(zip(chunk.chunks_exact(dimension), bounds), labels) {
+        let others_beyond = bounds.lower.max(slack.below(separations[*label] - bounds.upper));
+        if slack.is_kept(bounds.upper, others_beyond) {
+            continue;
+        }
+        if others_beyond > 0.0 {
+            let centroid = &centroids[*label * dimension..(*label + 1) * dimension];
+            bounds.upper = slack.upper_distance(squared_distance(point, centroid));
+            scan.distance_count += 1;
+            if slack.is_kept(bounds.upper, others_beyond) {
+                continue;
+            }
+        }
+        let nearest = kernel::nearest_centroid(point, centroids, *label);
+        scan.distance_count += clusters as u64;
+        if !nearest.distance.is_finite() {
+            return Err(NumericRangeError);
+        }
+        scan.labels_changed |= nearest.label != *label;
+        *label = nearest.label;
+        *bounds = Bounds {
+            upper: slack.upper_distance(nearest.distance),
+            lower: nearest
+                .runner_up
+                .map_or(f64::INFINITY, |runner_up| slack.lower_distance(runner_up)),
+        };
+    }
+    Ok(scan)
 }
 
 /// The two largest centroid moves.

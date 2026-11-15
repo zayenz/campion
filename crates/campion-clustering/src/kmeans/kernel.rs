@@ -2,9 +2,11 @@
 //!
 //! Points are taken in chunks of [`CHUNK_POINTS`], a size that does not depend on the
 //! number of threads. Each chunk sums its clusters' coordinates in `f64`, and the
-//! chunks' sums are added in chunk order. A parallel build can then share the chunks
-//! out between threads and still give the same bits as this serial one.
+//! chunks' sums are added in chunk order. With the `parallel` feature, [`map_chunks`]
+//! shares the chunks out between rayon's threads, and the sums are still added in chunk
+//! order, so a parallel run gives the same bits as a serial one.
 
+use std::convert::Infallible;
 use std::iter::zip;
 
 use super::NumericRangeError;
@@ -12,6 +14,46 @@ use crate::points::{Coordinate, PointsView};
 
 /// The number of points in each chunk of a reduction.
 pub(crate) const CHUNK_POINTS: usize = 1024;
+
+/// Applies `map` to each of `chunks` and passes the results to `take` in chunk order,
+/// stopping at the first error that `take` returns.
+///
+/// With the `parallel` feature, and more than one thread in rayon's current pool, the
+/// chunks are mapped on that pool in groups of one chunk per thread, so that at most a
+/// group's results are held at a time. Otherwise they are mapped in order on this
+/// thread, which is how a pool of one thread runs the serial kernel exactly.
+pub(crate) fn map_chunks<C: Send, R: Send, E>(
+    chunks: impl IntoIterator<Item = C>,
+    map: impl Fn(C) -> R + Sync,
+    mut take: impl FnMut(R) -> Result<(), E>,
+) -> Result<(), E> {
+    #[cfg(feature = "parallel")]
+    if rayon::current_num_threads() > 1 {
+        return map_chunk_groups(chunks, map, take);
+    }
+    chunks.into_iter().try_for_each(|chunk| take(map(chunk)))
+}
+
+/// Runs [`map_chunks`] on rayon's current pool.
+#[cfg(feature = "parallel")]
+fn map_chunk_groups<C: Send, R: Send, E>(
+    chunks: impl IntoIterator<Item = C>,
+    map: impl Fn(C) -> R + Sync,
+    mut take: impl FnMut(R) -> Result<(), E>,
+) -> Result<(), E> {
+    use rayon::iter::{IntoParallelIterator, ParallelIterator};
+
+    let threads = rayon::current_num_threads();
+    let mut chunks = chunks.into_iter();
+    loop {
+        let group: Vec<C> = chunks.by_ref().take(threads).collect();
+        if group.is_empty() {
+            return Ok(());
+        }
+        let results: Vec<R> = group.into_par_iter().map(&map).collect();
+        results.into_iter().try_for_each(&mut take)?;
+    }
+}
 
 /// What an assignment step found.
 pub(crate) struct Pass<T> {
@@ -39,27 +81,88 @@ pub(crate) fn assign<T: Coordinate>(
 ) -> Result<Pass<T>, NumericRangeError> {
     let dimension = points.dimension();
     let clusters = centroids.len() / dimension;
-    let mut distances = Vec::with_capacity(labels.len());
+    let mut distances = vec![T::ZERO; labels.len()];
     let mut labels_changed = false;
     let mut sums = ClusterSums::zero(clusters, dimension);
-    let chunks = points.coordinates().chunks(CHUNK_POINTS * dimension);
-    for (chunk, chunk_labels) in zip(chunks, labels.chunks_mut(CHUNK_POINTS)) {
-        for (point, label) in zip(chunk.chunks_exact(dimension), chunk_labels.iter_mut()) {
-            let nearest = nearest_centroid(point, centroids, *label);
-            if !nearest.distance.is_finite() {
-                return Err(NumericRangeError);
-            }
-            labels_changed |= nearest.label != *label;
-            *label = nearest.label;
-            distances.push(nearest.distance);
-        }
-        sums.add(&ClusterSums::of_chunk(chunk, chunk_labels, clusters, dimension));
-    }
+    let points_and_labels = zip(
+        points.coordinates().chunks(CHUNK_POINTS * dimension),
+        labels.chunks_mut(CHUNK_POINTS),
+    );
+    map_chunks(
+        zip(points_and_labels, distances.chunks_mut(CHUNK_POINTS)),
+        |((chunk, labels), distances)| assign_chunk(chunk, centroids, labels, distances),
+        |chunk_pass| {
+            let chunk_pass = chunk_pass?;
+            labels_changed |= chunk_pass.labels_changed;
+            sums.add(&chunk_pass.sums);
+            Ok(())
+        },
+    )?;
     Ok(Pass {
         distances,
         sums,
         labels_changed,
     })
+}
+
+/// What an assignment step found in one chunk.
+struct ChunkPass {
+    sums: ClusterSums,
+    labels_changed: bool,
+}
+
+/// Runs [`assign`] on one chunk of points, writing each point's squared distance to its
+/// new centroid in `distances`, and sums the chunk's clusters.
+fn assign_chunk<T: Coordinate>(
+    chunk: &[T],
+    centroids: &[T],
+    labels: &mut [usize],
+    distances: &mut [T],
+) -> Result<ChunkPass, NumericRangeError> {
+    let dimension = chunk.len() / labels.len();
+    let mut labels_changed = false;
+    for ((point, label), distance) in zip(
+        zip(chunk.chunks_exact(dimension), labels.iter_mut()),
+        distances.iter_mut(),
+    ) {
+        let nearest = nearest_centroid(point, centroids, *label);
+        if !nearest.distance.is_finite() {
+            return Err(NumericRangeError);
+        }
+        labels_changed |= nearest.label != *label;
+        *label = nearest.label;
+        *distance = nearest.distance;
+    }
+    Ok(ChunkPass {
+        sums: ClusterSums::of_chunk(chunk, labels, centroids.len() / dimension, dimension),
+        labels_changed,
+    })
+}
+
+/// Returns the label of the nearest centroid among `centroids`, k × d coordinates
+/// row-major, to each point of `rows`, the lowest index first on ties. Returns
+/// [`NumericRangeError`] if a point's nearest squared distance is not finite.
+pub(crate) fn nearest_labels<T: Coordinate>(
+    points: PointsView<'_, T>,
+    rows: &[usize],
+    centroids: &[T],
+) -> Result<Vec<usize>, NumericRangeError> {
+    let mut labels = vec![0; rows.len()];
+    map_chunks(
+        zip(rows.chunks(CHUNK_POINTS), labels.chunks_mut(CHUNK_POINTS)),
+        |(rows, labels)| {
+            for (&row, label) in zip(rows, labels) {
+                let nearest = nearest_centroid(points.point(row), centroids, 0);
+                if !nearest.distance.is_finite() {
+                    return Err(NumericRangeError);
+                }
+                *label = nearest.label;
+            }
+            Ok(())
+        },
+        |chunk| chunk,
+    )?;
+    Ok(labels)
 }
 
 /// Gives each empty cluster a point, and returns whether it moved any.
@@ -111,9 +214,14 @@ impl ClusterSums {
         let dimension = points.dimension();
         let mut sums = Self::zero(clusters, dimension);
         let chunks = points.coordinates().chunks(CHUNK_POINTS * dimension);
-        for (chunk, chunk_labels) in zip(chunks, labels.chunks(CHUNK_POINTS)) {
-            sums.add(&Self::of_chunk(chunk, chunk_labels, clusters, dimension));
-        }
+        let Ok(()) = map_chunks(
+            zip(chunks, labels.chunks(CHUNK_POINTS)),
+            |(chunk, labels)| Self::of_chunk(chunk, labels, clusters, dimension),
+            |chunk_sums| -> Result<(), Infallible> {
+                sums.add(&chunk_sums);
+                Ok(())
+            },
+        );
         sums
     }
 

@@ -48,7 +48,7 @@ use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 
-use crate::kmeans::kernel::{self, nearest_centroid};
+use crate::kmeans::kernel;
 use crate::kmeans::seeding::{Seeding, initial_centres};
 use crate::kmeans::{Clustering, Instance, NumericRangeError, partition_sse};
 use crate::points::{Coordinate, PointsView};
@@ -188,17 +188,7 @@ fn train<T: Coordinate>(
     centroids: &mut [T],
     counts: &mut [u64],
 ) -> Result<(), NumericRangeError> {
-    let nearest = batch
-        .iter()
-        .map(|&row| {
-            let nearest = nearest_centroid(points.point(row), centroids, 0);
-            if nearest.distance.is_finite() {
-                Ok(nearest.label)
-            } else {
-                Err(NumericRangeError)
-            }
-        })
-        .collect::<Result<Vec<usize>, NumericRangeError>>()?;
+    let nearest = kernel::nearest_labels(points, batch, centroids)?;
     let dimension = points.dimension();
     for (&row, &label) in zip(batch, &nearest) {
         counts[label] += 1;

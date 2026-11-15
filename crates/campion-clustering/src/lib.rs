@@ -35,6 +35,12 @@
 //! - `generators` holds seeded point generators, behind the `generators` feature, and
 //!   `runner` the `campion-runner` adapters, behind the `runner` feature.
 //!
+//! The `parallel` feature, off by default, runs the k-means assignment step of Lloyd,
+//! Hamerly and mini-batch on rayon's current thread pool. Points go in chunks of a size
+//! that does not depend on the threads, and the chunks' sums are combined in chunk
+//! order, so results are bit for bit those of the serial build. A pool of one thread
+//! runs the serial code.
+//!
 //! Randomised methods take a `u64` seed and use the crate's own generator, so a seed
 //! gives the same result on every platform and in every release.
 

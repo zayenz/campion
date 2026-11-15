@@ -36,7 +36,7 @@ mod sealed {
 /// Coordinates, centroids and distances use this type. Cluster sums and every reported
 /// cost use `f64`, so that an `f32` run keeps its precision where rounding adds up.
 pub trait Coordinate:
-    sealed::Sealed + Copy + PartialOrd + Debug + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self>
+    sealed::Sealed + Copy + Send + Sync + PartialOrd + Debug + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self>
 {
     /// Zero, where a sum of distance terms starts.
     const ZERO: Self;

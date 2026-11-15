@@ -11,7 +11,7 @@ publish = false
 
 [dependencies]
 campion-clique = { path = "../campion-clique", features = ["runner"] }
-campion-clustering = { path = "../campion-clustering", features = ["generators", "runner"] }
+campion-clustering = { path = "../campion-clustering", features = ["generators", "parallel", "runner"] }
 campion-core = { path = "../campion-core" }
 campion-flow = { path = "../campion-flow", features = ["generators", "runner"] }
 campion-graph = { path = "../campion-graph", features = ["generators", "runner"] }

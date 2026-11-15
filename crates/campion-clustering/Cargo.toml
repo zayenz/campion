@@ -14,17 +14,26 @@ publish = false
 default = ["formats"]
 formats = ["dep:gecode-iris"]
 generators = []
+# Runs the k-means assignment step on rayon, with the same results as the serial build.
+parallel = ["dep:rayon"]
 runner = ["dep:campion-runner", "dep:serde", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-runner = { path = "../campion-runner", optional = true }
 gecode-iris = { version = "0.1.0", optional = true }
+rayon = { version = "1.12", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
-# Turns on `generators` and `runner` for every test run, so that `just rust` covers
-# them.
-campion-clustering = { path = ".", features = ["generators", "runner"] }
+# Turns on `generators`, `parallel` and `runner` for every test run, so that
+# `just rust` covers them.
+campion-clustering = { path = ".", features = ["generators", "parallel", "runner"] }
 campion-testkit = { path = "../campion-testkit" }
+divan = "0.1.21"
 proptest = "1"
+rayon = "1.12"
+
+[[bench]]
+name = "assignment"
+harness = false
