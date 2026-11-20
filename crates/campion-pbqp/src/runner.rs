@@ -55,6 +55,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.dfs_bab_wdeg_edac_dee",
     "pbqp.dfs_bab_wdeg_edac_dee_sns",
     "pbqp.phbfs_wdeg_edac",
+    "pbqp.dhbfs_wdeg_edac",
     "pbqp.portfolio",
 ];
 
@@ -257,6 +258,16 @@ impl<C> ParallelExact<C> {
             cost: PhantomData,
         }
     }
+
+    /// [`exact::Config::DHBFS_WDEG_EDAC`], `pbqp.dhbfs_wdeg_edac`, on up to
+    /// `threads` threads.
+    pub fn dhbfs_wdeg_edac(threads: NonZeroUsize) -> Self {
+        Self {
+            config: exact::Config::DHBFS_WDEG_EDAC,
+            threads,
+            cost: PhantomData,
+        }
+    }
 }
 
 impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
@@ -269,9 +280,13 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
             .config
             .id()
             .expect("a parallel exact adapter holds a named configuration");
+        let mut configuration = BTreeMap::from([("threads".to_owned(), self.threads.to_string())]);
+        if let exact::Strategy::DeterministicHbfs { tasks } = self.config.strategy {
+            configuration.insert("tasks".to_owned(), tasks.to_string());
+        }
         SolverInfo {
             id: id.to_owned(),
-            configuration: BTreeMap::from([("threads".to_owned(), self.threads.to_string())]),
+            configuration,
             seed: None,
         }
     }

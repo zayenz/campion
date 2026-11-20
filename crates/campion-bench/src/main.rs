@@ -135,6 +135,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.dfs_bab_wdeg_edac_dee" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_edac_dee_sns" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS, &manifest, &cache, out),
         "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter, &manifest, &cache, out),
+        "pbqp.dhbfs_wdeg_edac" => run_entries(dhbfs_adapter, &manifest, &cache, out),
         "pbqp.portfolio" => run_entries(portfolio_adapter, &manifest, &cache, out),
         "graph.kruskal" => run_fixed(Kruskal, &manifest, &cache, out),
         "graph.filter_kruskal" => run_fixed(FilterKruskal, &manifest, &cache, out),
@@ -266,10 +267,22 @@ fn run_fixed<A: Adapter + Clone>(
     run_entries(build, manifest, cache, out)
 }
 
-/// Builds the `pbqp.phbfs_wdeg_edac` adapter of an entry from its options:
+/// Builds the `pbqp.phbfs_wdeg_edac` adapter of an entry from its options,
+/// as [`parallel_threads`] reads them.
+fn phbfs_adapter(options: &Options) -> Result<ParallelExact<i64>, String> {
+    parallel_threads(options).map(ParallelExact::phbfs_wdeg_edac)
+}
+
+/// Builds the `pbqp.dhbfs_wdeg_edac` adapter of an entry from its options,
+/// as [`parallel_threads`] reads them. The id fixes the tasks per round.
+fn dhbfs_adapter(options: &Options) -> Result<ParallelExact<i64>, String> {
+    parallel_threads(options).map(ParallelExact::dhbfs_wdeg_edac)
+}
+
+/// Returns the thread count of a parallel solver's entry: its only option,
 /// `threads`, which every entry gives, so that no run uses one thread by
 /// omission.
-fn phbfs_adapter(options: &Options) -> Result<ParallelExact<i64>, String> {
+fn parallel_threads(options: &Options) -> Result<NonZeroUsize, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct ThreadOptions {
@@ -277,7 +290,7 @@ fn phbfs_adapter(options: &Options) -> Result<ParallelExact<i64>, String> {
     }
 
     let parsed: ThreadOptions = options.parse()?;
-    Ok(ParallelExact::phbfs_wdeg_edac(parsed.threads))
+    Ok(parsed.threads)
 }
 
 /// Builds the `pbqp.portfolio` adapter of an entry from its options: `threads`,
@@ -786,6 +799,29 @@ mod tests {
         assert_eq!(line["options"], json!({ "threads": 2 }));
         assert_eq!(line["run"]["solver"]["id"], "pbqp.phbfs_wdeg_edac");
         assert_eq!(line["run"]["solver"]["configuration"], json!({ "threads": "2" }));
+        assert_eq!(line["run"]["status"], "optimal");
+    }
+
+    #[test]
+    fn dhbfs_entries_record_the_threads_and_tasks() {
+        let manifest: Manifest = toml::from_str(&format!(
+            "solver = \"pbqp.dhbfs_wdeg_edac\"\ntime_limit_seconds = 60\n{}",
+            entry("tiny.pbqp.gz", &tiny_url(), "options = { threads = 2 }")
+        ))
+        .unwrap();
+        let directory = env::temp_dir().join(format!("campion-bench-dhbfs-{}", process::id()));
+        let mut out = Vec::new();
+
+        let result = run_entries(dhbfs_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let line: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(line["run"]["solver"]["id"], "pbqp.dhbfs_wdeg_edac");
+        assert_eq!(
+            line["run"]["solver"]["configuration"],
+            json!({ "threads": "2", "tasks": "8" })
+        );
         assert_eq!(line["run"]["status"], "optimal");
     }
 

@@ -409,9 +409,10 @@ pub enum ProofError {
     /// of one. Nothing was written.
     Parallel { threads: NonZeroUsize },
     /// The configuration searches in parallel
-    /// ([`Strategy::ParallelHbfs`](exact::Strategy::ParallelHbfs)), even on
-    /// one thread, while a proof logs a sequential search. Nothing was
-    /// written.
+    /// ([`Strategy::ParallelHbfs`](exact::Strategy::ParallelHbfs) or
+    /// [`Strategy::DeterministicHbfs`](exact::Strategy::DeterministicHbfs)),
+    /// even on one thread, while a proof logs a sequential search. Nothing
+    /// was written.
     ParallelSearch,
     /// The configuration removes options by dead-end elimination
     /// ([`Config::dee`]), whose removals have no proof step yet. Nothing was
@@ -491,7 +492,7 @@ fn solve_with_proof(
             threads: inputs.threads,
         });
     }
-    if config.strategy == exact::Strategy::ParallelHbfs {
+    if config.strategy.is_parallel() {
         return Err(ProofError::ParallelSearch);
     }
     if config.dee != exact::Dee::Off {

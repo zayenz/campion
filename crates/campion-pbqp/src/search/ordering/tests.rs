@@ -168,3 +168,44 @@ fn an_edge_created_at_a_released_index_starts_unweighted() {
     state.undo_to(&root).unwrap();
     assert_eq!(weights.weight(state.graph(), setup_edge), 2);
 }
+
+#[test]
+fn forgetting_created_edges_keeps_setup_weights_only() {
+    let instance = k4();
+    let settings = Settings::new(Classes {
+        reductions: Some(Rules::ALL),
+        ..Classes::SEARCH
+    });
+    let fixing = Decision::Assign {
+        node: node(3),
+        option: 0,
+    };
+    // Two searches, as on two threads, whose first created edges share an
+    // index and a generation.
+    let decided = || {
+        let mut state = SearchState::new(&instance, settings, &[]);
+        state.propagate(INF, Stop::AtFixpoint).unwrap();
+        let root_edges = state.graph().edge_count();
+        state.apply(fixing).unwrap();
+        assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+        (state, GraphEdge::new(root_edges))
+    };
+    let (here, created) = decided();
+    let setup_edge = GraphEdge::new(0);
+    let mut order = WeightedDegree::default();
+    for edge in [created, setup_edge] {
+        let failure = Failure {
+            node: node(0),
+            blamed: Some(edge),
+        };
+        order.record_failure(here.graph(), failure);
+    }
+
+    order.forget_created_edges();
+
+    let (there, same_index) = decided();
+    assert_eq!(same_index, created);
+    assert_eq!(order.weights.weight(there.graph(), created), 1);
+    assert_eq!(order.weights.weight(there.graph(), setup_edge), 2);
+    assert_eq!(order.last_conflict, Some(node(0)));
+}

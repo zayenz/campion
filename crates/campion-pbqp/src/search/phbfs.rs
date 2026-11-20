@@ -48,7 +48,7 @@ use std::thread;
 
 use campion_core::{Outcome as SolveOutcome, Report as SolveReport, Solution as CoreSolution, Statistics};
 
-use super::dfs::{Dfs, DiveEnd, IncumbentView, Root, Setup};
+use super::dfs::{Dfs, DiveEnd, DiveLimit, IncumbentView, Root, Setup};
 use super::events::{SearchEvent, SearchEventKind, SearchObserver};
 use super::hbfs::BacktrackLimit;
 use super::incumbent::Incumbent;
@@ -57,7 +57,7 @@ use super::pool::{Lease, LeaseId, Pool, Probe, Take};
 use super::{Control, Decision};
 use crate::certificate::Certificate;
 use crate::exact::{ExactCost, Solved};
-use crate::model::Instance;
+use crate::model::{Assignment, Instance};
 use crate::working::{NoObserver, WorkerId};
 
 /// Runs hybrid best-first search on `instance` under `assumptions` with
@@ -171,8 +171,7 @@ pub(super) struct Master<'m, 'a, C, O> {
     setup: Setup,
     /// The workers without a lease, the next to get one last.
     idle: Vec<WorkerId>,
-    /// The highest lower bound reported, normalised.
-    reported: Option<C>,
+    bound: GlobalBound<C>,
     /// Whether a limit, the observer or a panic stopped the search, after
     /// which the master leases nothing and reports no bound. Solutions are
     /// still passed on unless the observer asked to stop.
@@ -198,7 +197,7 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
             control,
             setup,
             idle: (0..workers).rev().map(WorkerId).collect(),
-            reported: None,
+            bound: GlobalBound::new(setup.worker),
             is_stopping: false,
             has_panicked: false,
         }
@@ -279,23 +278,7 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
         if is_proof {
             self.control.stop();
         }
-        let solution = self.view.best().map(|best| {
-            CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs")
-        });
-        let outcome = match (is_proof, solution) {
-            (true, Some(solution)) => {
-                self.emit_risen_bound();
-                SolveOutcome::Optimal(solution)
-            }
-            (true, None) => SolveOutcome::Infeasible,
-            (false, solution) => {
-                let lower_bound = self.final_lower_bound();
-                match solution {
-                    Some(solution) => SolveOutcome::Feasible { solution, lower_bound },
-                    None => SolveOutcome::Unknown { lower_bound },
-                }
-            }
-        };
+        let outcome = self.bound.outcome(&self.pool, is_proof, self.view, self.observer);
         let statistics = Statistics {
             nodes: explored.iter().map(|worker| worker.nodes).sum(),
             elapsed: self.control.elapsed(),
@@ -320,45 +303,8 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
     /// stopping or the root has not been explored.
     fn report_bound(&mut self) {
         if !self.is_stopping && self.pool.is_root_explored() {
-            self.emit_risen_bound();
+            self.bound.report_rise(&self.pool, self.view, self.observer);
         }
-    }
-
-    /// Reports the global lower bound if it rose above every reported bound.
-    fn emit_risen_bound(&mut self) {
-        let bound = self.global_bound();
-        if self.reported.is_some_and(|reported| bound <= reported) {
-            return;
-        }
-        if let Some(original) = self.view.to_original(bound) {
-            self.reported = Some(bound);
-            self.observer.observe(SearchEvent {
-                worker: self.setup.worker,
-                kind: SearchEventKind::LowerBound { bound: original },
-            });
-        }
-    }
-
-    /// Returns the lower bound of a search that ended without a proof, in
-    /// the caller's scale: the highest of the reported bounds and the final
-    /// global bound, or `None` if the root was never explored.
-    fn final_lower_bound(&mut self) -> Option<C> {
-        if !self.pool.is_root_explored() {
-            return None;
-        }
-        let bound = self.global_bound();
-        let bound = self
-            .reported
-            .map_or(bound, |reported| if reported > bound { reported } else { bound });
-        self.view.to_original(bound)
-    }
-
-    /// Returns the least of the incumbent's bound, adopted now, and the
-    /// pool's bound, normalised.
-    fn global_bound(&mut self) -> C {
-        let upper_bound = self.upper_bound();
-        let pool = self.pool.bound();
-        if pool < upper_bound { pool } else { upper_bound }
     }
 
     /// Returns the incumbent's bound, normalised, adopted now.
@@ -366,6 +312,105 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
         self.view.refresh();
         self.view.upper_bound()
     }
+}
+
+/// The global lower bound of a parallel search's master, shared by this
+/// master and that of [`dhbfs`](super::dhbfs): the highest bound it has
+/// reported, and the outcome its pool supports.
+///
+/// The optimum is at least the global bound, the least of the incumbent's
+/// cost and [`Pool::bound`]. Reported bounds rise strictly. A search that
+/// closed every region without abandoning one proves the incumbent optimal,
+/// or the instance infeasible without one; otherwise the result keeps the
+/// incumbent with the highest of the reported bounds and the final global
+/// bound, once the root is explored.
+#[derive(Debug)]
+pub(super) struct GlobalBound<C> {
+    /// The worker that tags the master's events.
+    worker: WorkerId,
+    /// The highest lower bound reported, normalised.
+    reported: Option<C>,
+}
+
+impl<C: ExactCost> GlobalBound<C> {
+    /// Returns the bound of a master that has reported none, whose events
+    /// `worker` tags.
+    pub(super) fn new(worker: WorkerId) -> Self {
+        Self { worker, reported: None }
+    }
+
+    /// Reports the global bound of `pool` and the incumbent of `view` to
+    /// `observer` if it rose above every reported bound.
+    pub(super) fn report_rise(
+        &mut self,
+        pool: &Pool<Decision, C>,
+        view: &mut IncumbentView<'_, C>,
+        observer: &mut impl SearchObserver<C>,
+    ) {
+        let bound = global_bound(pool, view);
+        if self.reported.is_some_and(|reported| bound <= reported) {
+            return;
+        }
+        if let Some(original) = view.to_original(bound) {
+            self.reported = Some(bound);
+            observer.observe(SearchEvent {
+                worker: self.worker,
+                kind: SearchEventKind::LowerBound { bound: original },
+            });
+        }
+    }
+
+    /// Returns the outcome of a finished search over `pool`, which proves
+    /// its result if `is_proof`. Its solution is the incumbent of `view`. A
+    /// proved optimum first reports its bound to `observer`.
+    pub(super) fn outcome(
+        &mut self,
+        pool: &Pool<Decision, C>,
+        is_proof: bool,
+        view: &mut IncumbentView<'_, C>,
+        observer: &mut impl SearchObserver<C>,
+    ) -> SolveOutcome<C, Assignment> {
+        let solution = view.best().map(|best| {
+            CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs")
+        });
+        match (is_proof, solution) {
+            (true, Some(solution)) => {
+                self.report_rise(pool, view, observer);
+                SolveOutcome::Optimal(solution)
+            }
+            (true, None) => SolveOutcome::Infeasible,
+            (false, solution) => {
+                let lower_bound = self.final_lower_bound(pool, view);
+                match solution {
+                    Some(solution) => SolveOutcome::Feasible { solution, lower_bound },
+                    None => SolveOutcome::Unknown { lower_bound },
+                }
+            }
+        }
+    }
+
+    /// Returns the lower bound of a search over `pool` that ended without a
+    /// proof, in the caller's scale: the highest of the reported bounds and
+    /// the final global bound, or `None` if the root was never explored.
+    fn final_lower_bound(&self, pool: &Pool<Decision, C>, view: &mut IncumbentView<'_, C>) -> Option<C> {
+        if !pool.is_root_explored() {
+            return None;
+        }
+        let bound = global_bound(pool, view);
+        let bound = self
+            .reported
+            .map_or(bound, |reported| if reported > bound { reported } else { bound });
+        view.to_original(bound)
+    }
+}
+
+/// Returns the least of the incumbent's bound, adopted now, and the bound
+/// of `pool`, normalised.
+fn global_bound<C: ExactCost>(pool: &Pool<Decision, C>, view: &mut IncumbentView<'_, C>) -> C {
+    view.refresh();
+    let upper_bound = view.upper_bound();
+    let pool = pool.bound();
+    if pool < upper_bound { pool } else { upper_bound }
 }
 
 /// What a worker needs besides its ordering and its leases.
@@ -407,7 +452,12 @@ impl<C: ExactCost> Worker<'_, '_, C> {
         let mut backtrack_limit = BacktrackLimit::new();
         for lease in leases {
             let report = match &root {
-                Some(root) => Report::Probe(probe(&mut search, root, &mut backtrack_limit, lease)),
+                Some(root) => {
+                    backtrack_limit.count_restore(lease.path.len());
+                    let probe = probe(&mut search, root, lease, backtrack_limit.dive_limit());
+                    backtrack_limit.adapt(search.nodes());
+                    Report::Probe(probe)
+                }
                 None => Report::Untouched(lease.id),
             };
             self.reports
@@ -422,25 +472,25 @@ impl<C: ExactCost> Worker<'_, '_, C> {
 }
 
 /// Explores `lease` in `search`, whose root is `root`: branches on the root
-/// or restores the leased node, dives below it within `backtrack_limit`, and
-/// returns what remains open.
-fn probe<C: ExactCost, S: NodeOrder>(
-    search: &mut Dfs<'_, '_, C, S, Forward<C>, NoObserver>,
+/// or restores the leased node, dives below it within `limit`, and returns
+/// what remains open. The root or the restored node is one search node
+/// before the dive's.
+pub(super) fn probe<C: ExactCost, S: NodeOrder, O: SearchObserver<C>>(
+    search: &mut Dfs<'_, '_, C, S, O, NoObserver>,
     root: &Root,
-    backtrack_limit: &mut BacktrackLimit,
     lease: Lease<Decision, C>,
+    limit: DiveLimit,
 ) -> Probe<Decision, C> {
     let base_depth = lease.path.len();
     if lease.path.is_empty() {
         search.branch_root(root);
     } else {
-        backtrack_limit.count_restore(base_depth);
         search.restore(&root.checkpoint, &lease.path, lease.bound);
         search.report_lower_bound();
     }
     let mut below = Vec::new();
     let mut open = Vec::new();
-    match search.dive(backtrack_limit.dive_limit()) {
+    match search.dive(limit) {
         DiveEnd::Exhausted => {}
         // A stopped dive keeps its stack, which goes back like a suspended
         // one's, so that the final bound covers it.
@@ -450,7 +500,6 @@ fn probe<C: ExactCost, S: NodeOrder>(
             search.suspend(|branch| open.push(branch));
         }
     }
-    backtrack_limit.adapt(search.nodes());
     Probe {
         lease: lease.id,
         below,

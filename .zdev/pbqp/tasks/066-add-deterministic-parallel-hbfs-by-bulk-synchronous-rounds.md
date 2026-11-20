@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-066"
 key = "deterministic-hbfs"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -27,11 +27,19 @@ D12 and open question 14 in `brief.md` settle deterministic mode as bulk-synchro
 
 ## Done when
 
-- [ ] A deterministic option of parallel HBFS, with k as a parameter, is selectable as `pbqp.dhbfs_wdeg_edac`.
-- [ ] Tests show identical status, cost, assignment, lower bound and statistics across repeated runs and across 1, 2, 4 and 8 threads for the same k and node limit.
-- [ ] The exact-search oracle checks cover the mode, and manifests run it on the gap and compiler manifests with proven optima agreeing with toulbar2.
+- [x] A deterministic option of parallel HBFS, with k as a parameter, is selectable as `pbqp.dhbfs_wdeg_edac`.
+- [x] Tests show identical status, cost, assignment, lower bound and statistics across repeated runs and across 1, 2, 4 and 8 threads for the same k and node limit.
+- [x] The exact-search oracle checks cover the mode, and manifests run it on the gap and compiler manifests with proven optima agreeing with toulbar2.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` and `just crosscheck-toulbar2` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Deterministic parallel HBFS: Strategy::DeterministicHbfs with k tasks, selectable as pbqp.dhbfs_wdeg_edac (k=8). Bulk-synchronous rounds lease the k best open nodes to lanes that carry ordering and Z; each task has a node budget and the round's incumbent (private incumbent reset); the barrier merges solutions, probes and nodes in task order; limits are checked only between rounds and a node limit is never passed. Proof mode and portfolios refuse it. phbfs shares GlobalBound and probe. Registered at experimental; CLI and bindings unchanged.
+
+Validation:
+
+- just check passed; identity tests across repeats and 1/2/4/8 threads (proptests, many-round regalloc with and without RII) and on 38 manifest instances at node_limit 20000; clean-checkout bench at 83c8002: gap 8/8 optimal, compiler 26 optimal 4 feasible, 0 contradictions; crosscheck-toulbar2 33 ok, 0 MISMATCH, 5 UNPROVEN at the 60 s limit; no timings (load above 10); verifier PASS on snapshot Wccd0d3a1d01447aa.

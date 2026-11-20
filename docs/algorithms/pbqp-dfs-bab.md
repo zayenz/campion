@@ -381,6 +381,46 @@ done
 just crosscheck-toulbar2 benchmarks/pbqp-gap-phbfs-{1,2,4,8}.toml benchmarks/pbqp-compiler-phbfs-{1,2,4,8}.toml
 ```
 
+## Deterministic parallel hybrid best-first search
+
+`exact::Config::DHBFS_WDEG_EDAC`, with the id `pbqp.dhbfs_wdeg_edac` in run
+records, runs the search of `pbqp.hbfs_wdeg_edac` in parallel with a result
+that does not depend on the thread count (`exact::Strategy::DeterministicHbfs
+{ tasks }`, with 8 tasks). The search runs in bulk-synchronous rounds. Each
+round leases the open nodes of least bound, at most one per task, and the
+tasks run on up to `Inputs::threads` worker threads. Task i of a round always
+uses lane i: a dom/wdeg ordering and a Z that pass from one round to the next.
+Each task explores at most 1000 search nodes under the incumbent that its
+round started with. At the barrier the master takes the tasks in index order,
+whichever finished first. It offers each task's solution to the incumbent,
+whose ties go to the lexicographically smaller assignment, and then merges
+the open branches that the task sent back.
+
+A task depends only on its lease, its lane, its node budget and its round's
+incumbent. It rebuilds its node by replay from the root, which gives the same
+state whatever its thread ran before. Its worker resets its private incumbent
+to the round's, and the lane drops what it learned about edges that reductions
+created, since their numbering is local to one thread's graph. So for a given
+number of tasks, every run on any number of threads visits the same nodes and
+finds the same solutions, and reports the same bounds, node count and
+certificate. The master checks the limits and the observer's stop only
+between rounds, and splits the nodes left over a round's tasks. A node limit
+is therefore never passed, and the result under it does not vary either. A
+time limit decides only after which round the run ends, and it can let a run
+go on for up to one round past it. The root counts as one node of the first
+round. Proof mode refuses the configuration, and a portfolio refuses it as a
+worker.
+
+It is registered as experimental in `algorithms.toml`, and neither the
+command line nor the bindings offer it. Its manifests list the instances of
+`benchmarks/pbqp-gap.toml` and `pbqp-compiler.toml` at 8 threads:
+
+```sh
+just bench benchmarks/pbqp-gap-dhbfs-8.toml > target/pbqp-gap-dhbfs-8.jsonl
+just bench benchmarks/pbqp-compiler-dhbfs-8.toml > target/pbqp-compiler-dhbfs-8.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-dhbfs-8.toml benchmarks/pbqp-compiler-dhbfs-8.toml
+```
+
 ## Restarts
 
 `exact::Config::DFS_BAB_WDEG_EDAC_LUBY`, with the id

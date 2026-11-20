@@ -100,6 +100,7 @@
 mod control;
 mod decision;
 pub(crate) mod dfs;
+pub(crate) mod dhbfs;
 pub(crate) mod events;
 mod frontier;
 pub(crate) mod hbfs;

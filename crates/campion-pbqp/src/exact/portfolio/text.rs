@@ -180,6 +180,7 @@ impl Setting {
                 Strategy::LubyDfs { unit } => format!("luby:{unit}"),
                 Strategy::Hbfs => "hbfs".to_owned(),
                 Strategy::ParallelHbfs => "phbfs".to_owned(),
+                Strategy::DeterministicHbfs { tasks } => format!("dhbfs:{tasks}"),
             },
             Self::Order => match config.order {
                 Order::Rule(Selection::Llvm) => "llvm",
@@ -242,6 +243,9 @@ impl Setting {
                     None if value == "phbfs" => Strategy::ParallelHbfs,
                     Some(("luby", unit)) => Strategy::LubyDfs {
                         unit: unit.parse::<NonZeroU64>().ok()?,
+                    },
+                    Some(("dhbfs", tasks)) => Strategy::DeterministicHbfs {
+                        tasks: tasks.parse::<NonZeroUsize>().ok()?,
                     },
                     _ => return None,
                 },

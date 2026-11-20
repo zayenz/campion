@@ -485,6 +485,18 @@ fn invalid_portfolios_are_refused() {
             "pbqp.hbfs_wdeg_edac(strategy=phbfs)",
             ParsePortfolioError::Portfolio(PortfolioError::ParallelWorker { index: 0 }),
         ),
+        (
+            "pbqp.dfs_bab, pbqp.hbfs_wdeg_edac(strategy=dhbfs:3)",
+            ParsePortfolioError::Portfolio(PortfolioError::ParallelWorker { index: 1 }),
+        ),
+        (
+            "pbqp.dfs_bab(strategy=dhbfs:0)",
+            ParsePortfolioError::InvalidValue {
+                index: 0,
+                key: "strategy",
+                value: "dhbfs:0".to_owned(),
+            },
+        ),
     ];
     for (text, error) in cases {
         assert_eq!(text.parse::<Portfolio>(), Err(error), "{text}");

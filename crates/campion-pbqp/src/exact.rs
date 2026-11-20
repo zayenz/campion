@@ -3,7 +3,9 @@
 //! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
 //! searches depth first, restarting under [`Strategy::LubyDfs`], or, under
 //! [`Strategy::Hbfs`], by hybrid best-first search, which
-//! [`Strategy::ParallelHbfs`] runs on several threads. Each search node propagates hard ∞ constraints, the reductions
+//! [`Strategy::ParallelHbfs`] runs on several threads and
+//! [`Strategy::DeterministicHbfs`] runs on several threads in reproducible
+//! rounds. Each search node propagates hard ∞ constraints, the reductions
 //! R0, RE and RI, with RII if the configuration asks for it, and AC*, FDAC or
 //! EDAC, as [`Config::consistency`] selects, with dead-end elimination if
 //! [`Config::dee`] asks for it, then
@@ -56,8 +58,9 @@
 //! rise of the lower bound to an [`Observer`], which can also stop the solve.
 //!
 //! **Threads.** [`solve`] runs on the calling thread, except under
-//! [`Strategy::ParallelHbfs`], whose search runs on [`Inputs::threads`]
-//! threads of its own while the calling thread coordinates them.
+//! [`Strategy::ParallelHbfs`] and [`Strategy::DeterministicHbfs`], whose
+//! search runs on threads of its own, up to [`Inputs::threads`], while the
+//! calling thread coordinates them.
 //! [`solve_portfolio`] runs workers on threads of their own; see
 //! [Portfolios](#portfolios).
 //!
@@ -101,7 +104,7 @@
 //!   with whitespace around tokens ignored. `ID` is a named configuration's
 //!   [id](Config::id), and each setting, at most once per worker, changes
 //!   it: `seed` is an RN [id](heuristic::Config::id) or `none`, `strategy` is
-//!   `dfs`, `hbfs`, `phbfs` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
+//!   `dfs`, `hbfs`, `phbfs`, `dhbfs:K` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
 //!   or `wdeg`, `consistency` is `ac`, `fdac`, `edac:BUDGET`, or `fdac_alt`
 //!   or `edac_alt:BUDGET` for the same with the alternating root passes of
 //!   [`RootDac::Alternating`], `branching` is `binary` or `dway`, `rii` and
@@ -133,7 +136,7 @@
 //!   vary from run to run.
 //!
 //! A worker searches on one thread, so [`Portfolio::new`] refuses a worker
-//! under [`Strategy::ParallelHbfs`].
+//! under [`Strategy::ParallelHbfs`] or [`Strategy::DeterministicHbfs`].
 //!
 //! Proof mode logs one worker: [`proof::solve_exact`](crate::proof::solve_exact)
 //! refuses more than one thread, parallel search, and dead-end elimination.
@@ -156,7 +159,7 @@ use crate::search::dfs::{self, IncumbentView, Setup};
 use crate::search::events::SearchObserver;
 use crate::search::ordering::{NodeOrder, WeightedDegree};
 use crate::search::{Control, Incumbent, Settings};
-use crate::search::{hbfs, phbfs};
+use crate::search::{dhbfs, hbfs, phbfs};
 use crate::working::{self, WorkerId};
 
 mod portfolio;
@@ -540,6 +543,58 @@ pub enum Strategy {
     ///
     /// Proof mode refuses it, even on one thread.
     ParallelHbfs,
+    /// [`Hbfs`](Self::Hbfs) on up to [`Inputs::threads`] worker threads in
+    /// bulk-synchronous rounds, whose result does not depend on the thread
+    /// count or on timing (D18).
+    ///
+    /// - **Rounds.** The calling thread is a master that owns the open list,
+    ///   as under [`ParallelHbfs`](Self::ParallelHbfs). Each round it sends
+    ///   out the `tasks` best open nodes, or fewer if fewer are open, as
+    ///   tasks. A task rebuilds its node by replay, dives below it with at
+    ///   most Z backtracks and at most 1,000 search nodes, and returns the
+    ///   branches still open. The root is the only task of the first round.
+    /// - **Lanes.** Task i of a round searches with the ordering, dom/wdeg
+    ///   weights and last conflict included, and the Z that task i of the
+    ///   round before left, whichever thread runs it. Weights blamed on edges
+    ///   that reductions created during a task are dropped at its end.
+    /// - **Upper bound.** A task prunes with the incumbent of its round's
+    ///   start, tightened only by its own solutions (D18).
+    /// - **Barrier.** After every task of a round has returned, the master
+    ///   takes their results in task order: it offers each solution to the
+    ///   incumbent, which keeps the cheapest, ties to the lexicographically
+    ///   smaller assignment, and adds each task's open nodes to the open list.
+    /// - **Termination and lower bound** are those of
+    ///   [`ParallelHbfs`](Self::ParallelHbfs); no task is outstanding between
+    ///   rounds.
+    /// - **Limits.** The master checks the limits and the observer's stop
+    ///   only between rounds, and splits the nodes left over a round's tasks,
+    ///   so the node limit is never passed. A time limit or a stop decides
+    ///   only after which round the search ends. The observer receives
+    ///   solutions and bounds at the barriers.
+    /// - **Threads and nodes.** The solve uses at most `tasks` worker
+    ///   threads, and the master. Each worker propagates the root before its
+    ///   first task, but the node count includes the root once.
+    /// - **Determinism.** For the same `tasks`, inputs and node limit, the
+    ///   status, solution, lower bound, certificate, node count and the
+    ///   solutions and bounds the observer receives are the same on every
+    ///   run and at every thread count. Only the elapsed time varies, and
+    ///   with a time limit, the round the search stops after.
+    ///
+    /// Proof mode refuses it, even on one thread.
+    DeterministicHbfs {
+        /// The most open nodes that one round sends out, k. It fixes how the
+        /// search splits its work, while the thread count only decides how
+        /// many of a round's tasks run at once.
+        tasks: NonZeroUsize,
+    },
+}
+
+impl Strategy {
+    /// Returns whether the strategy searches on threads of its own, which
+    /// portfolios and proof mode refuse.
+    pub(crate) fn is_parallel(self) -> bool {
+        matches!(self, Self::ParallelHbfs | Self::DeterministicHbfs { .. })
+    }
 }
 
 /// A configuration of [`solve`].
@@ -684,6 +739,17 @@ impl Config {
         ..Self::HBFS_WDEG_EDAC
     };
 
+    /// [`HBFS_WDEG_EDAC`](Self::HBFS_WDEG_EDAC) in deterministic rounds of
+    /// 8 tasks on up to [`Inputs::threads`] worker threads
+    /// ([`Strategy::DeterministicHbfs`]): `pbqp.dhbfs_wdeg_edac`. It is
+    /// registered at experimental.
+    pub const DHBFS_WDEG_EDAC: Self = Self {
+        strategy: Strategy::DeterministicHbfs {
+            tasks: NonZeroUsize::new(8).unwrap(),
+        },
+        ..Self::HBFS_WDEG_EDAC
+    };
+
     /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) restarted on the Luby
     /// schedule with a unit of 100 failed search nodes
     /// ([`Strategy::LubyDfs`]): `pbqp.dfs_bab_wdeg_edac_luby`. It is a
@@ -740,14 +806,16 @@ impl Config {
 
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
-    /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac` and
-    /// `pbqp.dfs_bab_wdeg_edac_alt`; the others are benchmark ids.
+    /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
+    /// `pbqp.dfs_bab_wdeg_edac_alt` and `pbqp.dhbfs_wdeg_edac`; the others
+    /// are benchmark ids.
     ///
     /// The benchmark ids follow
     /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
-    /// `hbfs` for [`Strategy::Hbfs`] or `phbfs` for
-    /// [`Strategy::ParallelHbfs`], `ORDER` is `ratio`, `max_degree` or
+    /// `hbfs` for [`Strategy::Hbfs`], `phbfs` for
+    /// [`Strategy::ParallelHbfs`] or `dhbfs` for
+    /// [`Strategy::DeterministicHbfs`] with 8 tasks, `ORDER` is `ratio`, `max_degree` or
     /// `wdeg`, `CONSISTENCY` is `fdac`, or `edac` with a budget of 10,000
     /// repairs, each with [`RootDac::Once`], or `fdac_alt` or `edac_alt` for
     /// the same with [`RootDac::Alternating`], `_dee` turns on
@@ -774,7 +842,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 18] = [
+    pub(crate) const NAMED: [(Self, &'static str); 19] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -793,6 +861,7 @@ impl Config {
         (Self::DFS_BAB_WDEG_EDAC_ALT, "pbqp.dfs_bab_wdeg_edac_alt"),
         (Self::DFS_BAB_WDEG_EDAC_DEE, "pbqp.dfs_bab_wdeg_edac_dee"),
         (Self::DFS_BAB_WDEG_EDAC_DEE_SNS, "pbqp.dfs_bab_wdeg_edac_dee_sns"),
+        (Self::DHBFS_WDEG_EDAC, "pbqp.dhbfs_wdeg_edac"),
     ];
 }
 
@@ -811,7 +880,9 @@ pub struct Inputs {
     /// The most threads the solve may use, 1 by default. The configuration
     /// decides how many it uses: a [`Config`] uses one, except under
     /// [`Strategy::ParallelHbfs`], which searches on this many threads while
-    /// the calling thread coordinates them, and a [`Portfolio`] uses one per
+    /// the calling thread coordinates them, and
+    /// [`Strategy::DeterministicHbfs`], which does the same on at most as
+    /// many threads as a round has tasks; a [`Portfolio`] uses one per
     /// worker it selects.
     pub threads: NonZeroUsize,
 }
@@ -892,8 +963,9 @@ pub trait Observer<C> {
 }
 
 /// Solves `instance` exactly under `config` and `inputs`, on the calling
-/// thread, or under [`Strategy::ParallelHbfs`] on [`Inputs::threads`]
-/// threads that the calling thread coordinates.
+/// thread, or under [`Strategy::ParallelHbfs`] and
+/// [`Strategy::DeterministicHbfs`] on threads that the calling thread
+/// coordinates.
 ///
 /// - An exhausted search reports [`Optimal`](campion_core::Outcome::Optimal),
 ///   or [`Infeasible`](campion_core::Outcome::Infeasible) if no assignment
@@ -907,8 +979,8 @@ pub trait Observer<C> {
 /// see the [module documentation](self).
 ///
 /// The statistics count the search nodes that propagated, the root included
-/// once per searching thread, and the time since the call, which includes the
-/// seed.
+/// once per searching thread under [`Strategy::ParallelHbfs`] and once
+/// otherwise, and the time since the call, which includes the seed.
 pub fn solve<C: ExactCost>(instance: &Instance<C>, config: Config, inputs: &Inputs) -> Result<Solved<C>, SolveError> {
     portfolio::run(
         instance,
@@ -1087,9 +1159,9 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     }
 }
 
-/// Runs the search of `strategy`, with static dispatch on it (D6), on
-/// `threads` threads under [`Strategy::ParallelHbfs`] and on the calling
-/// thread otherwise.
+/// Runs the search of `strategy`, with static dispatch on it (D6), on up to
+/// `threads` threads under a parallel strategy and on the calling thread
+/// otherwise.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -1132,6 +1204,17 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
         Strategy::Hbfs => hbfs::run(instance, setup, order, assumptions, control, view, observer, kernel),
         // Proof mode, the only kernel observer, refuses parallel search.
         Strategy::ParallelHbfs => phbfs::run(instance, setup, order, assumptions, control, view, observer, threads),
+        Strategy::DeterministicHbfs { tasks } => dhbfs::run(
+            instance,
+            setup,
+            order,
+            assumptions,
+            control,
+            view,
+            observer,
+            threads,
+            tasks,
+        ),
     }
 }
 

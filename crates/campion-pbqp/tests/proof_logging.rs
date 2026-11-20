@@ -812,18 +812,14 @@ fn more_than_one_thread_is_refused_before_writing() {
 
 #[test]
 fn parallel_search_is_refused_before_writing_even_on_one_thread() {
-    let (mut opb, mut proof) = (Vec::new(), Vec::new());
+    for config in [Config::PHBFS_WDEG_EDAC, Config::DHBFS_WDEG_EDAC] {
+        let (mut opb, mut proof) = (Vec::new(), Vec::new());
 
-    let result = solve_exact(
-        &two_nodes(),
-        Config::PHBFS_WDEG_EDAC,
-        &Inputs::default(),
-        &mut opb,
-        &mut proof,
-    );
+        let result = solve_exact(&two_nodes(), config, &Inputs::default(), &mut opb, &mut proof);
 
-    assert!(matches!(result, Err(ProofError::ParallelSearch)), "{result:?}");
-    assert!(opb.is_empty() && proof.is_empty());
+        assert!(matches!(result, Err(ProofError::ParallelSearch)), "{result:?}");
+        assert!(opb.is_empty() && proof.is_empty());
+    }
 }
 
 #[test]

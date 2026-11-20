@@ -44,6 +44,18 @@ impl Control {
         self.nodes.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Counts `nodes` search nodes at once, which deterministic search does
+    /// at a barrier.
+    pub(crate) fn add_nodes(&self, nodes: u64) {
+        self.nodes.fetch_add(nodes, Ordering::Relaxed);
+    }
+
+    /// Returns the search nodes that the node limit still allows, or `None`
+    /// without a node limit.
+    pub(crate) fn nodes_left(&self) -> Option<u64> {
+        self.limits.nodes.map(|limit| limit.saturating_sub(self.nodes()))
+    }
+
     /// Returns the search nodes that every worker has counted so far.
     pub(crate) fn nodes(&self) -> u64 {
         self.nodes.load(Ordering::Relaxed)

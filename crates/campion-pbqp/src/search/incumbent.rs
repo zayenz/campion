@@ -21,6 +21,14 @@
 //! rejected offer changes nothing. A reader holds one `Arc` to one solution,
 //! so its cost, assignment and epoch always come from the same offer.
 //!
+//! **Resets.** A private incumbent, which no other thread reads or offers
+//! to, can be [`reset`](Incumbent::reset) to a given solution, or to none,
+//! whatever its cost, under the next epoch. Deterministic parallel search
+//! resets the incumbent of a worker to the round's at the start of each
+//! task, so that the task never sees what the worker found before. A reset
+//! may raise the cost, so it is no `fetch_min`, and the cost and epoch
+//! below hold for an incumbent that is never reset.
+//!
 //! **Consistency.** The solution is swapped under one lock, and the atomic
 //! cost and epoch are copies of the locked solution's that only a writer
 //! holding the lock stores, after the swap. A lock-free read therefore never
@@ -58,7 +66,8 @@ const _: () = {
 pub(crate) struct Incumbent<C, V> {
     /// The bits of the stored solution's cost, or of ∞ without one.
     cost: AtomicU64,
-    /// The stored solution's epoch, or 0 without one.
+    /// The stored solution's epoch, or without one that of the last reset,
+    /// 0 if none.
     epoch: AtomicU64,
     best: Mutex<Option<Arc<Solution<C, V>>>>,
 }
@@ -145,7 +154,8 @@ impl<C: AtomicCost, V: Ord + Clone> Incumbent<C, V> {
         }
         let mut best = self.lock();
         let (kept_cost, epoch) = match best.as_deref() {
-            None => (cost, 1),
+            // An incumbent never reset stores epoch 0 here.
+            None => (cost, self.epoch.load(Ordering::Relaxed) + 1),
             Some(stored) if cost < stored.cost => (cost, stored.epoch + 1),
             // Keeps the stored cost, whose bits can differ, as those of -0.0
             // and 0.0 do.
@@ -162,6 +172,34 @@ impl<C: AtomicCost, V: Ord + Clone> Incumbent<C, V> {
         self.cost.store(kept_cost.to_word(), Ordering::Relaxed);
         self.epoch.store(epoch, Ordering::Relaxed);
         true
+    }
+
+    /// Replaces the best solution with `best`, a cost and its assignment, or
+    /// with none, whatever the stored cost, under the next epoch, so that a
+    /// reader that checks the epoch sees the change.
+    ///
+    /// Only a private incumbent may be reset: a bound read before the reset
+    /// can be below the new cost, which the pruning contract forbids for a
+    /// shared one. A search that resets its incumbent must therefore not
+    /// rely on bounds it read before; deterministic search resets only
+    /// between tasks, and each task replays its path afresh.
+    pub(crate) fn reset(&self, best: Option<(C, &[V])>) {
+        let mut stored = self.lock();
+        let epoch = self.epoch.load(Ordering::Relaxed) + 1;
+        *stored = best.map(|(cost, assignment)| {
+            assert!(
+                cost.is_valid() && !cost.is_infinite(),
+                "a stored cost must be finite: {cost:?}"
+            );
+            Arc::new(Solution {
+                cost,
+                assignment: assignment.to_vec(),
+                epoch,
+            })
+        });
+        let cost = best.map_or(C::INFINITY, |(cost, _)| cost);
+        self.cost.store(cost.to_word(), Ordering::Relaxed);
+        self.epoch.store(epoch, Ordering::Relaxed);
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<Arc<Solution<C, V>>>> {
@@ -410,6 +448,20 @@ mod tests {
         let best = incumbent.best().expect("an offer was accepted");
         assert!(best.cost.is_sign_positive());
         assert_eq!(best.assignment, [0]);
+    }
+
+    #[test]
+    fn a_reset_replaces_the_solution_under_a_new_epoch() {
+        let incumbent = Incumbent::new();
+        assert!(incumbent.offer(3, &[1]));
+        incumbent.reset(Some((5, &[2])));
+        assert_eq!(incumbent.cost(), 5, "a reset may raise the cost");
+        assert_eq!(incumbent.epoch(), 2);
+        incumbent.reset(None);
+        assert_eq!((incumbent.cost(), incumbent.epoch()), (i64::MAX, 3));
+        assert!(incumbent.best().is_none());
+        assert!(incumbent.offer(7, &[0]));
+        assert_eq!(incumbent.epoch(), 4, "epochs keep rising after a reset to none");
     }
 
     #[test]

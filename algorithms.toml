@@ -64,6 +64,13 @@ maturity = "preview"
 source = "pbqp.dfs_bab_wdeg_edac with a root that propagates again in the reverse and the original DAC order while a round raises the bound by more than 0.5%, as toulbar2's Solver::preprocessing does; written for Campion"
 
 [[algorithm]]
+id = "pbqp.dhbfs_wdeg_edac"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "experimental"
+source = "Hybrid best-first search: Allouche, de Givry, Katsirelos, Schiex and Zytnicki, Anytime hybrid best-first search with tree decomposition for weighted CSP, 2015; run in bulk-synchronous rounds over the open list as the work pool of parallel HBFS: Beldjilali, Montalbano, Allouche, Katsirelos and de Givry, Parallel hybrid best-first search, 2022; with the propagation and ordering of pbqp.hbfs_wdeg_edac, written for Campion"
+
+[[algorithm]]
 id = "graph.kruskal"
 family = "graph"
 module = "campion_graph::spanning"

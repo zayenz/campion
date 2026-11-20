@@ -28,6 +28,14 @@ pub(crate) trait NodeOrder {
     fn record_failure<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, failure: Failure) {
         let _ = (graph, failure);
     }
+
+    /// Forgets what it learned about edges that reductions created, keeping
+    /// what it learned about setup edges. Created edges are told apart by
+    /// generations local to one search's graph, so what it learned about
+    /// them means nothing in another search, which deterministic parallel
+    /// search needs when an ordering moves between threads. Stateless
+    /// orderings learn nothing.
+    fn forget_created_edges(&mut self) {}
 }
 
 /// A branching decision whose propagation failed.
@@ -81,6 +89,10 @@ impl NodeOrder for WeightedDegree {
             self.weights.blame(graph, edge);
         }
         self.last_conflict = Some(failure.node);
+    }
+
+    fn forget_created_edges(&mut self) {
+        self.weights.forget_created_edges();
     }
 }
 
@@ -158,6 +170,16 @@ struct BlameEntry {
     failures: u64,
 }
 
+impl Default for BlameEntry {
+    /// No failure, blamed on no edge.
+    fn default() -> Self {
+        Self {
+            generation: EdgeGeneration::SETUP,
+            failures: 0,
+        }
+    }
+}
+
 impl EdgeWeights {
     /// Returns the weight of `edge`: one, plus the failures blamed on it in
     /// its current generation.
@@ -175,11 +197,7 @@ impl EdgeWeights {
     fn blame<C: Cost, Obs: Observer<C>>(&mut self, graph: &WorkingGraph<'_, C, Obs>, edge: GraphEdge) {
         let index = edge.index();
         if self.entries.len() <= index {
-            let unblamed = BlameEntry {
-                generation: EdgeGeneration::SETUP,
-                failures: 0,
-            };
-            self.entries.resize(index + 1, unblamed);
+            self.entries.resize(index + 1, BlameEntry::default());
         }
         let generation = graph.edge_generation(edge);
         let entry = &mut self.entries[index];
@@ -190,6 +208,15 @@ impl EdgeWeights {
             };
         }
         entry.failures = entry.failures.saturating_add(1);
+    }
+
+    /// Forgets the failures blamed on created edges.
+    fn forget_created_edges(&mut self) {
+        for entry in &mut self.entries {
+            if entry.generation != EdgeGeneration::SETUP {
+                *entry = BlameEntry::default();
+            }
+        }
     }
 }
 

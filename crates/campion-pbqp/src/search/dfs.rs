@@ -180,11 +180,13 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
     /// incumbent's lock only then, and the cost, assignment and epoch it
     /// adopts all come from one offer.
     pub(super) fn refresh(&mut self) {
-        if self.incumbent.epoch() == self.adopted_epoch {
+        let epoch = self.incumbent.epoch();
+        if epoch == self.adopted_epoch {
             return;
         }
         self.adopted = self.incumbent.best();
-        self.adopted_epoch = self.adopted.as_ref().map_or(0, |solution| solution.epoch);
+        // Without a solution the epoch is that of the last reset, or 0.
+        self.adopted_epoch = self.adopted.as_ref().map_or(epoch, |solution| solution.epoch);
     }
 
     /// Returns the adopted cost in the normalised scale, or ∞ without one.
@@ -316,12 +318,13 @@ pub(super) struct Root {
     outcome: RootOutcome,
 }
 
-/// How far a dive may go: at most `backtracks` backtracks and `failures`
-/// failed search nodes.
+/// How far a dive may go: at most `backtracks` backtracks, `failures`
+/// failed search nodes and `nodes` search nodes.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DiveLimit {
     backtracks: u64,
     failures: u64,
+    nodes: u64,
 }
 
 impl DiveLimit {
@@ -330,6 +333,7 @@ impl DiveLimit {
         Self {
             backtracks,
             failures: u64::MAX,
+            nodes: u64::MAX,
         }
     }
 
@@ -338,7 +342,13 @@ impl DiveLimit {
         Self {
             backtracks: u64::MAX,
             failures,
+            nodes: u64::MAX,
         }
+    }
+
+    /// This limit, with at most `nodes` search nodes as well.
+    pub(super) fn with_nodes(self, nodes: u64) -> Self {
+        Self { nodes, ..self }
     }
 }
 
@@ -350,7 +360,8 @@ pub(super) enum DiveEnd {
     /// A limit or the observer stopped the search with regions still open.
     Stopped,
     /// The dive used its backtracks, and its next branch would be one more,
-    /// or it used its failures. The stack is unchanged, ready for
+    /// or it used its failures, or its search nodes and its next branch
+    /// would explore another. The stack is unchanged, ready for
     /// [`Dfs::suspend`] or [`Dfs::restart`].
     Suspended,
 }
@@ -533,8 +544,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Explores from the stack until every region on it is closed or
     /// abandoned, a limit or the observer stops the search, the next branch
-    /// would be a backtrack beyond those that `limit` allows, or the dive's
-    /// failures reached its limit.
+    /// would be a backtrack beyond those that `limit` allows or a search node
+    /// beyond those it allows, or the dive's failures reached its limit.
     ///
     /// A backtrack is the exploration of a branch of a search node that has
     /// already explored one. A branch that the incumbent's bound prunes is
@@ -542,6 +553,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     pub(super) fn dive(&mut self, limit: DiveLimit) -> DiveEnd {
         let mut backtracks = 0;
         let first_failure = self.failures;
+        let first_node = self.nodes;
         while self.close_exhausted_frames() {
             // Checked before a branch leaves its frame, so that a stopped
             // search keeps it in the frontier.
@@ -556,12 +568,14 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             if self.is_pruned(branch.bound) {
                 self.emit_prune(branch);
             } else {
+                let is_out_of_nodes = self.nodes - first_node >= limit.nodes;
                 let frame = self.stack.last_mut().expect("a frame remains");
+                let is_out_of_backtracks = frame.has_explored && backtracks == limit.backtracks;
+                if is_out_of_nodes || is_out_of_backtracks {
+                    frame.branches.push(branch);
+                    return DiveEnd::Suspended;
+                }
                 if frame.has_explored {
-                    if backtracks == limit.backtracks {
-                        frame.branches.push(branch);
-                        return DiveEnd::Suspended;
-                    }
                     backtracks += 1;
                 }
                 frame.has_explored = true;
@@ -686,6 +700,12 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 upper_bound,
             },
         );
+    }
+
+    /// Exchanges the search's ordering with `order`, so that one search can
+    /// explore with the orderings of several tasks in turn.
+    pub(super) fn swap_order(&mut self, order: &mut S) {
+        std::mem::swap(&mut self.order, order);
     }
 
     /// Sets the lowest bound of the regions held outside the stack.

@@ -1087,6 +1087,7 @@ fn each_named_configuration_has_its_id() {
         Config::DFS_BAB_WDEG_EDAC_DEE_SNS.id(),
         Some("pbqp.dfs_bab_wdeg_edac_dee_sns")
     );
+    assert_eq!(Config::DHBFS_WDEG_EDAC.id(), Some("pbqp.dhbfs_wdeg_edac"));
     assert_eq!(CONFIGS[34].id(), None);
     for (config, id) in Config::NAMED {
         assert_eq!(Config::from_id(id), Some(config));
@@ -1246,5 +1247,6 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
     assert!(restarts > 1, "a unit of one failure restarts soft_k4");
 }
 
+mod deterministic_hbfs;
 mod parallel_hbfs;
 mod portfolios;
