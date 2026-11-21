@@ -9,12 +9,14 @@ use campion_core::Cost;
 use campion_graph::{EdgeId, NodeId};
 use campion_path_search as solvers;
 use campion_path_search::all_pairs::{self, AllPairsError};
+use campion_path_search::astar::AStarWorkspace;
+use campion_path_search::bidirectional::BidirectionalWorkspace;
 use campion_path_search::contraction_hierarchy::{QueryWorkspace, UnknownNode};
 use campion_path_search::min_mean_cycle::MinMeanCycleOutcome;
 use campion_path_search::min_ratio_cycle::MinRatioCycleOutcome;
 use campion_path_search::single_source::{self, Instance};
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::PyMemoryError;
+use pyo3::exceptions::{PyMemoryError, PyOverflowError, PyValueError};
 use pyo3::prelude::*;
 
 use crate::graph::{
@@ -325,12 +327,21 @@ fn johnson(py: Python<'_>, graph: Network<'_>, weights: &Bound<'_, PyAny>) -> Py
     }
 }
 
-/// A shortest path that a contraction hierarchy found: its distance and its edges, from
-/// the source to the target.
+/// A shortest path between two nodes: its distance and its edges, from the source to the
+/// target.
 #[pyclass(frozen, get_all, module = "campion.path_search")]
 struct Route {
     distance: i64,
     edges: Py<PyAny>,
+}
+
+impl Route {
+    fn new(py: Python<'_>, distance: i64, edges: &[EdgeId]) -> PyResult<Self> {
+        Ok(Self {
+            distance,
+            edges: edge_array(py, edges)?,
+        })
+    }
 }
 
 /// A digraph preprocessed once for fast shortest-path queries between two nodes.
@@ -397,14 +408,97 @@ impl ContractionHierarchy {
             })
             .map_err(value_error)?;
         found
-            .map(|(distance, edges)| {
-                Ok(Route {
-                    distance,
-                    edges: edge_array(py, &edges)?,
-                })
-            })
+            .map(|(distance, edges)| Route::new(py, distance, &edges))
             .transpose()
     }
+}
+
+/// Finds a shortest path from `source` to `target` by A* search, guided by `heuristic`,
+/// without the GIL.
+#[pyfunction]
+fn astar(
+    py: Python<'_>,
+    graph: Network<'_>,
+    weights: &Bound<'_, PyAny>,
+    source: &Bound<'_, PyAny>,
+    target: &Bound<'_, PyAny>,
+    heuristic: &Bound<'_, PyAny>,
+) -> PyResult<Option<Route>> {
+    let weights = read_int64(weights, "A* search", "weights")?;
+    let heuristic = read_int64(heuristic, "A* search", "a heuristic")?;
+    let (source, target) = (NodeId::new(read_u32(source)?), NodeId::new(read_u32(target)?));
+    let instance = single_source_instance(&graph, &weights, source)?;
+    let mut workspace = AStarWorkspace::new();
+    py.detach(|| workspace.query(&instance, target, &heuristic))
+        .map_err(value_error)?;
+    workspace
+        .distance()
+        .map(|distance| Route::new(py, distance, workspace.path()))
+        .transpose()
+}
+
+/// Finds a shortest path from `source` to `target` by bidirectional Dijkstra without the
+/// GIL.
+#[pyfunction]
+fn bidirectional_dijkstra(
+    py: Python<'_>,
+    graph: Network<'_>,
+    weights: &Bound<'_, PyAny>,
+    source: &Bound<'_, PyAny>,
+    target: &Bound<'_, PyAny>,
+) -> PyResult<Option<Route>> {
+    let weights = read_int64(weights, "bidirectional Dijkstra", "weights")?;
+    let (source, target) = (NodeId::new(read_u32(source)?), NodeId::new(read_u32(target)?));
+    let instance = single_source_instance(&graph, &weights, source)?;
+    let mut workspace = BidirectionalWorkspace::new();
+    py.detach(|| workspace.query(&instance, target)).map_err(value_error)?;
+    workspace
+        .distance()
+        .map(|distance| Route::new(py, distance, workspace.path()))
+        .transpose()
+}
+
+/// A simple path between two nodes that Yen's algorithm found: its length and its edges,
+/// from the source to the target.
+#[pyclass(frozen, get_all, module = "campion.path_search")]
+struct SimplePath {
+    length: i64,
+    edges: Py<PyAny>,
+}
+
+/// Finds the first `k` simple paths from `source` to `target` by Yen's algorithm without
+/// the GIL.
+#[pyfunction]
+fn yen(
+    py: Python<'_>,
+    graph: Network<'_>,
+    weights: &Bound<'_, PyAny>,
+    source: &Bound<'_, PyAny>,
+    target: &Bound<'_, PyAny>,
+    k: &Bound<'_, PyAny>,
+) -> PyResult<Vec<SimplePath>> {
+    let weights = read_int64(weights, "Yen's algorithm", "weights")?;
+    let (source, target) = (NodeId::new(read_u32(source)?), NodeId::new(read_u32(target)?));
+    let count = k.extract::<usize>().map_err(|error| {
+        if error.is_instance_of::<PyOverflowError>(py) {
+            PyValueError::new_err("k must be a count of zero or more")
+        } else {
+            error
+        }
+    })?;
+    let instance = single_source_instance(&graph, &weights, source)?;
+    let paths = py
+        .detach(|| solvers::yen::shortest_simple_paths(&instance, target, count))
+        .map_err(value_error)?;
+    paths
+        .iter()
+        .map(|path| {
+            Ok(SimplePath {
+                length: path.length,
+                edges: edge_array(py, &path.edges)?,
+            })
+        })
+        .collect()
 }
 
 /// A cycle of least mean: `mean`, a `Fraction`, is its `weight` over its number of `arcs`,
@@ -518,7 +612,7 @@ pub mod path_search {
     #[pymodule_export]
     use super::{
         AllPairsShortestPaths, ContractionHierarchy, Cycle, LongestPaths, MeanCycle, NegativeCycle, RatioCycle, Route,
-        ShortestPaths, TopologicalOrder, bellman_ford, dag_longest_paths, dag_shortest_paths, dijkstra, floyd_warshall,
-        johnson, min_mean_cycle, min_ratio_cycle,
+        ShortestPaths, SimplePath, TopologicalOrder, astar, bellman_ford, bidirectional_dijkstra, dag_longest_paths,
+        dag_shortest_paths, dijkstra, floyd_warshall, johnson, min_mean_cycle, min_ratio_cycle, yen,
     };
 }

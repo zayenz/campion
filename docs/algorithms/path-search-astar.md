@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_path_search::astar`,
 reached through the facade as `campion::path_search::astar`, and its id in run records and
-`algorithms.toml` is `path-search.astar`. Python and C++ do not reach it yet.
+`algorithms.toml` is `path-search.astar`. Python reaches it as `campion.path_search.astar`,
+and C++ does not reach it yet.
 
 ## What it does
 
@@ -126,6 +127,37 @@ assert_eq!(workspace.distance(), Some(2));
 assert_eq!(workspace.path(), [EdgeId::new(1), EdgeId::new(2)]);
 assert_eq!(check_query(&instance, NodeId::new(2), workspace.distance(), workspace.path()), Ok(()));
 ```
+
+## Python
+
+`campion.path_search.astar` takes a graph, its weights, a source, a target and the heuristic,
+one value per node. This is the instance of the Rust example:
+
+```python
+from campion import graph, path_search
+
+# The direct arc 0 → 2 is heavier than the way through node 1.
+digraph = graph.Digraph(3, [0, 0, 1], [2, 1, 2])
+
+route = path_search.astar(digraph, [10, 1, 1], 0, 2, [2, 1, 0])
+print(route.distance, route.edges)
+```
+
+```text
+2 [1 2]
+```
+
+It returns a `Route`, as a contraction hierarchy's query does, whose `distance` is an `int`
+and whose `edges` are a read-only `int64` array, or `None` if the source cannot reach the
+target. The heuristic must be `int64` too, and an inconsistent one raises `ValueError` with
+the message of `AStarError::InconsistentHeuristic`, such as `the heuristic is not consistent
+on edge 1 from node 0 to node 1`. Each call makes a fresh workspace.
+
+The weights must be `int64` in the machine's byte order, as in Rust, so a `float64` array
+raises `TypeError`, as does any other dtype. A list becomes the array NumPy gives it, an
+infinite weight is `graph.INF`, and node ids count from zero. It takes a `Digraph` or a
+`Graph`, and releases the GIL while it searches. Everything that Rust refuses raises
+`ValueError`, as do a node id outside 32 bits and an array that is not one-dimensional.
 
 ## Measured results
 

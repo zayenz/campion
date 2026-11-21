@@ -17,7 +17,8 @@ An infinite weight makes its edge absent. It is `campion.graph.INF` in an
 cannot reach has that infinite distance. A node that no longest path reaches
 has a length of `-campion.graph.INF` or `-math.inf`.
 
-Weights may be negative, except for Dijkstra and the contraction hierarchy. An
+Weights may be negative, except for Dijkstra and the solvers between two
+nodes: the contraction hierarchy, A*, bidirectional Dijkstra and Yen. An
 undirected edge of negative weight is a negative cycle, there and back. A
 negative cycle is a result rather than an error: a `NegativeCycle` whose
 `edges` run from `start` back to it.
@@ -48,6 +49,7 @@ NegativeCycle = _native.NegativeCycle
 Cycle = _native.Cycle
 AllPairsShortestPaths = _native.AllPairsShortestPaths
 Route = _native.Route
+SimplePath = _native.SimplePath
 MeanCycle = _native.MeanCycle
 RatioCycle = _native.RatioCycle
 TopologicalOrder = _native.TopologicalOrder
@@ -62,8 +64,11 @@ __all__ = [
     "RatioCycle",
     "Route",
     "ShortestPaths",
+    "SimplePath",
     "TopologicalOrder",
+    "astar",
     "bellman_ford",
+    "bidirectional_dijkstra",
     "dag_longest_paths",
     "dag_shortest_paths",
     "dijkstra",
@@ -71,12 +76,13 @@ __all__ = [
     "johnson",
     "min_mean_cycle",
     "min_ratio_cycle",
+    "yen",
 ]
 
 
-def _edge_values(values: npt.ArrayLike) -> np.ndarray:
-    """Returns `values`, such as weights, as a one-dimensional array whose dtype
-    is unchanged."""
+def _one_dimensional(values: npt.ArrayLike) -> np.ndarray:
+    """Returns `values`, such as weights or a heuristic, as a one-dimensional
+    array whose dtype is unchanged."""
     array = np.require(values, requirements="A")
     if array.ndim != 1:
         raise ValueError(f"expected an array with 1 dimension, not {array.ndim}")
@@ -97,7 +103,7 @@ def dijkstra(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) -> Sho
     a node, or if the weights are out of range. Raises `TypeError` for any other
     dtype or if `graph` is neither kind of graph.
     """
-    return _native.dijkstra(graph, _edge_values(weights), source)
+    return _native.dijkstra(graph, _one_dimensional(weights), source)
 
 
 def bellman_ford(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) -> ShortestPaths | NegativeCycle:
@@ -113,7 +119,7 @@ def bellman_ford(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) ->
     allowed, and if rounding on `float64` gave a result that fails its check.
     Raises `TypeError` as `dijkstra` does.
     """
-    return _native.bellman_ford(graph, _edge_values(weights), source)
+    return _native.bellman_ford(graph, _one_dimensional(weights), source)
 
 
 def dag_shortest_paths(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) -> ShortestPaths | Cycle:
@@ -128,7 +134,7 @@ def dag_shortest_paths(graph: Graph | Digraph, weights: npt.ArrayLike, source: i
     Raises `ValueError` and `TypeError` as `bellman_ford` does, except that
     rounding raises nothing.
     """
-    return _native.dag_shortest_paths(graph, _edge_values(weights), source)
+    return _native.dag_shortest_paths(graph, _one_dimensional(weights), source)
 
 
 def dag_longest_paths(graph: Graph | Digraph, weights: npt.ArrayLike, source: int) -> LongestPaths | Cycle:
@@ -143,7 +149,7 @@ def dag_longest_paths(graph: Graph | Digraph, weights: npt.ArrayLike, source: in
 
     Raises `ValueError` and `TypeError` as `dag_shortest_paths` does.
     """
-    return _native.dag_longest_paths(graph, _edge_values(weights), source)
+    return _native.dag_longest_paths(graph, _one_dimensional(weights), source)
 
 
 def floyd_warshall(graph: Graph | Digraph, weights: npt.ArrayLike) -> AllPairsShortestPaths | NegativeCycle:
@@ -163,7 +169,7 @@ def floyd_warshall(graph: Graph | Digraph, weights: npt.ArrayLike) -> AllPairsSh
     its check. Raises `MemoryError` if an n by n matrix cannot be allocated,
     and `TypeError` for any other dtype or if `graph` is neither kind of graph.
     """
-    return _native.floyd_warshall(graph, _edge_values(weights))
+    return _native.floyd_warshall(graph, _one_dimensional(weights))
 
 
 def johnson(graph: Graph | Digraph, weights: npt.ArrayLike) -> AllPairsShortestPaths | NegativeCycle:
@@ -173,7 +179,7 @@ def johnson(graph: Graph | Digraph, weights: npt.ArrayLike) -> AllPairsShortestP
     It accepts the instances that `floyd_warshall` accepts, and its results and
     errors are as there.
     """
-    return _native.johnson(graph, _edge_values(weights))
+    return _native.johnson(graph, _one_dimensional(weights))
 
 
 class ContractionHierarchy:
@@ -195,7 +201,7 @@ class ContractionHierarchy:
         for any dtype but `int64`, `float64` included, or if `graph` is a
         `Graph`.
         """
-        self._native = _native.ContractionHierarchy(graph, _edge_values(weights))
+        self._native = _native.ContractionHierarchy(graph, _one_dimensional(weights))
 
     @property
     def node_count(self) -> int:
@@ -221,6 +227,64 @@ class ContractionHierarchy:
         return self._native.query(source, target)
 
 
+def astar(
+    graph: Graph | Digraph, weights: npt.ArrayLike, source: int, target: int, heuristic: npt.ArrayLike
+) -> Route | None:
+    """Returns a shortest path from `source` to `target`, or `None` if `source`
+    cannot reach `target`, from preview A* search guided by `heuristic`.
+
+    Weights are `int64` only and may not be negative. `heuristic` holds one
+    `int64` estimate per node of its distance to `target`, from 0 to 2**62 - 1.
+    It must be consistent: h[u] <= w + h[v] for every edge of finite weight w
+    from u to v, both ways for a `Graph`. Zero everywhere is consistent, and
+    makes A* Dijkstra stopped at `target`. The distance is Dijkstra's.
+
+    `Route` is as `ContractionHierarchy.query` describes.
+
+    Raises `ValueError` if `weights` is not one-dimensional with one weight per
+    edge, if a weight is negative, if the weights are out of range, if `source`
+    or `target` is not a node, if `heuristic` is not one-dimensional with one
+    value per node, if a value is out of range, or if the heuristic is not
+    consistent on some edge, which the message names. Raises `TypeError` for
+    any dtype but `int64`, of weights or heuristic, or if `graph` is neither
+    kind of graph.
+    """
+    return _native.astar(graph, _one_dimensional(weights), source, target, _one_dimensional(heuristic))
+
+
+def bidirectional_dijkstra(graph: Graph | Digraph, weights: npt.ArrayLike, source: int, target: int) -> Route | None:
+    """Returns a shortest path from `source` to `target`, or `None` if `source`
+    cannot reach `target`, from preview bidirectional Dijkstra.
+
+    Weights are `int64` only and may not be negative. The distance is
+    Dijkstra's, though of several shortest paths the one returned can differ.
+    `Route` is as `ContractionHierarchy.query` describes.
+
+    Raises `ValueError` if `weights` is not one-dimensional with one weight per
+    edge, if a weight is negative, if the weights are out of range, or if
+    `source` or `target` is not a node. Raises `TypeError` for any dtype but
+    `int64` or if `graph` is neither kind of graph.
+    """
+    return _native.bidirectional_dijkstra(graph, _one_dimensional(weights), source, target)
+
+
+def yen(graph: Graph | Digraph, weights: npt.ArrayLike, source: int, target: int, k: int) -> list[SimplePath]:
+    """Returns the first `k` simple paths from `source` to `target`, or all of
+    them if there are fewer, from preview Yen's algorithm.
+
+    Weights are `int64` only and may not be negative. A simple path visits no
+    node twice, and parallel edges give different paths. The paths come by
+    length, then by the fewest edges, then by their edge ids in path order.
+    `SimplePath.length` is a path's total weight, an `int`, and `edges` its
+    edges from `source` to `target`. A `target` that `source` cannot reach
+    gives no path, and `target` equal to `source` the one path with no edge.
+
+    Raises `ValueError` as `bidirectional_dijkstra` does, and if `k` is
+    negative. Raises `TypeError` as `bidirectional_dijkstra` does.
+    """
+    return _native.yen(graph, _one_dimensional(weights), source, target, k)
+
+
 def min_mean_cycle(graph: Digraph, weights: npt.ArrayLike) -> MeanCycle | TopologicalOrder:
     """Returns a cycle of least mean, its weight over its number of edges, or a
     topological order if the digraph has no cycle, from preview Howard's policy
@@ -244,7 +308,7 @@ def min_mean_cycle(graph: Digraph, weights: npt.ArrayLike) -> MeanCycle | Topolo
     edge, if a weight is -2**63, or if the weights are out of range. Raises
     `TypeError` for any dtype but `int64` or if `graph` is a `Graph`.
     """
-    return _native.min_mean_cycle(graph, _edge_values(weights))
+    return _native.min_mean_cycle(graph, _one_dimensional(weights))
 
 
 def min_ratio_cycle(graph: Digraph, weights: npt.ArrayLike, times: npt.ArrayLike) -> RatioCycle | TopologicalOrder:
@@ -266,4 +330,4 @@ def min_ratio_cycle(graph: Digraph, weights: npt.ArrayLike, times: npt.ArrayLike
     one time per edge, if a time is negative, or if a cycle takes zero total
     time. Raises `TypeError` as `min_mean_cycle` does, for times too.
     """
-    return _native.min_ratio_cycle(graph, _edge_values(weights), _edge_values(times))
+    return _native.min_ratio_cycle(graph, _one_dimensional(weights), _one_dimensional(times))

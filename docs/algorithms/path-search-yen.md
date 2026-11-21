@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_path_search::yen`,
 reached through the facade as `campion::path_search::yen`, and its id in run records and
-`algorithms.toml` is `path-search.yen`. Python and C++ do not reach it yet.
+`algorithms.toml` is `path-search.yen`. Python reaches it as `campion.path_search.yen`, and
+C++ does not reach it yet.
 
 ## What it does
 
@@ -116,6 +117,35 @@ let lengths: Vec<i64> = paths.iter().map(|path| path.length).collect();
 assert_eq!(lengths, [2, 5]);
 assert_eq!(paths[0].edges, [EdgeId::new(1), EdgeId::new(2)]);
 ```
+
+## Python
+
+`campion.path_search.yen` takes a graph, its weights, a source, a target and k. This is the
+instance of the Rust example:
+
+```python
+from campion import graph, path_search
+
+# Node 0 reaches node 2 directly, or through node 1.
+digraph = graph.Digraph(3, [0, 0, 1], [2, 1, 2])
+
+for path in path_search.yen(digraph, [5, 1, 1], 0, 2, 3):
+    print(path.length, path.edges)
+```
+
+```text
+2 [1 2]
+5 [0]
+```
+
+It returns a list of `SimplePath`s in the order of the Rust result, each with a `length`, an
+`int`, and `edges`, a read-only `int64` array. A negative k raises `ValueError`.
+
+The weights must be `int64` in the machine's byte order, as in Rust, so a `float64` array
+raises `TypeError`, as does any other dtype. A list becomes the array NumPy gives it, an
+infinite weight is `graph.INF`, and node ids count from zero. It takes a `Digraph` or a
+`Graph`, and releases the GIL while it searches. Everything that Rust refuses raises
+`ValueError`, as do a node id outside 32 bits and an array that is not one-dimensional.
 
 ## Measured results
 

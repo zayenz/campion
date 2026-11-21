@@ -3,9 +3,9 @@
 # Tasks: path-search
 
 - Total: 21
-- Ready: 4
+- Ready: 3
 - Blocked: 0
-- Done: 17
+- Done: 18
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@
 | [path-search-015](tasks/015-promote-a-bidirectional-dijkstra-and-yen-to-preview.md) | Promote A*, bidirectional Dijkstra and Yen to preview | done | path-search-012, path-search-013 |
 | [path-search-016](tasks/016-reach-the-cycle-solvers-from-python.md) | Reach the cycle solvers from Python | done | path-search-014 |
 | [path-search-017](tasks/017-reach-the-cycle-solvers-from-c.md) | Reach the cycle solvers from C++ | done | path-search-014 |
-| [path-search-018](tasks/018-reach-a-bidirectional-dijkstra-and-yen-from-python.md) | Reach A*, bidirectional Dijkstra and Yen from Python | ready | path-search-015 |
+| [path-search-018](tasks/018-reach-a-bidirectional-dijkstra-and-yen-from-python.md) | Reach A*, bidirectional Dijkstra and Yen from Python | done | path-search-015 |
 | [path-search-019](tasks/019-reach-a-bidirectional-dijkstra-and-yen-from-c.md) | Reach A*, bidirectional Dijkstra and Yen from C++ | ready | path-search-015 |
 | [path-search-020](tasks/020-cross-check-the-path-search-solvers-against-networkx-and-sci.md) | Cross-check the path-search solvers against NetworkX and SciPy | ready | network-005 (network: done) |
 | [path-search-021](tasks/021-keep-feasible-potentials-of-a-growing-difference-constraint.md) | Keep feasible potentials of a growing difference-constraint graph | ready | — |

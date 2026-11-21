@@ -327,6 +327,103 @@ def test_hierarchy_query_refuses_unknown_nodes(source: int, target: int):
         hierarchy.query(source, target)
 
 
+def zero_heuristic(graph: Any, weights: Any, source: int, target: int) -> Any:
+    """Runs A* with the zero heuristic, as the command line does."""
+    return path_search.astar(graph, weights, source, target, [0] * graph.node_count)
+
+
+POINT_TO_POINT = [path_search.bidirectional_dijkstra, zero_heuristic]
+
+
+@pytest.mark.parametrize("solve", POINT_TO_POINT)
+def test_point_to_point_answers_the_cli_queries(solve: Any):
+    tiny, weights = read_fixture("tiny-sp")
+
+    route = solve(tiny, weights, 0, 2)
+    back = solve(tiny, weights, 1, 0)
+
+    assert route is not None
+    assert (route.distance, route.edges.tolist()) == (3, [0, 3])
+    assert back is not None
+    assert (back.distance, back.edges.tolist()) == (1, [3, 4])
+    assert solve(tiny, weights, 0, 3) is None
+
+
+def test_astar_with_a_consistent_heuristic_gives_dijkstras_distance():
+    tiny, weights = read_fixture("tiny-sp")
+    # Each node's distance to node 2, and zero for node 3, which reaches nothing.
+    heuristic = [3, 1, 0, 0]
+
+    route = path_search.astar(tiny, weights, 0, 2, heuristic)
+
+    assert route is not None
+    assert route.distance == path_search.dijkstra(tiny, weights, 0).distances[2]
+    assert route.edges.tolist() == [0, 3]
+
+
+def test_astar_refuses_an_inconsistent_heuristic():
+    tiny, weights = read_fixture("tiny-sp")
+    # Node 1 is an edge of weight 1 from node 2, so 2 overestimates its distance.
+    heuristic = [3, 2, 0, 0]
+
+    with pytest.raises(ValueError, match="the heuristic is not consistent on edge 3 from node 1 to node 2"):
+        path_search.astar(tiny, weights, 0, 2, heuristic)
+
+
+@pytest.mark.parametrize(
+    ("heuristic", "error"),
+    [([0, 0], ValueError), ([0, 0, -1], ValueError), ([0, 0, 2**62], ValueError), ([0.0, 0.0, 0.0], TypeError)],
+)
+def test_astar_refuses_a_heuristic_rust_refuses(heuristic: Any, error: type[Exception]):
+    with pytest.raises(error):
+        path_search.astar(graph.Digraph(3, [0, 1], [1, 2]), [1, 1], 0, 2, heuristic)
+
+
+def test_yen_finds_the_cli_paths():
+    tiny, weights = read_fixture("tiny-sp")
+
+    paths = path_search.yen(tiny, weights, 0, 2, 2)
+
+    assert [(path.length, path.edges.tolist()) for path in paths] == [(3, [0, 3]), (5, [0, 2])]
+
+
+def test_yen_gives_every_simple_path_when_there_are_fewer_than_k():
+    tiny, weights = read_fixture("tiny-sp")
+
+    paths = path_search.yen(tiny, weights, 0, 2, 10)
+
+    assert [(path.length, path.edges.tolist()) for path in paths] == [(3, [0, 3]), (5, [0, 2]), (9, [1])]
+    assert path_search.yen(tiny, weights, 0, 3, 10) == []
+    assert [path.edges.tolist() for path in path_search.yen(tiny, weights, 1, 1, 10)] == [[]]
+
+
+@pytest.mark.parametrize("solve", [path_search.bidirectional_dijkstra, zero_heuristic, path_search.yen])
+@pytest.mark.parametrize(
+    ("weights", "target"),
+    [([1], 2), ([1, -1], 2), ([1, 2**61], 2), ([1, 1], 3), ([1, 1], -1), ([1, 1], 2**32)],
+)
+def test_point_to_point_refuses_what_rust_refuses(solve: Any, weights: Any, target: int):
+    path = graph.Digraph(3, [0, 1], [1, 2])
+    arguments = (path, weights, 0, target, 1) if solve is path_search.yen else (path, weights, 0, target)
+
+    with pytest.raises(ValueError):
+        solve(*arguments)
+
+
+@pytest.mark.parametrize("solve", [path_search.bidirectional_dijkstra, zero_heuristic, path_search.yen])
+def test_point_to_point_takes_int64_weights_only(solve: Any):
+    single_edge = graph.Digraph(2, [0], [1])
+    arguments = (single_edge, [1.0], 0, 1, 1) if solve is path_search.yen else (single_edge, [1.0], 0, 1)
+
+    with pytest.raises(TypeError):
+        solve(*arguments)
+
+
+def test_yen_refuses_a_negative_k():
+    with pytest.raises(ValueError, match="k must be a count"):
+        path_search.yen(graph.Digraph(2, [0], [1]), [1], 0, 1, -1)
+
+
 @pytest.mark.parametrize("kind", BOTH_KINDS)
 def test_graph_edges_run_both_ways(kind: Any):
     path = kind(3, [1, 2], [0, 1])
@@ -377,6 +474,18 @@ def test_all_pairs_results_are_read_only(solve: Any):
         found.distances[0, 0] = 1
     with pytest.raises(ValueError):
         found.parents[0, 0] = 1
+
+
+def test_point_to_point_paths_are_read_only():
+    single_edge = graph.Digraph(2, [0], [1])
+    route = path_search.bidirectional_dijkstra(single_edge, [1], 0, 1)
+    (path,) = path_search.yen(single_edge, [1], 0, 1, 1)
+
+    assert route is not None
+    with pytest.raises(ValueError):
+        route.edges[0] = 1
+    with pytest.raises(ValueError):
+        path.edges[0] = 1
 
 
 def test_hierarchy_route_is_read_only():
