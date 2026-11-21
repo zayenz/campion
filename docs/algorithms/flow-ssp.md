@@ -115,6 +115,40 @@ A warm solve gives the same outcome and optimal cost as a cold one. Tests show t
 changes of costs, capacities and supplies, and from potentials that are wrong, of the wrong
 length or out of range.
 
+### Re-solving over borrowed data
+
+A propagator re-solves on every propagation, as domains close arcs and the cost bound
+tightens. Rebuilding a `Network` for each change would clone the digraph, so the workspace
+also takes a `campion_flow::NetworkView`: a borrowed `Digraph` with caller-owned slices of
+supplies, lower bounds, capacities and costs. `NetworkView::new` makes the checks of
+`Network::new`, in the same order, and allocates nothing, so a caller changes its slices in
+place and builds a new view before each call.
+
+- `solve_view` solves a view from zero potentials, as `solve` does.
+- `reoptimise` solves a view from the flow and potentials of the last call, whatever it
+  returned. It takes the potentials as `solve_warm` does, clamps each held flow into its
+  edge's new bounds, and computes the excesses from those flows and the new supplies. Step 3
+  also returns every edge with a positive reduced cost to its lower bound, so no residual
+  arc has a negative reduced cost, and steps 4 and 5 send only what the change left
+  unbalanced.
+- `augmentations` returns the number of paths that the last call sent flow along.
+
+Any change of costs, capacities, lower bounds and supplies is allowed, and nothing needs
+declaring: each call checks every edge in O(m) time. Any flow within the bounds is a sound
+start, because every node with excess is a root of the searches, so the cuts of steps 4 and
+5 hold from it. With another number of edges the flows start at their lower bounds. They
+also do when the carried flows of the infinite edges exceed their lower bounds by more than
+B in total, which keeps every flow within 4B, the margin of the network's range. The
+outcome and the optimal cost are those of a solve from scratch, though the flow can be
+another one of the same cost.
+
+Tests show that, once warm, building a view and re-solving allocate nothing, with the
+network's slices built before measuring and never rebuilt. A differential test applies
+sequences of capacity decreases, capacity increases and cost changes to small and NETGEN-like
+networks, through optimal, infeasible and unbounded results, and checks every re-solve
+against a solve from scratch and the checks. Closing one edge of a NETGEN-like network makes
+a re-solve send fewer paths than a solve from scratch.
+
 ## Transportation, b-matching and semi-assignment
 
 `campion_flow::bipartite` builds three problems over a `Network` and solves them with
@@ -202,7 +236,9 @@ a solve stays within nC + 3P, which is below 4nC, so no sum saturates:
   reached in each phase. A deficit's potential never changes, which keeps the virtual
   source at or above −2P, so every potential stays in [−3P, 0].
 
-Flows and excesses stay within the 2B margin of the network's range. A test solves a network
+Flows stay within the 4B of the network's range, and within 2B when they start at the lower
+bounds. A re-solve carries its flows only while those of the infinite edges exceed their
+lower bounds by at most B in total. A test solves a network
 with costs at the edge of the range, a finite negative cycle, an infinite negative edge,
 several phases and an isolated node, warm and cold.
 

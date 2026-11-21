@@ -1,7 +1,8 @@
 //! The public behaviour of building a network, and of converting it to and from
 //! DIMACS `p min` files.
 
-use campion_flow::{Arc, FlowCost, INFINITE_CAPACITY, Network, NetworkError};
+use campion_flow::generators::small_network;
+use campion_flow::{Arc, FlowCost, INFINITE_CAPACITY, Network, NetworkError, NetworkView};
 use campion_graph::formats::min;
 use campion_graph::{Digraph, EdgeId};
 
@@ -164,4 +165,52 @@ fn costs_must_stay_finite_when_scaled_by_four_times_the_nodes() {
         one_arc(vec![0, 0, 0], arc(0, 1, (f64::MAX / 16.0).next_up())),
         Err(NetworkError::CostRange)
     );
+}
+
+/// Returns whether [`NetworkView::new`] and [`Network::new`] accept the same input, each
+/// as `Ok(())` or its error.
+fn both_built(
+    graph: &Digraph,
+    supplies: &[i64],
+    lower_bounds: &[i64],
+    capacities: &[i64],
+    costs: &[i64],
+) -> (Result<(), NetworkError>, Result<(), NetworkError>) {
+    let view = NetworkView::new(graph, supplies, lower_bounds, capacities, costs).map(|_| ());
+    let arcs = lower_bounds
+        .iter()
+        .zip(capacities)
+        .zip(costs)
+        .map(|((&lower, &capacity), &cost)| arc(lower, capacity, cost))
+        .collect();
+    let network = Network::new(graph.clone(), supplies.to_vec(), arcs).map(|_| ());
+    (view, network)
+}
+
+#[test]
+fn a_view_accepts_and_refuses_what_a_network_does() {
+    for seed in 0..50 {
+        let network = small_network(4, 6, seed).unwrap();
+        let graph = network.graph();
+        let mut supplies = network.supplies().to_vec();
+        let lower_bounds: Vec<i64> = network.arcs().iter().map(|terms| terms.lower).collect();
+        let capacities: Vec<i64> = network.arcs().iter().map(|terms| terms.capacity).collect();
+        let costs: Vec<i64> = network.arcs().iter().map(|terms| terms.cost).collect();
+
+        assert_eq!(
+            both_built(graph, &supplies, &lower_bounds, &capacities, &costs),
+            (Ok(()), Ok(()))
+        );
+        let short = Err(NetworkError::ArcCount { edges: 6, arcs: 5 });
+        assert_eq!(
+            both_built(graph, &supplies, &lower_bounds, &capacities[1..], &costs[1..]),
+            (short, short)
+        );
+        supplies[0] += 1;
+        let unbalanced = Err(NetworkError::UnbalancedSupplies { total: 1 });
+        assert_eq!(
+            both_built(graph, &supplies, &lower_bounds, &capacities, &costs),
+            (unbalanced, unbalanced)
+        );
+    }
 }

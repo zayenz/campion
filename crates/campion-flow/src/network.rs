@@ -1,5 +1,6 @@
 //! The minimum-cost flow problem: its [`Network`], its range contract and the
-//! checks that confirm a result without trusting a solver.
+//! checks that confirm a result without trusting a solver. A [`NetworkView`] is the
+//! same problem over data that the caller owns and changes between solves.
 //!
 //! A network is a [`Digraph`] with a supply per node and an [`Arc`] per edge. A
 //! positive supply is what a node sends and a negative one what it demands. A flow
@@ -48,7 +49,9 @@
 //! in magnitude, and the positive supplies total at most B. A basic flow, which
 //! successive shortest paths and network simplex keep, then carries at most 2B on
 //! any edge, so its flows, excesses and residuals stay within 2B. The second
-//! doubling is a margin, as in [`campion_graph::flow`].
+//! doubling is a margin, as in [`campion_graph::flow`]. A re-solve by successive
+//! shortest paths spends it on the flow it carries over, as
+//! [its range](crate::ssp#range) describes.
 //!
 //! Let C be the largest magnitude of a cost, and k be 4n rounded up to a power of two
 //! for n nodes. Then kC must stay finite: on `i64` below `i64::MAX`, and on `f64` at
@@ -142,32 +145,10 @@ impl<C: FlowCost> Network<C> {
     /// finite cost, that the supplies sum to zero, and that the input is within the
     /// [range](self#range).
     pub fn new(graph: Digraph, supplies: Vec<i64>, arcs: Vec<Arc<C>>) -> Result<Self, NetworkError> {
-        let nodes = graph.node_count();
-        if supplies.len() != nodes as usize {
-            return Err(NetworkError::SupplyCount {
-                nodes,
-                supplies: supplies.len(),
-            });
-        }
-        let edges = graph.edge_count();
-        if arcs.len() != edges as usize {
-            return Err(NetworkError::ArcCount {
-                edges,
-                arcs: arcs.len(),
-            });
-        }
-        confirm_arcs(&arcs)?;
-        let total: i128 = supplies.iter().map(|&supply| i128::from(supply)).sum();
-        if total != 0 {
-            return Err(NetworkError::UnbalancedSupplies { total });
-        }
-        if !is_amount_in_range(&supplies, &arcs) {
-            return Err(NetworkError::AmountRange);
-        }
-        if !is_cost_in_range(&arcs, nodes) {
-            return Err(NetworkError::CostRange);
-        }
-        Ok(Self { graph, supplies, arcs })
+        confirm_counts(&graph, supplies.len(), &[arcs.len()])?;
+        let network = Self { graph, supplies, arcs };
+        confirm_terms(&network)?;
+        Ok(network)
     }
 }
 
@@ -187,9 +168,136 @@ impl<C> Network<C> {
     }
 }
 
+/// A validated minimum-cost flow problem over data that the caller owns: a graph, a
+/// supply per node, and a column per edge of lower bounds, capacities and costs.
+///
+/// It is what [`Network`] is, but borrowed, for a caller that changes its columns in
+/// place and solves again with
+/// [`SspWorkspace::reoptimise`](crate::ssp::SspWorkspace::reoptimise). Building one
+/// allocates nothing.
+#[derive(Debug, Clone, Copy)]
+pub struct NetworkView<'a, C> {
+    graph: &'a Digraph,
+    supplies: &'a [i64],
+    lower_bounds: &'a [i64],
+    capacities: &'a [i64],
+    costs: &'a [C],
+}
+
+impl<'a, C: FlowCost> NetworkView<'a, C> {
+    /// Builds a view of `graph`, a supply per node, indexed by
+    /// [`NodeId`](campion_graph::NodeId), and a lower bound, a capacity and a cost per
+    /// edge, indexed by [`EdgeId`].
+    ///
+    /// It makes the checks of [`Network::new`] in the same order, and refuses the first
+    /// column without an entry per edge as [`NetworkError::ArcCount`].
+    pub fn new(
+        graph: &'a Digraph,
+        supplies: &'a [i64],
+        lower_bounds: &'a [i64],
+        capacities: &'a [i64],
+        costs: &'a [C],
+    ) -> Result<Self, NetworkError> {
+        confirm_counts(
+            graph,
+            supplies.len(),
+            &[lower_bounds.len(), capacities.len(), costs.len()],
+        )?;
+        let view = Self {
+            graph,
+            supplies,
+            lower_bounds,
+            capacities,
+            costs,
+        };
+        confirm_terms(&view)?;
+        Ok(view)
+    }
+}
+
+/// A minimum-cost flow problem whose counts are confirmed, as a solver reads it:
+/// [`Network`] or [`NetworkView`].
+pub(crate) trait FlowProblem<C> {
+    fn graph(&self) -> &Digraph;
+
+    /// Returns each node's supply, indexed by [`NodeId`](campion_graph::NodeId).
+    fn supplies(&self) -> &[i64];
+
+    /// Returns the arc of the edge of index `edge`.
+    fn arc(&self, edge: usize) -> Arc<C>;
+
+    /// Returns each edge's arc, in [`EdgeId`] order.
+    fn arcs(&self) -> impl Iterator<Item = Arc<C>> + '_ {
+        (0..self.graph().edge_count() as usize).map(|edge| self.arc(edge))
+    }
+}
+
+impl<C: Copy> FlowProblem<C> for Network<C> {
+    fn graph(&self) -> &Digraph {
+        &self.graph
+    }
+
+    fn supplies(&self) -> &[i64] {
+        &self.supplies
+    }
+
+    fn arc(&self, edge: usize) -> Arc<C> {
+        self.arcs[edge]
+    }
+}
+
+impl<C: Copy> FlowProblem<C> for NetworkView<'_, C> {
+    fn graph(&self) -> &Digraph {
+        self.graph
+    }
+
+    fn supplies(&self) -> &[i64] {
+        self.supplies
+    }
+
+    fn arc(&self, edge: usize) -> Arc<C> {
+        Arc {
+            lower: self.lower_bounds[edge],
+            capacity: self.capacities[edge],
+            cost: self.costs[edge],
+        }
+    }
+}
+
+/// Confirms that there are `supplies` supplies, one per node of `graph`, and that each
+/// of `columns`, the lengths of the per-edge input, has one entry per edge.
+fn confirm_counts(graph: &Digraph, supplies: usize, columns: &[usize]) -> Result<(), NetworkError> {
+    let nodes = graph.node_count();
+    if supplies != nodes as usize {
+        return Err(NetworkError::SupplyCount { nodes, supplies });
+    }
+    let edges = graph.edge_count();
+    match columns.iter().find(|&&arcs| arcs != edges as usize) {
+        Some(&arcs) => Err(NetworkError::ArcCount { edges, arcs }),
+        None => Ok(()),
+    }
+}
+
+/// Confirms the terms of a problem whose counts are confirmed, in the order that
+/// [`Network::new`] gives.
+fn confirm_terms<C: FlowCost>(problem: &impl FlowProblem<C>) -> Result<(), NetworkError> {
+    confirm_arcs(problem)?;
+    let total: i128 = problem.supplies().iter().map(|&supply| i128::from(supply)).sum();
+    if total != 0 {
+        return Err(NetworkError::UnbalancedSupplies { total });
+    }
+    if 4 * amount_bound(problem) >= i128::from(i64::MAX) {
+        return Err(NetworkError::AmountRange);
+    }
+    if !is_cost_in_range(problem) {
+        return Err(NetworkError::CostRange);
+    }
+    Ok(())
+}
+
 /// Confirms what each arc can show on its own.
-fn confirm_arcs<C: FlowCost>(arcs: &[Arc<C>]) -> Result<(), NetworkError> {
-    for (index, arc) in arcs.iter().enumerate() {
+fn confirm_arcs<C: FlowCost>(problem: &impl FlowProblem<C>) -> Result<(), NetworkError> {
+    for (index, arc) in problem.arcs().enumerate() {
         let edge = EdgeId::new(index as u32);
         if arc.lower < 0 {
             return Err(NetworkError::NegativeLowerBound { edge });
@@ -204,28 +312,29 @@ fn confirm_arcs<C: FlowCost>(arcs: &[Arc<C>]) -> Result<(), NetworkError> {
     Ok(())
 }
 
-/// Returns whether 4B stays below `i64::MAX`, for B as [the module](self#range)
-/// defines it.
-fn is_amount_in_range<C>(supplies: &[i64], arcs: &[Arc<C>]) -> bool {
-    let supply_total: i128 = supplies.iter().map(|&supply| i128::from(supply).abs()).sum();
-    let arc_total: i128 = arcs
-        .iter()
+/// Returns B as [the module](self#range) defines it: the sum of the magnitudes of the
+/// supplies plus, over the edges, each finite capacity and the lower bound of each
+/// infinite one.
+pub(crate) fn amount_bound<C>(problem: &impl FlowProblem<C>) -> i128 {
+    let supply_total: i128 = problem.supplies().iter().map(|&supply| i128::from(supply).abs()).sum();
+    let arc_total: i128 = problem
+        .arcs()
         .map(|arc| i128::from(if arc.is_infinite() { arc.lower } else { arc.capacity }))
         .sum();
-    4 * (supply_total + arc_total) < i128::from(i64::MAX)
+    supply_total + arc_total
 }
 
 /// Returns whether kC stays finite, for k and C as [the module](self#range) defines
 /// them. Doubling is exact on both cost types until it reaches infinity.
-fn is_cost_in_range<C: FlowCost>(arcs: &[Arc<C>], nodes: u32) -> bool {
+fn is_cost_in_range<C: FlowCost>(problem: &impl FlowProblem<C>) -> bool {
     let magnitude = |cost: C| if cost < C::ZERO { C::ZERO.minus(cost) } else { cost };
-    let largest = arcs.iter().map(|arc| magnitude(arc.cost)).fold(
-        C::ZERO,
-        |largest, cost| {
-            if cost > largest { cost } else { largest }
-        },
-    );
-    let doublings = (4 * u64::from(nodes)).next_power_of_two().ilog2();
+    let largest = problem
+        .arcs()
+        .map(|arc| magnitude(arc.cost))
+        .fold(C::ZERO, |largest, cost| if cost > largest { cost } else { largest });
+    let doublings = (4 * u64::from(problem.graph().node_count()))
+        .next_power_of_two()
+        .ilog2();
     let bound = (0..doublings).fold(largest, |bound, _| bound.plus(bound));
     !bound.is_infinite()
 }

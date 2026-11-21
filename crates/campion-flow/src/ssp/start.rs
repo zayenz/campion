@@ -5,7 +5,7 @@ use campion_graph::{ArcId, NodeId};
 
 use super::{InfiniteArcs, Rounding, SspWorkspace};
 use crate::FlowCost;
-use crate::network::Network;
+use crate::network::FlowProblem;
 
 impl<C: FlowCost> SspWorkspace<C> {
     /// Lowers the potentials so that no infinite edge has a negative reduced cost, or
@@ -21,7 +21,7 @@ impl<C: FlowCost> SspWorkspace<C> {
     ///
     /// On `f64` it returns [`Rounding`] for a cycle whose costs, summed from zero in cycle
     /// order, are not below zero.
-    pub(super) fn fit_infinite_arcs(&mut self, network: &Network<C>) -> Result<InfiniteArcs, Rounding> {
+    pub(super) fn fit_infinite_arcs(&mut self, network: &impl FlowProblem<C>) -> Result<InfiniteArcs, Rounding> {
         let graph = network.graph();
         // Every node starts at distance zero, so only an infinite edge with a negative
         // reduced cost can lower a distance, and the first round scans from their tails.
@@ -47,7 +47,7 @@ impl<C: FlowCost> SspWorkspace<C> {
             for position in 0..self.frontier.len() {
                 let (tail, distance) = self.frontier[position];
                 for &arc in graph.out_arcs(tail) {
-                    if !network.arcs()[arc.edge().index()].is_infinite() {
+                    if !network.arc(arc.edge().index()).is_infinite() {
                         continue;
                     }
                     let head = graph.head(arc);
@@ -79,8 +79,8 @@ impl<C: FlowCost> SspWorkspace<C> {
 
     /// Returns whether `arc` is the forward arc of an infinite edge with a negative reduced
     /// cost.
-    fn is_negative_infinite_arc(&self, network: &Network<C>, arc: ArcId) -> bool {
-        network.arcs()[arc.edge().index()].is_infinite() && self.reduced_cost(network, arc) < C::ZERO
+    fn is_negative_infinite_arc(&self, network: &impl FlowProblem<C>, arc: ArcId) -> bool {
+        network.arc(arc.edge().index()).is_infinite() && self.reduced_cost(network, arc) < C::ZERO
     }
 
     /// Stores the cycle of parent arcs that `lowered`, a node whose distance fell in the
@@ -89,7 +89,7 @@ impl<C: FlowCost> SspWorkspace<C> {
     /// The round in which a node's distance last fell is at most one more than its
     /// parent's, so following n parents from `lowered` never meets a node without one, and
     /// lands on a cycle. A cycle among the parents is negative in exact arithmetic.
-    fn close_cycle(&mut self, network: &Network<C>, lowered: NodeId) -> Result<InfiniteArcs, Rounding> {
+    fn close_cycle(&mut self, network: &impl FlowProblem<C>, lowered: NodeId) -> Result<InfiniteArcs, Rounding> {
         let graph = network.graph();
         let parents = &self.parents;
         let parent_tail = |node: NodeId| {
@@ -114,24 +114,35 @@ impl<C: FlowCost> SspWorkspace<C> {
         let cost = self
             .cycle
             .iter()
-            .try_fold(C::ZERO, |sum, edge| sum.checked_plus(network.arcs()[edge.index()].cost));
+            .try_fold(C::ZERO, |sum, edge| sum.checked_plus(network.arc(edge.index()).cost));
         match cost {
             Some(cost) if cost < C::ZERO => Ok(InfiniteArcs::NegativeCycle),
             _ => Err(Rounding),
         }
     }
 
-    /// Saturates every finite edge with a negative reduced cost and moves the excesses to
-    /// match, so that no residual arc has a negative reduced cost. A self-loop moves none.
-    pub(super) fn saturate_negative_arcs(&mut self, network: &Network<C>) {
+    /// Moves each edge's flow to fit its reduced cost, and the excesses to match, so that
+    /// no residual arc has a negative reduced cost: a finite edge with a negative reduced
+    /// cost to its capacity, and an edge with a positive one to its lower bound. An edge of
+    /// reduced cost zero keeps its flow, and a self-loop moves no excess. After step 2 no
+    /// infinite edge has a negative reduced cost, except through rounding on `f64`, which
+    /// the searches absorb.
+    ///
+    /// Flows that start at their lower bounds only rise, which is how negative costs are
+    /// paid for. A carried flow can also fall.
+    pub(super) fn fit_flows_to_reduced_costs(&mut self, network: &impl FlowProblem<C>) {
         let graph = network.graph();
         for (index, (&[tail, head], arc)) in graph.edges().iter().zip(network.arcs()).enumerate() {
-            let forward = ArcId::new(2 * index as u32);
-            if arc.is_infinite() || self.reduced_cost(network, forward) >= C::ZERO {
+            let reduced_cost = self.reduced_cost(network, ArcId::new(2 * index as u32));
+            let fitted = if reduced_cost < C::ZERO && !arc.is_infinite() {
+                arc.capacity
+            } else if reduced_cost > C::ZERO {
+                arc.lower
+            } else {
                 continue;
-            }
-            let rise = arc.capacity - self.flows[index];
-            self.flows[index] = arc.capacity;
+            };
+            let rise = fitted - self.flows[index];
+            self.flows[index] = fitted;
             self.excesses[tail.index()] -= rise;
             self.excesses[head.index()] += rise;
         }

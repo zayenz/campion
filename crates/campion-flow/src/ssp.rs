@@ -35,6 +35,12 @@
 //! supplies are repaired, and potentials it cannot use are replaced by zeros, so a warm
 //! solve gives the same outcome and optimal cost as a cold one.
 //!
+//! The workspace also solves a [`NetworkView`], a network over data that the caller owns:
+//! [`solve_view`](SspWorkspace::solve_view) from scratch, and
+//! [`reoptimise`](SspWorkspace::reoptimise) from the flow and potentials of its last call,
+//! as [Re-solving](#re-solving) describes. A caller that changes its columns in place and
+//! views them again never rebuilds a network.
+//!
 //! This solve runs to completion, so it takes no limits.
 //!
 //! # The algorithm
@@ -46,15 +52,16 @@
 //!
 //! 1. It sends each edge's lower bound up front, so every flow starts at its lower
 //!    bound and each node has an excess still to send, or with a negative sign a deficit
-//!    still to receive.
+//!    still to receive. A re-solve starts from the previous flow instead.
 //! 2. It fits the potentials to the infinite edges, which are residual whatever the flow.
 //!    If one has a negative reduced cost, Bellman-Ford over the infinite edges alone,
 //!    from a virtual source joined to every node at distance zero, either lowers each
 //!    potential by its distance, or finds a negative cycle of infinite edges. Such a cycle
 //!    does not depend on the flow, so the network is unbounded unless it is infeasible.
-//! 3. It saturates every finite edge whose reduced cost is negative, which leaves no
-//!    residual arc of negative reduced cost. That is where negative costs are paid for,
-//!    and how stale warm potentials are repaired.
+//! 3. It saturates every finite edge whose reduced cost is negative, and returns every
+//!    edge whose reduced cost is positive to its lower bound, which leaves no residual arc
+//!    of negative reduced cost. That is where negative costs are paid for, and how stale
+//!    warm potentials are repaired. Flows that start at their lower bounds only rise.
 //! 4. It augments. Each phase runs Dijkstra's algorithm over the residual arcs with
 //!    reduced costs, from every node with excess, until the first node with a deficit
 //!    settles. It sends as much as the path, the excess and the deficit allow, and lowers
@@ -65,8 +72,9 @@
 //!    are saturated, the arcs out of them are at their lower bounds, and they hold every
 //!    remaining deficit.
 //! 5. For an unbounded network it looks for any feasible flow instead, by sending each
-//!    excess along the fewest residual arcs with no regard for cost. A feasible flow and
-//!    the cycle form an [`UnboundedCycle`], and otherwise the unreached nodes form an
+//!    excess left after step 1 along the fewest residual arcs with no regard for cost. A
+//!    feasible flow and the cycle form an [`UnboundedCycle`], and otherwise the unreached
+//!    nodes form an
 //!    [`InfeasibleCut`] as in step 4.
 //!
 //! Finally it recentres the potentials to π(v) = the least cost of a residual path that
@@ -94,6 +102,35 @@
 //! of the same nodes and no smaller costs. Steps 2 and 3 then repair them for the new
 //! network: saturating an edge that has a negative reduced cost under the old potentials
 //! is close to what the old optimum did.
+//!
+//! # Re-solving
+//!
+//! [`reoptimise`](SspWorkspace::reoptimise) solves a [`NetworkView`] from the flow and the
+//! potentials that the workspace holds after its last call, whatever that call returned.
+//! It takes the potentials as a warm solve does. It clamps each held flow into the new
+//! bounds of its edge, and computes the excesses from those flows and the new supplies, so
+//! steps 4 and 5 send only what the change left unbalanced. After a small change that is
+//! a few paths, which [`augmentations`](SspWorkspace::augmentations) counts.
+//!
+//! - Any change of costs, capacities, lower bounds and supplies is allowed, and nothing
+//!   needs declaring. Each call checks every edge, in O(m) time.
+//! - Any flow within the bounds is a sound start. Step 3 leaves no residual arc of
+//!   negative reduced cost from it, and the cuts of steps 4 and 5 hold from it, because
+//!   every node with excess is a root of the search, so the nodes not reached hold every
+//!   remaining deficit and no excess. So a network over another graph with the same
+//!   numbers of nodes and edges is solved correctly, though with little gain.
+//! - With another number of edges, or when the held flows break the carry rule of
+//!   [Range](#range), the flows start at their lower bounds, and with potentials that it
+//!   cannot use, at zeros.
+//! - The outcome and the optimal cost are those of a solve from scratch, though the flow
+//!   can be another one of the same cost.
+//! - Once the workspace has solved a network of as many nodes and edges, building the
+//!   view and re-solving allocate nothing.
+//!
+//! Every result leaves a sound start: the flows of any outcome lie within the bounds of
+//! the last network, and the potentials lie in [−P, 0], recentred after an optimal or
+//! infeasible result, and as they started after an unbounded one, because step 2 returns
+//! its cycle before it changes them.
 //!
 //! # Range
 //!
@@ -124,8 +161,15 @@
 //!   excess node, at least −3P, and no potential ever rises. A tentative distance
 //!   telescopes to the cost of a path of at most n arcs plus λ − π(v), at most nC + 3P.
 //!
-//! Amounts stay within the network's 2B margin: the excesses after steps 1 and 3 total at
-//! most B in magnitude, and each phase only moves some of it.
+//! Amounts stay within 4B, which the network's range keeps below `i64::MAX`. Let X be the
+//! total by which the starting flows of the infinite edges exceed their lower bounds. It is
+//! zero for flows that start at their lower bounds. A re-solve keeps the held flows only
+//! when X is at most B, the carry rule, and starts from the lower bounds otherwise, since
+//! ties can leave more and more flow on infinite edges over many re-solves. Each starting
+//! flow is then at most its finite capacity or its lower bound plus X, so the flows total
+//! at most B + X ≤ 2B, and every excess is at most 3B in magnitude. Step 3 keeps each flow
+//! within its bounds and only lowers those of infinite edges, so the positive excesses
+//! then total at most 2B. Steps 4 and 5 send no more than that, so no flow passes 4B.
 //!
 //! # `f64`
 //!
@@ -143,7 +187,9 @@ use std::fmt::{self, Display, Formatter};
 use campion_graph::{ArcId, EdgeId, FourAryHeap, NodeId};
 
 use crate::FlowCost;
-use crate::network::{FlowOutcome, InfeasibleCut, Network, OptimalFlow, UnboundedCycle};
+use crate::network::{
+    FlowOutcome, FlowProblem, InfeasibleCut, Network, NetworkView, OptimalFlow, UnboundedCycle, amount_bound,
+};
 
 mod augment;
 mod start;
@@ -162,7 +208,7 @@ pub fn solve<C: FlowCost>(network: &Network<C>) -> Result<FlowOutcome<C>, Roundi
 ///
 /// ```
 /// use campion_flow::ssp::{SspOutcome, SspWorkspace};
-/// use campion_flow::{Arc, Network};
+/// use campion_flow::{Arc, Network, NetworkView};
 /// use campion_graph::Digraph;
 ///
 /// let graph = Digraph::from_edges(3, &[0, 1, 0], &[1, 2, 2])?;
@@ -174,9 +220,19 @@ pub fn solve<C: FlowCost>(network: &Network<C>) -> Result<FlowOutcome<C>, Roundi
 /// assert_eq!(flows, [1, 1, 1]);
 ///
 /// // The direct edge gets cheaper, and the warm solve starts from the last potentials.
-/// let network = Network::new(graph, vec![2, 0, -2], vec![arc(1, 1), arc(1, 1), arc(5, 1)])?;
+/// let network = Network::new(graph.clone(), vec![2, 0, -2], vec![arc(1, 1), arc(1, 1), arc(5, 1)])?;
 /// let SspOutcome::Optimal { flows, .. } = workspace.solve_warm(&network)? else { panic!("feasible") };
 /// assert_eq!(flows, [0, 0, 2]);
+///
+/// // Over columns that the caller owns, the direct edge closes, and the re-solve starts
+/// // from the last flow, sending its two units along the one path through node 1.
+/// let (supplies, lower_bounds, mut capacities, costs) = ([2, 0, -2], [0; 3], [2, 2, 5], [1, 1, 1]);
+/// workspace.solve_view(&NetworkView::new(&graph, &supplies, &lower_bounds, &capacities, &costs)?)?;
+/// capacities[2] = 0;
+/// let view = NetworkView::new(&graph, &supplies, &lower_bounds, &capacities, &costs)?;
+/// let SspOutcome::Optimal { flows, .. } = workspace.reoptimise(&view)? else { panic!("feasible") };
+/// assert_eq!(flows, [2, 2, 0]);
+/// assert_eq!(workspace.augmentations(), 1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone)]
@@ -214,6 +270,8 @@ pub struct SspWorkspace<C> {
     inside: Vec<bool>,
     /// The negative cycle of infinite edges of an unbounded result, in cycle order.
     cycle: Vec<EdgeId>,
+    /// The number of paths that steps 4 and 5 of the last call sent flow along.
+    augmentations: u64,
 }
 
 impl<C: FlowCost> Default for SspWorkspace<C> {
@@ -233,6 +291,7 @@ impl<C: FlowCost> Default for SspWorkspace<C> {
             is_lowered: Vec::new(),
             inside: Vec::new(),
             cycle: Vec::new(),
+            augmentations: 0,
         }
     }
 }
@@ -245,9 +304,8 @@ impl<C: FlowCost> SspWorkspace<C> {
 
     /// Solves `network` from zero potentials, as [`solve`] does.
     pub fn solve(&mut self, network: &Network<C>) -> Result<SspOutcome<'_, C>, Rounding> {
-        self.potentials.clear();
-        self.potentials.resize(network.supplies().len(), C::ZERO);
-        self.run(network)
+        self.zero_potentials(network);
+        self.run(network, FlowStart::AtLowerBounds)
     }
 
     /// Solves `network` from the held potentials, as [the module](self#warm-starts)
@@ -255,23 +313,44 @@ impl<C: FlowCost> SspWorkspace<C> {
     /// optimal cost are those of [`solve`](Self::solve), though the flow can be another
     /// one of the same cost.
     pub fn solve_warm(&mut self, network: &Network<C>) -> Result<SspOutcome<'_, C>, Rounding> {
-        if !self.has_usable_potentials(network) {
-            return self.solve(network);
-        }
-        self.run(network)
+        self.zero_unusable_potentials(network);
+        self.run(network, FlowStart::AtLowerBounds)
+    }
+
+    /// Solves the borrowed `network` from zero potentials, as [`solve`](Self::solve) does
+    /// for an owned one.
+    pub fn solve_view(&mut self, network: &NetworkView<'_, C>) -> Result<SspOutcome<'_, C>, Rounding> {
+        self.zero_potentials(network);
+        self.run(network, FlowStart::AtLowerBounds)
+    }
+
+    /// Solves the borrowed `network` again from the held flow and potentials, those of the
+    /// last call, after any change of its costs, bounds or supplies, as
+    /// [the module](self#re-solving) describes. The outcome and the optimal cost are those
+    /// of [`solve_view`](Self::solve_view), though the flow can be another one of the same
+    /// cost.
+    pub fn reoptimise(&mut self, network: &NetworkView<'_, C>) -> Result<SspOutcome<'_, C>, Rounding> {
+        self.zero_unusable_potentials(network);
+        self.run(network, FlowStart::Carried)
     }
 
     /// Replaces the held potentials with a copy of `potentials`, one per node, for the
-    /// next [`solve_warm`](Self::solve_warm).
+    /// next [`solve_warm`](Self::solve_warm) or [`reoptimise`](Self::reoptimise).
     pub fn set_potentials(&mut self, potentials: &[C]) {
         self.potentials.clear();
         self.potentials.extend_from_slice(potentials);
     }
 
-    /// Runs the steps of [the module](self#the-algorithm) from the held potentials, which
-    /// lie in [−P, 0].
-    fn run(&mut self, network: &Network<C>) -> Result<SspOutcome<'_, C>, Rounding> {
-        self.reset(network);
+    /// Returns the number of paths that the last call sent flow along, in steps 4 and 5
+    /// of [the algorithm](self#the-algorithm).
+    pub fn augmentations(&self) -> u64 {
+        self.augmentations
+    }
+
+    /// Runs the steps of [the module](self#the-algorithm), with the flows starting as
+    /// `start` says, from the held potentials, which lie in [−P, 0].
+    fn run(&mut self, network: &impl FlowProblem<C>, start: FlowStart) -> Result<SspOutcome<'_, C>, Rounding> {
+        self.reset(network, start);
         if self.fit_infinite_arcs(network)? == InfiniteArcs::NegativeCycle {
             if self.find_feasible_flow(network) {
                 return Ok(SspOutcome::Unbounded {
@@ -282,7 +361,7 @@ impl<C: FlowCost> SspWorkspace<C> {
             self.mark_unsettled_inside();
             return Ok(SspOutcome::Infeasible { inside: &self.inside });
         }
-        self.saturate_negative_arcs(network);
+        self.fit_flows_to_reduced_costs(network);
         let floor = C::ZERO.minus(path_cost_bound(network));
         if self.potentials.iter().any(|&potential| potential < floor) {
             self.recentre(network);
@@ -302,9 +381,22 @@ impl<C: FlowCost> SspWorkspace<C> {
         }
     }
 
+    fn zero_potentials(&mut self, network: &impl FlowProblem<C>) {
+        self.potentials.clear();
+        self.potentials.resize(network.supplies().len(), C::ZERO);
+    }
+
+    /// Keeps the held potentials if they can start a solve of `network`, and replaces them
+    /// with zeros otherwise.
+    fn zero_unusable_potentials(&mut self, network: &impl FlowProblem<C>) {
+        if !self.has_usable_potentials(network) {
+            self.zero_potentials(network);
+        }
+    }
+
     /// Returns whether the held potentials can start a warm solve of `network`: one per
     /// node, each finite and in [−P, 0].
-    fn has_usable_potentials(&self, network: &Network<C>) -> bool {
+    fn has_usable_potentials(&self, network: &impl FlowProblem<C>) -> bool {
         let floor = C::ZERO.minus(path_cost_bound(network));
         self.potentials.len() == network.supplies().len()
             && self.potentials.iter().all(|&potential| {
@@ -312,19 +404,20 @@ impl<C: FlowCost> SspWorkspace<C> {
             })
     }
 
-    /// Starts every flow at its lower bound, sets each node's excess to match, and sizes
-    /// the buffers for `network` without allocating once they are large enough.
-    fn reset(&mut self, network: &Network<C>) {
+    /// Starts the flows as `start` says, sets each node's excess to match, clears the
+    /// count of augmentations, and sizes the buffers for `network` without allocating once
+    /// they are large enough.
+    fn reset(&mut self, network: &impl FlowProblem<C>, start: FlowStart) {
         let graph = network.graph();
         let nodes = graph.node_count() as usize;
         let edges = graph.edge_count() as usize;
-        self.flows.clear();
-        self.flows.extend(network.arcs().iter().map(|arc| arc.lower));
+        self.augmentations = 0;
+        self.start_flows(network, start);
         self.excesses.clear();
         self.excesses.extend_from_slice(network.supplies());
-        for (&[tail, head], arc) in graph.edges().iter().zip(network.arcs()) {
-            self.excesses[tail.index()] -= arc.lower;
-            self.excesses[head.index()] += arc.lower;
+        for (&[tail, head], &flow) in graph.edges().iter().zip(&self.flows) {
+            self.excesses[tail.index()] -= flow;
+            self.excesses[head.index()] += flow;
         }
         self.distances.clear();
         self.distances.resize(nodes, C::INFINITY);
@@ -349,6 +442,36 @@ impl<C: FlowCost> SspWorkspace<C> {
         self.heap.reserve(nodes + 2 * edges);
     }
 
+    /// Sets each edge's starting flow: for [`FlowStart::Carried`], the held flow clamped
+    /// into the edge's bounds when there is one per edge and they keep to
+    /// [the carry rule](self#range), and otherwise its lower bound.
+    fn start_flows(&mut self, network: &impl FlowProblem<C>, start: FlowStart) {
+        let edges = network.graph().edge_count() as usize;
+        if start == FlowStart::Carried && self.flows.len() == edges {
+            for (edge, flow) in self.flows.iter_mut().enumerate() {
+                let arc = network.arc(edge);
+                *flow = (*flow).clamp(arc.lower, arc.capacity);
+            }
+            if self.is_carry_in_range(network) {
+                return;
+            }
+        }
+        self.flows.clear();
+        self.flows.extend(network.arcs().map(|arc| arc.lower));
+    }
+
+    /// Returns whether the held flows of the infinite edges of `network` exceed their lower
+    /// bounds by at most B in total, the carry rule of [the range](self#range).
+    fn is_carry_in_range(&self, network: &impl FlowProblem<C>) -> bool {
+        let above_lower: i128 = network
+            .arcs()
+            .zip(&self.flows)
+            .filter(|(arc, _)| arc.is_infinite())
+            .map(|(arc, &flow)| i128::from(flow - arc.lower))
+            .sum();
+        above_lower <= amount_bound(network)
+    }
+
     /// Sets the cut to the nodes that the last search did not settle.
     fn mark_unsettled_inside(&mut self) {
         self.inside.clear();
@@ -358,10 +481,11 @@ impl<C: FlowCost> SspWorkspace<C> {
     /// Returns the reduced cost of `arc` under the held potentials. For an edge from u to v
     /// of cost c it is (c + π(u)) − π(v) forward, computed in that order as the checks do,
     /// and its negation backward.
-    fn reduced_cost(&self, network: &Network<C>, arc: ArcId) -> C {
+    fn reduced_cost(&self, network: &impl FlowProblem<C>, arc: ArcId) -> C {
         let edge = arc.edge();
         let [tail, head] = network.graph().ends(edge);
-        let forward = network.arcs()[edge.index()]
+        let forward = network
+            .arc(edge.index())
             .cost
             .plus(self.potentials[tail.index()])
             .minus(self.potentials[head.index()]);
@@ -374,9 +498,9 @@ impl<C: FlowCost> SspWorkspace<C> {
 
     /// Returns how much more `arc` can carry, or `i64::MAX` for the forward arc of an
     /// infinite edge.
-    fn residual(&self, network: &Network<C>, arc: ArcId) -> i64 {
+    fn residual(&self, network: &impl FlowProblem<C>, arc: ArcId) -> i64 {
         let edge = arc.edge().index();
-        let terms = network.arcs()[edge];
+        let terms = network.arc(edge);
         match (arc.is_forward(), terms.is_infinite()) {
             (true, true) => i64::MAX,
             (true, false) => terms.capacity - self.flows[edge],
@@ -386,8 +510,9 @@ impl<C: FlowCost> SspWorkspace<C> {
 
     /// Sends as much as it can from the root of the current search to `end`, along the
     /// parents that lead back to the root, and returns the amount: the least of the root's
-    /// excess, the end's deficit and the residual of each arc.
-    fn send_along_parents(&mut self, network: &Network<C>, end: NodeId) -> i64 {
+    /// excess, the end's deficit and the residual of each arc. It counts the path as an
+    /// augmentation.
+    fn send_along_parents(&mut self, network: &impl FlowProblem<C>, end: NodeId) -> i64 {
         let graph = network.graph();
         let mut amount = -self.excesses[end.index()];
         let mut node = end;
@@ -409,23 +534,33 @@ impl<C: FlowCost> SspWorkspace<C> {
         }
         self.excesses[root.index()] -= amount;
         self.excesses[end.index()] += amount;
+        self.augmentations += 1;
         amount
     }
 }
 
 /// Returns P = (n − 1)C, the most that a simple path of `network` can cost in magnitude,
 /// for C the largest magnitude of a cost.
-pub(crate) fn path_cost_bound<C: FlowCost>(network: &Network<C>) -> C {
+pub(crate) fn path_cost_bound<C: FlowCost>(network: &impl FlowProblem<C>) -> C {
     let magnitude = |cost: C| if cost < C::ZERO { C::ZERO.minus(cost) } else { cost };
     let largest = network
         .arcs()
-        .iter()
         .map(|arc| magnitude(arc.cost))
         .fold(C::ZERO, |largest, cost| if cost > largest { cost } else { largest });
     let edges_of_path = i64::from(network.graph().node_count().saturating_sub(1));
     largest
         .times(edges_of_path)
         .expect("the range of the network keeps (n - 1)C finite")
+}
+
+/// Where the flows of a solve start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FlowStart {
+    /// Every flow at its lower bound.
+    AtLowerBounds,
+    /// The held flows, clamped into the new bounds, if [the carry rule](self#range)
+    /// allows, and otherwise every flow at its lower bound.
+    Carried,
 }
 
 /// What step 2 found among the infinite edges.

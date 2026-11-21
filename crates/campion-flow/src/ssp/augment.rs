@@ -5,7 +5,7 @@ use campion_graph::{ArcId, NodeId};
 
 use super::SspWorkspace;
 use crate::FlowCost;
-use crate::network::Network;
+use crate::network::FlowProblem;
 
 /// The kinds of Dijkstra search of [`SspWorkspace::search`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +21,7 @@ impl<C: FlowCost> SspWorkspace<C> {
     /// [the solve](super#the-algorithm) does, and returns whether it sent them all. If not,
     /// the last search settled exactly the nodes outside the cut. No residual arc may have
     /// a negative reduced cost on entry, and none has on return.
-    pub(super) fn augment(&mut self, network: &Network<C>) -> bool {
+    pub(super) fn augment(&mut self, network: &impl FlowProblem<C>) -> bool {
         let mut unsent = self.gather_sources();
         // The potential of a virtual source with an arc of cost zero to each node with
         // excess, which keeps those arcs' reduced costs at least zero.
@@ -42,7 +42,7 @@ impl<C: FlowCost> SspWorkspace<C> {
     /// Replaces the potentials with the least cost of a residual path that ends at each
     /// node, from any node, as [the module](super#the-algorithm) describes. No residual arc
     /// may have a negative reduced cost on entry, and none has on return.
-    pub(super) fn recentre(&mut self, network: &Network<C>) {
+    pub(super) fn recentre(&mut self, network: &impl FlowProblem<C>) {
         let level = highest(self.potentials.iter().copied());
         self.search(network, level, Search::FromEveryNode);
         for (potential, &distance) in self.potentials.iter_mut().zip(&self.distances) {
@@ -50,14 +50,14 @@ impl<C: FlowCost> SspWorkspace<C> {
         }
     }
 
-    /// Finds a feasible flow from the lower bounds, as step 5 of
+    /// Finds a feasible flow from the flows of step 1, as step 5 of
     /// [the solve](super#the-algorithm) does, by sending each excess along the fewest
     /// residual arcs to a deficit, and returns whether it sent every excess. If not, the
     /// last search settled exactly the nodes outside the cut.
     ///
     /// The excesses act as arcs from a virtual source and the deficits as arcs to a virtual
     /// sink, so this is Edmonds and Karp's maximum flow, with at most O(nm) paths.
-    pub(super) fn find_feasible_flow(&mut self, network: &Network<C>) -> bool {
+    pub(super) fn find_feasible_flow(&mut self, network: &impl FlowProblem<C>) -> bool {
         let mut unsent = self.gather_sources();
         while unsent > 0 {
             let Some(deficit) = self.breadth_first_search(network) else {
@@ -115,7 +115,7 @@ impl<C: FlowCost> SspWorkspace<C> {
     ///
     /// Returns the deficit that settled for [`Search::ToDeficit`], and `None` when the heap
     /// ran out first or for [`Search::FromEveryNode`].
-    fn search(&mut self, network: &Network<C>, level: C, search: Search) -> Option<NodeId> {
+    fn search(&mut self, network: &impl FlowProblem<C>, level: C, search: Search) -> Option<NodeId> {
         self.clear_search();
         match search {
             Search::ToDeficit => {
@@ -172,7 +172,7 @@ impl<C: FlowCost> SspWorkspace<C> {
 
     /// Searches breadth first along residual arcs from every node with excess, and returns
     /// the first node with a deficit that it reaches, or `None` if it reaches none.
-    fn breadth_first_search(&mut self, network: &Network<C>) -> Option<NodeId> {
+    fn breadth_first_search(&mut self, network: &impl FlowProblem<C>) -> Option<NodeId> {
         self.clear_search();
         for position in 0..self.sources.len() {
             let source = self.sources[position];

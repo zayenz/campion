@@ -3,7 +3,7 @@ schema_version = 1
 id = "flow-011"
 key = "ssp-borrowed"
 area = "flow"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -26,10 +26,20 @@ The SSP workspace solves a network given as a borrowed `Digraph` with caller-own
 
 ## Done when
 
-- [ ] Once warm, a solve and a re-solve over borrowed data allocate nothing, with the network built before measuring and never rebuilt, shown by a test with a counting allocator.
-- [ ] A differential test applies random sequences of capacity decreases, capacity increases and cost changes to generated networks, including changes that make the network unbounded and changes after an unbounded or infeasible result. Every re-solve gives the outcome of a solve from scratch: an optimum with potentials the optimality checker accepts, an infeasibility cut the checker accepts, or an unbounded outcome whose feasible base flow and negative cycle the checker accepts.
-- [ ] A re-solve after one arc closes performs fewer augmentations than a solve from scratch, shown by a counter.
+- [x] Once warm, a solve and a re-solve over borrowed data allocate nothing, with the network built before measuring and never rebuilt, shown by a test with a counting allocator.
+- [x] A differential test applies random sequences of capacity decreases, capacity increases and cost changes to generated networks, including changes that make the network unbounded and changes after an unbounded or infeasible result. Every re-solve gives the outcome of a solve from scratch: an optimum with potentials the optimality checker accepts, an infeasibility cut the checker accepts, or an unbounded outcome whose feasible base flow and negative cycle the checker accepts.
+- [x] A re-solve after one arc closes performs fewer augmentations than a solve from scratch, shown by a counter.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+NetworkView borrows a Digraph and caller-owned supply, lower-bound, capacity and cost slices with the same checks as Network::new; SspWorkspace::solve_view and reoptimise solve a view, and reoptimise restarts from the held flow clamped into the new bounds and the held potentials, falling back to lower bounds or zero potentials when they cannot be used. Network, solve, solve_warm and the workspace solve keep their results.
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, workspace tests, clustering-feature runs and rustdoc -D warnings
+- Counting-allocator test shows a warm reoptimise and solve_view over changed borrowed data allocate nothing
+- Differential test of 320 networks with 10 random capacity and cost changes each matches solves from scratch, with every outcome accepted by the optimality, infeasibility or unboundedness checker

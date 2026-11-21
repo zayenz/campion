@@ -7,10 +7,12 @@
 //! cut, and an unbounded one with a feasible flow and a negative cycle of infinite
 //! edges.
 //!
-//! - [`network`] holds the network, its range rule, the certificates and the checks.
+//! - [`network`] holds the network, its range rule, the certificates and the checks, and
+//!   [`NetworkView`], the same problem over borrowed data.
 //! - [`FlowCost`] is the checked arithmetic of costs, on `i64` and `f64`.
 //! - [`ssp`] solves by successive shortest paths, with a workspace that repeats a solve
-//!   without allocating and starts warm from earlier potentials.
+//!   without allocating, starts warm from earlier potentials, and re-solves a changed
+//!   [`NetworkView`] from its previous flow.
 //! - [`network_simplex`] solves by the primal network simplex method with Block Search
 //!   pivoting, on `i64` costs.
 //! - [`bipartite`] builds transportation, b-matching and semi-assignment problems as
@@ -38,5 +40,6 @@ pub mod ssp;
 
 pub use cost::FlowCost;
 pub use network::{
-    Arc, FlowOutcome, INFINITE_CAPACITY, InfeasibleCut, Network, NetworkError, OptimalFlow, UnboundedCycle, Violation,
+    Arc, FlowOutcome, INFINITE_CAPACITY, InfeasibleCut, Network, NetworkError, NetworkView, OptimalFlow,
+    UnboundedCycle, Violation,
 };

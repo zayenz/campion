@@ -3,9 +3,9 @@
 # Tasks: flow
 
 - Total: 11
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 10
+- Done: 11
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -19,4 +19,4 @@
 | [flow-008](tasks/008-cross-check-min-cost-flow-against-networkx-and-or-tools.md) | Cross-check min-cost flow against NetworkX and OR-tools | done | flow-005 |
 | [flow-009](tasks/009-reach-min-cost-flow-from-python.md) | Reach min-cost flow from Python | done | flow-007, flow-004 |
 | [flow-010](tasks/010-reach-min-cost-flow-from-c.md) | Reach min-cost flow from C++ | done | flow-007, flow-004 |
-| [flow-011](tasks/011-re-solve-min-cost-flow-over-borrowed-arc-data-from-the-previ.md) | Re-solve min-cost flow over borrowed arc data from the previous flow | ready | — |
+| [flow-011](tasks/011-re-solve-min-cost-flow-over-borrowed-arc-data-from-the-previ.md) | Re-solve min-cost flow over borrowed arc data from the previous flow | done | — |

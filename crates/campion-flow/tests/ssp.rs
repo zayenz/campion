@@ -1,10 +1,10 @@
 //! Successive shortest paths against the oracle and the checks, on generated and
-//! hand-built networks, warm and cold, on `i64` and `f64`.
+//! hand-built networks, warm and cold, re-solved over borrowed data, on `i64` and `f64`.
 
 use campion_flow::brute_force;
 use campion_flow::generators::{Netgen, small_network};
 use campion_flow::ssp::{SspOutcome, SspWorkspace, solve};
-use campion_flow::{Arc, FlowCost, FlowOutcome, INFINITE_CAPACITY, InfeasibleCut, Network, NetworkError};
+use campion_flow::{Arc, FlowCost, FlowOutcome, INFINITE_CAPACITY, InfeasibleCut, Network, NetworkError, NetworkView};
 use campion_graph::Digraph;
 use campion_testkit::{property_config, scrambled, shuffled};
 use proptest::prelude::*;
@@ -422,4 +422,131 @@ fn the_workspace_view_matches_the_owned_outcome() {
 
     assert_eq!(flows, optimal.flows);
     assert_eq!(potentials, optimal.potentials);
+}
+
+/// A network as columns that a test changes in place, for re-solves over borrowed data.
+struct Columns {
+    graph: Digraph,
+    supplies: Vec<i64>,
+    lower_bounds: Vec<i64>,
+    capacities: Vec<i64>,
+    costs: Vec<i64>,
+}
+
+impl Columns {
+    fn of(network: &Network<i64>) -> Self {
+        let column = |value: fn(&Arc<i64>) -> i64| network.arcs().iter().map(value).collect();
+        Self {
+            graph: network.graph().clone(),
+            supplies: network.supplies().to_vec(),
+            lower_bounds: column(|arc| arc.lower),
+            capacities: column(|arc| arc.capacity),
+            costs: column(|arc| arc.cost),
+        }
+    }
+
+    fn view(&self) -> NetworkView<'_, i64> {
+        NetworkView::new(
+            &self.graph,
+            &self.supplies,
+            &self.lower_bounds,
+            &self.capacities,
+            &self.costs,
+        )
+        .unwrap()
+    }
+
+    /// Returns an owned network of copies of the columns, for the checks.
+    fn to_network(&self) -> Network<i64> {
+        let arcs = (0..self.costs.len())
+            .map(|edge| arc(self.lower_bounds[edge], self.capacities[edge], self.costs[edge]))
+            .collect();
+        Network::new(self.graph.clone(), self.supplies.clone(), arcs).unwrap()
+    }
+
+    /// Lowers or raises the capacity, or changes the cost, of one to three edges, as `salt`
+    /// draws. A capacity falls to between the lower bound and itself, and rises by up to 6
+    /// or to infinity. A cost becomes one from −10 to 10.
+    fn change(&mut self, salt: u64) {
+        let edges = self.costs.len();
+        if edges == 0 {
+            return;
+        }
+        let draw = |index: usize, span: u64| scrambled(salt, index) % span;
+        for step in 0..=draw(0, 3) as usize {
+            let edge = draw(4 * step + 1, edges as u64) as usize;
+            let lower = self.lower_bounds[edge];
+            let capacity = &mut self.capacities[edge];
+            let amount = draw(4 * step + 3, 7) as i64;
+            match draw(4 * step + 2, 3) {
+                0 if *capacity == INFINITE_CAPACITY => *capacity = lower + amount,
+                0 => *capacity = lower + amount.min(*capacity - lower),
+                1 if amount == 0 => *capacity = INFINITE_CAPACITY,
+                1 if *capacity != INFINITE_CAPACITY => *capacity += amount,
+                1 => {}
+                _ => self.costs[edge] = draw(4 * step + 4, 21) as i64 - 10,
+            }
+        }
+    }
+}
+
+#[test]
+fn a_re_solve_after_each_change_matches_a_solve_from_scratch() {
+    let networks = (0..300).map(small).chain((0..20).map(mixed_netgen));
+    let mut workspace = SspWorkspace::new();
+    let mut kinds = [0; 3];
+    let mut after_unbounded = 0;
+    let mut after_infeasible = 0;
+    for (index, network) in networks.enumerate() {
+        let mut columns = Columns::of(&network);
+        // The first re-solve carries the flow of another network, or none.
+        let mut previous = None;
+        for change in 0..10 {
+            if change > 0 {
+                columns.change(index as u64 * 100 + change);
+            }
+            let outcome = workspace.reoptimise(&columns.view()).unwrap().to_outcome();
+            let network = columns.to_network();
+            let kind = checked_kind(&network, &outcome);
+            assert_eq!(kind, cold_kind(&network), "network {index}, change {change}");
+            match previous {
+                Some(Kind::Unbounded) => after_unbounded += 1,
+                Some(Kind::Infeasible) => after_infeasible += 1,
+                _ => {}
+            }
+            kinds[match kind {
+                Kind::Optimal(_) => 0,
+                Kind::Infeasible => 1,
+                Kind::Unbounded => 2,
+            }] += 1;
+            previous = Some(kind);
+        }
+    }
+
+    assert!(kinds.iter().all(|&count| count > 0), "{kinds:?}");
+    assert!(after_unbounded > 0 && after_infeasible > 0);
+}
+
+#[test]
+fn a_re_solve_after_one_arc_closes_sends_fewer_paths_than_a_solve_from_scratch() {
+    let mut columns = Columns::of(&mixed_netgen(5));
+    let mut workspace = SspWorkspace::new();
+    let SspOutcome::Optimal { flows, .. } = workspace.solve_view(&columns.view()).unwrap() else {
+        panic!("the network is feasible and bounded")
+    };
+    let edge = flows
+        .iter()
+        .zip(&columns.lower_bounds)
+        .position(|(flow, lower)| flow > lower)
+        .unwrap();
+    columns.capacities[edge] = columns.lower_bounds[edge];
+
+    let outcome = workspace.reoptimise(&columns.view()).unwrap().to_outcome();
+    let re_solve_paths = workspace.augmentations();
+    workspace.solve_view(&columns.view()).unwrap();
+    let scratch_paths = workspace.augmentations();
+
+    let network = columns.to_network();
+    assert_eq!(checked_kind(&network, &outcome), cold_kind(&network));
+    assert!(re_solve_paths < scratch_paths, "{re_solve_paths} >= {scratch_paths}");
 }

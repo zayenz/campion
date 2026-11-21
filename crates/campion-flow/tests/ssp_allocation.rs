@@ -1,9 +1,10 @@
-//! Shows that a warm [`SspWorkspace`] allocates nothing. This binary installs the counting
-//! allocator, so it holds only what needs it.
+//! Shows that a warm [`SspWorkspace`] allocates nothing, on owned networks and on borrowed
+//! data that changes between re-solves. This binary installs the counting allocator, so it
+//! holds only what needs it.
 
 use campion_flow::generators::{Netgen, small_network};
 use campion_flow::ssp::{SspOutcome, SspWorkspace};
-use campion_flow::{Arc, INFINITE_CAPACITY, Network};
+use campion_flow::{Arc, INFINITE_CAPACITY, Network, NetworkView};
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
@@ -83,4 +84,62 @@ fn a_warm_workspace_meets_every_outcome_without_allocating() {
 
     assert_eq!(allocations, 0);
     assert!(kinds.iter().all(|&count| count > 0), "{kinds:?}");
+}
+
+/// The columns of a NETGEN network with negative costs and infinite edges are built once,
+/// changed in place, and viewed again before each re-solve and solve.
+#[test]
+fn a_warm_workspace_re_solves_changed_borrowed_data_without_allocating() {
+    let network = netgen(3);
+    let graph = network.graph().clone();
+    let supplies = network.supplies().to_vec();
+    let arcs = network.arcs();
+    let lower_bounds: Vec<i64> = arcs.iter().map(|arc| arc.lower).collect();
+    let original: Vec<i64> = arcs
+        .iter()
+        .enumerate()
+        .map(|(index, arc)| {
+            if index % 9 == 0 {
+                INFINITE_CAPACITY
+            } else {
+                arc.capacity
+            }
+        })
+        .collect();
+    let mut capacities = original.clone();
+    let mut costs: Vec<i64> = arcs
+        .iter()
+        .enumerate()
+        .map(|(index, arc)| if index % 3 == 1 { -arc.cost } else { arc.cost })
+        .collect();
+    let mut workspace = SspWorkspace::new();
+    let view = NetworkView::new(&graph, &supplies, &lower_bounds, &capacities, &costs).unwrap();
+    workspace.solve_view(&view).unwrap();
+    workspace.reoptimise(&view).unwrap();
+
+    let mut optima = 0;
+    let allocations = allocations_in(|| {
+        for round in 0..6 {
+            // Even rounds close every 40th finite edge and raise its cost, odd ones reopen
+            // it a unit wider and lower its cost again.
+            for edge in (round / 2..capacities.len()).step_by(40) {
+                if original[edge] != INFINITE_CAPACITY {
+                    capacities[edge] = if round % 2 == 0 {
+                        lower_bounds[edge]
+                    } else {
+                        original[edge] + 1
+                    };
+                }
+                costs[edge] += if round % 2 == 0 { 5 } else { -5 };
+            }
+            let view = NetworkView::new(&graph, &supplies, &lower_bounds, &capacities, &costs).unwrap();
+            let re_solve = workspace.reoptimise(&view).unwrap();
+            optima += usize::from(matches!(re_solve, SspOutcome::Optimal { .. }));
+            let scratch = workspace.solve_view(&view).unwrap();
+            optima += usize::from(matches!(scratch, SspOutcome::Optimal { .. }));
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(optima > 0);
 }
