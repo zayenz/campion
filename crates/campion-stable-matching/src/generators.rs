@@ -3,7 +3,7 @@
 //!
 //! The same parameters and seed give the same instance on every platform and in
 //! every release, so benchmark manifests can pin it by checksum. The generators
-//! carry their own small random number generator.
+//! draw from `campion-random`'s seeded generator.
 //!
 //! Both generators draw each pair of agents as acceptable with a chance of
 //! `acceptance_percent` in a hundred, so 100 gives complete lists, and then give
@@ -26,6 +26,8 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+
+use campion_random::SplitMix64;
 
 use crate::{AgentId, Roommates, TwoSided};
 
@@ -53,19 +55,19 @@ impl UniformTwoSided {
         if self.max_capacity == 0 {
             return Err(GeneratorError::ZeroCapacity);
         }
-        let mut random = SplitMix64 { state: seed };
+        let mut random = SplitMix64::new(seed);
         let mut proposer_lists = vec![Vec::new(); self.proposers as usize];
         let mut receiver_lists = vec![Vec::new(); self.receivers as usize];
         for (proposer, proposer_list) in proposer_lists.iter_mut().enumerate() {
             for (receiver, receiver_list) in receiver_lists.iter_mut().enumerate() {
-                if random.is_chosen(self.acceptance_percent, 100) {
+                if is_chosen(&mut random, self.acceptance_percent, 100) {
                     proposer_list.push(AgentId::new(receiver as u32));
                     receiver_list.push(AgentId::new(proposer as u32));
                 }
             }
         }
         for list in proposer_lists.iter_mut().chain(&mut receiver_lists) {
-            random.shuffle(list);
+            shuffle(&mut random, list);
         }
         let capacities = (0..self.receivers)
             .map(|_| 1 + random.below(u64::from(self.max_capacity)) as u32)
@@ -92,18 +94,18 @@ impl UniformRoommates {
     /// Returns [`GeneratorError::AcceptancePercent`] for a chance above 100.
     pub fn generate(&self, seed: u64) -> Result<Roommates, GeneratorError> {
         confirm_percent(self.acceptance_percent)?;
-        let mut random = SplitMix64 { state: seed };
+        let mut random = SplitMix64::new(seed);
         let mut lists = vec![Vec::new(); self.agents as usize];
         for first in 0..self.agents {
             for second in first + 1..self.agents {
-                if random.is_chosen(self.acceptance_percent, 100) {
+                if is_chosen(&mut random, self.acceptance_percent, 100) {
                     lists[first as usize].push(AgentId::new(second));
                     lists[second as usize].push(AgentId::new(first));
                 }
             }
         }
         for list in &mut lists {
-            random.shuffle(list);
+            shuffle(&mut random, list);
         }
         Ok(Roommates::new(lists).expect("acceptability is mutual and no agent lists itself"))
     }
@@ -138,47 +140,19 @@ impl Display for GeneratorError {
 
 impl Error for GeneratorError {}
 
-/// The SplitMix64 generator of Steele, Lea and Flood (OOPSLA 2014), as in the
-/// other families' generators.
-struct SplitMix64 {
-    state: u64,
+/// Returns true with a chance of `numerator` in `denominator`. It draws
+/// nothing when the outcome is certain, so complete lists cost no draws.
+fn is_chosen(random: &mut SplitMix64, numerator: u32, denominator: u32) -> bool {
+    if numerator >= denominator {
+        return true;
+    }
+    random.below(u64::from(denominator)) < u64::from(numerator)
 }
 
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut mixed = self.state;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
-    }
-
-    /// Returns a value below `bound`, which must not be zero, without bias, by
-    /// throwing away the draws under `2^64 % bound`.
-    fn below(&mut self, bound: u64) -> u64 {
-        let first_accepted = bound.wrapping_neg() % bound;
-        loop {
-            let draw = self.next();
-            if draw >= first_accepted {
-                return draw % bound;
-            }
-        }
-    }
-
-    /// Returns true with a chance of `numerator` in `denominator`. It draws
-    /// nothing when the outcome is certain, so complete lists cost no draws.
-    fn is_chosen(&mut self, numerator: u32, denominator: u32) -> bool {
-        if numerator >= denominator {
-            return true;
-        }
-        self.below(u64::from(denominator)) < u64::from(numerator)
-    }
-
-    /// Puts `items` in a uniformly random order, by Fisher and Yates's method.
-    fn shuffle(&mut self, items: &mut [AgentId]) {
-        for last in (1..items.len()).rev() {
-            let chosen = self.below(last as u64 + 1) as usize;
-            items.swap(last, chosen);
-        }
+/// Puts `items` in a uniformly random order, by Fisher and Yates's method.
+fn shuffle(random: &mut SplitMix64, items: &mut [AgentId]) {
+    for last in (1..items.len()).rev() {
+        let chosen = random.below(last as u64 + 1) as usize;
+        items.swap(last, chosen);
     }
 }

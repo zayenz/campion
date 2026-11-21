@@ -9,7 +9,7 @@ description = "Maximum clique, maximum independent set and minimum vertex cover 
 readme = "../../README.md"
 
 [features]
-generators = []
+generators = ["dep:campion-random"]
 proof = ["dep:campion-proof"]
 runner = ["dep:campion-runner", "campion-graph/formats"]
 
@@ -17,6 +17,7 @@ runner = ["dep:campion-runner", "campion-graph/formats"]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-proof = { path = "../campion-proof", optional = true }
+campion-random = { path = "../campion-random", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
 
 [dev-dependencies]

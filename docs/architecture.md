@@ -39,7 +39,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
                               \         /
           family crates: campion-pbqp, campion-path-search, …
                               |
-   foundation crates: campion-graph, campion-proof, …
+   foundation crates: campion-graph, campion-proof, campion-random, …
                               |
                          campion-core
 
@@ -51,6 +51,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-core` | core | Shared vocabulary (below) | yes |
 | `campion-graph` | foundation | Graph data structures and graph algorithms | yes |
 | `campion-proof` | foundation | VeriPB proof logging | yes |
+| `campion-random` | foundation | The seeded SplitMix64 generator of every family's instance generators | yes |
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
 | `campion-flow` | family | Minimum-cost flow, transportation and b-matching | yes |
@@ -271,8 +272,8 @@ One changelog has a section per family.
 
 - **`campion-testkit`** (unpublished) holds the differential-testing harness,
   proptest helpers, seeded random-number conventions and certificate checks.
-- **Families** supply their own instance generators (behind `generators`) and
-  brute-force oracles.
+- **Families** supply their own instance generators (behind `generators`),
+  which draw from `campion-random`, and brute-force oracles.
 - **Tier 1, every CI run:** unit tests, and property tests against the
   oracles.
 - **Tier 2, opt-in or nightly:** cross-checks against external reference
@@ -396,6 +397,7 @@ crates/
   campion-graph/
     formats/            Iris reader specs
   campion-proof/
+  campion-random/
   campion-pbqp/
     formats/            Iris reader specs
   campion-path-search/

@@ -1,7 +1,8 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use crate::random::SplitMix64;
+use campion_random::SplitMix64;
+
 use crate::{ArcId, EdgeId, Graph, NodeId, components};
 
 /// Draws a spanning tree of `graph` uniformly at random by Wilson's algorithm, and
@@ -42,7 +43,7 @@ pub fn random_spanning_tree(graph: &Graph, seed: u64) -> Result<Vec<EdgeId>, Dis
     if components(graph).count > 1 {
         return Err(DisconnectedGraph);
     }
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut in_tree = vec![false; node_count];
     in_tree[0] = true;
     // The arc each node last left by. Once the node is in the tree, it is the

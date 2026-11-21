@@ -38,6 +38,7 @@ family, and each page states its maturity.
 | `crates/campion-pbqp` | PBQP model and builder |
 | `crates/campion-project-scheduling` | CPM, temporal networks and RCPSP (unpublished) |
 | `crates/campion-proof` | VeriPB proof logging: OPB models and proof steps |
+| `crates/campion-random` | The seeded random number generator of the instance generators |
 | `crates/campion-runner` | Uniform solver runner and JSON run record |
 | `crates/campion-stable-matching` | Stable marriage, hospitals/residents and roommates |
 | `crates/campion-testkit` | Unpublished test helpers shared by the families |

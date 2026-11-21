@@ -11,12 +11,13 @@ readme = "../../README.md"
 [features]
 default = ["formats"]
 formats = ["dep:gecode-iris"]
-generators = []
+generators = ["dep:campion-random"]
 runner = ["dep:campion-runner", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
+campion-random = { path = "../campion-random", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
 gecode-iris = { version = "0.1.0", optional = true }
 

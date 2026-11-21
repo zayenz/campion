@@ -22,6 +22,7 @@ use std::cell::Cell;
 use std::fmt::Debug;
 
 use campion_core::{Outcome, SolutionChecker, Status};
+use campion_random::SplitMix64;
 use proptest::test_runner::{Config, FileFailurePersistence};
 
 /// Returns the configuration of a property test, which saves failures beside
@@ -94,10 +95,9 @@ pub fn shuffled(len: usize, salt: u64) -> Vec<usize> {
 /// the generator of the families' instance generators. A test can derive any
 /// number of choices from the one salt that proptest shrinks and prints.
 pub fn scrambled(salt: u64, index: usize) -> u64 {
-    let mut mixed = salt.wrapping_add((index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-    mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    mixed ^ (mixed >> 31)
+    let mut random = SplitMix64::new(salt);
+    random.skip(index as u64);
+    random.next_u64()
 }
 
 thread_local! {

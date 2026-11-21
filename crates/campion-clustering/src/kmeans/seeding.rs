@@ -30,10 +30,12 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 
+use campion_random::SplitMix64;
+
 use super::kernel::squared_distance;
 use super::{Instance, NumericRangeError};
 use crate::points::{Coordinate, PointsView};
-use crate::random::SplitMix64;
+use crate::random::{index_below, unit_f64};
 
 /// A method of choosing initial centres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +115,7 @@ pub fn initial_centres<T: Coordinate>(
     seeding: Seeding,
     seed: u64,
 ) -> Result<Vec<usize>, NumericRangeError> {
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     match seeding {
         Seeding::Uniform => Ok(uniform(instance, &mut random)),
         Seeding::KMeansPlusPlus => k_means_plus_plus(instance, 1, &mut random),
@@ -129,7 +131,7 @@ fn uniform<T: Coordinate>(instance: &Instance<'_, T>, random: &mut SplitMix64) -
     let points = instance.points().point_count();
     let mut indices: Vec<usize> = (0..points).collect();
     for chosen in 0..instance.clusters() {
-        let pick = chosen + random.below(points - chosen);
+        let pick = chosen + index_below(random, points - chosen);
         indices.swap(chosen, pick);
     }
     indices.truncate(instance.clusters());
@@ -145,7 +147,7 @@ fn k_means_plus_plus<T: Coordinate>(
 ) -> Result<Vec<usize>, NumericRangeError> {
     let points = instance.points();
     let point_count = points.point_count();
-    let first = random.below(point_count);
+    let first = index_below(random, point_count);
     let mut centres = vec![first];
     let mut is_centre = vec![false; point_count];
     is_centre[first] = true;
@@ -221,7 +223,7 @@ fn finite_sum(weights: &[f64]) -> Result<f64, NumericRangeError> {
 /// `total`, the weights' sum in point order. If rounding leaves none, it returns the
 /// last index of positive weight. Either way the weight is positive.
 fn weighted_draw(weights: &[f64], total: f64, random: &mut SplitMix64) -> usize {
-    let threshold = random.unit_f64() * total;
+    let threshold = unit_f64(random) * total;
     let mut running = 0.0;
     for (index, &weight) in weights.iter().enumerate() {
         running += weight;
@@ -238,7 +240,7 @@ fn weighted_draw(weights: &[f64], total: f64, random: &mut SplitMix64) -> usize 
 /// Draws uniformly from the indices that are not yet centres.
 fn uniform_unchosen(is_centre: &[bool], random: &mut SplitMix64) -> usize {
     let unchosen = is_centre.iter().filter(|&&is_centre| !is_centre).count();
-    let pick = random.below(unchosen);
+    let pick = index_below(random, unchosen);
     is_centre
         .iter()
         .enumerate()

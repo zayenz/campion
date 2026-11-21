@@ -30,8 +30,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
+use campion_random::SplitMix64;
+
 use crate::points::{Coordinate, Points, PointsError};
-use crate::random::SplitMix64;
+use crate::random::{index_below, unit_f64};
 
 /// The parameters of [`gaussian_mixture`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,10 +71,10 @@ pub fn gaussian_mixture<T: Coordinate>(mixture: &GaussianMixture) -> Result<Poin
     if !is_finite_and_not_negative(mixture.deviation) {
         return Err(GeneratorError::InvalidParameter { parameter: "deviation" });
     }
-    let mut random = SplitMix64 { state: mixture.seed };
+    let mut random = SplitMix64::new(mixture.seed);
     let dimension = mixture.dimension;
     let centres: Vec<f64> = (0..mixture.clusters * dimension)
-        .map(|_| (2.0 * random.unit_f64() - 1.0) * mixture.centre_range)
+        .map(|_| (2.0 * unit_f64(&mut random) - 1.0) * mixture.centre_range)
         .collect();
     let mut coordinates = Vec::with_capacity(mixture.points * dimension);
     for point in 0..mixture.points {
@@ -96,10 +98,10 @@ pub fn uniform_points<T: Coordinate>(
     if !is_valid {
         return Err(GeneratorError::InvalidParameter { parameter: "bounds" });
     }
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let width = bounds.end - bounds.start;
     let coordinates = (0..points * dimension)
-        .map(|_| T::from_f64(bounds.start + random.unit_f64() * width))
+        .map(|_| T::from_f64(bounds.start + unit_f64(&mut random) * width))
         .collect();
     Ok(Points::new(coordinates, points, dimension)?)
 }
@@ -134,12 +136,12 @@ pub fn line_clusters<T: Coordinate>(line: &LineClusters) -> Result<Points<T>, Ge
     if !line.offset.is_finite() {
         return Err(GeneratorError::InvalidParameter { parameter: "offset" });
     }
-    let mut random = SplitMix64 { state: line.seed };
+    let mut random = SplitMix64::new(line.seed);
     let choices = 2 * line.spread as usize + 1;
     let coordinates = (0..line.points)
         .map(|point| {
             let centre = (point % line.clusters) as f64 * f64::from(line.spacing);
-            let distance = random.below(choices) as f64 - f64::from(line.spread);
+            let distance = index_below(&mut random, choices) as f64 - f64::from(line.spread);
             T::from_f64(line.offset + centre + distance)
         })
         .collect();
@@ -153,7 +155,7 @@ fn is_finite_and_not_negative(value: f64) -> bool {
 /// Returns an Irwin-Hall deviate, the sum of twelve uniform draws minus six, which has
 /// mean zero and variance one.
 fn normal_deviate(random: &mut SplitMix64) -> f64 {
-    (0..12).map(|_| random.unit_f64()).sum::<f64>() - 6.0
+    (0..12).map(|_| unit_f64(random)).sum::<f64>() - 6.0
 }
 
 /// The reason a generator could not satisfy its parameters.

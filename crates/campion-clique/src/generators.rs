@@ -3,7 +3,7 @@
 //!
 //! The same parameters and seed give the same graph on every platform and in every
 //! release, edge ids included, so benchmark manifests can pin it by checksum. The
-//! generator carries its own small random number generator and computes in fixed-width
+//! generator draws from `campion-random`'s seeded generator and computes in fixed-width
 //! integers.
 //!
 //! ```
@@ -20,6 +20,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use campion_graph::{Graph, GraphBuilder, GraphError, NodeId};
+use campion_random::SplitMix64;
 
 /// Generates a simple undirected graph in which each pair of nodes is an edge with a
 /// chance of `edge_percent` percent, independently, the G(n, p) model.
@@ -34,10 +35,10 @@ pub fn gnp(nodes: u32, edge_percent: u32, seed: u64) -> Result<Graph, GeneratorE
     }
     let mut builder = GraphBuilder::new();
     builder.add_nodes(nodes)?;
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     for higher in 1..nodes {
         for lower in 0..higher {
-            if random.is_chosen(edge_percent) {
+            if random.below_biased(100) < u64::from(edge_percent) {
                 builder.add_edge(NodeId::new(lower), NodeId::new(higher))?;
             }
         }
@@ -75,27 +76,5 @@ impl Error for GeneratorError {
             Self::PercentAbove100 { .. } => None,
             Self::Graph(error) => Some(error),
         }
-    }
-}
-
-/// The SplitMix64 generator of Steele, Lea and Flood (OOPSLA 2014), as in the other
-/// families' generators.
-struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut mixed = self.state;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
-    }
-
-    /// Returns true with a chance of `percent` percent. The modulo bias is far too small
-    /// to matter.
-    fn is_chosen(&mut self, percent: u32) -> bool {
-        self.next() % 100 < u64::from(percent)
     }
 }

@@ -11,13 +11,14 @@ readme = "../../README.md"
 [features]
 default = ["formats"]
 formats = ["campion-graph/formats"]
-generators = []
+generators = ["dep:campion-random"]
 runner = ["dep:campion-runner", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
+campion-random = { path = "../campion-random", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }
 
 [dev-dependencies]

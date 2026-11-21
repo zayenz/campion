@@ -3,10 +3,12 @@
 
 use std::iter::zip;
 
+use campion_random::SplitMix64;
+
 use crate::kmeans::NumericRangeError;
 use crate::kmeans::kernel::ClusterSums;
 use crate::points::Coordinate;
-use crate::random::SplitMix64;
+use crate::random::open_unit_f64;
 
 /// The usage count that every cluster starts with, 2^−16, as in the reference code.
 const INITIAL_COUNT: f64 = 1.0 / 65_536.0;
@@ -119,7 +121,7 @@ impl<T: Coordinate> Ema<T> {
             .iter()
             .filter(|&&label| self.counts[label] > 0.0)
             .map(|&label| {
-                let gumbel = -(-random.open_unit_f64().ln()).ln();
+                let gumbel = -(-open_unit_f64(random).ln()).ln();
                 (self.counts[label].ln() + gumbel, label)
             })
             .collect();
@@ -235,7 +237,7 @@ mod tests {
             dimension: 3,
         };
 
-        ema.revive(&mut SplitMix64 { state: 0 }).unwrap();
+        ema.revive(&mut SplitMix64::new(0)).unwrap();
 
         // The mean count is about 2.5, so clusters 0, 2 and 3, below 0.25, are unused.
         // Cluster 1 is the only donor, since cluster 2's count is zero, so it splits once,
@@ -262,7 +264,7 @@ mod tests {
             dimension: 3,
         };
 
-        ema.revive(&mut SplitMix64 { state: 0 }).unwrap();
+        ema.revive(&mut SplitMix64::new(0)).unwrap();
 
         // Both halves of a zero centroid are zero, so the target's first coordinate
         // becomes the least positive f32.
@@ -279,7 +281,7 @@ mod tests {
         };
         let before = ema.clone();
 
-        ema.revive(&mut SplitMix64 { state: 0 }).unwrap();
+        ema.revive(&mut SplitMix64::new(0)).unwrap();
 
         assert_eq!(ema, before);
     }

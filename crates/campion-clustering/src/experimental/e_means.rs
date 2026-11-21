@@ -98,12 +98,13 @@ use std::num::NonZeroUsize;
 use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_random::SplitMix64;
 
 use crate::kmeans::kernel::{self, ClusterSums};
 use crate::kmeans::seeding::{Seeding, initial_centres};
 use crate::kmeans::{Clustering, FinalPass, Instance, NumericRangeError, partition_sse};
 use crate::points::Coordinate;
-use crate::random::SplitMix64;
+use crate::random::index_below;
 
 use ema::Ema;
 use schedule::Plan;
@@ -263,12 +264,8 @@ fn train<T: Coordinate>(
         .copied()
         .collect();
     let mut ema = Ema::new(seeds, dimension);
-    let mut shuffles = SplitMix64 {
-        state: options.seed ^ SHUFFLE_STREAM,
-    };
-    let mut revivals = SplitMix64 {
-        state: options.seed ^ REVIVAL_STREAM,
-    };
+    let mut shuffles = SplitMix64::new(options.seed ^ SHUFFLE_STREAM);
+    let mut revivals = SplitMix64::new(options.seed ^ REVIVAL_STREAM);
     let has_revival = dimension > MAX_DIMENSION_WITHOUT_REVIVAL;
     let mut order: Vec<usize> = (0..point_count).collect();
     let mut training = Training::default();
@@ -314,7 +311,7 @@ fn train<T: Coordinate>(
 /// front, by a partial Fisher-Yates shuffle.
 fn shuffle_prefix(order: &mut [usize], rows: usize, random: &mut SplitMix64) {
     for position in 0..rows {
-        let pick = position + random.below(order.len() - position);
+        let pick = position + index_below(random, order.len() - position);
         order.swap(position, pick);
     }
 }

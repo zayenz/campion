@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-013"
 key = "campion-random"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,11 +26,21 @@ The user chose a separate crate on 2026-11-14, so `campion-core` stays vocabular
 
 ## Done when
 
-- [ ] `campion-random` exists with the generator, the rejection draw and the named modulo draw, and a test pins the first outputs of each against written reference values.
-- [ ] No crate under `crates/` defines its own SplitMix64.
-- [ ] No manifest, checksum or known value changes, and the manifest tests pass.
-- [ ] The crate table and repository layout in `docs/architecture.md` list the crate.
+- [x] `campion-random` exists with the generator, the rejection draw and the named modulo draw, and a test pins the first outputs of each against written reference values.
+- [x] No crate under `crates/` defines its own SplitMix64.
+- [x] No manifest, checksum or known value changes, and the manifest tests pass.
+- [x] The crate table and repository layout in `docs/architecture.md` list the crate.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Added the campion-random crate with the shared SplitMix64 generator (new, next_u64, skip, rejection draw below, biased modulo draw below_biased) and replaced every private copy across the family crates and testkit, keeping each generated stream unchanged.
+
+Validation:
+
+- just check exited 0 (fmt, clippy -D warnings, workspace tests including campion-random tests and doc-test, experimental clustering, docs, Python and C++)
+- cargo check passes for clique, flow, pbqp, machine-scheduling, project-scheduling and stable-matching with --no-default-features and with --features generators
+- Independent verification passed against snapshot Wff9086090494cff1 with no findings

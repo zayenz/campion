@@ -5,8 +5,8 @@
 //! selection, and [`grid`] builds pairwise Markov random fields on a grid.
 //!
 //! The same parameters and seed give the same instance on every platform and
-//! in every release, because the generators carry their own small random
-//! number generator rather than depend on a library's stream.
+//! in every release, because the generators draw from `campion-random`'s
+//! seeded generator rather than depend on a library's stream.
 //!
 //! ```
 //! use campion_pbqp::generators::{Uniform, uniform};
@@ -25,6 +25,7 @@
 //! ```
 
 use campion_core::Cost;
+use campion_random::SplitMix64;
 
 use crate::builder::BuildError;
 use crate::model::{Instance, NodeId};
@@ -58,14 +59,14 @@ pub fn uniform<C: Cost>(
     seed: u64,
     to_cost: impl Fn(i64) -> C,
 ) -> Result<Instance<C>, BuildError> {
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let draw_costs = |random: &mut SplitMix64, count: usize| -> Vec<C> {
         (0..count)
             .map(|_| {
-                if random.is_chosen(parameters.forbidden_percent) {
+                if is_chosen(random, parameters.forbidden_percent) {
                     C::INFINITY
                 } else {
-                    to_cost(random.magnitude_up_to(parameters.max_magnitude))
+                    to_cost(magnitude_up_to(random, parameters.max_magnitude))
                 }
             })
             .collect()
@@ -74,13 +75,13 @@ pub fn uniform<C: Cost>(
     let mut builder = Instance::builder();
     let mut domain_sizes = Vec::with_capacity(parameters.nodes);
     for _ in 0..parameters.nodes {
-        let domain_size = random.domain_size_up_to(parameters.max_options);
+        let domain_size = domain_size_up_to(&mut random, parameters.max_options);
         domain_sizes.push(domain_size);
         builder.add_node(draw_costs(&mut random, domain_size))?;
     }
     for first in 0..parameters.nodes {
         for second in first + 1..parameters.nodes {
-            if !random.is_chosen(parameters.edge_percent) {
+            if !is_chosen(&mut random, parameters.edge_percent) {
                 continue;
             }
             let (rows, cols) = (domain_sizes[first], domain_sizes[second]);
@@ -137,28 +138,28 @@ pub fn regalloc<C: Cost>(
     seed: u64,
     to_cost: impl Fn(i64) -> C,
 ) -> Result<Instance<C>, BuildError> {
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let max_cost = u64::from(parameters.max_cost.max(1));
 
     let mut builder = Instance::builder();
     let mut live_ranges = Vec::with_capacity(parameters.nodes);
     for index in 0..parameters.nodes {
-        let class = if random.is_chosen(parameters.single_percent) {
+        let class = if is_chosen(&mut random, parameters.single_percent) {
             RegisterClass::Single
         } else {
             RegisterClass::Double
         };
-        let start = random.below(u64::from(parameters.program_points.max(1)));
-        let end = start + 1 + random.below(u64::from(parameters.max_live_range.max(1)));
-        let spill = 1 + random.below(max_cost);
+        let start = random.below_biased(u64::from(parameters.program_points.max(1)));
+        let end = start + 1 + random.below_biased(u64::from(parameters.max_live_range.max(1)));
+        let spill = 1 + random.below_biased(max_cost);
         let registers = class.registers(parameters.registers);
 
         let mut costs = vec![to_cost(spill as i64)];
         costs.resize(1 + registers, to_cost(0));
         let mut labels = vec!["spill".to_owned()];
         labels.extend((0..registers).map(|register| class.label(register)));
-        if random.is_chosen(parameters.remat_percent) {
-            costs.push(to_cost(random.below(spill) as i64));
+        if is_chosen(&mut random, parameters.remat_percent) {
+            costs.push(to_cost(random.below_biased(spill) as i64));
             labels.push("remat".to_owned());
         }
         let options = costs.len();
@@ -183,8 +184,8 @@ pub fn regalloc<C: Cost>(
                         _ => to_cost(0),
                     })
                     .collect()
-            } else if a.class == b.class && random.is_chosen(parameters.coalesce_percent) {
-                let benefit = to_cost(-1 - random.below(max_cost) as i64);
+            } else if a.class == b.class && is_chosen(&mut random, parameters.coalesce_percent) {
+                let benefit = to_cost(-1 - random.below_biased(max_cost) as i64);
                 a.option_pairs(b)
                     .map(|pair| match pair {
                         (Some(x), Some(y)) if x == y => benefit,
@@ -303,7 +304,7 @@ pub enum Pairwise {
 /// Each cost is `to_cost` of an integer draw, as in [`uniform`]. Returns
 /// [`BuildError::EmptyDomain`] if the grid has a node and `labels` is zero.
 pub fn grid<C: Cost>(parameters: &Grid, seed: u64, to_cost: impl Fn(i64) -> C) -> Result<Instance<C>, BuildError> {
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let Grid {
         width,
         height,
@@ -316,7 +317,7 @@ pub fn grid<C: Cost>(parameters: &Grid, seed: u64, to_cost: impl Fn(i64) -> C) -
     let mut builder = Instance::builder();
     for _ in 0..width * height {
         let costs = (0..labels)
-            .map(|_| to_cost(random.below(max_cost + 1) as i64))
+            .map(|_| to_cost(random.below_biased(max_cost + 1) as i64))
             .collect();
         builder.add_node(costs)?;
     }
@@ -340,14 +341,14 @@ impl Pairwise {
     /// order.
     fn costs(self, labels: usize, max_cost: u64, random: &mut SplitMix64) -> impl Iterator<Item = i64> + '_ {
         let weight = match self {
-            Self::Potts | Self::TruncatedLinear { .. } => 1 + random.below(max_cost) as i64,
+            Self::Potts | Self::TruncatedLinear { .. } => 1 + random.below_biased(max_cost) as i64,
             Self::Random => 0,
         };
         let pairs = (0..labels).flat_map(move |a| (0..labels).map(move |b| (a, b)));
         pairs.map(move |(a, b)| match self {
             Self::Potts => weight * i64::from(a != b),
             Self::TruncatedLinear { truncation } => weight * a.abs_diff(b).min(truncation) as i64,
-            Self::Random => random.below(max_cost + 1) as i64,
+            Self::Random => random.below_biased(max_cost + 1) as i64,
         })
     }
 }
@@ -391,14 +392,14 @@ pub struct Isel {
 ///
 /// Each cost is `to_cost` of an integer draw, as in [`uniform`].
 pub fn isel<C: Cost>(parameters: &Isel, seed: u64, to_cost: impl Fn(i64) -> C) -> Result<Instance<C>, BuildError> {
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let kinds = parameters.kinds.max(1);
     let max_cost = u64::from(parameters.max_cost.max(1));
 
     let conversions: Vec<Option<i64>> = (0..kinds * kinds)
         .map(|pair| {
-            let convertible = pair / kinds != pair % kinds && random.is_chosen(parameters.convertible_percent);
-            convertible.then(|| 1 + random.below(max_cost) as i64)
+            let convertible = pair / kinds != pair % kinds && is_chosen(&mut random, parameters.convertible_percent);
+            convertible.then(|| 1 + random.below_biased(max_cost) as i64)
         })
         .collect();
     let edge_cost = |result: Option<usize>, operand: Option<usize>| match (result, operand) {
@@ -411,9 +412,9 @@ pub fn isel<C: Cost>(parameters: &Isel, seed: u64, to_cost: impl Fn(i64) -> C) -
     let mut builder = Instance::builder();
     let mut results: Vec<Vec<Option<usize>>> = Vec::with_capacity(parameters.nodes);
     for index in 0..parameters.nodes {
-        let operand_count = random.below(parameters.max_operands.min(index) as u64 + 1);
+        let operand_count = random.below_biased(parameters.max_operands.min(index) as u64 + 1);
         let mut producers: Vec<usize> = (0..operand_count)
-            .map(|_| random.below(index as u64) as usize)
+            .map(|_| random.below_biased(index as u64) as usize)
             .collect();
         producers.sort_unstable();
         producers.dedup();
@@ -423,16 +424,16 @@ pub fn isel<C: Cost>(parameters: &Isel, seed: u64, to_cost: impl Fn(i64) -> C) -
             operands: vec![None; producers.len()],
         };
         let mut patterns = vec![generic];
-        let mut costs = vec![to_cost((max_cost + 1 + random.below(max_cost)) as i64)];
-        for _ in 0..random.domain_size_up_to(parameters.max_patterns) {
+        let mut costs = vec![to_cost((max_cost + 1 + random.below_biased(max_cost)) as i64)];
+        for _ in 0..domain_size_up_to(&mut random, parameters.max_patterns) {
             patterns.push(Pattern {
-                result: Some(random.below(kinds as u64) as usize),
+                result: Some(random.below_biased(kinds as u64) as usize),
                 operands: producers
                     .iter()
-                    .map(|_| Some(random.below(kinds as u64) as usize))
+                    .map(|_| Some(random.below_biased(kinds as u64) as usize))
                     .collect(),
             });
-            costs.push(to_cost(random.below(max_cost + 1) as i64));
+            costs.push(to_cost(random.below_biased(max_cost + 1) as i64));
         }
         let node = builder.add_node(costs)?;
         builder.label_node(node, format!("n{index}"))?;
@@ -470,42 +471,23 @@ impl Pattern {
     }
 }
 
-/// The SplitMix64 generator of Steele, Lea and Flood (OOPSLA 2014).
-struct SplitMix64 {
-    state: u64,
+/// Returns true with a chance of `percent` percent.
+fn is_chosen(random: &mut SplitMix64, percent: u32) -> bool {
+    random.below_biased(100) < u64::from(percent)
 }
 
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut mixed = self.state;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
+/// Returns a size from one to `max`, or zero if `max` is zero.
+fn domain_size_up_to(random: &mut SplitMix64, max: usize) -> usize {
+    if max == 0 {
+        return 0;
     }
+    random.below_biased(max as u64) as usize + 1
+}
 
-    /// Returns a value below `bound`. The modulo bias is far too small to
-    /// matter for the bounds that generators use.
-    fn below(&mut self, bound: u64) -> u64 {
-        self.next() % bound
-    }
-
-    fn is_chosen(&mut self, percent: u32) -> bool {
-        self.below(100) < u64::from(percent)
-    }
-
-    /// Returns a size from one to `max`, or zero if `max` is zero.
-    fn domain_size_up_to(&mut self, max: usize) -> usize {
-        if max == 0 {
-            return 0;
-        }
-        self.below(max as u64) as usize + 1
-    }
-
-    fn magnitude_up_to(&mut self, max: u32) -> i64 {
-        let max = i64::from(max);
-        self.below(2 * max as u64 + 1) as i64 - max
-    }
+/// Returns a value from `-max` to `max`.
+fn magnitude_up_to(random: &mut SplitMix64, max: u32) -> i64 {
+    let max = i64::from(max);
+    random.below_biased(2 * max as u64 + 1) as i64 - max
 }
 
 #[cfg(test)]
@@ -525,13 +507,6 @@ mod tests {
         let draw = |draw| draw;
         assert_eq!(uniform(&SMALL, 7, draw), uniform(&SMALL, 7, draw));
         assert_ne!(uniform(&SMALL, 7, draw), uniform(&SMALL, 8, draw));
-    }
-
-    #[test]
-    fn the_random_stream_is_stable() {
-        let mut random = SplitMix64 { state: 1234567 };
-        assert_eq!(random.next(), 6457827717110365317);
-        assert_eq!(random.next(), 3203168211198807973);
     }
 
     #[test]

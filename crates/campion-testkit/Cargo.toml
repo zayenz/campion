@@ -10,4 +10,5 @@ publish = false
 
 [dependencies]
 campion-core = { path = "../campion-core" }
+campion-random = { path = "../campion-random" }
 proptest = "1"

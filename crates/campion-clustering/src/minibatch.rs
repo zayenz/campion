@@ -47,12 +47,13 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::time::Instant;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_random::SplitMix64;
 
 use crate::kmeans::kernel;
 use crate::kmeans::seeding::{Seeding, initial_centres};
 use crate::kmeans::{Clustering, FinalPass, Instance, NumericRangeError, partition_sse};
 use crate::points::{Coordinate, PointsView};
-use crate::random::SplitMix64;
+use crate::random::index_below;
 
 /// Flips the bits of the seed for the batch draws, so that they and the seeding draw
 /// from different streams.
@@ -133,9 +134,7 @@ pub fn solve<T: Coordinate>(
         .copied()
         .collect();
     let mut counts = vec![0; instance.clusters()];
-    let mut random = SplitMix64 {
-        state: options.seed ^ BATCH_STREAM,
-    };
+    let mut random = SplitMix64::new(options.seed ^ BATCH_STREAM);
     let mut batch = vec![0; options.batch_size.get()];
     let mut training = Training::default();
     while training.batches < u64::from(options.max_iterations.get()) {
@@ -143,7 +142,7 @@ pub fn solve<T: Coordinate>(
         if is_out_of_time {
             break;
         }
-        batch.fill_with(|| random.below(points.point_count()));
+        batch.fill_with(|| index_below(&mut random, points.point_count()));
         train(points, &batch, &mut centroids, &mut counts)?;
         training.batches += 1;
         training.rows += batch.len() as u64;

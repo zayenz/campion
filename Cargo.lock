@@ -198,6 +198,7 @@ dependencies = [
  "campion-core",
  "campion-graph",
  "campion-proof",
+ "campion-random",
  "campion-runner",
  "campion-testkit",
  "proptest",
@@ -209,6 +210,7 @@ version = "0.0.0"
 dependencies = [
  "campion-clustering",
  "campion-core",
+ "campion-random",
  "campion-runner",
  "campion-testkit",
  "divan",
@@ -246,6 +248,7 @@ dependencies = [
  "campion-flow",
  "campion-graph",
  "campion-path-search",
+ "campion-random",
  "campion-runner",
  "campion-testkit",
  "proptest",
@@ -257,6 +260,7 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-graph",
+ "campion-random",
  "campion-runner",
  "campion-testkit",
  "gecode-iris",
@@ -269,6 +273,7 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-machine-scheduling",
+ "campion-random",
  "campion-runner",
  "gecode-iris",
  "proptest",
@@ -309,6 +314,7 @@ dependencies = [
  "campion-core",
  "campion-pbqp",
  "campion-proof",
+ "campion-random",
  "campion-runner",
  "campion-testkit",
  "gecode-iris",
@@ -325,6 +331,7 @@ dependencies = [
  "campion-graph",
  "campion-path-search",
  "campion-project-scheduling",
+ "campion-random",
  "campion-runner",
  "campion-testkit",
  "gecode-iris",
@@ -351,6 +358,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "campion-random"
+version = "0.0.0"
+
+[[package]]
 name = "campion-runner"
 version = "0.0.0"
 dependencies = [
@@ -369,6 +380,7 @@ version = "0.0.0"
 dependencies = [
  "campion-core",
  "campion-graph",
+ "campion-random",
  "campion-runner",
  "campion-stable-matching",
  "campion-testkit",
@@ -381,6 +393,7 @@ name = "campion-testkit"
 version = "0.0.0"
 dependencies = [
  "campion-core",
+ "campion-random",
  "proptest",
 ]
 

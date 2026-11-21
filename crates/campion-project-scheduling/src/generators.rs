@@ -7,7 +7,7 @@
 //! activity. No generator sets a deadline.
 //!
 //! The same parameters and seed give the same project on every platform and in
-//! every release, because the generators carry their own small random number
+//! every release, because the generators draw from `campion-random`'s seeded
 //! generator rather than depend on a library's stream.
 //!
 //! ```
@@ -24,6 +24,8 @@
 //! assert_eq!(project, precedence_only(&parameters, 42)?);
 //! # Ok::<(), campion_project_scheduling::BuildError>(())
 //! ```
+
+use campion_random::SplitMix64;
 
 use crate::builder::{BuildError, ProjectBuilder};
 use crate::model::{ActivityId, Precedence, Project};
@@ -51,7 +53,7 @@ pub struct Network {
 ///
 /// Returns the builder's error if the times are too large to add up safely.
 pub fn precedence_only(parameters: &Network, seed: u64) -> Result<Project, BuildError> {
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut builder = Project::builder();
     add_network(&mut builder, &mut random, parameters)?;
     builder.build()
@@ -78,14 +80,14 @@ pub struct MaximumLags {
 ///
 /// Returns the builder's error if the times are too large to add up safely.
 pub fn maximum_lags(parameters: &MaximumLags, seed: u64) -> Result<Project, BuildError> {
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut builder = Project::builder();
     let arcs = add_network(&mut builder, &mut random, &parameters.network)?;
     let starts = earliest_starts(parameters.network.activities, &arcs);
     for to in 0..starts.len() {
         for from in 0..to {
-            if random.is_chosen(parameters.maximum_lag_percent) {
-                let max_lag = starts[to] - starts[from] + random.up_to(parameters.max_slack);
+            if is_chosen(&mut random, parameters.maximum_lag_percent) {
+                let max_lag = starts[to] - starts[from] + up_to(&mut random, parameters.max_slack);
                 builder.add_maximum_lag(ActivityId(from), ActivityId(to), max_lag)?;
             }
         }
@@ -123,7 +125,7 @@ pub struct ResourceConstrained {
 ///
 /// Returns the builder's error if the times are too large to add up safely.
 pub fn resource_constrained(parameters: &ResourceConstrained, seed: u64) -> Result<Project, BuildError> {
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut builder = Project::builder();
     add_activities_and_arcs(
         &mut builder,
@@ -131,18 +133,18 @@ pub fn resource_constrained(parameters: &ResourceConstrained, seed: u64) -> Resu
         parameters.activities,
         parameters.max_duration,
         parameters.arc_percent,
-        |random| random.up_to(parameters.max_extra_lag),
+        |random| up_to(random, parameters.max_extra_lag),
     )?;
 
     let mut capacities = Vec::with_capacity(parameters.resources);
     for _ in 0..parameters.resources {
-        let capacity = random.up_to(parameters.max_capacity);
+        let capacity = up_to(&mut random, parameters.max_capacity);
         capacities.push((builder.add_resource(capacity)?, capacity));
     }
     for activity in (0..parameters.activities).map(ActivityId) {
         for &(resource, capacity) in &capacities {
-            if capacity > 0 && random.is_chosen(parameters.demand_percent) {
-                let demand = 1 + random.below(capacity as u64) as i64;
+            if capacity > 0 && is_chosen(&mut random, parameters.demand_percent) {
+                let demand = 1 + random.below_biased(capacity as u64) as i64;
                 builder.set_demand(activity, resource, demand)?;
             }
         }
@@ -162,7 +164,7 @@ fn add_network(
         parameters.activities,
         parameters.max_duration,
         parameters.arc_percent,
-        |random| random.magnitude_up_to(parameters.max_lag_offset),
+        |random| magnitude_up_to(random, parameters.max_lag_offset),
     )
 }
 
@@ -178,7 +180,7 @@ fn add_activities_and_arcs(
     arc_percent: u32,
     mut draw_offset: impl FnMut(&mut SplitMix64) -> i64,
 ) -> Result<Vec<Precedence>, BuildError> {
-    let durations: Vec<i64> = (0..activities).map(|_| random.up_to(max_duration)).collect();
+    let durations: Vec<i64> = (0..activities).map(|_| up_to(random, max_duration)).collect();
     for &duration in &durations {
         builder.add_activity(duration)?;
     }
@@ -186,7 +188,7 @@ fn add_activities_and_arcs(
     let mut arcs = Vec::new();
     for to in 0..durations.len() {
         for (from, &from_duration) in durations[..to].iter().enumerate() {
-            if random.is_chosen(arc_percent) {
+            if is_chosen(random, arc_percent) {
                 let lag = from_duration + draw_offset(random);
                 let arc = Precedence {
                     from: ActivityId(from),
@@ -211,50 +213,18 @@ fn earliest_starts(activities: usize, arcs: &[Precedence]) -> Vec<i64> {
     starts
 }
 
-/// The SplitMix64 generator of Steele, Lea and Flood (OOPSLA 2014).
-struct SplitMix64 {
-    state: u64,
+/// Returns true with a chance of `percent` percent.
+fn is_chosen(random: &mut SplitMix64, percent: u32) -> bool {
+    random.below_biased(100) < u64::from(percent)
 }
 
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut mixed = self.state;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
-    }
-
-    /// Returns a value below `bound`. The modulo bias is far too small to
-    /// matter for the bounds that generators use.
-    fn below(&mut self, bound: u64) -> u64 {
-        self.next() % bound
-    }
-
-    fn is_chosen(&mut self, percent: u32) -> bool {
-        self.below(100) < u64::from(percent)
-    }
-
-    /// Returns a value from zero to `max`.
-    fn up_to(&mut self, max: u32) -> i64 {
-        self.below(u64::from(max) + 1) as i64
-    }
-
-    /// Returns a value from `-max` to `max`.
-    fn magnitude_up_to(&mut self, max: u32) -> i64 {
-        let max = i64::from(max);
-        self.below(2 * max as u64 + 1) as i64 - max
-    }
+/// Returns a value from zero to `max`.
+fn up_to(random: &mut SplitMix64, max: u32) -> i64 {
+    random.below_biased(u64::from(max) + 1) as i64
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn splitmix64_matches_the_reference_stream() {
-        let mut random = SplitMix64 { state: 1234567 };
-        assert_eq!(random.next(), 6457827717110365317);
-        assert_eq!(random.next(), 3203168211198807973);
-    }
+/// Returns a value from `-max` to `max`.
+fn magnitude_up_to(random: &mut SplitMix64, max: u32) -> i64 {
+    let max = i64::from(max);
+    random.below_biased(2 * max as u64 + 1) as i64 - max
 }

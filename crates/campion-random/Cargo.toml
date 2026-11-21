@@ -1,0 +1,9 @@
+[package]
+name = "campion-random"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The seeded random number generator of Campion's instance generators"
+readme = "../../README.md"

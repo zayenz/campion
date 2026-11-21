@@ -2,7 +2,7 @@
 //!
 //! The same parameters and seed give the same output on every platform and in
 //! every release, edge ids included, so benchmark manifests can pin it by
-//! checksum. The generators carry their own small random number generator,
+//! checksum. The generators draw from `campion-random`'s seeded generator,
 //! compute in fixed-width integers and use no hashing.
 //!
 //! Every graph here is simple, with no self-loops and no parallel edges, except
@@ -35,8 +35,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ops::RangeInclusive;
 
+use campion_random::SplitMix64;
+
 use crate::builder::MAX_EDGES;
-use crate::random::SplitMix64;
 use crate::{Digraph, Graph, NodeId, Sides};
 
 const EDGE_LIMIT: u64 = MAX_EDGES as u64;
@@ -218,7 +219,7 @@ pub fn ring_of_cliques(cliques: u32, clique_size: u32, bridges: u32, seed: u64) 
 /// `nodes`, and [`path`] covers deep trees.
 pub fn random_tree(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
     check_edge_count(u64::from(nodes.saturating_sub(1)), EDGE_LIMIT)?;
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let ends = (1..nodes)
         .map(|node| edge(random.below(u64::from(node)) as u32, node))
         .collect();
@@ -241,7 +242,7 @@ pub fn k_tree(nodes: u32, width: u32, seed: u64) -> Result<Graph, GeneratorError
     check_node_count(nodes, u64::from(width) + 1)?;
     check_edge_count(bounded_width_edge_count(nodes, width), EDGE_LIMIT)?;
     let clique_size = width as usize + 1;
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut ends = clique_ends(width + 1);
     // The (width + 1)-cliques, one after another, each in id order: the first
     // clique, then each later node after its earlier neighbours.
@@ -286,7 +287,7 @@ pub fn partial_k_tree(nodes: u32, width: u32, edges: u32, seed: u64) -> Result<G
 /// exceed the edge limit.
 pub fn random_chordal(nodes: u32, width: u32, seed: u64) -> Result<Graph, GeneratorError> {
     check_edge_count(bounded_width_edge_count(nodes, width), EDGE_LIMIT)?;
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut earlier_neighbours: Vec<Vec<u32>> = Vec::with_capacity(nodes as usize);
     let mut ends = Vec::new();
     for node in 0..nodes {
@@ -323,7 +324,7 @@ pub fn random_chordal(nodes: u32, width: u32, seed: u64) -> Result<Graph, Genera
 pub fn series_parallel(nodes: u32, seed: u64) -> Result<Graph, GeneratorError> {
     check_node_count(nodes, 2)?;
     check_edge_count(2 * u64::from(nodes) - 3, EDGE_LIMIT)?;
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut ends = vec![edge(0, 1)];
     for node in 2..nodes {
         let index = random.below(ends.len() as u64) as usize;
@@ -441,10 +442,10 @@ pub fn fill_weights(weights: &mut [i64], range: RangeInclusive<i64>, seed: u64) 
     if min > max {
         return Err(GeneratorError::EmptyRange { min, max });
     }
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let largest_offset = max.abs_diff(min);
     for weight in weights {
-        *weight = min.wrapping_add_unsigned(random.at_most(largest_offset));
+        *weight = min.wrapping_add_unsigned(at_most(&mut random, largest_offset));
     }
     Ok(())
 }
@@ -561,7 +562,7 @@ fn random_ascending_pairs(nodes: u32, edges: u32, seed: u64) -> Result<Vec<[Node
 fn distinct_indices(universe: u64, count: u32, seed: u64) -> Result<BTreeSet<u64>, GeneratorError> {
     let count = u64::from(count);
     check_edge_count(count, universe)?;
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut indices = BTreeSet::new();
     for top in universe - count..universe {
         let index = random.below(top + 1);
@@ -572,12 +573,10 @@ fn distinct_indices(universe: u64, count: u32, seed: u64) -> Result<BTreeSet<u64
     Ok(indices)
 }
 
-impl SplitMix64 {
-    /// Returns a value from zero to `max`, without bias.
-    fn at_most(&mut self, max: u64) -> u64 {
-        match max.checked_add(1) {
-            Some(bound) => self.below(bound),
-            None => self.next(),
-        }
+/// Returns a value from zero to `max`, without bias.
+fn at_most(random: &mut SplitMix64, max: u64) -> u64 {
+    match max.checked_add(1) {
+        Some(bound) => random.below(bound),
+        None => random.next_u64(),
     }
 }

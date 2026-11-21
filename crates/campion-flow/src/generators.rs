@@ -3,7 +3,7 @@
 //!
 //! The same parameters and seed give the same network on every platform and in every
 //! release, edge ids included, so benchmark manifests can pin it by checksum. The
-//! generators carry their own small random number generator and compute in fixed-width
+//! generators draw from `campion-random`'s seeded generator and compute in fixed-width
 //! integers.
 //!
 //! - [`small_network`] gives tiny networks of every kind, for testing solvers against the
@@ -26,6 +26,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use campion_graph::{Digraph, GraphError};
+use campion_random::SplitMix64;
 
 use crate::network::{Arc, INFINITE_CAPACITY, Network, NetworkError};
 
@@ -45,11 +46,11 @@ pub fn small_network(nodes: u32, edges: u32, seed: u64) -> Result<Network<i64>, 
     if nodes == 0 && edges > 0 {
         return Err(GeneratorError::NoNodes);
     }
-    let mut random = SplitMix64 { state: seed };
+    let mut random = SplitMix64::new(seed);
     let mut supplies = vec![0; nodes as usize];
-    if nodes > 0 && !random.is_chosen(1, 3) {
+    if nodes > 0 && !is_chosen(&mut random, 1, 3) {
         for supply in &mut supplies {
-            *supply = random.in_range(-3, 3);
+            *supply = in_range(&mut random, -3, 3);
         }
         let others: i64 = supplies[1..].iter().sum();
         supplies[0] = -others;
@@ -60,17 +61,17 @@ pub fn small_network(nodes: u32, edges: u32, seed: u64) -> Result<Network<i64>, 
     for _ in 0..edges {
         tails.push(random.below(u64::from(nodes)) as u32);
         heads.push(random.below(u64::from(nodes)) as u32);
-        let lower = if random.is_chosen(1, 4) {
-            random.in_range(1, 2)
+        let lower = if is_chosen(&mut random, 1, 4) {
+            in_range(&mut random, 1, 2)
         } else {
             0
         };
-        let capacity = if random.is_chosen(1, 5) {
+        let capacity = if is_chosen(&mut random, 1, 5) {
             INFINITE_CAPACITY
         } else {
-            lower + random.in_range(0, 4)
+            lower + in_range(&mut random, 0, 4)
         };
-        let cost = random.in_range(-4, 8);
+        let cost = in_range(&mut random, -4, 8);
         arcs.push(Arc { lower, capacity, cost });
     }
     let graph = Digraph::from_edges(nodes, &tails, &heads)?;
@@ -140,7 +141,7 @@ impl Netgen {
         if self.supply < i64::from(sources.max(sinks)) || self.max_capacity < 1 || self.min_cost > self.max_cost {
             return Err(GeneratorError::Ranges);
         }
-        let mut random = SplitMix64 { state: seed };
+        let mut random = SplitMix64::new(seed);
         let first_sink = nodes - sinks;
         let mut supplies = split(self.supply, sources, &mut random);
         supplies.resize(first_sink as usize, 0);
@@ -160,8 +161,8 @@ impl Netgen {
             ends.push((tail, head));
             terms.push(Arc {
                 lower: 0,
-                capacity: random.in_range(1, self.max_capacity),
-                cost: random.in_range(self.min_cost, self.max_cost),
+                capacity: in_range(&mut random, 1, self.max_capacity),
+                cost: in_range(&mut random, self.min_cost, self.max_cost),
             });
         }
         let tails: Vec<u32> = ends.iter().map(|&(tail, _)| tail).collect();
@@ -175,7 +176,7 @@ impl Netgen {
     fn skeleton(&self, random: &mut SplitMix64) -> Vec<(u32, u32)> {
         let first_sink = self.nodes - self.sinks;
         let mut path: Vec<u32> = (self.sources..first_sink).collect();
-        random.shuffle(&mut path);
+        shuffle(random, &mut path);
         path.push(first_sink);
         let mut ends = Vec::with_capacity(self.nodes as usize - 1);
         for source in 0..self.sources {
@@ -192,7 +193,7 @@ impl Netgen {
 /// least `parts`.
 fn split(total: i64, parts: u32, random: &mut SplitMix64) -> Vec<i64> {
     let spare = total - i64::from(parts);
-    let mut cuts: Vec<i64> = (1..parts).map(|_| random.in_range(0, spare)).collect();
+    let mut cuts: Vec<i64> = (1..parts).map(|_| in_range(random, 0, spare)).collect();
     cuts.extend([0, spare]);
     cuts.sort_unstable();
     cuts.windows(2).map(|pair| pair[1] - pair[0] + 1).collect()
@@ -258,52 +259,24 @@ impl Error for GeneratorError {
     }
 }
 
-/// The SplitMix64 generator of Steele, Lea and Flood (OOPSLA 2014), as in the other
-/// families' generators.
-struct SplitMix64 {
-    state: u64,
+/// Returns a value from `low` to `high`, both included, which must not be empty.
+fn in_range(random: &mut SplitMix64, low: i64, high: i64) -> i64 {
+    let offset = match high.abs_diff(low).checked_add(1) {
+        Some(span) => random.below(span),
+        None => random.next_u64(),
+    };
+    low.wrapping_add_unsigned(offset)
 }
 
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut mixed = self.state;
-        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        mixed ^ (mixed >> 31)
-    }
+/// Returns true with a chance of `numerator` in `denominator`.
+fn is_chosen(random: &mut SplitMix64, numerator: u64, denominator: u64) -> bool {
+    random.below(denominator) < numerator
+}
 
-    /// Returns a value below `bound`, which must not be zero, without bias, by throwing
-    /// away the draws under `2^64 % bound`.
-    fn below(&mut self, bound: u64) -> u64 {
-        let first_accepted = bound.wrapping_neg() % bound;
-        loop {
-            let draw = self.next();
-            if draw >= first_accepted {
-                return draw % bound;
-            }
-        }
-    }
-
-    /// Returns a value from `low` to `high`, both included, which must not be empty.
-    fn in_range(&mut self, low: i64, high: i64) -> i64 {
-        let offset = match high.abs_diff(low).checked_add(1) {
-            Some(span) => self.below(span),
-            None => self.next(),
-        };
-        low.wrapping_add_unsigned(offset)
-    }
-
-    /// Returns true with a chance of `numerator` in `denominator`.
-    fn is_chosen(&mut self, numerator: u64, denominator: u64) -> bool {
-        self.below(denominator) < numerator
-    }
-
-    /// Puts `items` in a uniformly random order, by Fisher and Yates's method.
-    fn shuffle(&mut self, items: &mut [u32]) {
-        for last in (1..items.len()).rev() {
-            let chosen = self.below(last as u64 + 1) as usize;
-            items.swap(last, chosen);
-        }
+/// Puts `items` in a uniformly random order, by Fisher and Yates's method.
+fn shuffle(random: &mut SplitMix64, items: &mut [u32]) {
+    for last in (1..items.len()).rev() {
+        let chosen = random.below(last as u64 + 1) as usize;
+        items.swap(last, chosen);
     }
 }
