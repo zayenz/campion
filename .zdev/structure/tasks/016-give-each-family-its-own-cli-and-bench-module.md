@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-016"
 key = "split-cli-bench"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -26,10 +26,18 @@ Adding a family's command or generator source adds a file and one registration l
 
 ## Done when
 
-- [ ] The CLI has one module per family subcommand, and `main.rs` holds only shared code and the dispatch.
-- [ ] The bench crate has one module per family for generator sources and their manifest tests, and `manifest.rs` holds the schema.
-- [ ] The CLI and bench tests pass without changes to their expectations.
+- [x] The CLI has one module per family subcommand, and `main.rs` holds only shared code and the dispatch.
+- [x] The bench crate has one module per family for generator sources and their manifest tests, and `manifest.rs` holds the schema.
+- [x] The CLI and bench tests pass without changes to their expectations.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Each family's CLI subcommand now lives in its own module under campion-cli/src, and its bench generator sources and manifest tests in campion-bench/src/families; main.rs and manifest.rs keep only shared code, the dispatch and the schema. A pure move: tests and help output are unchanged.
+
+Validation:
+
+- just rust passed (implementer and verifier); help output for all subcommands identical to baseline; independent verifier pass

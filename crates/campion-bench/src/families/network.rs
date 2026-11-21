@@ -1,0 +1,128 @@
+//! The tests of the network family's manifests, whose instances come from the graph
+//! family's generator sources.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process;
+
+use campion_graph::{NodeId, SimpleGraph};
+use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
+use campion_network::diameter;
+use campion_network::pagerank::{self, PageRank, PageRankOptions};
+use campion_network::runner::{Ifub, LinkFile, PowerIteration};
+use campion_runner::{Adapter, CostValue, run};
+
+use crate::cache::Cache;
+use crate::manifest::{Manifest, Source};
+
+#[test]
+fn the_diameter_manifest_holds_checked_results() {
+    let name = "network-diameter";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+    let manifest = Manifest::load(&path).unwrap();
+    let adapter = Ifub;
+    assert_eq!(manifest.solver, adapter.solver().id);
+    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+    let cache = Cache::new(directory.clone());
+    let mut oracle_checks = 0;
+
+    for entry in &manifest.instances {
+        let file = cache.instance(entry).unwrap();
+        let record = run(&adapter, &file, manifest.limits()).unwrap();
+        let known = entry.known.as_ref().unwrap();
+        assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+
+        let solution = record.solution.unwrap();
+        // The checksum ties this graph to the file, and it saves reading a large
+        // file a second time, which takes seconds in a debug build.
+        let graph = match &entry.source {
+            Source::Gnm(generator) => generator.weighted_graph().unwrap().graph,
+            Source::RingOfCliques(generator) => generator.weighted_graph().unwrap().graph,
+            Source::SeriesParallel(generator) => generator.graph().unwrap(),
+            _ => panic!("{} is not generated", entry.name),
+        };
+        let simple = SimpleGraph::new(&graph);
+        let found = diameter::solve(&simple).unwrap();
+        assert_eq!(diameter::check(&simple, &found), Ok(()), "{}", entry.name);
+        let witness: Vec<usize> = found.witness.iter().map(|node| node.index()).collect();
+        assert_eq!(solution.certificate, witness, "{}", entry.name);
+        let length = i64::try_from(found.length).unwrap();
+        assert_eq!(solution.cost, CostValue::Integer(length), "{}", entry.name);
+
+        if graph.node_count() <= 16 {
+            let oracle = DistanceMatrix::of(&graph).diameter();
+            assert_eq!(oracle, Ok(found.length), "{}", entry.name);
+            oracle_checks += 1;
+        }
+    }
+    assert!(oracle_checks > 0);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn the_pagerank_manifest_holds_checked_results() {
+    let name = "network-pagerank";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+    let manifest = Manifest::load(&path).unwrap();
+    let adapter = PowerIteration::default();
+    assert_eq!(manifest.solver, adapter.solver().id);
+    let options = PageRankOptions::default();
+    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+    let cache = Cache::new(directory.clone());
+    let mut oracle_checks = 0;
+
+    for entry in &manifest.instances {
+        let file = cache.instance(entry).unwrap();
+        let record = run(&adapter, &file, manifest.limits()).unwrap();
+        let known = entry.known.as_ref().unwrap();
+        assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+
+        let solution = record.solution.unwrap();
+        let CostValue::Integer(iterations) = solution.cost else {
+            panic!("{} has a non-integer cost", entry.name);
+        };
+        // The checksum ties this graph to the file, and it saves reading a large
+        // file a second time, which takes seconds in a debug build.
+        let graph = match &entry.source {
+            Source::Gnm(generator) => LinkFile::Graph(generator.weighted_graph().unwrap().graph),
+            Source::RingOfCliques(generator) => LinkFile::Graph(generator.weighted_graph().unwrap().graph),
+            Source::DirectedGnm(generator) => {
+                let digraph = generator.digraph().unwrap();
+                let dangling = (0..digraph.node_count()).filter(|&node| digraph.out_arcs(NodeId::new(node)).is_empty());
+                assert!(dangling.count() > 0, "{} has no dangling node", entry.name);
+                LinkFile::Digraph(digraph)
+            }
+            _ => panic!("{} is not generated", entry.name),
+        };
+        let certificate = solution.certificate;
+        assert!(certificate.converged, "{}", entry.name);
+        let found = PageRank {
+            scores: certificate.scores,
+            iterations: u64::try_from(iterations).unwrap(),
+            residual: certificate.residual,
+            error_bound: certificate.error_bound,
+            converged: certificate.converged,
+        };
+        assert_eq!(
+            pagerank::check(graph.links(), &options, &found),
+            Ok(()),
+            "{}",
+            entry.name
+        );
+
+        if graph.links().node_count() <= 40 {
+            let oracle = network_oracles::pagerank(graph.links(), &options).unwrap();
+            let error: f64 = found
+                .scores
+                .iter()
+                .zip(&oracle)
+                .map(|(score, exact)| (score - exact).abs())
+                .sum();
+            assert!(error <= found.error_bound + 1e-12, "{}: {error}", entry.name);
+            oracle_checks += 1;
+        }
+    }
+    assert_eq!(oracle_checks, 2);
+    fs::remove_dir_all(directory).unwrap();
+}

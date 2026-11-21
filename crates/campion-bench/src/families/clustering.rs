@@ -1,0 +1,245 @@
+//! The generator sources of the clustering family and the tests of its manifests.
+
+use campion_clustering::Points;
+use campion_clustering::formats::write_points;
+use campion_clustering::generators::{GaussianMixture, LineClusters, gaussian_mixture, line_clusters};
+use serde::Deserialize;
+
+/// The seed and parameters of a [`gaussian_mixture`] point set.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGaussianMixture {
+    seed: u64,
+    points: usize,
+    dimension: usize,
+    clusters: usize,
+    centre_range: f64,
+    deviation: f64,
+}
+
+impl GeneratedGaussianMixture {
+    /// Generates the points and returns their points file, or the reason the parameters
+    /// give no points.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let points = self.points()?;
+        let mut file = Vec::new();
+        write_points(points.view(), &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn points(&self) -> Result<Points<f64>, String> {
+        let mixture = GaussianMixture {
+            points: self.points,
+            dimension: self.dimension,
+            clusters: self.clusters,
+            centre_range: self.centre_range,
+            deviation: self.deviation,
+            seed: self.seed,
+        };
+        gaussian_mixture(&mixture).map_err(|error| error.to_string())
+    }
+}
+
+/// The seed and parameters of a [`line_clusters`] point set.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedLineClusters {
+    seed: u64,
+    points: usize,
+    clusters: usize,
+    spacing: u32,
+    spread: u32,
+    offset: f64,
+}
+
+impl GeneratedLineClusters {
+    /// Generates the points and returns their points file, as
+    /// [`GeneratedGaussianMixture::generate`] does.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let points = self.points()?;
+        let mut file = Vec::new();
+        write_points(points.view(), &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn points(&self) -> Result<Points<f64>, String> {
+        let line = LineClusters {
+            points: self.points,
+            clusters: self.clusters,
+            spacing: self.spacing,
+            spread: self.spread,
+            offset: self.offset,
+            seed: self.seed,
+        };
+        line_clusters(&line).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process;
+
+    use campion_clustering::brute_force::MAX_POINTS;
+    use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
+    use campion_clustering::runner::KMeansCertificate;
+    use campion_core::Limits;
+    use campion_core::{SolutionChecker, Status};
+    use campion_runner::{Adapter, CostValue, run};
+
+    use super::*;
+    use crate::cache::Cache;
+    use crate::known::Known;
+    use crate::manifest::{Entry, Manifest, Source};
+    use crate::options::Options;
+
+    #[test]
+    fn the_lloyd_manifest_holds_checked_results() {
+        assert_clustering_manifest_holds("clustering-lloyd", crate::lloyd_adapter, |_, _, _| {});
+    }
+
+    #[test]
+    fn the_hamerly_manifest_holds_checked_results() {
+        let lloyd_agrees = |entry: &Entry, points: &Points<f64>, cost: f64| {
+            let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
+            let report = lloyd.solve(points, Limits::default()).unwrap();
+            assert_eq!(report.outcome.solution().unwrap().cost(), cost, "{}", entry.name);
+        };
+        assert_clustering_manifest_holds("clustering-hamerly", crate::hamerly_adapter, lloyd_agrees);
+    }
+
+    #[test]
+    fn the_minibatch_manifest_holds_checked_results() {
+        assert_clustering_manifest_holds("clustering-minibatch", crate::minibatch_adapter, |_, _, _| {});
+    }
+
+    #[test]
+    #[cfg(feature = "clustering-experimental")]
+    fn the_e_means_manifest_holds_checked_results() {
+        assert_clustering_manifest_holds("clustering-e-means", crate::e_means_adapter, |_, _, _| {});
+    }
+
+    #[test]
+    fn the_kmeans_brute_force_manifest_holds_checked_results() {
+        let lloyd_is_never_below = |entry: &Entry, points: &Points<f64>, optimum: f64| {
+            let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
+            let report = lloyd.solve(points, Limits::default()).unwrap();
+            let cost = report.outcome.solution().unwrap().cost();
+            // Both costs come from the same SSE computation, so they compare exactly.
+            assert!(cost >= optimum, "{}: Lloyd's {cost} is below {optimum}", entry.name);
+        };
+        assert_clustering_manifest_holds(
+            "clustering-brute-force",
+            crate::kmeans_brute_force_adapter,
+            lloyd_is_never_below,
+        );
+    }
+
+    #[test]
+    fn the_kmeans_1d_manifest_holds_checked_results() {
+        let oracle_checks = std::cell::Cell::new(0);
+        let oracle_agrees = |entry: &Entry, points: &Points<f64>, optimum: f64| {
+            if points.view().point_count() > MAX_POINTS {
+                let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
+                let report = lloyd.solve(points, Limits::default()).unwrap();
+                let cost = report.outcome.solution().unwrap().cost();
+                // The checker's rounding may rank two optimal partitions apart.
+                let slack = 1e-9 * optimum;
+                assert!(
+                    cost >= optimum - slack,
+                    "{}: Lloyd's {cost} is below {optimum}",
+                    entry.name
+                );
+                return;
+            }
+            let oracle = crate::kmeans_brute_force_adapter(&entry.options).unwrap();
+            let report = oracle.solve(points, Limits::default()).unwrap();
+            assert_eq!(report.outcome.status(), Status::Optimal, "{}", entry.name);
+            // Both costs come from the same SSE computation, and the oracle tries the
+            // DP's partition among all others.
+            assert_eq!(report.outcome.solution().unwrap().cost(), optimum, "{}", entry.name);
+            oracle_checks.set(oracle_checks.get() + 1);
+        };
+        assert_clustering_manifest_holds("clustering-kmeans-1d", crate::kmeans_1d_adapter, oracle_agrees);
+        assert!(oracle_checks.get() > 0);
+    }
+
+    /// Runs every entry of the clustering manifest `name` with the adapter that `build`
+    /// makes from its options. Asserts that no result contradicts its known value and
+    /// that the checker gives each certificate's labels the recorded cost. For a
+    /// Gaussian mixture, it also asserts that the known value is the partition SSE of
+    /// the generating components. Then passes the entry, its points and the recorded
+    /// cost to `check_entry`.
+    fn assert_clustering_manifest_holds<A>(
+        name: &str,
+        build: impl Fn(&Options) -> Result<A, String>,
+        check_entry: impl Fn(&Entry, &Points<f64>, f64),
+    ) where
+        A: Adapter,
+        A::Assignment: Into<KMeansCertificate>,
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let adapter = build(&entry.options).unwrap();
+            assert_eq!(manifest.solver, adapter.solver().id);
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+
+            // The checksum ties these points to the file.
+            let (points, clusters) = match &entry.source {
+                Source::GaussianMixture(generator) => (generator.points().unwrap(), generator.clusters),
+                Source::LineClusters(generator) => (generator.points().unwrap(), generator.clusters),
+                _ => panic!("{} is not generated points", entry.name),
+            };
+            assert_eq!(
+                record.solver.configuration["clusters"],
+                clusters.to_string(),
+                "{}",
+                entry.name
+            );
+            let instance = ClusteringInstance::new(points.view(), clusters).unwrap();
+            let solution = record.solution.unwrap();
+            let CostValue::Float(cost) = solution.cost else {
+                panic!("{} has no finite cost", entry.name);
+            };
+            let certificate: KMeansCertificate = solution.certificate.into();
+            let found = Clustering {
+                labels: certificate.labels,
+                centroids: certificate.centroids.concat(),
+            };
+            assert_eq!(instance.recompute_cost(&found), Ok(cost), "{}", entry.name);
+
+            if let Source::GaussianMixture(generator) = &entry.source {
+                let components = Clustering {
+                    labels: (0..generator.points).map(|point| point % clusters).collect(),
+                    centroids: vec![0.0; clusters * generator.dimension],
+                };
+                let component_sse = instance.recompute_cost(&components).unwrap();
+                let difference = (known_value(known) - component_sse).abs();
+                assert!(
+                    difference <= 1e-9 * component_sse,
+                    "{}: {known} is not {component_sse}",
+                    entry.name
+                );
+            }
+
+            check_entry(entry, &points, cost);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns the value of `known` as the nearest `f64`, from its text in a manifest.
+    fn known_value(known: &Known) -> f64 {
+        let manifest_form = serde_json::to_value(known).unwrap();
+        let (_, text) = manifest_form.as_object().unwrap().iter().next().unwrap();
+        text.as_str().unwrap().parse().unwrap()
+    }
+}

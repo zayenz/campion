@@ -1,0 +1,183 @@
+//! The `campion pbqp` subcommands.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use campion_core::Limits;
+use campion_pbqp::Instance;
+use campion_pbqp::formats::{cfn, pbqp, wcsp};
+use campion_pbqp::proof::write_opb;
+use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ProvedExact};
+use campion_runner::read;
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Subcommand, ValueEnum};
+
+use crate::{Cli, ERROR_EXIT, EXIT_CODES, parse_seconds, solve_with_limits};
+
+#[derive(Subcommand)]
+pub(crate) enum Command {
+    /// Solve an instance with the chosen algorithm
+    #[command(after_help = EXIT_CODES)]
+    Solve(SolveArgs),
+    /// Write an instance in another format, so that other solvers can read it
+    Convert(ConvertArgs),
+}
+
+/// Runs `command` and returns the exit code of its result.
+pub(crate) fn run(command: Command) -> ExitCode {
+    match command {
+        Command::Solve(args) => solve_pbqp(&args),
+        Command::Convert(args) => match convert(&args.instance, &args.output) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::from(ERROR_EXIT)
+            }
+        },
+    }
+}
+
+#[derive(Args)]
+pub(crate) struct SolveArgs {
+    /// The instance file (`.pbqp`, `.pbqpgraph`, pbqp-papa `.json`, `.wcsp`,
+    /// `.cfn`, `.uai` or QAPLIB `.dat`), which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The algorithm to run, by default `dfs-bab-wdeg-edac`: depth-first
+    /// branch and bound with dom/wdeg ordering and EDAC. The branch-and-bound
+    /// solvers, of which `dfs-bab-wdeg-edac-alt` also propagates the root in
+    /// the reverse DAC order, the `-rii` ones also run RII during search,
+    /// `dfs-bab-wdeg-edac-dee` adds restricted dead-end elimination and
+    /// `dfs-bab-wdeg-edac-dee-sns` soft neighbourhood substitutability at
+    /// the root, neither of which writes proofs,
+    /// `hbfs-wdeg-edac` searches hybrid best-first and
+    /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule, and brute force
+    /// prove optimality, and the RN heuristics find a solution fast without
+    /// proving it optimal
+    #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
+    algorithm: PbqpAlgorithm,
+
+    /// Stop the solve after this many seconds, with the best solution found
+    #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
+    time_limit: Option<Duration>,
+
+    /// Write the OPB model that the proof refers to, with `--proof`
+    #[arg(long, value_name = "PATH", requires = "proof")]
+    opb: Option<PathBuf>,
+
+    /// Write a VeriPB proof of the result's bounds, with `--opb`. The proof
+    /// logs every solution found and the search. A finished solve proves its
+    /// result; a stopped one proves the root's lower bound, or under
+    /// `hbfs-wdeg-edac` the lower bound it reports. Only the branch-and-bound
+    /// algorithms write proofs.
+    /// Both files are removed if the solve fails
+    #[arg(long, value_name = "PATH", requires = "opb")]
+    proof: Option<PathBuf>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct ConvertArgs {
+    /// The instance file, in any format that `solve` reads
+    instance: PathBuf,
+
+    /// The file to write. Its extension chooses the format: `.cfn`, `.wcsp`,
+    /// `.pbqp`, or `.opb` for the local-polytope encoding that VeriPB reads.
+    /// Nothing is written if the format cannot hold the instance: `.wcsp`
+    /// holds only non-negative integer costs, with no decimal scale
+    output: PathBuf,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PbqpAlgorithm {
+    BruteForce,
+    RnLlvm,
+    RnEarlyLlvm,
+    RnEarlyRatio,
+    DfsBab,
+    DfsBabWdegEdac,
+    DfsBabRii,
+    DfsBabWdegEdacRii,
+    HbfsWdegEdac,
+    DfsBabWdegEdacLuby,
+    DfsBabWdegEdacAlt,
+    DfsBabWdegEdacDee,
+    DfsBabWdegEdacDeeSns,
+}
+
+fn solve_pbqp(args: &SolveArgs) -> ExitCode {
+    let limits = Limits {
+        time: args.time_limit,
+        ..Limits::default()
+    };
+    let (instance, json) = (&args.instance, args.json);
+    if let (Some(opb), Some(proof)) = (&args.opb, &args.proof) {
+        let exact = match args.algorithm {
+            PbqpAlgorithm::DfsBab => Exact::<i64>::DFS_BAB,
+            PbqpAlgorithm::DfsBabWdegEdac => Exact::<i64>::DFS_BAB_WDEG_EDAC,
+            PbqpAlgorithm::DfsBabRii => Exact::<i64>::DFS_BAB_RII,
+            PbqpAlgorithm::DfsBabWdegEdacRii => Exact::<i64>::DFS_BAB_WDEG_EDAC_RII,
+            PbqpAlgorithm::HbfsWdegEdac => Exact::<i64>::HBFS_WDEG_EDAC,
+            PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY,
+            PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT,
+            // The solve refuses these with its typed error.
+            PbqpAlgorithm::DfsBabWdegEdacDee => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE,
+            PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS,
+            _ => Cli::command()
+                .error(
+                    ErrorKind::ArgumentConflict,
+                    "only the branch-and-bound algorithms write proofs",
+                )
+                .exit(),
+        };
+        return solve_with_limits(&ProvedExact::new(exact, opb, proof), instance, limits, json);
+    }
+    match args.algorithm {
+        PbqpAlgorithm::BruteForce => solve_with_limits(&BruteForce::<i64>::default(), instance, limits, json),
+        PbqpAlgorithm::RnLlvm => solve_with_limits(&Heuristic::<i64>::RN_LLVM, instance, limits, json),
+        PbqpAlgorithm::RnEarlyLlvm => solve_with_limits(&Heuristic::<i64>::RN_EARLY_LLVM, instance, limits, json),
+        PbqpAlgorithm::RnEarlyRatio => solve_with_limits(&Heuristic::<i64>::RN_EARLY_RATIO, instance, limits, json),
+        PbqpAlgorithm::DfsBab => solve_with_limits(&Exact::<i64>::DFS_BAB, instance, limits, json),
+        PbqpAlgorithm::DfsBabWdegEdac => solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC, instance, limits, json),
+        PbqpAlgorithm::DfsBabRii => solve_with_limits(&Exact::<i64>::DFS_BAB_RII, instance, limits, json),
+        PbqpAlgorithm::DfsBabWdegEdacRii => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, instance, limits, json)
+        }
+        PbqpAlgorithm::HbfsWdegEdac => solve_with_limits(&Exact::<i64>::HBFS_WDEG_EDAC, instance, limits, json),
+        PbqpAlgorithm::DfsBabWdegEdacLuby => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY, instance, limits, json)
+        }
+        PbqpAlgorithm::DfsBabWdegEdacAlt => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT, instance, limits, json)
+        }
+        PbqpAlgorithm::DfsBabWdegEdacDee => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE, instance, limits, json)
+        }
+        PbqpAlgorithm::DfsBabWdegEdacDeeSns => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS, instance, limits, json)
+        }
+    }
+}
+
+/// Reads `instance` with `i64` costs, as `solve` does, and writes it to
+/// `output` in the format of its extension.
+fn convert(instance: &Path, output: &Path) -> Result<(), String> {
+    // Every adapter of the family reads the same formats.
+    let instance: Instance<i64> = read(&BruteForce::<i64>::default(), instance).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    let written = match output.extension().and_then(|extension| extension.to_str()) {
+        Some("cfn") => cfn::write(&instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("wcsp") => wcsp::write(&instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("pbqp") => pbqp::write(&instance, &mut bytes).map_err(|error| error.to_string()),
+        Some("opb") => write_opb(&instance, &mut bytes).map_err(|error| error.to_string()),
+        _ => Err("the output must end in .cfn, .wcsp, .pbqp or .opb".to_owned()),
+    };
+    let cannot_write = |reason: String| format!("cannot write {}: {reason}", output.display());
+    written.map_err(cannot_write)?;
+    fs::write(output, bytes).map_err(|error| cannot_write(error.to_string()))
+}

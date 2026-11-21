@@ -3,8 +3,8 @@
 # Tasks: pbqp
 
 - Total: 120
-- Ready: 14
-- Blocked: 25
+- Ready: 15
+- Blocked: 24
 - Done: 81
 
 | ID | Task | Slice | State | Blocked by |
@@ -114,7 +114,7 @@
 | [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | done | — |
 | [pbqp-104](tasks/104-make-dfs-removal-proof-steps-cheap-to-check.md) | Make DFS removal proof steps cheap to check | proofs | done | pbqp-053 |
 | [pbqp-105](tasks/105-encode-pure-constraint-pairs-as-clauses.md) | Encode pure-constraint pairs as clauses | proofs | done | pbqp-051, pbqp-104 |
-| [pbqp-106](tasks/106-give-exact-configurations-a-text-form-and-stop-copying-manif.md) | Give exact configurations a text form and stop copying manifests | exact | blocked | structure-016 (structure: open) |
+| [pbqp-106](tasks/106-give-exact-configurations-a-text-form-and-stop-copying-manif.md) | Give exact configurations a text form and stop copying manifests | exact | ready | structure-016 (structure: done) |
 | [pbqp-107](tasks/107-add-a-hard-pairwise-track-and-a-toulbar2-baseline-on-the-com.md) | Add a hard pairwise track and a toulbar2 baseline on the compiler track | — | ready | — |
 | [pbqp-108](tasks/108-cut-the-per-node-cost-of-edge-projection-and-full-supports.md) | Cut the per-node cost of edge projection and full supports | perf | done | — |
 | [pbqp-109](tasks/109-find-why-veripb-checking-is-slow-on-tuple-encoded-instances.md) | Find why VeriPB checking is slow on tuple-encoded instances | proofs | ready | — |

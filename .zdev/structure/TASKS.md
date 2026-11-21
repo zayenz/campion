@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 22
-- Ready: 10
+- Ready: 9
 - Blocked: 0
-- Done: 12
+- Done: 13
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@
 | [structure-013](tasks/013-share-one-seeded-generator-in-a-campion-random-crate.md) | Share one seeded generator in a campion-random crate | ready | — |
 | [structure-014](tasks/014-write-down-the-family-api-conventions-and-the-embedding-witn.md) | Write down the family API conventions and the embedding witnesses | ready | — |
 | [structure-015](tasks/015-forbid-unsafe-code-through-workspace-lints.md) | Forbid unsafe code through workspace lints | ready | — |
-| [structure-016](tasks/016-give-each-family-its-own-cli-and-bench-module.md) | Give each family its own CLI and bench module | ready | — |
+| [structure-016](tasks/016-give-each-family-its-own-cli-and-bench-module.md) | Give each family its own CLI and bench module | done | — |
 | [structure-017](tasks/017-replace-the-generated-gitignore-with-a-short-one.md) | Replace the generated .gitignore with a short one | ready | — |
 | [structure-018](tasks/018-get-ci-green-on-the-current-main.md) | Get CI green on the current main | ready | — |
 | [structure-019](tasks/019-test-that-the-python-stubs-match-the-extension.md) | Test that the Python stubs match the extension | ready | — |

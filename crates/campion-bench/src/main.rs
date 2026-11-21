@@ -56,6 +56,7 @@ use record::BenchRecord;
 
 mod cache;
 mod environment;
+mod families;
 mod known;
 mod manifest;
 mod options;
