@@ -64,9 +64,18 @@ def test_an_invalid_time_limit_is_refused(solve: Solver):
 
 @pytest.mark.parametrize("solve", [clique.max_independent_set, clique.min_vertex_cover])
 def test_a_component_too_large_for_the_search_is_refused(solve: Solver):
-    # The kernel leaves an odd cycle whole.
-    length = 2049
-    cycle = graph.Graph(length, range(length), [(node + 1) % length for node in range(length)])
+    # The kernel leaves a prism, two cycles joined node by node, whole.
+    rungs = 1025
+    edges = [
+        edge
+        for node in range(rungs)
+        for edge in [
+            (node, (node + 1) % rungs),
+            (rungs + node, rungs + (node + 1) % rungs),
+            (node, rungs + node),
+        ]
+    ]
+    prism = graph.Graph(2 * rungs, [first for first, _ in edges], [second for _, second in edges])
 
-    with pytest.raises(ValueError, match="2049"):
-        solve(cycle)
+    with pytest.raises(ValueError, match="2050"):
+        solve(prism)

@@ -55,15 +55,26 @@ fn two_copies(graph: &Graph) -> Graph {
     Graph::from_edges(2 * offset, &sources, &targets).unwrap()
 }
 
-fn cycle(length: u32) -> Graph {
-    let sources: Vec<u32> = (0..length).collect();
-    let targets: Vec<u32> = (0..length).map(|node| (node + 1) % length).collect();
-    Graph::from_edges(length, &sources, &targets).unwrap()
+/// Returns the edges of the prism of `rungs` rungs, numbered from `offset`: two cycles of
+/// `rungs` nodes, `offset + i` and `offset + rungs + i`, joined node by node.
+fn prism_edges(rungs: u32, offset: u32) -> impl Iterator<Item = (u32, u32)> {
+    (0..rungs).flat_map(move |node| {
+        let next = (node + 1) % rungs;
+        [(node, next), (rungs + node, rungs + next), (node, rungs + node)]
+            .map(|(first, second)| (offset + first, offset + second))
+    })
+}
+
+/// The prism of `rungs` rungs, at least 4. It is 3-regular, without triangles or twins, and
+/// every node has value 1/2 in the vertex cover relaxation, so the kernel leaves it whole.
+fn prism(rungs: u32) -> Graph {
+    let (sources, targets): (Vec<u32>, Vec<u32>) = prism_edges(rungs, 0).unzip();
+    Graph::from_edges(2 * rungs, &sources, &targets).unwrap()
 }
 
 /// A graph that the kernel leaves whole and whose complement takes a search of many nodes.
 fn open_graph() -> Graph {
-    gnp(60, 10, 5).unwrap()
+    gnp(60, 15, 0).unwrap()
 }
 
 fn node_limit(nodes: u64) -> Limits {
@@ -102,9 +113,20 @@ fn both_solvers_agree_with_the_oracle_on_generated_graphs() {
 fn the_kernel_leaves_the_open_graph_whole() {
     let graph = open_graph();
 
-    let reduction = kernel::reduce(&graph);
+    let kernel = kernel::reduce(&graph);
 
-    assert_eq!(reduction.remaining.len(), graph.node_count() as usize);
+    assert_eq!(kernel.graph().node_count(), graph.node_count());
+}
+
+#[test]
+fn the_kernel_leaves_a_prism_whole() {
+    for rungs in [4, 5, 6, 7] {
+        let graph = prism(rungs);
+
+        let kernel = kernel::reduce(&graph);
+
+        assert_eq!(kernel.graph().node_count(), graph.node_count(), "{rungs}");
+    }
 }
 
 #[test]
@@ -181,32 +203,28 @@ fn a_graph_that_the_kernel_decides_is_optimal_under_any_limit() {
 
 #[test]
 fn a_component_above_the_vertex_limit_is_an_error() {
-    let length = (MAX_COMPONENT_NODES + 1) | 1;
+    let rungs = MAX_COMPONENT_NODES / 2 + 1;
 
     for (_, solver) in SOLVERS {
         assert_eq!(
-            solver(&cycle(length), Limits::default()),
-            Err(ComponentTooLarge { nodes: length })
+            solver(&prism(rungs), Limits::default()),
+            Err(ComponentTooLarge { nodes: 2 * rungs })
         );
     }
 }
 
 #[test]
 fn the_vertex_limit_is_checked_before_any_complement() {
-    // A small open cycle first, then a cycle whose complement would take over 10⁹ bits.
+    // A small prism first, then a prism whose complement would take over 10⁹ bits.
     let small = 5;
-    let large = 100_001;
-    let sources: Vec<u32> = (0..small).chain(small..small + large).collect();
-    let targets: Vec<u32> = (0..small)
-        .map(|node| (node + 1) % small)
-        .chain((0..large).map(|node| small + (node + 1) % large))
-        .collect();
-    let graph = Graph::from_edges(small + large, &sources, &targets).unwrap();
+    let large = 50_001;
+    let (sources, targets): (Vec<u32>, Vec<u32>) = prism_edges(small, 0).chain(prism_edges(large, 2 * small)).unzip();
+    let graph = Graph::from_edges(2 * (small + large), &sources, &targets).unwrap();
     let start = Instant::now();
 
     let result = independent_set::solve(&graph, Limits::default());
 
-    assert_eq!(result, Err(ComponentTooLarge { nodes: large }));
+    assert_eq!(result, Err(ComponentTooLarge { nodes: 2 * large }));
     assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
 }
 

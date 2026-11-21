@@ -91,18 +91,24 @@ void an_invalid_time_limit_is_refused() {
 }
 
 void a_component_too_large_for_the_search_is_refused() {
-    // The kernel leaves an odd cycle whole.
-    constexpr uint32_t length = 2049;
+    // The kernel leaves a prism, two cycles joined node by node, whole.
+    constexpr uint32_t rungs = 1025;
     std::vector<uint32_t> sources;
     std::vector<uint32_t> targets;
-    for (uint32_t node = 0; node < length; ++node) {
-        sources.push_back(node);
-        targets.push_back((node + 1) % length);
+    const auto add_edge = [&](uint32_t first, uint32_t second) {
+        sources.push_back(first);
+        targets.push_back(second);
+    };
+    for (uint32_t node = 0; node < rungs; ++node) {
+        const uint32_t next = (node + 1) % rungs;
+        add_edge(node, next);
+        add_edge(rungs + node, rungs + next);
+        add_edge(node, rungs + node);
     }
-    const auto cycle = value_of(graph::Graph::create(length, sources, targets));
+    const auto prism = value_of(graph::Graph::create(2 * rungs, sources, targets));
 
-    expect(clique::max_independent_set(*cycle, std::nullopt, std::nullopt).err() == SolveError::ComponentTooLarge);
-    expect(clique::min_vertex_cover(*cycle, std::nullopt, std::nullopt).err() == SolveError::ComponentTooLarge);
+    expect(clique::max_independent_set(*prism, std::nullopt, std::nullopt).err() == SolveError::ComponentTooLarge);
+    expect(clique::min_vertex_cover(*prism, std::nullopt, std::nullopt).err() == SolveError::ComponentTooLarge);
 }
 
 void panic_is_returned_as_an_error() {

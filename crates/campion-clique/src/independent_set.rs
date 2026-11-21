@@ -7,7 +7,7 @@
 //! use campion_core::{Limits, Outcome, SolutionChecker};
 //! use campion_graph::{Graph, NodeId};
 //!
-//! // A cycle 0 to 4, which the kernel leaves open.
+//! // A cycle 0 to 4.
 //! let graph = Graph::from_edges(5, &[0, 1, 2, 3, 4], &[1, 2, 3, 4, 0])?;
 //! let report = solve(&graph, Limits::default())?;
 //!
@@ -19,13 +19,14 @@
 //!
 //! # The algorithm
 //!
-//! [`kernel::reduce`] fixes some nodes into the independent set and others out of it.
-//! The open nodes that remain split into connected components, and a maximum independent
-//! set of the kernel is one of each component. An independent set of a graph is a clique
-//! of its complement, so [`max_clique::solve`] finds each component's set on the
-//! component's complement. Components are solved one at a time because the complement of
-//! a disconnected graph is connected, and one search over it would be far larger. The
-//! solution is the fixed nodes and the nodes of each component's clique.
+//! [`kernel::reduce`] settles part of the solution and leaves a smaller kernel graph,
+//! with a lift that turns any independent set of the kernel graph into one of the input,
+//! larger by a fixed amount. The kernel graph splits into connected components, and a
+//! maximum independent set of it is one of each component. An independent set of a graph
+//! is a clique of its complement, so [`max_clique::solve`] finds each component's set on
+//! the component's complement. Components are solved one at a time because the
+//! complement of a disconnected graph is connected, and one search over it would be far
+//! larger. The solution is the lift of the nodes of each component's clique.
 //!
 //! The complement of a sparse component is dense, so each component must have at most
 //! [`MAX_COMPONENT_NODES`] nodes. Before it builds any complement, the solver returns
@@ -42,8 +43,8 @@
 //!
 //! A stopped solve keeps what it has: a component whose search a limit stopped
 //! contributes the best clique of that search, and a component not yet searched
-//! contributes no nodes. The fixed nodes are an independent set, so a stopped solve is
-//! [`Outcome::Feasible`] with no bound, never [`Outcome::Unknown`]. Like the clique
+//! contributes no nodes. The lift of those nodes is an independent set, so a stopped solve
+//! is [`Outcome::Feasible`] with no bound, never [`Outcome::Unknown`]. Like the clique
 //! solver, the solve is deterministic, so a node limit stops it at the same point on every
 //! run, and a graph that the kernel decides completely is optimal under any limit.
 
@@ -91,8 +92,8 @@ pub(crate) fn find(graph: &Graph, limits: Limits) -> Result<Found, ComponentTooL
         start: Instant::now(),
         nodes: 0,
     };
-    let reduction = kernel::reduce(graph);
-    let components = components(graph, &reduction.remaining);
+    let kernel = kernel::reduce(graph);
+    let components = components(kernel.graph());
     if let Some(component) = components
         .iter()
         .find(|component| component.graph.node_count() > MAX_COMPONENT_NODES)
@@ -102,7 +103,7 @@ pub(crate) fn find(graph: &Graph, limits: Limits) -> Result<Found, ComponentTooL
         });
     }
 
-    let mut set = reduction.independent;
+    let mut kernel_set = Vec::new();
     let mut is_maximum = true;
     for component in &components {
         if budget.is_exhausted() {
@@ -120,9 +121,14 @@ pub(crate) fn find(graph: &Graph, limits: Limits) -> Result<Found, ComponentTooL
             }
         };
         is_maximum &= is_finished;
-        set.extend(clique.assignment().iter().map(|node| component.originals[node.index()]));
+        kernel_set.extend(
+            clique
+                .assignment()
+                .iter()
+                .map(|node| component.kernel_nodes[node.index()]),
+        );
     }
-    set.sort_unstable();
+    let set = kernel.lift(&kernel_set);
     Ok(Found {
         set,
         is_maximum,
@@ -177,31 +183,29 @@ impl Budget {
     }
 }
 
-/// A connected component of the subgraph that some nodes of a graph induce.
+/// A connected component of the kernel graph.
 struct Component {
-    /// The component, in which node `i` is `originals[i]`.
+    /// The component, in which node `i` is `kernel_nodes[i]`.
     graph: Graph,
-    /// The component's nodes in the graph, in ascending order.
-    originals: Vec<NodeId>,
+    /// The component's nodes in the kernel graph, in ascending order.
+    kernel_nodes: Vec<NodeId>,
 }
 
-/// Returns the connected components of the subgraph of `graph` induced by `nodes`, which
-/// are in ascending order, ordered by their smallest node.
-fn components(graph: &Graph, nodes: &[NodeId]) -> Vec<Component> {
-    let kernel = induced_subgraph(graph, nodes);
-    let Components { count, labels } = campion_graph::components(&kernel);
-    let mut originals = vec![Vec::new(); count as usize];
-    // Each kernel node's id in its component.
-    let positions: Vec<NodeId> = nodes
-        .iter()
+/// Returns the connected components of `graph`, ordered by their smallest node.
+fn components(graph: &Graph) -> Vec<Component> {
+    let Components { count, labels } = campion_graph::components(graph);
+    let mut kernel_nodes = vec![Vec::new(); count as usize];
+    // Each node's id in its component.
+    let positions: Vec<NodeId> = (0..graph.node_count())
+        .map(NodeId::new)
         .zip(&labels)
-        .map(|(&node, &label)| {
-            let members = &mut originals[label as usize];
+        .map(|(node, &label)| {
+            let members = &mut kernel_nodes[label as usize];
             members.push(node);
             NodeId::new(members.len() as u32 - 1)
         })
         .collect();
-    let mut builders: Vec<GraphBuilder> = originals
+    let mut builders: Vec<GraphBuilder> = kernel_nodes
         .iter()
         .map(|members| {
             let mut builder = GraphBuilder::new();
@@ -211,35 +215,19 @@ fn components(graph: &Graph, nodes: &[NodeId]) -> Vec<Component> {
             builder
         })
         .collect();
-    for &[first, second] in kernel.edges() {
+    for &[first, second] in graph.edges() {
         builders[labels[first.index()] as usize]
             .add_edge(positions[first.index()], positions[second.index()])
             .expect("a component has no more edges than its graph");
     }
     builders
         .into_iter()
-        .zip(originals)
-        .map(|(builder, originals)| Component {
+        .zip(kernel_nodes)
+        .map(|(builder, kernel_nodes)| Component {
             graph: builder.build(),
-            originals,
+            kernel_nodes,
         })
         .collect()
-}
-
-/// Returns the subgraph of `graph` induced by the distinct `nodes`, in which node `i` is
-/// `nodes[i]`.
-fn induced_subgraph(graph: &Graph, nodes: &[NodeId]) -> Graph {
-    let mut positions = vec![None; graph.node_count() as usize];
-    for (position, &node) in (0_u32..).zip(nodes) {
-        positions[node.index()] = Some(position);
-    }
-    let (sources, targets): (Vec<u32>, Vec<u32>) = graph
-        .edges()
-        .iter()
-        .filter_map(|&[first, second]| positions[first.index()].zip(positions[second.index()]))
-        .unzip();
-    let node_count = u32::try_from(nodes.len()).expect("distinct nodes number no more than the graph's");
-    Graph::from_edges(node_count, &sources, &targets).expect("an induced subgraph has no more edges than its graph")
 }
 
 /// Returns the complement of `graph`, in which two different nodes are adjacent exactly

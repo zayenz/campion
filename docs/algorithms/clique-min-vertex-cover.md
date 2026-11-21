@@ -15,9 +15,9 @@ inert. A finished solve is `Optimal`.
 ## The algorithm
 
 The nodes outside a maximum independent set are a minimum vertex cover, so the solver runs
-the [maximum independent set solver](clique-max-independent-set.md), with its degree
-rules, Nemhauser-Trotter kernel and maximum clique search on the complement of each
-remaining component, and returns the other nodes. It takes graphs whose kernel components
+the [maximum independent set solver](clique-max-independent-set.md), with its degree,
+folding, domination and twin rules, Nemhauser-Trotter kernel and maximum clique search on
+the complement of each remaining component, and returns the other nodes. It takes graphs whose kernel components
 have at most 2048 nodes, and returns `ComponentTooLarge` otherwise.
 
 ## Limits
@@ -104,7 +104,7 @@ print(result.status, result.nodes)
 ```
 
 ```text
-Status.Optimal [1 3 4]
+Status.Optimal [0 2 3]
 ```
 
 The result, the limits and the errors are those of
@@ -129,7 +129,7 @@ const std::array<uint32_t, 5> targets{1, 2, 3, 4, 0};
 
 auto cycle = graph::Graph::create(5, sources, targets).ok().value();
 auto outcome = clique::min_vertex_cover(*cycle, std::nullopt, std::nullopt).ok().value();
-// outcome->status() is Status::Optimal, and outcome->nodes() holds 1, 3 and 4.
+// outcome->status() is Status::Optimal, and outcome->nodes() holds 0, 2 and 3.
 ```
 
 The outcome, the limits and the errors are those of

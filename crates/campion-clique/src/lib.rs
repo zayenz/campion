@@ -26,8 +26,9 @@
 //! - [`model`] holds the problems, the instance and the checker.
 //! - [`max_clique`] holds the exact maximum clique solver, a branch and bound with greedy
 //!   colouring bounds over bitsets.
-//! - [`kernel`] holds the reductions that fix nodes of a maximum independent set, the
-//!   degree rules and the Nemhauser-Trotter kernel.
+//! - [`kernel`] holds the reductions for maximum independent set, the degree, folding,
+//!   domination and twin rules and the Nemhauser-Trotter kernel, and the lift of a
+//!   solution of the reduced graph back to the input.
 //! - [`independent_set`] holds the exact maximum independent set solver, which reduces the
 //!   graph and solves what remains as maximum clique on the complement.
 //! - [`vertex_cover`] holds the exact minimum vertex cover solver, which returns the nodes

@@ -14,15 +14,21 @@ edges are inert. A finished solve is `Optimal`.
 
 ## The algorithm
 
-1. `kernel::reduce` fixes nodes into the independent set or out of it. The degree rules
-   take nodes of degree 0, nodes of degree 1 and nodes of degree 2 whose neighbours are
-   adjacent. The Nemhauser-Trotter kernel solves the linear relaxation of vertex cover
-   through a maximum matching of the bipartite double cover, and fixes the nodes of value
-   0 and 1. The two alternate until a round of the kernel fixes nothing.
-2. The open nodes that remain split into connected components. An independent set of a
-   graph is a clique of its complement, so the [maximum clique solver](clique-max-clique.md)
-   finds each component's set on the component's complement.
-3. The solution is the fixed independent nodes and each component's clique.
+1. `kernel::reduce` reduces the graph, after Akiba and Iwata. The degree rule takes nodes
+   of degree 0, nodes of degree 1 and nodes of degree 2 whose neighbours are adjacent.
+   Folding replaces a node of degree 2 whose neighbours are not adjacent, and its two
+   neighbours, by one merged node. The domination rule removes a node u whose neighbour v
+   has no neighbour outside u and the neighbours of u. The twin rule takes or folds two
+   nodes of degree 3 with the same neighbours. The Nemhauser-Trotter kernel solves the
+   linear relaxation of vertex cover through a maximum matching of the bipartite double
+   cover, and settles the nodes of value 0 and 1. The local rules run until none applies,
+   then the kernel, until a round of the kernel settles nothing.
+2. The reduced graph splits into connected components. An independent set of a graph is
+   a clique of its complement, so the [maximum clique solver](clique-max-clique.md) finds
+   each component's set on the component's complement.
+3. The solution is the lift of the components' cliques: the reductions' steps, replayed
+   backwards, turn an independent set of the reduced graph into one of the input, larger
+   by the number of nodes the reductions settled.
 
 The complement of a sparse component is dense, so each component may have at most
 `independent_set::MAX_COMPONENT_NODES`, 2048, nodes. A larger one is the error
@@ -37,8 +43,9 @@ Before each component the solver stops if the budget is spent, and otherwise sea
 component with what is left. `statistics.nodes` counts the search nodes of all components.
 
 A stopped solve keeps what it has: a stopped component contributes the best clique of its
-search, and a component not yet searched contributes no nodes. The fixed nodes are an
-independent set, so a stopped solve is `Feasible` with no bound, never `Unknown`. The solve
+search, and a component not yet searched contributes no nodes. The lift turns any
+independent set of the reduced graph into one of the input, so a stopped solve is
+`Feasible` with no bound, never `Unknown`. The solve
 is deterministic, so a node limit stops it at the same point on every run, and a graph that
 the kernel decides completely is optimal under any limit.
 
@@ -92,7 +99,7 @@ use campion_clique::{Instance, Problem};
 use campion_core::{Limits, Outcome, SolutionChecker};
 use campion_graph::Graph;
 
-// A cycle 0 to 4, which the kernel leaves open.
+// A cycle 0 to 4.
 let graph = Graph::from_edges(5, &[0, 1, 2, 3, 4], &[1, 2, 3, 4, 0])?;
 let report = solve(&graph, Limits::default())?;
 
@@ -109,7 +116,7 @@ instance of the Rust example:
 ```python
 from campion import clique, graph
 
-# A cycle 0 to 4, which the kernel leaves open.
+# A cycle 0 to 4.
 cycle = graph.Graph(5, [0, 1, 2, 3, 4], [1, 2, 3, 4, 0])
 
 result = clique.max_independent_set(cycle)
@@ -117,7 +124,7 @@ print(result.status, result.nodes)
 ```
 
 ```text
-Status.Optimal [0 2]
+Status.Optimal [1 4]
 ```
 
 The result, the keyword arguments `time_limit` and `node_limit` and their errors are those
@@ -137,13 +144,13 @@ is the instance of the Rust example:
 namespace clique = campion::clique;
 namespace graph = campion::graph;
 
-// A cycle 0 to 4, which the kernel leaves open.
+// A cycle 0 to 4.
 const std::array<uint32_t, 5> sources{0, 1, 2, 3, 4};
 const std::array<uint32_t, 5> targets{1, 2, 3, 4, 0};
 
 auto cycle = graph::Graph::create(5, sources, targets).ok().value();
 auto outcome = clique::max_independent_set(*cycle, std::nullopt, std::nullopt).ok().value();
-// outcome->status() is Status::Optimal, and outcome->nodes() holds 0 and 2.
+// outcome->status() is Status::Optimal, and outcome->nodes() holds 1 and 4.
 ```
 
 The outcome, the time and node limits and their errors are those of

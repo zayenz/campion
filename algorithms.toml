@@ -327,7 +327,7 @@ id = "clique.max_independent_set"
 family = "clique"
 module = "campion_clique::independent_set"
 maturity = "preview"
-source = "Degree reductions and the Nemhauser-Trotter kernel, from Nemhauser and Trotter, Vertex packings: structural properties and algorithms, 1975, then clique.max_clique on the complement of each remaining component"
+source = "Degree, degree-2 folding, domination and twin reductions from Akiba and Iwata, Branch-and-reduce exponential/FPT algorithms in practice: a case study of vertex cover, 2016, and the Nemhauser-Trotter kernel, from Nemhauser and Trotter, Vertex packings: structural properties and algorithms, 1975, then clique.max_clique on the complement of each remaining component"
 
 [[algorithm]]
 id = "clique.min_vertex_cover"

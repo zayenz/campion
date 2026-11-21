@@ -51,13 +51,14 @@ def max_clique(graph: Graph, *, time_limit: float | None = None, node_limit: int
 
 
 def max_independent_set(graph: Graph, *, time_limit: float | None = None, node_limit: int | None = None) -> Result:
-    """Returns a maximum independent set of `graph`, from preview degree rules
-    and the Nemhauser-Trotter kernel, followed by maximum clique on the
-    complement of each remaining component.
+    """Returns a maximum independent set of `graph`, from preview degree,
+    degree-2 folding, domination and twin reductions and the Nemhauser-Trotter
+    kernel, followed by maximum clique on the complement of each remaining
+    component.
 
     The limits cover the whole solve, and `statistics.nodes` counts the search
-    nodes of every component. A stopped solve keeps the fixed nodes and the best
-    clique of each component searched so far.
+    nodes of every component. A stopped solve keeps the reductions' nodes and
+    the best clique of each component searched so far.
 
     Raises `ValueError` if a component of the kernel has more than 2048 nodes,
     and for a `time_limit` or `node_limit` as `max_clique` does.

@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-012"
 key = "vertex-cover-reductions"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -21,11 +21,22 @@ The kernel for independent set and vertex cover applies degree-2 folding, domina
 
 ## Done when
 
-- [ ] The task result records, before and after, how many public PACE 2019 instances reduce to components within the size limit.
-- [ ] Each new rule preserves the optimum against the brute-force oracle on small generated graphs, and the lifted cover checks against the input graph.
-- [ ] Independent set and vertex cover still refuse proof requests with their typed error, as the brief states.
-- [ ] If rules were added, the brief's scope line names them.
+- [x] The task result records, before and after, how many public PACE 2019 instances reduce to components within the size limit.
+- [x] Each new rule preserves the optimum against the brute-force oracle on small generated graphs, and the lifted cover checks against the input graph.
+- [x] Independent set and vertex cover still refuse proof requests with their typed error, as the brief states.
+- [x] If rules were added, the brief's scope line names them.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+The independent set and vertex cover kernel now applies degree-2 folding, domination and twin reductions (fold and take) alongside degree 0 and 1, triangle and Nemhauser-Trotter rules, and lifts the kernel solution back to the input. Kernel replaces the public Reduction, reduce_degrees and nemhauser_trotter API. PACE 2019 vc-exact public instances (100) whose kernel components fit the 2048-node limit: 97 before (vc-exact_175, _179 and _189 too large at 4000, 7405 and 2784 nodes), 99 after (only vc-exact_175 remains, at 4000 nodes). The brief's scope line names the new rules.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, clustering feature, rustdoc)
+- Each rule alone and all together match the brute-force oracle on generated G(n,p) graphs; lifted sets check as independent sets and their complements as vertex covers of the input
+- Independent set and vertex cover still refuse proof requests with their typed error
+- PACE 2019 vc-exact public set measured with the CLI before and after: 97/100 and 99/100 fit

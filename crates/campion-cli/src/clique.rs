@@ -40,9 +40,9 @@ pub(crate) struct CliqueSolveArgs {
 
     /// The algorithm to run. Brute force tries every set of nodes, so it takes graphs of
     /// at most 32 nodes. Branch and bound solves max-clique directly. For the other two
-    /// problems it first reduces the graph with degree rules and the Nemhauser-Trotter
-    /// kernel, then solves each remaining component, of at most 2048 nodes, as max-clique
-    /// on its complement
+    /// problems it first reduces the graph with degree, degree-2 folding, domination and
+    /// twin rules and the Nemhauser-Trotter kernel, then solves each remaining component,
+    /// of at most 2048 nodes, as max-clique on its complement
     #[arg(long, value_enum, default_value_t = CliqueAlgorithm::BruteForce)]
     algorithm: CliqueAlgorithm,
 

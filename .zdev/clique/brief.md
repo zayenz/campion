@@ -20,8 +20,9 @@ Observable success:
   and vertex cover refuse proof requests with a typed error (decided
   2026-11-11).
 - Maximum independent set and minimum vertex cover are solved through the same
-  engine on the complement, after the Nemhauser-Trotter LP kernel (via bipartite
-  matching) and simple degree reductions.
+  engine on the complement, after a kernel of degree 0 and 1, triangle,
+  degree-2 folding, domination and twin reductions and the Nemhauser-Trotter
+  LP kernel (via bipartite matching), whose solution is lifted to the input.
 - Every result agrees with a brute-force oracle on small graphs, and with known
   optima on DIMACS clique and PACE 2019 vertex cover instances. The solvers are
   preview algorithms with a command, manifests, documentation pages and Python
