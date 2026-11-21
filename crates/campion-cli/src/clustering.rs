@@ -37,9 +37,15 @@ pub(crate) fn run(command: Command) -> ExitCode {
 
 #[derive(Args)]
 pub(crate) struct KMeansArgs {
-    /// The points file, one point per line with its coordinates separated by spaces or
-    /// tabs, which may be compressed as `.gz`, `.xz` or `.zst`
+    /// The points file: `.fvecs`, `.bvecs` or `.fbin` vectors, read as `f32` points, or
+    /// for any other extension one point per line with its coordinates separated by
+    /// spaces or tabs, read as `f64` points. It may be compressed as `.gz`, `.xz` or
+    /// `.zst`
     instance: PathBuf,
+
+    /// Read only the first COUNT points of the file
+    #[arg(long, value_name = "COUNT")]
+    rows: Option<NonZeroUsize>,
 
     /// The number of clusters
     #[arg(short = 'k', long)]
@@ -131,6 +137,7 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
         ..Limits::default()
     };
     let clusters = args.clusters.get();
+    let rows = args.rows;
     if args.batch_size.is_some() && !takes_batch_size(args.algorithm) {
         Cli::command()
             .error(ErrorKind::ArgumentConflict, BATCH_SIZE_CONFLICT)
@@ -145,26 +152,60 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
         max_iterations: args.max_iterations.or(defaults.max_iterations),
     };
     match args.algorithm {
-        KMeansAlgorithm::Lloyd => solve_with_limits(&Lloyd { clusters, options }, &args.instance, limits, args.json),
-        KMeansAlgorithm::Hamerly => {
-            solve_with_limits(&Hamerly { clusters, options }, &args.instance, limits, args.json)
-        }
+        KMeansAlgorithm::Lloyd => solve_with_limits(
+            &Lloyd {
+                clusters,
+                rows,
+                options,
+            },
+            &args.instance,
+            limits,
+            args.json,
+        ),
+        KMeansAlgorithm::Hamerly => solve_with_limits(
+            &Hamerly {
+                clusters,
+                rows,
+                options,
+            },
+            &args.instance,
+            limits,
+            args.json,
+        ),
         KMeansAlgorithm::MiniBatch => {
             let options = minibatch_options(args);
-            solve_with_limits(&MiniBatch { clusters, options }, &args.instance, limits, args.json)
+            solve_with_limits(
+                &MiniBatch {
+                    clusters,
+                    rows,
+                    options,
+                },
+                &args.instance,
+                limits,
+                args.json,
+            )
         }
         KMeansAlgorithm::KMeans1d => {
             refuse_iteration_options(args);
-            solve_with_limits(&KMeans1d { clusters }, &args.instance, limits, args.json)
+            solve_with_limits(&KMeans1d { clusters, rows }, &args.instance, limits, args.json)
         }
         KMeansAlgorithm::BruteForce => {
             refuse_iteration_options(args);
-            solve_with_limits(&BruteForce { clusters }, &args.instance, limits, args.json)
+            solve_with_limits(&BruteForce { clusters, rows }, &args.instance, limits, args.json)
         }
         #[cfg(feature = "clustering-experimental")]
         KMeansAlgorithm::EMeans => {
             let options = e_means_options(args);
-            solve_with_limits(&EMeans { clusters, options }, &args.instance, limits, args.json)
+            solve_with_limits(
+                &EMeans {
+                    clusters,
+                    rows,
+                    options,
+                },
+                &args.instance,
+                limits,
+                args.json,
+            )
         }
     }
 }

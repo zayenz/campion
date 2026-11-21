@@ -125,11 +125,11 @@ gives the trained centroids, here not the clusters' means, and the last two line
 work of training and of the final pass. `--batch-size` with another algorithm is a usage
 error, with exit code 2.
 
-With `--json`, the record's solver configuration holds the clusters, the seeding, the
-`batch_size` and the `max_iterations`, and the record's seed is the seed. The
-certificate holds the `labels` and the `centroids`, as for Lloyd, and `training`, with
-`batches` and `rows`, and `final_pass`, with `rows`. The statistics count the training
-batches as nodes.
+With `--json`, the record's solver configuration holds the clusters, the rows, the
+seeding, the `batch_size` and the `max_iterations`, and the record's seed is the seed.
+The certificate holds the `labels` and the `centroids`, as for Lloyd, and `training`,
+with `batches` and `rows`, and `final_pass`, with `rows`. The statistics count the
+training batches as nodes.
 
 ## Rust
 

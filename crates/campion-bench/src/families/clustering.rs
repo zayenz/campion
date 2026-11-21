@@ -84,7 +84,7 @@ mod tests {
 
     use campion_clustering::brute_force::MAX_POINTS;
     use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
-    use campion_clustering::runner::KMeansCertificate;
+    use campion_clustering::runner::{KMeansCertificate, PointSet};
     use campion_core::Limits;
     use campion_core::{SolutionChecker, Status};
     use campion_runner::{Adapter, CostValue, run};
@@ -104,7 +104,7 @@ mod tests {
     fn the_hamerly_manifest_holds_checked_results() {
         let lloyd_agrees = |entry: &Entry, points: &Points<f64>, cost: f64| {
             let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
-            let report = lloyd.solve(points, Limits::default()).unwrap();
+            let report = lloyd.solve(&PointSet::F64(points.clone()), Limits::default()).unwrap();
             assert_eq!(report.outcome.solution().unwrap().cost(), cost, "{}", entry.name);
         };
         assert_clustering_manifest_holds("clustering-hamerly", crate::hamerly_adapter, lloyd_agrees);
@@ -125,7 +125,7 @@ mod tests {
     fn the_kmeans_brute_force_manifest_holds_checked_results() {
         let lloyd_is_never_below = |entry: &Entry, points: &Points<f64>, optimum: f64| {
             let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
-            let report = lloyd.solve(points, Limits::default()).unwrap();
+            let report = lloyd.solve(&PointSet::F64(points.clone()), Limits::default()).unwrap();
             let cost = report.outcome.solution().unwrap().cost();
             // Both costs come from the same SSE computation, so they compare exactly.
             assert!(cost >= optimum, "{}: Lloyd's {cost} is below {optimum}", entry.name);
@@ -143,7 +143,7 @@ mod tests {
         let oracle_agrees = |entry: &Entry, points: &Points<f64>, optimum: f64| {
             if points.view().point_count() > MAX_POINTS {
                 let lloyd = crate::lloyd_adapter(&entry.options).unwrap();
-                let report = lloyd.solve(points, Limits::default()).unwrap();
+                let report = lloyd.solve(&PointSet::F64(points.clone()), Limits::default()).unwrap();
                 let cost = report.outcome.solution().unwrap().cost();
                 // The checker's rounding may rank two optimal partitions apart.
                 let slack = 1e-9 * optimum;
@@ -155,7 +155,7 @@ mod tests {
                 return;
             }
             let oracle = crate::kmeans_brute_force_adapter(&entry.options).unwrap();
-            let report = oracle.solve(points, Limits::default()).unwrap();
+            let report = oracle.solve(&PointSet::F64(points.clone()), Limits::default()).unwrap();
             assert_eq!(report.outcome.status(), Status::Optimal, "{}", entry.name);
             // Both costs come from the same SSE computation, and the oracle tries the
             // DP's partition among all others.

@@ -7,7 +7,8 @@
 //! use campion_clustering::runner::Lloyd;
 //! use campion_core::Limits;
 //!
-//! let adapter = Lloyd { clusters: 15, options: lloyd::Options { seed: 1, ..lloyd::Options::default() } };
+//! let options = lloyd::Options { seed: 1, ..lloyd::Options::default() };
+//! let adapter = Lloyd { clusters: 15, options, rows: None };
 //! let record = campion_runner::run(&adapter, Path::new("s1.points"), Limits::default())?;
 //! println!("{:?}", record.status);
 //! # Ok::<(), campion_runner::RunError>(())
@@ -15,10 +16,17 @@
 //!
 //! [`Lloyd`] runs [`lloyd::solve`], [`Hamerly`] runs [`hamerly::solve`], [`MiniBatch`]
 //! runs [`minibatch::solve`], [`KMeans1d`] runs [`kmeans_1d::solve`] and [`BruteForce`]
-//! runs the oracle, [`brute_force::solve`]. Each reads a [points file](crate::formats),
-//! whatever the file's extension, as `f64` points; instances use `.points`. The number
-//! of clusters is not part of the file, so each adapter holds it, and the record's
-//! solver configuration shows it as `clusters`. The configurations of Lloyd and Hamerly
+//! runs the oracle, [`brute_force::solve`].
+//!
+//! Each reads a [file](crate::formats) by its extension into a [`PointSet`]: `.fvecs`,
+//! `.bvecs` and `.fbin` as `f32` points, and any other extension as a points file of
+//! `f64` points; instances use `.points`. An adapter's `rows`, if set, keeps only the
+//! first that many points, so a benchmark can use a subset of a large file, and a file
+//! with fewer points is a failed read with [`TooFewRows`].
+//!
+//! The number of clusters is not part of the file, so each adapter holds it, and the
+//! record's solver configuration shows it as `clusters`, and the rows as `rows`, or
+//! `all` without a limit. The configurations of Lloyd and Hamerly
 //! also hold their `seeding`, by its [name](crate::kmeans::seeding), and their
 //! `max_iterations`, or `none` for no cap, and the record's seed is their seed.
 //! Mini-batch's configuration holds its `seeding`, `batch_size` and `max_iterations`,
@@ -39,7 +47,11 @@
 //! more than one dimension for the exact one-dimensional solver, or arithmetic out of
 //! range is an error, which the runner reports as a failed solve.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::num::NonZeroUsize;
 
 use campion_core::{Limits, Outcome, Report, Solution};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
@@ -50,7 +62,7 @@ use crate::experimental::e_means;
 use crate::formats;
 use crate::kmeans::{Clustering, FinalPass, Instance};
 use crate::minibatch::Training;
-use crate::points::Points;
+use crate::points::{Coordinate, Points, PointsView};
 use crate::{brute_force, hamerly, kmeans_1d, lloyd, minibatch};
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -65,6 +77,99 @@ pub const SOLVER_IDS: &[&str] = &[
     "clustering.brute_force",
 ];
 
+/// The points that an adapter reads, with the coordinate type of their file's format.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PointSet {
+    /// Points from a text points file.
+    F64(Points<f64>),
+    /// Points from an `.fvecs`, `.bvecs` or `.fbin` file.
+    F32(Points<f32>),
+}
+
+impl PointSet {
+    /// Runs `solver` on these points, whatever their coordinate type.
+    fn solve_with<S: PointsSolver>(
+        &self,
+        solver: &S,
+        limits: Limits,
+    ) -> Result<Report<f64, S::Certificate>, FamilyError> {
+        match self {
+            Self::F64(points) => solver.solve_points(points.view(), limits),
+            Self::F32(points) => solver.solve_points(points.view(), limits),
+        }
+    }
+}
+
+/// A file holds `available` points, fewer than the `requested` rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TooFewRows {
+    /// The rows that the adapter asked for.
+    pub requested: usize,
+    /// The points in the file.
+    pub available: usize,
+}
+
+impl Display for TooFewRows {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the file holds {} points, fewer than the {} rows asked for",
+            self.available, self.requested
+        )
+    }
+}
+
+impl Error for TooFewRows {}
+
+/// Reads `bytes`, whose extension is `format`, as the [module documentation](self)
+/// describes, and keeps the first `rows` points.
+fn read_point_set(format: &str, bytes: &[u8], rows: Option<NonZeroUsize>) -> Result<PointSet, FamilyError> {
+    Ok(match format {
+        "fvecs" => PointSet::F32(first_rows(formats::read_fvecs(bytes, rows)?, rows)?),
+        "bvecs" => PointSet::F32(first_rows(formats::read_bvecs(bytes, rows)?, rows)?),
+        "fbin" => PointSet::F32(first_rows(formats::read_fbin(bytes, rows)?, rows)?),
+        _ => PointSet::F64(first_rows(formats::read_points(bytes)?, rows)?),
+    })
+}
+
+/// Returns the first `rows` of `points`, or all of them without `rows`.
+fn first_rows<T: Coordinate>(points: Points<T>, rows: Option<NonZeroUsize>) -> Result<Points<T>, TooFewRows> {
+    let view = points.view();
+    let Some(requested) = rows.map(NonZeroUsize::get) else {
+        return Ok(points);
+    };
+    match requested.cmp(&view.point_count()) {
+        Ordering::Greater => Err(TooFewRows {
+            requested,
+            available: view.point_count(),
+        }),
+        Ordering::Equal => Ok(points),
+        Ordering::Less => {
+            let kept = view.coordinates()[..requested * view.dimension()].to_vec();
+            Ok(Points::new(kept, requested, view.dimension()).expect("the first rows of valid points are valid"))
+        }
+    }
+}
+
+/// Returns the `rows` setting of a solver configuration: the limit, or `all`.
+fn rows_setting(rows: Option<NonZeroUsize>) -> (String, String) {
+    let value = rows.map_or_else(|| "all".to_owned(), |rows| rows.to_string());
+    ("rows".to_owned(), value)
+}
+
+/// A k-means solver that runs on points of either coordinate type.
+trait PointsSolver {
+    /// What the record keeps of a solution.
+    type Certificate;
+
+    /// Solves k-means on `points` within `limits`.
+    fn solve_points<T: Coordinate>(
+        &self,
+        points: PointsView<'_, T>,
+        limits: Limits,
+    ) -> Result<Report<f64, Self::Certificate>, FamilyError>;
+}
+
 /// A k-means result as a run record holds it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct KMeansCertificate {
@@ -77,13 +182,13 @@ pub struct KMeansCertificate {
 impl KMeansCertificate {
     /// Splits the flat centroids of `clustering`, of points in `dimension` dimensions,
     /// into one row per cluster.
-    fn new(clustering: &Clustering<f64>, dimension: usize) -> Self {
+    fn new<T: Coordinate>(clustering: &Clustering<T>, dimension: usize) -> Self {
         Self {
             labels: clustering.labels.clone(),
             centroids: clustering
                 .centroids
                 .chunks_exact(dimension)
-                .map(<[f64]>::to_vec)
+                .map(|centroid| centroid.iter().map(|&coordinate| coordinate.to_f64()).collect())
                 .collect(),
         }
     }
@@ -94,31 +199,45 @@ impl KMeansCertificate {
 pub struct Lloyd {
     /// The number of clusters, k.
     pub clusters: usize,
+    /// The points to read from the start of the file, or `None` for all of them.
+    pub rows: Option<NonZeroUsize>,
     /// The seeding, seed and iteration cap.
     pub options: lloyd::Options,
 }
 
 impl Adapter for Lloyd {
-    type Instance = Points<f64>;
+    type Instance = PointSet;
     type Cost = f64;
     type Assignment = KMeansCertificate;
 
     fn solver(&self) -> SolverInfo {
-        iterative_solver("clustering.lloyd", self.clusters, self.options)
+        iterative_solver("clustering.lloyd", self.clusters, self.rows, self.options)
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
-        Ok(formats::read_points(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<PointSet, FamilyError> {
+        read_point_set(format, bytes, self.rows)
     }
 
-    fn digits(&self, _points: &Points<f64>) -> u32 {
+    fn digits(&self, _points: &PointSet) -> u32 {
         0
     }
 
-    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
-        let instance = Instance::new(points.view(), self.clusters)?;
+    fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        points.solve_with(self, limits)
+    }
+}
+
+impl PointsSolver for Lloyd {
+    type Certificate = KMeansCertificate;
+
+    fn solve_points<T: Coordinate>(
+        &self,
+        points: PointsView<'_, T>,
+        limits: Limits,
+    ) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        let instance = Instance::new(points, self.clusters)?;
         let report = lloyd::solve(&instance, self.options, limits)?;
-        let dimension = points.view().dimension();
+        let dimension = points.dimension();
         Ok(with_certificate(report, |clustering| {
             KMeansCertificate::new(clustering, dimension)
         }))
@@ -130,31 +249,45 @@ impl Adapter for Lloyd {
 pub struct Hamerly {
     /// The number of clusters, k.
     pub clusters: usize,
+    /// The points to read from the start of the file, or `None` for all of them.
+    pub rows: Option<NonZeroUsize>,
     /// The seeding, seed and iteration cap.
     pub options: hamerly::Options,
 }
 
 impl Adapter for Hamerly {
-    type Instance = Points<f64>;
+    type Instance = PointSet;
     type Cost = f64;
     type Assignment = KMeansCertificate;
 
     fn solver(&self) -> SolverInfo {
-        iterative_solver("clustering.hamerly", self.clusters, self.options)
+        iterative_solver("clustering.hamerly", self.clusters, self.rows, self.options)
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
-        Ok(formats::read_points(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<PointSet, FamilyError> {
+        read_point_set(format, bytes, self.rows)
     }
 
-    fn digits(&self, _points: &Points<f64>) -> u32 {
+    fn digits(&self, _points: &PointSet) -> u32 {
         0
     }
 
-    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
-        let instance = Instance::new(points.view(), self.clusters)?;
+    fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        points.solve_with(self, limits)
+    }
+}
+
+impl PointsSolver for Hamerly {
+    type Certificate = KMeansCertificate;
+
+    fn solve_points<T: Coordinate>(
+        &self,
+        points: PointsView<'_, T>,
+        limits: Limits,
+    ) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        let instance = Instance::new(points, self.clusters)?;
         let report = hamerly::solve(&instance, self.options, limits)?;
-        let dimension = points.view().dimension();
+        let dimension = points.dimension();
         Ok(with_certificate(report, |clustering| {
             KMeansCertificate::new(clustering, dimension)
         }))
@@ -187,12 +320,14 @@ impl From<MiniBatchCertificate> for KMeansCertificate {
 pub struct MiniBatch {
     /// The number of clusters, k.
     pub clusters: usize,
+    /// The points to read from the start of the file, or `None` for all of them.
+    pub rows: Option<NonZeroUsize>,
     /// The seeding, seed, batch size and batch cap.
     pub options: minibatch::Options,
 }
 
 impl Adapter for MiniBatch {
-    type Instance = Points<f64>;
+    type Instance = PointSet;
     type Cost = f64;
     type Assignment = MiniBatchCertificate;
 
@@ -201,6 +336,7 @@ impl Adapter for MiniBatch {
             id: "clustering.minibatch".to_owned(),
             configuration: BTreeMap::from([
                 ("clusters".to_owned(), self.clusters.to_string()),
+                rows_setting(self.rows),
                 ("seeding".to_owned(), self.options.seeding.to_string()),
                 ("batch_size".to_owned(), self.options.batch_size.to_string()),
                 ("max_iterations".to_owned(), self.options.max_iterations.to_string()),
@@ -209,18 +345,30 @@ impl Adapter for MiniBatch {
         }
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
-        Ok(formats::read_points(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<PointSet, FamilyError> {
+        read_point_set(format, bytes, self.rows)
     }
 
-    fn digits(&self, _points: &Points<f64>) -> u32 {
+    fn digits(&self, _points: &PointSet) -> u32 {
         0
     }
 
-    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, MiniBatchCertificate>, FamilyError> {
-        let instance = Instance::new(points.view(), self.clusters)?;
+    fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, MiniBatchCertificate>, FamilyError> {
+        points.solve_with(self, limits)
+    }
+}
+
+impl PointsSolver for MiniBatch {
+    type Certificate = MiniBatchCertificate;
+
+    fn solve_points<T: Coordinate>(
+        &self,
+        points: PointsView<'_, T>,
+        limits: Limits,
+    ) -> Result<Report<f64, MiniBatchCertificate>, FamilyError> {
+        let instance = Instance::new(points, self.clusters)?;
         let run = minibatch::solve(&instance, self.options, limits)?;
-        let dimension = points.view().dimension();
+        let dimension = points.dimension();
         Ok(with_certificate(run.report, |clustering| MiniBatchCertificate {
             clustering: KMeansCertificate::new(clustering, dimension),
             training: run.training,
@@ -261,13 +409,15 @@ impl From<EMeansCertificate> for KMeansCertificate {
 pub struct EMeans {
     /// The number of clusters, k.
     pub clusters: usize,
+    /// The points to read from the start of the file, or `None` for all of them.
+    pub rows: Option<NonZeroUsize>,
     /// The seeding, seed, epoch budget, and batch size and peak step if explicit.
     pub options: e_means::Options,
 }
 
 #[cfg(feature = "experimental")]
 impl Adapter for EMeans {
-    type Instance = Points<f64>;
+    type Instance = PointSet;
     type Cost = f64;
     type Assignment = EMeansCertificate;
 
@@ -278,6 +428,7 @@ impl Adapter for EMeans {
             id: "clustering.e_means".to_owned(),
             configuration: BTreeMap::from([
                 ("clusters".to_owned(), self.clusters.to_string()),
+                rows_setting(self.rows),
                 ("seeding".to_owned(), options.seeding.to_string()),
                 ("epochs".to_owned(), options.epochs.get().to_string()),
                 (
@@ -293,18 +444,31 @@ impl Adapter for EMeans {
         }
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
-        Ok(formats::read_points(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<PointSet, FamilyError> {
+        read_point_set(format, bytes, self.rows)
     }
 
-    fn digits(&self, _points: &Points<f64>) -> u32 {
+    fn digits(&self, _points: &PointSet) -> u32 {
         0
     }
 
-    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, EMeansCertificate>, FamilyError> {
-        let instance = Instance::new(points.view(), self.clusters)?;
+    fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, EMeansCertificate>, FamilyError> {
+        points.solve_with(self, limits)
+    }
+}
+
+#[cfg(feature = "experimental")]
+impl PointsSolver for EMeans {
+    type Certificate = EMeansCertificate;
+
+    fn solve_points<T: Coordinate>(
+        &self,
+        points: PointsView<'_, T>,
+        limits: Limits,
+    ) -> Result<Report<f64, EMeansCertificate>, FamilyError> {
+        let instance = Instance::new(points, self.clusters)?;
         let run = e_means::solve(&instance, self.options, limits)?;
-        let dimension = points.view().dimension();
+        let dimension = points.dimension();
         Ok(with_certificate(run.report, |clustering| EMeansCertificate {
             clustering: KMeansCertificate::new(clustering, dimension),
             schedule: run.schedule,
@@ -314,9 +478,9 @@ impl Adapter for EMeans {
     }
 }
 
-/// Describes the solver `id`, which iterates as Lloyd does, for `clusters` clusters
-/// and `options`.
-fn iterative_solver(id: &str, clusters: usize, options: lloyd::Options) -> SolverInfo {
+/// Describes the solver `id`, which iterates as Lloyd does, for `clusters` clusters,
+/// `rows` and `options`.
+fn iterative_solver(id: &str, clusters: usize, rows: Option<NonZeroUsize>, options: lloyd::Options) -> SolverInfo {
     let max_iterations = match options.max_iterations {
         Some(cap) => cap.to_string(),
         None => "none".to_owned(),
@@ -325,6 +489,7 @@ fn iterative_solver(id: &str, clusters: usize, options: lloyd::Options) -> Solve
         id: id.to_owned(),
         configuration: BTreeMap::from([
             ("clusters".to_owned(), clusters.to_string()),
+            rows_setting(rows),
             ("seeding".to_owned(), options.seeding.to_string()),
             ("max_iterations".to_owned(), max_iterations),
         ]),
@@ -337,33 +502,50 @@ fn iterative_solver(id: &str, clusters: usize, options: lloyd::Options) -> Solve
 pub struct KMeans1d {
     /// The number of clusters, k.
     pub clusters: usize,
+    /// The points to read from the start of the file, or `None` for all of them.
+    pub rows: Option<NonZeroUsize>,
 }
 
 impl Adapter for KMeans1d {
-    type Instance = Points<f64>;
+    type Instance = PointSet;
     type Cost = f64;
     type Assignment = KMeansCertificate;
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
             id: "clustering.kmeans_1d".to_owned(),
-            configuration: BTreeMap::from([("clusters".to_owned(), self.clusters.to_string())]),
+            configuration: BTreeMap::from([
+                ("clusters".to_owned(), self.clusters.to_string()),
+                rows_setting(self.rows),
+            ]),
             seed: None,
         }
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
-        Ok(formats::read_points(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<PointSet, FamilyError> {
+        read_point_set(format, bytes, self.rows)
     }
 
-    fn digits(&self, _points: &Points<f64>) -> u32 {
+    fn digits(&self, _points: &PointSet) -> u32 {
         0
     }
 
-    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
-        let instance = Instance::new(points.view(), self.clusters)?;
+    fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        points.solve_with(self, limits)
+    }
+}
+
+impl PointsSolver for KMeans1d {
+    type Certificate = KMeansCertificate;
+
+    fn solve_points<T: Coordinate>(
+        &self,
+        points: PointsView<'_, T>,
+        limits: Limits,
+    ) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        let instance = Instance::new(points, self.clusters)?;
         let report = kmeans_1d::solve(&instance, limits)?;
-        let dimension = points.view().dimension();
+        let dimension = points.dimension();
         Ok(with_certificate(report, |clustering| {
             KMeansCertificate::new(clustering, dimension)
         }))
@@ -375,33 +557,50 @@ impl Adapter for KMeans1d {
 pub struct BruteForce {
     /// The number of clusters, k.
     pub clusters: usize,
+    /// The points to read from the start of the file, or `None` for all of them.
+    pub rows: Option<NonZeroUsize>,
 }
 
 impl Adapter for BruteForce {
-    type Instance = Points<f64>;
+    type Instance = PointSet;
     type Cost = f64;
     type Assignment = KMeansCertificate;
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
             id: "clustering.brute_force".to_owned(),
-            configuration: BTreeMap::from([("clusters".to_owned(), self.clusters.to_string())]),
+            configuration: BTreeMap::from([
+                ("clusters".to_owned(), self.clusters.to_string()),
+                rows_setting(self.rows),
+            ]),
             seed: None,
         }
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Points<f64>, FamilyError> {
-        Ok(formats::read_points(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<PointSet, FamilyError> {
+        read_point_set(format, bytes, self.rows)
     }
 
-    fn digits(&self, _points: &Points<f64>) -> u32 {
+    fn digits(&self, _points: &PointSet) -> u32 {
         0
     }
 
-    fn solve(&self, points: &Points<f64>, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
-        let instance = Instance::new(points.view(), self.clusters)?;
+    fn solve(&self, points: &PointSet, limits: Limits) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        points.solve_with(self, limits)
+    }
+}
+
+impl PointsSolver for BruteForce {
+    type Certificate = KMeansCertificate;
+
+    fn solve_points<T: Coordinate>(
+        &self,
+        points: PointsView<'_, T>,
+        limits: Limits,
+    ) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
+        let instance = Instance::new(points, self.clusters)?;
         let report = brute_force::solve(&instance, limits)?;
-        let dimension = points.view().dimension();
+        let dimension = points.dimension();
         Ok(with_certificate(report, |clustering| {
             KMeansCertificate::new(clustering, dimension)
         }))
@@ -410,11 +609,8 @@ impl Adapter for BruteForce {
 
 /// Replaces the clustering of the report's solution by the certificate that `certify`
 /// makes of it.
-fn with_certificate<C>(
-    report: Report<f64, Clustering<f64>>,
-    certify: impl Fn(&Clustering<f64>) -> C,
-) -> Report<f64, C> {
-    let certified = |solution: Solution<f64, Clustering<f64>>| {
+fn with_certificate<T, C>(report: Report<f64, Clustering<T>>, certify: impl Fn(&Clustering<T>) -> C) -> Report<f64, C> {
+    let certified = |solution: Solution<f64, Clustering<T>>| {
         let certificate = certify(solution.assignment());
         Solution::new(certificate, solution.cost()).expect("the cost was already finite")
     };

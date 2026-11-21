@@ -17,6 +17,11 @@ fn two_pairs() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-clustering/tests/fixtures/two-pairs.points")
 }
 
+/// The same points as an `.fvecs` file of `f32` vectors.
+fn two_pairs_fvecs() -> PathBuf {
+    two_pairs().with_extension("fvecs")
+}
+
 fn kmeans(instance: &Path, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_campion"))
         .args(["clustering", "kmeans"])
@@ -50,7 +55,7 @@ fn the_json_record_holds_labels_that_pass_the_checker() {
     assert_eq!(record["solver"]["id"], "clustering.lloyd");
     assert_eq!(
         record["solver"]["configuration"],
-        json!({ "clusters": "2", "seeding": "greedy-k-means++", "max_iterations": "300" })
+        json!({ "clusters": "2", "rows": "all", "seeding": "greedy-k-means++", "max_iterations": "300" })
     );
     assert_eq!(record["solver"]["seed"], 1);
     assert_eq!(record["status"], "feasible");
@@ -68,6 +73,24 @@ fn the_json_record_holds_labels_that_pass_the_checker() {
         centroids: vec![0.0; 4],
     };
     assert_eq!(instance.recompute_cost(&clustering), Ok(1.0));
+}
+
+#[test]
+fn kmeans_reads_fvecs_files_and_their_first_rows() {
+    let output = kmeans(&two_pairs_fvecs(), &["-k", "2", "--seed", "1"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 1\nlabels: 0 0 1 1\ncentroids: 0 0.5; 10 10.5\n"
+    );
+
+    let output = kmeans(&two_pairs_fvecs(), &["-k", "2", "--rows", "3", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["configuration"]["rows"], "3");
+    assert_eq!(record["solution"]["certificate"]["labels"], json!([0, 0, 1]));
 }
 
 #[test]
@@ -227,7 +250,14 @@ mod e_means {
         assert_eq!(record["solver"]["id"], "clustering.e_means");
         assert_eq!(
             record["solver"]["configuration"],
-            json!({ "clusters": "2", "seeding": "uniform", "epochs": "3", "batch_size": "2", "peak_step": "0.5" })
+            json!({
+                "clusters": "2",
+                "rows": "all",
+                "seeding": "uniform",
+                "epochs": "3",
+                "batch_size": "2",
+                "peak_step": "0.5"
+            })
         );
         assert_eq!(record["solver"]["seed"], 4);
         assert_eq!(record["statistics"]["nodes"], 6);

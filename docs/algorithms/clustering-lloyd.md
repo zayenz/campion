@@ -81,8 +81,11 @@ centroids: 0 0.5; 10 10.5
 
 `campion clustering kmeans` reads a points file, which `campion_clustering::formats`
 describes: one point per line, its coordinates separated by spaces or tabs, as in
-Fränti's clustering benchmark files. The file may be compressed as `.gz`, `.xz` or
-`.zst`. It needs an extension, but any extension will do; instances use `.points`.
+Fränti's clustering benchmark files. It reads TEXMEX `.fvecs` and `.bvecs` and
+big-ann-benchmarks `.fbin` files as `f32` points. The file may be compressed as `.gz`,
+`.xz` or `.zst`. It needs an extension; any extension other than those three reads as a
+points file, and instances use `.points`. `--rows` reads only the first that many
+points, and a manifest entry takes the same `rows` in its `options`.
 
 `-k` gives the number of clusters. `--seeding` takes `uniform`, `k-means++` or
 `greedy-k-means++`, `--seed` the seed and `--max-iterations` the cap, each with the
@@ -90,11 +93,11 @@ default above. `--time-limit` stops the run after an iteration once that many se
 have passed. The `labels` line gives each point's cluster, counted from zero, and the
 `centroids` line the centroids, separated by semicolons.
 
-`--json` prints the run record instead of the summary, and `--help` lists the exit codes.
-The record's certificate holds the `labels` and the `centroids`, one array per cluster,
-and its solver configuration the clusters, the seeding and the cap. A file that cannot
-be read, more clusters than points, and points too far apart for the arithmetic print an
-error and exit with code 1. Zero clusters exits with code 2.
+`--json` prints the run record instead of the summary, and `--help` lists the exit
+codes. The record's certificate holds the `labels` and the `centroids`, one array per
+cluster, and its solver configuration the clusters, the rows, the seeding and the cap. A
+file that cannot be read, more clusters than points, and points too far apart for the
+arithmetic print an error and exit with code 1. Zero clusters exits with code 2.
 
 ## Rust
 

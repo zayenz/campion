@@ -31,7 +31,8 @@
 //!   of points.
 //! - [`kmeans_1d`] holds the exact dynamic programme for one-dimensional points.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
-//! - [`formats`] reads and writes points and labels as text.
+//! - [`formats`] reads and writes points and labels as text, and reads `.fvecs`, `.bvecs`
+//!   and `.fbin` vector files and writes `.fvecs`.
 //! - `generators` holds seeded point generators, behind the `generators` feature, and
 //!   `runner` the `campion-runner` adapters, behind the `runner` feature.
 //! - `experimental` holds algorithms that are still being explored, behind the

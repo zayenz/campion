@@ -326,26 +326,42 @@ fn portfolio_adapter(options: &Options) -> Result<Portfolio<i64>, String> {
 /// Builds the `clustering.lloyd` adapter of an entry from its options, as
 /// [`iteration_options`] reads them.
 fn lloyd_adapter(options: &Options) -> Result<Lloyd, String> {
-    let (clusters, options) = iteration_options(options)?;
-    Ok(Lloyd { clusters, options })
+    let parsed = iteration_options(options)?;
+    Ok(Lloyd {
+        clusters: parsed.clusters,
+        rows: parsed.rows,
+        options: parsed.options,
+    })
 }
 
 /// Builds the `clustering.hamerly` adapter of an entry from its options, as
 /// [`iteration_options`] reads them.
 fn hamerly_adapter(options: &Options) -> Result<Hamerly, String> {
-    let (clusters, options) = iteration_options(options)?;
-    Ok(Hamerly { clusters, options })
+    let parsed = iteration_options(options)?;
+    Ok(Hamerly {
+        clusters: parsed.clusters,
+        rows: parsed.rows,
+        options: parsed.options,
+    })
+}
+
+/// The settings of Lloyd's iterations, which Hamerly shares.
+struct IterationSettings {
+    clusters: usize,
+    rows: Option<NonZeroUsize>,
+    options: lloyd::Options,
 }
 
 /// Reads the options of Lloyd's iterations, which Hamerly shares: `k`, the number of
-/// clusters, and optionally `seed`, `seeding` by its name, and `max_iterations`. An
-/// option left out takes the value of [`lloyd::Options::default`], as on the command
-/// line. Returns the number of clusters and the solver's options.
-fn iteration_options(options: &Options) -> Result<(usize, lloyd::Options), String> {
+/// clusters, and optionally `rows`, the points to read from the start of the file,
+/// `seed`, `seeding` by its name, and `max_iterations`. An option left out takes the
+/// value of [`lloyd::Options::default`], or all rows, as on the command line.
+fn iteration_options(options: &Options) -> Result<IterationSettings, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct IterationOptions {
         k: NonZeroUsize,
+        rows: Option<NonZeroUsize>,
         seed: Option<u64>,
         seeding: Option<String>,
         max_iterations: Option<NonZeroU32>,
@@ -362,18 +378,23 @@ fn iteration_options(options: &Options) -> Result<(usize, lloyd::Options), Strin
         seed: parsed.seed.unwrap_or(defaults.seed),
         max_iterations: parsed.max_iterations.or(defaults.max_iterations),
     };
-    Ok((parsed.k.get(), options))
+    Ok(IterationSettings {
+        clusters: parsed.k.get(),
+        rows: parsed.rows,
+        options,
+    })
 }
 
 /// Builds the `clustering.minibatch` adapter of an entry from its options: `k`, the
-/// number of clusters, and optionally `seed`, `seeding` by its name, `batch_size` and
-/// `max_iterations`, the batch cap. An option left out takes the value of
-/// [`minibatch::Options::default`], as on the command line.
+/// number of clusters, and optionally `rows`, `seed`, `seeding` by its name,
+/// `batch_size` and `max_iterations`, the batch cap. An option left out takes the value
+/// of [`minibatch::Options::default`], or all rows, as on the command line.
 fn minibatch_adapter(options: &Options) -> Result<MiniBatch, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct MiniBatchOptions {
         k: NonZeroUsize,
+        rows: Option<NonZeroUsize>,
         seed: Option<u64>,
         seeding: Option<String>,
         batch_size: Option<NonZeroUsize>,
@@ -394,21 +415,23 @@ fn minibatch_adapter(options: &Options) -> Result<MiniBatch, String> {
     };
     Ok(MiniBatch {
         clusters: parsed.k.get(),
+        rows: parsed.rows,
         options,
     })
 }
 
 /// Builds the `clustering.e_means` adapter of an entry from its options: `k`, the number
 /// of clusters, `epochs`, the training budget, which has no default, and optionally
-/// `seed`, by default 0, `seeding` by its name, by default `uniform` as in the reference
-/// code, and `batch_size` and `peak_step`, by default from the scaling laws, as on the
-/// command line.
+/// `rows`, by default all, `seed`, by default 0, `seeding` by its name, by default
+/// `uniform` as in the reference code, and `batch_size` and `peak_step`, by default from
+/// the scaling laws, as on the command line.
 #[cfg(feature = "clustering-experimental")]
 fn e_means_adapter(options: &Options) -> Result<EMeans, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct EMeansOptions {
         k: NonZeroUsize,
+        rows: Option<NonZeroUsize>,
         seed: Option<u64>,
         seeding: Option<String>,
         epochs: f64,
@@ -431,36 +454,39 @@ fn e_means_adapter(options: &Options) -> Result<EMeans, String> {
     };
     Ok(EMeans {
         clusters: parsed.k.get(),
+        rows: parsed.rows,
         options,
     })
 }
 
-/// Builds the `clustering.kmeans_1d` adapter of an entry from its one option, as
-/// [`cluster_count`] reads it.
+/// Builds the `clustering.kmeans_1d` adapter of an entry from its options, as
+/// [`ExactOptions`] holds them.
 fn kmeans_1d_adapter(options: &Options) -> Result<KMeans1d, String> {
-    Ok(KMeans1d {
-        clusters: cluster_count(options)?,
-    })
-}
-
-/// Builds the `clustering.brute_force` adapter of an entry from its one option, as
-/// [`cluster_count`] reads it.
-fn kmeans_brute_force_adapter(options: &Options) -> Result<KMeansBruteForce, String> {
-    Ok(KMeansBruteForce {
-        clusters: cluster_count(options)?,
-    })
-}
-
-/// Reads the options of an exact k-means solver: only `k`, the number of clusters.
-fn cluster_count(options: &Options) -> Result<usize, String> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct ExactOptions {
-        k: NonZeroUsize,
-    }
-
     let parsed: ExactOptions = options.parse()?;
-    Ok(parsed.k.get())
+    Ok(KMeans1d {
+        clusters: parsed.k.get(),
+        rows: parsed.rows,
+    })
+}
+
+/// Builds the `clustering.brute_force` adapter of an entry from its options, as
+/// [`ExactOptions`] holds them.
+fn kmeans_brute_force_adapter(options: &Options) -> Result<KMeansBruteForce, String> {
+    let parsed: ExactOptions = options.parse()?;
+    Ok(KMeansBruteForce {
+        clusters: parsed.k.get(),
+        rows: parsed.rows,
+    })
+}
+
+/// The options of an exact k-means solver: `k` and optionally `rows`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExactOptions {
+    /// The number of clusters.
+    k: NonZeroUsize,
+    /// The points to read from the start of the file, by default all.
+    rows: Option<NonZeroUsize>,
 }
 
 /// Builds the adapter of every entry, in order, before any entry runs.
@@ -895,6 +921,28 @@ mod tests {
     }
 
     #[test]
+    fn rows_in_an_entry_limits_the_points_and_is_recorded() {
+        let (url, digest) = two_pairs_source();
+        let manifest = clustering_manifest("clustering.brute_force", &url, digest, "{ k = 2, rows = 3 }");
+        let directory = env::temp_dir().join(format!("campion-bench-rows-{}", process::id()));
+        let mut out = Vec::new();
+
+        let result = run_entries(
+            kmeans_brute_force_adapter,
+            &manifest,
+            &Cache::new(directory.clone()),
+            &mut out,
+        );
+
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let line: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(line["options"], json!({ "k": 2, "rows": 3 }));
+        assert_eq!(line["run"]["solver"]["configuration"]["rows"], "3");
+        assert_eq!(line["run"]["solution"]["certificate"]["labels"], json!([0, 0, 1]));
+    }
+
+    #[test]
     fn minibatch_entries_record_training_apart_from_the_final_pass() {
         let (url, digest) = two_pairs_source();
         let options = "{ k = 2, seed = 1, batch_size = 3, max_iterations = 5 }";
@@ -910,7 +958,13 @@ mod tests {
         let run = &line["run"];
         assert_eq!(
             run["solver"]["configuration"],
-            json!({ "clusters": "2", "seeding": "greedy-k-means++", "batch_size": "3", "max_iterations": "5" })
+            json!({
+                "clusters": "2",
+                "rows": "all",
+                "seeding": "greedy-k-means++",
+                "batch_size": "3",
+                "max_iterations": "5"
+            })
         );
         assert_eq!(run["solver"]["seed"], 1);
         assert_eq!(run["statistics"]["nodes"], 5);
@@ -955,7 +1009,14 @@ mod tests {
             let run = &line["run"];
             assert_eq!(
                 run["solver"]["configuration"],
-                json!({ "clusters": "2", "seeding": "uniform", "epochs": epochs, "batch_size": "2", "peak_step": "0.5" })
+                json!({
+                    "clusters": "2",
+                    "rows": "all",
+                    "seeding": "uniform",
+                    "epochs": epochs,
+                    "batch_size": "2",
+                    "peak_step": "0.5"
+                })
             );
             assert_eq!(run["solver"]["seed"], 0);
             assert_eq!(run["statistics"]["nodes"], batches);

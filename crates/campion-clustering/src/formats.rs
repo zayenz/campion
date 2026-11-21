@@ -1,5 +1,4 @@
-//! Text files of points and of labels, behind the `formats` feature, which is on by
-//! default.
+//! Files of points and of labels, behind the `formats` feature, which is on by default.
 //!
 //! A points file holds one point per line, its coordinates separated by spaces or tabs,
 //! as Fränti's clustering benchmark files do (<https://cs.uef.fi/sipu/datasets/>).
@@ -33,6 +32,40 @@
 //! the same `f64`. An `f32` coordinate is written as its exact `f64` value, so it reads
 //! back as that value.
 //!
+//! # Vector files
+//!
+//! [`read_fvecs`], [`read_bvecs`] and [`read_fbin`] read the binary vector files of
+//! nearest-neighbour benchmarks as `f32` points, optionally only their first rows, and
+//! [`write_fvecs`] writes `.fvecs`. Iris reads text only, so these are written by hand:
+//!
+//! - `.fvecs`, from TEXMEX (<http://corpus-texmex.irisa.fr/>): each vector is a
+//!   little-endian `i32` dimension, then that many little-endian `f32` components.
+//! - `.bvecs`, from TEXMEX: the same with `u8` components, which read as their `f32`
+//!   values.
+//! - `.fbin`, from big-ann-benchmarks (<https://big-ann-benchmarks.com/>): a
+//!   little-endian `i32` vector count and `i32` dimension, then the vectors'
+//!   little-endian `f32` components, row by row.
+//!
+//! Every vector has the first one's dimension, of at least one, every component is
+//! finite, and a file holds at least one vector. A [`VectorsError`] has the vector at
+//! fault, counted from zero.
+//!
+//! ```
+//! use std::num::NonZeroUsize;
+//!
+//! use campion_clustering::Points;
+//! use campion_clustering::formats::{read_fvecs, write_fvecs};
+//!
+//! let points = Points::new(vec![0.0_f32, 0.0, 0.0, 1.0, 10.0, 10.0], 3, 2)?;
+//! let mut file = Vec::new();
+//! write_fvecs(points.view(), &mut file)?;
+//! assert_eq!(read_fvecs(&file, None)?, points);
+//!
+//! let first_two = read_fvecs(&file, NonZeroUsize::new(2))?;
+//! assert_eq!(first_two, Points::new(vec![0.0, 0.0, 0.0, 1.0], 2, 2)?);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # Labels
 //!
 //! A clustering file holds one label per line, the cluster of each point in order,
@@ -40,7 +73,7 @@
 //!
 //! # Errors
 //!
-//! A [`ReadError`] has the line at fault, counted from one in the file, blank lines
+//! A [`ReadError`] of a points file has the line at fault, counted from one in the file, blank lines
 //! included.
 
 use std::error::Error;
@@ -50,6 +83,10 @@ use std::io;
 use gecode_iris::{Failure, Params, iris};
 
 use crate::points::{Coordinate, Points, PointsView};
+
+mod vectors;
+
+pub use vectors::{VectorsError, VectorsErrorKind, read_bvecs, read_fbin, read_fvecs, write_fvecs};
 
 /// The name Iris gives the input in its messages.
 const ORIGIN: &str = "campion-points";

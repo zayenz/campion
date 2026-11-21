@@ -4,8 +4,8 @@
 
 - Total: 21
 - Ready: 4
-- Blocked: 9
-- Done: 8
+- Blocked: 8
+- Done: 9
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -17,9 +17,9 @@
 | [clustering-006](tasks/006-add-sculley-s-mini-batch-k-means.md) | Add Sculley's mini-batch k-means | done | clustering-003 |
 | [clustering-007](tasks/007-assign-points-in-parallel-behind-a-feature.md) | Assign points in parallel behind a feature | done | clustering-004, clustering-006 |
 | [clustering-008](tasks/008-add-e-means-as-an-experimental-algorithm.md) | Add e-means as an experimental algorithm | done | clustering-007 |
-| [clustering-009](tasks/009-read-fvecs-bvecs-and-fbin-point-files.md) | Read fvecs, bvecs and fbin point files | ready | clustering-003 |
+| [clustering-009](tasks/009-read-fvecs-bvecs-and-fbin-point-files.md) | Read fvecs, bvecs and fbin point files | done | clustering-003 |
 | [clustering-010](tasks/010-add-fr-nti-benchmark-manifests-for-k-means.md) | Add Fränti benchmark manifests for k-means | ready | clustering-004 |
-| [clustering-011](tasks/011-measure-e-means-against-lloyd-mini-batch-and-faiss.md) | Measure e-means against Lloyd, mini-batch and Faiss | blocked | clustering-008, clustering-009 |
+| [clustering-011](tasks/011-measure-e-means-against-lloyd-mini-batch-and-faiss.md) | Measure e-means against Lloyd, mini-batch and Faiss | ready | clustering-008, clustering-009 |
 | [clustering-012](tasks/012-add-dissimilarity-matrices-and-or-library-p-median-input.md) | Add dissimilarity matrices and OR-Library p-median input | ready | clustering-003 |
 | [clustering-013](tasks/013-add-fasterpam-k-medoids.md) | Add FasterPAM k-medoids | blocked | clustering-012 |
 | [clustering-014](tasks/014-add-gonzalez-s-k-center-with-its-lower-bound.md) | Add Gonzalez's k-center with its lower bound | blocked | clustering-012 |

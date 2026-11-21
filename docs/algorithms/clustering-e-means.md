@@ -193,12 +193,12 @@ training and of the final pass. A budget, batch size or peak step out of range, 
 missing `--epochs`, `--max-iterations` with e-means, and `--epochs` or `--peak-step`
 with another algorithm are usage errors, with exit code 2.
 
-With `--json`, the record's solver configuration holds the clusters, the seeding, the
-`epochs`, and the `batch_size` and `peak_step`, each a value or `auto`, and the record's
-seed is the seed. The certificate holds the `labels` and the `centroids`, as for Lloyd,
-the `schedule`, with `batch_size`, `peak_step` and `batches`, `training`, with
-`batches`, `rows` and `epochs`, and `final_pass`, with `rows`. The statistics count the
-training batches as nodes.
+With `--json`, the record's solver configuration holds the clusters, the rows, the
+seeding, the `epochs`, and the `batch_size` and `peak_step`, each a value or `auto`, and
+the record's seed is the seed. The certificate holds the `labels` and the `centroids`,
+as for Lloyd, the `schedule`, with `batch_size`, `peak_step` and `batches`, `training`,
+with `batches`, `rows` and `epochs`, and `final_pass`, with `rows`. The statistics count
+the training batches as nodes.
 
 ## Rust
 

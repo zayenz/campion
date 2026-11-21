@@ -1,11 +1,13 @@
-//! The adapters through `campion-runner`, on `two-pairs.points`: two pairs of points, one
-//! around (0, 0.5) and one around (10, 10.5), whose best clustering into two has SSE 1.
+//! The adapters through `campion-runner`, on `two-pairs.points` and its vector-file
+//! copies: two pairs of points, one around (0, 0.5) and one around (10, 10.5), whose best
+//! clustering into two has SSE 1.
 
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd};
+use campion_clustering::runner::{BruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd, TooFewRows};
 use campion_core::{Limits, Status};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -29,7 +31,15 @@ fn best_of_two_pairs() -> Option<RecordedSolution<KMeansCertificate>> {
 
 #[test]
 fn brute_force_proves_the_best_clustering_optimal() {
-    let record = run(&BruteForce { clusters: 2 }, &two_pairs(), Limits::default()).unwrap();
+    let record = run(
+        &BruteForce {
+            clusters: 2,
+            rows: None,
+        },
+        &two_pairs(),
+        Limits::default(),
+    )
+    .unwrap();
 
     assert_eq!(record.solver.id, "clustering.brute_force");
     assert_eq!(record.solver.configuration["clusters"], "2");
@@ -45,6 +55,7 @@ fn brute_force_proves_the_best_clustering_optimal() {
 fn lloyd_finds_the_best_clustering_and_records_its_options() {
     let adapter = Lloyd {
         clusters: 2,
+        rows: None,
         options: lloyd::Options {
             seeding: Seeding::KMeansPlusPlus,
             seed: 3,
@@ -58,6 +69,7 @@ fn lloyd_finds_the_best_clustering_and_records_its_options() {
     assert_eq!(record.solver.configuration["clusters"], "2");
     assert_eq!(record.solver.configuration["seeding"], "k-means++");
     assert_eq!(record.solver.configuration["max_iterations"], "none");
+    assert_eq!(record.solver.configuration["rows"], "all");
     assert_eq!(record.solver.seed, Some(3));
     assert_eq!(record.status, Status::Feasible);
     let solution = record.solution.unwrap();
@@ -73,8 +85,21 @@ fn hamerly_records_its_id_and_lloyds_result() {
         seed: 1,
         ..lloyd::Options::default()
     };
-    let lloyd = run(&Lloyd { clusters: 2, options }, &two_pairs(), Limits::default()).unwrap();
-    let hamerly = Hamerly { clusters: 2, options };
+    let lloyd = run(
+        &Lloyd {
+            clusters: 2,
+            rows: None,
+            options,
+        },
+        &two_pairs(),
+        Limits::default(),
+    )
+    .unwrap();
+    let hamerly = Hamerly {
+        clusters: 2,
+        rows: None,
+        options,
+    };
 
     let record = run(&hamerly, &two_pairs(), Limits::default()).unwrap();
 
@@ -87,13 +112,29 @@ fn hamerly_records_its_id_and_lloyds_result() {
 
 #[test]
 fn more_clusters_than_points_is_a_failed_solve() {
-    let error = run(&BruteForce { clusters: 5 }, &two_pairs(), Limits::default()).unwrap_err();
+    let error = run(
+        &BruteForce {
+            clusters: 5,
+            rows: None,
+        },
+        &two_pairs(),
+        Limits::default(),
+    )
+    .unwrap_err();
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
 }
 
 #[test]
 fn the_one_dimensional_solver_refuses_points_in_two_dimensions() {
-    let error = run(&KMeans1d { clusters: 2 }, &two_pairs(), Limits::default()).unwrap_err();
+    let error = run(
+        &KMeans1d {
+            clusters: 2,
+            rows: None,
+        },
+        &two_pairs(),
+        Limits::default(),
+    )
+    .unwrap_err();
     let RunError::Solve { source, .. } = &error else {
         panic!("expected a failed solve, got {error}");
     };
@@ -107,7 +148,71 @@ fn the_one_dimensional_solver_refuses_points_in_two_dimensions() {
 fn a_file_that_is_not_points_is_a_failed_read() {
     let this_file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/runner.rs");
 
-    let error = run(&BruteForce { clusters: 1 }, &this_file, Limits::default()).unwrap_err();
+    let error = run(
+        &BruteForce {
+            clusters: 1,
+            rows: None,
+        },
+        &this_file,
+        Limits::default(),
+    )
+    .unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+#[test]
+fn vector_files_give_the_result_of_the_points_file() {
+    let options = lloyd::Options {
+        seed: 1,
+        ..lloyd::Options::default()
+    };
+    let adapter = Lloyd {
+        clusters: 2,
+        rows: None,
+        options,
+    };
+    let text = run(&adapter, &two_pairs(), Limits::default()).unwrap();
+
+    for name in ["two-pairs.fvecs", "two-pairs.bvecs", "two-pairs.fbin"] {
+        let record = run(&adapter, &fixture(name), Limits::default()).unwrap();
+        assert_eq!(record.solution, text.solution, "{name}");
+    }
+}
+
+#[test]
+fn rows_limits_the_points_read_and_is_recorded() {
+    let adapter = BruteForce {
+        clusters: 2,
+        rows: NonZeroUsize::new(3),
+    };
+
+    for name in ["two-pairs.points", "two-pairs.fvecs"] {
+        let record = run(&adapter, &fixture(name), Limits::default()).unwrap();
+
+        assert_eq!(record.solver.configuration["rows"], "3", "{name}");
+        let solution = record.solution.unwrap();
+        // (0, 0) and (0, 1) together, and (10, 10) alone.
+        assert_eq!(solution.cost, CostValue::Float(0.5), "{name}");
+        assert_eq!(solution.certificate.labels, [0, 0, 1], "{name}");
+    }
+}
+
+#[test]
+fn more_rows_than_points_is_a_failed_read() {
+    let adapter = BruteForce {
+        clusters: 2,
+        rows: NonZeroUsize::new(5),
+    };
+
+    let error = run(&adapter, &fixture("two-pairs.fvecs"), Limits::default()).unwrap_err();
+
+    let RunError::Read { source, .. } = &error else {
+        panic!("expected a failed read, got {error}");
+    };
+    let expected = TooFewRows {
+        requested: 5,
+        available: 4,
+    };
+    assert_eq!(source.downcast_ref::<TooFewRows>(), Some(&expected));
 }
