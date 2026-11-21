@@ -35,7 +35,7 @@ use campion_graph::runner::{
     Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_machine_scheduling::runner::{Edd, Lawler, LawlerMoore, MooreHodgson, Smith};
-use campion_network::runner::{Ifub, PowerIteration};
+use campion_network::runner::{Ifub, PowerIteration, ShiftedPowerIteration};
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
     MinRatioCycle, Yen,
@@ -177,6 +177,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
         "network.diameter" => run_fixed(Ifub, &manifest, &cache, out),
         "network.pagerank" => run_fixed(PowerIteration::default(), &manifest, &cache, out),
+        "network.eigenvector" => run_fixed(ShiftedPowerIteration, &manifest, &cache, out),
         "flow.ssp" => run_fixed(Ssp, &manifest, &cache, out),
         "flow.network_simplex" => run_fixed(NetworkSimplex, &manifest, &cache, out),
         "flow.chinese_postman" => run_fixed(ChinesePostman, &manifest, &cache, out),

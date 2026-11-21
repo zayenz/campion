@@ -37,10 +37,34 @@
 //!
 //! It builds P from [`Links::arcs`], counts links as
 //! [`pagerank`](crate::pagerank#the-model) does, and takes O(n³) time and O(n²) space.
+//!
+//! [`eigenvector`] finds the eigenvector centrality as the eigenvector of the largest
+//! eigenvalue of the dense adjacency matrix, by the cyclic Jacobi eigenvalue algorithm,
+//! rather than by iterating, and [`eigenvector_residual`] recomputes ‖Ax − λx‖₂ from the
+//! definition:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_network::brute_force;
+//!
+//! // A path 0-1-2, whose largest eigenvalue is √2 with eigenvector (1, √2, 1) / 2.
+//! let graph = Graph::from_edges(3, &[0, 1], &[1, 2])?;
+//! let pair = brute_force::eigenvector((&graph).into())?;
+//!
+//! assert!((pair.eigenvalue - 2_f64.sqrt()).abs() < 1e-12);
+//! assert!((pair.vector[1] - 0.5_f64.sqrt()).abs() < 1e-12);
+//! assert!(brute_force::eigenvector_residual((&graph).into(), &pair.vector, pair.eigenvalue) < 1e-12);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Both build A from [`Links::arcs`], counting links as
+//! [`eigenvector`](crate::eigenvector#the-measure) does. The Jacobi algorithm takes
+//! O(n³) time per sweep and O(n²) space, so it serves small graphs only.
 
-use campion_graph::{Graph, NodeId};
+use campion_graph::{Graph, NodeId, components};
 
 use crate::diameter::DiameterError;
+use crate::eigenvector::EigenvectorError;
 use crate::pagerank::{Dangling, Links, PageRankError, PageRankOptions, validate};
 
 /// The distance between every two nodes.
@@ -160,6 +184,110 @@ pub fn pagerank(links: Links<'_>, options: &PageRankOptions<'_>) -> Result<Vec<f
         })
         .collect();
     Ok(solve_linear(&mut system))
+}
+
+/// An eigenvalue of a symmetric matrix and its unit eigenvector.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Eigenpair {
+    /// The eigenvalue λ.
+    pub eigenvalue: f64,
+    /// The eigenvector, indexed by [`NodeId`], with ‖x‖₂ = 1 up to rounding.
+    pub vector: Vec<f64>,
+}
+
+/// Returns the largest eigenvalue of the adjacency matrix of the connected graph of
+/// `links` and its positive unit eigenvector, by the cyclic Jacobi eigenvalue algorithm,
+/// or why there is none, as [`eigenvector::solve`](crate::eigenvector::solve) defines it.
+pub fn eigenvector(links: Links<'_>) -> Result<Eigenpair, EigenvectorError> {
+    let Links::Undirected(graph) = links else {
+        return Err(EigenvectorError::Directed);
+    };
+    let nodes = graph.node_count() as usize;
+    if nodes == 0 {
+        return Err(EigenvectorError::Empty);
+    }
+    if components(graph).count > 1 {
+        return Err(EigenvectorError::Disconnected);
+    }
+    let mut matrix = vec![vec![0.0; nodes]; nodes];
+    for [tail, head] in links.arcs() {
+        matrix[tail.index()][head.index()] += 1.0;
+    }
+    let (eigenvalues, eigenvectors) = jacobi_eigenpairs(matrix);
+    let largest = (0..nodes)
+        .max_by(|&first, &second| eigenvalues[first].total_cmp(&eigenvalues[second]))
+        .expect("the graph has a node");
+    let mut vector: Vec<f64> = eigenvectors.iter().map(|row| row[largest]).collect();
+    // The Perron vector has one sign, and the solve's is positive.
+    if vector.iter().sum::<f64>() < 0.0 {
+        vector.iter_mut().for_each(|entry| *entry = -*entry);
+    }
+    Ok(Eigenpair {
+        eigenvalue: eigenvalues[largest],
+        vector,
+    })
+}
+
+/// Returns ‖Ax − λx‖₂ for the adjacency matrix A of `links`, the vector x of `scores`
+/// and the eigenvalue λ, pushing each arc of [`Links::arcs`] in turn.
+pub fn eigenvector_residual(links: Links<'_>, scores: &[f64], eigenvalue: f64) -> f64 {
+    let mut difference: Vec<f64> = scores.iter().map(|score| -eigenvalue * score).collect();
+    for [tail, head] in links.arcs() {
+        difference[head.index()] += scores[tail.index()];
+    }
+    difference.iter().map(|entry| entry * entry).sum::<f64>().sqrt()
+}
+
+/// Returns the eigenvalues of the symmetric `matrix` and the matrix whose column k is a
+/// unit eigenvector of eigenvalue k, by cyclic Jacobi rotations.
+fn jacobi_eigenpairs(mut matrix: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
+    /// The sweeps stop once the off-diagonal entries' squares sum to this fraction of all
+    /// squares, well below the rounding of the diagonal.
+    const OFF_DIAGONAL_SHARE: f64 = 1e-30;
+    const MAX_SWEEPS: usize = 100;
+    let size = matrix.len();
+    let mut vectors: Vec<Vec<f64>> = (0..size)
+        .map(|row| (0..size).map(|column| f64::from(u8::from(row == column))).collect())
+        .collect();
+    let total: f64 = matrix.iter().flatten().map(|entry| entry * entry).sum();
+    for _ in 0..MAX_SWEEPS {
+        let off_diagonal: f64 = (0..size)
+            .flat_map(|row| {
+                (0..size)
+                    .filter(move |&column| column != row)
+                    .map(move |column| (row, column))
+            })
+            .map(|(row, column)| matrix[row][column].powi(2))
+            .sum();
+        if off_diagonal <= OFF_DIAGONAL_SHARE * total {
+            break;
+        }
+        for p in 0..size {
+            for q in p + 1..size {
+                if matrix[p][q] == 0.0 {
+                    continue;
+                }
+                // The rotation by c = cos θ and s = sin θ in the plane of p and q that
+                // zeroes the entry at p, q, as in Numerical Recipes, section 11.1.
+                let theta = (matrix[q][q] - matrix[p][p]) / (2.0 * matrix[p][q]);
+                let sign = if theta >= 0.0 { 1.0 } else { -1.0 };
+                let t = sign / (theta.abs() + (theta * theta + 1.0).sqrt());
+                let c = (t * t + 1.0).sqrt().recip();
+                let s = t * c;
+                for row in matrix.iter_mut().chain(vectors.iter_mut()) {
+                    let (at_p, at_q) = (row[p], row[q]);
+                    row[p] = c * at_p - s * at_q;
+                    row[q] = s * at_p + c * at_q;
+                }
+                let (upper, lower) = matrix.split_at_mut(q);
+                for (in_p, in_q) in upper[p].iter_mut().zip(lower[0].iter_mut()) {
+                    (*in_p, *in_q) = (c * *in_p - s * *in_q, s * *in_p + c * *in_q);
+                }
+            }
+        }
+    }
+    let eigenvalues = (0..size).map(|index| matrix[index][index]).collect();
+    (eigenvalues, vectors)
 }
 
 /// Solves the square system whose augmented rows are `system`, which must be

@@ -116,6 +116,7 @@ checked_modules!(
     campion_path_search::yen,
     campion_network::brute_force,
     campion_network::diameter,
+    campion_network::eigenvector,
     campion_network::pagerank,
     campion_clique::brute_force,
     campion_clique::independent_set,

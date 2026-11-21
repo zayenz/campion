@@ -316,6 +316,13 @@ maturity = "experimental"
 source = "Page, Brin, Motwani and Winograd, The PageRank citation ranking: bringing order to the web, 1999; power iteration with a residual bound as in Gleich, Fast parallel PageRank: a linear system approach, 2004"
 
 [[algorithm]]
+id = "network.eigenvector"
+family = "network"
+module = "campion_network::eigenvector"
+maturity = "experimental"
+source = "Bonacich, Factoring and weighting approaches to status scores and clique identification, Journal of Mathematical Sociology 2, 1972; power iteration on A + I as in NetworkX's eigenvector_centrality"
+
+[[algorithm]]
 id = "clique.max_clique"
 family = "clique"
 module = "campion_clique::max_clique"

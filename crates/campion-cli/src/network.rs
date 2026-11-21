@@ -5,7 +5,9 @@ use std::process::ExitCode;
 
 use campion_graph::NodeId;
 use campion_network::pagerank::Dangling;
-use campion_network::runner::{Ifub, PageRankCertificate, PowerIteration};
+use campion_network::runner::{
+    EigenvectorCertificate, Ifub, PageRankCertificate, PowerIteration, ShiftedPowerIteration,
+};
 use clap::{Args, Subcommand, ValueEnum};
 
 use crate::{Certificate, EXIT_CODES, GraphFileArgs, solve, spaced};
@@ -23,6 +25,13 @@ pub(crate) enum Command {
     /// self-loops and parallel edges included
     #[command(after_help = EXIT_CODES)]
     Pagerank(PageRankArgs),
+    /// Find each node's eigenvector centrality in a connected graph by power iteration on
+    /// A + I, which converges on bipartite graphs too, with its eigenvalue and the residual
+    /// of the pair. The cost is the iteration count, and the status is feasible if the
+    /// iteration limit stopped the centrality before it converged. Every link counts,
+    /// self-loops and parallel edges included
+    #[command(after_help = EXIT_CODES)]
+    Eigenvector(GraphFileArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -40,6 +49,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             };
             solve(&adapter, &args.instance, args.json)
         }
+        Command::Eigenvector(args) => solve(&ShiftedPowerIteration, &args.instance, args.json),
     }
 }
 
@@ -85,6 +95,18 @@ impl Certificate for PageRankCertificate {
             spaced(&self.scores),
             self.residual,
             self.error_bound
+        )
+    }
+}
+
+/// The centrality on one `scores` line, then its eigenvalue and residual.
+impl Certificate for EigenvectorCertificate {
+    fn summary(&self) -> String {
+        format!(
+            "scores: {}\neigenvalue: {}\nresidual: {:e}",
+            spaced(&self.scores),
+            self.eigenvalue,
+            self.residual
         )
     }
 }

@@ -243,10 +243,7 @@ impl Default for PageRank {
 #[derive(Debug, Clone, Default)]
 pub struct PageRankWorkspace {
     out_degrees: Vec<u32>,
-    /// The tails of the arcs into each node, in ascending order, node after node.
-    in_tails: Vec<NodeId>,
-    /// Where each node's tails start in `in_tails`, and then where the last one's end.
-    in_starts: Vec<usize>,
+    in_arcs: InArcs,
     /// Each node's score divided by its out-degree, or 0 for a dangling node.
     shares: Vec<f64>,
     /// T(x) for the current scores x.
@@ -294,17 +291,10 @@ impl PageRankWorkspace {
     /// Fills the out-degrees and the in-arcs' tails of `links`, so that each step reads
     /// them from contiguous buffers.
     fn index_arcs(&mut self, links: Links<'_>) {
-        let nodes = (0..links.node_count()).map(NodeId::new);
         self.out_degrees.clear();
         self.out_degrees
-            .extend(nodes.clone().map(|node| links.out_degree(node)));
-        self.in_tails.clear();
-        self.in_starts.clear();
-        self.in_starts.push(0);
-        for node in nodes {
-            self.in_tails.extend(links.in_neighbours(node));
-            self.in_starts.push(self.in_tails.len());
-        }
+            .extend((0..links.node_count()).map(|node| links.out_degree(NodeId::new(node))));
+        self.in_arcs.index(links);
     }
 
     /// Writes T(x) of the scores x to `next`, and returns the residual ‖x − T(x)‖₁.
@@ -321,13 +311,42 @@ impl PageRankWorkspace {
         }
         let mut residual = 0.0;
         for (index, next) in self.next.iter_mut().enumerate() {
-            let tails = &self.in_tails[self.in_starts[index]..self.in_starts[index + 1]];
+            let tails = self.in_arcs.tails(index);
             let pulled: f64 = tails.iter().map(|tail| self.shares[tail.index()]).sum();
             let followed = pulled + dangling_mass * jumps.dangling(index);
             *next = alpha * followed + (1.0 - alpha) * jumps.personalisation(index);
             residual += (scores[index] - *next).abs();
         }
         residual
+    }
+}
+
+/// The tails of the arcs into each node of some [`Links`], in contiguous buffers that
+/// a solve reuses, so that a step pulls along the arcs in sequence.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct InArcs {
+    /// The tails of the arcs into each node, in ascending order, node after node.
+    tails: Vec<NodeId>,
+    /// Where each node's tails start in `tails`, and then where the last one's end.
+    starts: Vec<usize>,
+}
+
+impl InArcs {
+    /// Replaces the arcs with those of `links`. Once the buffers have held a graph, this
+    /// allocates nothing for a graph with no more nodes and arcs.
+    pub(crate) fn index(&mut self, links: Links<'_>) {
+        self.tails.clear();
+        self.starts.clear();
+        self.starts.push(0);
+        for node in (0..links.node_count()).map(NodeId::new) {
+            self.tails.extend(links.in_neighbours(node));
+            self.starts.push(self.tails.len());
+        }
+    }
+
+    /// Returns the tails of the arcs into the node at `index`, in ascending order.
+    pub(crate) fn tails(&self, index: usize) -> &[NodeId] {
+        &self.tails[self.starts[index]..self.starts[index + 1]]
     }
 }
 

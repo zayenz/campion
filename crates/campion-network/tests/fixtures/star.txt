@@ -1,0 +1,4 @@
+# A star with centre 0 and leaves 1, 2 and 3, which is bipartite.
+0 1
+0 2
+0 3

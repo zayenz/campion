@@ -4,14 +4,16 @@
 //! nodes 1 and 6. `multigraph-path.dimacs` is a path of four nodes with weights, a
 //! parallel edge and a self-loop, of diameter 3 from node 3 to node 0, counting from
 //! zero. `linked-pages.dimacs` is a `p sp` digraph of five pages with a self-loop, a
-//! doubled link and a page without out-links.
+//! doubled link and a page without out-links. `star.txt` is a star with centre 0 and
+//! three leaves.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
-use campion_graph::{Digraph, NodeId};
+use campion_graph::{Digraph, Graph, NodeId};
+use campion_network::eigenvector::{self, EigenvectorOptions};
 use campion_network::pagerank::{self, Dangling, PageRankOptions};
-use campion_network::runner::{BruteForce, Ifub, LinkFile, PowerIteration};
+use campion_network::runner::{BruteForce, Ifub, LinkFile, PowerIteration, ShiftedPowerIteration};
 use campion_runner::{Adapter, CostValue, RunError, read, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -121,4 +123,29 @@ fn power_iteration_jumps_to_the_personalised_nodes() {
         refusal(&outside, "linked-pages.dimacs"),
         RunError::Solve { .. }
     ));
+}
+
+#[test]
+fn shifted_power_iteration_records_the_iterations_and_the_centrality() {
+    let (cost, certificate) = solved(&ShiftedPowerIteration, "star.txt");
+
+    let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3]).unwrap();
+    let found = eigenvector::solve((&star).into(), &EigenvectorOptions::default()).unwrap();
+    assert_eq!(cost, CostValue::Integer(found.iterations as i64));
+    assert_eq!(certificate.scores, found.scores);
+    assert_eq!(
+        (certificate.eigenvalue, certificate.residual, certificate.converged),
+        (found.eigenvalue, found.residual, true)
+    );
+    assert_eq!(ShiftedPowerIteration.solver().id, "network.eigenvector");
+}
+
+#[test]
+fn a_graph_without_an_eigenvector_centrality_fails_the_solve() {
+    for name in ["disconnected.txt", "empty.dimacs", "linked-pages.dimacs"] {
+        assert!(
+            matches!(refusal(&ShiftedPowerIteration, name), RunError::Solve { .. }),
+            "{name}"
+        );
+    }
 }

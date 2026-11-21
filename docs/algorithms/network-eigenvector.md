@@ -1,0 +1,156 @@
+# Eigenvector centrality
+
+Maturity: experimental, on its way to preview. The module is
+`campion_network::eigenvector`, which is its final path, and its id in run records and
+`algorithms.toml` is `network.eigenvector`. A later task records its benchmark results
+and promotes it. The crate is not published yet, and the facade reaches it as
+`campion::network::eigenvector` with the `network` feature, which is off by default. It
+has no Python or C++ interface yet.
+
+## What it does
+
+The eigenvector centrality of a connected graph with adjacency matrix A is the vector x
+with Ax = λx for the largest eigenvalue λ of A, x > 0 and ‖x‖₂ = 1. A node is central
+when its neighbours are. By the Perron-Frobenius theorem λ is simple and x unique,
+because A is non-negative and irreducible.
+
+- `eigenvector::solve` takes the `Links` of a `Graph` and `EigenvectorOptions`, and
+  returns an `Eigenvector`: `scores`, one per node, `eigenvalue`, `residual`,
+  `iterations` and `converged`.
+- `eigenvector::EigenvectorWorkspace` solves like `solve`, and keeps its buffers between
+  solves, so a warm workspace repeats a solve on a graph with no more nodes and arcs
+  without allocating.
+
+`EigenvectorOptions` holds:
+
+- `tolerance`, by default 1e-12: the solve stops once the residual is at most λ times
+  it;
+- `max_iterations`, by default 10,000.
+
+A digraph, a graph without nodes, a disconnected graph and a negative tolerance are
+errors, each a named `EigenvectorError`: `Directed`, `Empty`, `Disconnected` and
+`Tolerance`. A disconnected graph's largest eigenvalue may have several eigenvectors, so
+its centrality is not defined. A single node has centrality 1, with eigenvalue 0 or the
+number of its self-loops. Reaching the iteration limit is not an error: the result
+holds the vector with its eigenvalue and residual, and `converged` is false.
+
+## Graph semantics
+
+A counts links as PageRank does, by `Links::arcs`: A[u][v] is the number of edges
+between distinct nodes u and v, and A[v][v] the number of self-loops on v. So a doubled
+edge weighs two, and a self-loop adds one to its node's own entry. This is the matrix
+of NetworkX's `eigenvector_centrality` on the simple graph whose edges weigh their
+multiplicity.
+
+## The algorithm
+
+Power iteration on A oscillates on a bipartite graph: its eigenvalue −λ is as large in
+magnitude as λ, so the iterates alternate between two vectors, as they do on a star.
+The solve iterates on A + I instead, as NetworkX does. Its eigenvalues are those of A
+plus one, so λ + 1 is strictly the largest in magnitude, and the eigenvectors are those
+of A. It starts from the uniform unit vector and replaces x with
+(A + I)x / ‖(A + I)x‖₂. Every iterate is positive, because A + I is non-negative with a
+positive diagonal.
+
+Each step pulls Ax along the arcs into each node, in ascending order of tail, through
+the same contiguous index of in-arcs as PageRank, and every other sum runs over the
+nodes in id order, so the result is a function of the input. A step takes O(n + m) time.
+The shift slows convergence: the error shrinks by about (λ₂ + 1)/(λ + 1) per step, for
+the second largest eigenvalue λ₂, so a graph with a small spectral gap, such as a long
+ring of cliques, takes very many steps.
+
+## The residual
+
+Before each step the solve takes the Rayleigh quotient λ = xᵀAx / xᵀx, the eigenvalue
+that minimises ‖Ax − λx‖₂ for x, and that residual r. It returns x with that λ and r, so
+the residual belongs to the returned vector. The iteration count is the number of steps
+taken.
+
+The residual bounds the vector's error only together with the gap between λ and the
+rest of the spectrum, sin θ ≤ r / gap for the angle θ to the exact vector, and the solve
+does not know the gap. So the result reports r and claims no distance from the exact
+centrality. `campion_network::brute_force::eigenvector_residual` recomputes r from the
+definition, pushing each link along `Links::arcs`.
+
+## The oracle
+
+`campion_network::brute_force::eigenvector` builds the dense adjacency matrix from
+`Links::arcs` and diagonalises it by cyclic Jacobi rotations, then takes the eigenvector
+of the largest eigenvalue, signed to be positive. It takes O(n³) time per sweep and O(n²)
+space, so it serves small graphs only, and it gives the same errors as the solve. The
+tests compare the solve with it on generated connected multigraphs with self-loops and
+parallel edges, and on connected bipartite multigraphs: the vectors must agree within
+1e-9 in their largest entry, which the residual of 1e-12 λ gives on these small graphs,
+whose gap stays well above 1e-3 λ. Relabelling the nodes permutes the vector within
+twice that.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- network eigenvector crates/campion-network/tests/fixtures/star.txt
+```
+
+```text
+status: Optimal
+cost: 21
+scores: 0.7071067811867323 0.4082482904637563 0.4082482904637563 0.4082482904637563
+eigenvalue: 1.7320508075688772
+residual: 9.053150870280118e-13
+```
+
+`campion network eigenvector` reads a graph in the layouts of
+`campion network diameter`: a DIMACS `p edge` file, a whitespace edge list, a Matrix
+Market coordinate file or a METIS graph, which may be compressed as `.gz`, `.xz` or
+`.zst`. The command ignores any weights. A DIMACS `p sp` file is a digraph, which it
+refuses.
+
+The `cost` line is the iteration count, the `scores` line each node's centrality,
+counted from zero, and then come the eigenvalue and the residual. Here a star with three
+leaves, which is bipartite, has the exact centrality 1/√2 at its centre and 1/√6 at each
+leaf, with eigenvalue √3.
+
+`--json` prints the run record instead, whose certificate holds `scores`, `eigenvalue`,
+`residual` and `converged`. The status is optimal when the vector converged and feasible
+when the iteration limit stopped it, and both exit with code 0. An instance that cannot
+be read, a digraph, an empty graph and a disconnected graph print an error and exit with
+code 1. `statistics.nodes` is zero, and `--help` lists the exit codes.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`network` feature.
+
+```rust
+use campion_graph::Graph;
+use campion_network::eigenvector::{self, EigenvectorOptions, EigenvectorWorkspace};
+
+// A star with centre 0 and three leaves, which is bipartite.
+let star = Graph::from_edges(4, &[0, 0, 0], &[1, 2, 3])?;
+let options = EigenvectorOptions::default();
+
+let found = eigenvector::solve((&star).into(), &options)?;
+assert!(found.converged);
+assert!((found.eigenvalue - 3_f64.sqrt()).abs() < 1e-9);
+assert!((found.scores[0] - 0.5_f64.sqrt()).abs() < 1e-9);
+
+// A workspace keeps its buffers, so a repeated solve allocates nothing.
+let mut workspace = EigenvectorWorkspace::new();
+assert_eq!(workspace.solve((&star).into(), &options)?.scores, found.scores);
+```
+
+## Benchmarks
+
+`benchmarks/network-eigenvector.toml` holds a dense random graph of 16 nodes, a random
+graph of 2,000 nodes with 20 neighbours per node on average, and random bipartite graphs
+of 8 + 8 and 1,000 + 1,000 nodes, all connected. The recorded cost is the iteration
+count. The manifest test recomputes each residual and compares the two smallest entries
+with the dense oracle. The task that promotes eigenvector centrality records the figures
+here. To run it:
+
+```sh
+just bench benchmarks/network-eigenvector.toml > target/network-eigenvector.jsonl
+```
+
+`just crosscheck` compares each vector with NetworkX's `eigenvector_centrality` on the
+simple graph weighted by multiplicity, at a tolerance of 1e-13 per node. The largest
+entry of the difference must be within 1e-8.

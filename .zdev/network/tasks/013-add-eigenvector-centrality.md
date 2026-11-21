@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-013"
 key = "eigenvector"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,15 +21,25 @@ Read "Float checks" and "Graph semantics" in the [brief](../brief.md). Reuse the
 
 ## Done when
 
-- [ ] On small generated connected graphs, including bipartite graphs, self-loops and parallel edges, the vector is within the stated tolerance of the dense oracle in ‖x − x*‖∞, positive and of unit Euclidean norm, and the reported residual matches a recomputation.
-- [ ] A disconnected graph, an empty graph and a `Digraph` give their typed errors, and reaching the iteration limit is reported as unconverged, never as converged.
-- [ ] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion network eigenvector` works on a file. An adapter, `benchmarks/network-eigenvector.toml` and `docs/algorithms/network-eigenvector.md` exist.
-- [ ] `just crosscheck` compares the vector with NetworkX's `eigenvector_centrality` within a stated tolerance, with no mismatch.
+- [x] On small generated connected graphs, including bipartite graphs, self-loops and parallel edges, the vector is within the stated tolerance of the dense oracle in ‖x − x*‖∞, positive and of unit Euclidean norm, and the reported residual matches a recomputation.
+- [x] A disconnected graph, an empty graph and a `Digraph` give their typed errors, and reaching the iteration limit is reported as unconverged, never as converged.
+- [x] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion network eigenvector` works on a file. An adapter, `benchmarks/network-eigenvector.toml` and `docs/algorithms/network-eigenvector.md` exist.
+- [x] `just crosscheck` compares the vector with NetworkX's `eigenvector_centrality` within a stated tolerance, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/network-eigenvector.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-network`.
 - Run `just crosscheck`.
+
+## Result
+
+Add eigenvector centrality to campion-network: shifted power iteration on A + I with Rayleigh-quotient eigenvalue and residual certificate, distinct errors for digraph, empty, disconnected and bad tolerance, a Jacobi dense oracle with property tests, an allocation-free warm workspace, runner adapter, CLI command, bench arm and manifest, crosscheck arm against NetworkX, documentation page and an experimental algorithms.toml entry.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy -D warnings, workspace tests, clustering-feature run, docs build)
+- just bench benchmarks/network-eigenvector.toml ran all 4 instances optimal and converged with no contradiction
+- just crosscheck exited 0 with 0 mismatches; all four eigenvector instances within tolerance of NetworkX

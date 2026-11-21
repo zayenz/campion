@@ -10,8 +10,8 @@ use campion_graph::{NodeId, SimpleGraph};
 use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
 use campion_network::diameter;
 use campion_network::pagerank::{self, PageRank, PageRankOptions};
-use campion_network::runner::{Ifub, LinkFile, PowerIteration};
-use campion_runner::{Adapter, CostValue, run};
+use campion_network::runner::{Ifub, LinkFile, PowerIteration, ShiftedPowerIteration};
+use campion_runner::{Adapter, CostValue, read, run};
 
 use crate::cache::Cache;
 use crate::manifest::{Manifest, Source};
@@ -120,6 +120,49 @@ fn the_pagerank_manifest_holds_checked_results() {
                 .map(|(score, exact)| (score - exact).abs())
                 .sum();
             assert!(error <= found.error_bound + 1e-12, "{}: {error}", entry.name);
+            oracle_checks += 1;
+        }
+    }
+    assert_eq!(oracle_checks, 2);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn the_eigenvector_manifest_holds_checked_results() {
+    let name = "network-eigenvector";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+    let manifest = Manifest::load(&path).unwrap();
+    let adapter = ShiftedPowerIteration;
+    assert_eq!(manifest.solver, adapter.solver().id);
+    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+    let cache = Cache::new(directory.clone());
+    let mut oracle_checks = 0;
+
+    for entry in &manifest.instances {
+        let file = cache.instance(entry).unwrap();
+        let record = run(&adapter, &file, manifest.limits()).unwrap();
+        let known = entry.known.as_ref().unwrap();
+        assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+
+        let certificate = record.solution.unwrap().certificate;
+        assert!(certificate.converged, "{}", entry.name);
+        let graph = read(&adapter, &file).unwrap();
+        let links = graph.links();
+        let recomputed = network_oracles::eigenvector_residual(links, &certificate.scores, certificate.eigenvalue);
+        let rounding = 1e-12 * certificate.eigenvalue;
+        assert!(
+            (certificate.residual - recomputed).abs() <= rounding,
+            "{}: {recomputed} != {}",
+            entry.name,
+            certificate.residual
+        );
+
+        if links.node_count() <= 16 {
+            let oracle = network_oracles::eigenvector(links).unwrap();
+            let difference = (certificate.scores.iter().zip(&oracle.vector))
+                .map(|(score, exact)| (score - exact).abs())
+                .fold(0.0, f64::max);
+            assert!(difference <= 1e-9, "{}: {difference}", entry.name);
             oracle_checks += 1;
         }
     }

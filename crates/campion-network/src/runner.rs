@@ -42,6 +42,20 @@
 //! a checked conversion. The outcome is optimal when the scores converged, and feasible
 //! when the iteration limit stopped them. It ignores [`Limits`], and `statistics.nodes` is
 //! zero.
+//!
+//! # Eigenvector centrality
+//!
+//! [`ShiftedPowerIteration`] finds the eigenvector centrality by [`eigenvector::solve`],
+//! with its default options. It reads a [`LinkFile`] as [`PowerIteration`] does, so a
+//! DIMACS `p sp` file is a digraph, which the solve refuses. It ignores any weights, and
+//! counts every link, self-loops and parallel edges included, as [`eigenvector`] does.
+//!
+//! Its certificate, an [`EigenvectorCertificate`], holds the centrality, its eigenvalue
+//! and residual, and whether it converged. Its cost is the iteration count, narrowed to
+//! `i64` by a checked conversion. The outcome is optimal when the centrality converged,
+//! and feasible when the iteration limit stopped it. An empty or disconnected graph and a
+//! digraph are errors, which the runner reports as failed solves. It ignores [`Limits`],
+//! and `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -54,11 +68,17 @@ use serde::Serialize;
 
 use crate::brute_force::DistanceMatrix;
 use crate::diameter;
+use crate::eigenvector::{self, EigenvectorOptions};
 use crate::pagerank::{self, Dangling, Links, PageRankOptions};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["network.diameter", "network.brute_force", "network.pagerank"];
+pub const SOLVER_IDS: &[&str] = &[
+    "network.diameter",
+    "network.brute_force",
+    "network.pagerank",
+    "network.eigenvector",
+];
 
 /// Runs [`diameter::solve`], iFUB from a 4-Sweep start, on the graph layouts that
 /// [`formats::read_graph`] reads.
@@ -166,6 +186,14 @@ pub enum LinkFile {
 }
 
 impl LinkFile {
+    /// Reads a DIMACS `p sp` file as a digraph, and any other as a graph in `format`.
+    fn read(format: &str, bytes: &[u8]) -> Result<Self, FamilyError> {
+        if formats::dimacs_problem(bytes).as_deref() == Some("sp") {
+            return Ok(Self::Digraph(formats::sp::read(bytes)?.graph));
+        }
+        Ok(Self::Graph(formats::read_graph(format, bytes)?))
+    }
+
     /// Returns the links that PageRank follows in the file's graph.
     pub fn links(&self) -> Links<'_> {
         match self {
@@ -231,10 +259,7 @@ impl Adapter for PowerIteration {
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<LinkFile, FamilyError> {
-        if formats::dimacs_problem(bytes).as_deref() == Some("sp") {
-            return Ok(LinkFile::Digraph(formats::sp::read(bytes)?.graph));
-        }
-        Ok(LinkFile::Graph(formats::read_graph(format, bytes)?))
+        LinkFile::read(format, bytes)
     }
 
     fn digits(&self, _file: &LinkFile) -> u32 {
@@ -260,22 +285,56 @@ impl Adapter for PowerIteration {
             error_bound: found.error_bound,
             converged,
         };
-        let solution = Solution::new(certificate, cost).expect("a narrowed iteration count is finite");
-        let outcome = if converged {
-            Outcome::Optimal(solution)
-        } else {
-            Outcome::Feasible {
-                solution,
-                lower_bound: None,
-            }
+        Ok(iterated_report(certificate, cost, converged, start.elapsed()))
+    }
+}
+
+/// Runs [`eigenvector::solve`], power iteration on A + I, on a [`LinkFile`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShiftedPowerIteration;
+
+/// The certificate of [`ShiftedPowerIteration`] in a run record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EigenvectorCertificate {
+    /// Each node's centrality, counted from zero.
+    pub scores: Vec<f64>,
+    /// The Rayleigh quotient λ of the centrality x.
+    pub eigenvalue: f64,
+    /// The residual ‖Ax − λx‖₂.
+    pub residual: f64,
+    /// Whether the residual met the tolerance before the iteration limit.
+    pub converged: bool,
+}
+
+impl Adapter for ShiftedPowerIteration {
+    type Instance = LinkFile;
+    type Cost = i64;
+    type Assignment = EigenvectorCertificate;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("network.eigenvector")
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<LinkFile, FamilyError> {
+        LinkFile::read(format, bytes)
+    }
+
+    fn digits(&self, _file: &LinkFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, EigenvectorCertificate>, FamilyError> {
+        let start = Instant::now();
+        let found = eigenvector::solve(file.links(), &EigenvectorOptions::default())?;
+        let cost = finite_cost(found.iterations, "iteration count")?;
+        let converged = found.converged;
+        let certificate = EigenvectorCertificate {
+            scores: found.scores,
+            eigenvalue: found.eigenvalue,
+            residual: found.residual,
+            converged,
         };
-        Ok(Report {
-            outcome,
-            statistics: Statistics {
-                nodes: 0,
-                elapsed: start.elapsed(),
-            },
-        })
+        Ok(iterated_report(certificate, cost, converged, start.elapsed()))
     }
 }
 
@@ -294,6 +353,24 @@ fn finite_cost(value: u64, what: &str) -> Result<i64, FamilyError> {
         .ok()
         .filter(|cost| !cost.is_infinite())
         .ok_or_else(|| format!("the {what} {value} does not fit in a finite 64-bit cost").into())
+}
+
+/// Reports the `certificate` of an iteration that took `cost` steps: optimal when it
+/// `converged`, and otherwise feasible.
+fn iterated_report<A>(certificate: A, cost: i64, converged: bool, elapsed: Duration) -> Report<i64, A> {
+    let solution = Solution::new(certificate, cost).expect("a narrowed iteration count is finite");
+    let outcome = if converged {
+        Outcome::Optimal(solution)
+    } else {
+        Outcome::Feasible {
+            solution,
+            lower_bound: None,
+        }
+    };
+    Report {
+        outcome,
+        statistics: Statistics { nodes: 0, elapsed },
+    }
 }
 
 /// Reports `certificate` as a proven optimum of the finite `cost`.

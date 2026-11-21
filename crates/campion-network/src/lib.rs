@@ -23,8 +23,13 @@
 //! iteration, with a residual that [`pagerank::check`] recomputes. It counts every link,
 //! self-loops and parallel edges included, as NetworkX's `pagerank` does on a multigraph.
 //!
+//! [`eigenvector::solve`] finds the eigenvector centrality of a connected graph by power
+//! iteration on A + I, which converges on bipartite graphs too, with its residual
+//! ‖Ax − λx‖₂. Its adjacency matrix counts links as PageRank does.
+//!
 //! - [`diameter`] holds iFUB, its reusable workspace and the checker.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
+//! - [`eigenvector`] holds power iteration on A + I and its reusable workspace.
 //! - [`brute_force`] holds the oracles that tests compare the measures with.
 //!
 //! The `runner` feature adds the `campion-runner` adapters, which read the graph layouts
@@ -32,6 +37,7 @@
 
 pub mod brute_force;
 pub mod diameter;
+pub mod eigenvector;
 pub mod pagerank;
 #[cfg(feature = "runner")]
 pub mod runner;

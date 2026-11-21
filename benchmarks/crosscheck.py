@@ -17,6 +17,14 @@ two error bounds: Campion's residual over 1 - alpha, and NetworkX's, which stops
 step moves the vector by less than N times its tolerance, so that its residual is below
 alpha times that. NetworkX runs with a tolerance of 1e-10 per node here.
 
+For `network.eigenvector` it runs `campion network eigenvector` and compares the vector
+with NetworkX's `eigenvector_centrality` on the simple graph, read with Iris, in which
+each edge weighs as many as its parallel edges and a self-loop weighs its count: the
+adjacency matrix that Campion counts links by. Both iterate on A + I and normalise to
+unit length. NetworkX stops when a step moves its vector by less than N times its
+tolerance, 1e-13 per node here, and the largest entry of the difference must be within
+1e-8.
+
 It also runs both `campion flow min-cost <file> --json --algorithm ...` solvers on every
 instance of benchmarks/flow-ssp.toml and benchmarks/flow-network-simplex.toml, and compares
 each total cost with NetworkX's `network_simplex` and OR-tools' `SimpleMinCostFlow`. It reads
@@ -71,6 +79,8 @@ MIN_COST_SPEC = Path("crates/campion-graph/formats/min.iris")
 EDGE_SPEC = Path("crates/campion-graph/formats/edge.iris")
 SHORTEST_PATH_SPEC = Path("crates/campion-graph/formats/sp.iris")
 PAGERANK_TOLERANCE = 1e-10
+EIGENVECTOR_TOLERANCE = 1e-13
+EIGENVECTOR_AGREEMENT = 1e-8
 FLOW_MANIFESTS = (Path("benchmarks/flow-ssp.toml"), Path("benchmarks/flow-network-simplex.toml"))
 
 
@@ -481,6 +491,22 @@ def pagerank_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
         yield run.what, verdict, "within bounds"
 
 
+def eigenvector_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields whether Campion's centrality is within EIGENVECTOR_AGREEMENT of NetworkX's in
+    every entry."""
+    graph = nx.Graph()
+    links = link_graph(path)
+    graph.add_nodes_from(links)
+    for u, v in links.edges():
+        multiplicity = graph.get_edge_data(u, v, {"weight": 0})["weight"]
+        graph.add_edge(u, v, weight=multiplicity + 1)
+    theirs = nx.eigenvector_centrality(graph, max_iter=100_000, tol=EIGENVECTOR_TOLERANCE, weight="weight")
+    certificate = campion(binary, "eigenvector", path, family="network")["solution"]["certificate"]
+    difference = max(abs(ours - theirs[node]) for node, ours in enumerate(certificate["scores"], 1))
+    verdict = "within tolerance" if difference <= EIGENVECTOR_AGREEMENT else f"off by {difference:.3e}"
+    yield "eigenvector", verdict, "within tolerance"
+
+
 @dataclass(frozen=True)
 class Arc:
     tail: int
@@ -707,6 +733,8 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             yield "diameter", cost(campion(binary, "diameter", path, family="network")), diameter(path)
         case "network.pagerank":
             yield from pagerank_checks(binary, path)
+        case "network.eigenvector":
+            yield from eigenvector_checks(binary, path)
         case "flow.ssp" | "flow.network_simplex":
             for algorithm in ("ssp", "network-simplex"):
                 ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))

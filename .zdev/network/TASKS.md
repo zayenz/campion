@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 25
-- Ready: 6
+- Ready: 5
 - Blocked: 11
-- Done: 8
+- Done: 9
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@
 | [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | blocked | network-009 |
 | [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | blocked | network-010 |
 | [network-012](tasks/012-add-pagerank-and-personalised-pagerank.md) | Add PageRank and personalised PageRank | done | network-005 |
-| [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | ready | network-012 |
+| [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | done | network-012 |
 | [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | ready | network-012 |
 | [network-015](tasks/015-add-hits-hubs-and-authorities.md) | Add HITS hubs and authorities | ready | network-012 |
 | [network-016](tasks/016-promote-triangles-and-k-truss-to-preview.md) | Promote triangles and k-truss to preview | done | network-002, network-004, network-003 |

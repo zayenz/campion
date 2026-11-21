@@ -1,4 +1,5 @@
-//! Runs `campion network diameter` and `campion network pagerank` on instance files.
+//! Runs `campion network diameter`, `campion network pagerank` and
+//! `campion network eigenvector` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -149,4 +150,52 @@ fn an_alpha_outside_the_open_unit_interval_is_an_error() {
         let output = pagerank("linked-pages.dimacs", &[&format!("--alpha={alpha}")]);
         assert_fails_with(&output, "alpha must be strictly between 0 and 1");
     }
+}
+
+fn eigenvector(name: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["network", "eigenvector"])
+        .arg(network_fixture(name))
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn eigenvector_prints_the_centrality_with_its_eigenvalue_and_residual() {
+    let output = eigenvector("star.txt", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let lines: Vec<&str> = text(&output.stdout).lines().collect();
+    assert_eq!(lines[0], "status: Optimal");
+    assert!(lines[1].starts_with("cost: "), "{}", lines[1]);
+    assert_eq!(lines[2].split_whitespace().count(), 5, "{}", lines[2]);
+    assert!(lines[3].starts_with("eigenvalue: ") && lines[4].starts_with("residual: "));
+}
+
+#[test]
+fn eigenvector_of_a_star_is_exact_within_tolerance() {
+    // The star's centre has centrality 1/√2 and each leaf 1/√6, with eigenvalue √3.
+    let record = record(&eigenvector("star.txt", &["--json"]));
+
+    assert_eq!(record["solver"]["id"], "network.eigenvector");
+    assert_eq!(record["status"], "optimal");
+    let exact = [
+        0.5_f64.sqrt(),
+        6_f64.sqrt().recip(),
+        6_f64.sqrt().recip(),
+        6_f64.sqrt().recip(),
+    ];
+    for (score, exact) in scores(&record).iter().zip(exact) {
+        assert!((score - exact).abs() <= 1e-9, "{score} != {exact}");
+    }
+    let eigenvalue = record["solution"]["certificate"]["eigenvalue"].as_f64().unwrap();
+    assert!((eigenvalue - 3_f64.sqrt()).abs() <= 1e-9);
+}
+
+#[test]
+fn eigenvector_needs_a_connected_graph() {
+    assert_fails_with(&eigenvector("disconnected.txt", &[]), "not connected");
+    assert_fails_with(&eigenvector("empty.dimacs", &[]), "no node");
+    assert_fails_with(&eigenvector("linked-pages.dimacs", &[]), "digraph");
 }
