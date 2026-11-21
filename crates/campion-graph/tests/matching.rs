@@ -4,7 +4,8 @@ use campion_core::{CheckError, Solution, SolutionChecker};
 use campion_graph::brute_force::{BruteForceError, MAX_EDGES, maximum_matching_size};
 use campion_graph::generators::{RandomBipartite, random_bipartite, random_tree};
 use campion_graph::matching::{
-    BipartiteMatching, Instance, MatchingWorkspace, Violation, maximum_bipartite_matching, maximum_matching,
+    BipartiteMatching, HallSetError, Instance, MatchingWorkspace, Violation, maximum_bipartite_matching,
+    maximum_matching,
 };
 use campion_graph::{EdgeId, Graph, Mask, NodeId, Sides, SidesError, View, ViewError, two_colour};
 use campion_testkit::{property_config, scrambled, shuffled};
@@ -1091,5 +1092,168 @@ proptest! {
 
         prop_assert_eq!(workspace.edges().len() as u32, maximum_matching_size(&graph).unwrap());
         assert_proven_maximum(&graph, &result_of(&workspace));
+    }
+}
+
+// Hall sets.
+
+/// Counts the distinct nodes that the visible part of `graph` joins to `set`, other
+/// than through a self-loop.
+fn visible_neighbour_count(graph: &Graph, masks: &Masks, set: &[NodeId]) -> usize {
+    let visible = masks.visible_part(graph);
+    let mut is_neighbour = vec![false; graph.node_count() as usize];
+    for &member in set {
+        for &neighbour in visible.neighbours(member) {
+            is_neighbour[neighbour.index()] |= neighbour != member;
+        }
+    }
+    is_neighbour.iter().filter(|&&flag| flag).count()
+}
+
+/// Asserts that every free visible node of the workspace's matching yields a Hall set
+/// that the checker accepts, with exactly one neighbour fewer than members.
+fn assert_free_nodes_yield_hall_sets(graph: &Graph, masks: &Masks, workspace: &mut MatchingWorkspace) {
+    let instance = Instance::in_view(graph, masks.view()).unwrap();
+    for node in (0..graph.node_count()).map(NodeId::new) {
+        if workspace.mates()[node.index()].is_some() || !masks.nodes.shows(node.index()) {
+            continue;
+        }
+        let set = workspace.hall_set(graph, masks.view(), node).unwrap();
+
+        assert_eq!(set[0], node);
+        assert_eq!(instance.check_hall_set(set), Ok(()));
+        assert_eq!(visible_neighbour_count(graph, masks, set), set.len() - 1);
+    }
+}
+
+#[test]
+fn a_set_with_fewer_neighbours_than_members_is_a_hall_set() {
+    // Left nodes 0, 1 and 2 reach only right nodes 3 and 4, and node 5 has a self-loop.
+    let crowded = graph(6, &[(0, 3), (1, 3), (1, 4), (2, 4), (5, 5)]);
+    let instance = Instance::new(&crowded);
+
+    assert_eq!(instance.check_hall_set(&nodes(&[0, 1, 2])), Ok(()));
+    assert_eq!(instance.check_hall_set(&nodes(&[5])), Ok(()));
+    assert_eq!(
+        instance.check_hall_set(&nodes(&[0, 1])),
+        Err(Violation::EnoughNeighbours {
+            neighbours: 2,
+            nodes: 2
+        })
+    );
+    assert_eq!(
+        instance.check_hall_set(&[]),
+        Err(Violation::EnoughNeighbours {
+            neighbours: 0,
+            nodes: 0
+        })
+    );
+    assert_eq!(
+        instance.check_hall_set(&nodes(&[0, 1, 1])),
+        Err(Violation::RepeatedNode { node: NodeId::new(1) })
+    );
+    assert_eq!(
+        instance.check_hall_set(&nodes(&[0, 6])),
+        Err(Violation::UnknownNode { node: NodeId::new(6) })
+    );
+}
+
+#[test]
+fn a_view_changes_which_hall_sets_the_checker_accepts() {
+    let crowded = graph(5, &[(0, 3), (1, 3), (1, 4), (0, 4), (2, 4)]);
+    let mut masks = Masks::over(&crowded);
+    masks.edges.hide(3);
+    let in_view = Instance::in_view(&crowded, masks.view()).unwrap();
+
+    assert_eq!(
+        in_view.check_hall_set(&nodes(&[0, 1])),
+        Err(Violation::EnoughNeighbours {
+            neighbours: 2,
+            nodes: 2
+        })
+    );
+    masks.nodes.hide(3);
+    let in_view = Instance::in_view(&crowded, masks.view()).unwrap();
+    assert_eq!(in_view.check_hall_set(&nodes(&[0, 1])), Ok(()));
+    assert_eq!(
+        in_view.check_hall_set(&nodes(&[1, 3])),
+        Err(Violation::HiddenNode { node: NodeId::new(3) })
+    );
+    assert_eq!(
+        Instance::new(&crowded).check_hall_set(&nodes(&[0, 1])),
+        Err(Violation::EnoughNeighbours {
+            neighbours: 2,
+            nodes: 2
+        })
+    );
+}
+
+#[test]
+fn a_hall_set_starts_only_from_a_visible_free_node() {
+    let star = graph(4, &[(0, 3), (1, 3), (2, 3)]);
+    let sides = two_colour(&star).unwrap();
+    let mut masks = Masks::over(&star);
+    masks.nodes.hide(2);
+    let mut workspace = MatchingWorkspace::new();
+    workspace.maximum_bipartite_in(&star, &sides, masks.view()).unwrap();
+    // Nodes 0 and 1 compete for the centre, and either may win.
+    let matched = star.head(workspace.mates()[3].unwrap());
+    let free = NodeId::new(1 - matched.index() as u32);
+
+    assert_eq!(
+        workspace.hall_set(&star, masks.view(), matched),
+        Err(HallSetError::MatchedNode { node: matched })
+    );
+    assert_eq!(
+        workspace.hall_set(&star, masks.view(), NodeId::new(3)),
+        Err(HallSetError::MatchedNode { node: NodeId::new(3) })
+    );
+    assert_eq!(
+        workspace.hall_set(&star, masks.view(), NodeId::new(2)),
+        Err(HallSetError::HiddenNode { node: NodeId::new(2) })
+    );
+    assert_eq!(
+        workspace.hall_set(&star, masks.view(), NodeId::new(4)),
+        Err(HallSetError::UnknownNode { node: NodeId::new(4) })
+    );
+    assert_eq!(workspace.hall_set(&star, masks.view(), free), Ok(&[free, matched][..]));
+}
+
+#[test]
+fn a_hall_set_from_a_stale_view_reports_the_augmenting_path() {
+    let path = path(3);
+    let sides = two_colour(&path).unwrap();
+    let hidden = edges_hidden(&path, &[0, 1]);
+    let mut workspace = MatchingWorkspace::new();
+    workspace
+        .maximum_bipartite_in(&path, &sides, showing_edges(&hidden))
+        .unwrap();
+
+    assert_eq!(
+        workspace.hall_set(&path, View::ALL, NodeId::new(0)),
+        Err(HallSetError::NotMaximum { node: NodeId::new(0) })
+    );
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn every_free_node_yields_a_hall_set_after_a_solve_and_a_repair(
+        (graph, is_right) in multigraph(),
+        flips in vec(any::<u64>(), 0..12),
+        repair_flips in vec(any::<u64>(), 1..6),
+    ) {
+        let sides = Sides::new(&graph, is_right).unwrap();
+        let mut masks = Masks::over(&graph);
+        flips.iter().for_each(|&flip| masks.flip(flip));
+        let mut workspace = MatchingWorkspace::new();
+
+        workspace.maximum_bipartite_in(&graph, &sides, masks.view()).unwrap();
+        assert_free_nodes_yield_hall_sets(&graph, &masks, &mut workspace);
+
+        repair_flips.iter().for_each(|&flip| masks.flip(flip));
+        workspace.repair(&graph, &sides, masks.view()).unwrap();
+        assert_free_nodes_yield_hall_sets(&graph, &masks, &mut workspace);
     }
 }

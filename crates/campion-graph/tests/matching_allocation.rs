@@ -4,7 +4,7 @@
 
 use campion_graph::generators::{RandomBipartite, fill_weights, gnm, random_bipartite};
 use campion_graph::matching::{GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
-use campion_graph::{EdgeId, Graph, Mask, View, two_colour};
+use campion_graph::{EdgeId, Graph, Mask, NodeId, View, two_colour};
 use campion_testkit::{CountingAllocator, allocations_in};
 
 #[global_allocator]
@@ -257,4 +257,25 @@ fn a_warm_weighted_workspace_takes_a_larger_barrier_without_allocating() {
 
     assert_eq!(allocations, 0);
     assert_eq!(workspace.barrier().len(), 50);
+}
+
+#[test]
+fn a_warm_workspace_finds_hall_sets_without_allocating() {
+    let RandomBipartite { graph, sides } = random_bipartite(500, 300, 900, 0).unwrap();
+    let mut workspace = MatchingWorkspace::new();
+    workspace.maximum_bipartite(&graph, &sides).unwrap();
+    let free: Vec<NodeId> = (0..graph.node_count())
+        .map(NodeId::new)
+        .filter(|&node| !sides.is_right(node) && workspace.mates()[node.index()].is_none())
+        .collect();
+    let mut largest = 0;
+
+    let allocations = allocations_in(|| {
+        for &node in &free {
+            largest = largest.max(workspace.hall_set(&graph, View::ALL, node).unwrap().len());
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(largest > 1, "no search went past its free node");
 }

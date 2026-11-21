@@ -78,7 +78,9 @@
 //! matching maximum, unlike the checker of [`spanning`](crate::spanning).
 //! [`Instance::check_cover`] does prove that, given the König cover of a result, and
 //! [`Instance::check_barrier`] given the Gallai-Edmonds set of a [`GeneralMatching`],
-//! through the Tutte-Berge formula. [`Instance::in_view`] checks a result against a
+//! through the Tutte-Berge formula. [`Instance::check_hall_set`] proves that no matching
+//! covers a set of nodes, which [`MatchingWorkspace::hall_set`] returns for a node that a
+//! bipartite matching leaves free. [`Instance::in_view`] checks a result against a
 //! [`View`].
 //!
 //! # Checking weighted matchings
@@ -268,7 +270,7 @@ mod weighted_check;
 
 pub use check::{Instance, Violation};
 pub use edmonds::GeneralMatchingWorkspace;
-pub use hopcroft_karp::MatchingWorkspace;
+pub use hopcroft_karp::{HallSetError, MatchingWorkspace};
 pub use weighted_blossom::WeightedMatchingWorkspace;
 use weighted_blossom::confirm_input;
 pub use weighted_check::{Blossom, Duals, WeightError, WeightedInstance};

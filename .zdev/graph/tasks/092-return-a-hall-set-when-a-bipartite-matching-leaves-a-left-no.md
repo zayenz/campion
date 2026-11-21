@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-092"
 key = "hall-set"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "high"
@@ -25,11 +25,20 @@ vallmo's CP solver explains an all-different failure by a Hall set: variables wh
 
 ## Done when
 
-- [ ] An independent checker accepts a left node set whose visible neighbourhood is smaller than the set, and refuses deliberately wrong sets under the same view.
-- [ ] On small generated bipartite graphs with random views, after both `maximum_bipartite_in` and `repair`, every free left node yields a set the checker accepts, whose neighbourhood is exactly one node smaller than the set.
-- [ ] Once warm, finding a Hall set allocates nothing, shown by a test with a counting allocator.
-- [ ] Asking for a Hall set from a matched or hidden node returns a typed error.
+- [x] An independent checker accepts a left node set whose visible neighbourhood is smaller than the set, and refuses deliberately wrong sets under the same view.
+- [x] On small generated bipartite graphs with random views, after both `maximum_bipartite_in` and `repair`, every free left node yields a set the checker accepts, whose neighbourhood is exactly one node smaller than the set.
+- [x] Once warm, finding a Hall set allocates nothing, shown by a test with a counting allocator.
+- [x] Asking for a Hall set from a matched or hidden node returns a typed error.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add MatchingWorkspace::hall_set, which returns a Hall set certificate of non-perfectness from a free node after a maximum matching, and Instance::check_hall_set, an independent checker, with typed HallSetError and Violation variants.
+
+Validation:
+
+- cargo test --workspace --locked passed, including the new Hall-set unit, property, allocation, error and stale-view tests and the doctest
+- cargo clippy, feature-gated clippy and tests for campion-cli and campion-bench, and cargo doc with warnings as errors passed (just rust steps)

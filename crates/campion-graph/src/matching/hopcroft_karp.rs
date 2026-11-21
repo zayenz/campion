@@ -1,3 +1,6 @@
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
 use super::BipartiteMatching;
 use super::is_matchable;
 use super::minimum_degree::DegreeBuckets;
@@ -159,6 +162,77 @@ impl MatchingWorkspace {
     /// they found a path.
     pub fn searches(&self) -> u64 {
         self.searches
+    }
+
+    /// Returns a Hall set of the node `free`, which the matching held here leaves free:
+    /// the nodes of its side that alternating paths from it reach, `free` first and the
+    /// rest in the order a breadth-first search reaches them. Their visible neighbours are
+    /// the mates of all but `free`, one node fewer than the set, so no matching of `view`
+    /// covers the set, which [`Instance::check_hall_set`](super::Instance::check_hall_set)
+    /// confirms. This is the explanation of Downing, Feydy and Stuckey, Explaining
+    /// alldifferent (2011), and it is smaller than the side's part of the König cover.
+    ///
+    /// `graph` and `view` must be those of the last solve, which the matching is maximum
+    /// for. The search reuses the buffers of the solve, so it allocates nothing, and takes
+    /// O(n) time plus the arcs of the set.
+    ///
+    /// ```
+    /// use campion_graph::matching::{Instance, MatchingWorkspace};
+    /// use campion_graph::{Graph, NodeId, View, two_colour};
+    ///
+    /// // Left nodes 0, 1 and 2 share right nodes 3 and 4.
+    /// let graph = Graph::from_edges(5, &[0, 0, 1, 2], &[3, 4, 3, 4])?;
+    /// let mut workspace = MatchingWorkspace::new();
+    /// workspace.maximum_bipartite(&graph, &two_colour(&graph)?)?;
+    /// let free = (0..3).map(NodeId::new).find(|node| workspace.mates()[node.index()].is_none()).unwrap();
+    ///
+    /// let set = workspace.hall_set(&graph, View::ALL, free)?;
+    ///
+    /// assert_eq!(set.len(), 3);
+    /// assert_eq!(Instance::new(&graph).check_hall_set(set), Ok(()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn hall_set(&mut self, graph: &Graph, view: View<'_>, free: NodeId) -> Result<&[NodeId], HallSetError> {
+        self.confirm_free(view, free)?;
+        self.reach_alternating(graph, view, free)?;
+        Ok(&self.queue)
+    }
+
+    fn confirm_free(&self, view: View<'_>, node: NodeId) -> Result<(), HallSetError> {
+        let mate = self.mates.get(node.index()).ok_or(HallSetError::UnknownNode { node })?;
+        if !view.shows_node(node) {
+            return Err(HallSetError::HiddenNode { node });
+        }
+        if mate.is_some() {
+            return Err(HallSetError::MatchedNode { node });
+        }
+        Ok(())
+    }
+
+    /// Collects in `queue` the nodes of the side of `free` that alternating paths from it
+    /// reach, marking their neighbours in `seen`. Each neighbour is matched, or it would
+    /// end an augmenting path, and its mate joins the set, so the neighbours and the set
+    /// less `free` pair up.
+    fn reach_alternating(&mut self, graph: &Graph, view: View<'_>, free: NodeId) -> Result<(), HallSetError> {
+        self.seen.fill(false);
+        self.queue.clear();
+        self.queue.push(free);
+        let mut position = 0;
+        while let Some(&node) = self.queue.get(position) {
+            position += 1;
+            for &arc in graph.arcs(node) {
+                let neighbour = graph.head(arc);
+                if self.seen[neighbour.index()] || !is_matchable(graph, view, node, arc) {
+                    continue;
+                }
+                let Some(mate_arc) = self.mates[neighbour.index()] else {
+                    return Err(HallSetError::NotMaximum { node: free });
+                };
+                self.seen[neighbour.index()] = true;
+                self.queue.push(graph.head(mate_arc));
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn into_matching(self) -> BipartiteMatching {
@@ -366,3 +440,32 @@ impl MatchingWorkspace {
         self.edges.sort_unstable();
     }
 }
+
+/// The reason [`MatchingWorkspace::hall_set`] has no Hall set to return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HallSetError {
+    /// The last solve had no such node.
+    UnknownNode { node: NodeId },
+    /// The view hides the node.
+    HiddenNode { node: NodeId },
+    /// The node is matched, so no Hall set starts from it.
+    MatchedNode { node: NodeId },
+    /// An augmenting path starts from the node, so the matching is not maximum for the
+    /// view, which is not that of the last solve.
+    NotMaximum { node: NodeId },
+}
+
+impl Display for HallSetError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownNode { node } => write!(formatter, "the last solve had no node {}", node.index()),
+            Self::HiddenNode { node } => write!(formatter, "node {} is hidden", node.index()),
+            Self::MatchedNode { node } => write!(formatter, "node {} is matched", node.index()),
+            Self::NotMaximum { node } => {
+                write!(formatter, "an augmenting path starts from node {}", node.index())
+            }
+        }
+    }
+}
+
+impl Error for HallSetError {}

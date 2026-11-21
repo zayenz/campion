@@ -83,6 +83,39 @@ impl<'a> Instance<'a> {
         Ok(())
     }
 
+    /// Proves that no matching covers every node of `set`, a Hall set: its nodes must be
+    /// known, distinct and visible, with fewer visible neighbours than members. A matching
+    /// that covered the set would give each member a mate of its own among those
+    /// neighbours. A self-loop gives no neighbour, because it is never matched. The
+    /// members need not share a side, so this needs no [`Sides`](crate::Sides).
+    pub fn check_hall_set(&self, set: &[NodeId]) -> Result<(), Violation> {
+        let is_member = self.marks_of(set)?;
+        if let Some(&node) = set.iter().find(|&&node| !self.view.shows_node(node)) {
+            return Err(Violation::HiddenNode { node });
+        }
+        let neighbours = self.neighbour_count(&is_member);
+        if neighbours >= set.len() {
+            return Err(Violation::EnoughNeighbours {
+                neighbours,
+                nodes: set.len(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Counts the nodes that a visible edge other than a self-loop joins to a member.
+    fn neighbour_count(&self, is_member: &[bool]) -> usize {
+        let mut is_neighbour = vec![false; is_member.len()];
+        for (position, &[first, second]) in self.graph.edges().iter().enumerate() {
+            if first == second || !self.view.shows_edge(EdgeId::new(position as u32), [first, second]) {
+                continue;
+            }
+            is_neighbour[second.index()] |= is_member[first.index()];
+            is_neighbour[first.index()] |= is_member[second.index()];
+        }
+        is_neighbour.iter().filter(|&&flag| flag).count()
+    }
+
     /// Returns the Tutte-Berge bound of a barrier of `barrier_size` nodes. There are at
     /// most as many odd components as visible nodes, so the subtraction cannot underflow.
     fn matching_bound(&self, is_in_barrier: &[bool], barrier_size: usize) -> usize {
@@ -199,10 +232,15 @@ pub enum Violation {
     SharedNode { node: NodeId },
     /// The graph has no such node.
     UnknownNode { node: NodeId },
-    /// The cover, the barrier or a blossom holds this node twice.
+    /// The cover, the barrier, a blossom or a Hall set holds this node twice.
     RepeatedNode { node: NodeId },
+    /// The view hides this node of a Hall set.
+    HiddenNode { node: NodeId },
     /// The cover holds neither end of this edge.
     UncoveredEdge { edge: EdgeId },
+    /// The Hall set of this many `nodes` has this many visible `neighbours`, which is
+    /// not fewer.
+    EnoughNeighbours { neighbours: usize, nodes: usize },
     /// The cover and the matching differ in size.
     CoverSize { cover: usize, matching: usize },
     /// The barrier bounds matchings at `bound` edges, which is not the matching's size.
@@ -250,9 +288,17 @@ impl Display for Violation {
             Self::SharedNode { node } => write!(formatter, "two matched edges meet at node {}", node.index()),
             Self::UnknownNode { node } => write!(formatter, "there is no node {}", node.index()),
             Self::RepeatedNode { node } => {
-                write!(formatter, "a cover, barrier or blossom repeats node {}", node.index())
+                write!(
+                    formatter,
+                    "a cover, barrier, blossom or Hall set repeats node {}",
+                    node.index()
+                )
             }
+            Self::HiddenNode { node } => write!(formatter, "node {} of the Hall set is hidden", node.index()),
             Self::UncoveredEdge { edge } => write!(formatter, "the cover misses edge {}", edge.index()),
+            Self::EnoughNeighbours { neighbours, nodes } => {
+                write!(formatter, "a Hall set of {nodes} nodes has {neighbours} neighbours")
+            }
             Self::CoverSize { cover, matching } => {
                 write!(
                     formatter,
