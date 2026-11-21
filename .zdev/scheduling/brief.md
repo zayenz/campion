@@ -60,7 +60,8 @@ Observable success:
     not-first/not-last, detectable precedences, time-table edge finding,
     energetic adjustments, Θ-Λ filtering, lazy clause generation and CP-based
     exact search.
-  - The theta-tree is added only when vallmo asks for it.
+  - The theta-tree is added for vallmo's disjunctive propagator, which asked
+    for it on 2026-11-21 (task `theta-tree`).
 - **Excluded:**
   - PERT three-point statistics.
   - LP-based approximation (Lenstra-Shmoys-Tardos) and PTASs.
@@ -75,7 +76,6 @@ Observable success:
   - Hu and Coffman-Graham;
   - Gonzalez-Sahni;
   - job-shop branch and bound;
-  - the theta-tree;
   - a bin-packing family with exact P‖Cmax.
 
 ## Terms and settled decisions

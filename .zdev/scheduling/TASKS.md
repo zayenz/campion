@@ -2,9 +2,9 @@
 
 # Tasks: scheduling
 
-- Total: 47
+- Total: 48
 - Ready: 11
-- Blocked: 26
+- Blocked: 27
 - Done: 10
 
 | ID | Task | State | Blocked by |
@@ -56,3 +56,4 @@
 | [scheduling-045](tasks/045-reach-shop-scheduling-from-c.md) | Reach shop scheduling from C++ | blocked | scheduling-043 |
 | [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | ready | — |
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | ready | — |
+| [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | blocked | scheduling-025 |
