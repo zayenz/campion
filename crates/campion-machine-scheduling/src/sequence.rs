@@ -50,15 +50,34 @@ impl Error for ClassError {}
 /// and precedences, minimising `objective`. Preemption is allowed, since
 /// without release dates it improves no regular objective on one machine.
 pub(crate) fn refuse_outside_class(instance: &Instance, objective: Objective) -> Result<(), ClassError> {
+    refuse_unless_one_machine_without_release_dates(instance)?;
+    if instance.has_precedences() {
+        return Err(ClassError::Precedences);
+    }
+    refuse_other_objective(instance, objective)
+}
+
+/// Refuses an instance as [`refuse_outside_class`] does, but allows
+/// precedences.
+pub(crate) fn refuse_outside_class_allowing_precedences(
+    instance: &Instance,
+    objective: Objective,
+) -> Result<(), ClassError> {
+    refuse_unless_one_machine_without_release_dates(instance)?;
+    refuse_other_objective(instance, objective)
+}
+
+fn refuse_unless_one_machine_without_release_dates(instance: &Instance) -> Result<(), ClassError> {
     if *instance.machines() != Machines::Single {
         return Err(ClassError::MachineEnvironment);
     }
     if instance.has_release_dates() {
         return Err(ClassError::ReleaseDates);
     }
-    if instance.has_precedences() {
-        return Err(ClassError::Precedences);
-    }
+    Ok(())
+}
+
+fn refuse_other_objective(instance: &Instance, objective: Objective) -> Result<(), ClassError> {
     if instance.objective() != objective {
         return Err(ClassError::Objective {
             required: objective,

@@ -20,6 +20,12 @@ pub struct GeneratedSingleMachine {
     max_due_date: Option<u32>,
     #[serde(default)]
     max_weight: Option<u32>,
+    /// The most breakpoints in each job's step table, for the `fmax` objective only.
+    #[serde(default)]
+    max_steps: Option<u32>,
+    /// The chance, in percent, that a pair of jobs has a precedence.
+    #[serde(default)]
+    precedence_percent: u32,
 }
 
 /// The objective of a [`GeneratedSingleMachine`] instance, named as in the native
@@ -34,6 +40,8 @@ pub enum SingleMachineObjective {
     LateJobs,
     #[serde(rename = "sum-wu")]
     WeightedLateJobs,
+    #[serde(rename = "fmax")]
+    MaxCost,
 }
 
 impl GeneratedSingleMachine {
@@ -52,6 +60,7 @@ impl GeneratedSingleMachine {
             SingleMachineObjective::WeightedCompletion => MachineObjective::WeightedCompletion,
             SingleMachineObjective::LateJobs => MachineObjective::LateJobs,
             SingleMachineObjective::WeightedLateJobs => MachineObjective::WeightedLateJobs,
+            SingleMachineObjective::MaxCost => MachineObjective::MaxCost,
         };
         let parameters = MachineParameters {
             jobs: self.jobs,
@@ -61,8 +70,8 @@ impl GeneratedSingleMachine {
             max_release_date: None,
             max_due_date: self.max_due_date,
             max_weight: self.max_weight,
-            max_steps: None,
-            precedence_percent: 0,
+            max_steps: self.max_steps,
+            precedence_percent: self.precedence_percent,
             preemptive: false,
         };
         machine_generators::generate(&parameters, self.seed).map_err(|error| error.to_string())
@@ -78,8 +87,8 @@ mod tests {
     use std::process;
 
     use campion_core::{Solution, SolutionChecker};
-    use campion_machine_scheduling::runner::{Edd, LawlerMoore, MooreHodgson, Placement, Smith};
-    use campion_machine_scheduling::{Sequence, edd, lawler_moore, moore_hodgson, smith};
+    use campion_machine_scheduling::runner::{Edd, Lawler, LawlerMoore, MooreHodgson, Placement, Smith};
+    use campion_machine_scheduling::{Sequence, edd, lawler, lawler_moore, moore_hodgson, smith};
     use campion_runner::{Adapter, CostValue, run};
 
     use super::*;
@@ -104,6 +113,11 @@ mod tests {
     #[test]
     fn the_lawler_moore_manifest_holds_checked_results() {
         assert_machine_manifest_checks("machine-lawler-moore", LawlerMoore, lawler_moore::solve);
+    }
+
+    #[test]
+    fn the_lawler_manifest_holds_checked_results() {
+        assert_machine_manifest_checks("machine-lawler", Lawler, lawler::solve);
     }
 
     /// Runs `adapter` on each entry of the machine-scheduling manifest `name`, solves

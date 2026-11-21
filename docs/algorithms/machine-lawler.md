@@ -1,0 +1,139 @@
+# Lawler's algorithm
+
+Maturity: experimental, on its way to preview. The module is
+`campion_machine_scheduling::lawler`, which is its final path, and its id in run records
+and `algorithms.toml` is `machine.lawler`. A later task records its benchmark results and
+promotes it with the other machine-scheduling algorithms. The facade reaches it as
+`campion::machine_scheduling::lawler` with the `machine-scheduling` feature, which is not a
+default feature. It has no Python or C++ interface yet.
+
+## What it does
+
+Lawler's backward algorithm solves 1|prec|fmax: jobs with processing times p_j on one
+machine, where a precedence makes a job start no earlier than another completes,
+minimising the largest job cost max f_j(C_j). Each job's cost f_j is either its weighted
+lateness w_j·(C_j − d_j) or a non-decreasing step table of (time, cost) breakpoints, as the
+model defines them. Lmax is weighted lateness with every weight 1. Given a
+`campion_machine_scheduling::Instance`, `lawler::solve` returns a `Sequence`:
+
+- `order`, the jobs in the order the machine runs them, which respects every precedence;
+- `schedule`, one piece per job in job order, back to back from time 0;
+- `value`, the largest job cost of the schedule, or 0 without jobs.
+
+## The algorithm
+
+The algorithm fills the order from the back. Let T be the total processing time of the
+jobs not yet placed; whichever of them runs last completes at T. Among those jobs whose
+successors are all placed, it places last the one whose cost at T is least, the one of
+largest id among equally cheap jobs, and subtracts its processing time from T.
+
+The choice is optimal because every cost function is non-decreasing. In an optimal order,
+move the chosen job j to the end of the unplaced jobs. The jobs it passes complete earlier
+and cost no more, and j completes at T, where it costs no more than the job that completed
+there before. Since j has no unplaced successors, the order still respects the
+precedences.
+
+Each step evaluates the cost of every candidate, so the algorithm takes O(n² + e) steps
+for n jobs and e precedences, and a step table costs a binary search per evaluation.
+Without precedences and with unit weights, the cheapest job at T is the one of latest due
+date, so the order is exactly the order of [Jackson's EDD rule](machine-edd.md), ties
+included.
+
+## Outcomes and errors
+
+There is no α|β|γ dispatcher, so the algorithm checks its own class and returns a
+`ClassError` naming the first reason it finds:
+
+- `MachineEnvironment` for anything but `Machines::Single`, including one identical
+  machine;
+- `ReleaseDates` if some job has a release date after 0, which makes even 1|rj|Lmax
+  strongly NP-hard;
+- `Objective` with the required and the found objective for anything but
+  `Objective::MaxCost`.
+
+The instance builder requires a due date for every job without a step table under the
+maximum cost, keeps the precedences acyclic and keeps every cost up to the horizon within
+`i64`. A preemptive instance is accepted, since without release dates preemption cannot
+lower a regular objective on one machine, and the schedule does not preempt.
+
+## Tests
+
+- On small generated 1|prec|fmax instances, with weighted lateness and with step tables,
+  the value agrees with the brute-force oracle `machine.brute_force`, and the schedule,
+  precedences included, passes the instance's checker.
+- Without precedences and with unit weights, the value equals the maximum lateness that
+  the EDD rule finds.
+- An instance on one identical machine, with a release date or with another objective
+  gets its `ClassError`.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- machine solve crates/campion-machine-scheduling/tests/fixtures/max-cost.machine --algorithm lawler
+```
+
+```text
+status: Optimal
+cost: 3
+assignment: 4@0 0@0 3@0
+```
+
+`campion machine solve` reads Campion's native machine-scheduling format, which
+`crates/campion-machine-scheduling/formats/machine.md` specifies, and which may be
+compressed as `.gz`, `.xz` or `.zst`. The file needs an extension, but any extension will
+do, and generated instances use `.machine`. The `cost` line gives the largest job cost and
+the `assignment` line each job's placement in file order as `start@machine`.
+`--algorithm` is required; `--help` lists the other algorithms.
+
+`--json` prints the run record instead of the summary, with each placement as an object
+of `machine` and `start`, and `--help` lists the exit codes. A file that cannot be read
+and an instance outside the algorithm's class print an error and exit with code 1.
+`statistics.nodes` is zero.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with the
+`machine-scheduling` feature.
+
+```rust
+use campion_core::{Solution, SolutionChecker};
+use campion_machine_scheduling::{Instance, JobId, Machines, Objective, Step, lawler};
+
+let mut builder = Instance::builder(Machines::Single, Objective::MaxCost);
+let first = builder.add_job(2)?;
+let second = builder.add_job(3)?;
+let third = builder.add_job(1)?;
+builder.set_due_date(first, 3)?;
+builder.set_due_date(second, 4)?;
+builder.set_step_cost(third, &[Step { time: 0, cost: 0 }, Step { time: 5, cost: 4 }])?;
+builder.add_precedence(second, first)?;
+let instance = builder.build()?;
+
+let sequence = lawler::solve(&instance)?;
+assert_eq!(sequence.order, [JobId::new(1), JobId::new(2), JobId::new(0)]);
+assert_eq!(sequence.value, 3);
+let solution = Solution::new(sequence.schedule, sequence.value).unwrap();
+assert_eq!(instance.check(&solution), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/machine-lawler.toml` holds six instances from
+`campion_machine_scheduling::generators::generate`, of 100, 1,000 and 10,000 jobs on one
+machine, with processing times up to 100 and a precedence between each pair of jobs with
+chance 1%. Three have weighted lateness, with weights up to 10 and due dates up to 50 per
+job, about the expected total processing time; the other three give each job a step table
+of up to four breakpoints. The manifest test solves each instance again, checks the
+schedule and compares it with the run record. Results are not committed. The task that
+promotes machine scheduling records the figures here. To run them:
+
+```sh
+just bench benchmarks/machine-lawler.toml > target/machine-lawler.jsonl
+```
+
+## References
+
+- E. L. Lawler, Optimal sequencing of a single machine subject to precedence constraints,
+  Management Science 19(5), 1973.
+- P. Brucker, Scheduling Algorithms, Springer: the single-machine chapter, on 1|prec|fmax.
+- M. L. Pinedo, Scheduling: Theory, Algorithms, and Systems, Springer: Lawler's algorithm.

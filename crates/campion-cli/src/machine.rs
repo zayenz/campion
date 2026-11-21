@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_machine_scheduling::runner::{BruteForce, Edd, LawlerMoore, MooreHodgson, Smith};
+use campion_machine_scheduling::runner::{BruteForce, Edd, Lawler, LawlerMoore, MooreHodgson, Smith};
 use clap::{Args, Subcommand, ValueEnum};
 
 use crate::{EXIT_CODES, solve};
@@ -24,6 +24,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             MachineAlgorithm::Edd => solve(&Edd, &args.instance, args.json),
             MachineAlgorithm::MooreHodgson => solve(&MooreHodgson, &args.instance, args.json),
             MachineAlgorithm::LawlerMoore => solve(&LawlerMoore, &args.instance, args.json),
+            MachineAlgorithm::Lawler => solve(&Lawler, &args.instance, args.json),
             MachineAlgorithm::BruteForce => solve(&BruteForce, &args.instance, args.json),
         },
     }
@@ -35,8 +36,9 @@ pub(crate) struct MachineSolveArgs {
     instance: PathBuf,
 
     /// The algorithm to run. Smith's rule solves 1||sum wjCj, the EDD rule 1||Lmax,
-    /// Moore-Hodgson 1||sum Uj and the Lawler-Moore dynamic program 1||sum wjUj. The
-    /// dynamic program refuses an instance whose table would have more than 2^26 cells.
+    /// Moore-Hodgson 1||sum Uj, the Lawler-Moore dynamic program 1||sum wjUj and Lawler's
+    /// algorithm 1|prec|fmax. The dynamic program refuses an instance whose table would
+    /// have more than 2^26 cells.
     /// Brute force tries every job order and machine assignment of a non-preemptive
     /// instance of any class, so it takes small instances only
     #[arg(long, value_enum)]
@@ -53,5 +55,6 @@ enum MachineAlgorithm {
     Edd,
     MooreHodgson,
     LawlerMoore,
+    Lawler,
     BruteForce,
 }

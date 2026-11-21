@@ -477,6 +477,13 @@ maturity = "experimental"
 source = "Lawler and Moore, A functional equation and its application to resource allocation and sequencing problems, Management Science 16(1), 1969: the pseudo-polynomial dynamic program for 1||sum wjUj"
 
 [[algorithm]]
+id = "machine.lawler"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::lawler"
+maturity = "experimental"
+source = "Lawler, Optimal sequencing of a single machine subject to precedence constraints, Management Science 19(5), 1973: the backward algorithm for 1|prec|fmax"
+
+[[algorithm]]
 id = "project.cpm"
 family = "project-scheduling"
 module = "campion_project_scheduling::cpm"

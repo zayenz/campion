@@ -25,7 +25,7 @@
 //! tries as a node. A preemptive instance, and one with too many schedules to
 //! enumerate, are errors, which the runner reports as failed solves.
 //!
-//! [`Smith`], [`Edd`], [`MooreHodgson`] and [`LawlerMoore`] ignore
+//! [`Smith`], [`Edd`], [`MooreHodgson`], [`LawlerMoore`] and [`Lawler`] ignore
 //! [`Limits`], visit no nodes and always prove their schedule optimal. An
 //! instance outside a rule's class is a [`ClassError`](crate::ClassError),
 //! and one whose table is too large for [`LawlerMoore`] a
@@ -41,7 +41,7 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::machine;
-use crate::{Instance, Schedule, Sequence, brute_force, edd, lawler_moore, moore_hodgson, smith};
+use crate::{Instance, Schedule, Sequence, brute_force, edd, lawler, lawler_moore, moore_hodgson, smith};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -51,6 +51,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "machine.edd",
     "machine.moore_hodgson",
     "machine.lawler_moore",
+    "machine.lawler",
 ];
 
 /// Runs [`brute_force::solve`] on native machine-scheduling files.
@@ -184,6 +185,32 @@ impl Adapter for LawlerMoore {
 
     fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
         Ok(optimal_report(lawler_moore::solve, instance)?)
+    }
+}
+
+/// Runs [`lawler::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Lawler;
+
+impl Adapter for Lawler {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.lawler")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        Ok(optimal_report(lawler::solve, instance)?)
     }
 }
 

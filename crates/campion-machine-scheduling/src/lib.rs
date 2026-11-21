@@ -63,7 +63,9 @@
 //! - [`moore_hodgson`], Moore and Hodgson's algorithm for 1‖ΣUj;
 //! - [`lawler_moore`], Lawler and Moore's dynamic program for 1‖ΣwjUj, which
 //!   also refuses an instance whose table would be too large with a
-//!   [`LawlerMooreError`](lawler_moore::LawlerMooreError).
+//!   [`LawlerMooreError`](lawler_moore::LawlerMooreError);
+//! - [`lawler`], Lawler's backward algorithm for 1|prec|fmax, which alone
+//!   accepts precedences.
 //!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native machine-scheduling format. The `generators` feature
@@ -78,6 +80,7 @@ pub mod edd;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod lawler;
 pub mod lawler_moore;
 mod model;
 pub mod moore_hodgson;

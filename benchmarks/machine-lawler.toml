@@ -1,0 +1,103 @@
+# Generated single-machine instances of 1|prec|fmax for Lawler's backward algorithm.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_machine_scheduling::generators::generate the instances: jobs on one machine with
+# processing times from 0 to max_processing_time, without release dates, and each pair of
+# jobs with a precedence from the lower to the higher id with chance precedence_percent.
+# The weighted-lateness entries draw due dates from 0 to max_due_date, about the expected
+# total processing time, and weights from 0 to max_weight. The step-table entries give
+# each job a table of 1 to max_steps breakpoints in place of its weighted lateness.
+#
+# The recorded cost is the largest job cost, and the certificate each job's placement.
+# Lawler's algorithm is exact, so each optimum is the solver's own result, which the
+# manifest test confirms with the instance's checker, and with the brute-force oracle on
+# small instances in the crate's tests.
+#
+# Each sha256 pins generate and the output of the native machine-scheduling writer. A
+# change to either must update this file in the same commit, and earlier results are then
+# not comparable. The recorded run belongs to the task that promotes machine scheduling.
+
+solver = "machine.lawler"
+time_limit_seconds = 60
+
+[[instance]]
+name = "single-machine-fmax-lateness-100-1.machine"
+sha256 = "6f297e386c40cedf30caa7741798e2a84e311ae11acc12652c674004b76c51f2"
+known = { optimum = "2547" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 100
+objective = "fmax"
+max_processing_time = 100
+max_due_date = 5000
+max_weight = 10
+precedence_percent = 1
+
+[[instance]]
+name = "single-machine-fmax-lateness-1000-1.machine"
+sha256 = "7f3398b17e682efaac3883733978f099c560a2ff69a6c0e38f653f97235ac053"
+known = { optimum = "222272" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 1000
+objective = "fmax"
+max_processing_time = 100
+max_due_date = 50000
+max_weight = 10
+precedence_percent = 1
+
+[[instance]]
+name = "single-machine-fmax-lateness-10000-1.machine"
+sha256 = "dc6e1b1d443ccfecb899589d74fc72347b5efb9380626fb361f8a237ecb7f119"
+known = { optimum = "4649250" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 10000
+objective = "fmax"
+max_processing_time = 100
+max_due_date = 500000
+max_weight = 10
+precedence_percent = 1
+
+[[instance]]
+name = "single-machine-fmax-steps-100-1.machine"
+sha256 = "aa0c871d428bdfda9b61512bd3dca68d71afd07dfc5b1a63069eb7c0bd2f4d1c"
+known = { optimum = "256" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 100
+objective = "fmax"
+max_processing_time = 100
+max_steps = 4
+precedence_percent = 1
+
+[[instance]]
+name = "single-machine-fmax-steps-1000-1.machine"
+sha256 = "9163da66df8bf113f7a8aa3a2f640cd67a5bbfb7f31146c36efae3b145ee97a0"
+known = { optimum = "331" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 1000
+objective = "fmax"
+max_processing_time = 100
+max_steps = 4
+precedence_percent = 1
+
+[[instance]]
+name = "single-machine-fmax-steps-10000-1.machine"
+sha256 = "45f327bc41953ee45510e87fb3f4a46235405eb398ce4fd6cd4757dedd6e4cc1"
+known = { optimum = "373" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 10000
+objective = "fmax"
+max_processing_time = 100
+max_steps = 4
+precedence_percent = 1

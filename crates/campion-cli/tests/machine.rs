@@ -105,3 +105,14 @@ fn lawler_moore_prints_the_late_weight_and_the_placements() {
         .collect();
     assert_eq!(starts, [&json!(8), &json!(0), &json!(3), &json!(4)]);
 }
+
+#[test]
+fn lawler_prints_the_largest_cost_and_the_placements() {
+    let output = solve(&fixture("max-cost.machine"), "lawler", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 3\nassignment: 4@0 0@0 3@0\n"
+    );
+}

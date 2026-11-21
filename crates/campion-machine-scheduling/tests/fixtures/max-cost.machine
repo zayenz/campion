@@ -1,0 +1,14 @@
+# Three jobs on one machine, minimising the largest job cost. Job 1 precedes
+# job 0, and job 2 has a step table that costs 4 from time 5. Job 0 runs last
+# at a lateness of 3, the least largest cost, after jobs 1 and 2.
+machine-scheduling 3 2 1 1
+machines single
+objective fmax
+preemption no
+job 0 0 1 2
+job 1 0 1 3
+job 2 0 1 1
+due 0 3
+due 1 4
+steps 2 2 0 0 5 4
+precedence 1 0
