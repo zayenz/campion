@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-091"
 key = "dm-workspace"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -26,11 +26,20 @@ vallmo's CP solver will propagate all-different and the last step of global card
 
 ## Done when
 
-- [ ] Once warm, repeated calls under changing views allocate nothing, shown by a test with a counting allocator.
-- [ ] On small generated bipartite graphs with random views, the parts, blocks and per-edge membership equal what `decompose_from` gives on the visible subgraph built explicitly, and do not depend on which maximum matching is supplied.
-- [ ] Hidden nodes and edges have no part, block or membership, and a matching that is not maximum on the view is refused with the existing `NotMaximum` error.
-- [ ] A property test shows that permuting the input edges leaves membership and the partition into blocks unchanged.
+- [x] Once warm, repeated calls under changing views allocate nothing, shown by a test with a counting allocator.
+- [x] On small generated bipartite graphs with random views, the parts, blocks and per-edge membership equal what `decompose_from` gives on the visible subgraph built explicitly, and do not depend on which maximum matching is supplied.
+- [x] Hidden nodes and edges have no part, block or membership, and a matching that is not maximum on the view is refused with the existing `NotMaximum` error.
+- [x] A property test shows that permuting the input edges leaves membership and the partition into blocks unchanged.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+DecompositionWorkspace::decompose_in decomposes a matched bipartite graph under a View with borrowed results and an inline Tarjan block search, allocating nothing once warm; decompose_from and decompose are wrappers with unchanged results.
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, workspace tests including 12 Dulmage-Mendelsohn tests and 2 allocation tests, feature-gated clippy and tests, rustdoc -D warnings
+- Independent verification against snapshot Wf946838984f7ce60 passed with no findings

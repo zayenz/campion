@@ -523,7 +523,7 @@ fn negated<C: Cost>(weights: &[C]) -> Vec<C> {
 
 /// Returns whether `arc`, which leaves the visible node `tail`, could be matched in
 /// `view`. A self-loop never is.
-fn is_matchable(graph: &Graph, view: View<'_>, tail: NodeId, arc: ArcId) -> bool {
+pub(crate) fn is_matchable(graph: &Graph, view: View<'_>, tail: NodeId, arc: ArcId) -> bool {
     let head = graph.head(arc);
     head != tail && view.shows_edge(arc.edge(), [tail, head])
 }

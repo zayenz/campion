@@ -273,6 +273,8 @@
 //! [`dulmage_mendelsohn::decompose`] splits a graph divided by [`Sides`] into the parts that
 //! every maximum matching treats alike, and so says which edges some maximum matching
 //! contains, as an alldifferent propagator needs.
+//! [`dulmage_mendelsohn::DecompositionWorkspace`] repeats it under a [`View`] without
+//! allocating.
 //!
 //! [`transitive::closure`] answers which nodes of a [`Digraph`] reach which, and
 //! [`transitive::reduction`] picks input edges that keep the same reachability, minimal

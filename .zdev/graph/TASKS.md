@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 94
-- Ready: 18
+- Ready: 17
 - Blocked: 15
-- Done: 61
+- Done: 62
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -99,7 +99,7 @@
 | [graph-088](tasks/088-add-treewidth-lower-bounds.md) | Add treewidth lower bounds | ready | graph-041, graph-044 |
 | [graph-089](tasks/089-add-barab-si-albert-random-regular-named-and-degree-sequence.md) | Add Barabási-Albert, random regular, named and degree-sequence generators | ready | — |
 | [graph-090](tasks/090-split-the-oracle-and-runner-files-by-problem-group.md) | Split the oracle and runner files by problem group | done | — |
-| [graph-091](tasks/091-decompose-under-a-view-without-allocating.md) | Decompose under a view without allocating | ready | — |
+| [graph-091](tasks/091-decompose-under-a-view-without-allocating.md) | Decompose under a view without allocating | done | — |
 | [graph-092](tasks/092-return-a-hall-set-when-a-bipartite-matching-leaves-a-left-no.md) | Return a Hall set when a bipartite matching leaves a left node free | ready | — |
 | [graph-093](tasks/093-re-solve-a-circulation-from-the-previous-flow-after-arcs-clo.md) | Re-solve a circulation from the previous flow after arcs close | blocked | graph-057 |
 | [graph-094](tasks/094-compute-dominators-under-a-view-without-allocating.md) | Compute dominators under a view without allocating | blocked | graph-050 |

@@ -1,9 +1,12 @@
 //! The public behaviour of the Dulmage-Mendelsohn decomposition, against brute force.
 
 use campion_graph::brute_force::maximum_matching_size;
-use campion_graph::dulmage_mendelsohn::{Decomposition, DecompositionError, Part, decompose, decompose_from};
-use campion_graph::{ArcId, EdgeId, Graph, NodeId, Sides};
-use campion_testkit::{property_config, scrambled};
+use campion_graph::dulmage_mendelsohn::{
+    Decomposition, DecompositionError, DecompositionWorkspace, Part, decompose, decompose_from,
+};
+use campion_graph::matching::MatchingWorkspace;
+use campion_graph::{ArcId, EdgeId, Graph, Mask, NodeId, Sides, View};
+use campion_testkit::{property_config, scrambled, shuffled};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -275,5 +278,239 @@ proptest! {
         let refused = decompose_from(&graph, &sides, &mates_of(&graph, &matching));
         let is_not_maximum = matches!(refused, Err(DecompositionError::NotMaximum { .. }));
         prop_assert!(is_not_maximum);
+    }
+}
+
+// Views.
+
+/// A bipartite graph with node and edge masks that hide part of it.
+#[derive(Debug, Clone)]
+struct Viewed {
+    graph: Graph,
+    sides: Sides,
+    nodes: Mask,
+    edges: Mask,
+}
+
+impl Viewed {
+    fn view(&self) -> View<'_> {
+        View {
+            nodes: Some(&self.nodes),
+            edges: Some(&self.edges),
+        }
+    }
+
+    fn shows_node(&self, node: NodeId) -> bool {
+        self.nodes.shows(node.index())
+    }
+
+    fn shows_edge(&self, edge: EdgeId) -> bool {
+        self.edges.shows(edge.index()) && self.graph.ends(edge).iter().all(|&end| self.shows_node(end))
+    }
+
+    /// The visible edges in order, as a graph on the same nodes, and for each of its edges
+    /// the edge of the whole graph that it is.
+    fn visible_part(&self) -> (Graph, Vec<EdgeId>) {
+        let original_edges: Vec<EdgeId> = (0..self.graph.edge_count())
+            .map(EdgeId::new)
+            .filter(|&edge| self.shows_edge(edge))
+            .collect();
+        let ends: Vec<(u32, u32)> = original_edges
+            .iter()
+            .map(|&edge| {
+                let [first, second] = self.graph.ends(edge);
+                (first.index() as u32, second.index() as u32)
+            })
+            .collect();
+        (graph(self.graph.node_count(), &ends), original_edges)
+    }
+
+    /// The same graph and view with the edges in `order`: edge `i` here is edge
+    /// `order[i]` of this one.
+    fn permuted(&self, order: &[usize]) -> Self {
+        let ends: Vec<(u32, u32)> = order
+            .iter()
+            .map(|&position| {
+                let [first, second] = self.graph.edges()[position];
+                (first.index() as u32, second.index() as u32)
+            })
+            .collect();
+        let graph = graph(self.graph.node_count(), &ends);
+        let sides = Sides::new(&graph, is_right(&self.sides, &graph)).unwrap();
+        let mut edges = Mask::showing_all(graph.edge_count());
+        for (position, &original) in order.iter().enumerate() {
+            if !self.edges.shows(original) {
+                edges.hide(position);
+            }
+        }
+        Self {
+            graph,
+            sides,
+            nodes: self.nodes.clone(),
+            edges,
+        }
+    }
+}
+
+/// A bipartite multigraph with about a quarter of its nodes and edges hidden.
+fn viewed_bipartite_multigraph() -> impl Strategy<Value = Viewed> {
+    (bipartite_multigraph(), any::<u64>()).prop_map(|((graph, sides), salt)| {
+        let mask = |len: u32, offset: usize| {
+            let mut mask = Mask::showing_all(len);
+            for index in (0..len as usize).filter(|&index| scrambled(salt, offset + index).is_multiple_of(4)) {
+                mask.hide(index);
+            }
+            mask
+        };
+        let nodes = mask(graph.node_count(), 0);
+        let edges = mask(graph.edge_count(), graph.node_count() as usize);
+        Viewed {
+            graph,
+            sides,
+            nodes,
+            edges,
+        }
+    })
+}
+
+fn is_right(sides: &Sides, graph: &Graph) -> Vec<bool> {
+    (0..graph.node_count())
+        .map(|node| sides.is_right(NodeId::new(node)))
+        .collect()
+}
+
+/// What a [`DecompositionWorkspace`] reads.
+#[derive(Debug, Default, PartialEq)]
+struct Reading {
+    parts: Vec<Option<Part>>,
+    blocks: Vec<Option<u32>>,
+    block_count: u32,
+    in_some_maximum_matching: Vec<Option<bool>>,
+}
+
+impl Reading {
+    fn of(workspace: &DecompositionWorkspace) -> Self {
+        Self {
+            parts: workspace.parts().to_vec(),
+            blocks: workspace.blocks().to_vec(),
+            block_count: workspace.block_count(),
+            in_some_maximum_matching: workspace.in_some_maximum_matching().to_vec(),
+        }
+    }
+
+    /// What a workspace should read for `viewed`, given the decomposition of its visible
+    /// part and the edges of the whole graph that that part's edges are.
+    fn expected(viewed: &Viewed, visible: &Decomposition, original_edges: &[EdgeId]) -> Self {
+        let shown = |node: u32| viewed.shows_node(NodeId::new(node));
+        let mut in_some_maximum_matching = vec![None; viewed.graph.edge_count() as usize];
+        for (&original, &membership) in original_edges.iter().zip(&visible.in_some_maximum_matching) {
+            in_some_maximum_matching[original.index()] = Some(membership);
+        }
+        Self {
+            parts: (0..viewed.graph.node_count())
+                .map(|node| shown(node).then_some(visible.parts[node as usize]))
+                .collect(),
+            blocks: (0..viewed.graph.node_count())
+                .map(|node| visible.blocks[node as usize].filter(|_| shown(node)))
+                .collect(),
+            block_count: visible.block_count,
+            in_some_maximum_matching,
+        }
+    }
+}
+
+/// Decomposes what `viewed` shows from the maximum matching that a [`MatchingWorkspace`]
+/// finds of it.
+fn decomposed(viewed: &Viewed) -> Reading {
+    let mut matching = MatchingWorkspace::new();
+    matching
+        .maximum_bipartite_in(&viewed.graph, &viewed.sides, viewed.view())
+        .unwrap();
+    let mut workspace = DecompositionWorkspace::new();
+    workspace
+        .decompose_in(&viewed.graph, &viewed.sides, viewed.view(), matching.mates())
+        .unwrap();
+    Reading::of(&workspace)
+}
+
+#[test]
+fn a_mate_that_the_view_hides_is_refused() {
+    let path = graph(3, &[(0, 1), (1, 2)]);
+    let sides = Sides::new(&path, vec![false, true, false]).unwrap();
+    let first_matched = [Some(ArcId::new(0)), Some(ArcId::new(1)), None];
+    let mut hidden_edge = Mask::showing_all(2);
+    hidden_edge.hide(0);
+    let mut hidden_node = Mask::showing_all(3);
+    hidden_node.hide(1);
+    let mut workspace = DecompositionWorkspace::new();
+
+    for view in [
+        View {
+            nodes: None,
+            edges: Some(&hidden_edge),
+        },
+        View {
+            nodes: Some(&hidden_node),
+            edges: None,
+        },
+    ] {
+        assert_eq!(
+            workspace.decompose_in(&path, &sides, view, &first_matched),
+            Err(DecompositionError::InvalidMate { node: NodeId::new(0) })
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn a_view_decomposes_as_its_visible_part_from_every_maximum_matching(viewed in viewed_bipartite_multigraph()) {
+        let (visible, original_edges) = viewed.visible_part();
+        let visible_sides = Sides::new(&visible, is_right(&viewed.sides, &visible)).unwrap();
+        let matchings = maximum_matchings(&visible);
+        let decomposition = decompose_from(&visible, &visible_sides, &mates_of(&visible, &matchings[0])).unwrap();
+        let expected = Reading::expected(&viewed, &decomposition, &original_edges);
+        let mut workspace = DecompositionWorkspace::new();
+
+        for matching in matchings {
+            let edges: Vec<EdgeId> = matching.iter().map(|edge| original_edges[edge.index()]).collect();
+            workspace.decompose_in(&viewed.graph, &viewed.sides, viewed.view(), &mates_of(&viewed.graph, &edges)).unwrap();
+            prop_assert_eq!(&Reading::of(&workspace), &expected, "from {:?}", edges);
+        }
+    }
+
+    #[test]
+    fn a_matching_short_of_maximum_on_the_view_is_refused_and_clears_the_results(viewed in viewed_bipartite_multigraph()) {
+        let (visible, original_edges) = viewed.visible_part();
+        let mut matching: Vec<EdgeId> = maximum_matchings(&visible)
+            .swap_remove(0)
+            .iter()
+            .map(|edge| original_edges[edge.index()])
+            .collect();
+        prop_assume!(!matching.is_empty());
+        let mut workspace = DecompositionWorkspace::new();
+        workspace.decompose_in(&viewed.graph, &viewed.sides, viewed.view(), &mates_of(&viewed.graph, &matching)).unwrap();
+        matching.pop();
+
+        let refused = workspace.decompose_in(&viewed.graph, &viewed.sides, viewed.view(), &mates_of(&viewed.graph, &matching));
+
+        let is_not_maximum = matches!(refused, Err(DecompositionError::NotMaximum { .. }));
+        prop_assert!(is_not_maximum);
+        prop_assert_eq!(Reading::of(&workspace), Reading::default());
+    }
+
+    #[test]
+    fn permuting_the_edges_keeps_memberships_and_blocks_in_a_view(viewed in viewed_bipartite_multigraph(), salt in any::<u64>()) {
+        let order = shuffled(viewed.graph.edge_count() as usize, salt);
+
+        let original = decomposed(&viewed);
+        let permuted = decomposed(&viewed.permuted(&order));
+
+        prop_assert_eq!(&permuted.parts, &original.parts);
+        prop_assert_eq!(&permuted.blocks, &original.blocks);
+        for (position, &edge) in order.iter().enumerate() {
+            prop_assert_eq!(permuted.in_some_maximum_matching[position], original.in_some_maximum_matching[edge], "edge {}", edge);
+        }
     }
 }
