@@ -908,9 +908,12 @@ Every run records:
 Runs use fixed hardware, recorded commit and configuration, and seeded
 generators. A timing run that chooses a default or states a figure on a
 documentation page records the one-minute load average before and after, and
-is repeated when either exceeds the machine's core count (rule added
-2026-11-14, after recorded runs saw load averages up to 617 from parallel
-sessions). Node counts and proved optima do not depend on load. Results are stored as machine-readable JSON or CSV, separately
+is repeated when the reading before exceeds the machine's core count or the
+reading after exceeds the core count plus the run's own thread count (rule
+added 2026-11-14, after recorded runs saw load averages up to 617 from
+parallel sessions; the allowance for the run's own threads was added
+2026-11-21 by the user's decision, because a long 8-thread run alone lifts
+the one-minute load by about 9). Node counts and proved optima do not depend on load. Results are stored as machine-readable JSON or CSV, separately
 from the code.
 
 The baselines are:
