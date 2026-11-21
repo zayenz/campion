@@ -4,8 +4,8 @@
 
 - Total: 120
 - Ready: 14
-- Blocked: 26
-- Done: 80
+- Blocked: 25
+- Done: 81
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -72,11 +72,11 @@
 | [pbqp-061](tasks/061-add-a-restart-policy-to-dfs.md) | Add a restart policy to DFS | parallel | done | pbqp-053, pbqp-056, pbqp-054, pbqp-057 |
 | [pbqp-062](tasks/062-measure-hbfs-and-restarts-across-orderings.md) | Measure HBFS and restarts across orderings | parallel | done | pbqp-059, pbqp-061 |
 | [pbqp-063](tasks/063-run-a-portfolio-of-workers-sharing-the-incumbent.md) | Run a portfolio of workers sharing the incumbent | parallel | done | pbqp-059, pbqp-061 |
-| [pbqp-064](tasks/064-decide-how-a-live-search-takes-in-shared-root-removals.md) | Decide how a live search takes in shared root removals | parallel | ready | pbqp-063 |
+| [pbqp-064](tasks/064-decide-how-a-live-search-takes-in-shared-root-removals.md) | Decide how a live search takes in shared root removals | parallel | done | pbqp-063 |
 | [pbqp-065](tasks/065-run-hbfs-in-parallel-with-the-open-list-as-the-work-pool.md) | Run HBFS in parallel with the open list as the work pool | parallel | done | pbqp-063 |
 | [pbqp-066](tasks/066-add-deterministic-parallel-hbfs-by-bulk-synchronous-rounds.md) | Add deterministic parallel HBFS by bulk-synchronous rounds | parallel | done | pbqp-065 |
 | [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | ready | pbqp-062, pbqp-066 |
-| [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064 |
+| [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064, pbqp-120 |
 | [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | ready | — |
 | [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | ready | graph-044 (graph: done) |
 | [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | blocked | pbqp-069 |
@@ -128,4 +128,4 @@
 | [pbqp-117](tasks/117-cut-the-per-node-cost-of-full-support-repairs-and-ac-least-c.md) | Cut the per-node cost of full-support repairs and AC* least costs | perf | done | — |
 | [pbqp-118](tasks/118-give-reparametrised-lines-their-orientation-as-a-type.md) | Give reparametrised lines their orientation as a type | perf | done | pbqp-117 |
 | [pbqp-119](tasks/119-check-minus-sum-s-finite-subtrahends-only-in-debug-builds.md) | Check minus_sum's finite subtrahends only in debug builds | perf | done | pbqp-118 |
-| [pbqp-120](tasks/120-share-closed-root-regions-between-portfolio-workers.md) | Share closed root regions between portfolio workers | parallel | blocked | pbqp-064 |
+| [pbqp-120](tasks/120-share-closed-root-regions-between-portfolio-workers.md) | Share closed root regions between portfolio workers | parallel | ready | pbqp-064 |

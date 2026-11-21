@@ -8,7 +8,7 @@ complexity = "standard"
 afk = true
 priority = "normal"
 slice = "parallel"
-blocked_by = ["pbqp-067", "pbqp-060", "pbqp-064"]
+blocked_by = ["pbqp-067", "pbqp-060", "pbqp-064", "pbqp-120"]
 +++
 # Promote the S3 configurations
 

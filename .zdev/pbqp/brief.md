@@ -360,7 +360,10 @@ Detail: [primal-and-proofs.md](background/primal-and-proofs.md) Q4.
 - Workers are long-lived. They keep their search state and learned
   statistics when allocation moves compute between them, they can be parked
   without being destroyed, and they take in shared items at safe boundaries
-  without discarding that state. Work splitting runs within a configuration.
+  without discarding that state. A guarded root removal enters a live state
+  as a restriction, not an assumption: the state imposes it again after every
+  undo and replay past it (open question 16). Work splitting runs within a
+  configuration.
 - A deterministic mode, with fixed splitting and reproducible results and
   statistics, is required for tests and benchmarks (D18).
 - No global mutable state is allowed, and solver state is `Send`.
@@ -1054,13 +1057,78 @@ These are assumptions about the work on `plan/structure` and
     every configuration ends at the root lower bound, which FDAC and EDAC do
     not raise, so a stronger bound on the colouring core is needed as well
     ([toulbar2-gap.md](background/toulbar2-gap.md) §5).
-16. **Shared removals in a live state.** A live `SearchState` already
-    accepts a tighter cutoff, but its assumptions are fixed for its lifetime.
-    How does it take in a guarded root removal learned by another worker
-    without discarding its search: as a restriction applied at a checkpoint or
-    replay boundary, or by forking? Gecode lost the benefit of sharing by
-    rebuilding engines ([portfolio lessons](background/portfolio-lessons.md)
-    §2). Decide in S3 with the first sharing worker.
+16. **Shared removals in a live state.** Answered by pbqp-064: a live
+    `SearchState` takes in a guarded root removal as a restriction that it
+    imposes again after every undo and replay past it. Sharing the root
+    regions that DFS workers close nearly halves PAR2 on the gap track at 4
+    and 8 threads and costs the compiler track nothing at 4 threads. The
+    8-thread compiler instances that run 30 s or more are not measured.
+    - **Mechanism.** The state keeps a queue of adopted restrictions
+      (node, option, guard) and the number its graph holds; the root and each
+      checkpoint record that number. `propagate` and `replay` first impose
+      the part of the queue the graph lacks, with a `Shared` reason, so an
+      undo to a checkpoint older than an adoption imposes the restriction
+      again before the next propagation, and replay imposes the queue after
+      the target decisions. A restriction whose node is eliminated or whose
+      option is already removed is skipped: it is an optional strengthening,
+      so D17's rule that replay refuses a decision on an eliminated node is
+      untouched. The stack, the checkpoints and the ordering's learned state
+      survive, which is what Gecode lost
+      ([portfolio lessons](background/portfolio-lessons.md) §2). A fork
+      copies the queue. Three alternatives lose. A new root at a restart
+      boundary is never reached by plain DFS, and for HBFS, root propagation
+      under the removal can eliminate nodes that stored open paths decide,
+      which replay must refuse. Forking and imposing the removal throws away
+      the trail, the checkpoints and the stack, with the same replay hazard.
+      An untrailed level-0 write breaks the trail, the change feed and every
+      checkpoint below it.
+    - **Guards.** A restriction x ≠ a with guard u states that no solution
+      with x = a costs less than u in the normalised scale, so it holds at
+      every cutoff ≤ u (D12). A worker adopts an item only when the guard is
+      at least the bound it prunes with, and keeps the others pending until
+      its bound falls. The state refuses an upper bound above the least
+      adopted guard (`RelaxedCutoff`), as it refuses a looser cutoff.
+      Restrictions are not assumptions, which stay fixed for the state's
+      lifetime; a shared item's assumption scope is the board's lifetime,
+      one solve, whose workers share their assumptions. Proof mode refuses
+      more than one worker, so no proof-logged state adopts anything.
+    - **Producer.** DFS and Luby workers publish the closure of each
+      `Assign` branch on their right spine, whose path holds only the
+      assumptions and `Remove` decisions whose `Assign` sibling closed
+      cleanly in the current run. A region closes cleanly when it was pruned
+      or explored with no abandoned part; its removal carries the bound at
+      closure as its guard, and offer-before-prune means every solution in
+      it was offered first. Workers with dead-end elimination publish
+      nothing, since Dominance keeps only one optimal assignment, and HBFS
+      dives publish nothing, since an `Assign` sibling may wait in the open
+      list. Every worker adopts, checking for news with one atomic load
+      before each propagation, and an `Assign` branch on an adopted
+      restriction is skipped like a prune.
+    - **Effect.** Every instance ran off and on back to back, alternating
+      which went first, and a second pass reversed the order; the one-minute
+      load stayed between 4.40 and 9.55 before and after every run. PAR2 off →
+      on, pass 1 then pass 2: gap at 4 threads 1.87 → 1.02 s (−45%) and
+      1.98 → 1.13 s (−43%), 8/8 proved; gap at 8 threads 1.95 → 0.70 s
+      (−64%) and 1.91 → 0.88 s (−54%), 8/8; compiler at 4 threads 17.95 →
+      17.20 s (−4.2%) and 17.96 → 17.27 s (−3.8%), 26/30 in both modes;
+      compiler at 8 threads, 25 instances below 5 s, 0.10 s in both modes
+      (+0.8% and +0.9%, a difference of about 1 ms). Two instances carry the
+      gain: CELAR6-SUB1 proves in 8.1–9.0 s instead of 14.5–15.8 s at 4
+      threads and in 5.5–7.0 s instead of 15.2–15.9 s at 8, with 1–8
+      effective removals per worker at 4 threads and 8–76 at 8 (a removal
+      counts once, at its first imposition), and the 4-thread proof of
+      compiler instance 17 takes 33.6–35.7 s instead of 56.3 s, with 36.0M →
+      22.3–22.5M nodes, from at most one effective removal per worker. The other compiler instances adopt
+      almost nothing, and the four unproved ones keep their bound; one
+      incumbent at the limit differed in one run. The eight-thread compiler
+      instances 17, 24, 25, 27 and 28 run 30–60 s, which lifts this
+      machine's load by about 9, so they meet the load rule only from a
+      load near 1, which did not occur in five hours.
+    - **Reproduce.** Local branch `probe/pbqp-064` at 5870814 (on c870538,
+      never merged): build `campion-bench` in release and run the portfolio
+      manifests with `CAMPION_PBQP_SHARE_REMOVALS=1`; each solve prints
+      `share-removals worker=… published=… adopted=… effective=…` to
+      stderr.
 
 ## Testing
 

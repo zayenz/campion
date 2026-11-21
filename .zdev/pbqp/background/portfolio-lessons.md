@@ -85,10 +85,10 @@ It is never the search's running c₀ sum.
   pending until a restart boundary, and adopts a new current solution through
   the engine's constrain, so learned heuristic state survives both.
 
-  In campion, a tighter cutoff is already accepted by a live `SearchState`. How
-  a live state takes in a root removal learned elsewhere is open: assumptions
-  are fixed for a state's lifetime, so one route is a guarded restriction
-  applied at a checkpoint or replay boundary.
+  In campion, a live `SearchState` accepts a tighter cutoff, and it takes in a
+  root removal learned elsewhere as a guarded restriction that it imposes
+  again after every undo and replay past it, so it keeps its search (brief.md
+  open question 16, answered by pbqp-064).
 - **Describe a portfolio as an ordered list of worker values, truncated by
   thread count.** Each value names its mechanism and options, its phase
   eligibility and the smallest thread count that includes it. Experiments read
