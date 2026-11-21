@@ -2,9 +2,9 @@
 
 # Tasks: pbqp
 
-- Total: 119
+- Total: 120
 - Ready: 14
-- Blocked: 25
+- Blocked: 26
 - Done: 80
 
 | ID | Task | Slice | State | Blocked by |
@@ -128,3 +128,4 @@
 | [pbqp-117](tasks/117-cut-the-per-node-cost-of-full-support-repairs-and-ac-least-c.md) | Cut the per-node cost of full-support repairs and AC* least costs | perf | done | — |
 | [pbqp-118](tasks/118-give-reparametrised-lines-their-orientation-as-a-type.md) | Give reparametrised lines their orientation as a type | perf | done | pbqp-117 |
 | [pbqp-119](tasks/119-check-minus-sum-s-finite-subtrahends-only-in-debug-builds.md) | Check minus_sum's finite subtrahends only in debug builds | perf | done | pbqp-118 |
+| [pbqp-120](tasks/120-share-closed-root-regions-between-portfolio-workers.md) | Share closed root regions between portfolio workers | parallel | blocked | pbqp-064 |
