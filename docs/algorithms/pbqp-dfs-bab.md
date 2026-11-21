@@ -450,6 +450,13 @@ just bench benchmarks/pbqp-mid-luby.toml > target/pbqp-mid-luby.jsonl
 just bench benchmarks/pbqp-compiler-luby.toml > target/pbqp-compiler-luby.jsonl
 ```
 
+To measure how much restarts and hybrid best-first search depend on the
+ordering, five more benchmark ids repeat EDAC search under LLVM's rule and
+max degree: `pbqp.dfs_bab_max_degree_edac`, `pbqp.dfs_bab_edac_luby`,
+`pbqp.dfs_bab_max_degree_edac_luby`, `pbqp.hbfs_edac` and
+`pbqp.hbfs_max_degree_edac`. Run them with `just pbqp-study`; no manifest
+names them.
+
 ## Alternating DAC orders at the root
 
 `exact::Config::DFS_BAB_WDEG_EDAC_ALT` and `DFS_BAB_WDEG_FDAC_ALT`, with the

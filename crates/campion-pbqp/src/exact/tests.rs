@@ -1088,6 +1088,17 @@ fn each_named_configuration_has_its_id() {
         Some("pbqp.dfs_bab_wdeg_edac_dee_sns")
     );
     assert_eq!(Config::DHBFS_WDEG_EDAC.id(), Some("pbqp.dhbfs_wdeg_edac"));
+    assert_eq!(
+        Config::DFS_BAB_MAX_DEGREE_EDAC.id(),
+        Some("pbqp.dfs_bab_max_degree_edac")
+    );
+    assert_eq!(Config::DFS_BAB_EDAC_LUBY.id(), Some("pbqp.dfs_bab_edac_luby"));
+    assert_eq!(
+        Config::DFS_BAB_MAX_DEGREE_EDAC_LUBY.id(),
+        Some("pbqp.dfs_bab_max_degree_edac_luby")
+    );
+    assert_eq!(Config::HBFS_EDAC.id(), Some("pbqp.hbfs_edac"));
+    assert_eq!(Config::HBFS_MAX_DEGREE_EDAC.id(), Some("pbqp.hbfs_max_degree_edac"));
     assert_eq!(CONFIGS[34].id(), None);
     for (config, id) in Config::NAMED {
         assert_eq!(Config::from_id(id), Some(config));

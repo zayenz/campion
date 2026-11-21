@@ -675,6 +675,19 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     the pairwise track decides
     ([toulbar2-gap.md](background/toulbar2-gap.md) §5). Promoting it is a
     separate task.
+  - **Sequential default for S3 (measured 2026-11-20, pbqp-062):**
+    `pbqp.dfs_bab_wdeg_edac` stays. DFS, DFS with Luby restarts (unit 100)
+    and HBFS were each run with EDAC under LLVM's rule, max degree and
+    dom/wdeg, on runs that met the load rule. It proves 43 of 43 pairwise
+    and 25 of 30 compiler instances with a PAR2 score of 10.29 s;
+    `pbqp.hbfs_wdeg_edac` proves the same with 10.38 s, a tie under the 1%
+    margin that goes to DFS. On ordering robustness: under every strategy
+    LLVM's rule proves two pairwise instances fewer than the best ordering
+    (both regalloc-30 instances under DFS and HBFS), so neither HBFS nor
+    restarts narrows the spread across orderings, and restarts at this
+    unit lose CELAR6-SUB1 under every ordering. The ordering, not the
+    strategy, decides robustness
+    ([toulbar2-gap.md](background/toulbar2-gap.md) §7).
   - **Candidate (pbqp-110):** `pbqp.dfs_bab_wdeg_edac_alt` adds toulbar2's
     alternating DAC rounds at the root. Its promotion waits for a PAR2 run
     that meets the load rule in Evaluation; the runs so far were at load
@@ -683,7 +696,9 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     the 60 s limit, each computed per track and averaged with the pairwise
     and compiler tracks weighted equally. Ties go to the configuration with
     fewer non-default features (AC* before FDAC before EDAC, RII off before
-    on). It reports each track as well, and `pbqp.dfs_bab` may win. The
+    on, then LLVM's rule before other orderings, DFS before HBFS and no
+    restarts before Luby; `benchmarks/pbqp_study.py` holds each id's
+    features). It reports each track as well, and `pbqp.dfs_bab` may win. The
     promoted configuration becomes the default algorithm of the CLI and
     Python when none is named, replacing brute force, which stays available
     by name (settled 2026-11-10).

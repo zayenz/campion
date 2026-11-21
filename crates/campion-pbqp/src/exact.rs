@@ -804,6 +804,49 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_EDAC`](Self::DFS_BAB_EDAC) ordered by RN's max-degree rule:
+    /// `pbqp.dfs_bab_max_degree_edac`. It is a benchmark id for measuring
+    /// ordering robustness, not a registered algorithm.
+    pub const DFS_BAB_MAX_DEGREE_EDAC: Self = Self {
+        order: Order::Rule(Selection::MaxDegree),
+        ..Self::DFS_BAB_EDAC
+    };
+
+    /// [`DFS_BAB_EDAC`](Self::DFS_BAB_EDAC) restarted like
+    /// [`DFS_BAB_WDEG_EDAC_LUBY`](Self::DFS_BAB_WDEG_EDAC_LUBY):
+    /// `pbqp.dfs_bab_edac_luby`. It is a benchmark id for measuring ordering
+    /// robustness, not a registered algorithm.
+    pub const DFS_BAB_EDAC_LUBY: Self = Self {
+        strategy: Self::DFS_BAB_WDEG_EDAC_LUBY.strategy,
+        ..Self::DFS_BAB_EDAC
+    };
+
+    /// [`DFS_BAB_MAX_DEGREE_EDAC`](Self::DFS_BAB_MAX_DEGREE_EDAC) restarted
+    /// like [`DFS_BAB_WDEG_EDAC_LUBY`](Self::DFS_BAB_WDEG_EDAC_LUBY):
+    /// `pbqp.dfs_bab_max_degree_edac_luby`. It is a benchmark id for
+    /// measuring ordering robustness, not a registered algorithm.
+    pub const DFS_BAB_MAX_DEGREE_EDAC_LUBY: Self = Self {
+        strategy: Self::DFS_BAB_WDEG_EDAC_LUBY.strategy,
+        ..Self::DFS_BAB_MAX_DEGREE_EDAC
+    };
+
+    /// [`DFS_BAB_EDAC`](Self::DFS_BAB_EDAC) searched by hybrid best-first
+    /// search: `pbqp.hbfs_edac`. It is a benchmark id for measuring ordering
+    /// robustness, not a registered algorithm.
+    pub const HBFS_EDAC: Self = Self {
+        strategy: Strategy::Hbfs,
+        ..Self::DFS_BAB_EDAC
+    };
+
+    /// [`DFS_BAB_MAX_DEGREE_EDAC`](Self::DFS_BAB_MAX_DEGREE_EDAC) searched by
+    /// hybrid best-first search: `pbqp.hbfs_max_degree_edac`. It is a
+    /// benchmark id for measuring ordering robustness, not a registered
+    /// algorithm.
+    pub const HBFS_MAX_DEGREE_EDAC: Self = Self {
+        strategy: Strategy::Hbfs,
+        ..Self::DFS_BAB_MAX_DEGREE_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
@@ -842,7 +885,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 19] = [
+    pub(crate) const NAMED: [(Self, &'static str); 24] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -862,6 +905,11 @@ impl Config {
         (Self::DFS_BAB_WDEG_EDAC_DEE, "pbqp.dfs_bab_wdeg_edac_dee"),
         (Self::DFS_BAB_WDEG_EDAC_DEE_SNS, "pbqp.dfs_bab_wdeg_edac_dee_sns"),
         (Self::DHBFS_WDEG_EDAC, "pbqp.dhbfs_wdeg_edac"),
+        (Self::DFS_BAB_MAX_DEGREE_EDAC, "pbqp.dfs_bab_max_degree_edac"),
+        (Self::DFS_BAB_EDAC_LUBY, "pbqp.dfs_bab_edac_luby"),
+        (Self::DFS_BAB_MAX_DEGREE_EDAC_LUBY, "pbqp.dfs_bab_max_degree_edac_luby"),
+        (Self::HBFS_EDAC, "pbqp.hbfs_edac"),
+        (Self::HBFS_MAX_DEGREE_EDAC, "pbqp.hbfs_max_degree_edac"),
     ];
 }
 

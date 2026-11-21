@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-062"
 key = "hbfs-study"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,11 +28,19 @@ pbqp-045 found that with LLVM's rule EDAC proves CELAR6-SUB1 but misses both reg
 
 ## Done when
 
-- [ ] `pbqp_study.py` summarises every id through explicit configuration metadata, and a test of its ranking key shows the pbqp-045 ids keep their order and the HBFS and restart ids get their documented keys.
-- [ ] toulbar2-gap.md gains a section with the comparison per track and aggregated, including the spread of each strategy across orderings, with commit, machine and settings.
-- [ ] `brief.md` records the chosen sequential default and the evidence on ordering robustness.
+- [x] `pbqp_study.py` summarises every id through explicit configuration metadata, and a test of its ranking key shows the pbqp-045 ids keep their order and the HBFS and restart ids get their documented keys.
+- [x] toulbar2-gap.md gains a section with the comparison per track and aggregated, including the spread of each strategy across orderings, with commit, machine and settings.
+- [x] `brief.md` records the chosen sequential default and the evidence on ordering robustness.
 
 ## Validation
 
 - Run `just check` and the ranking-key test.
 - Run the study from a clean checkout, on the M1 Max with one run at a time, and `zdev check pbqp --format json`.
+
+## Result
+
+Load-compliant study of DFS, DFS with Luby restarts (unit 100) and HBFS under LLVM's rule, max degree and dom/wdeg with EDAC; five new benchmark-only ids. pbqp_study.py ranks through explicit configuration metadata (consistency, dee, rii, ordering, strategy, restart). pbqp.dfs_bab_wdeg_edac stays the S3 sequential default; pbqp.hbfs_wdeg_edac ties within 0.9%. The ordering, not the strategy, decides robustness: LLVM's rule misses both regalloc-30 instances under DFS and HBFS, and restarts at unit 100 lose CELAR6-SUB1. toulbar2-gap.md section 7, brief.md D17.
+
+Validation:
+
+- just check passed; ranking-key tests 6/6; study from clean commit 388f73b (code equal to the final diff), one configuration per segment, every used segment with load before, after and peak at most 10; verifier PASS on snapshot W1360f3c9244ec28d after a one-sentence correction.

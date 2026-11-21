@@ -55,7 +55,7 @@ features = ["pyo3/extension-module"]
 exclude = ["bindings/python/campion/__pycache__/**", "**/*.pyc"]
 
 [tool.pytest.ini_options]
-testpaths = ["bindings/python/tests"]
+testpaths = ["bindings/python/tests", "benchmarks"]
 
 [tool.ruff]
 target-version = "py311"

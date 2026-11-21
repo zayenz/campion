@@ -1589,3 +1589,201 @@ VeriPB accepted every proof `benchmarks/proof_check.py` wrote on
 `pbqp.dfs_bab_wdeg_edac_alt`. The only exception was a 600 s timeout under
 load on `hbfs-wdeg-edac` CELAR6-SUB0, whose proof is identical to the base;
 rerun with a 3,600 s limit, VeriPB accepted it in 877 s.
+
+## 7. HBFS and restarts across orderings (pbqp-062)
+
+**Question.** pbqp-045 found the search sensitive to the ordering: with
+LLVM's rule EDAC proves CELAR6-SUB1 but misses both regalloc-30 instances,
+and with dom/wdeg the reverse (§5). toulbar2 proves CELAR6-SUB1 only with
+its search extras, which include HBFS. Does HBFS, or DFS with restarts,
+make the result robust to the ordering, and which sequential configuration
+should S3 keep as its default?
+
+### Candidates
+
+Fixed before the first run. Every candidate uses EDAC with a budget of
+10,000 repairs and the single DAC pass at the root, RII and dead-end
+elimination off, binary branching, the value order of D17 and the
+`pbqp.rn_llvm` seed. Restarts use the Luby schedule with a unit of 100
+failed search nodes, as `pbqp.dfs_bab_wdeg_edac_luby` does (pbqp-061). New
+ids are benchmark-only named configurations, like those of pbqp-045: they
+are in `exact::Config::NAMED`, the runner and campion-bench, and listed in
+`PBQP_CONFIGURATION_IDS` of `crates/campion/tests/registry.rs` rather than
+`algorithms.toml`.
+
+| Strategy | LLVM's rule | Max degree | dom/wdeg with last-conflict |
+|---|---|---|---|
+| DFS | `pbqp.dfs_bab_edac` | `pbqp.dfs_bab_max_degree_edac` (new) | `pbqp.dfs_bab_wdeg_edac` |
+| DFS with Luby restarts | `pbqp.dfs_bab_edac_luby` (new) | `pbqp.dfs_bab_max_degree_edac_luby` (new) | `pbqp.dfs_bab_wdeg_edac_luby` |
+| HBFS | `pbqp.hbfs_edac` (new) | `pbqp.hbfs_max_degree_edac` (new) | `pbqp.hbfs_wdeg_edac` |
+
+The rule is D17's, applied by `benchmarks/pbqp_study.py` as in §5: instances
+proved, then PAR2 at 60 s, per track and averaged with the tracks weighted
+equally; an equal proved score with a PAR2 score less than 1% above the best
+is a tie, which goes to fewer non-default features. The script now reads
+each id's features from explicit metadata (`CONFIGURATIONS`) instead of
+parsing the id. The tie-break key is consistency, dead-end elimination,
+RII, ordering (LLVM's rule before the others, which rank alike), search
+strategy (DFS before HBFS) and restart policy (none before Luby), so every
+earlier id keeps its key and only gains two trailing zeros.
+
+### Provenance
+
+Measured on 20–21 November 2026 between 22:35 and 00:53 UTC, on the Apple
+M1 Max with 64 GB and 10 cores running macOS 27.0.1, on AC power. The code
+is a local snapshot commit, `388f73b`, of `0f6b7d5` plus the pbqp-062
+diff (the five ids, their dispatch and the study script), run from a clean
+detached worktree, so every record says `dirty: false`. Solver behaviour of
+the existing ids is that of `0f6b7d5`. campion-bench was built in release
+from that worktree with the default profile. Every run had a 60-second
+wall-clock limit, in a fresh process, one run at a time. The pairwise track
+is 43 instances (`pbqp-gap.toml`, `pbqp-dfs-bab.toml`, `pbqp-mid.toml`), the
+compiler track 30 (`pbqp-compiler.toml`).
+
+**Load.** Each configuration was one segment, `pbqp_study.py run` over all
+four manifests, about 6–9 minutes. A driver started a segment only when the
+one-minute load average was at most 6 and recorded it before and after, as
+the brief's Evaluation requires, plus the highest reading sampled once a
+minute during the run. A segment was repeated when the reading before or
+after exceeded 10, the core count. Five segments met that rule but peaked
+above 10 during the run; they were run again, and the tables use only
+segments whose before, after and peak readings were all at most 10. The
+first-pass results of those five give the same choice. Only the third and
+fourth places swap: there `pbqp.hbfs_max_degree_edac` (PAR2 score 10.52 s)
+comes before `pbqp.dfs_bab_max_degree_edac` (10.54 s, against 10.49 s on
+the rerun).
+
+| Segment | UTC | Load before | Load after | Peak during | Used |
+|---|---|---:|---:|---:|---|
+| `pbqp.dfs_bab_wdeg_edac` | 22:35–22:40 | 5.80 | 7.31 | 18.63 | no, peak |
+| `pbqp.hbfs_wdeg_edac` | 22:42–22:48 | 5.24 | 5.10 | 5.81 | yes |
+| `pbqp.dfs_bab_wdeg_edac_luby` | 22:48–22:55 | 5.10 | 6.66 | 7.19 | yes |
+| `pbqp.dfs_bab_edac` | 22:57–23:04 | 5.51 | 5.03 | 6.82 | yes |
+| `pbqp.hbfs_edac` | 23:04–23:12 | 5.03 | 5.02 | 8.03 | yes |
+| `pbqp.dfs_bab_edac_luby` | 23:12–23:21 | 5.02 | 4.72 | 14.05 | no, peak |
+| `pbqp.dfs_bab_max_degree_edac` | 23:21–23:26 | 4.72 | 6.14 | 38.93 | no, peak |
+| `pbqp.hbfs_max_degree_edac` | 23:30–23:36 | 5.29 | 17.01 | 51.99 | no, rule |
+| `pbqp.hbfs_max_degree_edac` | 23:40–23:46 | 5.02 | 6.26 | 19.96 | no, peak |
+| `pbqp.dfs_bab_max_degree_edac_luby` | 23:52–23:59 | 3.91 | 12.35 | 28.37 | no, rule |
+| `pbqp.dfs_bab_max_degree_edac_luby` | 00:09–00:17 | 4.87 | 7.31 | 35.84 | no, peak |
+| `pbqp.dfs_bab_wdeg_edac` | 00:19–00:25 | 4.16 | 4.16 | 5.10 | yes |
+| `pbqp.dfs_bab_edac_luby` | 00:25–00:34 | 4.16 | 5.01 | 5.78 | yes |
+| `pbqp.dfs_bab_max_degree_edac` | 00:34–00:40 | 5.01 | 5.60 | 7.63 | yes |
+| `pbqp.hbfs_max_degree_edac` | 00:40–00:45 | 5.60 | 5.75 | 8.81 | yes |
+| `pbqp.dfs_bab_max_degree_edac_luby` | 00:45–00:53 | 5.75 | 8.44 | 9.45 | yes |
+
+### Results
+
+Per track:
+
+| Configuration | Pairwise proved | Pairwise PAR2 (s) | Pairwise nodes | Compiler proved | Compiler PAR2 (s) | Compiler nodes |
+|---|---:|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_edac` | 43/43 | 0.52 | 357,222 | 25/30 | 20.06 | 14,372,007 |
+| `pbqp.hbfs_wdeg_edac` | 43/43 | 0.70 | 429,541 | 25/30 | 20.06 | 11,030,536 |
+| `pbqp.dfs_bab_max_degree_edac` | 43/43 | 0.92 | 1,464,636 | 25/30 | 20.06 | 94,913,263 |
+| `pbqp.hbfs_max_degree_edac` | 43/43 | 0.97 | 1,356,960 | 25/30 | 20.06 | 36,049,774 |
+| `pbqp.dfs_bab_wdeg_edac_luby` | 42/43 | 3.56 | 2,092,996 | 25/30 | 20.06 | 12,006,542 |
+| `pbqp.dfs_bab_max_degree_edac_luby` | 42/43 | 4.50 | 7,038,259 | 25/30 | 20.05 | 48,854,062 |
+| `pbqp.hbfs_edac` | 41/43 | 5.98 | 6,877,630 | 25/30 | 20.05 | 60,241,080 |
+| `pbqp.dfs_bab_edac` | 41/43 | 6.00 | 8,233,307 | 25/30 | 20.06 | 84,133,152 |
+| `pbqp.dfs_bab_edac_luby` | 40/43 | 9.43 | 13,273,206 | 25/30 | 20.06 | 48,835,529 |
+
+Aggregated, with the tracks weighted equally:
+
+| Rank | Configuration | Proved score | PAR2 score (s) | PAR2 above the best |
+|---:|---|---:|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac` | 0.9167 | 10.29 | 0.0% |
+| 2 | `pbqp.hbfs_wdeg_edac` | 0.9167 | 10.38 | 0.9% |
+| 3 | `pbqp.dfs_bab_max_degree_edac` | 0.9167 | 10.49 | 2.0% |
+| 4 | `pbqp.hbfs_max_degree_edac` | 0.9167 | 10.51 | 2.2% |
+| 5 | `pbqp.dfs_bab_wdeg_edac_luby` | 0.9050 | 11.81 | 14.8% |
+| 6 | `pbqp.dfs_bab_max_degree_edac_luby` | 0.9050 | 12.28 | 19.4% |
+| 7 | `pbqp.hbfs_edac` | 0.8934 | 13.02 | 26.6% |
+| 8 | `pbqp.dfs_bab_edac` | 0.8934 | 13.03 | 26.7% |
+| 9 | `pbqp.dfs_bab_edac_luby` | 0.8818 | 14.74 | 43.4% |
+
+Spread of each strategy across the three orderings, least to greatest:
+
+| Strategy | Pairwise proved | Pairwise PAR2 (s) | Compiler proved | Compiler PAR2 (s) | Proved score | PAR2 score (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| DFS | 41–43 | 0.52–6.00 | 25 | 20.06 | 0.8934–0.9167 | 10.29–13.03 |
+| DFS with Luby restarts | 40–42 | 3.56–9.43 | 25 | 20.05–20.06 | 0.8818–0.9050 | 11.81–14.74 |
+| HBFS | 41–43 | 0.70–5.98 | 25 | 20.05–20.06 | 0.8934–0.9167 | 10.38–13.02 |
+
+The instances that separate them, as seconds and nodes when proved, or the
+best cost and lower bound at 60 s:
+
+| Configuration | CELAR6-SUB1 | regalloc-30-1 | regalloc-30-2 | example | CELAR6-SUB0 |
+|---|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_edac` | 13.87 s, 228,198 | best −673, LB −1417 | best −846, LB −1640 | 0.39 s, 23,596 | 0.20 s, 5,847 |
+| `pbqp.dfs_bab_max_degree_edac` | 33.89 s, 1,210,179 | 3.49 s, 161,707 | 1.80 s, 84,600 | 0.01 s, 443 | 0.04 s, 271 |
+| `pbqp.dfs_bab_wdeg_edac` | 17.00 s, 171,171 | 1.33 s, 42,134 | 3.57 s, 137,217 | 0.02 s, 915 | 0.02 s, 116 |
+| `pbqp.dfs_bab_edac_luby` | best 2669, LB 0 | best −646, LB −1417 | best −846, LB −1640 | 2.88 s, 180,127 | 1.26 s, 37,885 |
+| `pbqp.dfs_bab_max_degree_edac_luby` | best 2669, LB 0 | 50.38 s, 2,186,336 | 22.29 s, 1,009,259 | 0.02 s, 765 | 0.09 s, 663 |
+| `pbqp.dfs_bab_wdeg_edac_luby` | best 2669, LB 0 | 6.48 s, 205,626 | 26.14 s, 1,029,451 | 0.05 s, 2,363 | 0.02 s, 116 |
+| `pbqp.hbfs_edac` | 13.78 s, 217,326 | best −749, LB −1120 | best −846, LB −1392 | 0.29 s, 14,919 | 0.21 s, 5,899 |
+| `pbqp.hbfs_max_degree_edac` | 35.83 s, 1,105,980 | 3.54 s, 154,041 | 1.98 s, 88,988 | 0.01 s, 638 | 0.04 s, 286 |
+| `pbqp.hbfs_wdeg_edac` | 24.49 s, 232,675 | 1.36 s, 41,158 | 4.06 s, 149,810 | 0.02 s, 763 | 0.03 s, 227 |
+
+All nine leave the same five compiler instances unproved (§5, question 15)
+with the same incumbents, except that dom/wdeg, and HBFS with max degree,
+find 26 instead of 27 on BZ2_compressBlock.2. The final lower bound is the
+root bound everywhere except `pbqp.hbfs_max_degree_edac` on
+convertToWithoutRowidTable, where HBFS raises it from 25 to 34.04 against an
+incumbent of 59.06.
+
+### Findings
+
+1. **The ordering matters more than the strategy.** Under each strategy
+   LLVM's rule is the outlier, and max degree and dom/wdeg prove the same
+   instances. The spread of proved instances across orderings is two
+   pairwise instances for every strategy (41–43, 40–42, 41–43), so neither
+   HBFS nor restarts narrows it. HBFS narrows the PAR2 spread only a little
+   (pairwise 0.70–5.98 s against DFS's 0.52–6.00 s), because it is slower
+   with the good orderings, not faster with the bad one.
+2. **CELAR6-SUB1 and regalloc-30 no longer trade places.** Since pbqp-045,
+   the per-node speed-ups let every DFS and HBFS candidate prove
+   CELAR6-SUB1 within 14–36 s; `pbqp.dfs_bab_wdeg_edac` now proves all 43
+   pairwise instances, against 42 in pbqp-045, and its pairwise PAR2 fell
+   from 3.06 s to 0.52 s. What LLVM's rule still misses are the two
+   regalloc-30 instances, under DFS and HBFS alike. HBFS raises their
+   lower bounds (−1120 and −1392 against the root's −1417 and −1640) and
+   finds a better incumbent on regalloc-30-1, but proves neither.
+3. **Restarts hurt at this unit.** Luby restarts with a unit of 100 failed
+   nodes lose CELAR6-SUB1 under every ordering, slow the regalloc-30
+   instances 5–14×, and are no faster than plain DFS on any instance of the
+   table above. They do not rescue LLVM's rule either: it also loses
+   CELAR6-SUB1. The unit is untuned (pbqp-061), so this says nothing about
+   restarts with a larger unit.
+4. **HBFS costs little on the good orderings.** With dom/wdeg it searches
+   20% more pairwise nodes and is 0.9% behind DFS in PAR2 score, and with
+   max degree it is within 0.2%. On the compiler track it searches fewer
+   nodes (11.0 M against 14.4 M with dom/wdeg, 36 M against 95 M with max
+   degree) without proving more.
+
+### The default decision
+
+`pbqp.dfs_bab_wdeg_edac` stays the sequential default. It leads on proved
+score and PAR2 score; `pbqp.hbfs_wdeg_edac` has the same proved score and a
+PAR2 score 0.9% higher, a tie under the 1% margin, and the tie goes to DFS
+(fewer non-default features). Every other candidate is more than 1% behind
+or proves fewer instances. The first-pass runs give the same choice.
+
+### Reproducing
+
+The driver, the analysis script, the JSON lines, the summaries and the load
+log are in `target/pbqp-062/`, which is not tracked. `driver.py` runs from a
+clean worktree of the snapshot and calls `pbqp_study.py run` once per
+configuration; `analyse.py` prints the instance table above. The same
+study, without the load gating:
+
+```sh
+just pbqp-study run target/release/campion-bench target/pbqp-062/study \
+  pbqp.dfs_bab_edac pbqp.dfs_bab_max_degree_edac pbqp.dfs_bab_wdeg_edac \
+  pbqp.dfs_bab_edac_luby pbqp.dfs_bab_max_degree_edac_luby pbqp.dfs_bab_wdeg_edac_luby \
+  pbqp.hbfs_edac pbqp.hbfs_max_degree_edac pbqp.hbfs_wdeg_edac
+just pbqp-study summarize target/pbqp-062/study pbqp.dfs_bab_edac \
+  pbqp.dfs_bab_max_degree_edac pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_edac_luby \
+  pbqp.dfs_bab_max_degree_edac_luby pbqp.dfs_bab_wdeg_edac_luby pbqp.hbfs_edac \
+  pbqp.hbfs_max_degree_edac pbqp.hbfs_wdeg_edac
+```

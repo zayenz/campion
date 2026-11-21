@@ -134,6 +134,13 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.dfs_bab_wdeg_edac_alt" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_edac_dee" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_edac_dee_sns" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS, &manifest, &cache, out),
+        "pbqp.dfs_bab_max_degree_edac" => run_fixed(Exact::<i64>::DFS_BAB_MAX_DEGREE_EDAC, &manifest, &cache, out),
+        "pbqp.dfs_bab_edac_luby" => run_fixed(Exact::<i64>::DFS_BAB_EDAC_LUBY, &manifest, &cache, out),
+        "pbqp.dfs_bab_max_degree_edac_luby" => {
+            run_fixed(Exact::<i64>::DFS_BAB_MAX_DEGREE_EDAC_LUBY, &manifest, &cache, out)
+        }
+        "pbqp.hbfs_edac" => run_fixed(Exact::<i64>::HBFS_EDAC, &manifest, &cache, out),
+        "pbqp.hbfs_max_degree_edac" => run_fixed(Exact::<i64>::HBFS_MAX_DEGREE_EDAC, &manifest, &cache, out),
         "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter, &manifest, &cache, out),
         "pbqp.dhbfs_wdeg_edac" => run_entries(dhbfs_adapter, &manifest, &cache, out),
         "pbqp.portfolio" => run_entries(portfolio_adapter, &manifest, &cache, out),

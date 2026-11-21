@@ -25,14 +25,17 @@ stops when campion-bench fails or a result contradicts a known value.
 proved (optimal or infeasible) and PAR2, the mean of each run's seconds when it proved its
 result and twice the time limit otherwise. The solver's score averages the two tracks, so
 each weighs the same however many instances it holds. It ranks solvers by proved score,
-then by PAR2 score. Under an equal proved score, a PAR2 score less than 1% above the best counts
-as a tie, and a tie goes to the solver with fewer non-default features: consistency first
-(AC* before FDAC before EDAC, each before its variant with the alternating DAC root), then dead-end
-elimination (off before restricted before restricted with the root's every-pair pass), then RII
-(off before on), then ordering (LLVM's rule
-before the others, which rank alike). Among tied solvers with equal features, the lower
-PAR2 score wins. It prints Markdown tables and writes the figures as JSON, to
-OUT/summary.json unless given --save.
+then by PAR2 score. Under an equal proved score, a PAR2 score less than 1% above the best
+counts as a tie, and a tie goes to the solver with fewer non-default features, compared in
+this order: consistency (AC* before FDAC before EDAC, each before its variant with the
+alternating DAC root), dead-end elimination (off before restricted before restricted with the
+root's every-pair pass), RII (off before on), ordering (LLVM's rule before the others, which
+rank alike), search strategy (DFS before HBFS) and restart policy (none before Luby). Among
+tied solvers with equal features, the lower PAR2 score wins. Each solver's features come from
+its entry in CONFIGURATIONS, which every solver the study ranks needs. Solvers whose entries
+differ only in their ordering form a group, and the summary reports each group's spread across
+its orderings. It prints Markdown tables and writes the figures as JSON, to OUT/summary.json
+unless given --save.
 
 `just pbqp-study ARGS` builds campion-bench in release and runs this script.
 """
@@ -44,7 +47,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -57,8 +60,55 @@ SOLVER_LINE = re.compile(r'^solver = "[^"]*"$', re.MULTILINE)
 CONTRADICTION_EXIT = 3
 # Less than this fraction above the best PAR2 score, solvers with the same proved score tie.
 TIE_MARGIN = 0.01
-CONSISTENCIES = ["", "fdac", "fdac_alt", "edac", "edac_alt"]
-DEAD_END_ELIMINATIONS = ["", "dee", "dee_sns"]
+
+
+@dataclass(frozen=True)
+class Configuration:
+    """The settings of an exact configuration that the tie-break compares, each a value from the
+    matching rank list below, defaulting to those of `pbqp.dfs_bab`. Every configuration uses
+    binary branching and the `pbqp.rn_llvm` seed; EDAC has a budget of 10,000 repairs."""
+
+    consistency: str = "ac"
+    dee: str = "off"
+    rii: bool = False
+    ordering: str = "llvm"
+    strategy: str = "dfs"
+    restart: str = "none"
+
+
+# Each list ranks a setting's values from the default; a value's rank is its index.
+CONSISTENCIES = ["ac", "fdac", "fdac_alt", "edac", "edac_alt"]
+DEAD_END_ELIMINATIONS = ["off", "dee", "dee_sns"]
+ORDERINGS = {"llvm": 0, "ratio": 1, "max_degree": 1, "wdeg": 1}
+STRATEGIES = ["dfs", "hbfs"]
+RESTARTS = ["none", "luby"]
+
+WDEG_EDAC = Configuration(consistency="edac", ordering="wdeg")
+# The sequential exact configurations the study can rank, by id; see `exact::Config::NAMED`.
+CONFIGURATIONS = {
+    "pbqp.dfs_bab": Configuration(),
+    "pbqp.dfs_bab_rii": Configuration(rii=True),
+    "pbqp.dfs_bab_ratio": Configuration(ordering="ratio"),
+    "pbqp.dfs_bab_max_degree": Configuration(ordering="max_degree"),
+    "pbqp.dfs_bab_wdeg": Configuration(ordering="wdeg"),
+    "pbqp.dfs_bab_fdac": Configuration(consistency="fdac"),
+    "pbqp.dfs_bab_edac": Configuration(consistency="edac"),
+    "pbqp.dfs_bab_max_degree_edac": Configuration(consistency="edac", ordering="max_degree"),
+    "pbqp.dfs_bab_wdeg_fdac": Configuration(consistency="fdac", ordering="wdeg"),
+    "pbqp.dfs_bab_wdeg_edac": WDEG_EDAC,
+    "pbqp.dfs_bab_wdeg_fdac_rii": Configuration(consistency="fdac", ordering="wdeg", rii=True),
+    "pbqp.dfs_bab_wdeg_edac_rii": replace(WDEG_EDAC, rii=True),
+    "pbqp.dfs_bab_wdeg_fdac_alt": Configuration(consistency="fdac_alt", ordering="wdeg"),
+    "pbqp.dfs_bab_wdeg_edac_alt": replace(WDEG_EDAC, consistency="edac_alt"),
+    "pbqp.dfs_bab_wdeg_edac_dee": replace(WDEG_EDAC, dee="dee"),
+    "pbqp.dfs_bab_wdeg_edac_dee_sns": replace(WDEG_EDAC, dee="dee_sns"),
+    "pbqp.dfs_bab_edac_luby": Configuration(consistency="edac", restart="luby"),
+    "pbqp.dfs_bab_max_degree_edac_luby": Configuration(consistency="edac", ordering="max_degree", restart="luby"),
+    "pbqp.dfs_bab_wdeg_edac_luby": replace(WDEG_EDAC, restart="luby"),
+    "pbqp.hbfs_edac": Configuration(consistency="edac", strategy="hbfs"),
+    "pbqp.hbfs_max_degree_edac": Configuration(consistency="edac", ordering="max_degree", strategy="hbfs"),
+    "pbqp.hbfs_wdeg_edac": replace(WDEG_EDAC, strategy="hbfs"),
+}
 
 
 def main() -> int:
@@ -146,18 +196,64 @@ def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
     ranking = sorted(solvers, key=lambda solver: (-scores[solver]["proved_score"], scores[solver]["par2_score"]))
     tied = tied_with_leader(ranking, scores)
     chosen = min(tied, key=lambda solver: (features(solver), scores[solver]["par2_score"]))
+    summary_solvers = {
+        solver: {
+            "configuration": asdict(configuration(solver)),
+            "features": features(solver),
+            "tracks": {track: asdict(result) for track, result in tracks.items()},
+        }
+        | scores[solver]
+        for solver, tracks in results.items()
+    }
     return {
         "commit": commits.pop(),
         "time_limit_seconds": TIME_LIMIT_SECONDS,
         "tracks": TRACKS,
-        "solvers": {
-            solver: {"tracks": {track: asdict(result) for track, result in tracks.items()}} | scores[solver]
-            for solver, tracks in results.items()
-        },
+        "solvers": summary_solvers,
         "ranking": ranking,
         "tied_with_leader": tied,
         "chosen": chosen,
+        "ordering_spread": ordering_spread(solvers, summary_solvers),
     }
+
+
+def ordering_spread(solvers: list[str], summary_solvers: dict[str, Any]) -> list[dict[str, Any]]:
+    """Returns, for each group of two or more solvers that differ only in their ordering, the
+    orderings and the least and greatest of each figure over them."""
+    groups: dict[Configuration, list[str]] = {}
+    for solver in solvers:
+        groups.setdefault(replace(configuration(solver), ordering="*"), []).append(solver)
+    spreads = []
+    for group, members in groups.items():
+        if len(members) < 2:
+            continue
+        figures = {
+            "proved_score": [summary_solvers[solver]["proved_score"] for solver in members],
+            "par2_score": [summary_solvers[solver]["par2_score"] for solver in members],
+        }
+        for track in TRACKS:
+            for figure in ("proved", "par2"):
+                figures[f"{track}_{figure}"] = [summary_solvers[solver]["tracks"][track][figure] for solver in members]
+        spreads.append(
+            {
+                "group": describe(group),
+                "solvers": members,
+                "orderings": [configuration(solver).ordering for solver in members],
+                "range": {name: [min(values), max(values)] for name, values in figures.items()},
+            }
+        )
+    return spreads
+
+
+def describe(group: Configuration) -> str:
+    """Returns the settings of an ordering group that differ from `pbqp.dfs_bab`, such as `edac, hbfs`."""
+    default = Configuration()
+    parts = [
+        ("rii" if name == "rii" else str(value))
+        for name, value in asdict(group).items()
+        if name != "ordering" and value != getattr(default, name)
+    ]
+    return ", ".join(parts) or "dfs_bab"
 
 
 def tied_with_leader(ranking: list[str], scores: dict[str, dict[str, float]]) -> list[str]:
@@ -200,24 +296,25 @@ def track_result(records: list[dict[str, Any]]) -> TrackResult:
     )
 
 
-def features(solver: str) -> tuple[int, int, int, int]:
-    """Returns the non-default features of a `pbqp.dfs_bab[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii]` id
-    as a key that sorts fewer features first: the consistency's rank, the dead-end elimination's rank,
-    whether RII is on, whether the ordering is not LLVM's rule. The other orderings rank alike. A
-    consistency with the alternating DAC root (`_alt`) ranks just after the same consistency without
-    it."""
-    match = re.fullmatch(
-        r"pbqp\.dfs_bab(?:_(ratio|max_degree|wdeg))?(?:_(fdac|edac|fdac_alt|edac_alt))?(?:_(dee|dee_sns))?(_rii)?",
-        solver,
-    )
-    if match is None:
-        raise SystemExit(f"{solver} is not an id of the form pbqp.dfs_bab[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii]")
-    ordering, consistency, dee, rii = match.groups()
+def configuration(solver: str) -> Configuration:
+    """Returns the settings of `solver`, which must have an entry in CONFIGURATIONS."""
+    if solver not in CONFIGURATIONS:
+        raise SystemExit(f"{solver} has no entry in CONFIGURATIONS; add one with its settings")
+    return CONFIGURATIONS[solver]
+
+
+def features(solver: str) -> tuple[int, int, int, int, int, int]:
+    """Returns the non-default features of `solver` as a key that sorts fewer features first: the
+    ranks of its consistency, dead-end elimination, RII, ordering, search strategy and restart
+    policy, in that order."""
+    config = configuration(solver)
     return (
-        CONSISTENCIES.index(consistency or ""),
-        DEAD_END_ELIMINATIONS.index(dee or ""),
-        int(rii is not None),
-        int(ordering is not None),
+        CONSISTENCIES.index(config.consistency),
+        DEAD_END_ELIMINATIONS.index(config.dee),
+        int(config.rii),
+        ORDERINGS[config.ordering],
+        STRATEGIES.index(config.strategy),
+        RESTARTS.index(config.restart),
     )
 
 
@@ -252,6 +349,20 @@ def render(summary: dict[str, Any]) -> str:
             f"| {rank} | `{solver}` | {scores['proved_score']:.4f} | {scores['par2_score']:.2f} | {margin:.1%} |"
         )
     lines += ["", f"Tied with the leader: {', '.join(summary['tied_with_leader'])}. Chosen: `{summary['chosen']}`."]
+    if summary["ordering_spread"]:
+        header = "| Group | Orderings | " + " | ".join(
+            f"{track} proved | {track} PAR2 (s)" for track in summary["tracks"]
+        )
+        lines += ["", "**Spread across orderings** (least–greatest)", "", header + " | Proved score | PAR2 score (s) |"]
+        lines.append("|---|---|" + "---:|" * (2 * len(summary["tracks"]) + 2))
+        for spread in summary["ordering_spread"]:
+            span = spread["range"]
+            cells = [spread["group"], ", ".join(spread["orderings"])]
+            for track in summary["tracks"]:
+                low, high = span[f"{track}_proved"]
+                cells += [f"{low}–{high}", "{:.2f}–{:.2f}".format(*span[f"{track}_par2"])]
+            cells += ["{:.4f}–{:.4f}".format(*span["proved_score"]), "{:.2f}–{:.2f}".format(*span["par2_score"])]
+            lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
 
