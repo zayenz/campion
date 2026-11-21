@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-025"
 key = "pagerank-relabel-rounding"
 area = "network"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -26,11 +26,19 @@ The test asserts that two solves of relabelled graphs lie within the sum of thei
 
 ## Done when
 
-- [ ] The test adds a rounding allowance in line with the file's other float comparisons, and the comment states why.
-- [ ] `crates/campion-network/tests/pagerank.proptest-regressions` holds the failing case's seed and is tracked, as the repository's other proptest regression files are, and the test passes on it.
-- [ ] The failing case's distance and bounds were inspected, and the excess over the summed bounds is rounding-sized.
+- [x] The test adds a rounding allowance in line with the file's other float comparisons, and the comment states why.
+- [x] `crates/campion-network/tests/pagerank.proptest-regressions` holds the failing case's seed and is tracked, as the repository's other proptest regression files are, and the test passes on it.
+- [x] The failing case's distance and bounds were inspected, and the excess over the summed bounds is rounding-sized.
 
 ## Validation
 
 - `cargo test -p campion-network --test pagerank`
 - `just rust`
+
+## Result
+
+The PageRank relabelling property test now allows ORACLE_ERROR for rounding in both solves; the shrunk failing case differed by one ulp while both reported bounds were 0. Its seed is tracked in pagerank.proptest-regressions. The solver is unchanged.
+
+Validation:
+
+- cargo test -p campion-network --test pagerank 13/13; just rust passed (implementer and verifier); independent verifier pass

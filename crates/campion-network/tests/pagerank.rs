@@ -119,7 +119,8 @@ proptest! {
     }
 
     /// Exact scores permute with the nodes, and each solve is within its error bound of
-    /// them, so the two solves are within the sum of their bounds.
+    /// them, so the two solves are within the sum of their bounds. The bounds hold in exact
+    /// arithmetic, so the check allows `ORACLE_ERROR` for the rounding of both solves.
     #[test]
     fn relabelling_nodes_permutes_the_scores_within_the_error_bounds(
         (nodes, pairs) in any_pairs(12),
@@ -132,7 +133,7 @@ proptest! {
         let moved = solve(&relabelled(&pairs, &new_ids));
 
         let permuted: Vec<f64> = new_ids.iter().map(|&new_id| moved.scores[new_id]).collect();
-        prop_assert!(distance(&original.scores, &permuted) <= original.error_bound + moved.error_bound);
+        prop_assert!(distance(&original.scores, &permuted) <= original.error_bound + moved.error_bound + ORACLE_ERROR);
     }
 }
 
