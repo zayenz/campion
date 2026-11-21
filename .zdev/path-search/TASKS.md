@@ -2,8 +2,8 @@
 
 # Tasks: path-search
 
-- Total: 20
-- Ready: 3
+- Total: 21
+- Ready: 4
 - Blocked: 0
 - Done: 17
 
@@ -29,3 +29,4 @@
 | [path-search-018](tasks/018-reach-a-bidirectional-dijkstra-and-yen-from-python.md) | Reach A*, bidirectional Dijkstra and Yen from Python | ready | path-search-015 |
 | [path-search-019](tasks/019-reach-a-bidirectional-dijkstra-and-yen-from-c.md) | Reach A*, bidirectional Dijkstra and Yen from C++ | ready | path-search-015 |
 | [path-search-020](tasks/020-cross-check-the-path-search-solvers-against-networkx-and-sci.md) | Cross-check the path-search solvers against NetworkX and SciPy | ready | network-005 (network: done) |
+| [path-search-021](tasks/021-keep-feasible-potentials-of-a-growing-difference-constraint.md) | Keep feasible potentials of a growing difference-constraint graph | ready | — |
