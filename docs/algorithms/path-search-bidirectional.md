@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_path_search::bidirectional`, reached through the
 facade as `campion::path_search::bidirectional`, and its id in run records and
 `algorithms.toml` is `path-search.bidirectional`. Python reaches it as
-`campion.path_search.bidirectional_dijkstra`, and C++ does not reach it yet.
+`campion.path_search.bidirectional_dijkstra`, and C++ as
+`campion::path_search::BidirectionalWorkspace`.
 
 ## What it does
 
@@ -145,6 +146,54 @@ raises `TypeError`, as does any other dtype. A list becomes the array NumPy give
 infinite weight is `graph.INF`, and node ids count from zero. It takes a `Digraph` or a
 `Graph`, and releases the GIL while it searches. Everything that Rust refuses raises
 `ValueError`, as do a node id outside 32 bits and an array that is not one-dimensional.
+
+## C++
+
+`campion::path_search::BidirectionalWorkspace` answers a query of a graph, its weights, a
+source and a target. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/BidirectionalWorkspace.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// The direct arc 0 → 2 is heavier than the way through node 1.
+const std::array<uint32_t, 3> sources{0, 0, 1};
+const std::array<uint32_t, 3> targets{2, 1, 2};
+const std::array<int64_t, 3> weights{10, 1, 1};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto workspace = path_search::BidirectionalWorkspace::create();
+
+auto status = workspace->query(*digraph, weights, 0, 2).ok().value();
+// status is QueryStatus::Reached, workspace->distance() is 2, and
+// workspace->path() holds 1 and 2.
+```
+
+The weights must be an `int64_t` span, as in Rust, and an infinite weight is `graph::INF`.
+Node ids count from zero. `query` takes the `Digraph` or the `Graph` of `campion/graph` and
+returns a `QueryStatus`. After `Reached`, `distance()` is the distance and `path()` the edges
+of a shortest path, as `uint32_t` ids from the source to the target. After `Unreachable`,
+`distance()` is `graph::INF` and `path()` is empty. The span stays valid until the next
+query. The workspace is Rust's `BidirectionalWorkspace`: once it has answered a query, a query with no
+more nodes and no more arcs to search allocates nothing, and a refusal keeps the previous
+answer. The results match Rust's exactly. C++ has no `check_query`, so to check a path, use
+the Rust one.
+
+Each refusal is an error result rather than an exception, a `path_search::PathError`:
+
+- `WeightCount`: the weight span does not have one weight per edge.
+- `NegativeWeight`: a weight is below zero.
+- `Overflow`: weights past the [range](#why-i64-only-and-the-range).
+- `UnknownSource`: the source is not below the node count.
+- `UnknownTarget`: the target is not below the node count.
+- `Panic`: Campion panicked, which is a bug. A workspace's answer has no meaning until its
+  next query.
+
+`Digraph::create` and `Graph::create` refuse their input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. A query runs to completion.
 
 ## Measured results
 

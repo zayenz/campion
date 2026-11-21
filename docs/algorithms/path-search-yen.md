@@ -3,7 +3,7 @@
 Maturity: preview. The module is `campion_path_search::yen`,
 reached through the facade as `campion::path_search::yen`, and its id in run records and
 `algorithms.toml` is `path-search.yen`. Python reaches it as `campion.path_search.yen`, and
-C++ does not reach it yet.
+C++ as `campion::path_search::yen`.
 
 ## What it does
 
@@ -146,6 +146,50 @@ raises `TypeError`, as does any other dtype. A list becomes the array NumPy give
 infinite weight is `graph.INF`, and node ids count from zero. It takes a `Digraph` or a
 `Graph`, and releases the GIL while it searches. Everything that Rust refuses raises
 `ValueError`, as do a node id outside 32 bits and an array that is not one-dimensional.
+
+## C++
+
+`campion::path_search::yen` takes a graph, its weights, a source, a target and k. This is the
+instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/path_search/SimplePaths.hpp>
+#include <campion/path_search/free_functions.hpp>
+
+namespace graph = campion::graph;
+namespace path_search = campion::path_search;
+
+// Node 0 reaches node 2 directly, or through node 1.
+const std::array<uint32_t, 3> sources{0, 0, 1};
+const std::array<uint32_t, 3> targets{2, 1, 2};
+const std::array<int64_t, 3> weights{5, 1, 1};
+
+auto digraph = graph::Digraph::create(3, sources, targets).ok().value();
+auto paths = path_search::yen(*digraph, weights, 0, 2, 3).ok().value();
+// paths->lengths() holds 2 and 5, paths->edges() holds 1, 2 and 0, and
+// paths->offsets() holds 0, 2 and 3.
+```
+
+It returns the paths in the order of the Rust result, flattened into `SimplePaths`. Path i
+has the length `lengths()[i]` and the edges `edges()[offsets()[i]]` up to, but not
+including, `edges()[offsets()[i + 1]]`, as `uint32_t` ids from the source to the target.
+`offsets()` has one entry more than there are paths, so a target the source cannot reach
+gives no length and the offsets 0 alone. The results match Rust's exactly.
+
+The weights must be an `int64_t` span, as in Rust, and an infinite weight is `graph::INF`.
+Node ids count from zero, and it takes the `Digraph` or the `Graph` of `campion/graph`. Each
+refusal is an error result rather than an exception, a `path_search::PathError`:
+
+- `WeightCount`: the weight span does not have one weight per edge.
+- `NegativeWeight`: a weight is below zero.
+- `Overflow`: weights past the [range](#why-i64-only-and-the-range).
+- `UnknownSource`: the source is not below the node count.
+- `UnknownTarget`: the target is not below the node count.
+- `Panic`: Campion panicked, which is a bug.
+
+`Digraph::create` and `Graph::create` refuse their input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. A solve runs to completion.
 
 ## Measured results
 

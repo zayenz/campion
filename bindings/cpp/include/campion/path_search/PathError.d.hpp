@@ -24,10 +24,14 @@ namespace capi {
       PathError_Rounding = 6,
       PathError_TooManyArcs = 7,
       PathError_UnknownNode = 8,
-      PathError_TimeCount = 9,
-      PathError_NegativeTime = 10,
-      PathError_ZeroTimeCycle = 11,
-      PathError_Panic = 12,
+      PathError_UnknownTarget = 9,
+      PathError_HeuristicCount = 10,
+      PathError_HeuristicOutOfRange = 11,
+      PathError_InconsistentHeuristic = 12,
+      PathError_TimeCount = 13,
+      PathError_NegativeTime = 14,
+      PathError_ZeroTimeCycle = 15,
+      PathError_Panic = 16,
     };
 
     typedef struct PathError_option {union { PathError ok; }; bool is_ok; } PathError_option;
@@ -55,8 +59,9 @@ public:
          */
         UnknownSource = 2,
         /**
-         * A weight is negative, which Dijkstra's algorithm and the contraction hierarchy
-         * refuse. On `double`, -0.0 is not negative.
+         * A weight is negative, which Dijkstra's algorithm, the contraction hierarchy, A*,
+         * bidirectional Dijkstra and Yen's algorithm refuse. On `double`, -0.0 is not
+         * negative.
          */
         NegativeWeight = 3,
         /**
@@ -86,22 +91,40 @@ public:
          */
         UnknownNode = 8,
         /**
+         * The target of A*, bidirectional Dijkstra or Yen's algorithm is not below the
+         * node count.
+         */
+        UnknownTarget = 9,
+        /**
+         * The A* heuristic does not have one value per node.
+         */
+        HeuristicCount = 10,
+        /**
+         * An A* heuristic value is negative or above 2^62 - 1.
+         */
+        HeuristicOutOfRange = 11,
+        /**
+         * The A* heuristic is not consistent: on some edge of finite weight w from u to
+         * v, either way on a `Graph`, `h[u] > w + h[v]`.
+         */
+        InconsistentHeuristic = 12,
+        /**
          * The time span of a ratio cycle solve does not have one time per edge.
          */
-        TimeCount = 9,
+        TimeCount = 13,
         /**
          * A ratio cycle solve was given a negative time.
          */
-        NegativeTime = 10,
+        NegativeTime = 14,
         /**
          * A cycle of edges of finite weight takes zero total time, so it has no ratio.
          */
-        ZeroTimeCycle = 11,
+        ZeroTimeCycle = 15,
         /**
          * Campion panicked, which is a bug. A workspace's results have no meaning until
          * its next solve.
          */
-        Panic = 12,
+        Panic = 16,
     };
 
     PathError(): value(Value::WeightCount) {}

@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-019"
 key = "cpp-point-to-point"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,9 +21,18 @@ Extend the bridge in `bindings/cpp/src/path_search.rs` and `bindings/cpp/tests/p
 
 ## Done when
 
-- [ ] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] A* takes a per-node heuristic and gives Dijkstra's distance with a consistent one, an inconsistent one is reported as an error, and the generated headers are committed.
+- [x] Each solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] A* takes a per-node heuristic and gives Dijkstra's distance with a consistent one, an inconsistent one is reported as an error, and the generated headers are committed.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+The C++ bridge exposes A* and bidirectional Dijkstra workspaces and Yen's k shortest simple paths for Digraph and Graph, with PathError covering every Rust error, regenerated headers, ctest coverage against the CLI fixtures, and C++ sections on the algorithm pages.
+
+Validation:
+
+- just check passed (Rust, Python, C++, ffi-check, clang-format, clang-tidy, ctest, archive consumer)
+- Independent verification passed against snapshot W4c20ec89d66a59b9 with no findings

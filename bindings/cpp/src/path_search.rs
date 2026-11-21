@@ -16,17 +16,23 @@
 //! The minimum mean and minimum ratio cycle solves take a `Digraph` with `int64_t` weights,
 //! and times, only, as in Rust, and give their exact value as a numerator and a
 //! denominator.
+//!
+//! A*, bidirectional Dijkstra and Yen's algorithm take `int64_t` weights only, as in Rust,
+//! on either kind of graph.
 
 use campion_core::Cost;
 use campion_graph::{Digraph, EdgeId, NodeId};
 use campion_path_search::all_pairs::{self, AllPairsError};
+use campion_path_search::astar::AStarError;
 use campion_path_search::bellman_ford::{self, Rounding};
+use campion_path_search::bidirectional::BidirectionalError;
 use campion_path_search::contraction_hierarchy::{HierarchyError, UnknownNode};
 use campion_path_search::dag_paths;
 use campion_path_search::dijkstra::NegativeWeight;
 use campion_path_search::min_mean_cycle::{self, MinMeanCycleOutcome};
 use campion_path_search::min_ratio_cycle::{self, MinRatioCycleOutcome, RatioError};
 use campion_path_search::single_source::{self, Cycle, Instance, NegativeCycle};
+use campion_path_search::yen::{self, YenError};
 
 impl From<single_source::PathError> for ffi::PathError {
     fn from(error: single_source::PathError) -> Self {
@@ -89,6 +95,36 @@ impl From<UnknownNode> for ffi::PathError {
     }
 }
 
+impl From<AStarError> for ffi::PathError {
+    fn from(error: AStarError) -> Self {
+        match error {
+            AStarError::NegativeWeight(error) => error.into(),
+            AStarError::UnknownTarget { .. } => Self::UnknownTarget,
+            AStarError::HeuristicCount { .. } => Self::HeuristicCount,
+            AStarError::HeuristicOutOfRange { .. } => Self::HeuristicOutOfRange,
+            AStarError::InconsistentHeuristic { .. } => Self::InconsistentHeuristic,
+        }
+    }
+}
+
+impl From<BidirectionalError> for ffi::PathError {
+    fn from(error: BidirectionalError) -> Self {
+        match error {
+            BidirectionalError::NegativeWeight(error) => error.into(),
+            BidirectionalError::UnknownTarget { .. } => Self::UnknownTarget,
+        }
+    }
+}
+
+impl From<YenError> for ffi::PathError {
+    fn from(error: YenError) -> Self {
+        match error {
+            YenError::NegativeWeight(error) => error.into(),
+            YenError::UnknownTarget { .. } => Self::UnknownTarget,
+        }
+    }
+}
+
 /// Returns a parent edge as the `int64_t` id C++ reads, or -1 for none.
 fn parent_id(parent: &Option<EdgeId>) -> i64 {
     parent.map_or(-1, |edge| edge.index() as i64)
@@ -98,6 +134,53 @@ fn parent_id(parent: &Option<EdgeId>) -> i64 {
 fn copy_parents(buffer: &mut Vec<i64>, parents: &[Option<EdgeId>]) {
     buffer.clear();
     buffer.extend(parents.iter().map(parent_id));
+}
+
+/// Copies the edges of a path between two nodes into `buffer`, keeping room for a simple
+/// path on `node_count` nodes, so that a later copy for no more nodes allocates nothing.
+fn copy_path(buffer: &mut Vec<u32>, path: &[EdgeId], node_count: u32) {
+    // A simple path has fewer edges than the graph has nodes.
+    buffer.clear();
+    buffer.reserve(node_count as usize);
+    buffer.extend(path.iter().map(|edge| edge.index() as u32));
+}
+
+/// Returns whether a query between two nodes reached its target, given its distance.
+fn query_status(distance: Option<i64>) -> ffi::QueryStatus {
+    match distance {
+        Some(_) => ffi::QueryStatus::Reached,
+        None => ffi::QueryStatus::Unreachable,
+    }
+}
+
+/// The simple paths of Yen's algorithm, flattened into arrays. Path `i` has the length
+/// `lengths[i]` and the edges `edges[offsets[i]..offsets[i + 1]]`.
+struct FlatPaths {
+    lengths: Vec<i64>,
+    edges: Vec<u32>,
+    offsets: Vec<usize>,
+}
+
+impl From<Vec<yen::SimplePath>> for FlatPaths {
+    fn from(paths: Vec<yen::SimplePath>) -> Self {
+        let mut flat = Self {
+            lengths: Vec::with_capacity(paths.len()),
+            edges: Vec::new(),
+            offsets: vec![0],
+        };
+        for path in paths {
+            flat.lengths.push(path.length);
+            flat.edges.extend(path.edges.iter().map(|edge| edge.index() as u32));
+            flat.offsets.push(flat.edges.len());
+        }
+        flat
+    }
+}
+
+// Diplomat refuses a bridge function named as a module that the bridge imports, so the
+// bridge's `yen` calls this.
+fn solve_yen(instance: &Instance<'_, i64>, target: u32, k: usize) -> Result<FlatPaths, ffi::PathError> {
+    Ok(yen::shortest_simple_paths(instance, NodeId::new(target), k)?.into())
 }
 
 /// A cost type whose longest paths cross the bridge.
@@ -266,11 +349,14 @@ pub mod ffi {
     use campion_core::Cost;
     use campion_graph::NodeId;
     use campion_path_search::single_source::Instance;
-    use campion_path_search::{all_pairs, contraction_hierarchy, dijkstra, floyd_warshall, johnson};
+    use campion_path_search::{
+        all_pairs, astar, bidirectional, contraction_hierarchy, dijkstra, floyd_warshall, johnson,
+    };
 
     use super::{
-        CycleOutcome, PathsOutcome, copy_parents, solve_all_pairs, solve_bellman_ford, solve_dag_longest,
-        solve_dag_shortest, solve_min_mean_cycle, solve_min_ratio_cycle,
+        CycleOutcome, FlatPaths, PathsOutcome, copy_parents, copy_path, query_status, solve_all_pairs,
+        solve_bellman_ford, solve_dag_longest, solve_dag_shortest, solve_min_mean_cycle, solve_min_ratio_cycle,
+        solve_yen,
     };
     use crate::graph::ffi::{Digraph, Graph};
     use crate::guarded;
@@ -284,8 +370,9 @@ pub mod ffi {
         InvalidWeight,
         /// The source is not below the node count.
         UnknownSource,
-        /// A weight is negative, which Dijkstra's algorithm and the contraction hierarchy
-        /// refuse. On `double`, -0.0 is not negative.
+        /// A weight is negative, which Dijkstra's algorithm, the contraction hierarchy, A*,
+        /// bidirectional Dijkstra and Yen's algorithm refuse. On `double`, -0.0 is not
+        /// negative.
         NegativeWeight,
         /// With n the node count, k 4n rounded up to a power of two, and W the largest
         /// magnitude of a finite weight, kW is not finite. So the largest `int64_t`
@@ -303,6 +390,16 @@ pub mod ffi {
         TooManyArcs,
         /// A query's source or target is not below the hierarchy's node count.
         UnknownNode,
+        /// The target of A*, bidirectional Dijkstra or Yen's algorithm is not below the
+        /// node count.
+        UnknownTarget,
+        /// The A* heuristic does not have one value per node.
+        HeuristicCount,
+        /// An A* heuristic value is negative or above 2^62 - 1.
+        HeuristicOutOfRange,
+        /// The A* heuristic is not consistent: on some edge of finite weight w from u to
+        /// v, either way on a `Graph`, `h[u] > w + h[v]`.
+        InconsistentHeuristic,
         /// The time span of a ratio cycle solve does not have one time per edge.
         TimeCount,
         /// A ratio cycle solve was given a negative time.
@@ -514,17 +611,8 @@ pub mod ffi {
             guarded(PathError::Panic, || {
                 self.solver
                     .query(&hierarchy.0, NodeId::new(source), NodeId::new(target))?;
-                // The path is simple, so it has fewer edges than the hierarchy has nodes.
-                // Keeping room for that many lets a later query on no more nodes allocate
-                // nothing.
-                self.path.clear();
-                self.path.reserve(hierarchy.0.node_count() as usize);
-                let path = self.solver.path().iter();
-                self.path.extend(path.map(|edge| edge.index() as u32));
-                Ok(match self.solver.distance() {
-                    Some(_) => QueryStatus::Reached,
-                    None => QueryStatus::Unreachable,
-                })
+                copy_path(&mut self.path, self.solver.path(), hierarchy.0.node_count());
+                Ok(query_status(self.solver.distance()))
             })
         }
 
@@ -540,6 +628,226 @@ pub mod ffi {
         pub fn path<'a>(&'a self) -> &'a [u32] {
             &self.path
         }
+    }
+
+    /// The buffers of an A* query and its last answer, reused between queries. Once it has
+    /// answered a query, a query with no more nodes and no more arcs to search allocates
+    /// nothing. A directed edge gives one arc to search and an undirected edge two. Before
+    /// the first query, `distance` is `campion::graph::INF` and `path` is empty.
+    #[diplomat::opaque_mut]
+    pub struct AStarWorkspace {
+        solver: astar::AStarWorkspace,
+        path: Vec<u32>,
+    }
+
+    impl AStarWorkspace {
+        pub fn create() -> Box<AStarWorkspace> {
+            Box::new(AStarWorkspace {
+                solver: astar::AStarWorkspace::new(),
+                path: Vec::new(),
+            })
+        }
+
+        /// Finds a shortest path from `source` to `target` by A* search, along each edge
+        /// from its first end to its second, and replaces the previous answer with it.
+        /// `weights` has one weight per edge, indexed by edge id, none of them negative.
+        /// `heuristic` has one estimate per node of its distance to `target`, from 0 to
+        /// 2^62 - 1, and must be consistent: `h[u] <= w + h[v]` for every edge of finite
+        /// weight w from u to v. Zero everywhere is consistent.
+        #[diplomat::attr(cpp, rename = "query")]
+        pub fn query_directed(
+            &mut self,
+            graph: &Digraph,
+            weights: &[i64],
+            source: u32,
+            target: u32,
+            heuristic: &[i64],
+        ) -> Result<QueryStatus, PathError> {
+            guarded(PathError::Panic, || {
+                let instance = Instance::directed(&graph.0, weights, NodeId::new(source))?;
+                self.answer(&instance, target, heuristic, graph.0.node_count())
+            })
+        }
+
+        /// Finds a shortest path as the directed overload does, but along each edge either
+        /// way, so the heuristic must be consistent both ways.
+        #[diplomat::attr(cpp, rename = "query")]
+        pub fn query_undirected(
+            &mut self,
+            graph: &Graph,
+            weights: &[i64],
+            source: u32,
+            target: u32,
+            heuristic: &[i64],
+        ) -> Result<QueryStatus, PathError> {
+            guarded(PathError::Panic, || {
+                let instance = Instance::undirected(&graph.0, weights, NodeId::new(source))?;
+                self.answer(&instance, target, heuristic, graph.0.node_count())
+            })
+        }
+
+        /// The distance of the last answer, or `campion::graph::INF` if its target is
+        /// unreachable.
+        pub fn distance(&self) -> i64 {
+            self.solver.distance().unwrap_or(<i64 as Cost>::INFINITY)
+        }
+
+        /// The edges of the last answer's path, from the source to the target: a simple
+        /// path whose weights add up to `distance`. It is empty if the target is
+        /// unreachable or is the source.
+        pub fn path<'a>(&'a self) -> &'a [u32] {
+            &self.path
+        }
+
+        /// Answers the query and copies its path, keeping room for one on `node_count`
+        /// nodes.
+        fn answer(
+            &mut self,
+            instance: &Instance<'_, i64>,
+            target: u32,
+            heuristic: &[i64],
+            node_count: u32,
+        ) -> Result<QueryStatus, PathError> {
+            self.solver.query(instance, NodeId::new(target), heuristic)?;
+            copy_path(&mut self.path, self.solver.path(), node_count);
+            Ok(query_status(self.solver.distance()))
+        }
+    }
+
+    /// The buffers of a bidirectional Dijkstra query and its last answer, reused between
+    /// queries, as an `AStarWorkspace` reuses its own.
+    #[diplomat::opaque_mut]
+    pub struct BidirectionalWorkspace {
+        solver: bidirectional::BidirectionalWorkspace,
+        path: Vec<u32>,
+    }
+
+    impl BidirectionalWorkspace {
+        pub fn create() -> Box<BidirectionalWorkspace> {
+            Box::new(BidirectionalWorkspace {
+                solver: bidirectional::BidirectionalWorkspace::new(),
+                path: Vec::new(),
+            })
+        }
+
+        /// Finds a shortest path from `source` to `target` by bidirectional Dijkstra, along
+        /// each edge from its first end to its second, and replaces the previous answer
+        /// with it. `weights` has one weight per edge, indexed by edge id, none of them
+        /// negative. Of several shortest paths, the one it gives can differ from A*'s.
+        #[diplomat::attr(cpp, rename = "query")]
+        pub fn query_directed(
+            &mut self,
+            graph: &Digraph,
+            weights: &[i64],
+            source: u32,
+            target: u32,
+        ) -> Result<QueryStatus, PathError> {
+            guarded(PathError::Panic, || {
+                let instance = Instance::directed(&graph.0, weights, NodeId::new(source))?;
+                self.answer(&instance, target, graph.0.node_count())
+            })
+        }
+
+        /// Finds a shortest path as the directed overload does, but along each edge either
+        /// way.
+        #[diplomat::attr(cpp, rename = "query")]
+        pub fn query_undirected(
+            &mut self,
+            graph: &Graph,
+            weights: &[i64],
+            source: u32,
+            target: u32,
+        ) -> Result<QueryStatus, PathError> {
+            guarded(PathError::Panic, || {
+                let instance = Instance::undirected(&graph.0, weights, NodeId::new(source))?;
+                self.answer(&instance, target, graph.0.node_count())
+            })
+        }
+
+        /// The distance of the last answer, or `campion::graph::INF` if its target is
+        /// unreachable.
+        pub fn distance(&self) -> i64 {
+            self.solver.distance().unwrap_or(<i64 as Cost>::INFINITY)
+        }
+
+        /// The edges of the last answer's path, from the source to the target: a simple
+        /// path whose weights add up to `distance`. It is empty if the target is
+        /// unreachable or is the source.
+        pub fn path<'a>(&'a self) -> &'a [u32] {
+            &self.path
+        }
+
+        /// Answers the query and copies its path, keeping room for one on `node_count`
+        /// nodes.
+        fn answer(
+            &mut self,
+            instance: &Instance<'_, i64>,
+            target: u32,
+            node_count: u32,
+        ) -> Result<QueryStatus, PathError> {
+            self.solver.query(instance, NodeId::new(target))?;
+            copy_path(&mut self.path, self.solver.path(), node_count);
+            Ok(query_status(self.solver.distance()))
+        }
+    }
+
+    /// The simple paths that Yen's algorithm found, by length, then by the fewest edges,
+    /// then by their edge ids in path order. Path `i` has the length `lengths()[i]` and the
+    /// edges `edges()[offsets()[i]]` up to, but not including, `edges()[offsets()[i + 1]]`,
+    /// from the source to the target.
+    #[diplomat::opaque]
+    pub struct SimplePaths(FlatPaths);
+
+    impl SimplePaths {
+        /// Per path, the sum of the weights of its edges.
+        pub fn lengths<'a>(&'a self) -> &'a [i64] {
+            &self.0.lengths
+        }
+
+        pub fn edges<'a>(&'a self) -> &'a [u32] {
+            &self.0.edges
+        }
+
+        /// One offset per path and one more, starting with 0.
+        pub fn offsets<'a>(&'a self) -> &'a [usize] {
+            &self.0.offsets
+        }
+    }
+
+    /// Finds the first `k` simple paths from `source` to `target` with Yen's algorithm,
+    /// along each edge from its first end to its second, or all of them if there are
+    /// fewer. `weights` has one weight per edge, indexed by edge id, none of them negative.
+    /// A simple path visits no node twice, and parallel edges give different paths. A
+    /// `target` that `source` cannot reach gives no path, and `target` equal to `source`
+    /// the one path with no edge.
+    #[diplomat::attr(cpp, rename = "yen")]
+    pub fn yen_directed(
+        graph: &Digraph,
+        weights: &[i64],
+        source: u32,
+        target: u32,
+        k: usize,
+    ) -> Result<Box<SimplePaths>, PathError> {
+        guarded(PathError::Panic, || {
+            let instance = Instance::directed(&graph.0, weights, NodeId::new(source))?;
+            Ok(Box::new(SimplePaths(solve_yen(&instance, target, k)?)))
+        })
+    }
+
+    /// Finds the simple paths as the directed overload does, but along each edge either
+    /// way.
+    #[diplomat::attr(cpp, rename = "yen")]
+    pub fn yen_undirected(
+        graph: &Graph,
+        weights: &[i64],
+        source: u32,
+        target: u32,
+        k: usize,
+    ) -> Result<Box<SimplePaths>, PathError> {
+        guarded(PathError::Panic, || {
+            let instance = Instance::undirected(&graph.0, weights, NodeId::new(source))?;
+            Ok(Box::new(SimplePaths(solve_yen(&instance, target, k)?)))
+        })
     }
 
     #[diplomat::macro_rules]

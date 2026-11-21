@@ -1,6 +1,8 @@
 #include <campion/graph/Digraph.hpp>
 #include <campion/graph/ForestError.hpp>
 #include <campion/graph/Graph.hpp>
+#include <campion/path_search/AStarWorkspace.hpp>
+#include <campion/path_search/BidirectionalWorkspace.hpp>
 #include <campion/path_search/ContractionHierarchy.hpp>
 #include <campion/path_search/CycleStatus.hpp>
 #include <campion/path_search/Float64AllPairsOutcome.hpp>
@@ -17,6 +19,7 @@
 #include <campion/path_search/QueryStatus.hpp>
 #include <campion/path_search/QueryWorkspace.hpp>
 #include <campion/path_search/RatioCycleOutcome.hpp>
+#include <campion/path_search/SimplePaths.hpp>
 #include <campion/path_search/free_functions.hpp>
 
 #include "check.hpp"
@@ -24,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -31,6 +35,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -415,6 +420,171 @@ void a_hierarchy_refuses_a_negative_weight() {
     expect(path_search::ContractionHierarchy::create(*negative.network, too_few).err() == PathError::WeightCount);
 }
 
+/// A path between two nodes as a test expects it: its length and its edges.
+struct Path {
+    int64_t length;
+    std::vector<uint32_t> edges;
+
+    bool operator==(const Path &) const = default;
+};
+
+/// Answers a query with A* and the zero heuristic, as the command line does.
+std::optional<Path> astar_path(path_search::AStarWorkspace &workspace, const Fixture &fixture, uint32_t source,
+                               uint32_t target) {
+    const std::vector<int64_t> zero(fixture.network->node_count(), 0);
+    if (value_of(workspace.query(*fixture.network, fixture.weights, source, target, zero)) ==
+        QueryStatus::Unreachable) {
+        return std::nullopt;
+    }
+    return Path{.length = workspace.distance(), .edges = as_vector(workspace.path())};
+}
+
+std::optional<Path> bidirectional_path(path_search::BidirectionalWorkspace &workspace, const Fixture &fixture,
+                                       uint32_t source, uint32_t target) {
+    if (value_of(workspace.query(*fixture.network, fixture.weights, source, target)) == QueryStatus::Unreachable) {
+        return std::nullopt;
+    }
+    return Path{.length = workspace.distance(), .edges = as_vector(workspace.path())};
+}
+
+/// The paths of a Yen solve, each as its length and its edges.
+std::vector<Path> as_paths(const path_search::SimplePaths &paths) {
+    const auto lengths = paths.lengths();
+    const auto edges = paths.edges();
+    const auto offsets = paths.offsets();
+    std::vector<Path> found;
+    found.reserve(lengths.size());
+    for (size_t path = 0; path < lengths.size(); ++path) {
+        found.push_back({
+            .length = lengths[path],
+            .edges = std::vector<uint32_t>(edges.begin() + static_cast<std::ptrdiff_t>(offsets[path]),
+                                           edges.begin() + static_cast<std::ptrdiff_t>(offsets[path + 1])),
+        });
+    }
+    return found;
+}
+
+void point_to_point_answers_the_cli_queries() {
+    const auto tiny = read_fixture("tiny-sp");
+    auto astar = path_search::AStarWorkspace::create();
+    auto bidirectional = path_search::BidirectionalWorkspace::create();
+    expect(astar->distance() == INF && astar->path().empty());
+    expect(bidirectional->distance() == INF && bidirectional->path().empty());
+
+    // `point_to_point_prints_the_distance_and_the_edges_with_either_algorithm` expects this
+    // answer.
+    const Path forward{.length = 3, .edges = {0, 3}};
+    expect(astar_path(*astar, tiny, 0, 2) == forward);
+    expect(bidirectional_path(*bidirectional, tiny, 0, 2) == forward);
+    // So does `astar_names_its_zero_heuristic_in_the_record`.
+    const Path back{.length = 1, .edges = {3, 4}};
+    expect(astar_path(*astar, tiny, 1, 0) == back);
+    expect(bidirectional_path(*bidirectional, tiny, 1, 0) == back);
+    // `point_to_point_finds_the_last_node_unreachable_by_default` expects no path.
+    expect(!astar_path(*astar, tiny, 0, 3).has_value());
+    expect(astar->distance() == INF && astar->path().empty());
+    expect(!bidirectional_path(*bidirectional, tiny, 0, 3).has_value());
+    expect(bidirectional->distance() == INF && bidirectional->path().empty());
+}
+
+void point_to_point_runs_a_graph_either_way() {
+    // The direct edge to node 0 is heavier than the way through node 1.
+    const auto network = undirected(3, {0, 0, 1}, {2, 1, 2});
+    const std::array<int64_t, 3> weights{10, 1, 1};
+    const std::array<int64_t, 3> distances_to_zero{0, 1, 2};
+    auto astar = path_search::AStarWorkspace::create();
+    auto bidirectional = path_search::BidirectionalWorkspace::create();
+
+    expect(value_of(astar->query(*network, weights, 2, 0, distances_to_zero)) == QueryStatus::Reached);
+    expect(astar->distance() == 2 && holds<uint32_t>(astar->path(), {2, 1}));
+    expect(value_of(bidirectional->query(*network, weights, 2, 0)) == QueryStatus::Reached);
+    expect(bidirectional->distance() == 2 && holds<uint32_t>(bidirectional->path(), {2, 1}));
+    const auto paths = value_of(path_search::yen(*network, weights, 2, 0, 10));
+    expect(as_paths(*paths) == std::vector<Path>{{.length = 2, .edges = {2, 1}}, {.length = 10, .edges = {0}}});
+}
+
+void astar_with_a_consistent_heuristic_gives_dijkstras_distance() {
+    const auto tiny = read_fixture("tiny-sp");
+    // Each node's distance to node 2, and zero for node 3, which reaches nothing.
+    const std::array<int64_t, 4> heuristic{3, 1, 0, 0};
+    auto astar = path_search::AStarWorkspace::create();
+    auto dijkstra = path_search::Int64DijkstraWorkspace::create();
+
+    expect(value_of(astar->query(*tiny.network, tiny.weights, 0, 2, heuristic)) == QueryStatus::Reached);
+    value_of(dijkstra->shortest_paths(*tiny.network, tiny.weights, 0));
+
+    expect(astar->distance() == dijkstra->distances()[2]);
+    expect(holds<uint32_t>(astar->path(), {0, 3}));
+}
+
+void astar_refusals_keep_the_previous_answer() {
+    const auto tiny = read_fixture("tiny-sp");
+    const std::array<int64_t, 4> zero{0, 0, 0, 0};
+    auto astar = path_search::AStarWorkspace::create();
+    value_of(astar->query(*tiny.network, tiny.weights, 0, 2, zero));
+
+    // Node 1 is an edge of weight 1 from node 2, so 2 overestimates its distance.
+    const std::array<int64_t, 4> inconsistent{3, 2, 0, 0};
+    expect(astar->query(*tiny.network, tiny.weights, 0, 2, inconsistent).err() == PathError::InconsistentHeuristic);
+    const std::array<int64_t, 3> too_few{0, 0, 0};
+    expect(astar->query(*tiny.network, tiny.weights, 0, 2, too_few).err() == PathError::HeuristicCount);
+    const std::array<int64_t, 4> negative{0, -1, 0, 0};
+    expect(astar->query(*tiny.network, tiny.weights, 0, 2, negative).err() == PathError::HeuristicOutOfRange);
+    // 2^62 is one more than the largest value.
+    const std::array<int64_t, 4> too_large{0, 4'611'686'018'427'387'904, 0, 0};
+    expect(astar->query(*tiny.network, tiny.weights, 0, 2, too_large).err() == PathError::HeuristicOutOfRange);
+
+    expect(astar->distance() == 3 && holds<uint32_t>(astar->path(), {0, 3}));
+}
+
+void point_to_point_refuses_what_rust_refuses() {
+    // `a_point_to_point_target_beyond_the_file_and_a_negative_weight_cannot_be_solved` and
+    // `a_yen_target_beyond_the_file_and_a_negative_weight_cannot_be_solved` expect these
+    // refusals.
+    const auto tiny = read_fixture("tiny-sp");
+    const auto negative = read_fixture("negative-sp");
+    const std::vector<int64_t> zero(4, 0);
+    auto astar = path_search::AStarWorkspace::create();
+    auto bidirectional = path_search::BidirectionalWorkspace::create();
+
+    expect(astar->query(*tiny.network, tiny.weights, 0, 8, zero).err() == PathError::UnknownTarget);
+    expect(bidirectional->query(*tiny.network, tiny.weights, 0, 8).err() == PathError::UnknownTarget);
+    expect(path_search::yen(*tiny.network, tiny.weights, 0, 8, 1).err() == PathError::UnknownTarget);
+    const std::vector<int64_t> zero_on_negative(negative.network->node_count(), 0);
+    expect(astar->query(*negative.network, negative.weights, 0, 1, zero_on_negative).err() ==
+           PathError::NegativeWeight);
+    expect(bidirectional->query(*negative.network, negative.weights, 0, 1).err() == PathError::NegativeWeight);
+    expect(path_search::yen(*negative.network, negative.weights, 0, 1, 1).err() == PathError::NegativeWeight);
+
+    expect(astar->query(*tiny.network, tiny.weights, 4, 0, zero).err() == PathError::UnknownSource);
+    expect(bidirectional->query(*tiny.network, tiny.weights, 4, 0).err() == PathError::UnknownSource);
+    expect(path_search::yen(*tiny.network, tiny.weights, 4, 0, 1).err() == PathError::UnknownSource);
+    const std::array<int64_t, 1> too_few{1};
+    expect(astar->query(*tiny.network, too_few, 0, 2, zero).err() == PathError::WeightCount);
+    expect(bidirectional->query(*tiny.network, too_few, 0, 2).err() == PathError::WeightCount);
+    expect(path_search::yen(*tiny.network, too_few, 0, 2, 1).err() == PathError::WeightCount);
+}
+
+void yen_finds_the_cli_paths() {
+    const auto tiny = read_fixture("tiny-sp");
+
+    // `yen_prints_the_paths_and_the_sum_of_their_lengths` expects these two paths.
+    const auto first_two = value_of(path_search::yen(*tiny.network, tiny.weights, 0, 2, 2));
+    expect(as_paths(*first_two) == std::vector<Path>{{.length = 3, .edges = {0, 3}}, {.length = 5, .edges = {0, 2}}});
+
+    const auto every = value_of(path_search::yen(*tiny.network, tiny.weights, 0, 2, 10));
+    expect(as_paths(*every) == std::vector<Path>{
+                                   {.length = 3, .edges = {0, 3}},
+                                   {.length = 5, .edges = {0, 2}},
+                                   {.length = 9, .edges = {1}},
+                               });
+    // `yen_records_its_default_k_and_finds_the_last_node_unreachable` expects no path.
+    const auto none = value_of(path_search::yen(*tiny.network, tiny.weights, 0, 3, 10));
+    expect(none->lengths().empty() && holds<size_t>(none->offsets(), {0}));
+    const auto itself = value_of(path_search::yen(*tiny.network, tiny.weights, 1, 1, 10));
+    expect(as_paths(*itself) == std::vector<Path>{{.length = 0, .edges = {}}});
+}
+
 void min_mean_cycle_solves_the_cli_fixtures() {
     // `the_min_mean_cycle_prints_the_mean_to_six_digits_and_the_edges` expects the mean
     // -1/2 and the edges 1 and 2.
@@ -499,6 +669,8 @@ void panic_is_returned_as_an_error() {
     expect(path_search::ContractionHierarchy::create(*tiny.network, tiny.weights).err() == PathError::Panic);
     campion_test_panic_on_next_call();
     expect(path_search::min_mean_cycle(*tiny.network, tiny.weights).err() == PathError::Panic);
+    campion_test_panic_on_next_call();
+    expect(path_search::yen(*tiny.network, tiny.weights, 0, 2, 1).err() == PathError::Panic);
 
     value_of(workspace->shortest_paths(*tiny.network, tiny.weights, 0));
     expect(holds<int64_t>(workspace->distances(), {0, 2, 3, INF}));
@@ -520,6 +692,12 @@ int main() try {
     a_hierarchy_answers_the_cli_queries();
     a_hierarchy_built_once_answers_every_pair_as_dijkstra_does();
     a_hierarchy_refuses_a_negative_weight();
+    point_to_point_answers_the_cli_queries();
+    point_to_point_runs_a_graph_either_way();
+    astar_with_a_consistent_heuristic_gives_dijkstras_distance();
+    astar_refusals_keep_the_previous_answer();
+    point_to_point_refuses_what_rust_refuses();
+    yen_finds_the_cli_paths();
     min_mean_cycle_solves_the_cli_fixtures();
     min_ratio_cycle_solves_the_cli_fixture();
     cycle_solvers_order_an_acyclic_digraph();
