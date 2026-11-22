@@ -143,6 +143,7 @@ checked_modules!(
     campion_clustering::lloyd,
     campion_clustering::minibatch,
     campion_machine_scheduling::brute_force,
+    campion_machine_scheduling::activity_selection,
     campion_machine_scheduling::assignment,
     campion_machine_scheduling::edd,
     campion_machine_scheduling::lawler,
@@ -153,6 +154,7 @@ checked_modules!(
     campion_machine_scheduling::moore_hodgson,
     campion_machine_scheduling::smith,
     campion_machine_scheduling::spt,
+    campion_machine_scheduling::weighted_intervals,
     campion_project_scheduling::cpm,
     campion_project_scheduling::stn,
 );

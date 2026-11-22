@@ -1,0 +1,125 @@
+# Activity selection
+
+Maturity: experimental, on its way to preview. The module is
+`campion_machine_scheduling::activity_selection`, which is its final path, and its id in
+run records and `algorithms.toml` is `machine.activity_selection`. A later task records its
+benchmark results and promotes it with the other machine-scheduling algorithms. The facade
+reaches it as `campion::machine_scheduling::activity_selection` with the
+`machine-scheduling` feature, which is not a default feature. It has no Python or C++
+interface yet.
+
+## What it does
+
+Activity selection chooses the most pairwise disjoint intervals among fixed intervals,
+which is interval scheduling on one machine with unit weights. The intervals come in a
+`campion_machine_scheduling::intervals::IntervalInstance`. Each interval is half-open, the
+integer times t with start ≤ t < end, so two intervals that only share an endpoint are
+disjoint. Every interval is non-empty and starts at 0 or later. `activity_selection::solve`
+returns an `ActivitySelection`:
+
+- `intervals`, the selected interval ids in increasing order of end;
+- `points`, one stabbing point per selected interval, in the same order.
+
+Every interval of the instance holds one of the points. A point lies in at most one
+interval of a disjoint set, so no selection has more intervals than there are points, and
+the points prove the selection optimal. `IntervalInstance::check_maximum_selection`
+confirms that proof from the instance alone.
+
+## The algorithm
+
+The algorithm takes the intervals in non-decreasing order of end, ties broken by id, and
+selects each one that starts no earlier than the last selected one ends. Sorting takes
+O(n log n) time for n intervals, and the scan O(n).
+
+The point of a selected interval is its last time, end − 1. An interval that is not
+selected starts before the end of the last interval selected before it, and ends no
+earlier than that one, so it holds that interval's point. This is the classical exchange
+argument for the earliest-end rule (Cormen, Leiserson, Rivest and Stein; Kleinberg and
+Tardos), turned into a certificate.
+
+## Outcomes and errors
+
+A selection's value is its total weight, so `solve` returns a `NonUnitWeight` with the
+first interval whose weight is not 1, and its weight. Weighted instances belong to
+[weighted interval scheduling](machine-weighted-intervals.md), which gives the same value on
+unit weights.
+
+`IntervalInstance::new` refuses a negative start, an end no later than its start, a
+negative weight and weights that add up to more than 2^63 − 1, each with an
+`IntervalError`. An instance without intervals selects none.
+
+## Tests
+
+- On small generated instances the number of selected intervals agrees with an
+  enumeration of every subset, and the stabbing points pass
+  `check_maximum_selection`.
+- The checker rejects a selection with an unknown, repeated or overlapping interval or a
+  wrong value, and stabbing points that are too few or miss an interval.
+- Weighted interval scheduling finds the same value on generated instances of up to 200
+  intervals of weight 1.
+- An instance with a weight other than 1 gets its `NonUnitWeight`.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- machine intervals crates/campion-machine-scheduling/tests/fixtures/activities.intervals --algorithm activity-selection
+```
+
+```text
+status: Optimal
+cost: 3
+assignment: 0 3 7
+```
+
+`campion machine intervals` reads Campion's native fixed-interval format, which
+`crates/campion-machine-scheduling/formats/intervals.md` specifies, and which may be
+compressed as `.gz`, `.xz` or `.zst`. The file needs an extension, but any extension will
+do, and generated instances use `.intervals`. The `cost` line gives the number of selected
+intervals and the `assignment` line their ids in increasing order of end.
+`--algorithm` is required; `weighted-intervals` chooses weighted interval scheduling.
+
+`--json` prints the run record instead of the summary, with the stabbing points as the
+`witness`, and `--help` lists the exit codes. A file that cannot be read and an instance
+with a weight other than 1 print an error and exit with code 1. `statistics.nodes` is
+zero.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with the
+`machine-scheduling` feature.
+
+```rust
+use campion_machine_scheduling::activity_selection;
+use campion_machine_scheduling::intervals::{Interval, IntervalId, IntervalInstance};
+
+let instance = IntervalInstance::new(vec![
+    Interval { start: 0, end: 3, weight: 1 },
+    Interval { start: 2, end: 5, weight: 1 },
+    Interval { start: 3, end: 6, weight: 1 },
+])?;
+let selection = activity_selection::solve(&instance)?;
+assert_eq!(selection.intervals, [IntervalId::new(0), IntervalId::new(2)]);
+assert_eq!(selection.points, [2, 5]);
+assert_eq!(instance.check_maximum_selection(&selection.intervals, &selection.points), Ok(()));
+```
+
+## Benchmarks
+
+`benchmarks/machine-activity-selection.toml` holds three instances from
+`campion_machine_scheduling::generators::generate_intervals`, of 1,000, 10,000 and 100,000
+intervals of weight 1, with starts up to ten times the number of intervals and lengths up
+to 50, so an interval overlaps about five others. The manifest test solves each instance
+again, checks the stabbing points and compares them with the run record. Results are not
+committed. The task that promotes machine scheduling records the figures here. To run
+them:
+
+```sh
+just bench benchmarks/machine-activity-selection.toml > target/machine-activity-selection.jsonl
+```
+
+## References
+
+- T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, Introduction to Algorithms,
+  MIT Press: the greedy activity selector.
+- J. Kleinberg and É. Tardos, Algorithm Design, Addison-Wesley, 2006: interval scheduling
+  by earliest finish time and the depth of a set of intervals.

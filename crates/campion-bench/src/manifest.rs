@@ -37,8 +37,9 @@
 //! - `name` is the file name in the cache, with its format and compression
 //!   suffixes, because those tell the runner how to open the file. A generated
 //!   PBQP entry uses `.pbqp`, a generated graph entry `.dimacs`, a generated
-//!   stable matching entry `.stable`, a generated clustering entry `.points` and a
-//!   generated machine-scheduling entry `.machine`.
+//!   stable matching entry `.stable`, a generated clustering entry `.points`, a
+//!   generated machine-scheduling entry `.machine` and a generated fixed-interval entry
+//!   `.intervals`.
 //! - `sha256` covers the file as it was fetched or generated, before any
 //!   decompression, so it is checked before anything reads the file and it
 //!   matches what an upstream publishes. A record's `instance.sha256` covers the
@@ -59,8 +60,8 @@
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
 //! DIMACS `p max`, DIMACS `p sp`, DIMACS `p min`, Campion's `p ratio`, Campion's native
-//! project format, Campion's native machine-scheduling format, Campion's stable matching
-//! format or the clustering points format. A
+//! project format, Campion's native machine-scheduling format, Campion's native
+//! fixed-interval format, Campion's stable matching format or the clustering points format. A
 //! change to either must update the manifests and their known values in the same
 //! commit, and makes earlier results incomparable.
 
@@ -227,6 +228,9 @@ pub enum Source {
     /// unrelated machines, minimising the total completion without release dates, due dates,
     /// weights or precedences.
     UnrelatedMachines(machine::GeneratedUnrelatedMachines),
+    /// The output of
+    /// [`generate_intervals`](campion_machine_scheduling::generators::generate_intervals).
+    Intervals(machine::GeneratedIntervals),
     /// The output of [`UniformTwoSided::generate`](campion_stable_matching::generators::UniformTwoSided::generate).
     UniformTwoSided(stable_matching::GeneratedUniformTwoSided),
     /// The output of

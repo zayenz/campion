@@ -80,7 +80,7 @@ enum Family {
         #[command(subcommand)]
         command: project::Command,
     },
-    /// Single- and parallel-machine scheduling
+    /// Single- and parallel-machine scheduling and fixed intervals
     Machine {
         #[command(subcommand)]
         command: machine::Command,

@@ -1,0 +1,53 @@
+# Generated fixed-interval instances of weight 1 for activity selection.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_machine_scheduling::generators::generate_intervals the instances: intervals with
+# starts from 0 to max_start and lengths from 1 to max_length, each of weight 1. max_start
+# is ten times the number of intervals and max_length 50, so an interval overlaps about five
+# others.
+#
+# The recorded cost is the number of selected intervals, the certificate the selected
+# interval ids and the witness one stabbing point per selected interval. The algorithm is
+# exact, so each optimum is the solver's own result, which the manifest test confirms with
+# the stabbing points, and with subset enumeration on small instances in the crate's tests.
+#
+# Each sha256 pins generate_intervals and the output of the native fixed-interval writer. A
+# change to either must update this file in the same commit, and earlier results are then
+# not comparable. The recorded run belongs to the task that promotes machine scheduling.
+
+solver = "machine.activity_selection"
+time_limit_seconds = 60
+
+[[instance]]
+name = "unit-intervals-1000-1.intervals"
+sha256 = "fe4ea42f94ce36dbe6578d37322d1b52aa9df65342dd55c91bf0576f8a733463"
+known = { optimum = "373" }
+
+[instance.source.intervals]
+seed = 1
+intervals = 1000
+max_start = 10000
+max_length = 50
+
+[[instance]]
+name = "unit-intervals-10000-1.intervals"
+sha256 = "bf9edd9ee3373052a9f817df5a418f5cdd3abd58397e70a9a855344bb77c01bc"
+known = { optimum = "3611" }
+
+[instance.source.intervals]
+seed = 1
+intervals = 10000
+max_start = 100000
+max_length = 50
+
+[[instance]]
+name = "unit-intervals-100000-1.intervals"
+sha256 = "79cd659081391529083fb6b77692d62f4d4b498fd4beacb8c11a074cbb642baf"
+known = { optimum = "35496" }
+
+[instance.source.intervals]
+seed = 1
+intervals = 100000
+max_start = 1000000
+max_length = 50

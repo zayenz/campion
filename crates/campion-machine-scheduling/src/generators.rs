@@ -1,7 +1,8 @@
 //! Seeded instance generators, shared by tests and benchmarks.
 //!
 //! [`generate`] draws jobs on a machine environment, with optional release
-//! dates, due dates, weights, step costs and precedences.
+//! dates, due dates, weights, step costs and precedences, and
+//! [`generate_intervals`] draws fixed intervals, with optional weights.
 //!
 //! The same parameters and seed give the same instance on every platform and
 //! in every release, because the generator draws from `campion-random`'s seeded
@@ -32,6 +33,7 @@
 use campion_random::SplitMix64;
 
 use crate::builder::{BuildError, InstanceBuilder};
+use crate::intervals::{Interval, IntervalError, IntervalInstance};
 use crate::model::{Instance, JobId, Machines, Objective, Step};
 
 /// The machine environment of a generated instance.
@@ -96,6 +98,53 @@ pub fn generate(parameters: &Parameters, seed: u64) -> Result<Instance, BuildErr
         builder.allow_preemption();
     }
     builder.build()
+}
+
+/// The parameters of [`generate_intervals`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IntervalParameters {
+    /// The number of intervals.
+    pub intervals: usize,
+    /// The latest start, drawn for each interval from zero.
+    pub max_start: u32,
+    /// The longest interval. Each interval draws its length from one to this.
+    pub max_length: u32,
+    /// The largest weight, drawn for each interval from one. Every weight is 1
+    /// without it.
+    pub max_weight: Option<u32>,
+}
+
+/// Generates fixed intervals, each drawing its start, then its length, then
+/// its weight.
+///
+/// ```
+/// use campion_machine_scheduling::generators::{IntervalParameters, generate_intervals};
+///
+/// let parameters = IntervalParameters {
+///     intervals: 8,
+///     max_start: 50,
+///     max_length: 10,
+///     max_weight: Some(5),
+/// };
+/// let instance = generate_intervals(&parameters, 42)?;
+/// assert_eq!(instance.interval_count(), 8);
+/// assert_eq!(instance, generate_intervals(&parameters, 42)?);
+/// # Ok::<(), campion_machine_scheduling::intervals::IntervalError>(())
+/// ```
+///
+/// Returns [`IntervalError::Empty`] when `max_length` is 0 and there is an
+/// interval.
+pub fn generate_intervals(parameters: &IntervalParameters, seed: u64) -> Result<IntervalInstance, IntervalError> {
+    let mut random = SplitMix64::new(seed);
+    let intervals = (0..parameters.intervals)
+        .map(|_| {
+            let start = up_to(&mut random, parameters.max_start);
+            let end = start + one_to(&mut random, parameters.max_length);
+            let weight = parameters.max_weight.map_or(1, |max| one_to(&mut random, max));
+            Interval { start, end, weight }
+        })
+        .collect();
+    IntervalInstance::new(intervals)
 }
 
 fn draw_machines(random: &mut SplitMix64, environment: Environment) -> Machines {
@@ -177,7 +226,8 @@ fn up_to(random: &mut SplitMix64, max: u32) -> i64 {
 }
 
 /// Returns a value from one to `max`, or 0 if `max` is 0, which the
-/// builder refuses as a speed or a number of steps.
+/// builder refuses as a speed or a number of steps, and an interval refuses as
+/// its length.
 fn one_to(random: &mut SplitMix64, max: u32) -> i64 {
     if max == 0 {
         return 0;

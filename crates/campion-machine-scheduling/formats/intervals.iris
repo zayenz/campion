@@ -1,0 +1,20 @@
+# The layout of Campion's native fixed-interval format. intervals.md specifies
+# the format. campion-machine-scheduling hands the values to IntervalInstance,
+# which refuses negative starts, intervals that end no later than they start,
+# negative weights, and weights too large to add up.
+#
+# The header gives the number of intervals, and one record per interval
+# follows, in id order from 0.
+format campion-intervals
+
+comment "#"
+
+line "intervals {interval_count:0..2147483647}"
+
+repeat interval_count {
+  expect "interval"
+  index 0
+  start: int
+  end: int
+  weight: int
+}

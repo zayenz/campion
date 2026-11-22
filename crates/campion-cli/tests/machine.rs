@@ -1,4 +1,5 @@
-//! Runs `campion machine solve` on native machine-scheduling files.
+//! Runs `campion machine solve` on native machine-scheduling files and
+//! `campion machine intervals` on native fixed-interval files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -180,4 +181,45 @@ fn assignment_prints_the_total_completion_and_records_the_potentials() {
     assert_eq!(record["solver"]["id"], "machine.assignment");
     assert_eq!(record["witness"]["jobs"].as_array().unwrap().len(), 3);
     assert_eq!(record["witness"]["slots"].as_array().unwrap().len(), 6);
+}
+
+fn select(instance: &Path, algorithm: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["machine", "intervals"])
+        .arg(instance)
+        .args(["--algorithm", algorithm])
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn activity_selection_records_the_stabbing_points_as_the_witness() {
+    let output = select(&fixture("activities.intervals"), "activity-selection", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "machine.activity_selection");
+    assert_eq!(record["direction"], "maximise");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 3);
+    assert_eq!(record["solution"]["certificate"], json!([0, 3, 7]));
+    assert_eq!(record["witness"], json!([3, 6, 10]));
+}
+
+#[test]
+fn weighted_intervals_prints_the_total_weight_and_the_selection() {
+    let output = select(&fixture("weighted.intervals"), "weighted-intervals", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 14\nassignment: 1 3 7\n");
+}
+
+#[test]
+fn activity_selection_refuses_a_weighted_instance() {
+    let output = select(&fixture("weighted.intervals"), "activity-selection", &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.contains("interval 0 has the weight 2"), "{error}");
 }

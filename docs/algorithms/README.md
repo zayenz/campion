@@ -66,6 +66,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 ## Machine scheduling
 
+- [Activity selection](machine-activity-selection.md)
 - [The assignment reduction for R‖ΣCj](machine-assignment.md)
 - [Graham's list scheduling](machine-list.md)
 - [Jackson's EDD rule](machine-edd.md)
@@ -76,6 +77,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Moore and Hodgson's algorithm](machine-moore-hodgson.md)
 - [The shortest processing time rule](machine-spt.md)
 - [Smith's rule](machine-smith.md)
+- [Weighted interval scheduling](machine-weighted-intervals.md)
 
 ## Stable matching
 

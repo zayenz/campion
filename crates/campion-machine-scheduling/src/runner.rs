@@ -42,6 +42,17 @@
 //! instance outside its class, or too large or with costs too large for its
 //! assignment, is an [`AssignmentError`](assignment::AssignmentError), which
 //! the runner reports as a failed solve.
+//!
+//! [`ActivitySelection`] and [`WeightedIntervals`] read Campion's native
+//! fixed-interval format instead, whatever the file's extension, and
+//! generated instances use `.intervals`. They maximise, ignore [`Limits`],
+//! visit no nodes and always prove their selection optimal. Each records the
+//! selection's total weight as its cost, and as its certificate the selected
+//! interval ids in increasing order of end. [`ActivitySelection`] also records
+//! its stabbing points as the run record's witness, in the same order, and
+//! reports an instance with a weight other than 1 as a
+//! [`NonUnitWeight`](activity_selection::NonUnitWeight), which the runner
+//! reports as a failed solve.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -51,10 +62,11 @@ use campion_core::{Bound, Direction, Limits, Outcome, Report, Solution, Statisti
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
-use crate::formats::machine;
+use crate::formats::{intervals, machine};
+use crate::intervals::{IntervalId, IntervalInstance};
 use crate::{
-    Approximation, ClassError, Instance, Schedule, Sequence, assignment, brute_force, edd, lawler, lawler_moore, list,
-    lpt, mcnaughton, moore_hodgson, smith, spt,
+    Approximation, ClassError, Instance, Schedule, Sequence, activity_selection, assignment, brute_force, edd, lawler,
+    lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt, weighted_intervals,
 };
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -71,6 +83,8 @@ pub const SOLVER_IDS: &[&str] = &[
     "machine.lpt",
     "machine.spt",
     "machine.assignment",
+    "machine.activity_selection",
+    "machine.weighted_intervals",
 ];
 
 /// Runs [`brute_force::solve`] on native machine-scheduling files.
@@ -433,6 +447,81 @@ impl Adapter for Assignment {
     }
 }
 
+/// Runs [`activity_selection::solve`] on native fixed-interval files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ActivitySelection;
+
+impl Adapter for ActivitySelection {
+    type Instance = IntervalInstance;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+    type Witness = Vec<i64>;
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.activity_selection")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<IntervalInstance, FamilyError> {
+        Ok(intervals::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &IntervalInstance) -> u32 {
+        0
+    }
+
+    fn solve(
+        &self,
+        instance: &IntervalInstance,
+        _limits: Limits,
+    ) -> Result<Report<i64, Vec<usize>, Vec<i64>>, FamilyError> {
+        Ok(timed_report(activity_selection::solve, instance, |selection| {
+            let count = i64::try_from(selection.intervals.len()).expect("a count of intervals fits in an i64");
+            Outcome::Optimal {
+                solution: Solution::new(indices(&selection.intervals), count).expect("the cost is finite"),
+                witness: selection.points,
+            }
+        })?)
+    }
+}
+
+/// Runs [`weighted_intervals::solve`] on native fixed-interval files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WeightedIntervals;
+
+impl Adapter for WeightedIntervals {
+    type Instance = IntervalInstance;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.weighted_intervals")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<IntervalInstance, FamilyError> {
+        Ok(intervals::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &IntervalInstance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &IntervalInstance, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let infallible = |instance: &IntervalInstance| Ok::<_, FamilyError>(weighted_intervals::solve(instance));
+        timed_report(infallible, instance, |selection| {
+            optimal(indices(&selection.intervals), selection.value)
+        })
+    }
+}
+
 /// The potentials of [`Assignment`]'s job-to-slot assignment, in a run record,
 /// which prove it optimal. The slots are numbered as
 /// [`assignment::slot_costs`] numbers them.
@@ -512,9 +601,9 @@ fn approximate_report(
 
 /// Runs `rule`, times it, and turns its result into an outcome with
 /// `outcome`.
-fn timed_report<T, A, W, E>(
-    rule: fn(&Instance) -> Result<T, E>,
-    instance: &Instance,
+fn timed_report<I, T, A, W, E>(
+    rule: impl FnOnce(&I) -> Result<T, E>,
+    instance: &I,
     outcome: impl FnOnce(T) -> Outcome<i64, A, W>,
 ) -> Result<Report<i64, A, W>, E> {
     let start = Instant::now();
@@ -546,6 +635,11 @@ fn placements(schedule: &Schedule) -> Vec<Placement> {
             start: piece.start,
         })
         .collect()
+}
+
+/// Returns the positions of the intervals, in the given order.
+fn indices(intervals: &[IntervalId]) -> Vec<usize> {
+    intervals.iter().map(|interval| interval.index()).collect()
 }
 
 /// Returns one stretch per piece of a schedule, in schedule order.

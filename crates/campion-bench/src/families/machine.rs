@@ -1,9 +1,10 @@
 //! The generator sources of the machine-scheduling family and the tests of its manifests.
 
-use campion_machine_scheduling::formats::machine;
+use campion_machine_scheduling::formats::{intervals, machine};
 use campion_machine_scheduling::generators::{
-    self as machine_generators, Environment, Parameters as MachineParameters,
+    self as machine_generators, Environment, IntervalParameters, Parameters as MachineParameters,
 };
+use campion_machine_scheduling::intervals::IntervalInstance;
 use campion_machine_scheduling::{Instance as MachineInstance, Objective as MachineObjective};
 use serde::Deserialize;
 
@@ -177,6 +178,41 @@ impl GeneratedUnrelatedMachines {
     }
 }
 
+/// The seed and parameters of a fixed-interval instance from
+/// [`machine_generators::generate_intervals`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedIntervals {
+    seed: u64,
+    intervals: usize,
+    max_start: u32,
+    max_length: u32,
+    /// The largest weight. Every weight is 1 without it.
+    #[serde(default)]
+    max_weight: Option<u32>,
+}
+
+impl GeneratedIntervals {
+    /// Generates the instance and returns its native file, or the reason the parameters
+    /// give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let instance = self.instance()?;
+        let mut file = Vec::new();
+        intervals::write(&instance, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn instance(&self) -> Result<IntervalInstance, String> {
+        let parameters = IntervalParameters {
+            intervals: self.intervals,
+            max_start: self.max_start,
+            max_length: self.max_length,
+            max_weight: self.max_weight,
+        };
+        machine_generators::generate_intervals(&parameters, self.seed).map_err(|error| error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
@@ -187,14 +223,16 @@ mod tests {
 
     use campion_core::{Solution, SolutionChecker};
     use campion_graph::assignment::DenseInstance;
+    use campion_machine_scheduling::intervals::IntervalId;
     use campion_machine_scheduling::runner::{
-        Assignment, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Placement, Smith, Spt, Stretch,
+        ActivitySelection, Assignment, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Placement, Smith,
+        Spt, Stretch, WeightedIntervals,
     };
     use campion_machine_scheduling::{
-        Piece, Schedule, Sequence, assignment, edd, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith,
-        spt,
+        Piece, Schedule, Sequence, activity_selection, assignment, edd, lawler, lawler_moore, list, lpt, mcnaughton,
+        moore_hodgson, smith, spt, weighted_intervals,
     };
-    use campion_runner::{Adapter, CostValue, run};
+    use campion_runner::{Adapter, CostValue, RunRecord, run};
 
     use super::*;
     use crate::cache::Cache;
@@ -304,6 +342,69 @@ mod tests {
             assert_eq!(witness.slots, certificate.column_potentials, "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Runs activity selection on each entry of its manifest, solves each instance again,
+    /// checks the selection with its stabbing points and compares them with the run record.
+    #[test]
+    fn the_activity_selection_manifest_holds_checked_results() {
+        for_each_interval_entry("machine-activity-selection", ActivitySelection, |instance, record| {
+            let selection = activity_selection::solve(instance).unwrap();
+            let proof = instance.check_maximum_selection(&selection.intervals, &selection.points);
+            assert_eq!(proof, Ok(()));
+            let solution = record.solution.as_ref().unwrap();
+            assert_eq!(solution.cost, CostValue::Integer(selection.intervals.len() as i64));
+            assert_eq!(solution.certificate, indices(&selection.intervals));
+            assert_eq!(record.witness.as_ref(), Some(&selection.points));
+        });
+    }
+
+    /// Runs weighted interval scheduling on each entry of its manifest, solves each
+    /// instance again, checks the selection and compares it with the run record.
+    #[test]
+    fn the_weighted_intervals_manifest_holds_checked_results() {
+        for_each_interval_entry("machine-weighted-intervals", WeightedIntervals, |instance, record| {
+            let selection = weighted_intervals::solve(instance);
+            let checked = Solution::new(selection.intervals.clone(), selection.value).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()));
+            let solution = record.solution.as_ref().unwrap();
+            assert_eq!(solution.cost, CostValue::Integer(selection.value));
+            assert_eq!(solution.certificate, indices(&selection.intervals));
+        });
+    }
+
+    /// Runs `adapter` on each entry of the fixed-interval manifest `name`, checks the
+    /// record against the known value and hands the generated instance and the record to
+    /// `compare`.
+    fn for_each_interval_entry<A>(
+        name: &str,
+        adapter: A,
+        compare: impl Fn(&IntervalInstance, &RunRecord<A::Assignment, A::Witness>),
+    ) where
+        A: Adapter<Instance = IntervalInstance>,
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let Source::Intervals(generator) = &entry.source else {
+                panic!("{} is not a generated fixed-interval instance", entry.name);
+            };
+            compare(&generator.instance().unwrap(), &record);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn indices(intervals: &[IntervalId]) -> Vec<usize> {
+        intervals.iter().map(|interval| interval.index()).collect()
     }
 
     /// Runs `adapter` on each entry of the identical-machines manifest `name`, solves

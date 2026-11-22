@@ -1,12 +1,15 @@
-//! Runs the brute-force, Smith, EDD, McNaughton, list scheduling and SPT
-//! adapters on native machine-scheduling files.
+//! Runs the brute-force, Smith, EDD, McNaughton, list scheduling, SPT and
+//! assignment adapters on native machine-scheduling files, and the activity
+//! selection and weighted interval adapters on native fixed-interval files.
 
 use std::path::{Path, PathBuf};
 
-use campion_core::{Limits, Status};
+use campion_core::{Direction, Limits, Status};
+use campion_machine_scheduling::activity_selection::NonUnitWeight;
 use campion_machine_scheduling::brute_force::BruteForceError;
+use campion_machine_scheduling::intervals::IntervalId;
 use campion_machine_scheduling::runner::{
-    Assignment, BruteForce, Edd, List, McNaughton, Placement, Smith, Spt, Stretch,
+    ActivitySelection, Assignment, BruteForce, Edd, List, McNaughton, Placement, Smith, Spt, Stretch, WeightedIntervals,
 };
 use campion_machine_scheduling::{ClassError, Objective};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
@@ -184,4 +187,50 @@ fn assignment_records_the_optimum_and_the_potentials_as_the_witness() {
     let total: i64 = witness.jobs.iter().chain(&witness.slots).sum();
     assert_eq!(total, 6);
     assert_eq!(witness.slots.len(), 6);
+}
+
+#[test]
+fn activity_selection_records_the_selection_and_the_points_as_the_witness() {
+    let record = run(&ActivitySelection, &fixture("activities.intervals"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.activity_selection");
+    assert_eq!(record.direction, Direction::Maximise);
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(3),
+            certificate: vec![0, 3, 7],
+        })
+    );
+    assert_eq!(record.witness, Some(vec![3, 6, 10]));
+}
+
+#[test]
+fn activity_selection_reports_a_weighted_instance_as_an_error() {
+    let error = run(&ActivitySelection, &fixture("weighted.intervals"), Limits::default()).unwrap_err();
+
+    let RunError::Solve { source, .. } = error else {
+        panic!("a weighted instance is a failed solve, not {error}")
+    };
+    let expected = NonUnitWeight {
+        interval: IntervalId::new(0),
+        weight: 2,
+    };
+    assert_eq!(source.downcast_ref::<NonUnitWeight>(), Some(&expected));
+}
+
+#[test]
+fn weighted_intervals_records_the_heaviest_selection() {
+    let record = run(&WeightedIntervals, &fixture("weighted.intervals"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.weighted_intervals");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(14),
+            certificate: vec![1, 3, 7],
+        })
+    );
 }

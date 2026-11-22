@@ -35,7 +35,8 @@ use campion_graph::runner::{
     StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_machine_scheduling::runner::{
-    Assignment, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt,
+    ActivitySelection, Assignment, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt,
+    WeightedIntervals,
 };
 use campion_network::runner::{HitsIteration, Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration};
 use campion_path_search::runner::{
@@ -218,6 +219,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "machine.lpt" => run_fixed(Lpt, &manifest, &cache, out),
         "machine.spt" => run_fixed(Spt, &manifest, &cache, out),
         "machine.assignment" => run_fixed(Assignment, &manifest, &cache, out),
+        "machine.activity_selection" => run_fixed(ActivitySelection, &manifest, &cache, out),
+        "machine.weighted_intervals" => run_fixed(WeightedIntervals, &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
         "stable.optimal" => run_fixed(Optimal::default(), &manifest, &cache, out),

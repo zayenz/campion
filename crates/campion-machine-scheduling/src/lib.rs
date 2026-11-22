@@ -1,5 +1,5 @@
 //! Machine scheduling for Campion: jobs on one, identical, uniform or
-//! unrelated machines.
+//! unrelated machines, and fixed intervals.
 //!
 //! An [`Instance`] has jobs with processing times, release dates, due dates,
 //! weights and precedences on a [`Machines`] environment, an [`Objective`] to
@@ -83,11 +83,22 @@
 //! [`AssignmentSchedule`](assignment::AssignmentSchedule) whose potentials prove
 //! it optimal, or an [`AssignmentError`](assignment::AssignmentError).
 //!
+//! The [`intervals`] module holds the fixed-interval model, an
+//! [`IntervalInstance`](intervals::IntervalInstance) of half-open intervals
+//! with weights, of which a solver selects pairwise disjoint ones:
+//!
+//! - [`activity_selection`], the greedy algorithm for the most disjoint
+//!   intervals, which proves its selection optimal with as many stabbing
+//!   points;
+//! - [`weighted_intervals`], the dynamic program for disjoint intervals of the
+//!   largest total weight.
+//!
 //! The default `formats` feature adds the [`formats`] module, which reads and
-//! writes Campion's native machine-scheduling format. The `generators` feature
+//! writes Campion's native machine-scheduling and fixed-interval formats. The `generators` feature
 //! adds the `generators` module of seeded instance generators, and the
 //! `runner` feature adds the `runner` module of `campion-runner` adapters.
 
+pub mod activity_selection;
 pub mod assignment;
 pub mod brute_force;
 mod builder;
@@ -98,6 +109,7 @@ pub mod edd;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod intervals;
 pub mod lawler;
 pub mod lawler_moore;
 pub mod list;
@@ -111,6 +123,7 @@ pub mod runner;
 mod sequence;
 pub mod smith;
 pub mod spt;
+pub mod weighted_intervals;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::Violation;

@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_machine_scheduling::runner::{
-    Assignment, BruteForce, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt,
+    ActivitySelection, Assignment, BruteForce, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith,
+    Spt, WeightedIntervals,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -16,6 +17,10 @@ pub(crate) enum Command {
     /// instance outside the α|β|γ class it solves
     #[command(after_help = EXIT_CODES)]
     Solve(MachineSolveArgs),
+    /// Select pairwise disjoint intervals of a fixed-interval instance with the chosen
+    /// algorithm, printing the selected interval ids
+    #[command(after_help = EXIT_CODES)]
+    Intervals(IntervalsArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -33,6 +38,10 @@ pub(crate) fn run(command: Command) -> ExitCode {
             MachineAlgorithm::Spt => solve(&Spt, &args.instance, args.json),
             MachineAlgorithm::Assignment => solve(&Assignment, &args.instance, args.json),
             MachineAlgorithm::BruteForce => solve(&BruteForce, &args.instance, args.json),
+        },
+        Command::Intervals(args) => match args.algorithm {
+            IntervalAlgorithm::ActivitySelection => solve(&ActivitySelection, &args.instance, args.json),
+            IntervalAlgorithm::WeightedIntervals => solve(&WeightedIntervals, &args.instance, args.json),
         },
     }
 }
@@ -73,4 +82,27 @@ enum MachineAlgorithm {
     Spt,
     Assignment,
     BruteForce,
+}
+
+#[derive(Args)]
+pub(crate) struct IntervalsArgs {
+    /// The native fixed-interval file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The algorithm to run. Activity selection selects the most disjoint intervals of an
+    /// instance whose weights are all 1, recording one stabbing point per selected interval
+    /// as the witness, and weighted interval scheduling the disjoint intervals of the
+    /// largest total weight
+    #[arg(long, value_enum)]
+    algorithm: IntervalAlgorithm,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum IntervalAlgorithm {
+    ActivitySelection,
+    WeightedIntervals,
 }

@@ -575,6 +575,20 @@ maturity = "experimental"
 source = "Brucker, Scheduling Algorithms, Springer: R||sum Cj as an assignment of jobs to positions, solved by campion_graph::assignment::dense_minimum_assignment"
 
 [[algorithm]]
+id = "machine.activity_selection"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::activity_selection"
+maturity = "experimental"
+source = "Cormen, Leiserson, Rivest and Stein, Introduction to Algorithms, MIT Press: the greedy activity selector by earliest end, with one stabbing point per selected interval as the optimality certificate"
+
+[[algorithm]]
+id = "machine.weighted_intervals"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::weighted_intervals"
+maturity = "experimental"
+source = "Kleinberg and Tardos, Algorithm Design, Addison-Wesley, 2006, section 6.1: the dynamic program for weighted interval scheduling over intervals sorted by end"
+
+[[algorithm]]
 id = "project.cpm"
 family = "project-scheduling"
 module = "campion_project_scheduling::cpm"

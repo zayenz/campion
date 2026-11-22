@@ -1,0 +1,10 @@
+# Eight intervals of weight 1, of which at most three are disjoint.
+intervals 8
+interval 0 1 4 1
+interval 1 3 5 1
+interval 2 0 6 1
+interval 3 5 7 1
+interval 4 3 9 1
+interval 5 5 9 1
+interval 6 6 10 1
+interval 7 8 11 1
