@@ -1,13 +1,32 @@
-"""Cross-checks Campion's graph, network and flow commands against NetworkX, SciPy and
-OR-tools.
+"""Cross-checks Campion's graph, network, path-search and flow commands against NetworkX,
+SciPy and OR-tools.
 
 This is the opt-in Tier 2 check in docs/architecture.md. For every instance that a
-benchmarks/graph-*.toml or benchmarks/network-*.toml manifest names, it runs
-`campion graph <problem> <file> --json` or `campion network <measure> <file> --json`, by
-the family that the manifest's solver id starts with, and compares the recorded value with
-a reference library's. It compares values, not
+benchmarks/graph-*.toml, benchmarks/network-*.toml or benchmarks/path-search-*.toml
+manifest names, it runs `campion graph <problem> <file> --json`,
+`campion network <measure> <file> --json` or `campion path-search <command> <file> --json`,
+by the family that the manifest's solver id starts with, and compares the recorded value
+with a reference library's. It compares values, not
 edges, because the libraries break ties differently. Every weight is an integer, so
 NetworkX's matching and SciPy's assignment are exact on these instances.
+
+The path-search commands start from node 1 and end at the last node, their defaults. It
+reads their `p sp` and `p ratio` files with Iris and the crates' own reader specs, and
+keeps the lightest of parallel arcs. Every distance of Dijkstra is compared with NetworkX's
+Dijkstra, every distance of Bellman-Ford and of the DAG paths, shortest and longest, with
+its Bellman-Ford, and every entry of Floyd-Warshall's and Johnson's matrices with SciPy's `shortest_path` by the
+same method. The distance of the contraction hierarchy, A* and bidirectional Dijkstra is
+compared with NetworkX's Dijkstra, and the sum of Yen's k lengths with the first k of
+NetworkX's `shortest_simple_paths`. NetworkX has no minimum mean or ratio cycle, Karp's or
+other, so for those the script checks Campion's cycle against the file and proves its
+ratio least with NetworkX's `negative_edge_cycle`.
+
+A minimum mean cycle is a minimum ratio cycle in which every arc takes time 1. The check
+reads the cycle's edge ids from the run record, asserts that each arc's head is the next
+one's tail, and computes its exact ratio p / q, which rounded to six decimal digits must
+be the recorded cost. Campion's cycle shows that no ratio is above p / q, and NetworkX
+finds no negative cycle under the weights q * w - p * t, which shows that no ratio is
+below it.
 
 For `network.pagerank` it runs `campion network pagerank` with its defaults, with
 `--dangling uniform`, with `--alpha 0.5` and with `--personalise 1`, and compares each
@@ -58,26 +77,33 @@ import sys
 import time
 import tomllib
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
-from itertools import combinations
+from itertools import combinations, islice
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import gecode_iris as iris
 import networkx as nx
 import numpy as np
 from ortools.graph.python import min_cost_flow
 from scipy.sparse import coo_array
-from scipy.sparse.csgraph import connected_components, maximum_bipartite_matching, min_weight_full_bipartite_matching
+from scipy.sparse.csgraph import (
+    connected_components,
+    csgraph_from_dense,
+    maximum_bipartite_matching,
+    min_weight_full_bipartite_matching,
+    shortest_path,
+)
 
 INFINITY = 2**63 - 1
 CACHE = Path("target/bench-cache")
 MIN_COST_SPEC = Path("crates/campion-graph/formats/min.iris")
 EDGE_SPEC = Path("crates/campion-graph/formats/edge.iris")
 SHORTEST_PATH_SPEC = Path("crates/campion-graph/formats/sp.iris")
+RATIO_SPEC = Path("crates/campion-path-search/formats/ratio.iris")
 PAGERANK_TOLERANCE = 1e-10
 EIGENVECTOR_TOLERANCE = 1e-13
 EIGENVECTOR_AGREEMENT = 1e-8
@@ -85,6 +111,8 @@ FLOW_MANIFESTS = (Path("benchmarks/flow-ssp.toml"), Path("benchmarks/flow-networ
 
 
 Edge = tuple[int, int, int]
+# A distance, or "inf" where the source cannot reach the node, as in a run record.
+Distance = int | str
 
 EDGE_LIST_SUFFIXES = (".txt", ".edges", ".el", ".tsv")
 METIS_SUFFIXES = (".graph", ".metis")
@@ -593,6 +621,119 @@ def ortools_min_cost(path: Path) -> int | None:
     return network.fixed_cost + solver.optimal_cost()
 
 
+class TimedArc(NamedTuple):
+    """An arc of a `p sp` or `p ratio` file, its ends numbered from one."""
+
+    tail: int
+    head: int
+    weight: int
+    time: int
+
+
+@cache
+def timed_arcs(path: Path) -> tuple[int, list[TimedArc]]:
+    """Reads a `p sp` or `p ratio` file with Iris and returns the node count and the arcs
+    in file order, so that an edge id of a run record indexes the list. A `p sp` arc takes
+    time 1."""
+    text = read_text(path)
+    spec = RATIO_SPEC if problem_of(text) == "ratio" else SHORTEST_PATH_SPEC
+    data = iris.Spec.load(spec).read(text.encode(), origin=str(path))
+    tails, heads, weights = (data.ints(name) for name in ("tail", "head", "weight"))
+    times = data.ints("time") if spec == RATIO_SPEC else [1] * len(tails)
+    arcs = [TimedArc(*arc) for arc in zip(tails, heads, weights, times, strict=True)]
+    # The spec declares node_count an integer.
+    return cast(int, data["node_count"]), arcs
+
+
+def lightest_digraph(nodes: int, arcs: Iterable[Edge]) -> Any:
+    """Returns a NetworkX digraph of the (tail, head, weight) arcs, nodes numbered from one,
+    that keeps the lightest of parallel arcs and every self-loop."""
+    graph = nx.DiGraph()
+    graph.add_nodes_from(range(1, nodes + 1))
+    for u, v, w in arcs:
+        if not graph.has_edge(u, v) or w < graph[u][v]["weight"]:
+            graph.add_edge(u, v, weight=w)
+    return graph
+
+
+@cache
+def path_digraph(path: Path, negated: bool = False) -> Any:
+    """Returns the file's digraph of lightest arcs, with every weight negated if `negated`."""
+    nodes, arcs = timed_arcs(path)
+    sign = -1 if negated else 1
+    return lightest_digraph(nodes, ((u, v, sign * w) for u, v, w, _ in arcs))
+
+
+@cache
+def distances(path: Path, search: Callable[..., dict[int, int]], longest: bool = False) -> list[Distance]:
+    """Returns each node's distance from node 1 by the NetworkX single-source `search`, or
+    its longest length, which is the negated distance under negated weights."""
+    graph = path_digraph(path, negated=longest)
+    lengths = search(graph, 1)
+    sign = -1 if longest else 1
+    return [sign * lengths[node] if node in lengths else "inf" for node in sorted(graph)]
+
+
+@cache
+def all_pairs_distances(path: Path, method: str) -> list[Distance]:
+    """Returns the row-major matrix of distances by SciPy's `shortest_path` with `method`,
+    `FW` or `J`. The dense input marks no arc with inf, so that a zero weight stays an arc.
+    The weights and distances are integers well within a double's exact range."""
+    nodes, arcs = timed_arcs(path)
+    dense = np.full((nodes, nodes), np.inf)
+    tails = np.array([arc.tail - 1 for arc in arcs], dtype=int)
+    heads = np.array([arc.head - 1 for arc in arcs], dtype=int)
+    np.minimum.at(dense, (tails, heads), np.array([arc.weight for arc in arcs], dtype=float))
+    matrix = shortest_path(csgraph_from_dense(dense, null_value=np.inf), method=method)
+    return [int(d) if math.isfinite(d) else "inf" for d in matrix.ravel()]
+
+
+@cache
+def corner_distance(path: Path) -> int | None:
+    """Returns the distance from node 1 to the last node by NetworkX's Dijkstra, or None
+    when there is no path."""
+    graph = path_digraph(path)
+    try:
+        return nx.dijkstra_path_length(graph, 1, graph.number_of_nodes())
+    except nx.NetworkXNoPath:
+        return None
+
+
+@cache
+def simple_path_lengths(path: Path, k: int) -> int | None:
+    """Returns the sum of the lengths of the k shortest simple paths from node 1 to the last
+    node by NetworkX's `shortest_simple_paths`, or of all of them if fewer, or None when
+    there is none. NetworkX's paths are node sequences, so it raises on parallel arcs, whose
+    paths Campion tells apart by their edge ids."""
+    graph = path_digraph(path)
+    if graph.number_of_edges() != len(timed_arcs(path)[1]):
+        raise ValueError(f"{path} has parallel arcs, which NetworkX's simple paths merge")
+    paths = nx.shortest_simple_paths(graph, 1, graph.number_of_nodes(), weight="weight")
+    try:
+        return sum(nx.path_weight(graph, nodes, "weight") for nodes in islice(paths, k))
+    except nx.NetworkXNoPath:
+        return None
+
+
+def cycle_checks(record: dict[str, Any], path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields what the file and NetworkX confirm of a minimum mean or ratio cycle record:
+    the edge ids form a closed walk, its ratio rounded is the cost, and no cycle has a lower
+    ratio. An infeasible record must be of a digraph without cycles."""
+    nodes, arcs = timed_arcs(path)
+    if not record["solution"]:
+        yield "acyclic", True, nx.is_directed_acyclic_graph(path_digraph(path))
+        return
+    cycle = [arcs[edge] for edge in record["solution"]["certificate"]]
+    closed = all(arc.head == next_arc.tail for arc, next_arc in zip(cycle, cycle[1:] + cycle[:1], strict=True))
+    yield "closed", closed, True
+    ratio = Fraction(sum(arc.weight for arc in cycle), sum(arc.time for arc in cycle))
+    # Fraction rounds half to even, as the run record does.
+    yield "rounded ratio", cost(record), round(ratio * 10**6)
+    p, q = ratio.numerator, ratio.denominator
+    shifted = lightest_digraph(nodes, ((u, v, q * w - p * t) for u, v, w, t in arcs))
+    yield "no lower ratio", nx.negative_edge_cycle(shifted), False
+
+
 def degree_statistics(path: Path) -> dict[str, Any]:
     """Returns NetworkX's degrees, histogram, assortativity, clustering and transitivity
     of the simple graph, with the extremes and exact mean of the degrees. The
@@ -650,7 +791,8 @@ def agree(ours: Any, theirs: Any) -> bool:
 
 
 def campion(binary: str, command: str, path: Path, *flags: str, family: str = "graph") -> dict[str, Any]:
-    """Runs a command of `family`, `graph`, `network` or `flow`, with `--json` and returns what it
+    """Runs a command of `family`, `graph`, `network`, `path-search` or `flow`, with `--json`
+    and returns what it
     prints: a run record, which is infeasible on exit code 3, or the values of
     `statistics`."""
     result = subprocess.run(
@@ -663,6 +805,10 @@ def campion(binary: str, command: str, path: Path, *flags: str, family: str = "g
 
 def cost(record: dict[str, Any]) -> Any:
     return record["solution"]["cost"] if record["solution"] else None
+
+
+def certificate(record: dict[str, Any]) -> Any:
+    return record["solution"]["certificate"] if record["solution"] else None
 
 
 def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
@@ -740,6 +886,39 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
                 ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))
                 yield f"{algorithm} networkx", ours, networkx_min_cost(path)
                 yield f"{algorithm} or-tools", ours, ortools_min_cost(path)
+        case "path-search.dijkstra" | "path-search.bellman_ford":
+            algorithm = solver.removeprefix("path-search.").replace("_", "-")
+            record = campion(binary, "shortest-paths", path, "--algorithm", algorithm, family="path-search")
+            search = (
+                nx.single_source_dijkstra_path_length
+                if algorithm == "dijkstra"
+                else nx.single_source_bellman_ford_path_length
+            )
+            yield algorithm, certificate(record), distances(path, search)
+        case "path-search.dag_paths":
+            for mode in ("shortest", "longest"):
+                flags = ["--longest"] if mode == "longest" else []
+                record = campion(binary, "dag-paths", path, *flags, family="path-search")
+                expected = distances(path, nx.single_source_bellman_ford_path_length, longest=mode == "longest")
+                yield f"{mode} dag paths", certificate(record), expected
+        case "path-search.floyd_warshall" | "path-search.johnson":
+            algorithm = solver.removeprefix("path-search.").replace("_", "-")
+            record = campion(binary, "all-pairs", path, "--algorithm", algorithm, family="path-search")
+            method = "FW" if algorithm == "floyd-warshall" else "J"
+            yield algorithm, certificate(record), all_pairs_distances(path, method)
+        case "path-search.contraction_hierarchy":
+            yield "hierarchy", cost(campion(binary, "hierarchy", path, family="path-search")), corner_distance(path)
+        case "path-search.astar" | "path-search.bidirectional":
+            algorithm = solver.removeprefix("path-search.")
+            record = campion(binary, "point-to-point", path, "--algorithm", algorithm, family="path-search")
+            yield algorithm, cost(record), corner_distance(path)
+        case "path-search.yen":
+            record = campion(binary, "yen", path, family="path-search")
+            k = int(record["solver"]["configuration"]["k"])
+            yield f"yen k={k}", cost(record), simple_path_lengths(path, k)
+        case "path-search.min_mean_cycle" | "path-search.min_ratio_cycle":
+            command = solver.removeprefix("path-search.").replace("_", "-")
+            yield from cycle_checks(campion(binary, command, path, family="path-search"), path)
         case _:
             raise ValueError(f"no oracle for {solver}")
 
@@ -758,14 +937,15 @@ def report(section: str, name: str, results: Iterator[tuple[str, Any, Any]]) -> 
         value = summary(ours) if agrees else f"{summary(ours)} != {summary(theirs)}"
         seconds = time.perf_counter() - start
         verdict = "ok" if agrees else "MISMATCH"
-        print(f"{verdict:8} {section:22} {name:30} {what:18} {value} ({seconds:.1f}s)", flush=True)
+        print(f"{verdict:8} {section:33} {name:40} {what:18} {value} ({seconds:.1f}s)", flush=True)
     return mismatches
 
 
 def main(binary: str, bench: str) -> int:
     mismatches = 0
     benchmarks = Path("benchmarks")
-    manifests = [*sorted([*benchmarks.glob("graph-*.toml"), *benchmarks.glob("network-*.toml")]), *FLOW_MANIFESTS]
+    families = ("graph", "network", "path-search")
+    manifests = [*sorted(path for family in families for path in benchmarks.glob(f"{family}-*.toml")), *FLOW_MANIFESTS]
     edge_instances: dict[Path, str] = {}
     for manifest in manifests:
         spec = tomllib.loads(manifest.read_text())

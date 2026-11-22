@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-020"
 key = "crosscheck"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,9 +21,19 @@ The preview gate asks for cross-check tests, and `benchmarks/crosscheck.py` has 
 
 ## Done when
 
-- [ ] `benchmarks/crosscheck.py` has a case for each preview `path-search.*` id, and `just crosscheck` runs the path-search manifests with no mismatch.
-- [ ] The architecture's tier 2 paragraph names path search beside graph.
+- [x] `benchmarks/crosscheck.py` has a case for each preview `path-search.*` id, and `just crosscheck` runs the path-search manifests with no mismatch.
+- [x] The architecture's tier 2 paragraph names path search beside graph.
 
 ## Validation
 
 - Run `just crosscheck`.
+
+## Result
+
+Extended the cross-check script to cover all eleven preview path-search solvers against NetworkX and SciPy, reading arcs through Iris, proving min-mean and min-ratio cycles optimal by a certificate check, and updated the architecture's tier 2 paragraph.
+
+Validation:
+
+- just crosscheck exited 0 with 0 mismatches; all 48 path-search lines ok
+- git diff --check clean
+- ruff format --check and ruff check pass on benchmarks/crosscheck.py
