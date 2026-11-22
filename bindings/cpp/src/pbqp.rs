@@ -48,6 +48,9 @@ impl From<exact::SolveError> for ffi::SolveError {
             exact::SolveError::InvalidAssumption(_) => Self::InvalidAssumption,
             exact::SolveError::InvalidWarmStart(_) => Self::InvalidWarmStart,
             exact::SolveError::WarmStartOutsideAssumption(_) => Self::WarmStartOutsideAssumption,
+            exact::SolveError::UnsupportedDiscrepancyLimit(_) => {
+                unreachable!("the C++ bridge sets no discrepancy limit")
+            }
         }
     }
 }

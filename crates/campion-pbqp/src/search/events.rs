@@ -9,7 +9,7 @@
 //!
 //! **Scales.** Path events ([`Open`](SearchEventKind::Open),
 //! [`Branch`](SearchEventKind::Branch), [`Prune`](SearchEventKind::Prune),
-//! [`Fail`](SearchEventKind::Fail), [`Leaf`](SearchEventKind::Leaf),
+//! [`Cut`](SearchEventKind::Cut), [`Fail`](SearchEventKind::Fail), [`Leaf`](SearchEventKind::Leaf),
 //! [`Close`](SearchEventKind::Close), and the frontier events
 //! [`Suspend`](SearchEventKind::Suspend), [`Park`](SearchEventKind::Park),
 //! [`Restore`](SearchEventKind::Restore) and
@@ -127,6 +127,16 @@ pub(crate) enum SearchEventKind<'e, C> {
         constant: C,
         upper_bound: C,
     },
+    /// The search skips the branch `decision` of the node at `path`, whose
+    /// region has lower bound `bound`, normalised, because the path through
+    /// it has more discrepancies than the limit allows. The region is left
+    /// unexplored, so the node's region is not closed when its `Close`
+    /// comes, and neither is any ancestor's.
+    Cut {
+        path: &'e [Decision],
+        decision: Decision,
+        bound: C,
+    },
     /// Propagation at `path` proved that nothing there costs less than
     /// `upper_bound`. `constant` is c₀ then, both normalised.
     Fail {
@@ -243,6 +253,11 @@ pub(crate) enum RecordedSearch<C> {
         constant: C,
         upper_bound: C,
     },
+    Cut {
+        path: Vec<Decision>,
+        decision: Decision,
+        bound: C,
+    },
     Fail {
         path: Vec<Decision>,
         constant: C,
@@ -332,6 +347,11 @@ impl<C: Copy> SearchObserver<C> for SearchRecorder<C> {
                 bound,
                 constant,
                 upper_bound,
+            },
+            SearchEventKind::Cut { path, decision, bound } => RecordedSearch::Cut {
+                path: path.to_vec(),
+                decision,
+                bound,
             },
             SearchEventKind::Fail {
                 path,

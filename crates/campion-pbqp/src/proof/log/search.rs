@@ -142,6 +142,9 @@ pub(super) struct Frame {
     /// Whether DFS skipped a branch whose bound reached the top, which the
     /// node's C then sets false when the node closes.
     has_pruned: bool,
+    /// Whether the discrepancy limit cut a branch of the node or of a node
+    /// below it, which leaves the node without a clause.
+    is_incomplete: bool,
     /// The point of the trail where the node opened, which each branch and
     /// the close undo to.
     pub(super) mark: Mark,
@@ -195,6 +198,13 @@ impl<W: Write> State<'_, W> {
                     .has_pruned = true;
                 Ok(())
             }
+            SearchEventKind::Cut { .. } => {
+                self.frames
+                    .last_mut()
+                    .expect("a cut branch leaves an open node")
+                    .is_incomplete = true;
+                Ok(())
+            }
             SearchEventKind::Fail {
                 path,
                 constant,
@@ -242,6 +252,7 @@ impl<W: Write> State<'_, W> {
             nogoods: Vec::new(),
             branched,
             has_pruned: false,
+            is_incomplete: false,
             mark,
             decision: self.path.last().copied(),
             constant,
@@ -301,17 +312,29 @@ impl<W: Write> State<'_, W> {
     /// and hands the clause to its parent: from its children's clauses and
     /// exactly-one, or, if it pruned a branch, by unit propagation over the
     /// whole database, which its C joins.
+    ///
+    /// A frame that the discrepancy limit left incomplete derives nothing
+    /// and leaves its parent incomplete, so no clause claims a region that
+    /// the search did not cover. Its steps go, as at a restart, and the
+    /// proof concludes the root's bound, as for a stopped search.
     fn close(&mut self, path: &[Decision]) -> io::Result<()> {
         let Frame {
             mut scope,
             nogoods,
             branched,
             has_pruned,
+            is_incomplete,
             mark,
             ..
         } = self.frames.pop().expect("a close follows its open");
         // The removals below the node go before their clauses do.
         self.undo_to(mark);
+        if is_incomplete {
+            if let Some(parent) = self.frames.last_mut() {
+                parent.is_incomplete = true;
+            }
+            return self.proof.delete(scope.into_owned().chain(nogoods));
+        }
         let hints = if has_pruned {
             let solution = self
                 .solution

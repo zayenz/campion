@@ -306,7 +306,10 @@ fn cutoff<C: Copy>(event: &RecordedSearch<C>) -> Option<C> {
         | RecordedSearch::Park { upper_bound, .. }
         | RecordedSearch::Restore { upper_bound, .. }
         | RecordedSearch::Discard { upper_bound, .. } => Some(*upper_bound),
-        RecordedSearch::Solution { .. } | RecordedSearch::LowerBound { .. } | RecordedSearch::Restart => None,
+        RecordedSearch::Solution { .. }
+        | RecordedSearch::LowerBound { .. }
+        | RecordedSearch::Cut { .. }
+        | RecordedSearch::Restart => None,
     }
 }
 
@@ -1226,6 +1229,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         &mut recorder,
         NoObserver,
         Some(unit),
+        None,
     );
     assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
 
@@ -1270,5 +1274,6 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
 }
 
 mod deterministic_hbfs;
+mod discrepancies;
 mod parallel_hbfs;
 mod portfolios;

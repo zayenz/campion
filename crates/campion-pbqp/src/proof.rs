@@ -105,7 +105,8 @@
 //!   that propagate them, which keeps them cheap to check. The root's clause
 //!   is the empty one;
 //! - `conclusion BOUNDS`: the last solution's cost twice, or `INF` twice, if
-//!   the search finished, which proves optimality or infeasibility, and
+//!   the search finished without cutting a branch by the discrepancy limit,
+//!   which proves optimality or infeasibility, and
 //!   otherwise the root's lower bound, or the offset if the search stopped
 //!   before the root, or under HBFS the larger bound it reported, and the
 //!   last solution's cost, or `INF` if there is none.
@@ -146,6 +147,14 @@
 //! keeps its solutions. Each run is logged as DFS, and the last, which
 //! exhausts the tree, alone derives the root's empty clause. A stopped solve
 //! proves the root's bound, as under DFS.
+//!
+//! Proofs also cover solves under a discrepancy limit
+//! ([`Inputs::discrepancy_limit`](exact::Inputs::discrepancy_limit)), under
+//! DFS and Luby restarts. A node with a cut branch, or with a child that has
+//! one, derives no clause when it closes and deletes its steps, so the
+//! root's empty clause never follows, and the proof concludes the root's
+//! lower bound, as for a stopped solve. The solver reports a lower bound of
+//! at least that, from the bounds of the cut regions.
 //!
 //! A stopped HBFS solve can report a lower bound L above the root's: the
 //! highest of the lower bounds it reported while it ran, each the least of
@@ -524,7 +533,7 @@ fn solve_with_proof(
     if config.dee != exact::Dee::Off {
         return Err(ProofError::DeadEndElimination);
     }
-    exact::validate(instance, inputs).map_err(ProofError::Solve)?;
+    exact::validate(instance, inputs, [config.strategy]).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);
     encoding.write(opb)?;
     let log = ProofLog::start(&encoding, proof, config.strategy)?;

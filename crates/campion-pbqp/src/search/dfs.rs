@@ -20,6 +20,14 @@
 //! region. The region's bound joins the reported lower bound, and the search
 //! no longer claims `Optimal` or `Infeasible`.
 //!
+//! **Discrepancies.** Each branch carries the discrepancies of its path: its
+//! parent's, plus its position in the parent's value order under d-way
+//! branching, or 1 for a removal under binary branching. A dive cuts a
+//! branch with more than its limit allows, as limited discrepancy search
+//! does, and abandons the branch's region as above
+//! ([`Inputs::discrepancy_limit`](crate::exact::Inputs::discrepancy_limit)).
+//! A branch that the incumbent's bound prunes is pruned rather than cut.
+//!
 //! **Lower bounds.** The optimum is at least the minimum of the incumbent's
 //! cost, the bounds of the open regions and those of the abandoned ones,
 //! because a region pruned under an earlier, higher cutoff holds nothing
@@ -84,7 +92,8 @@ pub(crate) struct Setup {
 /// `order` picks the node to branch on and learns from each failed branch,
 /// every kernel event goes to `kernel` and every search event to `observer`.
 /// With `luby_unit`, the search restarts on the Luby schedule of that many
-/// failed search nodes.
+/// failed search nodes. With `discrepancy_limit`, every run cuts the branches
+/// whose paths have more discrepancies than that.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -99,6 +108,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     observer: &mut O,
     kernel: K,
     luby_unit: Option<NonZeroU64>,
+    discrepancy_limit: Option<u64>,
 ) -> Solved<C> {
     let mut search = Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel);
     let Some(root) = search.start() else {
@@ -110,7 +120,8 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     let mut run_index = 1;
     let end = loop {
         let failures = luby_unit.map_or(u64::MAX, |unit| unit.get().saturating_mul(luby(run_index)));
-        match search.dive(DiveLimit::failures(failures)) {
+        let limit = DiveLimit::failures(failures).with_discrepancies(discrepancy_limit.unwrap_or(u64::MAX));
+        match search.dive(limit) {
             DiveEnd::Exhausted => break End::Exhausted,
             DiveEnd::Stopped => break End::Stopped,
             DiveEnd::Suspended => search.restart(&root.checkpoint),
@@ -295,6 +306,10 @@ pub(super) struct Dfs<'s, 'a, C, S, O, K> {
     floor: C,
     /// The highest lower bound reported, normalised.
     reported: Option<C>,
+    /// The discrepancies of the path to the search node that propagates,
+    /// counted from the root, or from the open node that the current dive
+    /// restored.
+    discrepancies: u64,
 }
 
 /// How exploration ended.
@@ -319,12 +334,15 @@ pub(super) struct Root {
 }
 
 /// How far a dive may go: at most `backtracks` backtracks, `failures`
-/// failed search nodes and `nodes` search nodes.
+/// failed search nodes and `nodes` search nodes, and no path with more than
+/// `discrepancies` discrepancies. A dive suspends at the first three limits,
+/// but cuts each branch beyond the last one and goes on.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DiveLimit {
     backtracks: u64,
     failures: u64,
     nodes: u64,
+    discrepancies: u64,
 }
 
 impl DiveLimit {
@@ -334,6 +352,7 @@ impl DiveLimit {
             backtracks,
             failures: u64::MAX,
             nodes: u64::MAX,
+            discrepancies: u64::MAX,
         }
     }
 
@@ -343,12 +362,19 @@ impl DiveLimit {
             backtracks: u64::MAX,
             failures,
             nodes: u64::MAX,
+            discrepancies: u64::MAX,
         }
     }
 
     /// This limit, with at most `nodes` search nodes as well.
     pub(super) fn with_nodes(self, nodes: u64) -> Self {
         Self { nodes, ..self }
+    }
+
+    /// This limit, with at most `discrepancies` discrepancies on a path as
+    /// well.
+    fn with_discrepancies(self, discrepancies: u64) -> Self {
+        Self { discrepancies, ..self }
     }
 }
 
@@ -383,11 +409,12 @@ struct Frame<C> {
 }
 
 /// One branch of a search node, with the lower bound of its region in the
-/// normalised scale.
+/// normalised scale and the discrepancies of the path through it.
 #[derive(Debug, Clone, Copy)]
 struct Branch<C> {
     decision: Decision,
     bound: C,
+    discrepancies: u64,
 }
 
 impl<C: Cost> Frame<C> {
@@ -432,6 +459,7 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
             elsewhere: C::INFINITY,
             floor: C::ZERO,
             reported: None,
+            discrepancies: 0,
         }
     }
 }
@@ -546,10 +574,12 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// abandoned, a limit or the observer stops the search, the next branch
     /// would be a backtrack beyond those that `limit` allows or a search node
     /// beyond those it allows, or the dive's failures reached its limit.
+    /// Branches with more discrepancies than `limit` allows are cut.
     ///
     /// A backtrack is the exploration of a branch of a search node that has
-    /// already explored one. A branch that the incumbent's bound prunes is
-    /// not explored, and so is not a backtrack (Allouche et al. 2015).
+    /// already explored one. A branch that the incumbent's bound prunes or
+    /// the discrepancy limit cuts is not explored, and so is not a backtrack
+    /// (Allouche et al. 2015).
     pub(super) fn dive(&mut self, limit: DiveLimit) -> DiveEnd {
         let mut backtracks = 0;
         let first_failure = self.failures;
@@ -567,6 +597,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             let branch = frame.branches.pop().expect("the top frame has a branch left");
             if self.is_pruned(branch.bound) {
                 self.emit_prune(branch);
+            } else if branch.discrepancies > limit.discrepancies {
+                self.cut(branch);
             } else {
                 let is_out_of_nodes = self.nodes - first_node >= limit.nodes;
                 let frame = self.stack.last_mut().expect("a frame remains");
@@ -633,6 +665,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         emit(self.observer, self.setup.worker, SearchEventKind::Restart);
         self.stack.clear();
         self.abandoned = C::INFINITY;
+        self.discrepancies = 0;
         self.state
             .undo_to(root)
             .expect("search never undoes past the root, so its checkpoint stays valid");
@@ -678,6 +711,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         match outcome {
             Outcome::Stable => {
                 self.floor = higher(bound, self.state.graph().constant());
+                self.discrepancies = 0;
                 self.expand();
             }
             Outcome::Failed { blamed } => self.record_failure(decision, blamed),
@@ -786,9 +820,27 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         );
     }
 
+    /// Leaves `branch` of the top frame unexplored, since its path has more
+    /// discrepancies than the dive allows, and abandons its region.
+    fn cut(&mut self, branch: Branch<C>) {
+        self.abandoned = lower(self.abandoned, branch.bound);
+        let frame = self.stack.last().expect("a frame remains");
+        let path = &self.state.path()[..frame.depth];
+        emit(
+            self.observer,
+            self.setup.worker,
+            SearchEventKind::Cut {
+                path,
+                decision: branch.decision,
+                bound: branch.bound,
+            },
+        );
+    }
+
     /// Explores `branch` of the top frame. A failed branch is reported to the
     /// ordering; an abandoned one is not.
     fn explore(&mut self, branch: Branch<C>) {
+        self.discrepancies = branch.discrepancies;
         let frame = self.stack.last().expect("a frame remains");
         self.state
             .undo_to(&frame.checkpoint)
@@ -878,8 +930,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Returns the branches on `node`, the first to explore last, with bounds
-    /// raised to the floor. Values come in order: the incumbent's option
-    /// first, then by child bound.
+    /// raised to the floor and the discrepancies of their paths. Values come
+    /// in order: the incumbent's option first, then by child bound.
     fn branches(&self, node: NodeId) -> Vec<Branch<C>> {
         let preferred = self.view.option_of(node);
         let mut values: Vec<(usize, C)> = self
@@ -899,12 +951,21 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                     .expect("child bounds are comparable costs")
             })
         });
-        let assign = |&(option, bound): &(usize, C)| Branch {
+        // The branch to the value at `position` departs from the value order
+        // that many times.
+        let discrepancies = |position: usize| self.discrepancies.saturating_add(position as u64);
+        let assign = |position: usize, &(option, bound): &(usize, C)| Branch {
             decision: Decision::Assign { node, option },
             bound: higher(bound, self.floor),
+            discrepancies: discrepancies(position),
         };
         match self.setup.branching {
-            Branching::DWay => values.iter().rev().map(assign).collect(),
+            Branching::DWay => values
+                .iter()
+                .enumerate()
+                .rev()
+                .map(|(position, value)| assign(position, value))
+                .collect(),
             Branching::Binary => {
                 let (first, rest) = values.split_first().expect("a branching node has live options");
                 let remove = Branch {
@@ -913,8 +974,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                         rest.iter().map(|&(_, bound)| bound).fold(C::INFINITY, lower),
                         self.floor,
                     ),
+                    discrepancies: discrepancies(1),
                 };
-                vec![remove, assign(first)]
+                vec![remove, assign(0, first)]
             }
         }
     }

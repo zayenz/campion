@@ -595,6 +595,12 @@ impl Strategy {
     pub(crate) fn is_parallel(self) -> bool {
         matches!(self, Self::ParallelHbfs | Self::DeterministicHbfs { .. })
     }
+
+    /// Returns whether the strategy keeps open nodes outside DFS's stack,
+    /// which a discrepancy limit refuses.
+    fn is_frontier(self) -> bool {
+        matches!(self, Self::Hbfs | Self::ParallelHbfs | Self::DeterministicHbfs { .. })
+    }
 }
 
 /// A configuration of [`solve`].
@@ -933,6 +939,46 @@ pub struct Inputs {
     /// many threads as a round has tasks; a [`Portfolio`] uses one per
     /// worker it selects.
     pub threads: NonZeroUsize,
+    /// The most discrepancies a path of the search may have, or `None` for
+    /// no limit, the default. Limited discrepancy search (Harvey & Ginsberg
+    /// 1995) with this limit explores the paths that depart from the value
+    /// order at most this often, so that a limit of 0 follows the value
+    /// order only.
+    ///
+    /// - **Discrepancies.** Under [`Branching::DWay`], the branch to the
+    ///   k-th option in value order, counted from 0, adds k. Under
+    ///   [`Branching::Binary`], the branch that removes an option adds 1 and
+    ///   the one that assigns it adds nothing, so reaching the k-th option of
+    ///   a node also takes k. A path's discrepancies are the sum over its
+    ///   decisions.
+    ///   The value order is the one each search node computes, the
+    ///   incumbent's option first; see the [module documentation](self).
+    /// - **Cut branches.** A branch that the incumbent's bound prunes is
+    ///   pruned, whatever its discrepancies. Any other branch beyond the
+    ///   limit is cut: the search leaves its region unexplored, and its
+    ///   bound joins the lower bound, as for a region that a limit stopped.
+    ///   A search that cut a branch has not covered the tree, so it reports
+    ///   [`Feasible`](campion_core::Outcome::Feasible) or
+    ///   [`Unknown`](campion_core::Outcome::Unknown), never `Optimal` or
+    ///   `Infeasible`, unless a later Luby run covers it. A limit of at least the summed domain sizes less one
+    ///   per node never cuts, and gives the result and node count of no
+    ///   limit.
+    /// - **Strategies.** [`Strategy::Dfs`] counts from the root.
+    ///   [`Strategy::LubyDfs`] counts from the root in each run, so each run
+    ///   covers the paths within the limit, and a run that cuts no branch
+    ///   proves its result, as without a limit. The incumbent and the
+    ///   learned ordering change between runs, and with them which paths are
+    ///   within the limit. The frontier strategies,
+    ///   [`Strategy::Hbfs`], [`Strategy::ParallelHbfs`] and
+    ///   [`Strategy::DeterministicHbfs`], refuse a limit with
+    ///   [`SolveError::UnsupportedDiscrepancyLimit`]: their open nodes leave
+    ///   the dive that ordered them, so the limit has no single meaning there.
+    ///   A portfolio applies the limit to each of its workers, and refuses it
+    ///   if any selected worker uses a frontier strategy.
+    /// - **Proofs.** A proof of a search that cut a branch proves what a
+    ///   stopped search proves: the root's lower bound
+    ///   ([`proof`](crate::proof)).
+    pub discrepancy_limit: Option<u64>,
 }
 
 impl Default for Inputs {
@@ -942,6 +988,7 @@ impl Default for Inputs {
             warm_start: None,
             limits: Limits::default(),
             threads: NonZeroUsize::MIN,
+            discrepancy_limit: None,
         }
     }
 }
@@ -963,6 +1010,9 @@ pub enum SolveError {
     InvalidWarmStart(Violation),
     /// The warm start breaks this assumption.
     WarmStartOutsideAssumption(Decision),
+    /// The inputs set a discrepancy limit, which this strategy refuses; see
+    /// [`Inputs::discrepancy_limit`].
+    UnsupportedDiscrepancyLimit(Strategy),
 }
 
 impl Display for SolveError {
@@ -974,6 +1024,9 @@ impl Display for SolveError {
             Self::InvalidWarmStart(violation) => write!(formatter, "the warm start is not a solution: {violation}"),
             Self::WarmStartOutsideAssumption(decision) => {
                 write!(formatter, "the warm start breaks the assumption {decision:?}")
+            }
+            Self::UnsupportedDiscrepancyLimit(strategy) => {
+                write!(formatter, "the strategy {strategy:?} takes no discrepancy limit")
             }
         }
     }
@@ -1110,7 +1163,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
     kernel: K,
 ) -> Result<Solved<C>, SolveError> {
     let control = Control::new(inputs.limits);
-    validate(instance, inputs)?;
+    validate(instance, inputs, [config.strategy])?;
     offer_warm_start(instance, inputs, incumbent);
     let mut coordinator = portfolio::Coordinator::new(progress, &control);
     let mut observer = (observer, portfolio::Inline::alone(&mut coordinator));
@@ -1160,6 +1213,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     };
     let strategy = config.strategy;
     let threads = inputs.threads;
+    let discrepancy_limit = inputs.discrepancy_limit;
     let assumptions = &inputs.assumptions;
     // Static dispatch on the ordering (D6).
     let view = &mut view;
@@ -1167,6 +1221,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         Order::Rule(Selection::Llvm) => search(
             strategy,
             threads,
+            discrepancy_limit,
             instance,
             setup,
             LlvmRule,
@@ -1179,6 +1234,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         Order::Rule(Selection::Ratio) => search(
             strategy,
             threads,
+            discrepancy_limit,
             instance,
             setup,
             RatioRule,
@@ -1191,6 +1247,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         Order::Rule(Selection::MaxDegree) => search(
             strategy,
             threads,
+            discrepancy_limit,
             instance,
             setup,
             MaxDegreeRule,
@@ -1203,6 +1260,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         Order::WeightedDegree => search(
             strategy,
             threads,
+            discrepancy_limit,
             instance,
             setup,
             WeightedDegree::default(),
@@ -1217,7 +1275,8 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
 
 /// Runs the search of `strategy`, with static dispatch on it (D6), on up to
 /// `threads` threads under a parallel strategy and on the calling thread
-/// otherwise.
+/// otherwise, within `discrepancy_limit` under DFS and Luby restarts, the
+/// only strategies that validation lets take one.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -1225,6 +1284,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
 fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K: working::Observer<C>>(
     strategy: Strategy,
     threads: NonZeroUsize,
+    discrepancy_limit: Option<u64>,
     instance: &'a Instance<C>,
     setup: Setup,
     order: S,
@@ -1245,6 +1305,7 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
             observer,
             kernel,
             None,
+            discrepancy_limit,
         ),
         Strategy::LubyDfs { unit } => dfs::run(
             instance,
@@ -1256,6 +1317,7 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
             observer,
             kernel,
             Some(unit),
+            discrepancy_limit,
         ),
         Strategy::Hbfs => hbfs::run(instance, setup, order, assumptions, control, view, observer, kernel),
         // Proof mode, the only kernel observer, refuses parallel search.
@@ -1329,9 +1391,14 @@ fn seed_upper_bound<C: ExactCost>(
     }
 }
 
-/// Checks that every assumption names a node and option of `instance`, and
-/// that the warm start, if any, is a solution that satisfies them.
-pub(crate) fn validate<C: Cost>(instance: &Instance<C>, inputs: &Inputs) -> Result<(), SolveError> {
+/// Checks that every assumption names a node and option of `instance`, that
+/// the warm start, if any, is a solution that satisfies them, and that each
+/// of `strategies` takes the discrepancy limit, if any.
+pub(crate) fn validate<C: Cost>(
+    instance: &Instance<C>,
+    inputs: &Inputs,
+    strategies: impl IntoIterator<Item = Strategy>,
+) -> Result<(), SolveError> {
     for &assumption in &inputs.assumptions {
         let (Decision::Assign { node, option } | Decision::Remove { node, option }) = assumption;
         if node.index() >= instance.node_count() || option >= instance.domain_size(node) {
@@ -1349,6 +1416,11 @@ pub(crate) fn validate<C: Cost>(instance: &Instance<C>, inputs: &Inputs) -> Resu
         {
             return Err(SolveError::WarmStartOutsideAssumption(broken));
         }
+    }
+    if inputs.discrepancy_limit.is_some()
+        && let Some(frontier) = strategies.into_iter().find(|strategy| strategy.is_frontier())
+    {
+        return Err(SolveError::UnsupportedDiscrepancyLimit(frontier));
     }
     Ok(())
 }

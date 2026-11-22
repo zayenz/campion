@@ -8,7 +8,8 @@
 //! branching modes and both strategies, with RII and under node limits, for
 //! RII over the edges it created, with RM, for an instance that search proves
 //! infeasible, for an HBFS solve that discards open nodes, finished and
-//! stopped, for solves that restart, and for clause pairs that a proof introduces before its
+//! stopped, for solves that restart, for solves under a discrepancy limit,
+//! and for clause pairs that a proof introduces before its
 //! normalisation step and at a cost move. A finished solve's proof must prove
 //! its result, a stopped HBFS solve's proof the lower bound it reports, and a
 //! proof with a mutated removal step must fail. At the ends of the i64 cost range,
@@ -426,6 +427,58 @@ fn veripb_accepts_the_proofs_of_restarting_solves() {
         let name = format!("uniform-{seed}");
         assert_proof_accepted(&veripb, &directory, &name, &instance, config, &inputs);
     }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_solves_under_a_discrepancy_limit() {
+    let veripb = veripb();
+    let directory = directory("veripb-discrepancies");
+    let parameters = Uniform {
+        nodes: 10,
+        max_options: 4,
+        edge_percent: 50,
+        forbidden_percent: 5,
+        max_magnitude: 9,
+    };
+    let generated = (0..30_u64).map(|seed| {
+        (
+            format!("uniform-{seed}"),
+            uniform(&parameters, seed, |draw| draw).unwrap(),
+        )
+    });
+    let restarting = Config {
+        strategy: Strategy::LubyDfs { unit: NonZeroU64::MIN },
+        ..Config::DFS_BAB_WDEG_EDAC
+    };
+    let configs = [
+        ("binary", Config::DFS_BAB),
+        ("d-way", d_way(Config::DFS_BAB_WDEG_EDAC)),
+        ("rii", Config::DFS_BAB_WDEG_EDAC_RII),
+        ("luby", restarting),
+        ("luby-d-way", d_way(restarting)),
+    ];
+    let mut cut = 0;
+    for (name, instance) in instances().into_iter().chain(generated) {
+        for (config_name, config) in configs {
+            // Without the seed, the search has no incumbent to prune with
+            // until it finds one, so it cuts more.
+            for (seed_name, config) in [("seeded", config), ("unseeded", Config { seed: None, ..config })] {
+                for limit in 0..3 {
+                    let inputs = Inputs {
+                        discrepancy_limit: Some(limit),
+                        ..Inputs::default()
+                    };
+                    let name = format!("{name}-{config_name}-{seed_name}-{limit}");
+                    let solved = assert_proof_accepted(&veripb, &directory, &name, &instance, config, &inputs);
+                    if !matches!(solved.report.outcome, Outcome::Optimal(_) | Outcome::Infeasible) {
+                        cut += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(cut > 0, "no solve was cut");
 }
 
 #[test]

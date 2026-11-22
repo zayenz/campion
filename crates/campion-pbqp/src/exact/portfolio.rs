@@ -207,7 +207,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     observer: &mut O,
 ) -> Result<Solved<C>, SolveError> {
     let control = Control::new(inputs.limits);
-    validate(instance, inputs)?;
+    validate(instance, inputs, workers.iter().map(|worker| worker.config.strategy))?;
     let incumbent = Incumbent::new();
     offer_warm_start(instance, inputs, &incumbent);
     let (first, others) = workers.split_first().expect("a solve has a worker");
@@ -398,6 +398,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> SearchObserver<C> for Inline<'_, '_,
             SearchEventKind::Open { .. } | SearchEventKind::Fail { .. } | SearchEventKind::Leaf { .. } => {}
             SearchEventKind::Branch { .. }
             | SearchEventKind::Prune { .. }
+            | SearchEventKind::Cut { .. }
             | SearchEventKind::Close { .. }
             | SearchEventKind::Suspend { .. }
             | SearchEventKind::Park { .. }

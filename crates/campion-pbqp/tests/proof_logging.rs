@@ -1,8 +1,9 @@
 //! Tier 1: the proofs of `proof::solve_exact`, replayed by a minimal checker
 //! on small generated instances that brute force can solve, with assumptions,
 //! negative costs and forbidden entries, under both branching modes, with
-//! RII, also over the edges it created, and with RM. The checker must reject a proof
-//! whose removal step or triple definition is mutated.
+//! RII, also over the edges it created, with RM, and under discrepancy
+//! limits. The checker must reject a proof whose removal step or triple
+//! definition is mutated.
 
 mod mutation;
 mod proof_check;
@@ -283,6 +284,62 @@ fn check_finished(instance: &Instance<i64>, assumptions: &[Decision], configs: &
     Ok(())
 }
 
+/// Depth-first configurations of both branching modes, with RII and RM.
+const DEPTH_FIRST: [Config; 4] = [
+    Config::DFS_BAB,
+    d_way(Config::DFS_BAB),
+    Config::DFS_BAB_RII,
+    with_rm(Config::DFS_BAB_RII),
+];
+
+/// Checks that the proof of each solve of `configs` under `inputs` proves
+/// its result if it finished, and otherwise the root's bound, or the offset
+/// before the root, which is at most the bound it reports.
+fn check_proves_no_more<'c>(
+    instance: &Instance<i64>,
+    inputs: &Inputs,
+    configs: impl IntoIterator<Item = &'c Config>,
+) -> Result<(), TestCaseError> {
+    for &config in configs {
+        let (solved, opb, proof) = solve_logged(instance, config, inputs);
+        let (lower, upper) = proof_check::check(&opb, &proof)
+            .map_err(|error| TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}")))?;
+
+        let outcome = &solved.report.outcome;
+        let cost = outcome.solution().map(|solution| i128::from(solution.cost()));
+        prop_assert_eq!(upper, cost, "{:?}", config);
+        match outcome {
+            Outcome::Optimal(_) | Outcome::Infeasible => prop_assert_eq!(lower, upper, "{:?}", config),
+            Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+                // The root's bound, or the offset before the root. RII
+                // at the root leaves no certificate, but the proof
+                // still proves the root's bound.
+                let offset = i128::from(instance.offset());
+                let lower = lower.expect("a stopped solve proves a finite lower bound");
+                match &solved.certificate {
+                    Some(certificate) => {
+                        prop_assert_eq!(lower, i128::from(certificate.bound()) + offset, "{:?}", config)
+                    }
+                    None if config.rii || config.rm => {
+                        prop_assert!(offset <= lower, "{:?}: {} below the offset", config, lower)
+                    }
+                    None => prop_assert_eq!(lower, offset, "{:?}", config),
+                }
+                if let Some(reported) = lower_bound {
+                    prop_assert!(
+                        lower <= i128::from(*reported),
+                        "{:?}: {} above {}",
+                        config,
+                        lower,
+                        reported
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(property_config())]
 
@@ -357,35 +414,21 @@ proptest! {
             limits: Limits { nodes: Some(nodes), ..Limits::default() },
             ..Inputs::default()
         };
-        let depth_first = [Config::DFS_BAB, d_way(Config::DFS_BAB), Config::DFS_BAB_RII, with_rm(Config::DFS_BAB_RII)];
-        for config in depth_first.into_iter().chain(LUBY_CONFIGS) {
-            let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
-            let (lower, upper) = proof_check::check(&opb, &proof).map_err(|error| {
-                TestCaseError::fail(format!("{config:?}: {error}\n{opb}\n{proof}"))
-            })?;
+        check_proves_no_more(&instance, &inputs, DEPTH_FIRST.iter().chain(&LUBY_CONFIGS))?;
+    }
 
-            let outcome = &solved.report.outcome;
-            let cost = outcome.solution().map(|solution| i128::from(solution.cost()));
-            prop_assert_eq!(upper, cost, "{:?}", config);
-            match outcome {
-                Outcome::Optimal(_) | Outcome::Infeasible => prop_assert_eq!(lower, upper, "{:?}", config),
-                Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
-                    // The root's bound, or the offset before the root. RII
-                    // at the root leaves no certificate, but the proof
-                    // still proves the root's bound.
-                    let offset = i128::from(instance.offset());
-                    let lower = lower.expect("a stopped solve proves a finite lower bound");
-                    match &solved.certificate {
-                        Some(certificate) => prop_assert_eq!(lower, i128::from(certificate.bound()) + offset, "{:?}", config),
-                        None if config.rii || config.rm => prop_assert!(offset <= lower, "{:?}: {} below the offset", config, lower),
-                        None => prop_assert_eq!(lower, offset, "{:?}", config),
-                    }
-                    if let Some(reported) = lower_bound {
-                        prop_assert!(lower <= i128::from(*reported), "{:?}: {} above {}", config, lower, reported);
-                    }
-                }
-            }
-        }
+    #[test]
+    fn a_solve_under_a_discrepancy_limit_proves_no_more_than_it_reports(
+        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+        limit in 0..3_u64,
+    ) {
+        let inputs = Inputs {
+            assumptions,
+            discrepancy_limit: Some(limit),
+            ..Inputs::default()
+        };
+        let unseeded = DEPTH_FIRST.map(unseeded);
+        check_proves_no_more(&instance, &inputs, DEPTH_FIRST.iter().chain(&unseeded).chain(&LUBY_CONFIGS))?;
     }
 
     #[test]
@@ -486,6 +529,21 @@ fn a_proof_concludes_with_bounds_in_the_callers_scale() {
         conclusion.starts_with("conclusion BOUNDS ") && conclusion.ends_with(&format!(" {cost} ;")),
         "{conclusion}"
     );
+}
+
+#[test]
+fn a_proof_refuses_a_discrepancy_limit_under_hbfs() {
+    let inputs = Inputs {
+        discrepancy_limit: Some(1),
+        ..Inputs::default()
+    };
+    let refused = solve_exact(&two_nodes(), Config::HBFS_WDEG_EDAC, &inputs, Vec::new(), Vec::new());
+    assert!(matches!(
+        refused,
+        Err(ProofError::Solve(SolveError::UnsupportedDiscrepancyLimit(
+            exact::Strategy::Hbfs
+        )))
+    ));
 }
 
 #[test]
