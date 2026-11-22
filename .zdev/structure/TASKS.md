@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 23
-- Ready: 7
+- Ready: 6
 - Blocked: 0
-- Done: 16
+- Done: 17
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@
 | [structure-014](tasks/014-write-down-the-family-api-conventions-and-the-embedding-witn.md) | Write down the family API conventions and the embedding witnesses | done | — |
 | [structure-015](tasks/015-forbid-unsafe-code-through-workspace-lints.md) | Forbid unsafe code through workspace lints | ready | — |
 | [structure-016](tasks/016-give-each-family-its-own-cli-and-bench-module.md) | Give each family its own CLI and bench module | done | — |
-| [structure-017](tasks/017-replace-the-generated-gitignore-with-a-short-one.md) | Replace the generated .gitignore with a short one | ready | — |
+| [structure-017](tasks/017-replace-the-generated-gitignore-with-a-short-one.md) | Replace the generated .gitignore with a short one | done | — |
 | [structure-018](tasks/018-get-ci-green-on-the-current-main.md) | Get CI green on the current main | ready | — |
 | [structure-019](tasks/019-test-that-the-python-stubs-match-the-extension.md) | Test that the Python stubs match the extension | ready | — |
 | [structure-020](tasks/020-test-that-no-instance-reader-panics-on-arbitrary-input.md) | Test that no instance reader panics on arbitrary input | ready | — |

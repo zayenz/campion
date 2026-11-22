@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-017"
 key = "gitignore"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,10 +21,21 @@ The root `.gitignore` is a 317-line Python/mkdocs template. Its line 243, `/site
 
 ## Done when
 
-- [ ] `git check-ignore site/x.md crates/x/instance/a.txt crates/x/lib/a.rs` matches nothing.
-- [ ] `git check-ignore` matches each of `target/x`, `.venv/x`, `.pytest_cache/x`, `.ruff_cache/x`, `site/node_modules/x`, `site/dist/x`, `bindings/python/campion/_campion.abi3.so` and a `__pycache__/x.pyc` path.
-- [ ] `git ls-files -ci --exclude-standard` is empty.
+- [x] `git check-ignore site/x.md crates/x/instance/a.txt crates/x/lib/a.rs` matches nothing.
+- [x] `git check-ignore` matches each of `target/x`, `.venv/x`, `.pytest_cache/x`, `.ruff_cache/x`, `site/node_modules/x`, `site/dist/x`, `bindings/python/campion/_campion.abi3.so` and a `__pycache__/x.pyc` path.
+- [x] `git ls-files -ci --exclude-standard` is empty.
 
 ## Validation
 
 - Run the three git commands above.
+
+## Result
+
+Replaced the 317-line Python/mkdocs .gitignore template with a 16-line file that ignores only Rust/CMake build output, Python build and tool caches, the built extension module, and editor/OS files; site/, lib/ and instance/ paths are no longer ignored.
+
+Validation:
+
+- git check-ignore -v site/x.md crates/x/instance/a.txt crates/x/lib/a.rs matches nothing (exit 1)
+- git check-ignore matches target/x, .venv/x, .pytest_cache/x, .ruff_cache/x, site/node_modules/x, site/dist/x, bindings/python/campion/_campion.abi3.so and crates/x/__pycache__/x.pyc
+- git ls-files -ci --exclude-standard is empty
+- git diff --check is clean
