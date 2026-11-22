@@ -9,7 +9,8 @@
 # bulk-synchronous rounds of 8 tasks
 # (campion_pbqp::exact::Strategy::DeterministicHbfs). The result does not
 # depend on the thread count, except where the time limit ends the run: it
-# is checked only between rounds. pbqp-067 adds the -1, -2 and -4 variants.
+# is checked only between rounds.
+# pbqp-gap-dhbfs-1.toml, -2, -4 and -8 differ only in the thread count.
 # To measure it and cross-check its optima:
 #
 #   just bench benchmarks/pbqp-gap-dhbfs-8.toml

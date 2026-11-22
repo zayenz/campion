@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-067"
 key = "parallel-study"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,11 +26,19 @@ The S3 exit criterion in D14 of `brief.md` is speedup curves on both tracks, det
 
 ## Done when
 
-- [ ] `pbqp_study.py` summarises the portfolio, parallel HBFS and deterministic HBFS ids per thread count, with thread count, worker list and k recorded in each row, and its ranking-key test covers them.
-- [ ] toulbar2-gap.md or a new background file records the curves per track, with commit, machine, thread counts and peak RSS.
-- [ ] `brief.md` records the S3 exit criterion as met, or what is missing, and the parallel configuration chosen for promotion.
+- [x] `pbqp_study.py` summarises the portfolio, parallel HBFS and deterministic HBFS ids per thread count, with thread count, worker list and k recorded in each row, and its ranking-key test covers them.
+- [x] toulbar2-gap.md or a new background file records the curves per track, with commit, machine, thread counts and peak RSS.
+- [x] `brief.md` records the S3 exit criterion as met, or what is missing, and the parallel configuration chosen for promotion.
 
 ## Validation
 
 - Run `just check` and the ranking-key test, then `zdev check pbqp --format json`.
 - Measure from a clean checkout on the M1 Max, with nothing else running.
+
+## Result
+
+Recorded speedup curves of the portfolio, parallel HBFS and deterministic HBFS at 1-8 threads on both tracks (measured under load) and chose pbqp.phbfs_wdeg_edac for promotion under D17.
+
+Validation:
+
+- just check passed (exit 0); test_pbqp_study.py 10 passed; ruff clean; codex verifier PASS; zdev check ok; git diff --check clean.

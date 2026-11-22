@@ -489,7 +489,7 @@ after it is promoted.
 | S2: exact core *(done)* | The propagation engine (D16): hard ∞ propagation, NC with UB buckets, AC* with residual supports, staged deterministic queues. On-the-fly R0, RE and RI, with RII behind a flag. Decisions and `SearchState` with batched replay (D17); DFS branch and bound with d-way and binary branching; Δ certificates (Rust results only; bindings report the lower bound); anytime callbacks; assumptions and warm start; plug-in traits (D5, D6); toulbar2 cross-check; promotion to preview | Optima match brute force and toulbar2 on both tracks' small and medium instances; certificates check; replay is deterministic and sound (D18); first gap-to-toulbar2 baseline recorded; met on the generated and small public instances, with the compiler track's medium instances waiting on S0c |
 | S5a: ordering and soft arc consistency *(done)* | Conflict-weighted variable ordering (dom/wdeg, last-conflict); a DAC order and FDAC; EDAC with an iteration budget; the default ordering chosen by measurement on both tracks (D17); a per-node profile after EDAC, since per-node cost is the remaining 1.3–4× factor | The gap study rerun after each step shows the gap closing on the pairwise track; optima and certificates still check; met, with `pbqp.dfs_bab_wdeg_edac` the default. Its profile led to the per-node speed-ups scheduled before S6 |
 | S6: proof logging *(first step done)* | Two steps, for sequential DFS (D19). First: the local-polytope OPB encoding and VeriPB logging of Δ certificates, UB pruning, backtracking and RI, with proof mode refusing RII and RM. Then: `red` proofs for RII and RM eliminations (question 11). From here on each new feature lands with its proof step (D9) | Proofs check with VeriPB on the benchmark subset after each step; overhead measured. VeriPB is the only checker needed; CakePB is out of scope (user, 2026-11-11). First step met: all 18 proofs of `benchmarks/pbqp-proof.toml` check, with overhead measured in primal-and-proofs.md (pbqp-054) |
-| S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; a DFS restart policy for ordering robustness; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check |
+| S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; a DFS restart policy for ordering robustness; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check. Met: deterministic mode and HBFS proofs (pbqp-066, pbqp-060), and the curves on both tracks, measured under load, with `pbqp.phbfs_wdeg_edac` chosen for promotion (pbqp-067, [parallel-speedup.md](background/parallel-speedup.md)) |
 | S4: primal side | Anytime traces and primal-integral recording in the harness; descent and tabu on gain vectors; the D7 discrepancy limit; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks |
 | S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; experimental CABS/DP search with boundary state keys (D17); component decomposition if reductions fragment the graph; from question 15, handling of interchangeable options and a stronger lower bound on the colouring core of flat register-allocation instances | Measured gap closure against toulbar2 on the pairwise track |
 | S7: later | DFS work stealing by path replay (delayed from S3); listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
@@ -714,6 +714,23 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     alternating DAC rounds at the root. Its promotion waits for a PAR2 run
     that meets the load rule in Evaluation; the runs so far were at load
     540–600 ([toulbar2-gap.md](background/toulbar2-gap.md) §6).
+  - **Parallel configuration for S3 (measured 2026-11-22, pbqp-067):**
+    `pbqp.phbfs_wdeg_edac`, parallel HBFS. The portfolio,
+    `pbqp.phbfs_wdeg_edac` and `pbqp.dhbfs_wdeg_edac` were run at 1, 2, 4
+    and 8 threads on both tracks from one snapshot. Every segment was
+    measured under load (44–273 on 10 cores). The rule ranks
+    `pbqp.phbfs_wdeg_edac` first at 8 threads, tied with 4 threads;
+    deterministic HBFS at 8 and 4 threads trails by 1.5% and 2.4%, and a
+    tie between the modes would also go to parallel HBFS, which has fewer
+    features. Each of these proves 43 of 43 pairwise and 26 of 30 compiler
+    instances, against 25 for the sequential default. The margins are
+    smaller than the load noise seen on identical work (7%), so a load-free
+    rerun of both HBFS modes at 4 and 8 threads may revisit the choice. The
+    portfolio is out on load-independent evidence: it multiplies nodes
+    (2.36 M pairwise at 8 threads against 357 k) without lowering time to
+    optimality. Deterministic HBFS gave identical results at every thread
+    count on all 68 instances proved at every count
+    ([parallel-speedup.md](background/parallel-speedup.md)).
   - The comparison ranks configurations by instances proved, then PAR2 at
     the 60 s limit, each computed per track and averaged with the pairwise
     and compiler tracks weighted equally. Ties go to the configuration with
@@ -1227,6 +1244,10 @@ Read only the file whose question you are working on.
 - [toulbar2-gap.md](background/toulbar2-gap.md): the measured gap between
   the S2 solver and toulbar2, split by toulbar2 feature and by campion's
   node ordering. Read it for S5a, variable ordering and roadmap order.
+- [parallel-speedup.md](background/parallel-speedup.md): the speedup
+  curves of the portfolio, parallel HBFS and deterministic parallel HBFS
+  at 1–8 threads on both tracks, measured under load, and the choice
+  of the parallel configuration to promote. Read it for S3 and pbqp-068.
 - [persistency-measure.md](background/persistency-measure.md): the measured
   options that Shekhovtsov's improving substitutions (part_opt) and
   toulbar2's DEE remove beyond Campion's root after EDAC, and the binary

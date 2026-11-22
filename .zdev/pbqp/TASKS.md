@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 131
-- Ready: 22
+- Ready: 21
 - Blocked: 24
-- Done: 85
+- Done: 86
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -75,7 +75,7 @@
 | [pbqp-064](tasks/064-decide-how-a-live-search-takes-in-shared-root-removals.md) | Decide how a live search takes in shared root removals | parallel | done | pbqp-063 |
 | [pbqp-065](tasks/065-run-hbfs-in-parallel-with-the-open-list-as-the-work-pool.md) | Run HBFS in parallel with the open list as the work pool | parallel | done | pbqp-063 |
 | [pbqp-066](tasks/066-add-deterministic-parallel-hbfs-by-bulk-synchronous-rounds.md) | Add deterministic parallel HBFS by bulk-synchronous rounds | parallel | done | pbqp-065 |
-| [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | ready | pbqp-062, pbqp-066 |
+| [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | done | pbqp-062, pbqp-066 |
 | [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064, pbqp-120 |
 | [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | done | — |
 | [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | done | graph-044 (graph: done) |

@@ -5,10 +5,13 @@
 # ///
 """Runs exact PBQP configurations over both benchmark tracks and ranks them by the brief's rule.
 
-This is the measurement that picks the default exact configuration in S5a (D17, BAB
-integration, in the brief of .zdev/pbqp). The pairwise track is benchmarks/pbqp-gap.toml,
-benchmarks/pbqp-dfs-bab.toml and benchmarks/pbqp-mid.toml; the compiler track is
-benchmarks/pbqp-compiler.toml.
+This is the measurement that picks the default exact configuration in S5a and the parallel
+configuration in S3 (D17, BAB integration, in the brief of .zdev/pbqp). The pairwise track is
+benchmarks/pbqp-gap.toml, benchmarks/pbqp-dfs-bab.toml and benchmarks/pbqp-mid.toml; the
+compiler track is benchmarks/pbqp-compiler.toml.
+
+A solver is a configuration id, or for a parallel configuration ID@THREADS, such as
+`pbqp.portfolio@4`, which runs the id on that many threads.
 
 Usage:
 
@@ -16,23 +19,29 @@ Usage:
     pbqp_study.py summarize OUT SOLVER... [--save PATH]
 
 `run` derives one manifest per solver and track manifest under OUT/manifests/SOLVER, the
-same file with its `solver` line replaced, so each run still names one solver per
-manifest (ADR 0009). It runs them one after another with the campion-bench binary BENCH
-and writes OUT/SOLVER/STEM.jsonl and STEM.err. It refuses to overwrite earlier output, and
-stops when campion-bench fails or a result contradicts a known value.
+same file with its `solver` line replaced, and for a parallel solver each entry given its
+thread count, so each run still names one solver per manifest (ADR 0009). It runs them one
+after another with the campion-bench binary BENCH and writes OUT/SOLVER/STEM.jsonl and
+STEM.err, and the peak resident set size of that campion-bench process to STEM.rss.json. It
+refuses to overwrite earlier output, and stops when campion-bench fails or a result
+contradicts a known value.
 
 `summarize` reads those records and computes, for each solver and track, the instances
-proved (optimal or infeasible) and PAR2, the mean of each run's seconds when it proved its
-result and twice the time limit otherwise. The solver's score averages the two tracks, so
+proved (optimal or infeasible), PAR2, the mean of each run's seconds when it proved its
+result and twice the time limit otherwise, the time to optimality, the seconds summed over the
+instances that every solver given proves, and the peak resident set size over the track's
+manifests. The solver's score averages the two tracks, so
 each weighs the same however many instances it holds. It ranks solvers by proved score,
 then by PAR2 score. Under an equal proved score, a PAR2 score less than 1% above the best
 counts as a tie, and a tie goes to the solver with fewer non-default features, compared in
 this order: consistency (AC* before FDAC before EDAC, each before its variant with the
 alternating DAC root), dead-end elimination (off before restricted before restricted with the
 root's every-pair pass), RII (off before on), ordering (LLVM's rule before the others, which
-rank alike), search strategy (DFS before HBFS) and restart policy (none before Luby). Among
-tied solvers with equal features, the lower PAR2 score wins. Each solver's features come from
-its entry in CONFIGURATIONS, which every solver the study ranks needs. Solvers whose entries
+rank alike), search strategy (DFS before HBFS before the portfolio before parallel HBFS before
+deterministic parallel HBFS) and restart policy (none before Luby). A portfolio has every
+feature of the workers it runs. Among tied solvers with equal features, the lower PAR2 score
+wins. Each solver's features, thread count, worker list and deterministic k come from its entry
+in CONFIGURATIONS, which every solver the study ranks needs. Solvers whose entries
 differ only in their ordering form a group, and the summary reports each group's spread across
 its orderings. It prints Markdown tables and writes the figures as JSON, to OUT/summary.json
 unless given --save.
@@ -48,6 +57,7 @@ their reference.
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -65,6 +75,7 @@ TRACKS = {
 }
 TIME_LIMIT_SECONDS = 60
 SOLVER_LINE = re.compile(r'^solver = "[^"]*"$', re.MULTILINE)
+INSTANCE_HEADER = re.compile(r"^\[\[instance\]\]$", re.MULTILINE)
 CONTRADICTION_EXIT = 3
 # Less than this fraction above the best PAR2 score, solvers with the same proved score tie.
 TIE_MARGIN = 0.01
@@ -73,8 +84,13 @@ TIE_MARGIN = 0.01
 @dataclass(frozen=True)
 class Configuration:
     """The settings of an exact configuration that the tie-break compares, each a value from the
-    matching rank list below, defaulting to those of `pbqp.dfs_bab`. Every configuration uses
-    binary branching and the `pbqp.rn_llvm` seed; EDAC has a budget of 10,000 repairs."""
+    matching rank list below, defaulting to those of `pbqp.dfs_bab`, and the run settings recorded
+    beside them. Every configuration uses binary branching and the `pbqp.rn_llvm` seed, except
+    where a portfolio's workers say otherwise; EDAC has a budget of 10,000 repairs.
+
+    A parallel configuration runs on `threads` threads. `workers` lists what runs on them, one
+    worker per thread in the text form of `exact::Portfolio`, and `k` is the number of tasks per
+    round of deterministic parallel HBFS."""
 
     consistency: str = "ac"
     dee: str = "off"
@@ -82,13 +98,21 @@ class Configuration:
     ordering: str = "llvm"
     strategy: str = "dfs"
     restart: str = "none"
+    threads: int = 1
+    workers: tuple[str, ...] = ()
+    k: int | None = None
+
+    @property
+    def is_parallel(self) -> bool:
+        return self.strategy in PARALLEL_STRATEGIES
 
 
 # Each list ranks a setting's values from the default; a value's rank is its index.
 CONSISTENCIES = ["ac", "fdac", "fdac_alt", "edac", "edac_alt"]
 DEAD_END_ELIMINATIONS = ["off", "dee", "dee_sns"]
 ORDERINGS = {"llvm": 0, "ratio": 1, "max_degree": 1, "wdeg": 1}
-STRATEGIES = ["dfs", "hbfs"]
+STRATEGIES = ["dfs", "hbfs", "portfolio", "phbfs", "dhbfs"]
+PARALLEL_STRATEGIES = {"portfolio", "phbfs", "dhbfs"}
 RESTARTS = ["none", "luby"]
 
 WDEG_EDAC = Configuration(consistency="edac", ordering="wdeg")
@@ -118,6 +142,48 @@ CONFIGURATIONS = {
     "pbqp.hbfs_wdeg_edac": replace(WDEG_EDAC, strategy="hbfs"),
 }
 
+THREAD_COUNTS = [1, 2, 4, 8]
+# The workers of `exact::Portfolio::default`, as campion-bench prints them; a thread count runs a prefix.
+PORTFOLIO_WORKERS = (
+    "pbqp.dfs_bab_wdeg_edac",
+    "pbqp.hbfs_wdeg_edac(seed=pbqp.rn_early_llvm)",
+    "pbqp.dfs_bab_wdeg_edac_luby(seed=pbqp.rn_early_ratio)",
+    "pbqp.dfs_bab_wdeg_fdac(seed=none)",
+    "pbqp.dfs_bab_wdeg_edac_rii(seed=none)",
+    "pbqp.dfs_bab_edac(seed=none)",
+    "pbqp.dfs_bab_wdeg_edac(seed=none,strategy=luby:1000)",
+    "pbqp.hbfs_wdeg_edac(seed=none,branching=dway)",
+)
+# The portfolio's features at each thread count: the third worker restarts and the fifth runs RII.
+PORTFOLIO_FEATURES = {
+    1: WDEG_EDAC,
+    2: WDEG_EDAC,
+    4: replace(WDEG_EDAC, restart="luby"),
+    8: replace(WDEG_EDAC, restart="luby", rii=True),
+}
+# Deterministic parallel HBFS runs `pbqp.dhbfs_wdeg_edac`'s fixed number of tasks per round.
+DHBFS_TASKS = 8
+
+
+def parallel_configurations() -> dict[str, Configuration]:
+    """Returns the portfolio, parallel HBFS and deterministic parallel HBFS at each thread count."""
+    configurations = {}
+    for threads in THREAD_COUNTS:
+        hbfs_workers = ("pbqp.hbfs_wdeg_edac",) * threads
+        configurations[f"pbqp.portfolio@{threads}"] = replace(
+            PORTFOLIO_FEATURES[threads], strategy="portfolio", threads=threads, workers=PORTFOLIO_WORKERS[:threads]
+        )
+        configurations[f"pbqp.phbfs_wdeg_edac@{threads}"] = replace(
+            WDEG_EDAC, strategy="phbfs", threads=threads, workers=hbfs_workers
+        )
+        configurations[f"pbqp.dhbfs_wdeg_edac@{threads}"] = replace(
+            WDEG_EDAC, strategy="dhbfs", threads=threads, workers=hbfs_workers, k=DHBFS_TASKS
+        )
+    return configurations
+
+
+CONFIGURATIONS |= parallel_configurations()
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run and rank exact PBQP configurations on both tracks.")
@@ -144,29 +210,46 @@ def main() -> int:
 
 
 def run(bench: str, out: Path, solver: str) -> None:
-    """Runs campion-bench with `solver` on every track manifest, one manifest at a time."""
+    """Runs campion-bench with `solver` on every track manifest, one manifest at a time, and records
+    each run's peak resident set size."""
+    config = configuration(solver)
     for manifest in (Path(path) for paths in TRACKS.values() for path in paths):
         records = out / solver / f"{manifest.stem}.jsonl"
         if records.exists():
             raise SystemExit(f"{records} exists; remove it or choose another output directory")
         derived = out / "manifests" / solver / manifest.name
         derived.parent.mkdir(parents=True, exist_ok=True)
-        derived.write_text(with_solver(manifest.read_text(), solver, manifest))
+        derived.write_text(derive_manifest(manifest.read_text(), solver, config, manifest))
         records.parent.mkdir(parents=True, exist_ok=True)
         print(f"{solver}: {manifest}", file=sys.stderr, flush=True)
         with records.open("w") as stdout, records.with_suffix(".err").open("w") as stderr:
-            status = subprocess.run([bench, str(derived)], stdout=stdout, stderr=stderr, check=False).returncode
+            process = subprocess.Popen([bench, str(derived)], stdout=stdout, stderr=stderr)
+            # wait4 reaps the process and returns its own resource usage, so Popen must not wait again.
+            _, wait_status, usage = os.wait4(process.pid, 0)
+            status = process.returncode = os.waitstatus_to_exitcode(wait_status)
+        # ru_maxrss is in bytes on macOS and in kilobytes on Linux.
+        peak_rss_bytes = usage.ru_maxrss if sys.platform == "darwin" else usage.ru_maxrss * 1024
+        records.with_suffix(".rss.json").write_text(json.dumps({"peak_rss_bytes": peak_rss_bytes}) + "\n")
         if status == CONTRADICTION_EXIT:
             raise SystemExit(f"{solver} contradicts a known value on {manifest}; see {records.with_suffix('.err')}")
         if status != 0:
             raise SystemExit(f"campion-bench failed with {status} on {derived}; see {records.with_suffix('.err')}")
 
 
-def with_solver(text: str, solver: str, manifest: Path) -> str:
-    """Returns the manifest text with its one top-level `solver` line naming `solver`."""
+def derive_manifest(text: str, solver: str, config: Configuration, manifest: Path) -> str:
+    """Returns the manifest text with its one top-level `solver` line naming the id of `solver`, and
+    for a parallel configuration each entry given its thread count."""
     if len(SOLVER_LINE.findall(text)) != 1:
         raise SystemExit(f"{manifest} must have exactly one `solver = ...` line")
-    return SOLVER_LINE.sub(f'solver = "{solver}"', text)
+    text = SOLVER_LINE.sub(f'solver = "{solver_id(solver)}"', text)
+    if config.is_parallel:
+        text = INSTANCE_HEADER.sub(f"[[instance]]\noptions = {{ threads = {config.threads} }}", text)
+    return text
+
+
+def solver_id(solver: str) -> str:
+    """Returns the configuration id that `solver` runs, without its thread count."""
+    return solver.partition("@")[0]
 
 
 @dataclass
@@ -175,6 +258,10 @@ class TrackResult:
     proved: int
     par2: float
     nodes: int
+    # Seconds summed over the instances that every summarised solver proves.
+    common_seconds: float
+    # The largest peak resident set size of the track's campion-bench runs; None for records without it.
+    peak_rss_bytes: int | None
 
     @property
     def proved_fraction(self) -> float:
@@ -184,18 +271,38 @@ class TrackResult:
 def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
     """Returns each solver's per-track results and scores, the ranking, the chosen solver and the commit."""
     commits = set()
-    results: dict[str, dict[str, TrackResult]] = {}
-    primal: dict[str, dict[str, Any]] = {}
+    records: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
     for solver in solvers:
-        results[solver] = {}
-        primal[solver] = {}
+        records[solver] = {}
         for track, manifests in TRACKS.items():
-            records = [record for manifest in manifests for record in load_records(out, solver, Path(manifest))]
-            commits |= {(record["commit"] or {}).get("id") for record in records}
-            results[solver][track] = track_result(records)
-            primal[solver][track] = asdict(primal_result(records, TIME_LIMIT_SECONDS))
+            # Keyed by manifest and entry name, since names are unique only within a manifest.
+            records[solver][track] = {
+                f"{Path(manifest).stem}/{record['name']}": record
+                for manifest in manifests
+                for record in load_records(out, solver, Path(manifest))
+            }
+            commits |= {(record["commit"] or {}).get("id") for record in records[solver][track].values()}
     if len(commits) != 1:
         raise SystemExit(f"the records come from more than one commit: {sorted(map(str, commits))}")
+    common = {
+        track: set.intersection(
+            *({key for key, record in records[solver][track].items() if is_proved(record)} for solver in solvers)
+        )
+        for track in TRACKS
+    }
+    results = {
+        solver: {
+            track: track_result(records[solver][track], common[track], peak_rss(out, solver, manifests))
+            for track, manifests in TRACKS.items()
+        }
+        for solver in solvers
+    }
+    primal = {
+        solver: {
+            track: asdict(primal_result(list(records[solver][track].values()), TIME_LIMIT_SECONDS)) for track in TRACKS
+        }
+        for solver in solvers
+    }
 
     scores = {
         solver: {
@@ -221,6 +328,7 @@ def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
         "commit": commits.pop(),
         "time_limit_seconds": TIME_LIMIT_SECONDS,
         "tracks": TRACKS,
+        "common_instances": {track: len(keys) for track, keys in common.items()},
         "solvers": summary_solvers,
         "ranking": ranking,
         "tied_with_leader": tied,
@@ -287,24 +395,59 @@ def load_records(out: Path, solver: str, manifest: Path) -> list[dict[str, Any]]
     records = [json.loads(line) for line in path.read_text().splitlines()]
     if [record["name"] for record in records] != names:
         raise SystemExit(f"{path} does not hold one record per entry of {manifest}")
+    expected = expected_run_configuration(configuration(solver))
     for record in records:
         run = record["run"]
-        if run["solver"]["id"] != solver or run["limits"]["time_seconds"] != TIME_LIMIT_SECONDS:
+        if (
+            run["solver"]["id"] != solver_id(solver)
+            or run["solver"]["configuration"] != expected
+            or run["limits"]["time_seconds"] != TIME_LIMIT_SECONDS
+        ):
             raise SystemExit(f"{path}: {record['name']} did not run {solver} at {TIME_LIMIT_SECONDS} s")
     return records
 
 
-def track_result(records: list[dict[str, Any]]) -> TrackResult:
-    proved = [record["run"]["status"] in ("optimal", "infeasible") for record in records]
-    seconds = [
-        record["run"]["statistics"]["elapsed_seconds"] if done else 2 * TIME_LIMIT_SECONDS
-        for record, done in zip(records, proved, strict=True)
-    ]
+def expected_run_configuration(config: Configuration) -> dict[str, str]:
+    """Returns the configuration that campion-bench records for a run of `config`: none for a sequential
+    configuration, the thread count for a parallel one, and the whole default worker list for a
+    portfolio or the tasks per round for deterministic parallel HBFS."""
+    if not config.is_parallel:
+        return {}
+    expected = {"threads": str(config.threads)}
+    if config.strategy == "portfolio":
+        expected["workers"] = ", ".join(PORTFOLIO_WORKERS)
+    if config.k is not None:
+        expected["tasks"] = str(config.k)
+    return expected
+
+
+def is_proved(record: dict[str, Any]) -> bool:
+    return record["run"]["status"] in ("optimal", "infeasible")
+
+
+def peak_rss(out: Path, solver: str, manifests: list[str]) -> int | None:
+    """Returns the largest peak resident set size that `run` recorded for `solver` on `manifests`, or None
+    when one is missing, as for records from before it recorded them."""
+    paths = [out / solver / f"{Path(manifest).stem}.rss.json" for manifest in manifests]
+    if not all(path.exists() for path in paths):
+        return None
+    return max(json.loads(path.read_text())["peak_rss_bytes"] for path in paths)
+
+
+def track_result(records: dict[str, dict[str, Any]], common: set[str], peak_rss_bytes: int | None) -> TrackResult:
+    """Returns the figures of one solver's records on one track, keyed by instance; `common` holds the
+    keys that every summarised solver proves."""
+    seconds = {
+        key: record["run"]["statistics"]["elapsed_seconds"] if is_proved(record) else 2 * TIME_LIMIT_SECONDS
+        for key, record in records.items()
+    }
     return TrackResult(
         instances=len(records),
-        proved=sum(proved),
-        par2=mean(seconds),
-        nodes=sum(record["run"]["statistics"]["nodes"] for record in records),
+        proved=sum(is_proved(record) for record in records.values()),
+        par2=mean(seconds.values()),
+        nodes=sum(record["run"]["statistics"]["nodes"] for record in records.values()),
+        common_seconds=sum(seconds[key] for key in common),
+        peak_rss_bytes=peak_rss_bytes,
     )
 
 
@@ -340,11 +483,20 @@ def render(summary: dict[str, Any]) -> str:
     solvers = summary["solvers"]
     lines = [f"Commit `{summary['commit']}`, {summary['time_limit_seconds']} s per run.", ""]
     for track in summary["tracks"]:
-        lines += [f"**{track}**", "", "| Configuration | Proved | PAR2 (s) | Nodes |", "|---|---:|---:|---:|"]
+        common = summary["common_instances"][track]
+        lines += [
+            f"**{track}**",
+            "",
+            f"| Configuration | Threads | Proved | PAR2 (s) | Seconds on the {common} proved by all | Nodes | Peak RSS (MB) |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
         for solver in summary["ranking"]:
             result = solvers[solver]["tracks"][track]
+            rss = result["peak_rss_bytes"]
             lines.append(
-                f"| `{solver}` | {result['proved']}/{result['instances']} | {result['par2']:.2f} | {result['nodes']:,} |"
+                f"| `{solver}` | {solvers[solver]['configuration']['threads']} "
+                f"| {result['proved']}/{result['instances']} | {result['par2']:.2f} | {result['common_seconds']:.2f} "
+                f"| {result['nodes']:,} | {'–' if rss is None else f'{rss / 1e6:.0f}'} |"
             )
         lines.append("")
     best = solvers[summary["ranking"][0]]["par2_score"]
