@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-010"
 key = "fraenti"
 area = "clustering"
-status = "open"
+status = "done"
 afk = true
 blocked_by = ["clustering-004"]
 +++
@@ -23,10 +23,21 @@ Read "Benchmarks" in the [brief](../brief.md); the best known SSE values there a
 
 ## Done when
 
-- [ ] `benchmarks/clustering-fraenti-lloyd.toml` and `benchmarks/clustering-fraenti-hamerly.toml` list at least eight sets with checksums, URLs, k and known values, and their headers name each value's source.
-- [ ] Both manifests run through `campion-bench` with no contradiction.
+- [x] `benchmarks/clustering-fraenti-lloyd.toml` and `benchmarks/clustering-fraenti-hamerly.toml` list at least eight sets with checksums, URLs, k and known values, and their headers name each value's source.
+- [x] Both manifests run through `campion-bench` with no contradiction.
 
 ## Validation
 
 - Run `just bench` on both manifests; a dirty-checkout warning is expected.
 - Run `just rust`.
+
+## Result
+
+Added benchmark manifests for the Fränti clustering sets (S1-S4, A1-A3, Unbalance, Birch1, Birch2, DIM032, DIM064) for Lloyd and Hamerly, with best bounds from ground-truth-centroid SSE, and documented them on the algorithm pages
+
+Validation:
+
+- just bench on both manifests: 12 records each, no contradictions; Hamerly costs equal Lloyd's
+- Independent numpy recheck of all 12 best_bound values against ground-truth centroids
+- just rust passed
+- git diff --check clean

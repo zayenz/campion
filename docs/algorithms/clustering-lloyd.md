@@ -137,6 +137,19 @@ figures here. To run them:
 just bench benchmarks/clustering-lloyd.toml > target/clustering-lloyd.jsonl
 ```
 
+`benchmarks/clustering-fraenti-lloyd.toml` runs Fränti's clustering basic benchmark,
+<https://cs.uef.fi/sipu/datasets/>: S1–S4, A1–A3, Unbalance, Birch1, Birch2, DIM032 and
+DIM064, with k set to each set's stated number of clusters and seed 1. The dataset page
+states no licence, only that users cite the benchmark paper and each set's original
+article, so `campion-bench` fetches the files and they are never committed. No SSE value
+is published for them, so each known value is a best bound: the partition SSE of the
+partition that the set's ground-truth centroids induce, as the checker computes it. The
+manifest's header names each ground-truth file. To run them:
+
+```sh
+just bench benchmarks/clustering-fraenti-lloyd.toml > target/clustering-fraenti-lloyd.jsonl
+```
+
 ## References
 
 - S. P. Lloyd, Least squares quantization in PCM, IEEE Transactions on Information

@@ -1,0 +1,122 @@
+# Fränti's clustering basic benchmark for k-means by Hamerly's algorithm.
+#
+# campion-bench fetches each points file from https://cs.uef.fi/sipu/datasets/ into
+# target/bench-cache, which is ignored, and checks its sha256 there. The page states no
+# licence and asks users to cite P. Fränti and S. Sieranoja, "K-means properties on six
+# clustering benchmark datasets", Applied Intelligence 48, 2018, and each set's original
+# article, so the files are fetched only, never committed. The sets are S1-S4 (5,000
+# points, 15 clusters), A1-A3 (3,000 to 7,500 points, 20 to 50 clusters), Unbalance
+# (6,500 points, 8 clusters), Birch1 and Birch2 (100,000 points, 100 clusters), all in 2
+# dimensions, and DIM032 and DIM064 (1,024 points, 16 clusters). Each file holds one
+# point per line, its integer coordinates separated by spaces, which the clustering
+# points reader takes whatever the extension.
+#
+# The options give k, the number of clusters that the dataset page states for the set,
+# and the seed of the seeding, which is greedy k-means++ with at most 300 iterations by
+# default. The instances and options are those of clustering-fraenti-lloyd.toml, and
+# Hamerly reaches Lloyd's clustering on each, with fewer distance computations.
+#
+# No known value is published: the dataset page states no SSE, and the paper's tables
+# could not be confirmed. Each known value is instead the partition SSE of the partition
+# that the set's ground-truth centroids induce, with each point in the cluster of its
+# nearest centroid, as campion_clustering's k-means checker computes it from the fetched
+# points. That partition is a clustering, so its SSE bounds the optimum from above, and
+# a run may find a lower one or stop at a higher local optimum. The ground-truth
+# centroids come from the same page:
+#
+# - S1-S4: s1-cb.txt to s4-cb.txt in https://cs.uef.fi/sipu/datasets/s-originals.zip
+# - A1-A3: a1-ga-cb.txt to a3-ga-cb.txt in https://cs.uef.fi/sipu/datasets/a-gt-txt.zip
+# - Unbalance: https://cs.uef.fi/sipu/datasets/unbalance-gt.txt
+# - Birch1: https://cs.uef.fi/sipu/datasets/b1-gt.txt
+# - Birch2: https://cs.uef.fi/sipu/datasets/b2-gt.txt
+# - DIM032 and DIM064: dim032.txt and dim064.txt in
+#   https://cs.uef.fi/sipu/datasets/dim-txt.zip
+#
+# The recorded run belongs to the task that promotes the k-means algorithms.
+
+solver = "clustering.hamerly"
+time_limit_seconds = 60
+
+[[instance]]
+name = "s1.txt"
+sha256 = "d98ddffe6ad4ff67babf1aacd1b679e7b858c8c97be1e51c818fe5f4552664af"
+source = { url = "https://cs.uef.fi/sipu/datasets/s1.txt" }
+known = { best_bound = "8918310266474.28" }
+options = { k = 15, seed = 1 }
+
+[[instance]]
+name = "s2.txt"
+sha256 = "c26ecf31043cfecf46dd534c5330fd5d111d2e52522064b2f2eae6623b2d248c"
+source = { url = "https://cs.uef.fi/sipu/datasets/s2.txt" }
+known = { best_bound = "13287991342288.965" }
+options = { k = 15, seed = 1 }
+
+[[instance]]
+name = "s3.txt"
+sha256 = "4814574eb85f3f6f51ec9b72736ee4cac8b54885c6e02a50d872ac236d05ba63"
+source = { url = "https://cs.uef.fi/sipu/datasets/s3.txt" }
+known = { best_bound = "16954419374687.416" }
+options = { k = 15, seed = 1 }
+
+[[instance]]
+name = "s4.txt"
+sha256 = "e340dfe24b2aed3cdc9480a0b783b2b902ca4fabb3ec19ff969963224600898c"
+source = { url = "https://cs.uef.fi/sipu/datasets/s4.txt" }
+known = { best_bound = "15806656525763.92" }
+options = { k = 15, seed = 1 }
+
+[[instance]]
+name = "a1.txt"
+sha256 = "4b744afafcbdb1ec1df8b002d005460e5d64f922ea84d320bc71e997d5e79022"
+source = { url = "https://cs.uef.fi/sipu/datasets/a1.txt" }
+known = { best_bound = "12148245815.67638" }
+options = { k = 20, seed = 1 }
+
+[[instance]]
+name = "a2.txt"
+sha256 = "609cc04f224718a5ce60cbda37285143fe7a0fe5f4f1427007ab29fa27c5dda7"
+source = { url = "https://cs.uef.fi/sipu/datasets/a2.txt" }
+known = { best_bound = "20291290989.984207" }
+options = { k = 35, seed = 1 }
+
+[[instance]]
+name = "a3.txt"
+sha256 = "c203634e4b011e4f756735a5cd03053996a0ce6fccc1eaa73df6ed80db5f6c42"
+source = { url = "https://cs.uef.fi/sipu/datasets/a3.txt" }
+known = { best_bound = "28941256565.20911" }
+options = { k = 50, seed = 1 }
+
+[[instance]]
+name = "unbalance.txt"
+sha256 = "41263f3801181a68857a6361c29a6865c8b66c4c74fdee2320ebd8cce28ad438"
+source = { url = "https://cs.uef.fi/sipu/datasets/unbalance.txt" }
+known = { best_bound = "214492062847.68338" }
+options = { k = 8, seed = 1 }
+
+[[instance]]
+name = "birch1.txt"
+sha256 = "95230d302b2ffbe15de77f732af7002b037887c30c19b1539999dedfe3587400"
+source = { url = "https://cs.uef.fi/sipu/datasets/birch1.txt" }
+known = { best_bound = "92806788020624.03" }
+options = { k = 100, seed = 1 }
+
+[[instance]]
+name = "birch2.txt"
+sha256 = "4d8babe0a92e4bf3011bde7c60656cf96cef177e25d1e12e7961e6f9c77f568e"
+source = { url = "https://cs.uef.fi/sipu/datasets/birch2.txt" }
+known = { best_bound = "456725116283.71625" }
+options = { k = 100, seed = 1 }
+
+[[instance]]
+name = "dim032.txt"
+sha256 = "222e3b59bc6221c27d1bff01185a27c7d2432af99d7d894e28f13b28bcbeedce"
+source = { url = "https://cs.uef.fi/sipu/datasets/dim032.txt" }
+known = { best_bound = "232535.109375" }
+options = { k = 16, seed = 1 }
+
+[[instance]]
+name = "dim064.txt"
+sha256 = "d61f79995b9a091ad866ad95c2666435d526a5d768114a52516886e28f9bc522"
+source = { url = "https://cs.uef.fi/sipu/datasets/dim064.txt" }
+known = { best_bound = "216993.53125" }
+options = { k = 16, seed = 1 }

@@ -110,6 +110,16 @@ Results are not committed. To run them:
 just bench benchmarks/clustering-hamerly.toml > target/clustering-hamerly.jsonl
 ```
 
+`benchmarks/clustering-fraenti-hamerly.toml` runs Fränti's clustering basic benchmark
+with the instances, options and known values of
+`benchmarks/clustering-fraenti-lloyd.toml`, which
+[Lloyd's page](clustering-lloyd.md#benchmarks) describes, including the dataset
+licence. Hamerly reaches Lloyd's clustering on each set. To run them:
+
+```sh
+just bench benchmarks/clustering-fraenti-hamerly.toml > target/clustering-fraenti-hamerly.jsonl
+```
+
 ## References
 
 - G. Hamerly, Making k-means even faster, SIAM International Conference on Data Mining,
