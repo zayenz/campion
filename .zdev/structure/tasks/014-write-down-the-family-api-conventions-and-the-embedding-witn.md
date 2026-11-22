@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-014"
 key = "api-conventions"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,11 +26,20 @@ Eight families were written by parallel agents without a written convention, and
 
 ## Done when
 
-- [ ] The architecture has a "Family API conventions" section stating each rule above, with the known deviations listed by path.
-- [ ] The section records both settled positions on `Limits::nodes` in heuristics, with their briefs, as an open point for the user.
-- [ ] The core section says cancellation is not built yet, without stating when it arrives.
-- [ ] The embedding section has a witness bullet and a table of each existing workspace with its infeasibility or optimality witness, with gaps marked.
+- [x] The architecture has a "Family API conventions" section stating each rule above, with the known deviations listed by path.
+- [x] The section records both settled positions on `Limits::nodes` in heuristics, with their briefs, as an open point for the user.
+- [x] The core section says cancellation is not built yet, without stating when it arrives.
+- [x] The embedding section has a witness bullet and a table of each existing workspace with its infeasibility or optimality witness, with gaps marked.
 
 ## Validation
 
 - Run `git diff --check`.
+
+## Result
+
+docs/architecture.md now has a Family API conventions section with rules, known deviations by path and open points (Limits::nodes in heuristics, cancellation), the core section notes cancellation is not built yet, and the embedding section has a witness bullet and a table of all 20 workspaces with their witnesses and gaps.
+
+Validation:
+
+- git diff --check passes
+- Independent verification pass at snapshot W44678929cfb9f50f

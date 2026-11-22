@@ -96,6 +96,8 @@ Core holds only what every family shares:
   the exact halving that blossom duals need.
 - **Solving vocabulary.** Solve status and outcome (optimal, feasible,
   infeasible, unknown), limits and budgets, cancellation, and statistics.
+  Cancellation is not built yet: `Limits` in `campion-core/src/solve.rs` has
+  only `time` and `nodes`.
 - **Solution checking.** A trait for checking a claimed solution against its
   model and recomputing its cost. Every family implements it.
 
@@ -130,6 +132,65 @@ Features of a family crate:
 
 A crate declares only the features that gate some of its code.
 
+### Family API conventions
+
+The first families were written in parallel without a written convention, and
+the review of 2026-11-14 found the same choices made differently. New code
+follows the practice most of them share:
+
+- **Entry points.** A solver module has a free `solve(&instance, ...)`. Where a
+  family has several problems, a descriptive verb replaces `solve`, such as
+  `flow::maximum_flow` in `campion-graph` or `dijkstra::shortest_paths` in
+  `campion-path-search`.
+- **Workspaces.** An embeddable algorithm also has an `XWorkspace` whose method
+  has the same verb, such as `FlowWorkspace::maximum_flow` beside
+  `flow::maximum_flow` and `SspWorkspace::solve` beside `ssp::solve`.
+- **Polynomial algorithms** run to completion and take no `Limits`. They return
+  a family outcome enum whose alternatives carry their certificates, such as
+  `FlowOutcome` in `campion-flow`.
+- **Search and heuristic solvers** take `Limits` and return core's `Report`.
+- **Checks** are methods `model.check_<certificate>()` on the model, beside its
+  `SolutionChecker` impl, such as `Instance::check_cut` for maximum flow.
+- **Settings** are a struct named `Options`.
+- **Features** come from the table above: `formats` (default), `runner`,
+  `generators` and `proof`, and `experimental` for an `experimental` module,
+  each declared only when it gates code.
+- **Solver ids** are `<family>.<algorithm>`, such as `flow.ssp`, where the
+  family is the crate name without `campion-`.
+
+Known deviations, recorded here and left as they are:
+
+- `campion-pbqp/src/heuristic.rs` and `campion-pbqp/src/exact.rs` name their
+  settings `Config`.
+- `campion-network/src/pagerank.rs`, `campion-network/src/katz.rs` and
+  `campion-network/src/eigenvector.rs` name their settings `PageRankOptions`,
+  `KatzOptions` and `EigenvectorOptions`.
+- `campion-project-scheduling/src/cpm/check.rs` and
+  `campion-project-scheduling/src/stn/check.rs` have free `check` functions,
+  as do `campion-network/src/pagerank/check.rs`,
+  `campion-network/src/katz/check.rs`,
+  `campion-network/src/diameter/check.rs` and
+  `campion-path-search/src/contraction_hierarchy/check.rs` (`check_query`).
+- In `algorithms.toml`, the solver ids of `campion-stable-matching` start
+  `stable.`, those of `campion-project-scheduling` `project.` and those of
+  `campion-machine-scheduling` `machine.`.
+- `campion-flow/src/bipartite.rs` names its result `Outcome`, which shadows
+  core's `Outcome`.
+- `campion-graph/src/closure.rs` is fixed to `i64` instead of generic over
+  `Cost`.
+
+Open points, for the user to decide:
+
+- **What `Limits::nodes` counts in a heuristic.** Two briefs settle it
+  differently. The scheduling brief (`.zdev/scheduling/brief.md`) counts one
+  tabu iteration as one node, so that a node budget gives repeatable runs. The
+  clustering brief (`.zdev/clustering/brief.md`, "Parallelism" and the Limits
+  note beside it) does not reinterpret `Limits.nodes` as iterations: iteration
+  caps belong to each algorithm's `Options`, as
+  `campion-clustering/src/lloyd.rs` does with `Options::max_iterations`.
+- **Cancellation.** Core lists it in its vocabulary, but `Limits` has only
+  `time` and `nodes`, and no solver can be cancelled yet.
+
 ### Embedding in other solvers
 
 Algorithms that other solvers reuse inside their own loops, such as matching,
@@ -138,7 +199,34 @@ flows and PBQP bounds inside vallmo propagators, expose embeddable APIs:
 - reusable workspaces with no allocation per call;
 - incremental updates where the algorithm supports them;
 - deterministic results;
-- no global state.
+- no global state;
+- a witness for each answer that a host can check or explain with, such as
+  an infeasibility or optimality certificate, because a lazy-clause-generation
+  host needs an explanation for every inference.
+
+The existing workspaces and their witnesses follow. A gap means that the
+workspace returns its answer with no witness.
+
+| Workspace | Crate | Infeasibility witness | Optimality witness |
+|---|---|---|---|
+| `MatchingWorkspace` (Hopcroft-Karp) | `campion-graph` | Hall set of a free node (`hall_set`, `check_hall_set`) | König cover (`cover`, `check_cover`) |
+| `GeneralMatchingWorkspace` (Edmonds) | `campion-graph` | Not applicable | Gallai-Edmonds barrier (`barrier`, `check_barrier`) |
+| `WeightedMatchingWorkspace` (blossom) | `campion-graph` | Not applicable | Duals (`duals`, which allocates) and, for maximum cardinality, a barrier |
+| `AssignmentWorkspace`, `DenseAssignmentWorkspace` | `campion-graph` | Violator set (`violator`, `check_violator`) | Potentials (`check_potentials`) |
+| `FlowWorkspace` (Dinic) | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |
+| `SccWorkspace` | `campion-graph` | Cycle against a topological order (`cycle`, `check_cycle`) | Gap for the components |
+| `DecompositionWorkspace` (Dulmage-Mendelsohn) | `campion-graph` | Not applicable | Gap |
+| `TriangleWorkspace` | `campion-graph` | Not applicable | Gap |
+| `TrussWorkspace` | `campion-graph` | Not applicable | Peeling order (`order`, `check_decomposition`) |
+| `BfsWorkspace` | `campion-graph` | Not applicable | Gap |
+| `DijkstraWorkspace` | `campion-path-search` | Negative edge, as an error | Distances and parents (`check_shortest_paths`) |
+| `QueryWorkspace` (contraction hierarchy) | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
+| `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
+| `SspWorkspace` | `campion-flow` | Infeasible cut (`check_infeasible`); negative cycle when unbounded (`check_unbounded`) | Potentials (`check_optimal`) |
+| `PageRankWorkspace` | `campion-network` | Not applicable | Residual error bound (`pagerank::check`) |
+| `KatzWorkspace` | `campion-network` | Not applicable | Residual error bound (`katz::check`) |
+| `EigenvectorWorkspace` | `campion-network` | Not applicable | Gap: residual reported, no check |
+| `DiameterWorkspace` | `campion-network` | Not applicable | Bound log (`diameter::check`) |
 
 ## Runner and command line
 

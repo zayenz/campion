@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 22
-- Ready: 8
+- Ready: 7
 - Blocked: 0
-- Done: 14
+- Done: 15
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -22,7 +22,7 @@
 | [structure-011](tasks/011-bring-agents-md-the-readme-and-the-architecture-in-line-with.md) | Bring AGENTS.md, the README and the architecture in line with the code | done | — |
 | [structure-012](tasks/012-register-every-runnable-solver-in-algorithms-toml-when-it-la.md) | Register every runnable solver in algorithms.toml when it lands | done | — |
 | [structure-013](tasks/013-share-one-seeded-generator-in-a-campion-random-crate.md) | Share one seeded generator in a campion-random crate | done | — |
-| [structure-014](tasks/014-write-down-the-family-api-conventions-and-the-embedding-witn.md) | Write down the family API conventions and the embedding witnesses | ready | — |
+| [structure-014](tasks/014-write-down-the-family-api-conventions-and-the-embedding-witn.md) | Write down the family API conventions and the embedding witnesses | done | — |
 | [structure-015](tasks/015-forbid-unsafe-code-through-workspace-lints.md) | Forbid unsafe code through workspace lints | ready | — |
 | [structure-016](tasks/016-give-each-family-its-own-cli-and-bench-module.md) | Give each family its own CLI and bench module | done | — |
 | [structure-017](tasks/017-replace-the-generated-gitignore-with-a-short-one.md) | Replace the generated .gitignore with a short one | ready | — |
