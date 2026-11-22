@@ -4,7 +4,9 @@
 //! number of threads. Each chunk sums its clusters' coordinates in `f64`, and the
 //! chunks' sums are added in chunk order. With the `parallel` feature, [`map_chunks`]
 //! shares the chunks out between rayon's threads, and the sums are still added in chunk
-//! order, so a parallel run gives the same bits as a serial one.
+//! order, so a parallel run gives the same bits as a serial one. The building of
+//! [`Dissimilarity`](crate::Dissimilarity) matrices from points uses [`map_chunks`] too,
+//! with a row of the matrix as a chunk.
 
 use std::convert::Infallible;
 use std::iter::zip;

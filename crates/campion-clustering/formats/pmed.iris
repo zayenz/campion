@@ -1,0 +1,13 @@
+# The layout of an OR-Library p-median file. `campion_clustering::formats` documents the
+# format, and campion-clustering builds the matrix: it keeps the last weight of a repeated
+# edge and computes the shortest distances.
+#
+# A header gives the node count, the edge count and p, the number of medians; each edge
+# line then gives its two ends, which are 1-based, and its weight. Beasley's files indent
+# their lines with spaces. The largest node count is 2^28, as in campion-graph's specs.
+format or-library-pmed
+
+line "{node_count:1..268435456} {edge_count:0..2147483647} {medians:1..node_count}"
+repeat edge_count {
+  line "{first:1..node_count} {second:1..node_count} {weight:0..}"
+}

@@ -1,7 +1,7 @@
-//! Seeded point generators, shared by tests and benchmarks, behind the `generators`
-//! feature.
+//! Seeded point and dissimilarity generators, shared by tests and benchmarks, behind the
+//! `generators` feature.
 //!
-//! The same parameters and seed give the same points on every platform and in every
+//! The same parameters and seed give the same output on every platform and in every
 //! release, so benchmark manifests can pin them by checksum. The generators carry their
 //! own small random number generator and use only additions and multiplications in
 //! `f64`, whose results IEEE 754 fixes, before rounding to the coordinate type. So the
@@ -32,6 +32,7 @@ use std::ops::Range;
 
 use campion_random::SplitMix64;
 
+use crate::dissimilarity::Dissimilarity;
 use crate::points::{Coordinate, Points, PointsError};
 use crate::random::{index_below, unit_f64};
 
@@ -146,6 +147,34 @@ pub fn line_clusters<T: Coordinate>(line: &LineClusters) -> Result<Points<T>, Ge
         })
         .collect();
     Ok(Points::new(coordinates, line.points, 1)?)
+}
+
+/// Generates a matrix of `objects` objects whose entries above the diagonal are drawn
+/// uniformly from 0 to `max_dissimilarity` inclusive, row by row. It need not be a metric,
+/// and is not declared one.
+///
+/// `objects` must be at least one, and `max_dissimilarity` at least zero and below
+/// `i64::MAX`, which is [`Cost::INFINITY`](campion_core::Cost::INFINITY).
+pub fn random_dissimilarity(
+    objects: usize,
+    max_dissimilarity: i64,
+    seed: u64,
+) -> Result<Dissimilarity<i64>, GeneratorError> {
+    if objects == 0 {
+        return Err(GeneratorError::InvalidParameter { parameter: "objects" });
+    }
+    if !(0..i64::MAX).contains(&max_dissimilarity) {
+        return Err(GeneratorError::InvalidParameter {
+            parameter: "max_dissimilarity",
+        });
+    }
+    let mut random = SplitMix64::new(seed);
+    let choices = max_dissimilarity as u64 + 1;
+    let upper_triangle = (0..objects * (objects - 1) / 2)
+        // Below `choices`, which is at most `i64::MAX`.
+        .map(|_| random.below(choices) as i64)
+        .collect();
+    Ok(Dissimilarity::from_upper_triangle(objects, upper_triangle))
 }
 
 fn is_finite_and_not_negative(value: f64) -> bool {

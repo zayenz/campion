@@ -210,6 +210,8 @@ version = "0.0.0"
 dependencies = [
  "campion-clustering",
  "campion-core",
+ "campion-graph",
+ "campion-path-search",
  "campion-random",
  "campion-runner",
  "campion-testkit",

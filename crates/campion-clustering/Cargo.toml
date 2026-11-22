@@ -15,14 +15,18 @@ default = ["formats"]
 # Speculative algorithms under `experimental::`, which may change or disappear. Never a
 # default, and no binding or facade feature turns it on.
 experimental = []
-formats = ["dep:gecode-iris"]
+# Reading p-median files needs campion-path-search's all-pairs shortest paths.
+formats = ["dep:campion-graph", "dep:campion-path-search", "dep:gecode-iris"]
 generators = []
-# Runs the k-means assignment step on rayon, with the same results as the serial build.
+# Runs the k-means assignment step, and the building of dissimilarity matrices from
+# points, on rayon, with the same results as the serial build.
 parallel = ["dep:rayon"]
 runner = ["dep:campion-runner", "dep:serde", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
+campion-graph = { path = "../campion-graph", default-features = false, optional = true }
+campion-path-search = { path = "../campion-path-search", default-features = false, optional = true }
 campion-random = { path = "../campion-random" }
 campion-runner = { path = "../campion-runner", optional = true }
 gecode-iris = { version = "0.1.0", optional = true }

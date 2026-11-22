@@ -1,4 +1,5 @@
-//! Files of points and of labels, behind the `formats` feature, which is on by default.
+//! Files of points, of labels and of p-median problems, behind the `formats` feature,
+//! which is on by default.
 //!
 //! A points file holds one point per line, its coordinates separated by spaces or tabs,
 //! as Fränti's clustering benchmark files do (<https://cs.uef.fi/sipu/datasets/>).
@@ -66,6 +67,32 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! # p-median files
+//!
+//! [`read_pmed`] reads the p-median files of Beasley's OR-Library
+//! (<http://people.brunel.ac.uk/~mastjjb/jeb/orlib/pmedinfo.html>), pmed1 to pmed40.
+//! `formats/pmed.iris` in the crate is the reader spec for their layout. A file gives an
+//! undirected graph: a line with the node count n, the edge count and p, the number of
+//! medians, then one line per edge with its two ends, counted from one, and its weight,
+//! an integer of at least zero. An edge that appears again, in either direction, takes
+//! its last weight, as the library's description asks.
+//!
+//! The objects are the nodes, node 1 being object 0, and their dissimilarities are the
+//! shortest distances in the graph, which `campion-path-search`'s Floyd-Warshall
+//! computes. These are a metric, so the matrix is declared one. Every pair of nodes
+//! must be joined by a path, and p must be at most n.
+//!
+//! ```
+//! use campion_clustering::formats::read_pmed;
+//!
+//! // A path 1 – 2 – 3, whose edge 1 – 2 is repeated with a new weight.
+//! let pmed = read_pmed(b" 3 3 1\n 1 2 1\n 2 3 4\n 2 1 2\n")?;
+//! assert_eq!(pmed.medians, 1);
+//! assert_eq!(pmed.dissimilarity.dissimilarity(0, 2), 6);
+//! assert!(pmed.dissimilarity.is_metric());
+//! # Ok::<(), campion_clustering::formats::PmedError>(())
+//! ```
+//!
 //! # Labels
 //!
 //! A clustering file holds one label per line, the cluster of each point in order,
@@ -73,8 +100,8 @@
 //!
 //! # Errors
 //!
-//! A [`ReadError`] of a points file has the line at fault, counted from one in the file, blank lines
-//! included.
+//! A [`ReadError`] of a points file, and a [`PmedError::Layout`] of a p-median file,
+//! has the line at fault, counted from one in the file, blank lines included.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -84,8 +111,10 @@ use gecode_iris::{Failure, Params, iris};
 
 use crate::points::{Coordinate, Points, PointsView};
 
+mod pmed;
 mod vectors;
 
+pub use pmed::{Pmed, PmedError, read_pmed};
 pub use vectors::{VectorsError, VectorsErrorKind, read_bvecs, read_fbin, read_fvecs, write_fvecs};
 
 /// The name Iris gives the input in its messages.
@@ -198,18 +227,24 @@ impl Display for ReadErrorKind {
 
 impl Error for ReadError {}
 
-/// Maps an Iris failure to an error. Only language errors have a position.
+/// Maps an Iris failure to an error of a points file.
 fn layout_error(failure: Failure) -> ReadError {
-    let (line, message) = match &failure {
+    let (line, message) = layout_failure(&failure);
+    ReadError {
+        line,
+        kind: ReadErrorKind::Layout { message },
+    }
+}
+
+/// Returns the line of an Iris failure, counted from one, and its message. Only language
+/// errors have a line.
+fn layout_failure(failure: &Failure) -> (Option<usize>, String) {
+    match failure {
         Failure::Language(error) => (
             error.input_location().and_then(|location| location.line),
             error.message().to_owned(),
         ),
         other => (None, other.to_string()),
-    };
-    ReadError {
-        line,
-        kind: ReadErrorKind::Layout { message },
     }
 }
 

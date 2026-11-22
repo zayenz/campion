@@ -1,8 +1,10 @@
-//! The seeded point generators: repeatable output and refused parameters.
+//! The seeded point and dissimilarity generators: repeatable output and refused
+//! parameters.
 
 use campion_clustering::PointsError;
 use campion_clustering::generators::{
-    GaussianMixture, GeneratorError, LineClusters, gaussian_mixture, line_clusters, uniform_points,
+    GaussianMixture, GeneratorError, LineClusters, gaussian_mixture, line_clusters, random_dissimilarity,
+    uniform_points,
 };
 
 const MIXTURE: GaussianMixture = GaussianMixture {
@@ -34,6 +36,8 @@ fn the_same_seed_gives_the_same_points() {
         uniform_points::<f64>(5, 2, -1.0..1.0, 3)
     );
     assert_eq!(line_clusters::<f64>(&LINE), line_clusters::<f64>(&LINE));
+    assert_eq!(random_dissimilarity(12, 50, 3), random_dissimilarity(12, 50, 3));
+    assert_ne!(random_dissimilarity(12, 50, 3), random_dissimilarity(12, 50, 4));
 }
 
 #[test]
@@ -57,6 +61,16 @@ fn generated_points_have_their_shape_and_bounds() {
         assert!((value - centre).abs() <= 2.0);
         assert_eq!(value.fract(), 0.0);
     }
+
+    let matrix = random_dissimilarity(12, 3, 7).unwrap();
+    assert_eq!(matrix.object_count(), 12);
+    assert!(!matrix.is_metric());
+    let entries: Vec<i64> = (0..12)
+        .flat_map(|first| (first + 1..12).map(move |second| (first, second)))
+        .map(|(first, second)| matrix.dissimilarity(first, second))
+        .collect();
+    assert!(entries.iter().all(|entry| (0..=3).contains(entry)));
+    assert!((0..=3).all(|value| entries.contains(&value)));
 }
 
 #[test]
@@ -83,6 +97,13 @@ fn invalid_parameters_are_refused() {
         ..LINE
     };
     assert_eq!(line_clusters::<f64>(&nan_offset), invalid("offset"));
+    let invalid_matrix = |parameter| Err(GeneratorError::InvalidParameter { parameter });
+    assert_eq!(random_dissimilarity(0, 5, 1), invalid_matrix("objects"));
+    assert_eq!(random_dissimilarity(3, -1, 1), invalid_matrix("max_dissimilarity"));
+    assert_eq!(
+        random_dissimilarity(3, i64::MAX, 1),
+        invalid_matrix("max_dissimilarity")
+    );
     assert_eq!(
         uniform_points::<f64>(0, 2, -1.0..1.0, 3),
         Err(GeneratorError::Points(PointsError::NoPoints))

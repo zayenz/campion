@@ -1,17 +1,17 @@
-//! With the `parallel` feature, Lloyd, Hamerly, mini-batch k-means and e-means give the
-//! same bits on rayon pools of several threads as the serial kernel, which a pool of one
-//! thread runs.
+//! With the `parallel` feature, Lloyd, Hamerly, mini-batch k-means and e-means, and the
+//! building of dissimilarity matrices from points, give the same bits on rayon pools of
+//! several threads as the serial kernel, which a pool of one thread runs.
 
 #![cfg(feature = "parallel")]
 
 use std::num::{NonZeroU32, NonZeroUsize};
 
 use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
-use campion_clustering::generators::{GaussianMixture, gaussian_mixture};
+use campion_clustering::generators::{GaussianMixture, gaussian_mixture, uniform_points};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmeans::{Clustering, Instance};
-use campion_clustering::{Coordinate, Points, hamerly, lloyd, minibatch};
-use campion_core::{Limits, Report};
+use campion_clustering::{Coordinate, Dissimilarity, Distance, Points, hamerly, lloyd, minibatch};
+use campion_core::{Cost, Limits, Report};
 use rayon::ThreadPoolBuilder;
 
 /// Five chunks of the kernel, the last one partial.
@@ -154,4 +154,51 @@ fn e_means_matches_serial_in_f32() {
 #[test]
 fn e_means_matches_serial_in_f64() {
     e_means_matches_serial::<f64>();
+}
+
+/// Returns the bits of the entries above the diagonal of `matrix`, row by row, with
+/// `to_bits` giving the bits of one entry.
+fn upper_triangle_bits<C: Cost>(matrix: &Dissimilarity<C>, to_bits: impl Fn(C) -> u64) -> Vec<u64> {
+    let objects = matrix.object_count();
+    (0..objects)
+        .flat_map(|first| (first + 1..objects).map(move |second| (first, second)))
+        .map(|(first, second)| to_bits(matrix.dissimilarity(first, second)))
+        .collect()
+}
+
+fn dissimilarities_match_serial<T: Coordinate>() {
+    // Many more rows, each a chunk, than threads in any pool.
+    let points = uniform_points::<T>(300, 3, -100.0..100.0, 4).unwrap();
+    for distance in [Distance::Euclidean, Distance::SquaredEuclidean] {
+        let build = || {
+            let unrounded = Dissimilarity::from_points(points.view(), distance).unwrap();
+            let rounded = Dissimilarity::from_points_rounded(points.view(), distance).unwrap();
+            (
+                upper_triangle_bits(&unrounded, f64::to_bits),
+                upper_triangle_bits(&rounded, |entry| entry as u64),
+            )
+        };
+        let in_pool = |threads| {
+            let pool = ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            pool.install(build)
+        };
+        let serial = in_pool(1);
+        for threads in THREADS {
+            assert_eq!(
+                in_pool(threads),
+                serial,
+                "{distance:?}: {threads} threads differ from one"
+            );
+        }
+    }
+}
+
+#[test]
+fn dissimilarities_match_serial_in_f32() {
+    dissimilarities_match_serial::<f32>();
+}
+
+#[test]
+fn dissimilarities_match_serial_in_f64() {
+    dissimilarities_match_serial::<f64>();
 }

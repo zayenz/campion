@@ -23,6 +23,8 @@
 //! ```
 //!
 //! - [`points`] holds the point sets and their validation.
+//! - [`dissimilarity`] holds [`Dissimilarity`] matrices between objects, built from a
+//!   caller's matrix or from points, and whether each is known to be a metric.
 //! - [`kmeans`] holds the k-means instance, its result, the seeding methods and the
 //!   checker.
 //! - [`lloyd`] holds Lloyd's algorithm, and [`hamerly`] Hamerly's acceleration of it,
@@ -31,24 +33,26 @@
 //!   of points.
 //! - [`kmeans_1d`] holds the exact dynamic programme for one-dimensional points.
 //! - [`brute_force`] holds the oracle that tests compare the algorithms with.
-//! - [`formats`] reads and writes points and labels as text, and reads `.fvecs`, `.bvecs`
-//!   and `.fbin` vector files and writes `.fvecs`.
-//! - `generators` holds seeded point generators, behind the `generators` feature, and
+//! - [`formats`] reads and writes points and labels as text, reads `.fvecs`, `.bvecs`
+//!   and `.fbin` vector files and writes `.fvecs`, and reads OR-Library p-median files
+//!   as dissimilarity matrices.
+//! - `generators` holds seeded point and dissimilarity generators, behind the `generators` feature, and
 //!   `runner` the `campion-runner` adapters, behind the `runner` feature.
 //! - `experimental` holds algorithms that are still being explored, behind the
 //!   `experimental` feature, which is never a default: `experimental::e_means`, the
 //!   e-means mini-batch method.
 //!
 //! The `parallel` feature, off by default, runs the k-means assignment step of Lloyd,
-//! Hamerly, mini-batch and e-means on rayon's current thread pool. Points go in chunks of a size
-//! that does not depend on the threads, and the chunks' sums are combined in chunk
-//! order, so results are bit for bit those of the serial build. A pool of one thread
-//! runs the serial code.
+//! Hamerly, mini-batch and e-means, and the building of dissimilarity matrices from
+//! points, on rayon's current thread pool. Points go in chunks of a size that does not
+//! depend on the threads, and the chunks' sums are combined in chunk order, so results
+//! are bit for bit those of the serial build. A pool of one thread runs the serial code.
 //!
 //! Randomised methods take a `u64` seed and use the crate's own generator, so a seed
 //! gives the same result on every platform and in every release.
 
 pub mod brute_force;
+pub mod dissimilarity;
 #[cfg(feature = "experimental")]
 pub mod experimental;
 #[cfg(feature = "formats")]
@@ -65,4 +69,5 @@ mod random;
 #[cfg(feature = "runner")]
 pub mod runner;
 
+pub use dissimilarity::{Dissimilarity, DissimilarityError, Distance};
 pub use points::{Coordinate, Points, PointsError, PointsView};

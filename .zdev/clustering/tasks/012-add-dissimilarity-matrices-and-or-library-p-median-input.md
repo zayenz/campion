@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-012"
 key = "dissimilarity"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 blocked_by = ["clustering-003"]
@@ -24,11 +24,21 @@ Read "Two models", "k-center" (the metric flag), "Formats" and "Parallelism" in 
 
 ## Done when
 
-- [ ] A matrix built from points agrees entry by entry with distances computed directly; if the `parallel` feature exists when this task lands, construction also runs on its kernel and a test compares serial and parallel construction bit for bit.
-- [ ] The builder rejects an asymmetric input, a non-zero diagonal and a negative entry with typed errors; the metric flag is set exactly for unrounded Euclidean, shortest-path and caller-declared matrices, and the points [0], [1.4], [2.8] rounded to integer distances 1, 1, 3 are not flagged.
-- [ ] The pmed reader reads a committed small fixture with a repeated undirected edge, keeps the last weight, and gives the expected distance matrix and p.
-- [ ] Generated matrices are deterministic for a seed.
+- [x] A matrix built from points agrees entry by entry with distances computed directly; if the `parallel` feature exists when this task lands, construction also runs on its kernel and a test compares serial and parallel construction bit for bit.
+- [x] The builder rejects an asymmetric input, a non-zero diagonal and a negative entry with typed errors; the metric flag is set exactly for unrounded Euclidean, shortest-path and caller-declared matrices, and the points [0], [1.4], [2.8] rounded to integer distances 1, 1, 3 are not flagged.
+- [x] The pmed reader reads a committed small fixture with a repeated undirected edge, keeps the last weight, and gives the expected distance matrix and p.
+- [x] Generated matrices are deterministic for a seed.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add Dissimilarity<C> upper-triangle matrices built from points (Euclidean and squared Euclidean, rounded or not, parallel row building under the parallel feature) or from caller square matrices with typed validation errors and an explicit metric flag; read OR-Library pmed files through an Iris spec with last-weight repeated edges and Floyd-Warshall from campion-path-search; add seeded random_dissimilarity under generators.
+
+Validation:
+
+- just rust exited 0 (fmt check, workspace clippy -D warnings, workspace tests, CLI/bench experimental clippy and tests, rustdoc -D warnings)
+- cargo check -p campion-clustering --no-default-features and --no-default-features --features parallel,generators were clean
+- Independent verification against snapshot W1417dd015fa4a516 passed all four done-when items
