@@ -1,7 +1,8 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
-//! `campion graph arborescence`, `campion graph dominators`, `campion graph statistics`,
+//! `campion graph arborescence`, `campion graph dominators`, `campion graph two-sat`,
+//! `campion graph statistics`,
 //! `campion graph degeneracy`,
 //! `campion graph colouring`, `campion graph triangles`, `campion graph k-truss`,
 //! `campion graph chordal` and `campion graph tree-decomposition` on instance files.
@@ -1112,4 +1113,55 @@ fn dominators_refuse_a_file_of_another_form() {
     assert_eq!(text(&output.stdout), "");
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+fn two_sat(instance: &str, options: &[&str]) -> Output {
+    graph_command(
+        "two-sat",
+        &fixture(&format!("../campion-graph/tests/fixtures/{instance}")),
+        options,
+    )
+}
+
+/// `tiny-cnf.dimacs` forces x3 false with a unit clause, then x1 false and x2 true.
+#[test]
+fn two_sat_prints_the_only_satisfying_assignment() {
+    let output = two_sat("tiny-cnf.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 0\nassignment: false true false\n"
+    );
+}
+
+#[test]
+fn a_two_sat_json_option_prints_the_run_record() {
+    let output = two_sat("tiny-cnf.dimacs", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.two_sat");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 0);
+    assert_eq!(record["solution"]["certificate"], json!([false, true, false]));
+}
+
+#[test]
+fn an_unsatisfiable_formula_is_infeasible() {
+    let output = two_sat("unsatisfiable-cnf.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert!(text(&output.stdout).starts_with("status: Infeasible\n"));
+}
+
+#[test]
+fn two_sat_refuses_a_clause_of_three_literals() {
+    let output = two_sat("three-literal-cnf.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+    assert!(error.contains("clause 2, `1 2 3 0`, has 3 literals"), "{error}");
 }

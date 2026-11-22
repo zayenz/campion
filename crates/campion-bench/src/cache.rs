@@ -59,6 +59,7 @@ impl Cache {
             Source::GridNetwork(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RingOfCliques(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::PlantedTwoSat(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::TimedRootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::RootedDag(generator) => materialise(generator.generate(), &entry.name, &part)?,

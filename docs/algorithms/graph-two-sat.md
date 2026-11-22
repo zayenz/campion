@@ -1,0 +1,139 @@
+# 2-SAT over strongly connected components
+
+Maturity: experimental. The module is `campion_graph::two_sat`, reached through the
+facade as `campion::graph::two_sat`, and its id in run records is `graph.two_sat`. It has
+no Python or C++ binding yet.
+
+## What it does
+
+A 2-SAT formula is a conjunction of clauses, each the disjunction of at most two
+literals, where a literal is a variable or its negation. The problem asks for an
+assignment of true or false to every variable that makes a literal of every clause true.
+It is the satisfiability problem that stays polynomial: implications such as "if this
+register is spilled, that one is not" are 2-SAT clauses.
+
+`two_sat::Formula::new` takes a variable count and the clauses, each two `Literal`s over
+variables numbered from zero, and refuses a literal beyond the variables, more than
+`MAX_VARIABLES` variables or more than `MAX_CLAUSES` clauses with `FormulaError`. A
+clause of one literal `l` is the clause `[l, l]`. `two_sat::solve` returns a
+`Satisfiability`:
+
+- `Satisfiable(assignment)`: a value per variable that satisfies every clause.
+- `Unsatisfiable(cycle)`: an `ImplicationCycle`, a closed walk of implications from a
+  literal to its negation and back, which proves that no assignment does. Each `Step`
+  has a literal and the position of the clause that makes it imply the next step's
+  literal.
+
+The algorithm is Aspvall, Plass and Tarjan's, in O(n + m) time for n variables and m
+clauses. The clause `a ∨ b` says that `¬a` implies `b` and that `¬b` implies `a`, so the
+formula becomes a `Digraph` with a node per literal and two arcs per clause, and
+`scc::strongly_connected_components` labels its components in a topological order of the
+condensation. The formula is unsatisfiable exactly when a variable's two literals share a
+component. Otherwise each variable is set so that its true literal's component comes
+after its false literal's, which satisfies every clause. For the witness, it takes the
+first variable whose literals share a component and joins a shortest path from `x` to
+`¬x` with one back, each found by a breadth-first search inside the component. It runs to
+completion, so it ignores `Limits`.
+
+Permuting the clauses can change which assignment or cycle it returns, but never whether
+the formula is satisfiable.
+
+## Checking a result
+
+`Formula::check_assignment` confirms that an assignment has a value per variable and makes
+a literal of every clause true. `Formula::check_cycle` confirms an `ImplicationCycle`:
+each step's clause holds the negation of the step's literal and the next step's literal,
+so the step's literal implies the next, and the cycle passes through the negation of its
+first literal. Following the walk from `x` to `¬x` shows that `x` must be false, and on
+from `¬x` back to `x` that it must be true. Both read the clauses alone, share nothing
+with the search and take O(n + m) time. They reject a claim with `two_sat::Violation`,
+which names the clause or step at fault.
+
+## The oracle
+
+`campion_graph::brute_force::is_satisfiable` tries every assignment. Above
+`MAX_SATISFIABILITY_VARIABLES`, which is 20 variables, it returns `TooManyVariables`
+without searching. Tests compare the solver with it on small random formulas, which
+include unit clauses and clauses of a literal and its negation. At two clauses per
+variable, from a fifth of the formulas of two variables to three quarters of those of 20
+are unsatisfiable, so both answers are common.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- graph two-sat crates/campion-graph/tests/fixtures/tiny-cnf.dimacs
+```
+
+```text
+status: Optimal
+cost: 0
+assignment: false true false
+```
+
+`campion graph two-sat` reads a DIMACS `p cnf` file, which may be compressed as `.gz`,
+`.xz` or `.zst`. The file needs an extension, but any extension will do. The reader is
+the `dimacs-cnf` spec from the Iris format library, copied unchanged to
+`crates/campion-graph/formats/`, so a clause may span lines, `c` starts a comment and a
+line that starts with `%` ends the file, as in SATLIB. A clause of one literal is that
+literal twice, and a clause of none or of three or more is an error that names the
+clause by its number, counted from one:
+
+```text
+error: cannot read three.cnf: clause 2, `1 2 3 0`, has 3 literals, but 2-SAT takes one or two
+```
+
+The `cost` line is 0 for a satisfying assignment, because the problem has no objective.
+The `assignment` line gives each variable's value, counting variables from zero. Here the
+unit clause `-3` makes x3 false, `-1 3` then makes x1 false and `1 2` makes x2 true.
+
+An unsatisfiable formula prints `status: Infeasible` and exits with code 3. The run
+record has no place for the cycle of implications, which the library returns. `--json`
+prints the run record instead of the summary, and `--help` lists the exit codes. A file
+that cannot be read prints an error and exits with code 1. `statistics.nodes` is zero,
+because it does not search.
+
+`campion_graph::formats::cnf` reads and writes the files. The writer puts each clause on
+a line of its own and writes a clause of two equal literals as a clause of one, so
+reading what it writes returns an equal formula.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with its
+`graph` feature.
+
+```rust
+use campion_graph::two_sat::{Formula, Literal, Satisfiability, solve};
+
+let (x, y) = (Literal::positive(0), Literal::positive(1));
+// x ∨ y, ¬x ∨ y and x ∨ ¬y hold only when x and y are both true.
+let formula = Formula::new(2, vec![[x, y], [!x, y], [x, !y]])?;
+let Satisfiability::Satisfiable(assignment) = solve(&formula) else {
+    panic!("x = y = true satisfies it");
+};
+assert_eq!(assignment, [true, true]);
+assert_eq!(formula.check_assignment(&assignment), Ok(()));
+
+// Adding ¬x ∨ ¬y leaves no assignment.
+let formula = Formula::new(2, vec![[x, y], [!x, y], [x, !y], [!x, !y]])?;
+let Satisfiability::Unsatisfiable(cycle) = solve(&formula) else {
+    panic!("every assignment breaks a clause");
+};
+assert_eq!(formula.check_cycle(&cycle), Ok(()));
+```
+
+## Measured results
+
+`benchmarks/graph-two-sat.toml` holds three formulas of 20, 20,000 and 200,000 variables
+with two clauses per variable, from `campion_graph::generators::planted_two_sat`, which
+draws each clause among those that a random planted assignment satisfies. A satisfying
+assignment records cost 0 and an unsatisfiable formula infeasible, which the benchmark's
+known optimum treats as a contradiction, so every instance is satisfiable. The oracle
+confirms the first one, and the manifest test checks the solver's assignment against
+every clause of each. The task that promotes the directed algorithms records the measured
+figures here.
+
+## References
+
+- B. Aspvall, M. F. Plass and R. E. Tarjan, A linear-time algorithm for testing the truth
+  of certain quantified boolean formulas, Information Processing Letters 8(3), 1979.
+- DIMACS, Satisfiability: suggested format, 1993, section 2.1.

@@ -106,6 +106,7 @@ checked_modules!(
     campion_graph::tree_decomposition,
     campion_graph::triangles,
     campion_graph::truss,
+    campion_graph::two_sat,
     campion_path_search::astar,
     campion_path_search::bellman_ford,
     campion_path_search::bidirectional,

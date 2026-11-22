@@ -7,9 +7,9 @@ use std::process::ExitCode;
 use campion_graph::degree::{self, AssortativityError};
 use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
-    BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
-    HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath,
-    StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    AspvallPlassTarjan, BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
+    GreedyElimination, Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence,
+    Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_runner::read;
@@ -51,6 +51,10 @@ pub(crate) enum Command {
     /// a low-high order that proves them
     #[command(after_help = EXIT_CODES)]
     Dominators(DominatorsArgs),
+    /// Decide whether a 2-SAT formula is satisfiable, and find an assignment that
+    /// satisfies it if it is
+    #[command(after_help = EXIT_CODES)]
+    TwoSat(TwoSatArgs),
     /// Compute the degree statistics, degree assortativity, clustering and transitivity
     /// of the simple graph underneath a graph, which ignores self-loops and counts
     /// parallel edges once
@@ -110,6 +114,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             };
             solve(&adapter, &args.instance, args.json)
         }
+        Command::TwoSat(args) => solve(&AspvallPlassTarjan, &args.instance, args.json),
         Command::Statistics(args) => match graph_statistics(&args.instance) {
             Ok(statistics) => {
                 print_statistics(&statistics, args.json);
@@ -323,6 +328,17 @@ pub(crate) struct DominatorsArgs {
     /// The root, numbered from one as in the file
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     root: u32,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct TwoSatArgs {
+    /// The DIMACS `p cnf` file, which may be compressed as `.gz`, `.xz` or `.zst`. Each
+    /// clause has one or two literals
+    instance: PathBuf,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]

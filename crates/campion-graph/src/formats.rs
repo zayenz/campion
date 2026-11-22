@@ -4,7 +4,8 @@
 //! [`WriteError`]. Readers take the bytes of a file, already decompressed.
 //!
 //! The DIMACS forms differ in what their arcs carry, so the `p` line says what a
-//! file holds, whatever its extension. [`read`] follows it:
+//! file holds, whatever its extension. [`read`] follows it for the graph forms, and
+//! [`cnf`] reads the 2-SAT formulas of `p cnf` files:
 //!
 //! ```
 //! use campion_graph::formats::{self, Instance};
@@ -55,9 +56,11 @@ use std::io;
 
 use gecode_iris::{Data, Failure};
 
+use crate::two_sat::FormulaError;
 use crate::{Digraph, EdgeId, Graph, GraphError, NodeId};
 
 pub mod asn;
+pub mod cnf;
 pub mod edge;
 pub mod edge_list;
 pub mod matrix_market;
@@ -188,6 +191,11 @@ pub enum ReadErrorKind {
     EdgeCount { declared: usize, found: usize },
     /// The graph refused the file's edges.
     Build(GraphError),
+    /// Clause `clause` of a `p cnf` file, counted from one, has `literals`, as the file
+    /// writes them, but a 2-SAT formula takes one or two.
+    ClauseLength { clause: usize, literals: Vec<i64> },
+    /// The formula refused the file's clauses.
+    Formula(FormulaError),
     /// [`read_graph`] cannot tell the layout of a file with this suffix and
     /// neither a `p` line nor a Matrix Market banner.
     AmbiguousLayout { suffix: String },
@@ -210,6 +218,16 @@ impl Display for ReadErrorKind {
                 write!(formatter, "the file declares {declared} edges but has {found}")
             }
             Self::Build(error) => write!(formatter, "{error}"),
+            Self::ClauseLength { clause, literals } => {
+                let written: Vec<String> = literals.iter().map(i64::to_string).chain(["0".to_owned()]).collect();
+                write!(
+                    formatter,
+                    "clause {clause}, `{}`, has {} literals, but 2-SAT takes one or two",
+                    written.join(" "),
+                    literals.len()
+                )
+            }
+            Self::Formula(error) => write!(formatter, "{error}"),
             Self::AmbiguousLayout { suffix } => write!(
                 formatter,
                 "cannot tell the layout of a `.{suffix}` file without a `p` line or a Matrix Market banner"

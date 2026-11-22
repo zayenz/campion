@@ -174,6 +174,8 @@ pub enum Source {
     /// The output of [`gnm`](campion_graph::generators::gnm) with weights from
     /// [`fill_weights`](campion_graph::generators::fill_weights).
     Gnm(graph::GeneratedGnm),
+    /// The formula of [`planted_two_sat`](campion_graph::generators::planted_two_sat), as a `p cnf` file.
+    PlantedTwoSat(graph::GeneratedPlantedTwoSat),
     /// The output of [`random_bipartite`](campion_graph::generators::random_bipartite), with no costs.
     RandomBipartite(graph::GeneratedBipartite),
     /// The output of [`random_bipartite`](campion_graph::generators::random_bipartite) with costs from

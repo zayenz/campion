@@ -331,6 +331,25 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`two_sat::solve`] decides a 2-SAT formula over the strongly connected components of
+//! its implication graph, by Aspvall, Plass and Tarjan's algorithm, and returns a
+//! satisfying assignment or a cycle of implications from a literal to its negation and
+//! back, which [`two_sat::Formula`] checks:
+//!
+//! ```
+//! use campion_graph::two_sat::{Formula, Literal, Satisfiability, solve};
+//!
+//! // x alone, and not x or not x: no assignment satisfies both.
+//! let x = Literal::positive(0);
+//! let formula = Formula::new(1, vec![[x, x], [!x, !x]])?;
+//!
+//! let Satisfiability::Unsatisfiable(cycle) = solve(&formula) else {
+//!     panic!("x cannot be both true and false");
+//! };
+//! assert_eq!(formula.check_cycle(&cycle), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`vertex_cover::matching_cover`] and [`vertex_cover::local_ratio_cover`] find vertex
 //! covers within twice the smallest size and the least weight, each with a lower bound
 //! that proves it.
@@ -426,7 +445,7 @@
 //! [`brute_force`] holds the oracles that tests compare the algorithms with.
 //!
 //! The default `formats` feature adds [`formats`], which reads and writes the
-//! DIMACS `p edge`, `p asn`, `p max`, `p min` and `p sp` forms, whitespace edge lists,
+//! DIMACS `p edge`, `p asn`, `p max`, `p min`, `p sp` and `p cnf` forms, whitespace edge lists,
 //! Matrix Market coordinate files and METIS graphs. The `generators` feature adds seeded graph and weight
 //! generators. The `runner` feature adds the `campion-runner` adapters.
 
@@ -477,6 +496,7 @@ pub mod tree;
 pub mod tree_decomposition;
 pub mod triangles;
 pub mod truss;
+pub mod two_sat;
 mod union_find;
 pub mod vertex_cover;
 

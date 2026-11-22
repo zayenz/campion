@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-051"
 key = "two-sat"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,14 +21,25 @@ Stage G10 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] An independent checker confirms a satisfying assignment and an implication cycle against the clauses, and refuses deliberately wrong ones.
-- [ ] Satisfiability agrees with a brute-force oracle over all assignments on small generated formulas, satisfiable and unsatisfiable.
-- [ ] `p cnf` files round-trip through reader and writer, and a clause of three literals gives an error naming the clause.
-- [ ] A property test shows that permuting the clauses leaves satisfiability unchanged.
-- [ ] `campion graph two-sat` works on a `p cnf` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] An independent checker confirms a satisfying assignment and an implication cycle against the clauses, and refuses deliberately wrong ones.
+- [x] Satisfiability agrees with a brute-force oracle over all assignments on small generated formulas, satisfiable and unsatisfiable.
+- [x] `p cnf` files round-trip through reader and writer, and a clause of three literals gives an error naming the clause.
+- [x] A property test shows that permuting the clauses leaves satisfiability unchanged.
+- [x] `campion graph two-sat` works on a `p cnf` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-two-sat.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Add 2-SAT by implication-graph SCCs (Aspvall-Plass-Tarjan) with an independent assignment and implication-cycle checker, brute-force oracle, Iris dimacs-cnf reader and writer, runner adapter, campion graph two-sat CLI command, benchmark manifest, docs page and NetworkX crosscheck case.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy -D warnings, workspace tests, feature tests, docs)
+- just bench benchmarks/graph-two-sat.toml exited 0; all three instances optimal with no contradiction
+- just crosscheck exited 0 with 0 mismatches; all graph-two-sat checks ok
+- Independent verification against snapshot W5497bf954111d559 passed with no findings

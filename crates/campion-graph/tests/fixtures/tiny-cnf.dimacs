@@ -1,0 +1,6 @@
+c Only x1 = false, x2 = true and x3 = false satisfy these clauses.
+p cnf 3 4
+1 2 0
+-1 3 0
+-2 -3 0
+-3 0

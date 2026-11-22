@@ -15,7 +15,8 @@
 //!
 //! [`k_tree`], [`partial_k_tree`], [`random_chordal`] and [`series_parallel`] give
 //! graphs of known treewidth, as oracles for elimination orders and tree
-//! decompositions.
+//! decompositions. [`planted_two_sat`] gives satisfiable 2-SAT formulas with an
+//! assignment that satisfies them.
 //!
 //! ```
 //! use campion_graph::generators::{fill_weights, gnm};
@@ -38,6 +39,7 @@ use std::ops::RangeInclusive;
 use campion_random::SplitMix64;
 
 use crate::builder::MAX_EDGES;
+use crate::two_sat::{self, Formula, FormulaError, Literal};
 use crate::{Digraph, Graph, NodeId, Sides};
 
 const EDGE_LIMIT: u64 = MAX_EDGES as u64;
@@ -431,6 +433,50 @@ pub fn random_dag(nodes: u32, edges: u32, seed: u64) -> Result<Digraph, Generato
     Ok(Digraph::from_ends(nodes, random_ascending_pairs(nodes, edges, seed)?))
 }
 
+/// A satisfiable 2-SAT formula with an assignment that satisfies it, from
+/// [`planted_two_sat`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlantedTwoSat {
+    pub formula: Formula,
+    /// A value per variable, which satisfies every clause of `formula`.
+    pub assignment: Vec<bool>,
+}
+
+/// Generates a 2-SAT formula of `variables` variables and `clauses` clauses that a
+/// random assignment satisfies.
+///
+/// The assignment comes first, a uniform value per variable. Each clause is then drawn
+/// uniformly among the ordered pairs of literals that the assignment satisfies, so its
+/// two literals may share a variable, and two equal literals are a clause of one. Returns
+/// [`GeneratorError::NoVariables`] for clauses without variables and
+/// [`GeneratorError::Formula`] beyond the limits of a [`Formula`].
+pub fn planted_two_sat(variables: u32, clauses: u32, seed: u64) -> Result<PlantedTwoSat, GeneratorError> {
+    two_sat::check_size(variables, clauses as usize).map_err(GeneratorError::Formula)?;
+    if variables == 0 && clauses > 0 {
+        return Err(GeneratorError::NoVariables { clauses });
+    }
+    let mut random = SplitMix64::new(seed);
+    let assignment: Vec<bool> = (0..variables).map(|_| random.below(2) == 1).collect();
+    let draw_literal = |random: &mut SplitMix64| {
+        let variable = random.below(u64::from(variables)) as u32;
+        if random.below(2) == 1 {
+            Literal::negative(variable)
+        } else {
+            Literal::positive(variable)
+        }
+    };
+    let mut drawn = Vec::with_capacity(clauses as usize);
+    while drawn.len() < clauses as usize {
+        let clause = [draw_literal(&mut random), draw_literal(&mut random)];
+        if clause.iter().any(|literal| literal.is_true(&assignment)) {
+            drawn.push(clause);
+        }
+    }
+    let formula =
+        Formula::new(variables, drawn).expect("the counts are checked and every variable is drawn below them");
+    Ok(PlantedTwoSat { formula, assignment })
+}
+
 /// Fills `weights` with independent values drawn uniformly from `range`. The
 /// values depend only on `seed`, `range` and their position in the slice.
 ///
@@ -461,6 +507,10 @@ pub enum GeneratorError {
     TooManyEdges { requested: u64, limit: u64 },
     /// A weight range holds no values, because `min` is above `max`.
     EmptyRange { min: i64, max: i64 },
+    /// A formula would need `clauses` clauses but has no variables.
+    NoVariables { clauses: u32 },
+    /// A formula would exceed its limits.
+    Formula(FormulaError),
 }
 
 impl Display for GeneratorError {
@@ -476,6 +526,8 @@ impl Display for GeneratorError {
                 write!(formatter, "{requested} edges exceed the limit of {limit}")
             }
             Self::EmptyRange { min, max } => write!(formatter, "the weight range {min}..={max} is empty"),
+            Self::NoVariables { clauses } => write!(formatter, "{clauses} clauses need at least one variable"),
+            Self::Formula(error) => write!(formatter, "{error}"),
         }
     }
 }

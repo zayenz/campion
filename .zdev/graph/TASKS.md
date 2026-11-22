@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 94
-- Ready: 15
+- Ready: 14
 - Blocked: 14
-- Done: 65
+- Done: 66
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -59,7 +59,7 @@
 | [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | done | graph-047 |
 | [graph-049](tasks/049-reach-orders-colouring-and-decompositions-from-c.md) | Reach orders, colouring and decompositions from C++ | done | graph-047 |
 | [graph-050](tasks/050-add-dominator-trees-with-a-low-high-certificate.md) | Add dominator trees with a low-high certificate | done | graph-037 |
-| [graph-051](tasks/051-solve-2-sat-over-strongly-connected-components.md) | Solve 2-SAT over strongly connected components | ready | — |
+| [graph-051](tasks/051-solve-2-sat-over-strongly-connected-components.md) | Solve 2-SAT over strongly connected components | done | — |
 | [graph-052](tasks/052-add-transitive-closure-and-reduction.md) | Add transitive closure and reduction | done | — |
 | [graph-053](tasks/053-find-euler-trails-and-circuits.md) | Find Euler trails and circuits | ready | — |
 | [graph-054](tasks/054-promote-dominators-2-sat-and-euler-trails-to-preview.md) | Promote dominators, 2-SAT and Euler trails to preview | blocked | graph-050, graph-051, graph-053 |

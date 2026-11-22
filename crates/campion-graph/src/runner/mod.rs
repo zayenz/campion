@@ -15,7 +15,8 @@
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
 //! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`],
-//! [`MinimumArborescence`] and [`LengauerTarjan`]. The runner still needs an
+//! [`MinimumArborescence`] and [`LengauerTarjan`], and [`AspvallPlassTarjan`] reads
+//! `p cnf` files of clauses of one or two literals. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. [`EdgeIterator`],
 //! [`WangCheng`] and [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge
 //! lists, Matrix Market and METIS files, choosing the layout by the
@@ -38,6 +39,8 @@
 //! whose certificate holds each edge's truss number, 0 for a self-loop, and then the
 //! peeling order as two numbers for each pair, its lower and its higher node, counting
 //! nodes from zero,
+//! [`AspvallPlassTarjan`], whose certificate is each variable's value, counting variables
+//! from zero,
 //! [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
 //! order and then the nodes of a maximum clique, counting nodes from zero, and
 //! [`GreedyElimination`], whose certificate is the elimination order, counting nodes from
@@ -85,7 +88,8 @@
 //! objective. It ignores weights, and a root the file does not have is an error, which
 //! the runner reports as a failed solve. Its root is in the record's solver
 //! configuration, numbered from one as in the file, although its certificate counts
-//! nodes from zero.
+//! nodes from zero. [`AspvallPlassTarjan`] reports cost 0 for a satisfying assignment,
+//! because the problem has no objective.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`](campion_core::Limits), and their outcome
 //! is optimal or infeasible, except for [`GreedyColouring`] and [`GreedyElimination`].
@@ -100,9 +104,10 @@
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, [`MinimumArborescence`] when the root
-//! cannot reach a node, and [`MaximumCardinalitySearch`] when the graph is not chordal.
-//! The run record has no place for the Hall violator, the barrier, the path, the infinite
-//! edges, the unreachable nodes, the duals or the chordless cycle, which the library
+//! cannot reach a node, [`MaximumCardinalitySearch`] when the graph is not chordal, and
+//! [`AspvallPlassTarjan`] when the formula is unsatisfiable. The run record has no place
+//! for the Hall violator, the barrier, the path, the infinite edges, the unreachable
+//! nodes, the duals, the chordless cycle or the cycle of implications, which the library
 //! returns. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
@@ -120,6 +125,7 @@ mod forests;
 mod matchings;
 mod measures;
 mod parameters;
+mod satisfiability;
 
 pub use assignments::*;
 pub use connectivity::*;
@@ -127,6 +133,7 @@ pub use forests::*;
 pub use matchings::*;
 pub use measures::*;
 pub use parameters::*;
+pub use satisfiability::*;
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -152,6 +159,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.min_degree",
     "graph.arborescence",
     "graph.dominators",
+    "graph.two_sat",
 ];
 
 fn solver_info(id: &str) -> SolverInfo {

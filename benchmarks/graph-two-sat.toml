@@ -1,0 +1,51 @@
+# Generated satisfiable 2-SAT formulas for Aspvall, Plass and Tarjan's algorithm.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# Each formula has two clauses per variable, drawn so that a random planted assignment
+# satisfies every clause, and is written as a `p cnf` file. The recorded cost of a
+# satisfying assignment is 0, because the problem has no objective, so every optimum is
+# 0. The first formula is small enough for the oracle over all assignments,
+# campion_graph::brute_force, to confirm that it is satisfiable. The planted assignment
+# shows the other two are, and the manifest test checks the solver's assignment against
+# every clause.
+#
+# An unsatisfiable formula records infeasible, which `known` treats as a contradiction,
+# so the manifest holds satisfiable formulas only. Each sha256 pins planted_two_sat and
+# the output of the `p cnf` writer. A change to either must update this file in the same
+# commit, and earlier results are then not comparable. The recorded run belongs to the
+# task that promotes the directed algorithms.
+
+solver = "graph.two_sat"
+time_limit_seconds = 60
+
+[[instance]]
+name = "planted-two-sat-20-40-1.dimacs"
+sha256 = "04e4ffd352ef92673ec1261b7af7802ac5af02b713cd8b942b60695cfa1f1a99"
+known = { optimum = "0" }
+
+[instance.source.planted_two_sat]
+seed = 1
+variables = 20
+clauses = 40
+
+[[instance]]
+name = "planted-two-sat-20000-40000-1.dimacs"
+sha256 = "2b947d7ad8cee5b47d34268147331548b0c97def848f4dab2a848f79373dde2d"
+known = { optimum = "0" }
+
+[instance.source.planted_two_sat]
+seed = 1
+variables = 20000
+clauses = 40000
+
+[[instance]]
+name = "planted-two-sat-200000-400000-1.dimacs"
+sha256 = "b4da49806f344f9c039ef694df8908a4cc0824a474de6bee28d4c3dc388240ea"
+known = { optimum = "0" }
+
+[instance.source.planted_two_sat]
+seed = 1
+variables = 200000
+clauses = 400000

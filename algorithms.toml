@@ -190,6 +190,13 @@ maturity = "experimental"
 source = "Lengauer and Tarjan, A fast algorithm for finding dominators in a flowgraph, 1979; low-high order and its check from Georgiadis and Tarjan, Dominator tree certification and divergent spanning trees, 2016 (arXiv:1210.8303)"
 
 [[algorithm]]
+id = "graph.two_sat"
+family = "graph"
+module = "campion_graph::two_sat"
+maturity = "experimental"
+source = "Aspvall, Plass and Tarjan, A linear-time algorithm for testing the truth of certain quantified boolean formulas, 1979"
+
+[[algorithm]]
 id = "path-search.dijkstra"
 family = "path-search"
 module = "campion_path_search::dijkstra"

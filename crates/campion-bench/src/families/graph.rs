@@ -2,10 +2,10 @@
 
 use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
-use campion_graph::formats::{asn, sp};
+use campion_graph::formats::{asn, cnf, sp};
 use campion_graph::generators::{
-    GeneratorError, RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, k_tree, partial_k_tree,
-    random_bipartite, random_chordal, ring_of_cliques, series_parallel,
+    GeneratorError, PlantedTwoSat, RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, k_tree,
+    partial_k_tree, planted_two_sat, random_bipartite, random_chordal, ring_of_cliques, series_parallel,
 };
 use campion_graph::{Digraph, Graph, NodeId};
 use serde::Deserialize;
@@ -64,6 +64,30 @@ impl GeneratedDirectedGnm {
 
     pub(super) fn digraph(&self) -> Result<Digraph, String> {
         directed_gnm(self.nodes, self.edges, self.seed).map_err(|error| error.to_string())
+    }
+}
+
+/// The seed and parameters of a [`planted_two_sat`] formula.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedPlantedTwoSat {
+    seed: u64,
+    variables: u32,
+    clauses: u32,
+}
+
+impl GeneratedPlantedTwoSat {
+    /// Generates the formula and returns its `p cnf` file, or the reason the parameters
+    /// give no formula.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let PlantedTwoSat { formula, .. } = self.planted()?;
+        let mut file = Vec::new();
+        cnf::write(&formula, &mut file).expect("writing to a vector cannot fail");
+        Ok(file)
+    }
+
+    pub(super) fn planted(&self) -> Result<PlantedTwoSat, String> {
+        planted_two_sat(self.variables, self.clauses, self.seed).map_err(|error| error.to_string())
     }
 }
 
@@ -327,9 +351,9 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
-        HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim,
-        ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+        AspvallPlassTarjan, BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
+        GreedyElimination, Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
+        MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
@@ -984,6 +1008,50 @@ mod tests {
             }
         }
         depths
+    }
+
+    #[test]
+    fn the_two_sat_manifest_holds_checked_results() {
+        let name = "graph-two-sat";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, AspvallPlassTarjan.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&AspvallPlassTarjan, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            assert_eq!(solution.cost, CostValue::Integer(0), "{}", entry.name);
+            // The checksum ties this formula to the file, and it saves reading a large
+            // file a second time.
+            let Source::PlantedTwoSat(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let formula = generator.planted().unwrap().formula;
+            assert_eq!(
+                formula.check_assignment(&solution.certificate),
+                Ok(()),
+                "{}",
+                entry.name
+            );
+
+            match brute_force::is_satisfiable(&formula) {
+                Ok(satisfiable) => {
+                    assert!(satisfiable, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyVariables { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

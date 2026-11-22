@@ -54,6 +54,12 @@ For `graph.dominators` it runs `campion graph dominators` from node 1, reads the
 file with Iris, and compares each node's immediate dominator with NetworkX's
 `immediate_dominators`, and the depth sum of the dominator tree with the recorded cost.
 
+For `graph.two_sat` it runs `campion graph two-sat`, reads the `p cnf` file with Iris and
+the `dimacs-cnf` spec, and compares whether the formula is satisfiable with NetworkX's
+`strongly_connected_components` on the implication graph: the formula is unsatisfiable
+exactly when a component holds a literal and its negation. It also counts the clauses
+that Campion's assignment breaks, which must be none.
+
 For `network.hits` it runs `campion network hits` and compares the hubs and the
 authorities with NetworkX's `hits` on the same simple graph or digraph weighted by
 multiplicity. Both normalise each vector to sum 1. NetworkX stops when a step moves its
@@ -119,6 +125,7 @@ CACHE = Path("target/bench-cache")
 MIN_COST_SPEC = Path("crates/campion-graph/formats/min.iris")
 EDGE_SPEC = Path("crates/campion-graph/formats/edge.iris")
 SHORTEST_PATH_SPEC = Path("crates/campion-graph/formats/sp.iris")
+CNF_SPEC = Path("crates/campion-graph/formats/dimacs-cnf.iris")
 RATIO_SPEC = Path("crates/campion-path-search/formats/ratio.iris")
 PAGERANK_TOLERANCE = 1e-10
 EIGENVECTOR_TOLERANCE = 1e-13
@@ -483,6 +490,34 @@ def depth_sum(dominators: list[int]) -> int:
         depth += 1
         level = [child for node in level for child in children.get(node, [])]
     return total
+
+
+@cache
+def cnf_clauses(path: Path) -> list[list[int]]:
+    """Returns the clauses of a `p cnf` file as lists of signed variable numbers, read with
+    Iris."""
+    data = iris.Spec.load(CNF_SPEC).read(read_text(path).encode(), origin=str(path))
+    # The spec declares clause a list of integers per clause.
+    return cast(list[list[int]], data["clause"])
+
+
+def satisfiable(clauses: list[list[int]]) -> bool:
+    """Returns whether a 2-SAT formula is satisfiable, by NetworkX: the clause a or b gives
+    the implications not a to b and not b to a, and the formula is satisfiable exactly when
+    no strongly connected component of those holds a literal and its negation. A clause of
+    one literal is that literal twice."""
+    graph = nx.DiGraph()
+    for clause in clauses:
+        first, second = clause[0], clause[-1]
+        graph.add_edges_from([(-first, second), (-second, first)])
+    components = nx.strongly_connected_components(graph)
+    return not any(-literal in component for component in components for literal in component)
+
+
+def broken_clauses(assignment: list[bool], clauses: list[list[int]]) -> int:
+    """Returns the number of clauses in which `assignment`, a value per variable counted
+    from zero, makes every literal false."""
+    return sum(not any(assignment[abs(literal) - 1] == (literal > 0) for literal in clause) for clause in clauses)
 
 
 @cache
@@ -966,6 +1001,12 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             expected = immediate_dominators(path)
             yield "dominators", record["solution"]["certificate"][: len(expected)], expected
             yield "depth sum", cost(record), depth_sum(expected)
+        case "graph.two_sat":
+            record = campion(binary, "two-sat", path)
+            clauses = cnf_clauses(path)
+            yield "satisfiable", record["status"] == "optimal", satisfiable(clauses)
+            if record["solution"]:
+                yield "broken clauses", broken_clauses(certificate(record), clauses), 0
         case "network.diameter":
             yield "diameter", cost(campion(binary, "diameter", path, family="network")), diameter(path)
         case "network.pagerank":

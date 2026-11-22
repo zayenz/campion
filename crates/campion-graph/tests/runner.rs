@@ -51,9 +51,9 @@ use std::path::{Path, PathBuf};
 use campion_core::{Bound, Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination,
-    Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim,
-    ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    AspvallPlassTarjan, BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
+    GreedyElimination, Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence,
+    Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -690,6 +690,42 @@ fn lengauer_tarjan_fails_on_a_root_the_file_lacks() {
 #[test]
 fn lengauer_tarjan_refuses_another_form_of_file() {
     let error = run(&LengauerTarjan::default(), &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+fn cnf_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+}
+
+#[test]
+fn aspvall_plass_tarjan_records_a_satisfying_assignment_at_cost_zero() {
+    let record = run(&AspvallPlassTarjan, &cnf_fixture("tiny-cnf.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.two_sat");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(0));
+    assert_eq!(solution.certificate, [false, true, false]);
+}
+
+#[test]
+fn aspvall_plass_tarjan_records_an_unsatisfiable_formula_as_infeasible() {
+    let record = run(
+        &AspvallPlassTarjan,
+        &cnf_fixture("unsatisfiable-cnf.dimacs"),
+        Limits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn aspvall_plass_tarjan_refuses_another_form_of_file() {
+    let error = run(&AspvallPlassTarjan, &fixture(), Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

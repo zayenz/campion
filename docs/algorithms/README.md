@@ -31,6 +31,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Stoer-Wagner global minimum cut](graph-stoer-wagner.md)
 - [Min-fill and min-degree tree decompositions](graph-tree-decomposition.md)
 - [Triangles, clustering and transitivity](graph-triangles.md)
+- [2-SAT over strongly connected components](graph-two-sat.md)
 - [Weighted matching on general graphs](graph-weighted-blossom.md)
 
 ## Path search
