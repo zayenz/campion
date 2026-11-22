@@ -224,6 +224,9 @@ pub enum Source {
     /// The output of [`generators::generate`](campion_machine_scheduling::generators::generate) on one machine,
     /// without release dates.
     SingleMachine(machine::GeneratedSingleMachine),
+    /// The output of [`generators::generate`](campion_machine_scheduling::generators::generate) on
+    /// identical machines, without release dates, due dates, weights or precedences.
+    IdenticalMachines(machine::GeneratedIdenticalMachines),
     /// The output of [`UniformTwoSided::generate`](campion_stable_matching::generators::UniformTwoSided::generate).
     UniformTwoSided(stable_matching::GeneratedUniformTwoSided),
     /// The output of

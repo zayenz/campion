@@ -67,6 +67,17 @@
 //! - [`lawler`], Lawler's backward algorithm for 1|prec|fmax, which alone
 //!   accepts precedences.
 //!
+//! The identical-machine rules also accept one machine. The exact ones return
+//! a [`ParallelSchedule`], the heuristics an [`Approximation`] with a lower
+//! bound, and each a [`ClassError`] for an instance outside its class:
+//!
+//! - [`mcnaughton`], McNaughton's wrap-around rule for P|pmtn|Cmax;
+//! - [`list`], Graham's list scheduling for P‖Cmax, within 2 − 1/m of the
+//!   optimum;
+//! - [`lpt`], the longest processing time rule for P‖Cmax, within
+//!   4/3 − 1/(3m) of the optimum;
+//! - [`spt`], the shortest processing time rule for P‖ΣCj.
+//!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native machine-scheduling format. The `generators` feature
 //! adds the `generators` module of seeded instance generators, and the
@@ -75,6 +86,7 @@
 pub mod brute_force;
 mod builder;
 mod check;
+mod class;
 pub mod edd;
 #[cfg(feature = "formats")]
 pub mod formats;
@@ -82,14 +94,21 @@ pub mod formats;
 pub mod generators;
 pub mod lawler;
 pub mod lawler_moore;
+pub mod list;
+pub mod lpt;
+pub mod mcnaughton;
 mod model;
 pub mod moore_hodgson;
+mod parallel;
 #[cfg(feature = "runner")]
 pub mod runner;
 mod sequence;
 pub mod smith;
+pub mod spt;
 
 pub use builder::{BuildError, InstanceBuilder};
 pub use check::Violation;
+pub use class::ClassError;
 pub use model::{CostFunction, Instance, JobId, MachineId, Machines, Objective, Piece, Precedence, Schedule, Step};
-pub use sequence::{ClassError, Sequence};
+pub use parallel::{Approximation, ParallelSchedule};
+pub use sequence::Sequence;

@@ -491,6 +491,34 @@ maturity = "experimental"
 source = "Lawler, Optimal sequencing of a single machine subject to precedence constraints, Management Science 19(5), 1973: the backward algorithm for 1|prec|fmax"
 
 [[algorithm]]
+id = "machine.mcnaughton"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::mcnaughton"
+maturity = "experimental"
+source = "McNaughton, Scheduling with deadlines and loss functions, Management Science 6(1), 1959: the wrap-around rule for P|pmtn|Cmax"
+
+[[algorithm]]
+id = "machine.list"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::list"
+maturity = "experimental"
+source = "Graham, Bounds for certain multiprocessing anomalies, Bell System Technical Journal 45(9), 1966: list scheduling for P||Cmax within 2 - 1/m"
+
+[[algorithm]]
+id = "machine.lpt"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::lpt"
+maturity = "experimental"
+source = "Graham, Bounds on multiprocessing timing anomalies, SIAM Journal on Applied Mathematics 17(2), 1969: the longest processing time rule for P||Cmax within 4/3 - 1/(3m)"
+
+[[algorithm]]
+id = "machine.spt"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::spt"
+maturity = "experimental"
+source = "Conway, Maxwell and Miller, Theory of Scheduling, Addison-Wesley, 1967: the shortest processing time rule for P||sum Cj"
+
+[[algorithm]]
 id = "project.cpm"
 family = "project-scheduling"
 module = "campion_project_scheduling::cpm"

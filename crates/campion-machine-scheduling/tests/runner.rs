@@ -1,10 +1,11 @@
-//! Runs the brute-force, Smith and EDD adapters on native machine-scheduling files.
+//! Runs the brute-force, Smith, EDD, McNaughton, list scheduling and SPT
+//! adapters on native machine-scheduling files.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_machine_scheduling::brute_force::BruteForceError;
-use campion_machine_scheduling::runner::{BruteForce, Edd, Placement, Smith};
+use campion_machine_scheduling::runner::{BruteForce, Edd, List, McNaughton, Placement, Smith, Spt, Stretch};
 use campion_machine_scheduling::{ClassError, Objective};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -102,4 +103,69 @@ fn reports_an_instance_outside_the_class_as_an_error() {
             found: Objective::MaxLateness,
         })
     );
+}
+
+#[test]
+fn mcnaughton_records_the_optimum_and_one_stretch_per_piece() {
+    let record = run(&McNaughton, &fixture("identical-preemptive.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.mcnaughton");
+    assert_eq!(record.status, Status::Optimal);
+    let stretch = |job, machine, start, end| Stretch {
+        job,
+        machine,
+        start,
+        end,
+    };
+    let certificate = vec![
+        stretch(0, 0, 0, 3),
+        stretch(1, 1, 0, 1),
+        stretch(1, 0, 3, 4),
+        stretch(2, 1, 1, 4),
+    ];
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(4),
+            certificate,
+        })
+    );
+}
+
+#[test]
+fn list_scheduling_records_a_feasible_schedule_with_its_lower_bound() {
+    let record = run(&List, &fixture("identical-makespan.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.list");
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.lower_bound, Some(CostValue::Integer(6)));
+    let placement = |machine, start| Placement { machine, start };
+    let certificate = vec![
+        placement(0, 0),
+        placement(1, 0),
+        placement(0, 2),
+        placement(1, 2),
+        placement(0, 5),
+    ];
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(7),
+            certificate,
+        })
+    );
+}
+
+#[test]
+fn spt_records_the_optimum_and_the_placements() {
+    let record = run(&Spt, &fixture("identical-completion.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.spt");
+    assert_eq!(record.status, Status::Optimal);
+    let certificate = vec![
+        Placement { machine: 0, start: 1 },
+        Placement { machine: 0, start: 0 },
+        Placement { machine: 1, start: 0 },
+    ];
+    assert_eq!(record.solution.unwrap().certificate, certificate);
 }

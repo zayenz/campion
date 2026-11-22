@@ -140,8 +140,12 @@ checked_modules!(
     campion_machine_scheduling::edd,
     campion_machine_scheduling::lawler,
     campion_machine_scheduling::lawler_moore,
+    campion_machine_scheduling::list,
+    campion_machine_scheduling::lpt,
+    campion_machine_scheduling::mcnaughton,
     campion_machine_scheduling::moore_hodgson,
     campion_machine_scheduling::smith,
+    campion_machine_scheduling::spt,
     campion_project_scheduling::cpm,
     campion_project_scheduling::stn,
 );

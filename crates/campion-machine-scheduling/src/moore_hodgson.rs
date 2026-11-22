@@ -21,10 +21,9 @@
 
 use std::collections::BinaryHeap;
 
+use crate::class::{ClassError, refuse_outside_class};
 use crate::model::{Instance, MachineId, Objective};
-use crate::sequence::{
-    ClassError, Sequence, due_date, due_date_order, on_time_then_late, refuse_outside_class, run_in_order,
-};
+use crate::sequence::{Sequence, due_date, due_date_order, on_time_then_late, run_in_order};
 
 /// Minimises the number of late jobs, those with C_j > d_j, on one machine.
 ///

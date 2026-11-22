@@ -78,6 +78,65 @@ impl GeneratedSingleMachine {
     }
 }
 
+/// The seed and parameters of an instance on identical machines from
+/// [`machine_generators::generate`], without release dates, due dates, weights or
+/// precedences.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedIdenticalMachines {
+    seed: u64,
+    jobs: usize,
+    machines: usize,
+    objective: IdenticalMachinesObjective,
+    max_processing_time: u32,
+    /// Whether jobs may be split into pieces.
+    #[serde(default)]
+    preemptive: bool,
+}
+
+/// The objective of a [`GeneratedIdenticalMachines`] instance, named as in the native
+/// machine-scheduling format.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub enum IdenticalMachinesObjective {
+    #[serde(rename = "cmax")]
+    Makespan,
+    #[serde(rename = "sum-wc")]
+    WeightedCompletion,
+}
+
+impl GeneratedIdenticalMachines {
+    /// Generates the instance and returns its native file, or the reason the parameters
+    /// give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let instance = self.instance()?;
+        let mut file = Vec::new();
+        machine::write(&instance, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn instance(&self) -> Result<MachineInstance, String> {
+        let objective = match self.objective {
+            IdenticalMachinesObjective::Makespan => MachineObjective::Makespan,
+            IdenticalMachinesObjective::WeightedCompletion => MachineObjective::WeightedCompletion,
+        };
+        let parameters = MachineParameters {
+            jobs: self.jobs,
+            environment: Environment::Identical {
+                machines: self.machines,
+            },
+            objective,
+            max_processing_time: self.max_processing_time,
+            max_release_date: None,
+            max_due_date: None,
+            max_weight: None,
+            max_steps: None,
+            precedence_percent: 0,
+            preemptive: self.preemptive,
+        };
+        machine_generators::generate(&parameters, self.seed).map_err(|error| error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
@@ -87,8 +146,12 @@ mod tests {
     use std::process;
 
     use campion_core::{Solution, SolutionChecker};
-    use campion_machine_scheduling::runner::{Edd, Lawler, LawlerMoore, MooreHodgson, Placement, Smith};
-    use campion_machine_scheduling::{Sequence, edd, lawler, lawler_moore, moore_hodgson, smith};
+    use campion_machine_scheduling::runner::{
+        Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Placement, Smith, Spt, Stretch,
+    };
+    use campion_machine_scheduling::{
+        Piece, Schedule, Sequence, edd, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt,
+    };
     use campion_runner::{Adapter, CostValue, run};
 
     use super::*;
@@ -118,6 +181,98 @@ mod tests {
     #[test]
     fn the_lawler_manifest_holds_checked_results() {
         assert_machine_manifest_checks("machine-lawler", Lawler, lawler::solve);
+    }
+
+    #[test]
+    fn the_mcnaughton_manifest_holds_checked_results() {
+        let solve = |instance: &MachineInstance| {
+            let result = mcnaughton::solve(instance).unwrap();
+            (result.schedule, result.value)
+        };
+        assert_identical_manifest_checks("machine-mcnaughton", McNaughton, solve, stretches);
+    }
+
+    #[test]
+    fn the_list_manifest_holds_checked_results() {
+        let solve = |instance: &MachineInstance| {
+            let approximation = list::solve(instance).unwrap();
+            (approximation.schedule, approximation.value)
+        };
+        assert_identical_manifest_checks("machine-list", List, solve, placements);
+    }
+
+    #[test]
+    fn the_lpt_manifest_holds_checked_results() {
+        let solve = |instance: &MachineInstance| {
+            let approximation = lpt::solve(instance).unwrap();
+            (approximation.schedule, approximation.value)
+        };
+        assert_identical_manifest_checks("machine-lpt", Lpt, solve, placements);
+    }
+
+    #[test]
+    fn the_spt_manifest_holds_checked_results() {
+        let solve = |instance: &MachineInstance| {
+            let result = spt::solve(instance).unwrap();
+            (result.schedule, result.value)
+        };
+        assert_identical_manifest_checks("machine-spt", Spt, solve, placements);
+    }
+
+    /// Runs `adapter` on each entry of the identical-machines manifest `name`, solves
+    /// each instance again with `solve`, checks the schedule and compares its value and
+    /// its `certificate` with the run record.
+    fn assert_identical_manifest_checks<A>(
+        name: &str,
+        adapter: A,
+        solve: fn(&MachineInstance) -> (Schedule, i64),
+        certificate: fn(&Schedule) -> A::Assignment,
+    ) where
+        A: Adapter,
+        A::Assignment: PartialEq + Debug,
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let Source::IdenticalMachines(generator) = &entry.source else {
+                panic!("{} is not generated on identical machines", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let (schedule, value) = solve(&instance);
+            let checked = Solution::new(schedule.clone(), value).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(value), "{}", entry.name);
+            assert_eq!(solution.certificate, certificate(&schedule), "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn placements(schedule: &Schedule) -> Vec<Placement> {
+        let placement = |piece: &Piece| Placement {
+            machine: piece.machine.index(),
+            start: piece.start,
+        };
+        schedule.iter().map(placement).collect()
+    }
+
+    fn stretches(schedule: &Schedule) -> Vec<Stretch> {
+        let stretch = |piece: &Piece| Stretch {
+            job: piece.job.index(),
+            machine: piece.machine.index(),
+            start: piece.start,
+            end: piece.end,
+        };
+        schedule.iter().map(stretch).collect()
     }
 
     /// Runs `adapter` on each entry of the machine-scheduling manifest `name`, solves

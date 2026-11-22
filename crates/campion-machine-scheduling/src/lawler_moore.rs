@@ -24,10 +24,9 @@ use std::cmp::Reverse;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
+use crate::class::{ClassError, refuse_outside_class};
 use crate::model::{Instance, JobId, MachineId, Objective};
-use crate::sequence::{
-    ClassError, Sequence, due_date, due_date_order, on_time_then_late, refuse_outside_class, run_in_order,
-};
+use crate::sequence::{Sequence, due_date, due_date_order, on_time_then_late, run_in_order};
 
 /// The most cells the program's table may have, n·(T + 1) for n jobs and
 /// T = min(Σ p_j, max d_j). The table holds one byte per cell, so at this

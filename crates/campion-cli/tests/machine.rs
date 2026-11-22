@@ -116,3 +116,39 @@ fn lawler_prints_the_largest_cost_and_the_placements() {
         "status: Optimal\ncost: 3\nassignment: 4@0 0@0 3@0\n"
     );
 }
+
+#[test]
+fn mcnaughton_prints_the_makespan_and_the_pieces() {
+    let output = solve(&fixture("identical-preemptive.machine"), "mcnaughton", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 4\nassignment: 0:0-3@0 1:0-1@1 1:3-4@0 2:1-4@1\n"
+    );
+}
+
+#[test]
+fn list_and_lpt_print_a_feasible_makespan_with_the_lower_bound() {
+    for algorithm in ["list", "lpt"] {
+        let output = solve(&fixture("identical-makespan.machine"), algorithm, &["--json"]);
+
+        assert_eq!(output.status.code(), Some(0));
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(record["solver"]["id"], format!("machine.{algorithm}"));
+        assert_eq!(record["status"], "feasible");
+        assert_eq!(record["solution"]["cost"], 7);
+        assert_eq!(record["lower_bound"], 6);
+    }
+}
+
+#[test]
+fn spt_prints_the_total_completion_and_the_placements() {
+    let output = solve(&fixture("identical-completion.machine"), "spt", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 7\nassignment: 1@0 0@0 0@1\n"
+    );
+}

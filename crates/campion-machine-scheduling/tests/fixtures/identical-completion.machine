@@ -1,0 +1,10 @@
+# Three jobs on two identical machines, minimising the total completion. SPT
+# starts jobs 1 and 2 at 0 and job 0 after job 1, so they complete at 4, 1
+# and 2 for a total of 7.
+machine-scheduling 3 0 0 0
+machines identical 2
+objective sum-wc
+preemption no
+job 0 0 1 3
+job 1 0 1 1
+job 2 0 1 2

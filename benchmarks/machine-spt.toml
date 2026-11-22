@@ -1,0 +1,56 @@
+# Generated instances of P||sum Cj for the shortest processing time rule.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_machine_scheduling::generators::generate the instances: jobs on identical
+# machines with processing times from 0 to max_processing_time, without release dates,
+# due dates, weights or precedences.
+# Every weight is 1, so the weighted completion sum-wc is the total completion.
+#
+# The recorded cost is the total completion, and the certificate each job's placement. SPT
+# is exact, so each optimum is the solver's own result, which the manifest test confirms
+# with the instance's checker, and with the brute-force oracle on small instances in the
+# crate's tests.
+#
+# Each sha256 pins generate and the output of the native machine-scheduling writer. A
+# change to either must update this file in the same commit, and earlier results are then
+# not comparable. The recorded run belongs to the task that promotes machine scheduling.
+
+solver = "machine.spt"
+time_limit_seconds = 60
+
+[[instance]]
+name = "identical-sum-c-100-5-1.machine"
+sha256 = "f600bdfda57a6a89c2db2c4c323aa09b2c84671c4fba57ca3ab60f5c9f92c0b7"
+known = { optimum = "34587" }
+
+[instance.source.identical_machines]
+seed = 1
+jobs = 100
+machines = 5
+objective = "sum-wc"
+max_processing_time = 100
+
+[[instance]]
+name = "identical-sum-c-1000-20-1.machine"
+sha256 = "e2153871760380d6bbfe81f4acac2082d2e80fb1e2f1bf0ef8996ac1e2a94813"
+known = { optimum = "880182" }
+
+[instance.source.identical_machines]
+seed = 1
+jobs = 1000
+machines = 20
+objective = "sum-wc"
+max_processing_time = 100
+
+[[instance]]
+name = "identical-sum-c-10000-100-1.machine"
+sha256 = "1e21c5c178cd9cf8593e6b3b1bdacf2459854e533d4be145739b56ae720110f0"
+known = { optimum = "16975709" }
+
+[instance.source.identical_machines]
+seed = 1
+jobs = 10000
+machines = 100
+objective = "sum-wc"
+max_processing_time = 100

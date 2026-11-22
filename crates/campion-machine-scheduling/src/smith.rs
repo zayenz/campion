@@ -18,8 +18,9 @@
 
 use std::cmp::Ordering;
 
+use crate::class::{ClassError, refuse_outside_class};
 use crate::model::{Instance, JobId, MachineId, Objective};
-use crate::sequence::{ClassError, Sequence, refuse_outside_class, run_in_order};
+use crate::sequence::{Sequence, run_in_order};
 
 /// Minimises the weighted completion Σ w_j·C_j on one machine by running the
 /// jobs in non-increasing order of w_j / p_j, ties broken by job id.

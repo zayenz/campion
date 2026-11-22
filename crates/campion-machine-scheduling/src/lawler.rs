@@ -25,8 +25,9 @@
 
 use std::cmp::Reverse;
 
+use crate::class::{ClassError, refuse_outside_class_allowing_precedences};
 use crate::model::{Instance, JobId, MachineId, Objective};
-use crate::sequence::{ClassError, Sequence, refuse_outside_class_allowing_precedences, run_in_order};
+use crate::sequence::{Sequence, run_in_order};
 
 /// Minimises the largest job cost max f_j(C_j) on one machine, where each job
 /// runs after its predecessors.

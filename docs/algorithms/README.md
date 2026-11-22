@@ -65,10 +65,14 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 ## Machine scheduling
 
+- [Graham's list scheduling](machine-list.md)
 - [Jackson's EDD rule](machine-edd.md)
 - [Lawler's algorithm](machine-lawler.md)
 - [Lawler and Moore's dynamic program](machine-lawler-moore.md)
+- [The longest processing time rule](machine-lpt.md)
+- [McNaughton's wrap-around rule](machine-mcnaughton.md)
 - [Moore and Hodgson's algorithm](machine-moore-hodgson.md)
+- [The shortest processing time rule](machine-spt.md)
 - [Smith's rule](machine-smith.md)
 
 ## Stable matching

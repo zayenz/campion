@@ -1,10 +1,7 @@
-//! What the single-machine sequencing rules share: the class of instances they
-//! accept and the schedule that runs a job order back to back.
+//! What the single-machine sequencing rules share: the schedule that runs a
+//! job order back to back, and the job orders it runs.
 
-use std::error::Error;
-use std::fmt::{self, Display, Formatter};
-
-use crate::model::{Instance, JobId, MachineId, Machines, Objective, Piece, Schedule};
+use crate::model::{Instance, JobId, MachineId, Piece, Schedule};
 
 /// A schedule on one machine that runs the jobs back to back from time 0.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,76 +12,6 @@ pub struct Sequence {
     pub schedule: Schedule,
     /// The objective value of the schedule.
     pub value: i64,
-}
-
-/// The reason a sequencing rule refused an instance outside the α|β|γ class it
-/// solves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClassError {
-    /// The machine environment is not [`Machines::Single`].
-    MachineEnvironment,
-    /// Some job has a release date after 0.
-    ReleaseDates,
-    /// The instance has precedences.
-    Precedences,
-    /// The rule minimises `required`, not the instance's objective `found`.
-    Objective { required: Objective, found: Objective },
-}
-
-impl Display for ClassError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MachineEnvironment => write!(formatter, "the rule needs a single machine"),
-            Self::ReleaseDates => write!(formatter, "the rule does not allow release dates"),
-            Self::Precedences => write!(formatter, "the rule does not allow precedences"),
-            Self::Objective { required, found } => {
-                write!(formatter, "the rule minimises {required:?}, not {found:?}")
-            }
-        }
-    }
-}
-
-impl Error for ClassError {}
-
-/// Refuses an instance that is not on a single machine without release dates
-/// and precedences, minimising `objective`. Preemption is allowed, since
-/// without release dates it improves no regular objective on one machine.
-pub(crate) fn refuse_outside_class(instance: &Instance, objective: Objective) -> Result<(), ClassError> {
-    refuse_unless_one_machine_without_release_dates(instance)?;
-    if instance.has_precedences() {
-        return Err(ClassError::Precedences);
-    }
-    refuse_other_objective(instance, objective)
-}
-
-/// Refuses an instance as [`refuse_outside_class`] does, but allows
-/// precedences.
-pub(crate) fn refuse_outside_class_allowing_precedences(
-    instance: &Instance,
-    objective: Objective,
-) -> Result<(), ClassError> {
-    refuse_unless_one_machine_without_release_dates(instance)?;
-    refuse_other_objective(instance, objective)
-}
-
-fn refuse_unless_one_machine_without_release_dates(instance: &Instance) -> Result<(), ClassError> {
-    if *instance.machines() != Machines::Single {
-        return Err(ClassError::MachineEnvironment);
-    }
-    if instance.has_release_dates() {
-        return Err(ClassError::ReleaseDates);
-    }
-    Ok(())
-}
-
-fn refuse_other_objective(instance: &Instance, objective: Objective) -> Result<(), ClassError> {
-    if instance.objective() != objective {
-        return Err(ClassError::Objective {
-            required: objective,
-            found: instance.objective(),
-        });
-    }
-    Ok(())
 }
 
 /// Returns the jobs in non-decreasing order of due date, ties broken by job

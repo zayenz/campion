@@ -17,8 +17,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use crate::class::{ClassError, refuse_outside_class};
 use crate::model::{Instance, Objective};
-use crate::sequence::{ClassError, Sequence, due_date_order, refuse_outside_class, run_in_order};
+use crate::sequence::{Sequence, due_date_order, run_in_order};
 
 /// Minimises the maximum lateness max (C_j − d_j) on one machine by running
 /// the jobs in non-decreasing order of due date, ties broken by job id. The

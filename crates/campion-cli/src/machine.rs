@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_machine_scheduling::runner::{BruteForce, Edd, Lawler, LawlerMoore, MooreHodgson, Smith};
+use campion_machine_scheduling::runner::{
+    BruteForce, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt,
+};
 use clap::{Args, Subcommand, ValueEnum};
 
 use crate::{EXIT_CODES, solve};
@@ -25,6 +27,10 @@ pub(crate) fn run(command: Command) -> ExitCode {
             MachineAlgorithm::MooreHodgson => solve(&MooreHodgson, &args.instance, args.json),
             MachineAlgorithm::LawlerMoore => solve(&LawlerMoore, &args.instance, args.json),
             MachineAlgorithm::Lawler => solve(&Lawler, &args.instance, args.json),
+            MachineAlgorithm::Mcnaughton => solve(&McNaughton, &args.instance, args.json),
+            MachineAlgorithm::List => solve(&List, &args.instance, args.json),
+            MachineAlgorithm::Lpt => solve(&Lpt, &args.instance, args.json),
+            MachineAlgorithm::Spt => solve(&Spt, &args.instance, args.json),
             MachineAlgorithm::BruteForce => solve(&BruteForce, &args.instance, args.json),
         },
     }
@@ -38,7 +44,10 @@ pub(crate) struct MachineSolveArgs {
     /// The algorithm to run. Smith's rule solves 1||sum wjCj, the EDD rule 1||Lmax,
     /// Moore-Hodgson 1||sum Uj, the Lawler-Moore dynamic program 1||sum wjUj and Lawler's
     /// algorithm 1|prec|fmax. The dynamic program refuses an instance whose table would
-    /// have more than 2^26 cells.
+    /// have more than 2^26 cells. McNaughton's rule solves P|pmtn|Cmax, printing each piece
+    /// as job:start-end@machine, and SPT solves P||sum Cj. List scheduling and LPT
+    /// approximate P||Cmax within 2 - 1/m and 4/3 - 1/(3m) and report a feasible schedule
+    /// with a lower bound.
     /// Brute force tries every job order and machine assignment of a non-preemptive
     /// instance of any class, so it takes small instances only
     #[arg(long, value_enum)]
@@ -56,5 +65,9 @@ enum MachineAlgorithm {
     MooreHodgson,
     LawlerMoore,
     Lawler,
+    Mcnaughton,
+    List,
+    Lpt,
+    Spt,
     BruteForce,
 }

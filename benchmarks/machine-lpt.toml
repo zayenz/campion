@@ -1,0 +1,57 @@
+# Generated instances of P||Cmax for the longest processing time rule.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_machine_scheduling::generators::generate the instances: jobs on identical
+# machines with processing times from 0 to max_processing_time, without release dates,
+# due dates, weights or precedences.
+#
+# The recorded cost is the makespan, and the certificate each job's placement. The rule is
+# a heuristic: it reports its schedule as feasible with the lower bound
+# max(pmax, ceil(sum p / m)). Each known value is the better makespan of list scheduling and
+# LPT, recorded as an optimum where it meets that bound and as a best bound otherwise.
+# The manifest test checks each schedule with the instance's checker, and the crate's tests
+# check the guarantee against the brute-force oracle on small instances.
+#
+# Each sha256 pins generate and the output of the native machine-scheduling writer. A
+# change to either must update this file in the same commit, and earlier results are then
+# not comparable. The recorded run belongs to the task that promotes machine scheduling.
+
+solver = "machine.lpt"
+time_limit_seconds = 60
+
+[[instance]]
+name = "identical-cmax-100-5-1.machine"
+sha256 = "38070c4a33eed04d6931f6c68d2ffcf12b4dcf95f5113d84f96d0944107848ba"
+known = { best_bound = "994" }
+
+[instance.source.identical_machines]
+seed = 1
+jobs = 100
+machines = 5
+objective = "cmax"
+max_processing_time = 100
+
+[[instance]]
+name = "identical-cmax-1000-20-1.machine"
+sha256 = "e942b1d8eb7a2c29666c23ed4968eb4c28a82d942ce8c383e51631c91e7de6b5"
+known = { optimum = "2552" }
+
+[instance.source.identical_machines]
+seed = 1
+jobs = 1000
+machines = 20
+objective = "cmax"
+max_processing_time = 100
+
+[[instance]]
+name = "identical-cmax-10000-100-1.machine"
+sha256 = "98abe0ad239b574e979d9909a088b22bac294eeeacb5250ee3bf9b9c10b7729e"
+known = { optimum = "5022" }
+
+[instance.source.identical_machines]
+seed = 1
+jobs = 10000
+machines = 100
+objective = "cmax"
+max_processing_time = 100

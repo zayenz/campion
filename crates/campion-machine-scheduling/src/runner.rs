@@ -25,12 +25,17 @@
 //! tries as a node. A preemptive instance, and one with too many schedules to
 //! enumerate, are errors, which the runner reports as failed solves.
 //!
-//! [`Smith`], [`Edd`], [`MooreHodgson`], [`LawlerMoore`] and [`Lawler`] ignore
-//! [`Limits`], visit no nodes and always prove their schedule optimal. An
-//! instance outside a rule's class is a [`ClassError`](crate::ClassError),
-//! and one whose table is too large for [`LawlerMoore`] a
-//! [`LawlerMooreError`](lawler_moore::LawlerMooreError). The runner reports
-//! either as a failed solve.
+//! The rules ignore [`Limits`] and visit no nodes. [`Smith`], [`Edd`],
+//! [`MooreHodgson`], [`LawlerMoore`], [`Lawler`], [`McNaughton`] and [`Spt`]
+//! always prove their schedule optimal. The heuristics [`List`] and [`Lpt`]
+//! report their schedule as feasible, with the lower bound
+//! max(p_max, ⌈Σp / m⌉). An instance outside a rule's class is a
+//! [`ClassError`], and one whose table is too large for
+//! [`LawlerMoore`] a [`LawlerMooreError`](lawler_moore::LawlerMooreError). The
+//! runner reports either as a failed solve.
+//!
+//! [`McNaughton`] preempts, so its certificate is one [`Stretch`] per piece,
+//! ordered by job, then start, in place of the placements.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -41,7 +46,10 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::formats::machine;
-use crate::{Instance, Schedule, Sequence, brute_force, edd, lawler, lawler_moore, moore_hodgson, smith};
+use crate::{
+    Approximation, ClassError, Instance, Schedule, Sequence, brute_force, edd, lawler, lawler_moore, list, lpt,
+    mcnaughton, moore_hodgson, smith, spt,
+};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -52,6 +60,10 @@ pub const SOLVER_IDS: &[&str] = &[
     "machine.moore_hodgson",
     "machine.lawler_moore",
     "machine.lawler",
+    "machine.mcnaughton",
+    "machine.list",
+    "machine.lpt",
+    "machine.spt",
 ];
 
 /// Runs [`brute_force::solve`] on native machine-scheduling files.
@@ -214,6 +226,114 @@ impl Adapter for Lawler {
     }
 }
 
+/// Runs [`mcnaughton::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct McNaughton;
+
+impl Adapter for McNaughton {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Stretch>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.mcnaughton")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Stretch>>, FamilyError> {
+        Ok(timed_report(mcnaughton::solve, instance, |result| {
+            optimal(stretches(&result.schedule), result.value)
+        })?)
+    }
+}
+
+/// Runs [`list::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct List;
+
+impl Adapter for List {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.list")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        Ok(approximate_report(list::solve, instance)?)
+    }
+}
+
+/// Runs [`lpt::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Lpt;
+
+impl Adapter for Lpt {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.lpt")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        Ok(approximate_report(lpt::solve, instance)?)
+    }
+}
+
+/// Runs [`spt::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Spt;
+
+impl Adapter for Spt {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.spt")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
+        Ok(timed_report(spt::solve, instance, |result| {
+            optimal(placements(&result.schedule), result.value)
+        })?)
+    }
+}
+
 /// Where and when a job of a non-preemptive schedule runs, in a run record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Placement {
@@ -227,6 +347,25 @@ pub struct Placement {
 impl Display for Placement {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}@{}", self.start, self.machine)
+    }
+}
+
+/// A stretch of time in which a machine works on a job of a preemptive
+/// schedule, in a run record: the half-open interval [start, end).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Stretch {
+    /// The job, counting from zero.
+    pub job: usize,
+    /// The machine, counting from zero.
+    pub machine: usize,
+    pub start: i64,
+    pub end: i64,
+}
+
+/// Shows the stretch as `job:start-end@machine`, for example `1:3-4@0`.
+impl Display for Stretch {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}:{}-{}@{}", self.job, self.start, self.end, self.machine)
     }
 }
 
@@ -244,16 +383,44 @@ fn optimal_report<E>(
     rule: fn(&Instance) -> Result<Sequence, E>,
     instance: &Instance,
 ) -> Result<Report<i64, Vec<Placement>>, E> {
+    timed_report(rule, instance, |sequence| {
+        optimal(placements(&sequence.schedule), sequence.value)
+    })
+}
+
+/// Runs a heuristic and times it. Its schedule is feasible, with its lower
+/// bound.
+fn approximate_report(
+    rule: fn(&Instance) -> Result<Approximation, ClassError>,
+    instance: &Instance,
+) -> Result<Report<i64, Vec<Placement>>, ClassError> {
+    timed_report(rule, instance, |approximation| Outcome::Feasible {
+        solution: Solution::new(placements(&approximation.schedule), approximation.value).expect("the cost is finite"),
+        lower_bound: Some(approximation.lower_bound),
+    })
+}
+
+/// Runs `rule`, times it, and turns its result into an outcome with
+/// `outcome`.
+fn timed_report<T, A, E>(
+    rule: fn(&Instance) -> Result<T, E>,
+    instance: &Instance,
+    outcome: impl FnOnce(T) -> Outcome<i64, A>,
+) -> Result<Report<i64, A>, E> {
     let start = Instant::now();
-    let sequence = rule(instance)?;
-    let solution = Solution::new(placements(&sequence.schedule), sequence.value).expect("the cost is finite");
+    let result = rule(instance)?;
     Ok(Report {
-        outcome: Outcome::Optimal(solution),
+        outcome: outcome(result),
         statistics: Statistics {
             nodes: 0,
             elapsed: start.elapsed(),
         },
     })
+}
+
+/// Returns the outcome that proves `assignment` of cost `value` optimal.
+fn optimal<A>(assignment: A, value: i64) -> Outcome<i64, A> {
+    Outcome::Optimal(Solution::new(assignment, value).expect("the cost is finite"))
 }
 
 /// Returns the placements of a schedule that has one piece per job, in job
@@ -264,6 +431,19 @@ fn placements(schedule: &Schedule) -> Vec<Placement> {
         .map(|piece| Placement {
             machine: piece.machine.index(),
             start: piece.start,
+        })
+        .collect()
+}
+
+/// Returns one stretch per piece of a schedule, in schedule order.
+fn stretches(schedule: &Schedule) -> Vec<Stretch> {
+    schedule
+        .iter()
+        .map(|piece| Stretch {
+            job: piece.job.index(),
+            machine: piece.machine.index(),
+            start: piece.start,
+            end: piece.end,
         })
         .collect()
 }

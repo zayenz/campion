@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 48
-- Ready: 10
+- Ready: 9
 - Blocked: 27
-- Done: 11
+- Done: 12
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@
 | [scheduling-018](tasks/018-add-smith-s-rule-and-edd-with-the-machine-command.md) | Add Smith's rule and EDD with the machine command | done | scheduling-017 |
 | [scheduling-019](tasks/019-minimise-late-jobs-with-moore-hodgson-and-the-lawler-moore-p.md) | Minimise late jobs with Moore-Hodgson and the Lawler-Moore program | done | scheduling-018 |
 | [scheduling-020](tasks/020-add-lawler-s-algorithm-for-1-prec-fmax.md) | Add Lawler's algorithm for 1\|prec\|fmax | done | scheduling-018 |
-| [scheduling-021](tasks/021-add-mcnaughton-list-scheduling-lpt-and-spt-for-identical-mac.md) | Add McNaughton, list scheduling, LPT and SPT for identical machines | ready | scheduling-018 |
+| [scheduling-021](tasks/021-add-mcnaughton-list-scheduling-lpt-and-spt-for-identical-mac.md) | Add McNaughton, list scheduling, LPT and SPT for identical machines | done | scheduling-018 |
 | [scheduling-022](tasks/022-solve-r-cj-as-an-assignment.md) | Solve R‖ΣCj as an assignment | ready | scheduling-018 |
 | [scheduling-023](tasks/023-add-fixed-intervals-with-activity-selection-and-weighted-int.md) | Add fixed intervals with activity selection and weighted interval scheduling | ready | scheduling-018 |
 | [scheduling-024](tasks/024-add-interval-partitioning-with-a-maximum-depth-witness.md) | Add interval partitioning with a maximum-depth witness | blocked | scheduling-023 |
