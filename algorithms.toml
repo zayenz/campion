@@ -78,6 +78,13 @@ maturity = "experimental"
 source = "Iterated conditional modes: Besag, On the statistical analysis of dirty pictures, 1986; min-conflicts descent: Minton, Johnston, Philips and Laird, Minimizing conflicts: a heuristic repair method for constraint satisfaction and scheduling problems, 1992; started from pbqp.rn_llvm, with gains compared violations first and restarts that perturb a breadth-first ball of the best assignment, written for Campion"
 
 [[algorithm]]
+id = "pbqp.ls_tabu"
+family = "pbqp"
+module = "campion_pbqp::local_search"
+maturity = "experimental"
+source = "Tabu search with TabuCol's move table, randomised tenure and aspiration: Galinier and Hao, Hybrid evolutionary algorithms for graph coloring, 1999; on the gain vectors of pbqp.ls_descent from pbqp.rn_llvm, with the tenure counting nodes that pay a cost in place of conflicting nodes and keeping the whole moved node tabu, written for Campion"
+
+[[algorithm]]
 id = "graph.kruskal"
 family = "graph"
 module = "campion_graph::spanning"

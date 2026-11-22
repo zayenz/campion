@@ -1,9 +1,12 @@
-//! Local search: descent with restarts on gain vectors (D10).
+//! Local search on gain vectors (D10): descent with restarts, and tabu search.
 //!
-//! [`solve`] improves the RN heuristic's solution by iterated conditional
+//! [`solve`] improves the RN heuristic's solution by the method that
+//! [`Config::method`] names. [`Method::Descent`] is iterated conditional
 //! modes (ICM, Besag 1986), the min-conflicts descent of Minton et al. (1992),
-//! with seeded restarts. It searches from RN's assignment, also when that has
-//! an infinite cost, which [`heuristic::solve`] does not report.
+//! with seeded restarts. [`Method::Tabu`] is the tabu search of TabuCol
+//! (Galinier and Hao 1999), with randomised tenure and aspiration. Both search
+//! from RN's assignment, also when that has an infinite cost, which
+//! [`heuristic::solve`] does not report.
 //!
 //! **Scores.** Every option a of every node i keeps a gain,
 //! c_i(a) + Σ_j C_ij(a, x_j) over the neighbours j and their current options
@@ -13,6 +16,10 @@
 //! without a big-M penalty. A move updates the gains of the moved node's
 //! neighbours in O(degree · d). On i64 the finite sums are exact i128 sums;
 //! on f64 they round, which can only change which move the search makes.
+//! The gains are the n × d move-delta table of tabu search: moving i from x_i
+//! to a changes the score by the gain of a less the gain of x_i.
+//!
+//! # Descent
 //!
 //! **Move rule.** A descent takes nodes from a first-in, first-out worklist:
 //! every node in id order for the first descent, and after a restart the
@@ -33,22 +40,53 @@
 //! cost other than its current one, drawn uniformly. At the largest k a
 //! restart draws every movable node anew.
 //!
-//! **Budget.** Each move of a descent and each change of a restart counts as
-//! one move. [`Limits::nodes`] caps the moves and [`Limits::time`] the
-//! wall-clock time; both are checked before every move, and the time at
-//! least every 1024 nodes that a descent takes from its worklist. With
-//! neither limit the solve stops after RN and one descent, since restarts
-//! have no end of their own. The solve also stops when the observer stops
-//! it, and when no node is movable after the first descent.
+//! # Tabu search
+//!
+//! **Move rule.** Each iteration makes one move. A node pays when the gain of
+//! its current option is not zero, and only a paying node moves, since moving
+//! any other node cannot lower the score. Among the moves of paying nodes to
+//! another option, an iteration makes the allowed move of least resulting
+//! score, also when that score is above the current one, with ties drawn
+//! uniformly. If no move is allowed, it makes the move of least resulting
+//! score, with ties drawn uniformly. The search ends when no paying node has
+//! a second option.
+//!
+//! **Tenure.** A node that moves may not move again for the next
+//! L + ⌊0.6 · F⌋ iterations, where L is drawn uniformly from 0 to 9 and F is
+//! the number of paying nodes before the move: TabuCol's tenure, with paying
+//! nodes in place of conflicting ones. TabuCol only keeps the node from its
+//! old option. On instances whose nodes have many options of equal gain, such
+//! as CELAR's, that lets a few nodes walk among equal options without end, so
+//! here the whole node is tabu.
+//!
+//! **Aspiration.** A tabu move is allowed when its resulting score is
+//! strictly below every score the search has reached.
+//!
+//! **Best assignment.** A turn is an iteration whose move does not lower the
+//! score, so the assignment before it is a local minimum of the search's
+//! path. At each turn and when the search stops, an assignment of lower score
+//! than the best one becomes the best.
+//!
+//! # Common rules
+//!
+//! **Budget.** Each move of a descent, each change of a restart and each
+//! iteration of tabu search counts as one move. [`Limits::nodes`] caps the
+//! moves and [`Limits::time`] the wall-clock time; both are checked before
+//! every move, and the time also at least every 1024 nodes that a descent
+//! takes from its worklist. With neither limit, descent stops after RN and
+//! one descent, since restarts have no end of their own, and tabu search
+//! stops at its first turn. The solve also stops when the observer stops it,
+//! when no node is movable after the first descent, and when tabu search
+//! ends.
 //!
 //! **Determinism.** The solve draws from one `SplitMix64` that
-//! [`Config::seed`] seeds (D18), so the same instance, seed and move limit
-//! give the same moves, solutions and outcome on every run. A time limit
-//! stops it at a point that depends on the machine. Only a strictly lower
-//! score replaces the best assignment that restarts return to. The
-//! incumbent, the solution the outcome reports, breaks ties by (cost,
-//! lexicographic assignment) as D18 requires: a descent that ends at the
-//! incumbent's cost with a lexicographically smaller assignment replaces
+//! [`Config::seed`] seeds (D18), so the same instance, configuration and move
+//! limit give the same moves, solutions and outcome on every run. A time
+//! limit stops it at a point that depends on the machine. Only a strictly
+//! lower score replaces the best assignment. The incumbent, the solution the
+//! outcome reports, breaks ties by (cost, lexicographic assignment) as D18
+//! requires: an assignment that a descent ends at or a turn of tabu search
+//! passes, at the incumbent's cost and lexicographically smaller, replaces
 //! it, without moving the best assignment or telling the observer.
 //!
 //! **Results.** Each best assignment of finite score gets its cost from the
@@ -56,16 +94,16 @@
 //! never from the gain sums, and the observer hears of it if that cost is
 //! below every cost reported before. The outcome is
 //! [`Outcome::Optimal`] when RN's reductions solve the instance, as for
-//! [`heuristic::solve`] but with the cost from the checker, or when a reported assignment chooses only entries
-//! of normalised cost zero, which no assignment beats; RN's
-//! [`Outcome::Infeasible`] stays infeasible. Otherwise it is
-//! [`Outcome::Feasible`] with the incumbent and no lower bound,
-//! or [`Outcome::Unknown`] if no assignment of finite cost was found.
+//! [`heuristic::solve`] but with the cost from the checker, or when a reported
+//! assignment chooses only entries of normalised cost zero, which no
+//! assignment beats; RN's [`Outcome::Infeasible`] stays infeasible. Otherwise
+//! it is [`Outcome::Feasible`] with the incumbent and no lower bound, or
+//! [`Outcome::Unknown`] if no assignment of finite cost was found.
 //!
 //! ```
 //! use campion_core::{Limits, Status};
 //! use campion_pbqp::Instance;
-//! use campion_pbqp::local_search::{self, Config};
+//! use campion_pbqp::local_search::{self, Config, Method};
 //!
 //! // Four nodes that pay 5 for each pair that agrees, with two options each.
 //! // The reductions leave the complete graph to RN.
@@ -78,10 +116,12 @@
 //! let instance = builder.build()?;
 //!
 //! let limits = Limits { nodes: Some(1000), ..Limits::default() };
-//! let report = local_search::solve(&instance, Config { seed: 7 }, limits);
-//! assert_eq!(report.outcome.status(), Status::Feasible);
-//! assert_eq!(report.outcome.solution().unwrap().cost(), 12);
-//! assert_eq!(local_search::ID, "pbqp.ls_descent");
+//! for method in [Method::Descent, Method::Tabu] {
+//!     let report = local_search::solve(&instance, Config { method, seed: 7 }, limits);
+//!     assert_eq!(report.outcome.status(), Status::Feasible);
+//!     assert_eq!(report.outcome.solution().unwrap().cost(), 12);
+//! }
+//! assert_eq!(Method::Tabu.id(), "pbqp.ls_tabu");
 //! # Ok::<(), campion_pbqp::BuildError>(())
 //! ```
 
@@ -98,23 +138,43 @@ use crate::model::{Assignment, Instance, NodeId};
 use crate::working::{AtFirst, Side, WorkingGraph};
 
 mod state;
+mod tabu;
 
 pub(crate) use state::GainCost;
 use state::{Score, State};
 
-/// The registry id of descent with restarts.
-pub const ID: &str = "pbqp.ls_descent";
+/// A local-search method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Method {
+    /// Descent with restarts, `pbqp.ls_descent`.
+    #[default]
+    Descent,
+    /// Tabu search, `pbqp.ls_tabu`.
+    Tabu,
+}
+
+impl Method {
+    /// Returns the method's registry id.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Descent => "pbqp.ls_descent",
+            Self::Tabu => "pbqp.ls_tabu",
+        }
+    }
+}
 
 /// The settings of [`solve`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Config {
-    /// Seeds the random draws of the restarts and of a random start.
+    /// The search method.
+    pub method: Method,
+    /// Seeds the random draws of the search and of a random start.
     pub seed: u64,
 }
 
-/// Improves the RN heuristic's solution of `instance` by descent with
-/// restarts under `config`, within `limits`; see the
-/// [module documentation](self) for the rules and the claims.
+/// Improves the RN heuristic's solution of `instance` by the local search
+/// that `config` names, within `limits`; see the [module documentation](self)
+/// for the rules and the claims.
 ///
 /// The statistics count the moves as search nodes.
 pub fn solve<C: ExactCost>(instance: &Instance<C>, config: Config, limits: Limits) -> Report<C, Assignment> {
@@ -134,19 +194,15 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     let outcome = match rn.outcome(instance) {
         // RN's own cost is not reported: the checker recomputes it, and an
         // assignment it rejects goes to the search like any other start.
-        Outcome::Optimal { solution, .. } => instance
-            .recompute_cost(solution.assignment())
-            .ok()
-            .and_then(|cost| Solution::new(solution.assignment().clone(), cost))
-            .map(|solution| {
-                if observer
-                    .on_solution(solution.cost(), solution.assignment())
-                    .is_continue()
-                {
-                    let _ = observer.on_bound(solution.cost());
-                }
-                Outcome::Optimal { solution, witness: () }
-            }),
+        Outcome::Optimal { solution, .. } => checked_solution(instance, solution.assignment()).map(|solution| {
+            if observer
+                .on_solution(solution.cost(), solution.assignment())
+                .is_continue()
+            {
+                let _ = observer.on_bound(solution.cost());
+            }
+            Outcome::Optimal { solution, witness: () }
+        }),
         Outcome::Infeasible => Some(Outcome::Infeasible),
         Outcome::Feasible { .. } | Outcome::Unknown { .. } => None,
     };
@@ -167,7 +223,10 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
         moves: 0,
         pops: 0,
     };
-    let (outcome, moves) = Search::new(&graph, initial, random, budget, observer).run();
+    let (outcome, moves) = match config.method {
+        Method::Descent => Descent::new(&graph, initial, random, budget, observer).run(),
+        Method::Tabu => tabu::Tabu::new(&graph, initial, random, budget, observer).run(),
+    };
     let statistics = Statistics {
         nodes: moves,
         elapsed: start.elapsed(),
@@ -184,16 +243,102 @@ enum Ending {
     Optimal,
 }
 
+/// The solution a search reports: the last one it told the observer of, or
+/// an assignment of the same cost from the checker that is lexicographically
+/// smaller, the incumbent tie-break of D18.
+struct Incumbent<C> {
+    solution: Option<Solution<C, Assignment>>,
+}
+
+impl<C: ExactCost> Incumbent<C> {
+    fn new() -> Self {
+        Self { solution: None }
+    }
+
+    /// Tells the observer of `assignment`, and makes it the incumbent, if the
+    /// checker gives it a cost below the incumbent's; at an equal cost it
+    /// only keeps the smaller assignment. Breaks with [`Ending::Optimal`] if
+    /// a reported assignment chooses only entries of normalised cost zero,
+    /// and with [`Ending::Stopped`] if the observer stops the solve.
+    fn offer<O: Observer<C> + ?Sized>(
+        &mut self,
+        graph: &WorkingGraph<'_, C>,
+        assignment: &Assignment,
+        observer: &mut O,
+    ) -> ControlFlow<Ending> {
+        let Some(solution) = checked_solution(graph.instance(), assignment) else {
+            return ControlFlow::Continue(());
+        };
+        if let Some(incumbent) = &self.solution {
+            if solution.cost() == incumbent.cost() {
+                if solution.assignment() < incumbent.assignment() {
+                    self.solution = Some(solution);
+                }
+                return ControlFlow::Continue(());
+            }
+            if incumbent.cost() < solution.cost() {
+                return ControlFlow::Continue(());
+            }
+        }
+        let cost = solution.cost();
+        let flow = observer.on_solution(cost, solution.assignment());
+        let is_optimal = has_zero_cost(graph, solution.assignment());
+        self.solution = Some(solution);
+        match (is_optimal, flow) {
+            (true, ControlFlow::Continue(())) => {
+                let _ = observer.on_bound(cost);
+                ControlFlow::Break(Ending::Optimal)
+            }
+            (true, ControlFlow::Break(())) => ControlFlow::Break(Ending::Optimal),
+            (false, ControlFlow::Break(())) => ControlFlow::Break(Ending::Stopped),
+            (false, ControlFlow::Continue(())) => ControlFlow::Continue(()),
+        }
+    }
+
+    /// Makes `assignment` the incumbent if it is lexicographically smaller
+    /// and the checker gives it the incumbent's cost. The observer is not
+    /// told, since the cost did not improve.
+    fn keep_smaller_tie(&mut self, graph: &WorkingGraph<'_, C>, assignment: &Assignment) {
+        let Some(incumbent) = &self.solution else {
+            return;
+        };
+        if assignment >= incumbent.assignment() {
+            return;
+        }
+        let tie = checked_solution(graph.instance(), assignment).filter(|tie| tie.cost() == incumbent.cost());
+        if tie.is_some() {
+            self.solution = tie;
+        }
+    }
+
+    /// Returns the outcome of a search that ended with `ending`.
+    fn into_outcome(self, ending: Ending) -> Outcome<C, Assignment> {
+        match (ending, self.solution) {
+            (Ending::Optimal, Some(solution)) => Outcome::Optimal { solution, witness: () },
+            (_, Some(solution)) => Outcome::Feasible { solution, bound: None },
+            (_, None) => Outcome::Unknown { bound: None },
+        }
+    }
+}
+
+/// Returns `assignment` with the cost that the checker gives it, or `None` if
+/// the checker rejects it.
+fn checked_solution<C: ExactCost>(instance: &Instance<C>, assignment: &Assignment) -> Option<Solution<C, Assignment>> {
+    instance
+        .recompute_cost(assignment)
+        .ok()
+        .and_then(|cost| Solution::new(assignment.clone(), cost))
+}
+
 /// The state of one descent-with-restarts search.
-struct Search<'g, 'o, C: ExactCost, O: ?Sized> {
+struct Descent<'g, 'o, C: ExactCost, O: ?Sized> {
     graph: &'g WorkingGraph<'g, C>,
     state: State<'g, C>,
     best: Assignment,
     best_score: Score<C::Sum>,
     /// The nodes moved since the state last equalled the best assignment.
     moved: Vec<NodeId>,
-    /// The last solution reported to the observer.
-    incumbent: Option<Solution<C, Assignment>>,
+    incumbent: Incumbent<C>,
     worklist: Worklist,
     restarts: Restarts,
     random: SplitMix64,
@@ -201,7 +346,7 @@ struct Search<'g, 'o, C: ExactCost, O: ?Sized> {
     observer: &'o mut O,
 }
 
-impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Search<'g, 'o, C, O> {
+impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
     fn new(
         graph: &'g WorkingGraph<'g, C>,
         initial: Assignment,
@@ -220,7 +365,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Search<'g, 'o, C, O> {
             best_score: state.score(),
             state,
             moved: Vec::new(),
-            incumbent: None,
+            incumbent: Incumbent::new(),
             worklist,
             restarts: Restarts::new(graph),
             random,
@@ -232,12 +377,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Search<'g, 'o, C, O> {
     /// Runs the search and returns its outcome and its moves.
     fn run(mut self) -> (Outcome<C, Assignment>, u64) {
         let ending = self.search();
-        let outcome = match (ending, self.incumbent) {
-            (Ending::Optimal, Some(solution)) => Outcome::Optimal { solution, witness: () },
-            (_, Some(solution)) => Outcome::Feasible { solution, bound: None },
-            (_, None) => Outcome::Unknown { bound: None },
-        };
-        (outcome, self.budget.moves)
+        (self.incumbent.into_outcome(ending), self.budget.moves)
     }
 
     /// Offers the start, then alternates descents and restarts until the
@@ -251,7 +391,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Search<'g, 'o, C, O> {
             if let ControlFlow::Break(ending) = self.consider_current() {
                 return ending;
             }
-            let can_restart = self.budget.allows_restarts() && self.restarts.has_movable();
+            let can_restart = self.budget.is_bounded() && self.restarts.has_movable();
             if descent.is_break() || !can_restart || self.restart().is_break() {
                 return Ending::Stopped;
             }
@@ -280,8 +420,8 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Search<'g, 'o, C, O> {
     /// Makes the current assignment the best one if its score is lower,
     /// offers it, and adjusts the restart strength. An assignment whose
     /// score may tie the best one can still become the incumbent (see
-    /// [`Self::keep_smaller_tie`]) but leaves the best and the restarts as
-    /// they are.
+    /// [`Incumbent::keep_smaller_tie`]) but leaves the best and the restarts
+    /// as they are.
     fn consider_current(&mut self) -> ControlFlow<Ending> {
         if self.state.score() < self.best_score {
             self.best.clone_from(self.state.assignment());
@@ -291,75 +431,19 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Search<'g, 'o, C, O> {
             self.offer_best()
         } else {
             if self.best_score.is_finite() && self.state.score().may_tie::<C>(&self.best_score) {
-                let tie = self.state.assignment().clone();
-                self.keep_smaller_tie(tie);
+                self.incumbent.keep_smaller_tie(self.graph, self.state.assignment());
             }
             self.restarts.strengthen();
             ControlFlow::Continue(())
         }
     }
 
-    /// Makes `assignment` the incumbent if the checker gives it the
-    /// incumbent's cost and it is lexicographically smaller, the incumbent
-    /// tie-break of D18. The observer is not told, since the cost did not
-    /// improve.
-    fn keep_smaller_tie(&mut self, assignment: Assignment) {
-        let Some(incumbent) = &self.incumbent else {
-            return;
-        };
-        if assignment >= *incumbent.assignment() {
-            return;
-        }
-        let tie = self
-            .graph
-            .instance()
-            .recompute_cost(&assignment)
-            .ok()
-            .filter(|cost| *cost == incumbent.cost())
-            .and_then(|cost| Solution::new(assignment, cost));
-        if let Some(tie) = tie {
-            self.incumbent = Some(tie);
-        }
-    }
-
-    /// Reports the best assignment to the observer if it has a finite score
-    /// and the checker gives it a cost below the incumbent's. Breaks with
-    /// [`Ending::Optimal`] if it chooses only entries of normalised cost
-    /// zero, and with [`Ending::Stopped`] if the observer stops the solve.
+    /// Offers the best assignment to the incumbent if it has a finite score.
     fn offer_best(&mut self) -> ControlFlow<Ending> {
         if !self.best_score.is_finite() {
             return ControlFlow::Continue(());
         }
-        let instance = self.graph.instance();
-        let checked = instance
-            .recompute_cost(&self.best)
-            .ok()
-            .and_then(|cost| Solution::new(self.best.clone(), cost));
-        let Some(solution) = checked else {
-            return ControlFlow::Continue(());
-        };
-        if let Some(incumbent) = &self.incumbent {
-            if incumbent.cost() == solution.cost() {
-                self.keep_smaller_tie(self.best.clone());
-                return ControlFlow::Continue(());
-            }
-            if incumbent.cost() < solution.cost() {
-                return ControlFlow::Continue(());
-            }
-        }
-        let cost = solution.cost();
-        let flow = self.observer.on_solution(cost, solution.assignment());
-        let is_optimal = has_zero_cost(self.graph, solution.assignment());
-        self.incumbent = Some(solution);
-        match (is_optimal, flow) {
-            (true, ControlFlow::Continue(())) => {
-                let _ = self.observer.on_bound(cost);
-                ControlFlow::Break(Ending::Optimal)
-            }
-            (true, ControlFlow::Break(())) => ControlFlow::Break(Ending::Optimal),
-            (false, ControlFlow::Break(())) => ControlFlow::Break(Ending::Stopped),
-            (false, ControlFlow::Continue(())) => ControlFlow::Continue(()),
-        }
+        self.incumbent.offer(self.graph, &self.best, self.observer)
     }
 
     /// Returns to the best assignment and moves a ball of movable nodes
@@ -417,8 +501,9 @@ impl Budget {
     /// How many worklist nodes may pass between two looks at the clock.
     const TIME_CHECK_INTERVAL: u64 = 1024;
 
-    /// Returns whether a limit is set, which restarts need to end.
-    fn allows_restarts(&self) -> bool {
+    /// Returns whether a limit is set, which restarts and tabu search need
+    /// to end.
+    fn is_bounded(&self) -> bool {
         self.limits.time.is_some() || self.limits.nodes.is_some()
     }
 
@@ -665,14 +750,14 @@ mod tests {
 
     fn observed_solve<C: ExactCost>(
         instance: &Instance<C>,
-        seed: u64,
+        config: Config,
         limits: Limits,
     ) -> (Report<C, Assignment>, Observed<C>) {
         let mut observed = Observed {
             solutions: Vec::new(),
             bounds: Vec::new(),
         };
-        let report = solve_observed(instance, Config { seed }, limits, &mut observed);
+        let report = solve_observed(instance, config, limits, &mut observed);
         (report, observed)
     }
 
@@ -693,9 +778,15 @@ mod tests {
         )
     }
 
-    /// Checks every claim of a solve with `seed` and a move limit against
+    /// Either method with any seed.
+    fn configs() -> impl Strategy<Value = Config> {
+        let method = prop_oneof![Just(Method::Descent), Just(Method::Tabu)];
+        (method, any::<u64>()).prop_map(|(method, seed)| Config { method, seed })
+    }
+
+    /// Checks every claim of a solve under `config` and a move limit against
     /// brute force, RN and the checker, and that a second run repeats it.
-    fn check_solve<C: ExactCost>(instance: &Instance<C>, seed: u64, move_limit: u64) -> Result<(), TestCaseError> {
+    fn check_solve<C: ExactCost>(instance: &Instance<C>, config: Config, move_limit: u64) -> Result<(), TestCaseError> {
         let optimum = proven_optimum(
             instance,
             &brute_force::solve(instance, Limits::default()).unwrap().outcome,
@@ -704,7 +795,7 @@ mod tests {
             nodes: Some(move_limit),
             ..Limits::default()
         };
-        let (report, observed) = observed_solve(instance, seed, limits);
+        let (report, observed) = observed_solve(instance, config, limits);
 
         for (cost, assignment) in &observed.solutions {
             let solution = Solution::new(assignment.clone(), *cost).unwrap();
@@ -740,12 +831,12 @@ mod tests {
             }
         }
 
-        let (again, observed_again) = observed_solve(instance, seed, limits);
+        let (again, observed_again) = observed_solve(instance, config, limits);
         prop_assert_eq!(&again.outcome, &report.outcome);
         prop_assert_eq!(again.statistics.nodes, report.statistics.nodes);
         prop_assert_eq!(observed_again, observed);
 
-        let unlimited = solve(instance, Config { seed }, Limits::default());
+        let unlimited = solve(instance, config, Limits::default());
         if let Some(solution) = unlimited.outcome.solution() {
             prop_assert!(instance.check(solution).is_ok());
         }
@@ -756,17 +847,17 @@ mod tests {
         #![proptest_config(property_config())]
 
         #[test]
-        fn claims_hold_and_repeat_on_i64(instance in generated(|draw| draw), seed in any::<u64>(), moves in 0..400_u64) {
-            check_solve(&instance, seed, moves)?;
+        fn claims_hold_and_repeat_on_i64(instance in generated(|draw| draw), config in configs(), moves in 0..400_u64) {
+            check_solve(&instance, config, moves)?;
         }
 
         #[test]
         fn claims_hold_and_repeat_on_dyadic_f64(
             instance in generated(|draw| draw as f64 / 8.0),
-            seed in any::<u64>(),
+            config in configs(),
             moves in 0..400_u64,
         ) {
-            check_solve(&instance, seed, moves)?;
+            check_solve(&instance, config, moves)?;
         }
     }
 
@@ -786,7 +877,7 @@ mod tests {
             nodes: Some(4),
             ..Limits::default()
         };
-        let (report, observed) = observed_solve(&instance, 0, limits);
+        let (report, observed) = observed_solve(&instance, Config::default(), limits);
 
         let rn = heuristic::solve(&instance, heuristic::Config::RN_LLVM).outcome;
         assert_eq!(rn.solution().unwrap().assignment(), &vec![1, 1, 0, 0]);
@@ -812,7 +903,7 @@ mod tests {
             nodes: Some(4),
             ..Limits::default()
         };
-        let solution = solve(&instance, Config { seed: 0 }, limits)
+        let solution = solve(&instance, Config::default(), limits)
             .outcome
             .solution()
             .cloned()
@@ -822,7 +913,7 @@ mod tests {
     }
 
     #[test]
-    fn a_seed_and_move_limit_repeat_a_run_with_restarts() {
+    fn a_seed_and_move_limit_repeat_a_long_run() {
         let parameters = Uniform {
             nodes: 50,
             max_options: 4,
@@ -835,17 +926,20 @@ mod tests {
             nodes: Some(20_000),
             ..Limits::default()
         };
-        let (report, observed) = observed_solve(&instance, 11, limits);
-        // One descent over 50 nodes moves far fewer than 20 000 times, so
-        // the run restarted until the limit, and restarts improved on the
-        // first descent.
-        assert_eq!(report.statistics.nodes, 20_000);
-        assert!(observed.solutions.len() > 2);
+        for method in [Method::Descent, Method::Tabu] {
+            let config = Config { method, seed: 11 };
+            let (report, observed) = observed_solve(&instance, config, limits);
+            // One descent over 50 nodes moves far fewer than 20 000 times, so
+            // descent restarted and tabu search went on past local minima
+            // until the limit, and both improved on the first local minimum.
+            assert_eq!(report.statistics.nodes, 20_000);
+            assert!(observed.solutions.len() > 2);
 
-        let (again, observed_again) = observed_solve(&instance, 11, limits);
-        assert_eq!(again.outcome, report.outcome);
-        assert_eq!(again.statistics.nodes, report.statistics.nodes);
-        assert_eq!(observed_again, observed);
+            let (again, observed_again) = observed_solve(&instance, config, limits);
+            assert_eq!(again.outcome, report.outcome);
+            assert_eq!(again.statistics.nodes, report.statistics.nodes);
+            assert_eq!(observed_again, observed);
+        }
     }
 
     #[test]
@@ -864,8 +958,10 @@ mod tests {
             nodes: Some(1000),
             ..Limits::default()
         };
-        let (report, observed) = observed_solve(&instance, 0, limits);
-        assert_eq!(report.outcome.status(), campion_core::Status::Optimal);
-        assert_eq!(observed.bounds, vec![0]);
+        for method in [Method::Descent, Method::Tabu] {
+            let (report, observed) = observed_solve(&instance, Config { method, seed: 0 }, limits);
+            assert_eq!(report.outcome.status(), campion_core::Status::Optimal);
+            assert_eq!(observed.bounds, vec![0]);
+        }
     }
 }

@@ -37,7 +37,7 @@
 //! by depth-first branch and bound, seeded by the heuristic, and attaches a
 //! checkable certificate of its root lower bound to i64 results.
 //! [`local_search::solve`] improves the heuristic's solution by descent with
-//! seeded restarts until a move or time limit. The `generators` feature adds
+//! seeded restarts or by tabu search, until a move or time limit. The `generators` feature adds
 //! seeded instance generators.
 //!
 //! The default `formats` feature adds [`formats::pbqp`], which reads and writes

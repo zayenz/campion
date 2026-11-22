@@ -147,7 +147,13 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter, &manifest, &cache, out),
         "pbqp.dhbfs_wdeg_edac" => run_entries(dhbfs_adapter, &manifest, &cache, out),
         "pbqp.portfolio" => run_entries(portfolio_adapter, &manifest, &cache, out),
-        "pbqp.ls_descent" => run_entries(ls_descent_adapter, &manifest, &cache, out),
+        "pbqp.ls_descent" => run_entries(
+            |options| ls_adapter(options, LocalSearch::descent),
+            &manifest,
+            &cache,
+            out,
+        ),
+        "pbqp.ls_tabu" => run_entries(|options| ls_adapter(options, LocalSearch::tabu), &manifest, &cache, out),
         "graph.kruskal" => run_fixed(Kruskal, &manifest, &cache, out),
         "graph.filter_kruskal" => run_fixed(FilterKruskal, &manifest, &cache, out),
         "graph.prim" => run_fixed(Prim, &manifest, &cache, out),
@@ -331,18 +337,19 @@ fn portfolio_adapter(options: &Options) -> Result<Portfolio<i64>, String> {
     Ok(Portfolio::new(portfolio, parsed.threads))
 }
 
-/// Builds the `pbqp.ls_descent` adapter of an entry from its options: an
-/// optional `seed`, by default that of [`local_search::Config::default`].
-fn ls_descent_adapter(options: &Options) -> Result<LocalSearch<i64>, String> {
+/// Builds the `pbqp.ls_descent` or `pbqp.ls_tabu` adapter of an entry, as
+/// `method` makes it from a seed, from the entry's options: an optional
+/// `seed`, by default that of [`local_search::Config::default`].
+fn ls_adapter(options: &Options, method: fn(u64) -> LocalSearch<i64>) -> Result<LocalSearch<i64>, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct DescentOptions {
+    struct LocalSearchOptions {
         seed: Option<u64>,
     }
 
-    let parsed: DescentOptions = options.parse()?;
+    let parsed: LocalSearchOptions = options.parse()?;
     let seed = parsed.seed.unwrap_or(local_search::Config::default().seed);
-    Ok(LocalSearch::descent(seed))
+    Ok(method(seed))
 }
 
 /// Builds the `clustering.lloyd` adapter of an entry from its options, as

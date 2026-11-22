@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 131
-- Ready: 21
+- Ready: 20
 - Blocked: 24
-- Done: 86
+- Done: 87
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -80,7 +80,7 @@
 | [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | done | — |
 | [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | done | graph-044 (graph: done) |
 | [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | done | pbqp-069 |
-| [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | ready | pbqp-071 |
+| [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | done | pbqp-071 |
 | [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | done | pbqp-053 |
 | [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | ready | pbqp-070, pbqp-073, pbqp-071 |
 | [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | ready | pbqp-069 |

@@ -78,6 +78,14 @@ impl<S: Copy + Add<Output = S> + Sub<Output = S>> Score<S> {
         self.infinite == 0
     }
 
+    /// Returns whether the sum has no ∞ term and a finite sum of zero.
+    pub(crate) fn is_zero<C: GainCost<Sum = S>>(&self) -> bool
+    where
+        S: PartialEq,
+    {
+        self.infinite == 0 && self.finite == C::ZERO_SUM
+    }
+
     /// Returns whether `self` and `other` have the same ∞ count and finite
     /// sums that [`GainCost::sums_may_tie`] lets through.
     pub(crate) fn may_tie<C: GainCost<Sum = S>>(&self, other: &Self) -> bool {
@@ -199,12 +207,18 @@ impl<'g, C: GainCost> State<'g, C> {
         &self.assignment
     }
 
+    /// Returns the score that moving `node` alone to `option` would give, in
+    /// O(1).
+    pub(crate) fn score_after(&self, node: NodeId, option: usize) -> Score<C::Sum> {
+        let gains = self.gains(node);
+        self.score.exchange(gains[option], gains[self.assignment[node.index()]])
+    }
+
     /// Moves `node` to `option` and updates the score and the gains of its
     /// neighbours, in O(degree · d).
     pub(crate) fn move_to(&mut self, node: NodeId, option: usize) {
         let from = self.assignment[node.index()];
-        let gains = self.gains(node);
-        self.score = self.score.exchange(gains[option], gains[from]);
+        self.score = self.score_after(node, option);
         self.assignment[node.index()] = option;
         let graph = self.graph;
         for &entry in graph.adjacent(node) {

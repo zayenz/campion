@@ -1,0 +1,64 @@
+# The eight public instances of the gap study in .zdev/pbqp/background/toulbar2-gap.md,
+# for local search, tabu search from the RN solution, pbqp.ls_tabu.
+#
+# The instances, URLs, checksums, known optima and time limit are those of
+# pbqp-gap.toml. Keep it in step with pbqp-gap.toml. The entries give no options,
+# so every run uses seed 0, which the run record names. Local search proves no
+# optimum except when RN's reductions solve an instance or it finds an assignment
+# of normalised cost zero, so it runs to the limit on the rest, and a worse
+# solution than a known optimum is not a contradiction. Compare it with
+# pbqp.ls_descent, pbqp-gap-ls-descent.toml, by primal integral and time to
+# best-known in benchmarks/pbqp_primal.py:
+#
+#   just bench benchmarks/pbqp-gap-ls-tabu.toml
+
+solver = "pbqp.ls_tabu"
+time_limit_seconds = 60
+
+[[instance]]
+name = "CELAR6-SUB0.wcsp"
+sha256 = "ac7e295bc2a917e73de3727a96ffb642c05b4e256acebd330bae75605a613dd7"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR6-SUB0.wcsp" }
+known = { optimum = "159" }
+
+[[instance]]
+name = "CELAR7-SUB0.wcsp"
+sha256 = "f95940d8274cdb8ed6542b8572a483ddef3b8f5e4e6cba9582a670788a2d94f0"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR7-SUB0.wcsp" }
+known = { optimum = "10310" }
+
+[[instance]]
+name = "warehouse.wcsp"
+sha256 = "4d821b95c20538ca416b7701fb4fa74117af8da69e7e5eea9b4cd163dca6ecd4"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/warehouse.wcsp" }
+known = { optimum = "328" }
+
+[[instance]]
+name = "smallLibfirmGraph.json"
+sha256 = "a32ef387cfd35dcc896cbbbbff39b8be89c1043f664611a3fdf08bb6fa0157f3"
+source = { url = "https://raw.githubusercontent.com/Maxopoly/pbqp-papa/b50d87a070d89dedf8f1cd544c0dd1a711a810d5/test/testData/smallLibfirmGraph.json" }
+known = { optimum = "0" }
+
+[[instance]]
+name = "problematic.json"
+sha256 = "e1dc6625be37408f097092e4717e6af33b12b37fe14f10d1a9420c4701a63f0b"
+source = { url = "https://raw.githubusercontent.com/Maxopoly/pbqp-papa/b50d87a070d89dedf8f1cd544c0dd1a711a810d5/test/testData/problematic.json" }
+known = { optimum = "0" }
+
+[[instance]]
+name = "CELAR6-SUB1.wcsp"
+sha256 = "724ea6ad5061a31b2be883744e1b76b49cd6f0f8ba9605a78122bc24aee335d3"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/cover/CELAR6-SUB1.wcsp" }
+known = { optimum = "2669" }
+
+[[instance]]
+name = "cap131.wcsp"
+sha256 = "def7a3ed6806b37db66566f27a9c4ca87c238b3d7e0732b4db22258b4f156fa1"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/cap131.wcsp" }
+known = { optimum = "7934385" }
+
+[[instance]]
+name = "example.wcsp"
+sha256 = "f97d78b32c2d7c630cf32dca9324dd1de950decaae072f9d2bf4005a147e0772"
+source = { url = "https://raw.githubusercontent.com/toulbar2/toulbar2/e411fc67a811cc82bd5253c058a5da2b672f194b/validation/default/example.wcsp" }
+known = { optimum = "27" }

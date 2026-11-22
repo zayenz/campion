@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-072"
 key = "tabu"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,10 +26,18 @@ D10 and [primal-and-proofs.md](../background/primal-and-proofs.md) Q4 and the Re
 
 ## Done when
 
-- [ ] `pbqp.ls_tabu` runs, and its documentation states tenure, aspiration and budget.
-- [ ] Every reported solution passes the checker, repeated runs with one seed give identical results, and manifests run it on the gap, mid-sized and compiler manifests with the task result comparing primal integral and time to best-known against `pbqp.ls_descent`.
+- [x] `pbqp.ls_tabu` runs, and its documentation states tenure, aspiration and budget.
+- [x] Every reported solution passes the checker, repeated runs with one seed give identical results, and manifests run it on the gap, mid-sized and compiler manifests with the task result comparing primal integral and time to best-known against `pbqp.ls_descent`.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Added TabuCol-style tabu search on descent's gain vectors as pbqp.ls_tabu (experimental), with node tabu, randomised tenure and aspiration. Measured under load, it is worse than pbqp.ls_descent on gap, mid and compiler by primal integral and time to best-known.
+
+Validation:
+
+- just check passed (exit 0); local_search tests, clippy, registry test pass; 114 stored solutions pass the checker; same-seed runs identical; codex verifier PASS; zdev check ok; git diff --check clean.

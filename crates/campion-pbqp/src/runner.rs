@@ -71,7 +71,8 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.dfs_bab_max_degree_edac_luby",
     "pbqp.hbfs_edac",
     "pbqp.hbfs_max_degree_edac",
-    local_search::ID,
+    local_search::Method::Descent.id(),
+    local_search::Method::Tabu.id(),
 ];
 
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
@@ -296,9 +297,10 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
     }
 }
 
-/// Runs [`local_search::solve`] with cost type `C` and one seed, as
-/// `pbqp.ls_descent`, on the formats that [`BruteForce`] reads. A run passes
-/// its limits to the search, and the record names the seed.
+/// Runs [`local_search::solve`] with cost type `C`, one method and one seed,
+/// as `pbqp.ls_descent` or `pbqp.ls_tabu`, on the formats that [`BruteForce`]
+/// reads. A run passes its limits to the search, and the record names the
+/// seed.
 #[derive(Debug, Clone, Copy)]
 pub struct LocalSearch<C> {
     config: local_search::Config,
@@ -306,10 +308,19 @@ pub struct LocalSearch<C> {
 }
 
 impl<C> LocalSearch<C> {
-    /// Descent with restarts seeded by `seed`.
+    /// Descent with restarts seeded by `seed`, `pbqp.ls_descent`.
     pub fn descent(seed: u64) -> Self {
+        Self::with(local_search::Method::Descent, seed)
+    }
+
+    /// Tabu search seeded by `seed`, `pbqp.ls_tabu`.
+    pub fn tabu(seed: u64) -> Self {
+        Self::with(local_search::Method::Tabu, seed)
+    }
+
+    fn with(method: local_search::Method, seed: u64) -> Self {
         Self {
-            config: local_search::Config { seed },
+            config: local_search::Config { method, seed },
             cost: PhantomData,
         }
     }
@@ -327,7 +338,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for LocalSearch<C> {
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
-            id: local_search::ID.to_owned(),
+            id: self.config.method.id().to_owned(),
             configuration: BTreeMap::new(),
             seed: Some(self.config.seed),
         }

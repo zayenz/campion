@@ -600,6 +600,59 @@ API. Only if profiling shows setup dominating, add sub-instance extraction (a
 small instance sharing interned matrix handles, with overlaid unaries and an
 id map). No general "graph view" trait up front. *Inference.*
 
+## Measured tabu search against descent (pbqp-072)
+
+`pbqp.ls_tabu` runs tabu search on the gain vectors of `pbqp.ls_descent`,
+from the same RN start. Each iteration makes the allowed move of least
+resulting score among the moves of paying nodes, those whose current option
+has a gain other than zero, with ties drawn from the seeded generator. A moved
+node may not move again for L + ⌊0.6 · F⌋ iterations, with L uniform in 0–9
+and F the number of paying nodes (TabuCol's tenure), and a tabu move is
+allowed when it reaches a score below every score reached (aspiration).
+TabuCol makes only the node's old option tabu. With that rule, a trial at a
+fixed move count on CELAR6-SUB0 stalled at 307 against the optimum 159: a few
+nodes walked among options of equal gain without end. Making the whole node
+tabu reached 159, and it also did better on cap131 and
+sqlite3GenerateConstraintChecks. λ of 0.3 and 0.6, and L up to 9 or 19, gave
+no consistent order on one seed, so TabuCol's values stay.
+
+Method: a throwaway snapshot commit of the pbqp-072 working tree (3fc0474,
+over 2d714b1) in a detached worktree, built with the default release profile,
+ran `benchmarks/pbqp-{gap,mid,compiler}-ls-tabu.toml` and the matching
+`-ls-descent` manifests one run at a time, with tabu and descent back to back
+on each track. Seed 0, 60 s limit, Apple M1 Max, wall time only. The figures
+come from `benchmarks/pbqp_primal.py`: the mean primal integral over the
+limit, and the mean time to best-known, where a run that never reaches it
+counts as 120 s. Every figure is **measured under load**. The one-minute load
+was 112.5 → 107.7 (tabu) and 107.7 → 103.5 (descent) on gap, 103.5 → 30.9 and
+30.9 → 58.6 on mid, and 58.6 → 379.2 and 379.2 → 220.0 on compiler. The
+checker accepted all 106 final solutions, and two runs of the gap manifest at
+200 000 moves gave identical solutions, move counts and traces.
+
+| Track | Configuration | Primal integral | Time to best-known (s) | Best-known reached |
+|---|---|---:|---:|---:|
+| gap (8) | `pbqp.ls_tabu` | 4.067 | 30.04 | 6/8 |
+| gap (8) | `pbqp.ls_descent` | 0.104 | 15.00 | 7/8 |
+| mid (15 with a reference) | `pbqp.ls_tabu` | 0.0589 | 11.32 | 14/15 |
+| mid (15 with a reference) | `pbqp.ls_descent` | 0.0083 | 0.31 | 15/15 |
+| compiler (30) | `pbqp.ls_tabu` | 0.647 | 4.55 | 29/30 |
+| compiler (30) | `pbqp.ls_descent` | 0.270 | 0.76 | 30/30 |
+
+Tabu search ends with a lower cost than descent on no instance and a higher
+one on five: CELAR7-SUB0 (20306 against the optimum 10310, which accounts for
+most of the gap figure), cap131 (8344484 against 8037454; the optimum is
+7934385), regalloc-30-1 (−741 against −749), BZ2_compressBlock.2 (27 against
+26) and sqlite3GenerateConstraintChecks (1025.525460 against 1009.202750; both
+are below the manifest's best_bound 1060.46903). It reaches the best-known
+first on 2 gap, 10 mid and 14 compiler instances, and descent on 5, 5 and 16.
+Most of those wins are on grid and regalloc instances and are worth
+milliseconds. Tabu's late runs weigh more: isel-64-2 took 48.2 s against
+descent's 0.0004 s, and sqlite3VdbeExec 11.0 s against 4.7 s. Descent with
+restarts is the better standalone method on all three tracks. Tabu search
+has no restarts and stays near its start (cap131, CELAR7-SUB0), and each
+iteration scans every option of every paying node, O(Σ d), where descent
+looks at O(d) entries per node it takes from its worklist.
+
 ## Min-fill widths of the gap and compiler manifests (pbqp-070)
 
 `campion_pbqp::tree_decomposition::min_fill` gives campion-graph's min-fill
