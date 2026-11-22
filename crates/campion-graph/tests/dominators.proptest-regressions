@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 7e221bd1ecdf8aa63c67407db75f8a8d4080f069b2c32a490e373c2829c68c93 # shrinks to (graph, root) = (Digraph { layout: Layout { node_count: 3, ends: [[NodeId(0), NodeId(1)], [NodeId(2), NodeId(0)]], offsets: [0, 1, 2, 2, 3, 4, 4], arcs: [ArcId(0), ArcId(3), ArcId(1), ArcId(2)], heads: [NodeId(1), NodeId(2), NodeId(0), NodeId(0)] } }, 2)

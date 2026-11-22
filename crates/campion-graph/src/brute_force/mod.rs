@@ -54,7 +54,8 @@ pub const MAX_ASSIGNMENT_NODES: u32 = 10;
 /// and [`directed_vertex_connectivity`] agree to enumerate the subsets of.
 pub const MAX_CUT_NODES: u32 = 18;
 
-/// The most nodes whose reachability [`strong_components`] agrees to compute.
+/// The most nodes whose reachability [`strong_components`] and [`immediate_dominators`]
+/// agree to compute.
 pub const MAX_REACHABILITY_NODES: u32 = 64;
 
 /// The most nodes that [`core_numbers`] agrees to enumerate the subsets of.

@@ -1,4 +1,4 @@
-//! The oracles of cuts, connectivity and components.
+//! The oracles of cuts, connectivity, components and dominators.
 
 use std::iter::zip;
 
@@ -304,6 +304,78 @@ pub fn strong_components(graph: &Digraph) -> Result<Vec<u32>, BruteForceError> {
         };
     }
     Ok(labels)
+}
+
+/// Finds each node's immediate dominator from `root`, with the meaning of
+/// [`dominators`](crate::dominators), by deleting each node in turn and asking which
+/// nodes the root still reaches. The strict dominators of a node are the root and every
+/// node whose deletion cuts it off. They lie on a chain, so the immediate dominator is
+/// the one with the most strict dominators of its own. The root and each node it cannot
+/// reach have `None`.
+///
+/// ```
+/// use campion_graph::{Digraph, NodeId, brute_force};
+///
+/// let graph = Digraph::from_edges(3, &[0, 1], &[1, 2])?;
+///
+/// let dominators = brute_force::immediate_dominators(&graph, NodeId::new(0))?;
+/// assert_eq!(dominators, [None, Some(NodeId::new(0)), Some(NodeId::new(1))]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Returns [`BruteForceError::TooManyReachabilityNodes`] without searching if there are
+/// more than [`MAX_REACHABILITY_NODES`] nodes. Panics if the graph has no node `root`.
+pub fn immediate_dominators(graph: &Digraph, root: NodeId) -> Result<Vec<Option<NodeId>>, BruteForceError> {
+    let nodes = graph.node_count();
+    if nodes > MAX_REACHABILITY_NODES {
+        return Err(BruteForceError::TooManyReachabilityNodes { nodes });
+    }
+    assert!(root.index() < nodes as usize, "the graph has no node {}", root.index());
+    // Bit `b` of a node's entry says that an edge leads from the node to node `b`.
+    let mut successors = vec![0_u64; nodes as usize];
+    for &[source, target] in graph.edges() {
+        successors[source.index()] |= 1 << target.index();
+    }
+    let reachable = reached_avoiding(&successors, root, 0);
+    // Bit `d` of a node's entry says that node `d` strictly dominates it. The root
+    // strictly dominates every other node it reaches.
+    let is_dominated = |node: usize| node != root.index() && reachable >> node & 1 == 1;
+    let mut strict_dominators: Vec<u64> = (0..nodes as usize)
+        .map(|node| if is_dominated(node) { 1 << root.index() } else { 0 })
+        .collect();
+    for node in (0..nodes).map(NodeId::new).filter(|&node| node != root) {
+        let deleted = 1 << node.index();
+        let cut_off = reachable & !reached_avoiding(&successors, root, deleted) & !deleted;
+        for (dominated, dominators) in strict_dominators.iter_mut().enumerate() {
+            if cut_off >> dominated & 1 == 1 {
+                *dominators |= deleted;
+            }
+        }
+    }
+    let closest_dominator = |node: usize| {
+        (0..nodes as usize)
+            .filter(|&candidate| strict_dominators[node] >> candidate & 1 == 1)
+            .max_by_key(|&candidate| strict_dominators[candidate].count_ones())
+            .map(|candidate| NodeId::new(candidate as u32))
+    };
+    Ok((0..nodes as usize).map(closest_dominator).collect())
+}
+
+/// Returns the nodes that `start` reaches along `successors` without entering a node of
+/// `deleted`, with a bit per node. This searches with its own stack, so that the oracle
+/// shares nothing with the crate's traversals.
+fn reached_avoiding(successors: &[u64], start: NodeId, deleted: u64) -> u64 {
+    let mut seen = 1 << start.index();
+    let mut pending = vec![start.index()];
+    while let Some(node) = pending.pop() {
+        let mut fresh = successors[node] & !seen & !deleted;
+        seen |= fresh;
+        while fresh != 0 {
+            pending.push(fresh.trailing_zeros() as usize);
+            fresh &= fresh - 1;
+        }
+    }
+    seen
 }
 
 /// Returns the size of the smallest set of nodes whose removal leaves at most one node,

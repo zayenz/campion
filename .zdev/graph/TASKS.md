@@ -4,8 +4,8 @@
 
 - Total: 94
 - Ready: 15
-- Blocked: 15
-- Done: 64
+- Blocked: 14
+- Done: 65
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -58,7 +58,7 @@
 | [graph-047](tasks/047-promote-orders-colouring-and-decompositions-to-preview.md) | Promote orders, colouring and decompositions to preview | done | graph-041, graph-042, graph-043, graph-044 |
 | [graph-048](tasks/048-reach-orders-colouring-and-decompositions-from-python.md) | Reach orders, colouring and decompositions from Python | done | graph-047 |
 | [graph-049](tasks/049-reach-orders-colouring-and-decompositions-from-c.md) | Reach orders, colouring and decompositions from C++ | done | graph-047 |
-| [graph-050](tasks/050-add-dominator-trees-with-a-low-high-certificate.md) | Add dominator trees with a low-high certificate | ready | graph-037 |
+| [graph-050](tasks/050-add-dominator-trees-with-a-low-high-certificate.md) | Add dominator trees with a low-high certificate | done | graph-037 |
 | [graph-051](tasks/051-solve-2-sat-over-strongly-connected-components.md) | Solve 2-SAT over strongly connected components | ready | — |
 | [graph-052](tasks/052-add-transitive-closure-and-reduction.md) | Add transitive closure and reduction | done | — |
 | [graph-053](tasks/053-find-euler-trails-and-circuits.md) | Find Euler trails and circuits | ready | — |
@@ -102,4 +102,4 @@
 | [graph-091](tasks/091-decompose-under-a-view-without-allocating.md) | Decompose under a view without allocating | done | — |
 | [graph-092](tasks/092-return-a-hall-set-when-a-bipartite-matching-leaves-a-left-no.md) | Return a Hall set when a bipartite matching leaves a left node free | done | — |
 | [graph-093](tasks/093-re-solve-a-circulation-from-the-previous-flow-after-arcs-clo.md) | Re-solve a circulation from the previous flow after arcs close | blocked | graph-057 |
-| [graph-094](tasks/094-compute-dominators-under-a-view-without-allocating.md) | Compute dominators under a view without allocating | blocked | graph-050 |
+| [graph-094](tasks/094-compute-dominators-under-a-view-without-allocating.md) | Compute dominators under a view without allocating | ready | graph-050 |

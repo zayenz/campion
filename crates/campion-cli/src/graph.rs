@@ -8,8 +8,8 @@ use campion_graph::degree::{self, AssortativityError};
 use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
-    HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
-    Tarjan, WangCheng, WeightedBlossom,
+    HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath,
+    StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_runner::read;
@@ -47,6 +47,10 @@ pub(crate) enum Command {
     /// Find a minimum spanning arborescence of a directed graph
     #[command(after_help = EXIT_CODES)]
     Arborescence(ArborescenceArgs),
+    /// Find the immediate dominator of every node a root reaches in a directed graph, with
+    /// a low-high order that proves them
+    #[command(after_help = EXIT_CODES)]
+    Dominators(DominatorsArgs),
     /// Compute the degree statistics, degree assortativity, clustering and transitivity
     /// of the simple graph underneath a graph, which ignores self-loops and counts
     /// parallel edges once
@@ -96,6 +100,12 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::Scc(args) => solve(&Tarjan, &args.instance, args.json),
         Command::Arborescence(args) => {
             let adapter = MinimumArborescence {
+                root: NodeId::new(args.root - 1),
+            };
+            solve(&adapter, &args.instance, args.json)
+        }
+        Command::Dominators(args) => {
+            let adapter = LengauerTarjan {
                 root: NodeId::new(args.root - 1),
             };
             solve(&adapter, &args.instance, args.json)
@@ -293,6 +303,21 @@ pub(crate) struct TreeDecompositionArgs {
 #[derive(Args)]
 pub(crate) struct ArborescenceArgs {
     /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The root, numbered from one as in the file
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    root: u32,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct DominatorsArgs {
+    /// The DIMACS `p sp` file, which may be compressed as `.gz`, `.xz` or `.zst`. Its
+    /// weights are ignored
     instance: PathBuf,
 
     /// The root, numbered from one as in the file

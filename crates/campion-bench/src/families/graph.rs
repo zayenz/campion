@@ -328,13 +328,13 @@ mod tests {
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
         BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination, Gusfield,
-        HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath,
-        StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+        HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim,
+        ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
-        ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, scc, tree_decomposition,
-        triangles, truss,
+        ArcId, EdgeId, Graph, NodeId, SimpleGraph, UnionFind, chordal, colouring, degeneracy, dominators, scc,
+        tree_decomposition, triangles, truss,
     };
     use campion_runner::{Adapter, CostValue, run};
 
@@ -907,6 +907,83 @@ mod tests {
         assert!(oracle_checks > 0);
         assert!(search_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_dominators_manifest_holds_checked_results() {
+        let name = "graph-dominators";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        let adapter = LengauerTarjan::default();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::DirectedGnm(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let graph = generator.digraph().unwrap();
+            let (claimed, order) = solution.certificate.split_at(graph.node_count() as usize);
+            let claimed: Vec<Option<NodeId>> = claimed
+                .iter()
+                .map(|&dominator| u32::try_from(dominator).ok().map(NodeId::new))
+                .collect();
+            let order: Vec<NodeId> = order.iter().map(|&node| NodeId::new(node as u32)).collect();
+            let instance = dominators::Instance::new(&graph, adapter.root).unwrap();
+            assert_eq!(instance.check_low_high(&claimed, &order), Ok(()), "{}", entry.name);
+
+            let depths = dominator_depths(&claimed, &order);
+            assert_eq!(depths.iter().map(|&depth| i64::from(depth)).sum::<i64>(), cost);
+
+            // A tree that reached everything, gave every node the root or went no deeper
+            // than the root's children would be right for a search that ignored arcs.
+            assert!(
+                order.len() < graph.node_count() as usize,
+                "{} reaches every node",
+                entry.name
+            );
+            let is_below_child = |dominator: &Option<NodeId>| dominator.is_some_and(|node| node != adapter.root);
+            assert!(claimed.iter().any(is_below_child), "{}", entry.name);
+            assert!(depths.iter().any(|&depth| depth > 1), "{}", entry.name);
+
+            match brute_force::immediate_dominators(&graph, adapter.root) {
+                Ok(oracle) => {
+                    assert_eq!(claimed, oracle, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyReachabilityNodes { .. }) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns the depth of each node of `order`, a preorder of the tree that `dominators`
+    /// gives, in which every node comes after its dominator.
+    fn dominator_depths(dominators: &[Option<NodeId>], order: &[NodeId]) -> Vec<u32> {
+        let mut depths = vec![0; dominators.len()];
+        for node in order {
+            if let Some(dominator) = dominators[node.index()] {
+                depths[node.index()] = depths[dominator.index()] + 1;
+            }
+        }
+        depths
     }
 
     #[test]

@@ -96,6 +96,7 @@ checked_modules!(
     campion_graph::cut,
     campion_graph::cut_tree,
     campion_graph::degeneracy,
+    campion_graph::dominators,
     campion_graph::flow,
     campion_graph::matching,
     campion_graph::scc,

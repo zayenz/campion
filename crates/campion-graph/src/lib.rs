@@ -311,6 +311,26 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`dominators::dominator_tree`] finds the immediate dominator of every node that a root
+//! of a [`Digraph`] reaches, by Lengauer and Tarjan's algorithm, with a low-high order that
+//! [`dominators::Instance::check_low_high`] confirms in linear time without computing
+//! dominators:
+//!
+//! ```
+//! use campion_graph::dominators::{Instance, dominator_tree};
+//! use campion_graph::{Digraph, NodeId};
+//!
+//! // Node 2 is reached from node 0 directly and by way of node 1, and node 3 only from 2.
+//! let graph = Digraph::from_edges(4, &[0, 0, 1, 2], &[1, 2, 2, 3])?;
+//! let instance = Instance::new(&graph, NodeId::new(0))?;
+//!
+//! let tree = dominator_tree(&instance);
+//! let root = Some(NodeId::new(0));
+//! assert_eq!(tree.immediate_dominators, [None, root, root, Some(NodeId::new(2))]);
+//! assert_eq!(instance.check_low_high(&tree.immediate_dominators, &tree.low_high_order), Ok(()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! [`vertex_cover::matching_cover`] and [`vertex_cover::local_ratio_cover`] find vertex
 //! covers within twice the smallest size and the least weight, each with a lower bound
 //! that proves it.
@@ -429,6 +449,7 @@ pub mod cycles;
 pub mod degeneracy;
 pub mod degree;
 mod digraph;
+pub mod dominators;
 pub mod dulmage_mendelsohn;
 mod elimination_graph;
 pub mod feedback_arc_set;

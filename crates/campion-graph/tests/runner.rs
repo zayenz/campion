@@ -27,7 +27,8 @@
 //!
 //! `tiny-sp.dimacs` has nodes 0 and 1 on a cycle through a parallel arc, and node 2 with
 //! only a self-loop, so it has two components. The search closes the cycle first, which
-//! numbers it after node 2.
+//! numbers it after node 2. From node 0, node 1 is dominated by node 0 and node 2 cannot
+//! be reached, and from node 2 nothing else can.
 //!
 //! The degeneracy of `tiny-edge.dimacs` is 2: nodes 0, 1 and 3 form a triangle through a
 //! parallel edge, an infinite one and one with no cost, and node 2 has a self-loop alone.
@@ -51,13 +52,13 @@ use campion_core::{Bound, Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
     BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination,
-    Gusfield, HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath,
-    StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim,
+    ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
-    EdgeId, NodeId, SimpleGraph, arborescence, assignment, chordal, colouring, cut, cut_tree, degeneracy, flow,
-    generators, matching, scc, truss,
+    EdgeId, NodeId, SimpleGraph, arborescence, assignment, chordal, colouring, cut, cut_tree, degeneracy, dominators,
+    flow, generators, matching, scc, truss,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
@@ -638,6 +639,59 @@ fn tarjan_ignores_the_weights() {
     }
 
     assert_eq!(record, [1, 1, 1]);
+}
+
+fn sp_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-sp.dimacs")
+}
+
+#[test]
+fn lengauer_tarjan_reports_the_depth_sum_with_the_dominators_and_the_order() {
+    let adapter = LengauerTarjan::default();
+
+    let record = run(&adapter, &sp_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.dominators");
+    assert_eq!(record.solver.configuration["root"], "1");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(1));
+    assert_eq!(solution.certificate, [-1, 0, -1, 0, 1]);
+
+    let graph = adapter.read("dimacs", SP_BYTES).unwrap();
+    let instance = dominators::Instance::new(&graph, adapter.root).unwrap();
+    let claimed = [None, Some(NodeId::new(0)), None];
+    let order = [NodeId::new(0), NodeId::new(1)];
+    assert_eq!(instance.check_low_high(&claimed, &order), Ok(()));
+}
+
+#[test]
+fn lengauer_tarjan_starts_from_the_root_it_is_given() {
+    let adapter = LengauerTarjan { root: NodeId::new(2) };
+
+    let record = run(&adapter, &sp_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["root"], "3");
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(0));
+    assert_eq!(solution.certificate, [-1, -1, -1, 2]);
+}
+
+#[test]
+fn lengauer_tarjan_fails_on_a_root_the_file_lacks() {
+    let adapter = LengauerTarjan { root: NodeId::new(3) };
+
+    let error = run(&adapter, &sp_fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+}
+
+#[test]
+fn lengauer_tarjan_refuses_another_form_of_file() {
+    let error = run(&LengauerTarjan::default(), &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
 }
 
 #[test]

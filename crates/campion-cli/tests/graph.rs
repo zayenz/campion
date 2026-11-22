@@ -1,7 +1,8 @@
 //! Runs `campion graph spanning-forest`, `campion graph bipartite-matching`,
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
-//! `campion graph arborescence`, `campion graph statistics`, `campion graph degeneracy`,
+//! `campion graph arborescence`, `campion graph dominators`, `campion graph statistics`,
+//! `campion graph degeneracy`,
 //! `campion graph colouring`, `campion graph triangles`, `campion graph k-truss`,
 //! `campion graph chordal` and `campion graph tree-decomposition` on instance files.
 
@@ -116,6 +117,10 @@ fn tree_decomposition(instance: &Path, options: &[&str]) -> Output {
 
 fn arborescence(instance: &Path, options: &[&str]) -> Output {
     graph_command("arborescence", instance, options)
+}
+
+fn dominators(instance: &Path, options: &[&str]) -> Output {
+    graph_command("dominators", instance, options)
 }
 
 fn tiny_arborescence() -> PathBuf {
@@ -1032,4 +1037,70 @@ fn statistics_json_option_prints_exact_ratios() {
     assert_eq!(values["transitivity"]["numerator"], 6);
     assert_eq!(values["transitivity"]["denominator"], 13);
     assert!(close(&values["transitivity"]["value"], 6.0 / 13.0));
+}
+
+/// From node 1 of `tiny-arborescence.dimacs`, every path passes through node 3, which
+/// dominates nodes 2, 4 and 5. From node 3, node 1 is entered from node 4 alone.
+#[test]
+fn dominators_start_from_the_first_node_by_default() {
+    let output = dominators(&tiny_arborescence(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.starts_with("status: Optimal\ncost: 7\nassignment: -1 2 0 2 2 0 "),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn a_dominators_root_counts_nodes_from_one() {
+    let output = dominators(&tiny_arborescence(), &["--root", "3"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = text(&output.stdout);
+    assert!(
+        stdout.starts_with("status: Optimal\ncost: 5\nassignment: 3 2 -1 2 2 2 "),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn a_dominators_json_option_prints_the_run_record() {
+    let output = dominators(&fixture("../campion-graph/tests/fixtures/tiny-sp.dimacs"), &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.dominators");
+    assert_eq!(record["solver"]["configuration"]["root"], "1");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 1);
+    assert_eq!(record["solution"]["certificate"], json!([-1, 0, -1, 0, 1]));
+}
+
+#[test]
+fn a_dominators_root_beyond_the_file_cannot_be_solved() {
+    let output = dominators(&tiny_arborescence(), &["--root", "6"]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot solve"), "{error}");
+}
+
+#[test]
+fn a_dominators_root_of_zero_is_a_usage_error() {
+    let output = dominators(&tiny_arborescence(), &["--root", "0"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+}
+
+#[test]
+fn dominators_refuse_a_file_of_another_form() {
+    let output = dominators(&tiny(), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
 }

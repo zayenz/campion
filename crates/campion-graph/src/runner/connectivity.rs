@@ -1,17 +1,18 @@
-//! The adapters of flows, cuts and components.
+//! The adapters of flows, cuts, components and dominators.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
-use super::{infeasible_report, optimal_report, solver_info};
+use super::{finite_cost, infeasible_report, optimal_report, solver_info};
 use crate::cut::{self, CutOutcome};
 use crate::cut_tree;
 use crate::flow::{self, FlowOutcome};
 use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{max, sp};
-use crate::{Digraph, scc};
+use crate::{Digraph, NodeId, dominators, scc};
 
 /// Runs [`flow::maximum_flow`] on `p max` files. Validating the capacities counts
 /// towards the solve's time.
@@ -163,5 +164,62 @@ impl Adapter for Tarjan {
         let components = scc::strongly_connected_components(graph);
         let elapsed = start.elapsed();
         Ok(optimal_report(components.labels, i64::from(components.count), elapsed))
+    }
+}
+
+/// Runs [`dominators::dominator_tree`] on `p sp` files, from `root`.
+#[derive(Debug, Clone, Copy)]
+pub struct LengauerTarjan {
+    /// The root, counting nodes from zero. The default is the file's first node.
+    pub root: NodeId,
+}
+
+impl Default for LengauerTarjan {
+    fn default() -> Self {
+        Self { root: NodeId::new(0) }
+    }
+}
+
+impl Adapter for LengauerTarjan {
+    type Instance = Digraph;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        let root = (self.root.index() + 1).to_string();
+        SolverInfo {
+            configuration: BTreeMap::from([("root".to_owned(), root)]),
+            ..solver_info("graph.dominators")
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Digraph, FamilyError> {
+        Ok(sp::read(bytes)?.graph)
+    }
+
+    fn digits(&self, _instance: &Digraph) -> u32 {
+        0
+    }
+
+    fn solve(&self, graph: &Digraph, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let instance = dominators::Instance::new(graph, self.root)?;
+        let tree = dominators::dominator_tree(&instance);
+        let elapsed = start.elapsed();
+        let dominators = tree
+            .immediate_dominators
+            .iter()
+            .map(|dominator| dominator.map_or(-1, |node| node.index() as i64));
+        let order = tree.low_high_order.iter().map(|node| node.index() as i64);
+        Ok(optimal_report(
+            dominators.chain(order).collect(),
+            finite_cost(tree.depth_sum)?,
+            elapsed,
+        ))
     }
 }

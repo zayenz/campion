@@ -14,8 +14,8 @@
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
 //! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
-//! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`] and
-//! [`MinimumArborescence`]. The runner still needs an
+//! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`],
+//! [`MinimumArborescence`] and [`LengauerTarjan`]. The runner still needs an
 //! extension to exist, so generated instances use `.dimacs`. [`EdgeIterator`],
 //! [`WangCheng`] and [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge
 //! lists, Matrix Market and METIS files, choosing the layout by the
@@ -27,6 +27,9 @@
 //! [`Gusfield`], whose certificate holds two numbers for each node after the first, in
 //! order: its parent in the tree, counting nodes from zero, and the value of the tree
 //! edge to that parent, [`Tarjan`], whose certificate is each node's component,
+//! [`LengauerTarjan`], whose certificate holds each node's immediate dominator, -1 for
+//! the root and for each node the root cannot reach, and then the low-high order of the
+//! reachable nodes, root first, counting nodes from zero,
 //! [`BatageljZaversnik`], whose certificate holds each node's core number and then the
 //! degeneracy order, counting nodes from zero, [`GreedyColouring`], whose certificate
 //! holds each node's colour and then the nodes of a clique, counting nodes from zero,
@@ -77,6 +80,12 @@
 //! does not have are errors, which the runner reports as failed solves. Costs are `i64`,
 //! so its results are exact. Its root is in the record's solver configuration, numbered
 //! from one as in the file, although its certificate counts edges from zero.
+//! [`LengauerTarjan`] reports the sum of the depths of the reachable nodes in the
+//! dominator tree, the root at depth zero, as a summary, because the problem has no
+//! objective. It ignores weights, and a root the file does not have is an error, which
+//! the runner reports as a failed solve. Its root is in the record's solver
+//! configuration, numbered from one as in the file, although its certificate counts
+//! nodes from zero.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`](campion_core::Limits), and their outcome
 //! is optimal or infeasible, except for [`GreedyColouring`] and [`GreedyElimination`].
@@ -85,7 +94,8 @@
 //! than the clique has nodes, and [`GreedyElimination`] reports feasible with the
 //! degeneracy as the lower bound on the treewidth, or optimal when the width meets it. A
 //! spanning forest, an empty matching, a cut tree, strongly connected components, core
-//! numbers, colourings, triangle counts, truss numbers and tree decompositions always exist, so they
+//! numbers, colourings, triangle counts, truss numbers, tree decompositions and dominator
+//! trees always exist, so they
 //! never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
@@ -141,6 +151,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.min_fill",
     "graph.min_degree",
     "graph.arborescence",
+    "graph.dominators",
 ];
 
 fn solver_info(id: &str) -> SolverInfo {

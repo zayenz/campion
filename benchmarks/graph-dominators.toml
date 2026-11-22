@@ -1,0 +1,57 @@
+# Generated directed graphs for Lengauer and Tarjan's dominator trees.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The recorded cost is the sum of the depths of the reachable nodes in the dominator
+# tree from node 1, the root at depth zero. It is a summary of the tree, because the
+# problem has no objective. The first optimum comes from the node-deletion oracle,
+# campion_graph::brute_force. The other two are too large for it, so they are the
+# solver's own results accepted by its checker. They catch regressions, and the checker
+# proves each tree from its low-high order when the manifest test solves it again.
+#
+# Each graph has two edges per node, on average. Node 1 then reaches most of the graph
+# but not all of it, and its dominator tree has deep chains as well as nodes that only
+# the root dominates. The seeds are chosen so that node 1 reaches a large part. The
+# manifest test asserts that each instance has unreachable nodes, a node whose immediate
+# dominator is not the root and a node deeper than 1.
+#
+# Every weight is zero, because the solver ignores weights. Each sha256 pins directed_gnm
+# and the output of the `p sp` writer. A change to either must update this file in the
+# same commit, and earlier results are then not comparable.
+#
+# Every instance is feasible, because a dominator tree always exists. The recorded run
+# belongs to the task that promotes the directed algorithms.
+
+solver = "graph.dominators"
+time_limit_seconds = 60
+
+[[instance]]
+name = "directed-gnm-40-2.dimacs"
+sha256 = "f6575135d9981822ea98af1a8672acbbc0f9f51e5a01141dceba5bdbb0f58df3"
+known = { optimum = "60" }
+
+[instance.source.directed_gnm]
+seed = 2
+nodes = 40
+edges = 80
+
+[[instance]]
+name = "directed-gnm-5000-2.dimacs"
+sha256 = "3fa069009c902df9e7e77fb9718bc22d3302749d09ca729581b365d5f5e2a9e5"
+known = { optimum = "10451" }
+
+[instance.source.directed_gnm]
+seed = 2
+nodes = 5000
+edges = 10000
+
+[[instance]]
+name = "directed-gnm-200000-1.dimacs"
+sha256 = "495cc12dfecbe68c3aeafa9a0039e7ede67d30b51dd504d87c3bff6890c5a083"
+known = { optimum = "427575" }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 200000
+edges = 400000

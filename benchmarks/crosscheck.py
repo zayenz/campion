@@ -50,6 +50,10 @@ same simple graph or digraph weighted by multiplicity. NetworkX stops when a ste
 its vector by less than N times its tolerance, 1e-13 per node here, and the largest entry
 of the difference must be within 1e-9 times the largest score or 1, whichever is larger.
 
+For `graph.dominators` it runs `campion graph dominators` from node 1, reads the `p sp`
+file with Iris, and compares each node's immediate dominator with NetworkX's
+`immediate_dominators`, and the depth sum of the dominator tree with the recorded cost.
+
 It also runs both `campion flow min-cost <file> --json --algorithm ...` solvers on every
 instance of benchmarks/flow-ssp.toml and benchmarks/flow-network-simplex.toml, and compares
 each total cost with NetworkX's `network_simplex` and OR-tools' `SimpleMinCostFlow`. It reads
@@ -443,6 +447,34 @@ def arborescence(path: Path) -> int:
     graph = simple_graph(path, min, directed=True)
     graph.remove_edges_from(list(graph.in_edges(1)))
     return int(nx.minimum_spanning_arborescence(graph).size(weight="weight"))
+
+
+@cache
+def immediate_dominators(path: Path) -> list[int]:
+    """Returns each node's immediate dominator from node 1 by NetworkX, counting nodes from
+    zero, with -1 for node 1 and for each node it cannot reach, as in the command's
+    certificate. The file is read with Iris."""
+    nodes, arcs = timed_arcs(path)
+    graph = nx.DiGraph()
+    graph.add_nodes_from(range(1, nodes + 1))
+    graph.add_edges_from((arc.tail, arc.head) for arc in arcs)
+    # Some NetworkX versions map the start node to itself and others leave it out.
+    dominators = nx.immediate_dominators(graph, 1)
+    return [dominators[node] - 1 if node != 1 and node in dominators else -1 for node in range(1, nodes + 1)]
+
+
+def depth_sum(dominators: list[int]) -> int:
+    """Returns the sum of the depths in the tree from node 0 that `dominators` gives, level
+    by level, with the root at depth zero."""
+    children: dict[int, list[int]] = {}
+    for node, dominator in enumerate(dominators):
+        children.setdefault(dominator, []).append(node)
+    total, depth, level = 0, 0, [0]
+    while level:
+        total += depth * len(level)
+        depth += 1
+        level = [child for node in level for child in children.get(node, [])]
+    return total
 
 
 @cache
@@ -910,6 +942,11 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             yield f"{heuristic} width", cost(record), treewidth_bound(path, heuristic)
         case "graph.arborescence":
             yield "arborescence", cost(campion(binary, "arborescence", path, "--root", "1")), arborescence(path)
+        case "graph.dominators":
+            record = campion(binary, "dominators", path, "--root", "1")
+            expected = immediate_dominators(path)
+            yield "dominators", record["solution"]["certificate"][: len(expected)], expected
+            yield "depth sum", cost(record), depth_sum(expected)
         case "network.diameter":
             yield "diameter", cost(campion(binary, "diameter", path, family="network")), diameter(path)
         case "network.pagerank":
