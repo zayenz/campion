@@ -114,7 +114,7 @@ pub(super) fn check_portfolio_claims(
     optimum: Option<i64>,
 ) -> Result<(), TestCaseError> {
     check_partial_claims(instance, outcome, optimum)?;
-    if let (Some(bound), Some(solution)) = (outcome.lower_bound(), outcome.solution()) {
+    if let (Some(bound), Some(solution)) = (outcome.bound(), outcome.solution()) {
         prop_assert!(
             bound <= solution.cost(),
             "lower bound {bound} above the solution's cost"
@@ -319,7 +319,7 @@ fn a_zero_time_limit_stops_every_worker_before_its_root() {
         // The RN seeds run before the first search node, so a solution may
         // come with no bound.
         assert!(matches!(report.outcome.status(), Status::Feasible | Status::Unknown));
-        assert_eq!(report.outcome.lower_bound(), None);
+        assert_eq!(report.outcome.bound(), None);
         assert_eq!(report.statistics.nodes, 0);
     }
 }

@@ -6,7 +6,7 @@
 use campion_core::{Cost, Limits, Status};
 use campion_pbqp::generators::{Uniform, uniform};
 use campion_pbqp::{Assignment, Instance, NodeId, brute_force};
-use campion_testkit::{assert_claims_hold, lowest_accepted_cost, property_config, proven_optimum, scrambled, shuffled};
+use campion_testkit::{assert_claims_hold, best_accepted_cost, property_config, proven_optimum, scrambled, shuffled};
 use proptest::prelude::*;
 
 const MAX_DRAW: i64 = 40;
@@ -53,7 +53,7 @@ fn all_assignments<C: Cost>(instance: &Instance<C>) -> Vec<Assignment> {
 /// Returns the lowest cost the checker gives any assignment, or `None` if it
 /// rejects them all.
 fn checked_optimum<C: Cost>(instance: &Instance<C>) -> Option<C> {
-    lowest_accepted_cost(instance, &all_assignments(instance))
+    best_accepted_cost(instance, &all_assignments(instance))
 }
 
 /// Solves to completion and returns the optimum, after checking it.

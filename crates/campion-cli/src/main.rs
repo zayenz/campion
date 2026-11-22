@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use campion_core::{Limits, Status};
+use campion_core::{Direction, Limits, Status};
 use campion_runner::{Adapter, CostValue, RunRecord, run};
 use clap::{Args, Parser, Subcommand};
 
@@ -185,11 +185,21 @@ fn spaced<T: Display>(values: &[T]) -> String {
     values.join(" ")
 }
 
-fn print_summary<A: Certificate>(record: &RunRecord<A>) {
+fn print_summary<A: Certificate, W>(record: &RunRecord<A, W>) {
     println!("status: {:?}", record.status);
     if let Some(solution) = &record.solution {
         println!("cost: {}", real_cost(solution.cost, record.costs.digits));
         println!("{}", solution.certificate.summary());
+    }
+    // An optimum is its own bound, so only an unproven result shows one.
+    if matches!(record.status, Status::Feasible | Status::Unknown)
+        && let Some(bound) = record.bound
+    {
+        let side = match record.direction {
+            Direction::Minimise => "lower bound",
+            Direction::Maximise => "upper bound",
+        };
+        println!("{side}: {}", real_cost(bound, record.costs.digits));
     }
 }
 

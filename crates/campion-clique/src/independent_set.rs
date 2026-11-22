@@ -11,7 +11,7 @@
 //! let graph = Graph::from_edges(5, &[0, 1, 2, 3, 4], &[1, 2, 3, 4, 0])?;
 //! let report = solve(&graph, Limits::default())?;
 //!
-//! let Outcome::Optimal(set) = report.outcome else { unreachable!() };
+//! let Outcome::Optimal { solution: set, .. } = report.outcome else { unreachable!() };
 //! assert_eq!(set.cost(), 2);
 //! assert_eq!(Instance::new(&graph, Problem::MaxIndependentSet).check(&set), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -114,7 +114,7 @@ pub(crate) fn find(graph: &Graph, limits: Limits) -> Result<Found, ComponentTooL
         let report = max_clique::solve(&complement, budget.remaining());
         budget.nodes += report.statistics.nodes;
         let (clique, is_finished) = match report.outcome {
-            Outcome::Optimal(clique) => (clique, true),
+            Outcome::Optimal { solution: clique, .. } => (clique, true),
             Outcome::Feasible { solution, .. } => (solution, false),
             Outcome::Infeasible | Outcome::Unknown { .. } => {
                 unreachable!("the clique solver always keeps its greedy clique")
@@ -142,12 +142,9 @@ pub(crate) fn report(nodes: Vec<NodeId>, is_optimal: bool, statistics: Statistic
     let size = nodes.len() as i64;
     let solution = Solution::new(nodes, size).expect("a set size is finite");
     let outcome = if is_optimal {
-        Outcome::Optimal(solution)
+        Outcome::Optimal { solution, witness: () }
     } else {
-        Outcome::Feasible {
-            solution,
-            lower_bound: None,
-        }
+        Outcome::Feasible { solution, bound: None }
     };
     Report { outcome, statistics }
 }

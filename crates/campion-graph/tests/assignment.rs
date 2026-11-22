@@ -11,7 +11,7 @@ use campion_graph::assignment::{
 use campion_graph::brute_force::{BruteForceError, MAX_ASSIGNMENT_NODES, assignment_cost, dense_assignment_cost};
 use campion_graph::generators::{RandomBipartite, fill_weights, random_bipartite};
 use campion_graph::{EdgeId, Graph, NodeId, Sides, SidesError};
-use campion_testkit::{lowest_accepted_cost, property_config, scrambled, shuffled};
+use campion_testkit::{best_accepted_cost, property_config, scrambled, shuffled};
 use proptest::prelude::*;
 
 const FORBIDDEN: i64 = i64::MAX;
@@ -295,10 +295,10 @@ proptest! {
         let instance = matrix.instance();
         let claims = claims_of(&matrix);
         let AssignmentOutcome::Optimal(found) = matrix.solve() else {
-            prop_assert_eq!(lowest_accepted_cost(&instance, &claims), None);
+            prop_assert_eq!(best_accepted_cost(&instance, &claims), None);
             return Ok(());
         };
-        prop_assert_eq!(lowest_accepted_cost(&instance, &claims), Some(found.cost));
+        prop_assert_eq!(best_accepted_cost(&instance, &claims), Some(found.cost));
 
         for claim in &claims {
             let Ok(cost) = instance.recompute_cost(claim) else { continue };

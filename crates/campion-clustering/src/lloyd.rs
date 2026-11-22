@@ -182,10 +182,7 @@ pub(crate) fn iterate<T: Coordinate>(
     let solution = Solution::new(Clustering { labels, centroids }, cost).ok_or(NumericRangeError)?;
     statistics.elapsed = start.elapsed();
     Ok(Report {
-        outcome: Outcome::Feasible {
-            solution,
-            lower_bound: None,
-        },
+        outcome: Outcome::Feasible { solution, bound: None },
         statistics,
     })
 }

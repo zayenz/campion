@@ -12,6 +12,7 @@
 #include <optional>
 #include <cstdlib>
 #include "../diplomat_runtime.hpp"
+#include "Direction.hpp"
 #include "Statistics.hpp"
 #include "Status.hpp"
 
@@ -28,8 +29,10 @@ namespace capi {
     typedef struct campion_pbqp_Float64Result_cost_result {union {double ok; }; bool is_ok;} campion_pbqp_Float64Result_cost_result;
     campion_pbqp_Float64Result_cost_result campion_pbqp_Float64Result_cost(const campion::pbqp::capi::Float64Result* self);
 
-    typedef struct campion_pbqp_Float64Result_lower_bound_result {union {double ok; }; bool is_ok;} campion_pbqp_Float64Result_lower_bound_result;
-    campion_pbqp_Float64Result_lower_bound_result campion_pbqp_Float64Result_lower_bound(const campion::pbqp::capi::Float64Result* self);
+    typedef struct campion_pbqp_Float64Result_bound_result {union {double ok; }; bool is_ok;} campion_pbqp_Float64Result_bound_result;
+    campion_pbqp_Float64Result_bound_result campion_pbqp_Float64Result_bound(const campion::pbqp::capi::Float64Result* self);
+
+    campion::pbqp::capi::Direction campion_pbqp_Float64Result_direction(const campion::pbqp::capi::Float64Result* self);
 
     campion::pbqp::capi::Statistics campion_pbqp_Float64Result_statistics(const campion::pbqp::capi::Float64Result* self);
 
@@ -54,9 +57,14 @@ inline std::optional<double> campion::pbqp::Float64Result::cost() const {
     return result.is_ok ? std::optional<double>(result.ok) : std::nullopt;
 }
 
-inline std::optional<double> campion::pbqp::Float64Result::lower_bound() const {
-    auto result = campion::pbqp::capi::campion_pbqp_Float64Result_lower_bound(this->AsFFI());
+inline std::optional<double> campion::pbqp::Float64Result::bound() const {
+    auto result = campion::pbqp::capi::campion_pbqp_Float64Result_bound(this->AsFFI());
     return result.is_ok ? std::optional<double>(result.ok) : std::nullopt;
+}
+
+inline campion::pbqp::Direction campion::pbqp::Float64Result::direction() const {
+    auto result = campion::pbqp::capi::campion_pbqp_Float64Result_direction(this->AsFFI());
+    return campion::pbqp::Direction::FromFFI(result);
 }
 
 inline campion::pbqp::Statistics campion::pbqp::Float64Result::statistics() const {

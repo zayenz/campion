@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use campion_core::{Outcome, Solution};
+use campion_core::{Bound, Outcome, Solution};
 
 use super::ProofLog;
 use crate::exact::Strategy;
@@ -202,7 +202,7 @@ fn ancestor_floor_proof(base: Decision) -> (String, String, (Option<i128>, Optio
 
     let outcome = Outcome::Feasible {
         solution: Solution::new(solution.to_vec(), TOP).unwrap(),
-        lower_bound: Some(0),
+        bound: Some(Bound::from(0)),
     };
     let proof = log.finish(&outcome).unwrap();
     let (opb, proof) = (String::from_utf8(opb).unwrap(), String::from_utf8(proof).unwrap());

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use campion_core::{Cost, Limits, Report};
+use campion_core::{Cost, Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use super::{infeasible_report, optimal_report, solver_info};
@@ -44,6 +44,11 @@ impl Adapter for HopcroftKarp {
     type Instance = FiniteGraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.hopcroft_karp")
@@ -84,6 +89,11 @@ impl Adapter for Edmonds {
     type Instance = FiniteGraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.edmonds")
@@ -123,6 +133,14 @@ impl Adapter for WeightedBlossom {
     type Instance = WeightedGraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        match self {
+            Self::MaximumWeight | Self::MaximumCardinality => Direction::Maximise,
+            Self::MinimumPerfect => Direction::Minimise,
+        }
+    }
 
     fn solver(&self) -> SolverInfo {
         let mode = match self {

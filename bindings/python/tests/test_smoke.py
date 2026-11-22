@@ -68,7 +68,8 @@ def test_solves_the_cli_fixture(cost_of: Any, dtype: Any, graph_type: Any, expec
     assert result.status == pbqp.Status.Optimal
     assert result.cost == expected_cost
     assert result.assignment == [1, 1]
-    assert result.lower_bound == result.cost
+    assert result.bound == result.cost
+    assert result.direction == pbqp.Direction.Minimise
     assert result.statistics.nodes == 4
     assert result.statistics.elapsed >= 0
 
@@ -87,7 +88,7 @@ def test_heuristic_configs_solve_the_cli_fixture(config: Any, cost_of: Any, dtyp
     assert result.status == pbqp.Status.Optimal
     assert result.cost == expected_cost
     assert result.assignment == [1, 1]
-    assert result.lower_bound == result.cost
+    assert result.bound == result.cost
     assert result.statistics.nodes == 0
 
 
@@ -96,9 +97,7 @@ def test_heuristic_configs_solve_the_cli_fixture(config: Any, cost_of: Any, dtyp
     ("cost_of", "dtype", "expected_cost"),
     [(lambda token: int(Decimal(token) * 10**6), np.int64, 1_750_000), (float, np.float64, 1.75)],
 )
-def test_exact_solve_reports_progress_and_the_lower_bound(
-    config: pbqp.Config, cost_of: Any, dtype: Any, expected_cost: Any
-):
+def test_exact_solve_reports_progress_and_the_bound(config: pbqp.Config, cost_of: Any, dtype: Any, expected_cost: Any):
     graph = read_graph(TINY_FIXTURE, cost_of, dtype)
     solutions = []
     bounds = []
@@ -113,7 +112,7 @@ def test_exact_solve_reports_progress_and_the_lower_bound(
 
     assert result.status == pbqp.Status.Optimal
     assert result.cost == expected_cost
-    assert result.lower_bound == result.cost
+    assert result.bound == result.cost
     assert solutions[-1] == (result.cost, result.assignment)
     assert bounds
     assert all(bound <= result.cost for bound in bounds)
@@ -141,7 +140,7 @@ def test_the_default_config_is_exact_and_takes_incremental_arguments():
 
     assert result.status == pbqp.Status.Optimal
     assert result.assignment == [1, 1]
-    assert result.lower_bound == result.cost
+    assert result.bound == result.cost
     assert bounds
 
 
@@ -258,7 +257,7 @@ def test_graph_with_only_forbidden_options_is_infeasible(forbidden: Any, dtype: 
     assert result.status == pbqp.Status.Infeasible
     assert result.assignment is None
     assert result.cost is None
-    assert result.lower_bound is None
+    assert result.bound is None
 
 
 @pytest.mark.parametrize(

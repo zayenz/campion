@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 
-use crate::{Cost, Solution};
+use crate::{Cost, Direction, Solution};
 
 /// Checks claimed solutions against an original model.
 ///
@@ -15,6 +15,9 @@ pub trait SolutionChecker {
     /// The family's reasons to reject an assignment, such as an incomplete
     /// assignment or a forbidden choice.
     type Violation;
+
+    /// Returns which way the model's objective runs.
+    fn direction(&self) -> Direction;
 
     /// Returns the finite cost of `assignment` in the model, or the reason why
     /// the assignment is not a solution.
@@ -74,6 +77,10 @@ mod tests {
         type Cost = i64;
         type Assignment = Vec<i64>;
         type Violation = &'static str;
+
+        fn direction(&self) -> Direction {
+            Direction::Minimise
+        }
 
         fn recompute_cost(&self, assignment: &Vec<i64>) -> Result<i64, &'static str> {
             if assignment.is_empty() {

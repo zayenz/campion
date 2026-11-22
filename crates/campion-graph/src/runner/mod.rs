@@ -81,7 +81,7 @@
 //! These algorithms run to completion, so they ignore [`Limits`](campion_core::Limits), and their outcome
 //! is optimal or infeasible, except for [`GreedyColouring`] and [`GreedyElimination`].
 //! Their results are a heuristic's, so [`GreedyColouring`] reports feasible with the
-//! clique's size as the lower bound, or optimal when the colouring uses no more colours
+//! clique's size as the bound, a lower bound because the problem minimises, or optimal when the colouring uses no more colours
 //! than the clique has nodes, and [`GreedyElimination`] reports feasible with the
 //! degeneracy as the lower bound on the treewidth, or optimal when the width meets it. A
 //! spanning forest, an empty matching, a cut tree, strongly connected components, core
@@ -99,7 +99,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::time::{Duration, Instant};
 
-use campion_core::{Cost, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Cost, Outcome, Report, Solution, Statistics};
 use campion_runner::{FamilyError, SolverInfo};
 
 use crate::spanning::Forest;
@@ -184,22 +184,23 @@ fn finite_cost(count: u64) -> Result<i64, FamilyError> {
 fn optimal_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64, A> {
     let solution = Solution::new(certificate, cost).expect("a checked total or a count is finite");
     Report {
-        outcome: Outcome::Optimal(solution),
+        outcome: Outcome::Optimal { solution, witness: () },
         statistics: Statistics { nodes: 0, elapsed },
     }
 }
 
-/// Reports a heuristic's `certificate` of the finite `cost`, which minimises, as a proven
-/// optimum if it meets `lower_bound`, or as feasible with that bound otherwise.
-fn bounded_report<A>(certificate: A, cost: i64, lower_bound: i64, elapsed: Duration) -> Report<i64, A> {
-    if cost == lower_bound {
+/// Reports a heuristic's `certificate` of the finite `cost` as a proven optimum if it
+/// meets `bound`, the proven bound in the problem's direction, or as feasible with that
+/// bound otherwise. A cost that meets its bound is optimal whichever way the problem runs.
+fn bounded_report<A>(certificate: A, cost: i64, bound: i64, elapsed: Duration) -> Report<i64, A> {
+    if cost == bound {
         return optimal_report(certificate, cost, elapsed);
     }
     let solution = Solution::new(certificate, cost).expect("a count is finite");
     Report {
         outcome: Outcome::Feasible {
             solution,
-            lower_bound: Some(lower_bound),
+            bound: Some(Bound::from(bound)),
         },
         statistics: Statistics { nodes: 0, elapsed },
     }

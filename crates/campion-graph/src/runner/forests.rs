@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use campion_core::{Limits, Report};
+use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use super::{infeasible_report, optimal_report, solver_info, timed_report};
@@ -24,6 +24,11 @@ macro_rules! forest_adapter {
             type Instance = WeightedGraph;
             type Cost = i64;
             type Assignment = Vec<usize>;
+            type Witness = ();
+
+            fn direction(&self) -> Direction {
+                Direction::Minimise
+            }
 
             fn solver(&self) -> SolverInfo {
                 solver_info($id)
@@ -90,6 +95,11 @@ impl Adapter for MinimumArborescence {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let root = (self.root.index() + 1).to_string();

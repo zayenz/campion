@@ -27,12 +27,11 @@
 # Instance 009 is left out, because neither HiGHS nor the solver proved its optimum
 # within a few minutes on 2026-11-14.
 #
-# The recorded cost is the independent set's size, which the solver maximises, so the
-# manifest sets `objective = "maximise"`. The recorded run belongs to the task that
-# promotes the clique solvers.
+# The recorded cost is the independent set's size, which the solver maximises, as the
+# run record's direction says. The recorded run belongs to the task that promotes the
+# clique solvers.
 
 solver = "clique.max_independent_set"
-objective = "maximise"
 time_limit_seconds = 60
 
 # 176 nodes and cover number 132.

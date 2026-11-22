@@ -12,6 +12,12 @@ class Status:
     Feasible: ClassVar[Status]
 
 @final
+class Direction:
+    def __init__(self, cannot_be_constructed: Never, /) -> None: ...
+    Minimise: ClassVar[Direction]
+    Maximise: ClassVar[Direction]
+
+@final
 class Statistics:
     def __init__(self, cannot_be_constructed: Never, /) -> None: ...
     @property
@@ -26,6 +32,10 @@ class Result:
     def status(self) -> Status: ...
     @property
     def nodes(self) -> npt.NDArray[np.int64]: ...
+    @property
+    def bound(self) -> int | None: ...
+    @property
+    def direction(self) -> Direction: ...
     @property
     def statistics(self) -> Statistics: ...
 

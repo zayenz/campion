@@ -99,7 +99,7 @@ solver configuration names it. The `cost` line is the number of colours. The
 nodes counted from zero. Here nodes 0, 1 and 3 form a triangle through a parallel edge,
 and node 2 has only a self-loop, so it takes the first colour.
 
-The outcome is feasible, with the clique's size as the record's `lower_bound`, or
+The outcome is feasible, with the clique's size as the record's `bound`, or
 optimal when the colouring uses no more colours than the clique has nodes. It is never
 infeasible. `--json` prints the run record instead of the summary, and `--help` lists the
 exit codes. An instance that cannot be read prints an error and exits with code 1.

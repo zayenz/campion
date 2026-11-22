@@ -246,7 +246,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -347,7 +347,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let Source::GridDigraph(generator) = &entry.source else {
@@ -439,7 +439,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -506,7 +506,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -591,7 +591,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -665,7 +665,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -724,7 +724,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             // The checksum ties this graph to the file, as in the Dijkstra manifest test.
             let Source::RootedGnm(generator) = &entry.source else {
@@ -772,7 +772,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             // The checksum ties this graph to the file, as in the Dijkstra manifest test.
             let Source::TimedRootedGnm(generator) = &entry.source else {

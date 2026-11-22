@@ -13,7 +13,7 @@ const INF: i64 = i64::MAX;
 /// Returns the optimum of `instance`, after the checker has accepted it.
 fn optimum<C: Cost>(instance: &Instance<C>) -> (C, Assignment) {
     match brute_force::solve(instance, Limits::default()).unwrap().outcome {
-        Outcome::Optimal(solution) => {
+        Outcome::Optimal { solution, .. } => {
             instance.check(&solution).unwrap();
             (solution.cost(), solution.assignment().clone())
         }

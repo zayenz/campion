@@ -108,8 +108,8 @@ fn main() -> ExitCode {
 /// declares the keys it accepts, and an adapter that reports the settings it
 /// uses in its [`SolverInfo`](campion_runner::SolverInfo). A new family's crate
 /// must become a dependency of this one. If the solver's instances are generated, add a
-/// generator to [`Source`](manifest::Source) too. The manifests of a solver whose known
-/// values are maxima set `objective = "maximise"`.
+/// generator to [`Source`](manifest::Source) too. The check of a known value follows
+/// the direction that the adapter declares in [`Adapter::direction`].
 fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
     let manifest = Manifest::load(&cli.manifest)?;
     let cache = Cache::new(cli.cache.clone());
@@ -247,10 +247,7 @@ fn run_entries<A: Adapter>(
             name: entry.name.clone(),
             source,
         })?;
-        let contradiction = entry
-            .known
-            .as_ref()
-            .and_then(|known| known.contradiction(&record, manifest.objective));
+        let contradiction = entry.known.as_ref().and_then(|known| known.contradiction(&record));
         let line = BenchRecord::new(entry, commit.as_ref(), &hardware, contradiction.as_deref(), &record);
         let json = serde_json::to_string(&line).expect("a bench record has only JSON-safe values");
         writeln!(out, "{json}").map_err(BenchError::Output)?;
@@ -609,7 +606,7 @@ mod tests {
     use std::path::Path;
     use std::{env, fs, process};
 
-    use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+    use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
     use campion_runner::{FamilyError, SolverInfo};
     use serde_json::{Value, json};
 
@@ -630,6 +627,11 @@ mod tests {
         type Instance = ();
         type Cost = f64;
         type Assignment = ();
+        type Witness = ();
+
+        fn direction(&self) -> Direction {
+            Direction::Minimise
+        }
 
         fn solver(&self) -> SolverInfo {
             SolverInfo {
@@ -650,12 +652,9 @@ mod tests {
         fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<f64, ()>, FamilyError> {
             let solution = Solution::new((), self.cost).expect("the test costs are finite");
             let outcome = if self.optimal {
-                Outcome::Optimal(solution)
+                Outcome::Optimal { solution, witness: () }
             } else {
-                Outcome::Feasible {
-                    solution,
-                    lower_bound: None,
-                }
+                Outcome::Feasible { solution, bound: None }
             };
             Ok(Report {
                 outcome,

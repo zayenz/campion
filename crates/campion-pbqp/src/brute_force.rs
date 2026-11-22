@@ -75,13 +75,10 @@ pub fn solve<C: Cost>(instance: &Instance<C>, limits: Limits) -> Result<Report<C
     statistics.elapsed = start.elapsed();
 
     let outcome = match (Solution::new(best_options, best_cost), tried_all) {
-        (Some(solution), true) => Outcome::Optimal(solution),
+        (Some(solution), true) => Outcome::Optimal { solution, witness: () },
         (None, true) => Outcome::Infeasible,
-        (Some(solution), false) => Outcome::Feasible {
-            solution,
-            lower_bound: None,
-        },
-        (None, false) => Outcome::Unknown { lower_bound: None },
+        (Some(solution), false) => Outcome::Feasible { solution, bound: None },
+        (None, false) => Outcome::Unknown { bound: None },
     };
     Ok(Report { outcome, statistics })
 }
@@ -169,7 +166,7 @@ mod tests {
         let report = solve(&instance, Limits::default()).unwrap();
         // Option pairs in order cost 3, 10, -6, forbidden, 1 and 7.
         let solution = Solution::new(vec![1, 0], -6).unwrap();
-        assert_eq!(report.outcome, Outcome::Optimal(solution));
+        assert_eq!(report.outcome, Outcome::Optimal { solution, witness: () });
         assert_eq!(report.statistics.nodes, 6);
     }
 
@@ -185,7 +182,7 @@ mod tests {
 
         let report = solve(&instance, Limits::default()).unwrap();
         let solution = Solution::new(vec![1, 1], 3.25).unwrap();
-        assert_eq!(report.outcome, Outcome::Optimal(solution));
+        assert_eq!(report.outcome, Outcome::Optimal { solution, witness: () });
     }
 
     #[test]
@@ -210,7 +207,13 @@ mod tests {
     fn solves_an_instance_without_nodes() {
         let instance = Instance::<i64>::builder().build().unwrap();
         let report = solve(&instance, Limits::default()).unwrap();
-        assert_eq!(report.outcome, Outcome::Optimal(Solution::new(vec![], 0).unwrap()));
+        assert_eq!(
+            report.outcome,
+            Outcome::Optimal {
+                solution: Solution::new(vec![], 0).unwrap(),
+                witness: ()
+            }
+        );
     }
 
     #[test]
@@ -255,7 +258,7 @@ mod tests {
     fn stopping_before_the_first_assignment_is_unknown() {
         let instance = two_nodes().unwrap();
         let report = solve(&instance, limited_to(0)).unwrap();
-        assert_eq!(report.outcome, Outcome::Unknown { lower_bound: None });
+        assert_eq!(report.outcome, Outcome::Unknown { bound: None });
         assert_eq!(report.statistics.nodes, 0);
     }
 
@@ -275,10 +278,7 @@ mod tests {
         let instance = two_nodes().unwrap();
         let report = solve(&instance, limited_to(2)).unwrap();
         let solution = Solution::new(vec![0, 0], 3).unwrap();
-        let outcome = Outcome::Feasible {
-            solution,
-            lower_bound: None,
-        };
+        let outcome = Outcome::Feasible { solution, bound: None };
         assert_eq!(report.outcome, outcome);
         assert_eq!(report.statistics.nodes, 2);
     }

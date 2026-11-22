@@ -7,9 +7,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-use campion_core::{Outcome, Solution, SolutionChecker};
+use campion_core::{Bound, Direction, Outcome, Solution, SolutionChecker};
 use campion_testkit::{
-    CountingAllocator, allocations_in, assert_claims_hold, lowest_accepted_cost, property_config, proven_optimum,
+    CountingAllocator, allocations_in, assert_claims_hold, best_accepted_cost, property_config, proven_optimum,
     scrambled, shuffled,
 };
 use proptest::prelude::*;
@@ -18,38 +18,71 @@ use proptest::test_runner::{TestCaseError, TestRunner};
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-/// The cost of each choice, or `None` if it is forbidden.
-struct Choices(Vec<Option<i64>>);
+/// A model of priced choices, which picks one choice and runs in `direction`.
+struct Choices {
+    /// The cost of each choice, or `None` if it is forbidden.
+    costs: Vec<Option<i64>>,
+    direction: Direction,
+}
 
 impl SolutionChecker for Choices {
     type Cost = i64;
     type Assignment = usize;
     type Violation = &'static str;
 
+    fn direction(&self) -> Direction {
+        self.direction
+    }
+
     fn recompute_cost(&self, assignment: &usize) -> Result<i64, &'static str> {
-        self.0[*assignment].ok_or("forbidden")
+        self.costs[*assignment].ok_or("forbidden")
     }
 }
 
+/// Choices of cost 5, forbidden and 2, whose optimum is 2 when minimising and 5
+/// when maximising.
 fn choices() -> Choices {
-    Choices(vec![Some(5), None, Some(2)])
+    Choices {
+        costs: vec![Some(5), None, Some(2)],
+        direction: Direction::Minimise,
+    }
+}
+
+fn maximised_choices() -> Choices {
+    Choices {
+        direction: Direction::Maximise,
+        ..choices()
+    }
 }
 
 fn optimal(assignment: usize, cost: i64) -> Outcome<i64, usize> {
-    Outcome::Optimal(Solution::new(assignment, cost).unwrap())
+    Outcome::Optimal {
+        solution: Solution::new(assignment, cost).unwrap(),
+        witness: (),
+    }
 }
 
-fn feasible(assignment: usize, cost: i64) -> Outcome<i64, usize> {
+fn feasible(assignment: usize, cost: i64, bound: Option<i64>) -> Outcome<i64, usize> {
     Outcome::Feasible {
         solution: Solution::new(assignment, cost).unwrap(),
-        lower_bound: None,
+        bound: bound.map(Bound::from),
     }
+}
+
+fn unknown(bound: Option<i64>) -> Outcome<i64, usize> {
+    Outcome::Unknown {
+        bound: bound.map(Bound::from),
+    }
+}
+
+fn infeasible() -> Outcome<i64, usize> {
+    Outcome::Infeasible
 }
 
 #[test]
 fn proven_optimum_is_the_checked_cost() {
     assert_eq!(proven_optimum(&choices(), &optimal(2, 2)), Some(2));
-    assert_eq!(proven_optimum(&choices(), &Outcome::Infeasible), None);
+    assert_eq!(proven_optimum(&choices(), &infeasible()), None);
 }
 
 #[test]
@@ -61,32 +94,60 @@ fn proven_optimum_refuses_a_wrong_cost() {
 #[test]
 #[should_panic(expected = "ended with Feasible")]
 fn proven_optimum_refuses_a_solve_without_a_proof() {
-    proven_optimum(&choices(), &feasible(2, 2));
+    proven_optimum(&choices(), &feasible(2, 2, None));
 }
 
 #[test]
-fn lowest_accepted_cost_skips_rejected_assignments() {
-    assert_eq!(lowest_accepted_cost(&choices(), &[0, 1, 2]), Some(2));
-    assert_eq!(lowest_accepted_cost(&choices(), &[1]), None);
+fn best_accepted_cost_skips_rejected_assignments_in_either_direction() {
+    assert_eq!(best_accepted_cost(&choices(), &[0, 1, 2]), Some(2));
+    assert_eq!(best_accepted_cost(&maximised_choices(), &[0, 1, 2]), Some(5));
+    assert_eq!(best_accepted_cost(&choices(), &[1]), None);
 }
 
 #[test]
-fn claims_at_or_above_the_optimum_hold() {
-    assert_claims_hold(&choices(), &feasible(0, 5), Some(2));
+fn claims_no_better_than_the_optimum_hold() {
+    assert_claims_hold(&choices(), &feasible(0, 5, Some(1)), Some(2));
     assert_claims_hold(&choices(), &optimal(2, 2), Some(2));
-    assert_claims_hold(&choices(), &Outcome::Unknown { lower_bound: None }, None);
+    assert_claims_hold(&choices(), &unknown(Some(2)), Some(2));
+    assert_claims_hold(&choices(), &unknown(None), None);
+    assert_claims_hold(&maximised_choices(), &feasible(2, 2, Some(7)), Some(5));
+    assert_claims_hold(&maximised_choices(), &optimal(0, 5), Some(5));
 }
 
 #[test]
-#[should_panic(expected = "optimum.unwrap() <= solution.cost()")]
-fn a_solution_below_the_optimum_fails() {
-    assert_claims_hold(&choices(), &feasible(2, 2), Some(3));
+#[should_panic(expected = "beats the optimum")]
+fn a_solution_better_than_the_optimum_fails() {
+    assert_claims_hold(&choices(), &feasible(2, 2, None), Some(3));
+}
+
+#[test]
+#[should_panic(expected = "beats the optimum")]
+fn a_maximised_solution_above_the_optimum_fails() {
+    assert_claims_hold(&maximised_choices(), &feasible(0, 5, None), Some(2));
 }
 
 #[test]
 #[should_panic(expected = "left == right")]
 fn a_false_claim_of_optimality_fails() {
     assert_claims_hold(&choices(), &optimal(0, 5), Some(2));
+}
+
+#[test]
+#[should_panic(expected = "claimed infeasible")]
+fn a_false_claim_of_infeasibility_fails() {
+    assert_claims_hold(&choices(), &infeasible(), Some(2));
+}
+
+#[test]
+#[should_panic(expected = "passes the optimum")]
+fn a_feasible_lower_bound_above_the_optimum_fails() {
+    assert_claims_hold(&choices(), &feasible(0, 5, Some(3)), Some(2));
+}
+
+#[test]
+#[should_panic(expected = "passes the optimum")]
+fn an_unknown_upper_bound_below_the_optimum_fails() {
+    assert_claims_hold(&maximised_choices(), &unknown(Some(4)), Some(5));
 }
 
 #[test]

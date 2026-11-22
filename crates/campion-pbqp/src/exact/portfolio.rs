@@ -12,7 +12,7 @@ use std::panic;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use campion_core::{Outcome, Report, Solution as CoreSolution, Statistics};
+use campion_core::{Bound, Direction, Outcome, Report, Solution as CoreSolution, SolutionChecker, Statistics};
 
 use super::{
     Branching, Certificate, Config, ExactCost, Inputs, Observer, SolveError, Solved, Strategy, heuristic,
@@ -212,7 +212,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     offer_warm_start(instance, inputs, &incumbent);
     let (first, others) = workers.split_first().expect("a solve has a worker");
     let (sender, receiver) = mpsc::channel();
-    let mut coordinator = Coordinator::new(observer, &control);
+    let mut coordinator = Coordinator::new(instance.direction(), observer, &control);
     let reports = thread::scope(|scope| {
         let handles: Vec<_> = (1..)
             .zip(others)
@@ -265,7 +265,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
         reports.extend(others);
         reports
     });
-    Ok(combine(reports, &incumbent, &control))
+    Ok(combine(instance.direction(), reports, &incumbent, &control))
 }
 
 /// Stops every worker if the thread that holds it panics, so that the others
@@ -294,33 +294,35 @@ enum Progress<C> {
 }
 
 /// Passes the progress of every worker to the caller's observer, so that it
-/// keeps the [`Observer`] contract across workers: solutions of strictly
-/// falling cost and rising bounds.
+/// keeps the [`Observer`] contract across workers: solutions that strictly
+/// improve and bounds that tighten, in the problem's direction.
 pub(super) struct Coordinator<'o, C, O: ?Sized> {
+    direction: Direction,
     observer: &'o mut O,
     control: &'o Control,
-    /// The cost of the cheapest solution passed on, or ∞.
-    cheapest: C,
-    /// The highest bound passed on, if any.
-    highest: Option<RaisedBound<C>>,
+    /// The cost of the best solution passed on, if any.
+    best: Option<C>,
+    /// The tightest bound passed on, if any.
+    tightest: Option<TightenedBound<C>>,
     /// Whether the observer asked to stop, after which it receives nothing.
     is_stopped: bool,
 }
 
 /// A bound passed on, and the worker that found it.
 #[derive(Debug, Clone, Copy)]
-struct RaisedBound<C> {
+struct TightenedBound<C> {
     bound: C,
     worker: WorkerId,
 }
 
 impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
-    pub(super) fn new(observer: &'o mut O, control: &'o Control) -> Self {
+    pub(super) fn new(direction: Direction, observer: &'o mut O, control: &'o Control) -> Self {
         Self {
+            direction,
             observer,
             control,
-            cheapest: C::INFINITY,
-            highest: None,
+            best: None,
+            tightest: None,
             is_stopped: false,
         }
     }
@@ -332,32 +334,34 @@ impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
         }
     }
 
-    /// Passes on a solution cheaper than every one passed on before.
+    /// Passes on a solution better than every one passed on before.
     fn on_solution(&mut self, cost: C, assignment: &[usize]) {
-        if self.is_stopped || cost >= self.cheapest {
+        let is_improvement = self.best.is_none_or(|best| self.direction.is_better(cost, best));
+        if self.is_stopped || !is_improvement {
             return;
         }
-        self.cheapest = cost;
+        self.best = Some(cost);
         let flow = self.observer.on_solution(cost, assignment);
         self.stop_on_break(flow.is_break());
     }
 
-    /// Passes on a bound of `worker` that is higher than every bound passed
-    /// on before. A worker's own bounds rise strictly before conversion to
+    /// Passes on a bound of `worker` that is tighter than every bound passed
+    /// on before. A worker's own bounds tighten strictly before conversion to
     /// the caller's scale, as the [`Observer`] contract allows, so a bound of
-    /// the worker that raised the highest is passed on even when rounding
+    /// the worker that gave the tightest is passed on even when rounding
     /// made it equal.
     fn on_bound(&mut self, worker: WorkerId, bound: C) {
         if self.is_stopped {
             return;
         }
-        let is_rise = self
-            .highest
-            .is_none_or(|highest| bound > highest.bound || worker == highest.worker);
-        if !is_rise {
+        // A bound is tighter when it is worse as a cost: higher when minimising.
+        let is_tightening = self
+            .tightest
+            .is_none_or(|tightest| self.direction.is_better(tightest.bound, bound) || worker == tightest.worker);
+        if !is_tightening {
             return;
         }
-        self.highest = Some(RaisedBound { bound, worker });
+        self.tightest = Some(TightenedBound { bound, worker });
         let flow = self.observer.on_bound(bound);
         self.stop_on_break(flow.is_break());
     }
@@ -447,39 +451,53 @@ impl<C: Copy> SearchObserver<C> for Remote<C> {
 ///   such worker. An optimum is the incumbent's final solution: the proof
 ///   holds for any incumbent no dearer than the prover's cutoffs, and an
 ///   equal-cost replacement may come after it.
-/// - Otherwise the incumbent's solution, if any, with the highest lower
-///   bound of any worker, at most the solution's cost. Each worker covers
-///   the whole tree, so each bound holds for the whole problem.
+/// - Otherwise the incumbent's solution, if any, with the tightest bound of
+///   any worker in `direction`, never better than the solution's cost. Each
+///   worker covers the whole tree, so each bound holds for the whole
+///   problem.
 ///
 /// The statistics sum the workers' nodes, and the certificate is the one
 /// with the highest bound, the lowest worker on ties.
-fn combine<C: ExactCost>(reports: Vec<Solved<C>>, incumbent: &Incumbent<C, usize>, control: &Control) -> Solved<C> {
+fn combine<C: ExactCost>(
+    direction: Direction,
+    reports: Vec<Solved<C>>,
+    incumbent: &Incumbent<C, usize>,
+    control: &Control,
+) -> Solved<C> {
     let solution = incumbent
         .best()
         .map(|best| CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs"));
     let proved = reports
         .iter()
         .map(|solved| &solved.report.outcome)
-        .find(|outcome| matches!(outcome, Outcome::Optimal(_) | Outcome::Infeasible));
+        .find(|outcome| matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible));
     let outcome = match (proved, solution) {
         (Some(Outcome::Infeasible), solution) => {
             debug_assert!(solution.is_none(), "an infeasible solve has no solution");
             Outcome::Infeasible
         }
-        (Some(_), Some(solution)) => Outcome::Optimal(solution),
+        (Some(_), Some(solution)) => Outcome::Optimal { solution, witness: () },
         (Some(_), None) => unreachable!("an optimal worker leaves its solution in the incumbent"),
         (None, solution) => {
-            let highest = reports
+            let tightest = reports
                 .iter()
-                .filter_map(|solved| solved.report.outcome.lower_bound())
-                .reduce(|highest, bound| if bound > highest { bound } else { highest });
-            let lower_bound = match (&solution, highest) {
-                (Some(solution), Some(bound)) if bound > solution.cost() => Some(solution.cost()),
-                _ => highest,
+                .filter_map(|solved| solved.report.outcome.bound())
+                .reduce(|tightest, bound| {
+                    if direction.is_better(tightest, bound) {
+                        bound
+                    } else {
+                        tightest
+                    }
+                });
+            let value = match (&solution, tightest) {
+                // A bound past the solution's cost is clamped to it.
+                (Some(solution), Some(bound)) if direction.is_better(solution.cost(), bound) => Some(solution.cost()),
+                _ => tightest,
             };
+            let bound = value.map(Bound::from);
             match solution {
-                Some(solution) => Outcome::Feasible { solution, lower_bound },
-                None => Outcome::Unknown { lower_bound },
+                Some(solution) => Outcome::Feasible { solution, bound },
+                None => Outcome::Unknown { bound },
             }
         }
     };

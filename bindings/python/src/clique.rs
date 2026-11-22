@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
-use campion_clique as solvers;
 use campion_clique::independent_set::ComponentTooLarge;
+use campion_clique::{self as solvers, Problem};
 use campion_core::{Limits, Outcome, Report};
 use campion_graph::NodeId;
 use pyo3::exceptions::PyValueError;
@@ -23,6 +23,24 @@ enum Status {
     Feasible,
 }
 
+/// Which way a solver's set size runs: up for maximum clique and independent set, down
+/// for minimum vertex cover.
+#[pyclass(eq, frozen, module = "campion.clique")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Minimise,
+    Maximise,
+}
+
+impl From<campion_core::Direction> for Direction {
+    fn from(direction: campion_core::Direction) -> Self {
+        match direction {
+            campion_core::Direction::Minimise => Self::Minimise,
+            campion_core::Direction::Maximise => Self::Maximise,
+        }
+    }
+}
+
 /// The effort a solve spent: search nodes, and elapsed time in seconds.
 #[pyclass(frozen, get_all, module = "campion.clique")]
 #[derive(Clone, Copy)]
@@ -31,20 +49,24 @@ struct Statistics {
     elapsed: f64,
 }
 
-/// What a solve found: a set of nodes in ascending order, and whether the solve proved it
-/// best.
+/// What a solve found: a set of nodes in ascending order, whether the solve proved it
+/// best, the proven bound on the best size in the problem's direction, if any, and
+/// that direction.
 #[pyclass(frozen, get_all, name = "Result", module = "campion.clique")]
 struct SolveResult {
     status: Status,
     nodes: Py<PyAny>,
+    bound: Option<i64>,
+    direction: Direction,
     statistics: Statistics,
 }
 
 impl SolveResult {
-    fn new(py: Python<'_>, report: Report<i64, Vec<NodeId>>) -> PyResult<Self> {
+    fn new(py: Python<'_>, problem: Problem, report: Report<i64, Vec<NodeId>>) -> PyResult<Self> {
         let Report { outcome, statistics } = report;
+        let bound = outcome.bound();
         let (status, solution) = match outcome {
-            Outcome::Optimal(solution) => (Status::Optimal, solution),
+            Outcome::Optimal { solution, .. } => (Status::Optimal, solution),
             Outcome::Feasible { solution, .. } => (Status::Feasible, solution),
             Outcome::Infeasible | Outcome::Unknown { .. } => {
                 unreachable!("the clique solvers always keep a set of nodes")
@@ -53,6 +75,8 @@ impl SolveResult {
         Ok(Self {
             status,
             nodes: node_array(py, solution.assignment())?,
+            bound,
+            direction: problem.direction().into(),
             statistics: Statistics {
                 nodes: statistics.nodes,
                 elapsed: statistics.elapsed.as_secs_f64(),
@@ -84,23 +108,26 @@ fn max_clique(
     node_limit: Option<u64>,
 ) -> PyResult<SolveResult> {
     let limits = limits(time_limit, node_limit)?;
-    SolveResult::new(py, py.detach(|| solvers::max_clique::solve(&graph.0, limits)))
+    let report = py.detach(|| solvers::max_clique::solve(&graph.0, limits));
+    SolveResult::new(py, Problem::MaxClique, report)
 }
 
 /// `independent_set::solve` or `vertex_cover::solve`.
 type ComponentSolver = fn(&campion_graph::Graph, Limits) -> Result<Report<i64, Vec<NodeId>>, ComponentTooLarge>;
 
-/// Runs a solver that reduces the graph to components of a bounded size, without the GIL.
+/// Runs a solver of `problem` that reduces the graph to components of a bounded size,
+/// without the GIL.
 fn solve_components(
     py: Python<'_>,
     graph: &Graph,
     time_limit: Option<f64>,
     node_limit: Option<u64>,
+    problem: Problem,
     solve: ComponentSolver,
 ) -> PyResult<SolveResult> {
     let limits = limits(time_limit, node_limit)?;
     let report = py.detach(|| solve(&graph.0, limits)).map_err(value_error)?;
-    SolveResult::new(py, report)
+    SolveResult::new(py, problem, report)
 }
 
 /// Runs the maximum independent set solver without the GIL.
@@ -112,7 +139,14 @@ fn max_independent_set(
     time_limit: Option<f64>,
     node_limit: Option<u64>,
 ) -> PyResult<SolveResult> {
-    solve_components(py, graph, time_limit, node_limit, solvers::independent_set::solve)
+    solve_components(
+        py,
+        graph,
+        time_limit,
+        node_limit,
+        Problem::MaxIndependentSet,
+        solvers::independent_set::solve,
+    )
 }
 
 /// Runs the minimum vertex cover solver without the GIL.
@@ -124,11 +158,18 @@ fn min_vertex_cover(
     time_limit: Option<f64>,
     node_limit: Option<u64>,
 ) -> PyResult<SolveResult> {
-    solve_components(py, graph, time_limit, node_limit, solvers::vertex_cover::solve)
+    solve_components(
+        py,
+        graph,
+        time_limit,
+        node_limit,
+        Problem::MinVertexCover,
+        solvers::vertex_cover::solve,
+    )
 }
 
 #[pymodule(gil_used = false)]
 pub mod clique {
     #[pymodule_export]
-    use super::{SolveResult, Statistics, Status, max_clique, max_independent_set, min_vertex_cover};
+    use super::{Direction, SolveResult, Statistics, Status, max_clique, max_independent_set, min_vertex_cover};
 }

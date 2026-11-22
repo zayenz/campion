@@ -68,7 +68,7 @@ impl<'a, W: Write> ProofLog<'a, W> {
             return Err(error);
         }
         let conclusion = match outcome {
-            Outcome::Optimal(clique) => {
+            Outcome::Optimal { solution: clique, .. } => {
                 let value = Bound::Value(-i128::from(clique.cost()));
                 Conclusion::Bounds {
                     lower: value,

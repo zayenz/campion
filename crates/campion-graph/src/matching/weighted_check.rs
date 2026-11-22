@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Direction, SolutionChecker};
 
 use super::{Instance, Violation};
 use crate::spanning::checked_total;
@@ -344,11 +344,17 @@ impl<'a, C: Cost> WeightedInstance<'a, C> {
 /// [`WeightedInstance::check_maximum_weight`],
 /// [`WeightedInstance::check_maximum_cardinality`] and
 /// [`WeightedInstance::check_minimum_perfect`] are the checks that do, and on `f64` only as
-/// the [module documentation](super#checking-weighted-matchings) says.
+/// the [module documentation](super#checking-weighted-matchings) says. Its direction is
+/// that of a maximum-weight matching, because it accepts any matching; the minimum
+/// perfect matching runs the other way.
 impl<C: Cost> SolutionChecker for WeightedInstance<'_, C> {
     type Cost = C;
     type Assignment = Vec<EdgeId>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn recompute_cost(&self, matching: &Vec<EdgeId>) -> Result<C, Violation> {
         self.confirm_matching(matching)?;

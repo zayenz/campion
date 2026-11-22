@@ -3,7 +3,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
 
-use campion_core::SolutionChecker;
+use campion_core::{Direction, SolutionChecker};
 use campion_graph::{ArcId, EdgeId, NodeId};
 
 use super::Network;
@@ -56,6 +56,10 @@ impl<C: FlowCost> SolutionChecker for Network<C> {
     type Cost = C;
     type Assignment = Vec<i64>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, flows: &Vec<i64>) -> Result<C, Violation> {
         self.check_flow(flows)

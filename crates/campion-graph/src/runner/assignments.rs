@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use campion_core::{Limits, Report};
+use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use super::{infeasible_report, optimal_report, solver_info};
@@ -17,6 +17,11 @@ impl Adapter for ShortestAugmentingPath {
     type Instance = asn::Assignment;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.assignment")

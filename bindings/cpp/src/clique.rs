@@ -2,10 +2,11 @@
 //!
 //! Every solve takes the opaque `Graph` of `campion::graph`, and node ids cross as
 //! `uint32_t` values. Each solve gives the set of nodes Rust computes, in ascending order,
-//! with Rust's status and statistics. Proof logging stays in Rust and the command line.
+//! with Rust's status, bound, direction and statistics. Proof logging stays in Rust and the command line.
 
 use std::time::Duration;
 
+use campion_clique::Problem;
 use campion_clique::independent_set::ComponentTooLarge;
 use campion_core::{Limits, Outcome, Report};
 use campion_graph::NodeId;
@@ -29,26 +30,27 @@ fn limits(time_limit: Option<f64>, node_limit: Option<u64>) -> Result<Limits, ff
     })
 }
 
-/// What C++ reads of a solver's report.
-impl From<Report<i64, Vec<NodeId>>> for ffi::Outcome {
-    fn from(report: Report<i64, Vec<NodeId>>) -> Self {
-        let Report { outcome, statistics } = report;
-        let (status, solution) = match outcome {
-            Outcome::Optimal(solution) => (ffi::Status::Optimal, solution),
-            Outcome::Feasible { solution, .. } => (ffi::Status::Feasible, solution),
-            Outcome::Infeasible | Outcome::Unknown { .. } => {
-                unreachable!("the clique solvers always keep a set of nodes")
-            }
-        };
-        Self {
-            status,
-            nodes: solution.assignment().iter().map(|node| node.index() as u32).collect(),
-            statistics: ffi::Statistics {
-                nodes: statistics.nodes,
-                elapsed: statistics.elapsed.as_secs_f64(),
-            },
+/// Returns what C++ reads of the report of a solver of `problem`.
+fn outcome(problem: Problem, report: Report<i64, Vec<NodeId>>) -> Box<ffi::Outcome> {
+    let Report { outcome, statistics } = report;
+    let bound = outcome.bound();
+    let (status, solution) = match outcome {
+        Outcome::Optimal { solution, .. } => (ffi::Status::Optimal, solution),
+        Outcome::Feasible { solution, .. } => (ffi::Status::Feasible, solution),
+        Outcome::Infeasible | Outcome::Unknown { .. } => {
+            unreachable!("the clique solvers always keep a set of nodes")
         }
-    }
+    };
+    Box::new(ffi::Outcome {
+        status,
+        nodes: solution.assignment().iter().map(|node| node.index() as u32).collect(),
+        bound,
+        direction: problem.direction().into(),
+        statistics: ffi::Statistics {
+            nodes: statistics.nodes,
+            elapsed: statistics.elapsed.as_secs_f64(),
+        },
+    })
 }
 
 #[diplomat::bridge]
@@ -61,9 +63,9 @@ impl From<Report<i64, Vec<NodeId>>> for ffi::Outcome {
 pub mod ffi {
     // Diplomat would take the solver modules, imported by name, for duplicates of the
     // free functions below.
-    use campion_clique as solvers;
+    use campion_clique::{self as solvers, Problem};
 
-    use super::limits;
+    use super::{limits, outcome};
     use crate::graph::ffi::Graph;
     use crate::guarded;
 
@@ -75,6 +77,16 @@ pub mod ffi {
         /// A time or node limit stopped the search, and the outcome holds the best set so
         /// far.
         Feasible,
+    }
+
+    /// Which way a solver's set size runs: up for maximum clique and independent set,
+    /// down for minimum vertex cover.
+    #[diplomat::enum_convert(campion_core::Direction)]
+    pub enum Direction {
+        /// Smaller sets are better.
+        Minimise,
+        /// Larger sets are better.
+        Maximise,
     }
 
     /// Why a solve returned no outcome. A reached limit is an outcome and not an error.
@@ -94,12 +106,15 @@ pub mod ffi {
         pub elapsed: f64,
     }
 
-    /// What a solve found: a set of nodes in ascending order, and whether the solve proved
-    /// it best.
+    /// What a solve found: a set of nodes in ascending order, whether the solve proved it
+    /// best, the proven bound on the best size in the problem's direction, if any, and that
+    /// direction.
     #[diplomat::opaque]
     pub struct Outcome {
         pub(super) status: Status,
         pub(super) nodes: Vec<u32>,
+        pub(super) bound: Option<i64>,
+        pub(super) direction: Direction,
         pub(super) statistics: Statistics,
     }
 
@@ -110,6 +125,17 @@ pub mod ffi {
 
         pub fn nodes<'a>(&'a self) -> &'a [u32] {
             &self.nodes
+        }
+
+        /// Returns the proven bound on the best size: an upper bound when the problem
+        /// maximises and a lower bound when it minimises. An optimal outcome's size is its
+        /// own bound, and a stopped solve has none yet.
+        pub fn bound(&self) -> Option<i64> {
+            self.bound
+        }
+
+        pub fn direction(&self) -> Direction {
+            self.direction
         }
 
         pub fn statistics(&self) -> Statistics {
@@ -127,7 +153,8 @@ pub mod ffi {
     ) -> Result<Box<Outcome>, SolveError> {
         guarded(SolveError::Panic, || {
             let limits = limits(time_limit, node_limit)?;
-            Ok(Box::new(solvers::max_clique::solve(&graph.0, limits).into()))
+            let report = solvers::max_clique::solve(&graph.0, limits);
+            Ok(outcome(Problem::MaxClique, report))
         })
     }
 
@@ -139,7 +166,8 @@ pub mod ffi {
     ) -> Result<Box<Outcome>, SolveError> {
         guarded(SolveError::Panic, || {
             let limits = limits(time_limit, node_limit)?;
-            Ok(Box::new(solvers::independent_set::solve(&graph.0, limits)?.into()))
+            let report = solvers::independent_set::solve(&graph.0, limits)?;
+            Ok(outcome(Problem::MaxIndependentSet, report))
         })
     }
 
@@ -151,7 +179,8 @@ pub mod ffi {
     ) -> Result<Box<Outcome>, SolveError> {
         guarded(SolveError::Panic, || {
             let limits = limits(time_limit, node_limit)?;
-            Ok(Box::new(solvers::vertex_cover::solve(&graph.0, limits)?.into()))
+            let report = solvers::vertex_cover::solve(&graph.0, limits)?;
+            Ok(outcome(Problem::MinVertexCover, report))
         })
     }
 }

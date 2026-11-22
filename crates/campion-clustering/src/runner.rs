@@ -53,7 +53,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::NonZeroUsize;
 
-use campion_core::{Limits, Outcome, Report, Solution};
+use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
@@ -209,6 +209,11 @@ impl Adapter for Lloyd {
     type Instance = PointSet;
     type Cost = f64;
     type Assignment = KMeansCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         iterative_solver("clustering.lloyd", self.clusters, self.rows, self.options)
@@ -259,6 +264,11 @@ impl Adapter for Hamerly {
     type Instance = PointSet;
     type Cost = f64;
     type Assignment = KMeansCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         iterative_solver("clustering.hamerly", self.clusters, self.rows, self.options)
@@ -330,6 +340,11 @@ impl Adapter for MiniBatch {
     type Instance = PointSet;
     type Cost = f64;
     type Assignment = MiniBatchCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -420,6 +435,11 @@ impl Adapter for EMeans {
     type Instance = PointSet;
     type Cost = f64;
     type Assignment = EMeansCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let options = self.options;
@@ -510,6 +530,11 @@ impl Adapter for KMeans1d {
     type Instance = PointSet;
     type Cost = f64;
     type Assignment = KMeansCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -565,6 +590,11 @@ impl Adapter for BruteForce {
     type Instance = PointSet;
     type Cost = f64;
     type Assignment = KMeansCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -610,19 +640,7 @@ impl PointsSolver for BruteForce {
 /// Replaces the clustering of the report's solution by the certificate that `certify`
 /// makes of it.
 fn with_certificate<T, C>(report: Report<f64, Clustering<T>>, certify: impl Fn(&Clustering<T>) -> C) -> Report<f64, C> {
-    let certified = |solution: Solution<f64, Clustering<T>>| {
-        let certificate = certify(solution.assignment());
-        Solution::new(certificate, solution.cost()).expect("the cost was already finite")
-    };
-    let outcome = match report.outcome {
-        Outcome::Optimal(solution) => Outcome::Optimal(certified(solution)),
-        Outcome::Feasible { solution, lower_bound } => Outcome::Feasible {
-            solution: certified(solution),
-            lower_bound,
-        },
-        Outcome::Infeasible => Outcome::Infeasible,
-        Outcome::Unknown { lower_bound } => Outcome::Unknown { lower_bound },
-    };
+    let outcome = report.outcome.map_assignment(|clustering| certify(&clustering));
     Report {
         outcome,
         statistics: report.statistics,

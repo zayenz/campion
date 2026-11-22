@@ -27,7 +27,7 @@ fn optimal_nodes(graph: &Graph, problem: Problem) -> Vec<NodeId> {
         .unwrap()
         .outcome
     {
-        Outcome::Optimal(solution) => solution.assignment().clone(),
+        Outcome::Optimal { solution, .. } => solution.assignment().clone(),
         outcome => panic!("a complete solve ended with {:?}", outcome.status()),
     }
 }
@@ -107,7 +107,7 @@ fn a_node_limit_stops_with_the_best_set_so_far() {
         let report = solve(&Instance::new(&graph, problem), limits).unwrap();
 
         assert_eq!(report.outcome.status(), Status::Feasible);
-        assert_eq!(report.outcome.lower_bound(), None);
+        assert_eq!(report.outcome.bound(), None);
         assert_eq!(report.statistics.nodes, 4);
     }
 }
@@ -122,7 +122,7 @@ fn a_limit_before_any_cover_leaves_the_outcome_unknown() {
 
     let report = solve(&Instance::new(&graph, Problem::MinVertexCover), limits).unwrap();
 
-    assert_eq!(report.outcome, Outcome::Unknown { lower_bound: None });
+    assert_eq!(report.outcome, Outcome::Unknown { bound: None });
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn a_zero_time_limit_stops_before_the_first_set() {
 
     let report = solve(&Instance::new(&graph, Problem::MaxClique), limits).unwrap();
 
-    assert_eq!(report.outcome, Outcome::Unknown { lower_bound: None });
+    assert_eq!(report.outcome, Outcome::Unknown { bound: None });
     assert_eq!(report.statistics.nodes, 0);
 }
 

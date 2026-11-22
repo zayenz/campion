@@ -31,9 +31,6 @@
 //!   know.
 //! - `time_limit_seconds` is the limit of every run, so that a set has the one
 //!   fixed limit that PAR2 needs.
-//! - `objective` is optional, and says which way the solver optimises the
-//!   recorded cost: `minimise`, the default, or `maximise`. The check of a
-//!   `known` value follows it, as [`Objective`] describes.
 //! - `node_limit` is optional, and stops every run after that many search
 //!   nodes as well, so that two solver versions can be compared on the same
 //!   work. No committed manifest sets it.
@@ -49,7 +46,9 @@
 //! - `source` is a `url` or a generator. `curl` fetches a URL, which may be a
 //!   `file://` one.
 //! - `known` is optional, and [`Known`] defines it, including the tolerance
-//!   with which an `f64` cost matches it.
+//!   with which an `f64` cost matches it. The check follows the direction of
+//!   the run record, so a manifest does not say which way the solver
+//!   optimises, and one that still sets `objective` is refused.
 //! - `options` is optional, and configures the adapter that runs the entry. Its
 //!   values are TOML integers, finite floats, booleans or strings. Each solver
 //!   declares the keys it accepts, as [`Options`] describes, and
@@ -74,7 +73,7 @@ use serde::Deserialize;
 
 use crate::BenchError;
 use crate::families::{clustering, flow, graph, machine, path_search, pbqp, project, stable_matching};
-use crate::known::{Known, Objective};
+use crate::known::Known;
 use crate::options::Options;
 
 /// A set of instances and the limit to run them with.
@@ -86,9 +85,6 @@ pub struct Manifest {
     time_limit_seconds: u64,
     #[serde(default)]
     node_limit: Option<u64>,
-    /// Which way the solver optimises the recorded cost.
-    #[serde(default)]
-    pub objective: Objective,
     #[serde(rename = "instance")]
     pub instances: Vec<Entry>,
 }

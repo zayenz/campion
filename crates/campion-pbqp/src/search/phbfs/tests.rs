@@ -193,7 +193,13 @@ fn a_lease_in_flight_keeps_the_search_open_until_it_returns() {
 
     let solved = master.finish(explored(2));
     let expected = CoreSolution::new(vec![3], 3).unwrap();
-    assert_eq!(solved.report.outcome, SolveOutcome::Optimal(expected));
+    assert_eq!(
+        solved.report.outcome,
+        SolveOutcome::Optimal {
+            solution: expected,
+            witness: ()
+        }
+    );
     assert_eq!(solved.report.statistics.nodes, 2);
     assert_eq!(recorder.seen, [Seen::Bound(2), Seen::Bound(3), Seen::Solution(3)]);
     assert!(control.must_stop(), "a proof stops the other workers of the solve");
@@ -226,8 +232,8 @@ fn a_stop_with_a_lease_in_flight_claims_no_proof() {
 
     let outcome = master.finish(explored(2)).report.outcome;
     let solution = CoreSolution::new(vec![5], 5).unwrap();
-    let lower_bound = Some(4);
-    assert_eq!(outcome, SolveOutcome::Feasible { solution, lower_bound });
+    let bound = Some(Bound::from(4));
+    assert_eq!(outcome, SolveOutcome::Feasible { solution, bound });
     assert_eq!(recorder.seen, [Seen::Bound(2), Seen::Solution(5)]);
 }
 
@@ -259,7 +265,7 @@ fn solutions_sent_before_a_limit_are_passed_on() {
         outcome,
         SolveOutcome::Feasible {
             solution,
-            lower_bound: Some(4)
+            bound: Some(Bound::from(4))
         }
     );
     assert_eq!(recorder.seen, [Seen::Solution(6), Seen::Solution(5)]);
@@ -310,7 +316,12 @@ fn a_bound_raised_while_a_region_is_out_is_capped_by_it() {
         assert!(master.is_finished());
 
         let outcome = master.finish(explored(2)).report.outcome;
-        assert_eq!(outcome, SolveOutcome::Unknown { lower_bound: Some(2) });
+        assert_eq!(
+            outcome,
+            SolveOutcome::Unknown {
+                bound: Some(Bound::from(2))
+            }
+        );
         assert_eq!(recorder.seen, [Seen::Bound(1), Seen::Bound(2)]);
     }
 }
@@ -354,7 +365,13 @@ fn an_incumbent_below_a_leased_bound_caps_every_bound() {
 
         let outcome = master.finish(explored(2)).report.outcome;
         let expected = CoreSolution::new(vec![1], 1).unwrap();
-        assert_eq!(outcome, SolveOutcome::Optimal(expected));
+        assert_eq!(
+            outcome,
+            SolveOutcome::Optimal {
+                solution: expected,
+                witness: ()
+            }
+        );
         assert_eq!(recorder.seen, [Seen::Bound(1), Seen::Solution(1)]);
     }
 }

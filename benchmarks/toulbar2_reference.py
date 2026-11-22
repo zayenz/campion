@@ -18,7 +18,8 @@ MANIFEST` fetches them.
 
 It prints one JSON line per run with the instance, the configuration, the options it set,
 the limit, the status (`optimal`, `infeasible` or `limit`), the best cost found or null,
-the lower bound, the search nodes and the seconds. Costs are pytoulbar2's floats at the
+the bound, named as in run records and a lower bound because PBQP minimises, the search
+nodes and the seconds. Costs are pytoulbar2's floats at the
 instance's scale. The limit defaults to the manifest's and is toulbar2's CPU time.
 """
 
@@ -86,7 +87,7 @@ def record(
         "limit_seconds": limit,
         "status": status,
         "cost": result["cost"],
-        "lower_bound": result["upper"] if proved else result["lower"],
+        "bound": result["upper"] if proved else result["lower"],
         "nodes": result["nodes"],
         "seconds": round(result["seconds"], 3),
     }

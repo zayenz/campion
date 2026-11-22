@@ -41,7 +41,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
@@ -62,6 +62,11 @@ impl Adapter for Cpm {
     type Instance = Project;
     type Cost = i64;
     type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -82,9 +87,11 @@ impl Adapter for Cpm {
     fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
         let start = Instant::now();
         let outcome = match cpm::solve(project) {
-            Ok(analysis) => Outcome::Optimal(
-                Solution::new(analysis.earliest_starts, analysis.duration).expect("a project duration is finite"),
-            ),
+            Ok(analysis) => Outcome::Optimal {
+                solution: Solution::new(analysis.earliest_starts, analysis.duration)
+                    .expect("a project duration is finite"),
+                witness: (),
+            },
             Err(CpmError::DeadlineBelowDuration { .. }) => Outcome::Infeasible,
             Err(error) => return Err(error.into()),
         };
@@ -122,6 +129,11 @@ impl Adapter for Stn {
     type Instance = Project;
     type Cost = i64;
     type Assignment = StnCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -155,7 +167,10 @@ impl Adapter for Stn {
                         .map(|network| network_rows(&network, project.activity_count())),
                     earliest_starts: analysis.earliest_starts,
                 };
-                Outcome::Optimal(Solution::new(certificate, analysis.start_sum).expect("a start sum is finite"))
+                Outcome::Optimal {
+                    solution: Solution::new(certificate, analysis.start_sum).expect("a start sum is finite"),
+                    witness: (),
+                }
             }
             Ok(Consistency::Inconsistent { .. }) | Err(StnError::DeadlineBelowDuration { .. }) => Outcome::Infeasible,
             Err(error) => return Err(error.into()),

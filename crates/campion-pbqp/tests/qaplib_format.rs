@@ -33,7 +33,8 @@ fn the_solution_file_checks_and_is_optimal() {
     assert_eq!(solution.assignment(), &vec![0, 2, 1]);
     assert_eq!(solution.cost(), 28);
     assert_eq!(instance.check(&solution), Ok(()));
-    let Outcome::Optimal(optimum) = brute_force::solve(&instance, Limits::default()).unwrap().outcome else {
+    let Outcome::Optimal { solution: optimum, .. } = brute_force::solve(&instance, Limits::default()).unwrap().outcome
+    else {
         panic!("the fixture has a solution");
     };
     assert_eq!(optimum.cost(), 28);

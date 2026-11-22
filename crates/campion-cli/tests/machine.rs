@@ -138,8 +138,19 @@ fn list_and_lpt_print_a_feasible_makespan_with_the_lower_bound() {
         assert_eq!(record["solver"]["id"], format!("machine.{algorithm}"));
         assert_eq!(record["status"], "feasible");
         assert_eq!(record["solution"]["cost"], 7);
-        assert_eq!(record["lower_bound"], 6);
+        assert_eq!(record["bound"], 6);
     }
+}
+
+#[test]
+fn list_summary_ends_with_the_lower_bound() {
+    let output = solve(&fixture("identical-makespan.machine"), "list", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 7\nassignment: 0@0 0@1 2@0 2@1 5@0\nlower bound: 6\n"
+    );
 }
 
 #[test]

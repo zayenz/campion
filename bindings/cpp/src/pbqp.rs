@@ -272,7 +272,7 @@ fn owned_label(label: &[u8]) -> Result<String, ffi::BuildError> {
 pub mod ffi {
     use std::mem;
 
-    use campion_core::{Report, Solution};
+    use campion_core::{Report, Solution, SolutionChecker};
     use campion_pbqp::{Assignment, Instance, InstanceBuilder, NodeId};
     use diplomat_runtime::{DiplomatStr, DiplomatStrSlice};
 
@@ -292,6 +292,15 @@ pub mod ffi {
         Infeasible,
         /// The solver stopped without a solution or a proof.
         Unknown,
+    }
+
+    /// Which way a problem's objective runs. PBQP always minimises.
+    #[diplomat::enum_convert(campion_core::Direction)]
+    pub enum Direction {
+        /// Lower costs are better.
+        Minimise,
+        /// Higher costs are better.
+        Maximise,
     }
 
     /// Why a builder refused a call.
@@ -521,37 +530,55 @@ pub mod ffi {
                 }
             }
 
-            /// What a solve found.
+            /// What a solve found, with the proven bound on the optimum in the
+            /// problem's direction.
             #[diplomat::opaque]
-            pub struct $result(Report<$cost, Assignment>);
+            pub struct $result {
+                report: Report<$cost, Assignment>,
+                direction: campion_core::Direction,
+            }
 
             impl $result {
+                /// Wraps the report of a solve of `graph`.
+                fn of(graph: &$graph, report: Report<$cost, Assignment>) -> Box<Self> {
+                    Box::new(Self {
+                        report,
+                        direction: graph.0.direction(),
+                    })
+                }
+
                 pub fn status(&self) -> Status {
-                    self.0.outcome.status().into()
+                    self.report.outcome.status().into()
                 }
 
                 pub fn assignment<'a>(&'a self) -> Option<&'a [usize]> {
-                    let solution = self.0.outcome.solution()?;
+                    let solution = self.report.outcome.solution()?;
                     Some(solution.assignment().as_slice())
                 }
 
                 pub fn cost(&self) -> Option<$cost> {
-                    self.0.outcome.solution().map(Solution::cost)
+                    self.report.outcome.solution().map(Solution::cost)
                 }
 
-                pub fn lower_bound(&self) -> Option<$cost> {
-                    self.0.outcome.lower_bound()
+                /// Returns the proven bound on the optimum, a lower bound because
+                /// PBQP minimises. An optimal result's cost is its own bound.
+                pub fn bound(&self) -> Option<$cost> {
+                    self.report.outcome.bound()
+                }
+
+                pub fn direction(&self) -> Direction {
+                    self.direction.into()
                 }
 
                 pub fn statistics(&self) -> Statistics {
-                    (&self.0.statistics).into()
+                    (&self.report.statistics).into()
                 }
             }
 
             #[diplomat::attr(cpp, rename = "solve")]
             pub fn $solve(graph: &$graph, config: Config, time_limit: Option<f64>) -> Result<Box<$result>, SolveError> {
                 guarded(SolveError::Panic, || {
-                    Ok(Box::new($result(run_solver(&graph.0, config, time_limit)?)))
+                    Ok($result::of(graph, run_solver(&graph.0, config, time_limit)?))
                 })
             }
 
@@ -560,7 +587,8 @@ pub mod ffi {
             ///
             /// `on_solution(cost, assignment)` runs for each solution cheaper
             /// than every one before, but never for the warm start, and
-            /// `on_bound(bound)` each time the lower bound rises. Both run on
+            /// `on_bound(bound)` each time the lower bound rises, a lower bound
+            /// because PBQP minimises. Both run on
             /// the calling thread during this call. An exception that leaves
             /// either one aborts the program.
             #[diplomat::attr(cpp, rename = "solve_exact")]
@@ -597,13 +625,8 @@ pub mod ffi {
             ) -> Result<Box<$result>, SolveError> {
                 guarded(SolveError::Panic, || {
                     let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
-                    Ok(Box::new($result(run_exact(
-                        &graph.0,
-                        config,
-                        &inputs,
-                        on_solution,
-                        on_bound,
-                    )?)))
+                    let report = run_exact(&graph.0, config, &inputs, on_solution, on_bound)?;
+                    Ok($result::of(graph, report))
                 })
             }
 
@@ -629,9 +652,8 @@ pub mod ffi {
             ) -> Result<Box<$result>, SolveError> {
                 guarded(SolveError::Panic, || {
                     let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
-                    Ok(Box::new($result(run_exact_with_proof(
-                        &graph.0, config, &inputs, opb_path, proof_path,
-                    )?)))
+                    let report = run_exact_with_proof(&graph.0, config, &inputs, opb_path, proof_path)?;
+                    Ok($result::of(graph, report))
                 })
             }
         };

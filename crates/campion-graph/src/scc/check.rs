@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::SolutionChecker;
+use campion_core::{Direction, SolutionChecker};
 
 use crate::{ArcId, Digraph, EdgeId, NodeId};
 
@@ -18,6 +18,10 @@ impl SolutionChecker for Instance<'_> {
     type Cost = i64;
     type Assignment = Vec<u32>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, labels: &Vec<u32>) -> Result<i64, Violation> {
         self.confirm_entry_per_node(labels.len())?;

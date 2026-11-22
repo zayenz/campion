@@ -32,7 +32,7 @@ fn the_diameter_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         // The checksum ties this graph to the file, and it saves reading a large
@@ -77,7 +77,7 @@ fn the_pagerank_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         let CostValue::Integer(iterations) = solution.cost else {
@@ -143,7 +143,7 @@ fn the_eigenvector_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
         let certificate = record.solution.unwrap().certificate;
         assert!(certificate.converged, "{}", entry.name);
@@ -187,7 +187,7 @@ fn the_katz_manifest_holds_checked_results() {
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
-        assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
         let CostValue::Integer(iterations) = solution.cost else {

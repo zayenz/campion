@@ -12,7 +12,7 @@
 //! let graph = Graph::from_edges(5, &[0, 1, 2, 3, 4], &[1, 2, 3, 4, 0])?;
 //! let report = solve(&graph, Limits::default())?;
 //!
-//! let Outcome::Optimal(cover) = report.outcome else { unreachable!() };
+//! let Outcome::Optimal { solution: cover, .. } = report.outcome else { unreachable!() };
 //! assert_eq!(cover.cost(), 3);
 //! assert_eq!(Instance::new(&graph, Problem::MinVertexCover).check(&cover), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())

@@ -73,7 +73,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Cost, Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::formats;
 use campion_graph::{Digraph, Graph, NodeId, SimpleGraph};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
@@ -104,6 +104,11 @@ impl Adapter for Ifub {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("network.diameter")
@@ -138,6 +143,11 @@ impl Adapter for BruteForce {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<u64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("network.brute_force")
@@ -254,6 +264,11 @@ impl Adapter for PowerIteration {
     type Instance = LinkFile;
     type Cost = i64;
     type Assignment = PageRankCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let dangling = match self.dangling {
@@ -325,6 +340,11 @@ impl Adapter for ShiftedPowerIteration {
     type Instance = LinkFile;
     type Cost = i64;
     type Assignment = EigenvectorCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("network.eigenvector")
@@ -388,6 +408,11 @@ impl Adapter for KatzIteration {
     type Instance = LinkFile;
     type Cost = i64;
     type Assignment = KatzCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let configuration = BTreeMap::from([
@@ -449,12 +474,9 @@ fn finite_cost(value: u64, what: &str) -> Result<i64, FamilyError> {
 fn iterated_report<A>(certificate: A, cost: i64, converged: bool, elapsed: Duration) -> Report<i64, A> {
     let solution = Solution::new(certificate, cost).expect("a narrowed iteration count is finite");
     let outcome = if converged {
-        Outcome::Optimal(solution)
+        Outcome::Optimal { solution, witness: () }
     } else {
-        Outcome::Feasible {
-            solution,
-            lower_bound: None,
-        }
+        Outcome::Feasible { solution, bound: None }
     };
     Report {
         outcome,
@@ -465,7 +487,10 @@ fn iterated_report<A>(certificate: A, cost: i64, converged: bool, elapsed: Durat
 /// Reports `certificate` as a proven optimum of the finite `cost`.
 fn optimal_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64, A> {
     Report {
-        outcome: Outcome::Optimal(Solution::new(certificate, cost).expect("a narrowed cost is finite")),
+        outcome: Outcome::Optimal {
+            solution: Solution::new(certificate, cost).expect("a narrowed cost is finite"),
+            witness: (),
+        },
         statistics: Statistics { nodes: 0, elapsed },
     }
 }

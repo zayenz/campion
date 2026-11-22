@@ -127,7 +127,7 @@ proptest! {
                 check_partial_claims(&instance, &report.outcome, optimum)?;
                 if has_cut {
                     prop_assert!(matches!(report.outcome.status(), Status::Feasible | Status::Unknown));
-                    prop_assert!(report.outcome.lower_bound().is_some());
+                    prop_assert!(report.outcome.bound().is_some());
                 }
             }
         }
@@ -177,10 +177,7 @@ fn a_cut_search_claims_neither_infeasibility_nor_optimality() {
             .unwrap()
             .report
             .outcome;
-        assert!(
-            matches!(outcome, Outcome::Unknown { lower_bound: Some(_) }),
-            "{outcome:?}"
-        );
+        assert!(matches!(outcome, Outcome::Unknown { bound: Some(_) }), "{outcome:?}");
 
         let instance = soft_k4();
         let outcome = solve(&instance, config, &limited(0)).unwrap().report.outcome;

@@ -52,7 +52,9 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use campion_core::{Cost, Outcome as SolveOutcome, Report, Solution as CoreSolution, SolutionChecker, Statistics};
+use campion_core::{
+    Bound, Cost, Outcome as SolveOutcome, Report, Solution as CoreSolution, SolutionChecker, Statistics,
+};
 
 use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use super::frontier::Opened;
@@ -1092,14 +1094,19 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         let outcome = match (is_proof, solution) {
             (true, Some(solution)) => {
                 self.report_lower_bound();
-                SolveOutcome::Optimal(solution)
+                SolveOutcome::Optimal { solution, witness: () }
             }
             (true, None) => SolveOutcome::Infeasible,
             (false, solution) => {
                 let lower_bound = self.final_lower_bound(end);
                 match solution {
-                    Some(solution) => SolveOutcome::Feasible { solution, lower_bound },
-                    None => SolveOutcome::Unknown { lower_bound },
+                    Some(solution) => SolveOutcome::Feasible {
+                        solution,
+                        bound: lower_bound.map(Bound::from),
+                    },
+                    None => SolveOutcome::Unknown {
+                        bound: lower_bound.map(Bound::from),
+                    },
                 }
             }
         };

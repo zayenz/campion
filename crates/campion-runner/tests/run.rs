@@ -6,27 +6,35 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{
     Adapter, CostValue, FamilyError, RecordedCost, RunError, RunRecord, SolverInfo, Trace, TracePoint, TracedReport,
     run,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 
 const NOTE_SHA256: &str = "a3bbdff3261ca1df96d2bb91a0a7e3d62a6973a3190e51d85e5545d7bae8a0f5";
 
-/// An adapter that takes any file and answers with a fixed report and trace.
-struct Stub<C> {
+/// An adapter that takes any file and answers with a fixed direction, report
+/// and trace.
+struct Stub<C, W = ()> {
     solver: SolverInfo,
+    direction: Direction,
     digits: u32,
-    report: Report<C, Vec<usize>>,
+    report: Report<C, Vec<usize>, W>,
     trace: Option<Trace>,
 }
 
-impl<C: RecordedCost> Adapter for Stub<C> {
+impl<C: RecordedCost, W: Serialize + Clone> Adapter for Stub<C, W> {
     type Instance = ();
     type Cost = C;
     type Assignment = Vec<usize>;
+    type Witness = W;
+
+    fn direction(&self) -> Direction {
+        self.direction
+    }
 
     fn solver(&self) -> SolverInfo {
         self.solver.clone()
@@ -40,22 +48,23 @@ impl<C: RecordedCost> Adapter for Stub<C> {
         self.digits
     }
 
-    fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<C, Vec<usize>>, FamilyError> {
+    fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<C, Vec<usize>, W>, FamilyError> {
         Ok(self.report.clone())
     }
 
-    fn solve_traced(&self, _instance: &(), _limits: Limits) -> Result<TracedReport<C, Vec<usize>>, FamilyError> {
+    fn solve_traced(&self, _instance: &(), _limits: Limits) -> Result<TracedReport<C, Vec<usize>, W>, FamilyError> {
         Ok((self.report.clone(), self.trace.clone()))
     }
 }
 
-fn stub<C>(outcome: Outcome<C, Vec<usize>>) -> Stub<C> {
+fn stub<C, W>(outcome: Outcome<C, Vec<usize>, W>) -> Stub<C, W> {
     Stub {
         solver: SolverInfo {
             id: "stub".to_owned(),
             configuration: BTreeMap::new(),
             seed: None,
         },
+        direction: Direction::Minimise,
         digits: 0,
         report: Report {
             outcome,
@@ -76,11 +85,11 @@ fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
 
-fn recorded<C: RecordedCost>(adapter: &Stub<C>) -> RunRecord<Vec<usize>> {
+fn recorded<C: RecordedCost, W: Serialize + Clone>(adapter: &Stub<C, W>) -> RunRecord<Vec<usize>, W> {
     run(adapter, &fixture("note.txt"), Limits::default()).unwrap()
 }
 
-fn json_of<C: RecordedCost>(adapter: &Stub<C>) -> Value {
+fn json_of<C: RecordedCost, W: Serialize + Clone>(adapter: &Stub<C, W>) -> Value {
     serde_json::to_value(recorded(adapter)).unwrap()
 }
 
@@ -107,7 +116,7 @@ fn record_has_the_documented_schema() {
         digits: 6,
         ..stub(Outcome::Feasible {
             solution: Solution::new(vec![1, 0], 1_750_000_i64).unwrap(),
-            lower_bound: Some(1_250_000),
+            bound: Some(Bound::from(1_250_000)),
         })
     };
     let limits = Limits {
@@ -121,7 +130,7 @@ fn record_has_the_documented_schema() {
     assert_eq!(
         serde_json::to_value(record).unwrap(),
         json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "instance": {
                 "path": path.to_str().unwrap(),
                 "format": "txt",
@@ -134,9 +143,11 @@ fn record_has_the_documented_schema() {
             },
             "limits": { "time_seconds": 2.5, "nodes": 100 },
             "costs": { "type": "i64", "digits": 6 },
+            "direction": "minimise",
             "status": "feasible",
             "solution": { "cost": 1_750_000, "certificate": [1, 0] },
-            "lower_bound": 1_250_000,
+            "bound": 1_250_000,
+            "witness": null,
             "statistics": { "nodes": 12, "elapsed_seconds": 1.5 },
             "trace": null,
         })
@@ -151,7 +162,7 @@ fn missing_values_are_null_and_keep_their_keys() {
     assert_eq!(
         serde_json::to_value(record).unwrap(),
         json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "instance": {
                 "path": path.to_str().unwrap(),
                 "format": "txt",
@@ -160,9 +171,11 @@ fn missing_values_are_null_and_keep_their_keys() {
             "solver": { "id": "stub", "configuration": {}, "seed": null },
             "limits": { "time_seconds": null, "nodes": null },
             "costs": { "type": "i64", "digits": 0 },
+            "direction": "minimise",
             "status": "infeasible",
             "solution": null,
-            "lower_bound": null,
+            "bound": null,
+            "witness": null,
             "statistics": { "nodes": 12, "elapsed_seconds": 1.5 },
             "trace": null,
         })
@@ -175,9 +188,9 @@ fn trace_lists_solutions_and_bounds_with_their_times() {
     let adapter = Stub {
         trace: Some(Trace {
             solutions: vec![point(0.5, CostValue::Integer(9)), point(1.25, CostValue::Integer(7))],
-            lower_bounds: vec![point(0.25, CostValue::Integer(3)), point(1.5, CostValue::Infinite)],
+            bounds: vec![point(0.25, CostValue::Integer(3)), point(1.5, CostValue::Infinite)],
         }),
-        ..stub::<i64>(Outcome::Unknown { lower_bound: None })
+        ..stub::<i64, ()>(Outcome::Unknown { bound: None })
     };
 
     assert_eq!(
@@ -187,7 +200,7 @@ fn trace_lists_solutions_and_bounds_with_their_times() {
                 { "elapsed_seconds": 0.5, "cost": 9 },
                 { "elapsed_seconds": 1.25, "cost": 7 },
             ],
-            "lower_bounds": [
+            "bounds": [
                 { "elapsed_seconds": 0.25, "cost": 3 },
                 { "elapsed_seconds": 1.5, "cost": "inf" },
             ],
@@ -197,47 +210,85 @@ fn trace_lists_solutions_and_bounds_with_their_times() {
 
 #[test]
 fn unknown_without_a_bound_has_no_solution_or_bound() {
-    let record = json_of(&stub::<i64>(Outcome::Unknown { lower_bound: None }));
+    let record = json_of(&stub::<i64, ()>(Outcome::Unknown { bound: None }));
     assert_eq!(record["status"], "unknown");
     assert_eq!(record["solution"], Value::Null);
-    assert_eq!(record["lower_bound"], Value::Null);
+    assert_eq!(record["bound"], Value::Null);
 }
 
 #[test]
 fn optimal_cost_is_its_own_bound() {
     let solution = Solution::new(vec![0], 7_i64).unwrap();
-    let record = json_of(&stub(Outcome::Optimal(solution)));
+    let record = json_of(&stub(Outcome::Optimal { solution, witness: () }));
     assert_eq!(record["status"], "optimal");
-    assert_eq!(record["lower_bound"], 7);
+    assert_eq!(record["bound"], 7);
+}
+
+/// The colouring that bounds a stub's maximised clique from above.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Colouring {
+    colours: Vec<usize>,
+}
+
+#[test]
+fn record_keeps_the_direction_and_the_witness_of_its_bound() {
+    let colouring = Colouring { colours: vec![0, 1, 0] };
+    let feasible = Stub {
+        direction: Direction::Maximise,
+        ..stub(Outcome::Feasible {
+            solution: Solution::new(vec![0, 1], 2_i64).unwrap(),
+            bound: Some(Bound {
+                value: 3,
+                witness: colouring.clone(),
+            }),
+        })
+    };
+    let record = json_of(&feasible);
+    assert_eq!(record["schema_version"], 2);
+    assert_eq!(record["direction"], "maximise");
+    assert_eq!(record["bound"], 3);
+    assert_eq!(record["witness"], json!({ "colours": [0, 1, 0] }));
+
+    let optimal = Stub {
+        direction: Direction::Maximise,
+        ..stub(Outcome::Optimal {
+            solution: Solution::new(vec![0, 1], 2_i64).unwrap(),
+            witness: colouring,
+        })
+    };
+    let record = json_of(&optimal);
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["bound"], 2);
+    assert_eq!(record["witness"], json!({ "colours": [0, 1, 0] }));
 }
 
 #[test]
 fn infinite_bound_is_the_string_inf_in_both_cost_types() {
     let exact = json_of(&stub(Outcome::Unknown {
-        lower_bound: Some(i64::MAX),
+        bound: Some(Bound::from(i64::MAX)),
     }));
     assert_eq!(exact["costs"]["type"], "i64");
-    assert_eq!(exact["lower_bound"], "inf");
+    assert_eq!(exact["bound"], "inf");
 
     let float = json_of(&stub(Outcome::Unknown {
-        lower_bound: Some(f64::INFINITY),
+        bound: Some(Bound::from(f64::INFINITY)),
     }));
     assert_eq!(float["costs"]["type"], "f64");
-    assert_eq!(float["lower_bound"], "inf");
+    assert_eq!(float["bound"], "inf");
 }
 
 #[test]
 fn large_i64_cost_is_written_exactly() {
     let cost = i64::MAX - 1;
     let solution = Solution::new(vec![0], cost).unwrap();
-    let text = serde_json::to_string(&recorded(&stub(Outcome::Optimal(solution)))).unwrap();
+    let text = serde_json::to_string(&recorded(&stub(Outcome::Optimal { solution, witness: () }))).unwrap();
     assert!(text.contains(r#""cost":9223372036854775806,"#), "{text}");
 }
 
 #[test]
 fn f64_cost_is_a_json_number() {
     let solution = Solution::new(vec![0], 1.75_f64).unwrap();
-    let record = json_of(&stub(Outcome::Optimal(solution)));
+    let record = json_of(&stub(Outcome::Optimal { solution, witness: () }));
     assert_eq!(record["costs"], json!({ "type": "f64", "digits": 0 }));
     assert_eq!(record["solution"]["cost"], 1.75);
 }
@@ -245,16 +296,16 @@ fn f64_cost_is_a_json_number() {
 #[test]
 #[should_panic(expected = "solver bug: NaN is not a valid cost")]
 fn nan_bound_is_a_solver_bug() {
-    recorded(&stub::<f64>(Outcome::Unknown {
-        lower_bound: Some(f64::NAN),
+    recorded(&stub::<f64, ()>(Outcome::Unknown {
+        bound: Some(Bound::from(f64::NAN)),
     }));
 }
 
 #[test]
 #[should_panic(expected = "solver bug: -inf is not a valid cost")]
 fn negative_infinite_bound_is_a_solver_bug() {
-    recorded(&stub::<f64>(Outcome::Unknown {
-        lower_bound: Some(f64::NEG_INFINITY),
+    recorded(&stub::<f64, ()>(Outcome::Unknown {
+        bound: Some(Bound::from(f64::NEG_INFINITY)),
     }));
 }
 

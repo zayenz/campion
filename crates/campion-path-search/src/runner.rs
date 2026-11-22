@@ -93,7 +93,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::formats::sp;
 use campion_graph::{EdgeId, NodeId};
 use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo};
@@ -145,6 +145,11 @@ impl Adapter for Dijkstra {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<CostValue>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("path-search.dijkstra", self.source)
@@ -182,6 +187,11 @@ impl Adapter for BellmanFord {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<CostValue>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("path-search.bellman_ford", self.source)
@@ -228,6 +238,11 @@ impl Adapter for DagPaths {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<CostValue>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let mut solver = solver_info("path-search.dag_paths", self.source);
@@ -279,6 +294,11 @@ impl Adapter for BruteForce {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<CostValue>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("path-search.brute_force", self.source)
@@ -311,6 +331,11 @@ impl Adapter for FloydWarshall {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<CostValue>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         sourceless_solver_info("path-search.floyd_warshall")
@@ -337,6 +362,11 @@ impl Adapter for Johnson {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<CostValue>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         sourceless_solver_info("path-search.johnson")
@@ -378,6 +408,11 @@ impl Adapter for ContractionHierarchy {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         point_to_point_solver_info("path-search.contraction_hierarchy", self.source, self.target)
@@ -431,6 +466,11 @@ impl Adapter for AStar {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let mut solver = point_to_point_solver_info("path-search.astar", self.source, self.target);
@@ -485,6 +525,11 @@ impl Adapter for Bidirectional {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         point_to_point_solver_info("path-search.bidirectional", self.source, self.target)
@@ -535,7 +580,10 @@ fn route_outcome(distance: Option<i64>, path: &[EdgeId]) -> Outcome<i64, Vec<usi
     match distance {
         Some(distance) => {
             let edges = path.iter().map(|edge| edge.index()).collect();
-            Outcome::Optimal(Solution::new(edges, distance).expect("a distance is finite"))
+            Outcome::Optimal {
+                solution: Solution::new(edges, distance).expect("a distance is finite"),
+                witness: (),
+            }
         }
         None => Outcome::Infeasible,
     }
@@ -572,6 +620,11 @@ impl Adapter for Yen {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let mut solver = point_to_point_solver_info("path-search.yen", self.source, self.target);
@@ -621,9 +674,10 @@ fn simple_paths_outcome(paths: &[SimplePath]) -> Result<Outcome<i64, Vec<usize>>
             std::iter::once(path.edges.len()).chain(edges)
         })
         .collect();
-    Ok(Outcome::Optimal(
-        Solution::new(certificate, sum).expect("the sum is finite"),
-    ))
+    Ok(Outcome::Optimal {
+        solution: Solution::new(certificate, sum).expect("the sum is finite"),
+        witness: (),
+    })
 }
 
 /// The decimal digits of a recorded mean or ratio.
@@ -637,6 +691,11 @@ impl Adapter for MinMeanCycle {
     type Instance = sp::WeightedDigraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         sourceless_solver_info("path-search.min_mean_cycle")
@@ -659,7 +718,10 @@ impl Adapter for MinMeanCycle {
                 let cost = rounded_quotient(mean.weight(), i64::from(mean.arcs()), CYCLE_DIGITS)
                     .ok_or("the mean, scaled to six decimal digits, overflows i64")?;
                 let edges = found.cycle.edges.iter().map(|edge| edge.index()).collect();
-                Outcome::Optimal(Solution::new(edges, cost).expect("a rounded mean is finite"))
+                Outcome::Optimal {
+                    solution: Solution::new(edges, cost).expect("a rounded mean is finite"),
+                    witness: (),
+                }
             }
             MinMeanCycleOutcome::Infeasible { .. } => Outcome::Infeasible,
         };
@@ -681,6 +743,11 @@ impl Adapter for MinRatioCycle {
     type Instance = TimedDigraph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         sourceless_solver_info("path-search.min_ratio_cycle")
@@ -703,7 +770,10 @@ impl Adapter for MinRatioCycle {
                 let cost = rounded_quotient(ratio.weight(), ratio.time(), CYCLE_DIGITS)
                     .ok_or("the ratio, scaled to six decimal digits, overflows i64")?;
                 let edges = found.cycle.edges.iter().map(|edge| edge.index()).collect();
-                Outcome::Optimal(Solution::new(edges, cost).expect("a rounded ratio is finite"))
+                Outcome::Optimal {
+                    solution: Solution::new(edges, cost).expect("a rounded ratio is finite"),
+                    witness: (),
+                }
             }
             MinRatioCycleOutcome::Infeasible { .. } => Outcome::Infeasible,
         };
@@ -765,9 +835,10 @@ fn timed_all_pairs_report(
 fn optimal_distances(distances: Vec<i64>) -> Result<Outcome<i64, Vec<CostValue>>, FamilyError> {
     let sum = distance_sum(&distances).ok_or("the sum of the distances overflows i64")?;
     let certificate = distances.into_iter().map(RecordedCost::to_value).collect();
-    Ok(Outcome::Optimal(
-        Solution::new(certificate, sum).expect("distance_sum is finite"),
-    ))
+    Ok(Outcome::Optimal {
+        solution: Solution::new(certificate, sum).expect("distance_sum is finite"),
+        witness: (),
+    })
 }
 
 fn solver_info(id: &str, source: NodeId) -> SolverInfo {

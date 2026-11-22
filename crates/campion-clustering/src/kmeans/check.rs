@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
 
-use campion_core::SolutionChecker;
+use campion_core::{Direction, SolutionChecker};
 
 use super::{Clustering, Instance, NumericRangeError};
 use crate::points::{Coordinate, PointsView};
@@ -18,6 +18,10 @@ impl<T: Coordinate> SolutionChecker for Instance<'_, T> {
     type Cost = f64;
     type Assignment = Clustering<T>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, clustering: &Clustering<T>) -> Result<f64, Violation> {
         let points = self.points();

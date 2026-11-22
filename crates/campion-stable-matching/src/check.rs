@@ -17,7 +17,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::SolutionChecker;
+use campion_core::{Direction, SolutionChecker};
 
 use crate::{Agent, AgentId, Roommates, TwoSided};
 
@@ -35,6 +35,10 @@ impl SolutionChecker for TwoSided {
     type Assignment = Vec<Pair>;
     type Violation = Violation;
 
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
     fn recompute_cost(&self, matching: &Vec<Pair>) -> Result<i64, Violation> {
         let assignment = self.assignment_of(matching)?;
         self.confirm_no_blocking_pair(&assignment)?;
@@ -48,6 +52,10 @@ impl SolutionChecker for Roommates {
     type Cost = i64;
     type Assignment = Vec<[AgentId; 2]>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, matching: &Vec<[AgentId; 2]>) -> Result<i64, Violation> {
         let partner_ranks = self.partner_ranks_of(matching)?;

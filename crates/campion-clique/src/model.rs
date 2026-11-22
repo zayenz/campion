@@ -36,7 +36,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::SolutionChecker;
+use campion_core::{Direction, SolutionChecker};
 use campion_graph::{EdgeId, Graph, NodeId};
 
 /// Which of the three problems an [`Instance`] asks.
@@ -51,11 +51,12 @@ pub enum Problem {
 }
 
 impl Problem {
-    /// Returns whether the problem looks for a largest set rather than a smallest.
-    pub fn is_maximised(self) -> bool {
+    /// Returns which way the problem's set size runs: up when it looks for a largest
+    /// set, down when it looks for a smallest.
+    pub fn direction(self) -> Direction {
         match self {
-            Self::MaxClique | Self::MaxIndependentSet => true,
-            Self::MinVertexCover => false,
+            Self::MaxClique | Self::MaxIndependentSet => Direction::Maximise,
+            Self::MinVertexCover => Direction::Minimise,
         }
     }
 }
@@ -88,6 +89,10 @@ impl SolutionChecker for Instance<'_> {
     type Cost = i64;
     type Assignment = Vec<NodeId>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        self.problem.direction()
+    }
 
     /// Returns the number of nodes in `nodes` if they are a solution of the instance's
     /// problem, in any order. The first violation found is returned otherwise: a node out

@@ -23,7 +23,7 @@ fn optimum<T: Coordinate>(points: PointsView<'_, T>, clusters: usize) -> f64 {
 fn assert_agrees_with_the_oracle(points: &Points<f64>) {
     for clusters in 1..=points.view().point_count() {
         let instance = Instance::new(points.view(), clusters).unwrap();
-        let Outcome::Optimal(found) = solve(&instance, Limits::default()).unwrap().outcome else {
+        let Outcome::Optimal { solution: found, .. } = solve(&instance, Limits::default()).unwrap().outcome else {
             panic!("a complete solve was not optimal");
         };
         let oracle = brute_force::solve(&instance, Limits::default()).unwrap();
@@ -61,7 +61,10 @@ fn a_hand_checked_optimum() {
     // the widest gap, {0, 3, 5} and {9}, which costs 12⅔.
     let points = points(&[9.0, 0.0, 3.0, 5.0]);
     let instance = Instance::new(points.view(), 2).unwrap();
-    let Outcome::Optimal(clustering) = solve(&instance, Limits::default()).unwrap().outcome else {
+    let Outcome::Optimal {
+        solution: clustering, ..
+    } = solve(&instance, Limits::default()).unwrap().outcome
+    else {
         panic!("a complete solve was not optimal");
     };
     assert_eq!(clustering.assignment().labels, [1, 0, 0, 1]);
@@ -150,7 +153,7 @@ fn an_expired_time_limit_gives_an_unknown_outcome() {
     };
     assert_eq!(
         solve(&instance, expired).unwrap().outcome,
-        Outcome::Unknown { lower_bound: None }
+        Outcome::Unknown { bound: None }
     );
 }
 

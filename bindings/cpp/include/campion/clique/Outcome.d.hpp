@@ -13,6 +13,7 @@
 namespace campion {
 namespace clique {
 struct Statistics;
+class Direction;
 class Status;
 } // namespace clique
 } // namespace campion
@@ -27,8 +28,9 @@ namespace capi {
 
 namespace campion::clique {
 /**
- * What a solve found: a set of nodes in ascending order, and whether the solve proved
- * it best.
+ * What a solve found: a set of nodes in ascending order, whether the solve proved it
+ * best, the proven bound on the best size in the problem's direction, if any, and that
+ * direction.
  */
 class Outcome {
 public:
@@ -36,6 +38,15 @@ public:
   inline campion::clique::Status status() const;
 
   inline campion::diplomat::span<const uint32_t> nodes() const DIPLOMAT_LIFETIME_BOUND;
+
+  /**
+   * Returns the proven bound on the best size: an upper bound when the problem
+   * maximises and a lower bound when it minimises. An optimal outcome's size is its
+   * own bound, and a stopped solve has none yet.
+   */
+  inline std::optional<int64_t> bound() const;
+
+  inline campion::clique::Direction direction() const;
 
   inline campion::clique::Statistics statistics() const;
 

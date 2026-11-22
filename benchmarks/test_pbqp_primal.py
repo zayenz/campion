@@ -16,7 +16,7 @@ def record(name: str, known: dict[str, str] | None, solutions: list[dict] | None
     """Returns a campion-bench record with the fields the metrics read."""
     run = {"costs": {"type": "i64", "digits": digits}}
     if solutions is not None:
-        run["trace"] = {"solutions": solutions, "lower_bounds": []}
+        run["trace"] = {"solutions": solutions, "bounds": []}
     return {"name": name, "known": known, "run": run}
 
 

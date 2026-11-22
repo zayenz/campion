@@ -95,7 +95,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Direction, SolutionChecker};
 use campion_graph::{Digraph, EdgeId, Graph, NodeId};
 
 use crate::single_source::{
@@ -249,6 +249,10 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = ShortestPaths<C>;
     type Violation = MatrixViolation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, paths: &ShortestPaths<C>) -> Result<C, MatrixViolation> {
         self.check_shortest_paths(&paths.distances, &paths.parents)?;

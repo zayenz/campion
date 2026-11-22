@@ -6,13 +6,13 @@ use std::marker::PhantomData;
 use std::path::Path;
 use std::time::Instant;
 
-use campion_core::{Cost, Limits, Report, Statistics, Status};
+use campion_core::{Cost, Direction, Limits, Report, Statistics, Status};
 use serde::{Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 /// The schema version that every [`RunRecord`] carries. It changes whenever the
 /// JSON changes in a way that a reader of the old schema would misunderstand.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// How a run went, and the schema of its JSON form.
 ///
@@ -21,7 +21,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 ///
 /// ```json
 /// {
-///   "schema_version": 1,
+///   "schema_version": 2,
 ///   "instance": {
 ///     "path": "tests/fixtures/tiny.pbqp.gz",
 ///     "format": "pbqp",
@@ -30,9 +30,11 @@ pub const SCHEMA_VERSION: u32 = 1;
 ///   "solver": { "id": "pbqp.brute_force", "configuration": {}, "seed": null },
 ///   "limits": { "time_seconds": null, "nodes": null },
 ///   "costs": { "type": "i64", "digits": 6 },
+///   "direction": "minimise",
 ///   "status": "optimal",
 ///   "solution": { "cost": 1750000, "certificate": [1, 1] },
-///   "lower_bound": 1750000,
+///   "bound": 1750000,
+///   "witness": null,
 ///   "statistics": { "nodes": 4, "elapsed_seconds": 0.00001 },
 ///   "trace": null
 /// }
@@ -51,23 +53,32 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// - `costs` says how to read every cost in the record. `type` is `i64` or
 ///   `f64`, and a real cost is the recorded cost divided by 10 to the power of
 ///   `digits`. An `f64` run always has zero digits.
+/// - `direction` is `minimise` or `maximise`, the way the problem's objective
+///   runs. A problem without an objective, whose cost is a summary such as a
+///   count, records `minimise`.
 /// - `status` is `optimal`, `feasible`, `infeasible` or `unknown`.
 /// - `solution` has the `cost`, which is the problem's objective value in either
 ///   direction, and the `certificate`, which is the family's assignment. A run
 ///   without a solution has neither.
-/// - `lower_bound` is the best proven lower bound on the optimal cost. A proven
-///   optimum is its own bound, whichever way the problem runs.
+/// - `bound` is the proven bound on the optimal cost in the problem's
+///   direction: a lower bound when it minimises and an upper bound when it
+///   maximises. It is never worse than the solution's cost, and a proven
+///   optimum is its own bound.
+/// - `witness` is the solver's evidence for `bound`, in a form the solver
+///   chooses, or `null` when the run has no bound or the solver gives no
+///   evidence.
 /// - `statistics` has the search `nodes` visited and `elapsed_seconds`, the
 ///   wall-clock time of the solve alone.
 /// - `trace` is the anytime progress of the solve, or `null` when the adapter
 ///   does not observe its solver's progress. It has two lists, `solutions` and
-///   `lower_bounds`, of points `{ "elapsed_seconds": 0.25, "cost": 1750000 }`,
-///   each in the order the solve reported them. `solutions` holds the cost of
-///   each improving solution, so its costs strictly fall, and `lower_bounds`
-///   holds each rise of the proven lower bound. `elapsed_seconds` is the
-///   wall-clock time since the adapter began the solve, so it can exceed
+///   `bounds`, of points `{ "elapsed_seconds": 0.25, "cost": 1750000 }`, each
+///   in the order the solve reported them. `solutions` holds the cost of each
+///   improving solution and `bounds` each tightening of the proven bound, both
+///   in the record's `direction`: when it minimises, solution costs strictly
+///   fall and bounds strictly rise. `elapsed_seconds` is the wall-clock time
+///   since the adapter began the solve, so it can exceed
 ///   `statistics.elapsed_seconds` by the adapter's own overhead. The final
-///   `solution` and `lower_bound` stay the result of the run, and a trace can
+///   `solution` and `bound` stay the result of the run, and a trace can
 ///   end with a point that is less than final, for example when the solver
 ///   proves its bound without reporting it. Records written before the trace
 ///   existed have no `trace` key, which reads as `null`.
@@ -75,14 +86,16 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// # Missing and infinite values
 ///
 /// A missing value is always JSON `null`, and no key is ever left out. That
-/// covers `seed`, each limit, `solution`, `lower_bound` and `trace`.
+/// covers `seed`, each limit, `solution`, `bound`, `witness` and `trace`.
+/// A solver that gives no evidence has the witness `null` even with a bound.
 ///
 /// An infinite cost is the string `"inf"`, as in the `.pbqp` format, because
 /// `serde_json` writes a float infinity as `null`, which would mean missing.
-/// Only a lower bound can be infinite, because a solution has a finite cost.
+/// Only a bound can be infinite, because a solution has a finite cost. An
+/// infinite upper bound of a maximising problem is trivially valid.
 /// Finite costs are JSON numbers, and an `i64` cost is written exactly.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct RunRecord<A> {
+pub struct RunRecord<A, W = ()> {
     /// The version of this schema.
     pub schema_version: u32,
     /// The instance the run solved.
@@ -94,13 +107,19 @@ pub struct RunRecord<A> {
     pub limits: Limits,
     /// How to read the costs of this record.
     pub costs: CostScale,
+    /// The way the problem's objective runs.
+    #[serde(serialize_with = "serialize_direction")]
+    pub direction: Direction,
     /// The kind of result the solve reached.
     #[serde(serialize_with = "serialize_status")]
     pub status: Status,
     /// The solution, if the solver found one.
     pub solution: Option<RecordedSolution<A>>,
-    /// The best proven lower bound on the optimal cost, if the solver has one.
-    pub lower_bound: Option<CostValue>,
+    /// The proven bound on the optimal cost in the problem's direction, if
+    /// the solver has one.
+    pub bound: Option<CostValue>,
+    /// The solver's evidence for `bound`, if the run has a bound.
+    pub witness: Option<W>,
     /// The effort the solve spent.
     #[serde(serialize_with = "serialize_statistics")]
     pub statistics: Statistics,
@@ -108,13 +127,14 @@ pub struct RunRecord<A> {
     pub trace: Option<Trace>,
 }
 
-impl<A: Clone> RunRecord<A> {
+impl<A: Clone, W: Clone> RunRecord<A, W> {
     pub(crate) fn new<C: RecordedCost>(
         instance: InstanceIdentity,
         solver: SolverInfo,
+        direction: Direction,
         limits: Limits,
         digits: u32,
-        report: Report<C, A>,
+        report: Report<C, A, W>,
         trace: Option<Trace>,
     ) -> Self {
         let Report { outcome, statistics } = report;
@@ -127,12 +147,14 @@ impl<A: Clone> RunRecord<A> {
                 cost_type: C::TYPE,
                 digits,
             },
+            direction,
             status: outcome.status(),
             solution: outcome.solution().map(|solution| RecordedSolution {
                 cost: solution.cost().to_value(),
                 certificate: solution.assignment().clone(),
             }),
-            lower_bound: outcome.lower_bound().map(RecordedCost::to_value),
+            bound: outcome.bound().map(RecordedCost::to_value),
+            witness: outcome.witness().cloned(),
             statistics,
             trace,
         }
@@ -140,13 +162,13 @@ impl<A: Clone> RunRecord<A> {
 }
 
 /// The anytime progress of a solve, as a [`Tracer`] recorded it: each
-/// improving solution and each rise of the lower bound, with its time.
+/// improving solution and each tightening of the bound, with its time.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Trace {
     /// The cost of each improving solution, in the order found.
     pub solutions: Vec<TracePoint>,
-    /// Each rise of the proven lower bound, in the order proved.
-    pub lower_bounds: Vec<TracePoint>,
+    /// Each tightening of the proven bound, in the order proved.
+    pub bounds: Vec<TracePoint>,
 }
 
 /// One point of a [`Trace`].
@@ -169,11 +191,11 @@ pub struct TracePoint {
 ///
 /// let mut tracer = Tracer::<i64>::start();
 /// tracer.solution(12);
-/// tracer.lower_bound(7);
+/// tracer.bound(7);
 /// tracer.solution(9);
 /// let trace = tracer.finish();
 /// assert_eq!(trace.solutions.len(), 2);
-/// assert_eq!(trace.lower_bounds.len(), 1);
+/// assert_eq!(trace.bounds.len(), 1);
 /// ```
 #[derive(Debug, Clone)]
 pub struct Tracer<C> {
@@ -192,18 +214,18 @@ impl<C: RecordedCost> Tracer<C> {
         }
     }
 
-    /// Records that the solve has just found a solution of cost `cost`, lower
-    /// than every one recorded before.
+    /// Records that the solve has just found a solution of cost `cost`, better
+    /// than every one recorded before in the problem's direction.
     pub fn solution(&mut self, cost: C) {
         let point = self.point(cost);
         self.trace.solutions.push(point);
     }
 
-    /// Records that the solve has just proved the lower bound `bound`, higher
-    /// than every one recorded before.
-    pub fn lower_bound(&mut self, bound: C) {
+    /// Records that the solve has just proved the bound `bound`, tighter than
+    /// every one recorded before in the problem's direction.
+    pub fn bound(&mut self, bound: C) {
         let point = self.point(bound);
-        self.trace.lower_bounds.push(point);
+        self.trace.bounds.push(point);
     }
 
     /// Returns the recorded trace.
@@ -378,6 +400,13 @@ fn serialize_status<S: Serializer>(status: &Status, serializer: S) -> Result<S::
         Status::Feasible => "feasible",
         Status::Infeasible => "infeasible",
         Status::Unknown => "unknown",
+    })
+}
+
+fn serialize_direction<S: Serializer>(direction: &Direction, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(match direction {
+        Direction::Minimise => "minimise",
+        Direction::Maximise => "maximise",
     })
 }
 

@@ -74,7 +74,7 @@ in file order as `start@machine`. `--algorithm` is required; `--help` lists the 
 algorithms.
 
 `--json` prints the run record instead of the summary, with the lower bound as
-`lower_bound` and each placement as an object of `machine` and `start`, and `--help` lists
+`bound` and each placement as an object of `machine` and `start`, and `--help` lists
 the exit codes. A file that cannot be read and an instance outside the rule's class print
 an error and exit with code 1. `statistics.nodes` is zero.
 

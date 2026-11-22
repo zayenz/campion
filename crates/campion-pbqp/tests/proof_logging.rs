@@ -8,7 +8,7 @@
 mod mutation;
 mod proof_check;
 
-use campion_core::{Limits, Outcome, SolutionChecker};
+use campion_core::{Bound, Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{self, Branching, Config, Decision, Inputs, SolveError, Solved};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::heuristic;
@@ -309,8 +309,8 @@ fn check_proves_no_more<'c>(
         let cost = outcome.solution().map(|solution| i128::from(solution.cost()));
         prop_assert_eq!(upper, cost, "{:?}", config);
         match outcome {
-            Outcome::Optimal(_) | Outcome::Infeasible => prop_assert_eq!(lower, upper, "{:?}", config),
-            Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+            Outcome::Optimal { .. } | Outcome::Infeasible => prop_assert_eq!(lower, upper, "{:?}", config),
+            Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
                 // The root's bound, or the offset before the root. RII
                 // at the root leaves no certificate, but the proof
                 // still proves the root's bound.
@@ -325,9 +325,9 @@ fn check_proves_no_more<'c>(
                     }
                     None => prop_assert_eq!(lower, offset, "{:?}", config),
                 }
-                if let Some(reported) = lower_bound {
+                if let Some(reported) = outcome.bound() {
                     prop_assert!(
-                        lower <= i128::from(*reported),
+                        lower <= i128::from(reported),
                         "{:?}: {} above {}",
                         config,
                         lower,
@@ -394,10 +394,10 @@ proptest! {
             let cost = outcome.solution().map(|solution| i128::from(solution.cost()));
             prop_assert_eq!(upper, cost, "{:?}", config);
             let expected = match outcome {
-                Outcome::Optimal(_) | Outcome::Infeasible => upper,
+                Outcome::Optimal { .. } | Outcome::Infeasible => upper,
                 // The offset before the root.
-                Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
-                    Some(lower_bound.map_or(i128::from(instance.offset()), i128::from))
+                Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
+                    Some(outcome.bound().map_or(i128::from(instance.offset()), i128::from))
                 }
             };
             prop_assert_eq!(lower, expected, "{:?}", config);
@@ -602,7 +602,7 @@ fn the_checker_rejects_a_stopped_hbfs_bound_raised_by_one() {
     };
     let (solved, opb, proof) = solve_logged(&discarding_instance(), Config::HBFS_WDEG_EDAC, &inputs);
     let Outcome::Feasible {
-        lower_bound: Some(reported),
+        bound: Some(Bound { value: reported, .. }),
         ..
     } = solved.report.outcome
     else {

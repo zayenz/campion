@@ -380,7 +380,7 @@ def colouring_checks(record: dict[str, Any], graph: Any) -> Iterator[tuple[str, 
     yield "within degree + 1", cost(record) <= max((degree for _, degree in graph.degree), default=0) + 1, True
     is_clique = len(set(clique)) == len(clique) and all(graph.has_edge(u, v) for u, v in combinations(clique, 2))
     yield "clique", is_clique, True
-    yield "clique bound", record["lower_bound"], len(clique)
+    yield "clique bound", record["bound"], len(clique)
 
 
 @cache

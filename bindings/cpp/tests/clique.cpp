@@ -1,3 +1,4 @@
+#include <campion/clique/Direction.hpp>
 #include <campion/clique/Outcome.hpp>
 #include <campion/clique/SolveError.hpp>
 #include <campion/clique/Statistics.hpp>
@@ -26,6 +27,7 @@ namespace {
 
 namespace clique = campion::clique;
 namespace graph = campion::graph;
+using clique::Direction;
 using clique::SolveError;
 using clique::Status;
 
@@ -52,19 +54,42 @@ void solvers_find_the_cli_sets() {
         Solver solve;
         std::string fixture;
         std::vector<uint32_t> nodes;
+        Direction direction;
     };
     const std::vector<Case> cases{
-        {.solve = clique::max_clique, .fixture = "two-triangles", .nodes = {3, 4, 5}},
-        {.solve = clique::max_independent_set, .fixture = "two-triangles", .nodes = {0, 3}},
-        {.solve = clique::min_vertex_cover, .fixture = "two-triangles", .nodes = {1, 2, 4, 5}},
-        {.solve = clique::max_clique, .fixture = "petersen", .nodes = {0, 1}},
-        {.solve = clique::max_independent_set, .fixture = "petersen", .nodes = {0, 2, 8, 9}},
-        {.solve = clique::min_vertex_cover, .fixture = "petersen", .nodes = {1, 3, 4, 5, 6, 7}},
+        {.solve = clique::max_clique, .fixture = "two-triangles", .nodes = {3, 4, 5}, .direction = Direction::Maximise},
+        {
+            .solve = clique::max_independent_set,
+            .fixture = "two-triangles",
+            .nodes = {0, 3},
+            .direction = Direction::Maximise,
+        },
+        {
+            .solve = clique::min_vertex_cover,
+            .fixture = "two-triangles",
+            .nodes = {1, 2, 4, 5},
+            .direction = Direction::Minimise,
+        },
+        {.solve = clique::max_clique, .fixture = "petersen", .nodes = {0, 1}, .direction = Direction::Maximise},
+        {
+            .solve = clique::max_independent_set,
+            .fixture = "petersen",
+            .nodes = {0, 2, 8, 9},
+            .direction = Direction::Maximise,
+        },
+        {
+            .solve = clique::min_vertex_cover,
+            .fixture = "petersen",
+            .nodes = {1, 3, 4, 5, 6, 7},
+            .direction = Direction::Minimise,
+        },
     };
     for (const Case &test : cases) {
         const auto outcome = value_of(test.solve(*read_fixture(test.fixture), std::nullopt, std::nullopt));
         expect(outcome->status() == Status::Optimal);
         expect(nodes_of(*outcome) == test.nodes);
+        expect(outcome->bound() == static_cast<int64_t>(test.nodes.size()));
+        expect(outcome->direction() == test.direction);
         expect(outcome->statistics().elapsed >= 0);
     }
 }
@@ -76,6 +101,7 @@ void a_node_limit_stops_with_the_best_set_so_far() {
 
         const auto stopped = value_of(solve(*petersen, std::nullopt, 1));
         expect(stopped->status() == Status::Feasible);
+        expect(!stopped->bound().has_value());
         expect(stopped->statistics().nodes == 1);
         expect(nodes_of(*value_of(solve(*petersen, std::nullopt, 1))) == nodes_of(*stopped));
     }

@@ -25,7 +25,10 @@ fn the_optimum_of_a_hand_checked_instance() {
     let points = Points::new(vec![0.0, 0.0, 0.0, 2.0, 5.0, 0.0, 5.0, 2.0, 5.0, 4.0], 5, 2).unwrap();
     let instance = Instance::new(points.view(), 2).unwrap();
     let report = solve(&instance, Limits::default()).unwrap();
-    let Outcome::Optimal(clustering) = report.outcome else {
+    let Outcome::Optimal {
+        solution: clustering, ..
+    } = report.outcome
+    else {
         panic!("a complete solve ended with {:?}", report.outcome.status())
     };
     assert_eq!(clustering.cost(), 10.0);
@@ -41,7 +44,10 @@ fn every_partition_has_exactly_k_non_empty_clusters() {
         for clusters in 1..=points {
             let generated = uniform_points::<f64>(points, 2, -10.0..10.0, points as u64).unwrap();
             let instance = Instance::new(generated.view(), clusters).unwrap();
-            let Outcome::Optimal(clustering) = solve(&instance, Limits::default()).unwrap().outcome else {
+            let Outcome::Optimal {
+                solution: clustering, ..
+            } = solve(&instance, Limits::default()).unwrap().outcome
+            else {
                 panic!("a complete solve was not optimal");
             };
             let used: BTreeSet<usize> = clustering.assignment().labels.iter().copied().collect();
@@ -70,7 +76,7 @@ fn limits_stop_the_search_with_what_it_has() {
     };
     assert_eq!(
         solve(&instance, expired).unwrap().outcome,
-        Outcome::Unknown { lower_bound: None }
+        Outcome::Unknown { bound: None }
     );
     let one_node = Limits {
         nodes: Some(1),

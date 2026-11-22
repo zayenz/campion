@@ -47,34 +47,92 @@ impl<C: Cost, A> Solution<C, A> {
     }
 }
 
+/// The way a problem's objective runs.
+///
+/// Every runnable solver declares the direction of its problem, so that shared
+/// code compares costs and bounds without assuming either way. A problem with
+/// no objective, whose solver only reports a summary such as a count, declares
+/// [`Minimise`](Direction::Minimise) by convention; its outcomes carry no
+/// bound, so nothing depends on the choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    /// Lower costs are better.
+    Minimise,
+    /// Higher costs are better.
+    Maximise,
+}
+
+impl Direction {
+    /// Returns whether `cost` is strictly better than `other` in this
+    /// direction: lower when minimising, higher when maximising.
+    /// [`INFINITY`](Cost::INFINITY) is above every finite cost, so an infinite
+    /// upper bound is trivially valid when maximising.
+    pub fn is_better<C: Cost>(self, cost: C, other: C) -> bool {
+        match self {
+            Self::Minimise => cost < other,
+            Self::Maximise => cost > other,
+        }
+    }
+}
+
+/// A proven bound on the optimal cost, with the solver's evidence for it.
+///
+/// The bound lies on the side of the optimum that the problem's [`Direction`]
+/// cannot pass: a lower bound when the problem minimises and an upper bound
+/// when it maximises.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bound<C, W = ()> {
+    /// The bound on the optimal cost.
+    pub value: C,
+    /// The evidence for the bound, of a type the solver chooses, such as a
+    /// colouring or dual values. `()` means the solver gives none.
+    pub witness: W,
+}
+
+/// Makes a bound without a witness.
+impl<C> From<C> for Bound<C> {
+    fn from(value: C) -> Self {
+        Self { value, witness: () }
+    }
+}
+
 /// What a solve established about its problem.
 ///
 /// A cost is the problem's objective value, whichever way the problem runs.
 /// Costs and bounds are in the caller's original scale, whatever the solver
 /// did to them internally.
+///
+/// A bound is the proven bound on the optimal cost in the problem's
+/// [`Direction`]: a lower bound when the problem minimises and an upper bound
+/// when it maximises. It is never worse than the reported solution's cost,
+/// and an optimal solution's cost is its own bound. `W` is the type of the
+/// solver's dual witness, the evidence for its bound, such as a colouring,
+/// potentials, duals or a cut. It defaults to `()`, which carries none. A
+/// solver whose witness is sometimes missing chooses `W = Option<X>`.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Outcome<C, A> {
+pub enum Outcome<C, A, W = ()> {
     /// The solution has the best cost of any assignment, in the problem's
-    /// direction.
-    Optimal(Solution<C, A>),
-    /// The solution is the best the solver found. The optimal cost is at least
-    /// `lower_bound`, if the solver has one.
+    /// direction. `witness` is the evidence that no assignment does better.
+    Optimal { solution: Solution<C, A>, witness: W },
+    /// The solution is the best the solver found. The optimal cost is no worse
+    /// than `bound`, if the solver has one.
     Feasible {
         solution: Solution<C, A>,
-        lower_bound: Option<C>,
+        bound: Option<Bound<C, W>>,
     },
-    /// Every assignment has infinite cost.
+    /// Every assignment has infinite cost, which is forbidden in either
+    /// direction.
     Infeasible,
-    /// The solver found nothing conclusive. The optimal cost is at least
-    /// `lower_bound`, if the solver has one.
-    Unknown { lower_bound: Option<C> },
+    /// The solver found nothing conclusive. The optimal cost is no worse than
+    /// `bound`, if the solver has one.
+    Unknown { bound: Option<Bound<C, W>> },
 }
 
-impl<C: Cost, A> Outcome<C, A> {
+impl<C: Cost, A, W> Outcome<C, A, W> {
     /// Returns the kind of this outcome.
     pub fn status(&self) -> Status {
         match self {
-            Self::Optimal(_) => Status::Optimal,
+            Self::Optimal { .. } => Status::Optimal,
             Self::Feasible { .. } => Status::Feasible,
             Self::Infeasible => Status::Infeasible,
             Self::Unknown { .. } => Status::Unknown,
@@ -84,28 +142,59 @@ impl<C: Cost, A> Outcome<C, A> {
     /// Returns the solution, if the solver found one.
     pub fn solution(&self) -> Option<&Solution<C, A>> {
         match self {
-            Self::Optimal(solution) | Self::Feasible { solution, .. } => Some(solution),
+            Self::Optimal { solution, .. } | Self::Feasible { solution, .. } => Some(solution),
             Self::Infeasible | Self::Unknown { .. } => None,
         }
     }
 
-    /// Returns the best proven lower bound on the optimal cost. An optimal
-    /// solution's cost is its own bound, whichever way the problem runs. An
-    /// infeasible outcome has none, because it has no cost.
-    pub fn lower_bound(&self) -> Option<C> {
+    /// Returns the proven bound on the optimal cost in the problem's
+    /// direction. An optimal solution's cost is its own bound. An infeasible
+    /// outcome has none, because it has no cost.
+    pub fn bound(&self) -> Option<C> {
         match self {
-            Self::Optimal(solution) => Some(solution.cost()),
-            Self::Feasible { lower_bound, .. } | Self::Unknown { lower_bound } => *lower_bound,
+            Self::Optimal { solution, .. } => Some(solution.cost()),
+            Self::Feasible { bound, .. } | Self::Unknown { bound } => bound.as_ref().map(|bound| bound.value),
             Self::Infeasible => None,
+        }
+    }
+
+    /// Returns the solver's evidence for its bound, if the outcome has one.
+    pub fn witness(&self) -> Option<&W> {
+        match self {
+            Self::Optimal { witness, .. } => Some(witness),
+            Self::Feasible { bound, .. } | Self::Unknown { bound } => bound.as_ref().map(|bound| &bound.witness),
+            Self::Infeasible => None,
+        }
+    }
+
+    /// Converts the solution's assignment with `convert`, keeping everything
+    /// else.
+    pub fn map_assignment<B>(self, convert: impl FnOnce(A) -> B) -> Outcome<C, B, W> {
+        // The cost stays the same, so the converted solution stays finite.
+        let converted = |solution: Solution<C, A>| Solution {
+            assignment: convert(solution.assignment),
+            cost: solution.cost,
+        };
+        match self {
+            Self::Optimal { solution, witness } => Outcome::Optimal {
+                solution: converted(solution),
+                witness,
+            },
+            Self::Feasible { solution, bound } => Outcome::Feasible {
+                solution: converted(solution),
+                bound,
+            },
+            Self::Infeasible => Outcome::Infeasible,
+            Self::Unknown { bound } => Outcome::Unknown { bound },
         }
     }
 }
 
 /// What a family's solve returns, and what its runner adapter consumes.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Report<C, A> {
+pub struct Report<C, A, W = ()> {
     /// The result of the solve.
-    pub outcome: Outcome<C, A>,
+    pub outcome: Outcome<C, A, W>,
     /// The effort the solve spent.
     pub statistics: Statistics,
 }
@@ -182,38 +271,77 @@ mod tests {
     }
 
     #[test]
-    fn optimal_outcome_uses_its_cost_as_lower_bound() {
-        let outcome = Outcome::Optimal(solution(7));
+    fn optimal_outcome_uses_its_cost_as_bound() {
+        let outcome = Outcome::Optimal {
+            solution: solution(7),
+            witness: "proof",
+        };
         assert_eq!(outcome.status(), Status::Optimal);
         assert_eq!(outcome.solution(), Some(&solution(7)));
-        assert_eq!(outcome.lower_bound(), Some(7));
+        assert_eq!(outcome.bound(), Some(7));
+        assert_eq!(outcome.witness(), Some(&"proof"));
     }
 
     #[test]
     fn feasible_outcome_gives_its_solution_and_bound() {
         let outcome = Outcome::Feasible {
             solution: solution(7),
-            lower_bound: Some(5),
+            bound: Some(Bound {
+                value: 5,
+                witness: "colouring",
+            }),
         };
         assert_eq!(outcome.status(), Status::Feasible);
         assert_eq!(outcome.solution(), Some(&solution(7)));
-        assert_eq!(outcome.lower_bound(), Some(5));
+        assert_eq!(outcome.bound(), Some(5));
+        assert_eq!(outcome.witness(), Some(&"colouring"));
     }
 
     #[test]
-    fn infeasible_outcome_has_no_solution_or_bound() {
+    fn infeasible_outcome_has_no_solution_bound_or_witness() {
         let outcome: Outcome<i64, Vec<usize>> = Outcome::Infeasible;
         assert_eq!(outcome.status(), Status::Infeasible);
         assert_eq!(outcome.solution(), None);
-        assert_eq!(outcome.lower_bound(), None);
+        assert_eq!(outcome.bound(), None);
+        assert_eq!(outcome.witness(), None);
     }
 
     #[test]
     fn unknown_outcome_gives_only_its_bound() {
-        let outcome: Outcome<i64, Vec<usize>> = Outcome::Unknown { lower_bound: Some(5) };
+        let outcome: Outcome<i64, Vec<usize>> = Outcome::Unknown {
+            bound: Some(Bound::from(5)),
+        };
         assert_eq!(outcome.status(), Status::Unknown);
         assert_eq!(outcome.solution(), None);
-        assert_eq!(outcome.lower_bound(), Some(5));
+        assert_eq!(outcome.bound(), Some(5));
+        assert_eq!(outcome.witness(), Some(&()));
+    }
+
+    #[test]
+    fn map_assignment_keeps_the_cost_and_bound() {
+        let outcome = Outcome::Feasible {
+            solution: solution(7),
+            bound: Some(Bound::from(5)),
+        };
+        let mapped = outcome.map_assignment(|assignment| assignment.len());
+        assert_eq!(
+            mapped,
+            Outcome::Feasible {
+                solution: Solution::new(2, 7).unwrap(),
+                bound: Some(Bound::from(5)),
+            }
+        );
+    }
+
+    #[test]
+    fn direction_decides_which_cost_is_better() {
+        assert!(Direction::Minimise.is_better(3, 5));
+        assert!(!Direction::Minimise.is_better(5, 3));
+        assert!(Direction::Maximise.is_better(5, 3));
+        assert!(!Direction::Maximise.is_better(3, 5));
+        assert!(!Direction::Minimise.is_better(3, 3));
+        assert!(!Direction::Maximise.is_better(3, 3));
+        assert!(Direction::Maximise.is_better(i64::INFINITY, 3));
     }
 
     #[test]

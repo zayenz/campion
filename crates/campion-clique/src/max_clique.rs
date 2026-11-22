@@ -11,7 +11,7 @@
 //! let graph = Graph::from_edges(4, &[0, 1, 2, 2], &[1, 2, 0, 3])?;
 //! let report = solve(&graph, Limits::default());
 //!
-//! let Outcome::Optimal(clique) = report.outcome else { unreachable!() };
+//! let Outcome::Optimal { solution: clique, .. } = report.outcome else { unreachable!() };
 //! assert_eq!(clique.assignment(), &[NodeId::new(0), NodeId::new(1), NodeId::new(2)]);
 //! assert_eq!(Instance::new(&graph, Problem::MaxClique).check(&clique), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -104,7 +104,10 @@ pub(crate) fn solve_observed(
             ..Statistics::default()
         };
         return Report {
-            outcome: Outcome::Optimal(solution(incumbent)),
+            outcome: Outcome::Optimal {
+                solution: solution(incumbent),
+                witness: (),
+            },
             statistics,
         };
     }
@@ -133,11 +136,8 @@ pub(crate) fn solve_observed(
     };
     let solution = solution(best);
     let outcome = match flow {
-        ControlFlow::Continue(()) => Outcome::Optimal(solution),
-        ControlFlow::Break(()) => Outcome::Feasible {
-            solution,
-            lower_bound: None,
-        },
+        ControlFlow::Continue(()) => Outcome::Optimal { solution, witness: () },
+        ControlFlow::Break(()) => Outcome::Feasible { solution, bound: None },
     };
     let mut statistics = search.statistics;
     statistics.elapsed = start.elapsed();

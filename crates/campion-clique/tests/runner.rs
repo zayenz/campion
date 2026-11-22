@@ -58,7 +58,7 @@ fn brute_force_honours_a_node_limit() {
 
     assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.solution, solution(&[0]));
-    assert_eq!(record.lower_bound, None);
+    assert_eq!(record.bound, None);
 }
 
 #[test]

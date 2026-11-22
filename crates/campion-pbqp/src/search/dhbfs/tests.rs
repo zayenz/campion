@@ -4,7 +4,7 @@
 //! the master nor its pool reads them, but every probe's bounds fit the
 //! solutions found.
 
-use campion_core::{Outcome, Status};
+use campion_core::{Bound, Outcome, Status};
 
 use super::*;
 use crate::exact::{Branching, RootDac};
@@ -193,7 +193,12 @@ fn a_round_leases_at_most_one_region_per_lane_and_per_node_left() {
         assert!(rounds.next_round().is_none(), "the node limit is reached");
     });
     assert_eq!(solved.report.statistics.nodes, 4);
-    assert_eq!(solved.report.outcome, Outcome::Unknown { lower_bound: Some(4) });
+    assert_eq!(
+        solved.report.outcome,
+        Outcome::Unknown {
+            bound: Some(Bound::from(4))
+        }
+    );
     assert_eq!(seen, [Seen::Bound(1), Seen::Bound(4)]);
 }
 

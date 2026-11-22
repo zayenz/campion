@@ -106,7 +106,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {
@@ -155,7 +155,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&ChinesePostman, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let solution = record.solution.unwrap();
             let CostValue::Integer(cost) = solution.cost else {

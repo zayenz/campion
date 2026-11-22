@@ -9,7 +9,7 @@ use campion_graph::spanning::{
     minimum_spanning_forest, prim,
 };
 use campion_graph::{EdgeId, Graph, NodeId};
-use campion_testkit::{lowest_accepted_cost, property_config, shuffled};
+use campion_testkit::{best_accepted_cost, property_config, shuffled};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
@@ -613,7 +613,7 @@ proptest! {
         let oracle = brute_force::minimum_spanning_forest(&graph, &weights).unwrap();
         let subsets = subsets(&graph);
 
-        prop_assert_eq!(lowest_accepted_cost(&instance, &subsets), Some(oracle.weight));
+        prop_assert_eq!(best_accepted_cost(&instance, &subsets), Some(oracle.weight));
         for subset in &subsets {
             if let Ok(cost) = instance.recompute_cost(subset) {
                 prop_assert_eq!(cost, oracle.weight);

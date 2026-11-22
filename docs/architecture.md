@@ -95,11 +95,16 @@ Core holds only what every family shares:
   require them. Families are generic over `Cost`. A `HalvableCost` sub-trait adds
   the exact halving that blossom duals need.
 - **Solving vocabulary.** Solve status and outcome (optimal, feasible,
-  infeasible, unknown), limits and budgets, cancellation, and statistics.
+  infeasible, unknown), the objective's direction (minimise or maximise),
+  limits and budgets, cancellation, and statistics. An outcome carries the
+  proven bound on the optimum in the problem's direction, a lower bound when
+  minimising and an upper bound when maximising, with an optional dual witness
+  of a type the solver chooses (`()` when it has none).
   Cancellation is not built yet: `Limits` in `campion-core/src/solve.rs` has
   only `time` and `nodes`.
 - **Solution checking.** A trait for checking a claimed solution against its
-  model and recomputing its cost. Every family implements it.
+  model, recomputing its cost and declaring the objective's direction. Every
+  family implements it.
 
 Core holds no graphs, file formats, generic solver traits, serialisation
 schemas or binding code.
@@ -232,7 +237,9 @@ workspace returns its answer with no witness.
 
 Library APIs stay concrete. Harnesses drive every solver through
 `campion-runner` instead. It defines an adapter trait (instance in; outcome,
-statistics and certificate out) and a versioned JSON run record. Each family
+statistics and certificate out, with the solver's objective direction and
+witness type) and a versioned JSON run record, which carries the direction,
+the bound and its witness. Each family
 implements the adapter behind its `runner` feature. The runner opens files and
 decompresses them (gzip, xz, zstd) before passing the text to the family's
 reader.
@@ -403,10 +410,10 @@ One changelog has a section per family.
   so the two differ for a compressed instance.
 - **Known values** are decimal strings holding the real cost, because a TOML
   float would round them. `best_bound` is the cost of the best known solution,
-  which is an upper bound on the optimum of a minimising family. A manifest
-  whose solver maximises, such as `clique.max_clique`, sets
-  `objective = "maximise"`, and its known values and checks run the other way,
-  with recorded costs still the objective's value. A result that
+  which is an upper bound on the optimum of a minimising family. The run
+  record's direction decides which way the checks run: for a solver that
+  maximises, such as `clique.max_clique`, the known values and checks run the
+  other way, with recorded costs still the objective's value. A result that
   contradicts a known value is reported, and the run exits with code 3. An
   `i64` cost is compared with it exactly, and an `f64` cost matches it within
   a relative tolerance of 1e-9, so that rounding is no contradiction.

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use campion_core::{Limits, Report};
+use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use super::{bounded_report, infeasible_report, optimal_report, solver_info};
@@ -20,6 +20,11 @@ impl Adapter for BatageljZaversnik {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.degeneracy")
@@ -64,6 +69,11 @@ impl Adapter for GreedyColouring {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let heuristic = match self {
@@ -115,6 +125,11 @@ impl Adapter for MaximumCardinalitySearch {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.chordal")
@@ -173,6 +188,11 @@ impl Adapter for GreedyElimination {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info(match self {

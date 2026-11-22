@@ -474,16 +474,16 @@ impl<W: Write> State<'_, W> {
     /// yet closed, which the conclusion then reads that bound from.
     pub(super) fn conclude_frontier(&mut self, outcome: &Outcome<i64, Assignment>) -> io::Result<()> {
         match outcome {
-            Outcome::Optimal(_) | Outcome::Infeasible => {
+            Outcome::Optimal { .. } | Outcome::Infeasible => {
                 let solution = self.solution.expect("only an incumbent's bound discards");
                 let hint = self.close_parked(solution.cost - self.offset, solution.id, None)?;
                 self.end_proof(hint);
             }
-            Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+            Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
                 let RootEnd::Bound { lower: root, .. } = self.end else {
                     return Ok(());
                 };
-                let Some(lower) = lower_bound.map(i128::from).filter(|&lower| lower > root) else {
+                let Some(lower) = outcome.bound().map(i128::from).filter(|&lower| lower > root) else {
                     return Ok(());
                 };
                 debug_assert!(self.node.is_none(), "a search stops between nodes");

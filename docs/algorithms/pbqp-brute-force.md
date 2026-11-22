@@ -138,8 +138,9 @@ Campion's calls do not throw. A refused call returns a `result` holding a
 possible. Above `MAX_ASSIGNMENTS` `solve` returns
 `SolveError::TooManyAssignments` without searching, and an invalid time limit is
 `SolveError::InvalidTimeLimit`. An infeasible graph and a reached time limit are
-results, so read `status()`: `assignment()`, `cost()` and `lower_bound()` return
-`std::nullopt` when there is no value. `time_limit` is in seconds, and
+results, so read `status()`: `assignment()`, `cost()` and `bound()`, the lower
+bound, return `std::nullopt` when there is no value, and `direction()` is
+`Direction::Minimise`. `time_limit` is in seconds, and
 `std::nullopt` sets none. `statistics().elapsed` is also in seconds. The
 `Panic` errors report a bug in Campion, after which the builder or graph should
 be discarded.

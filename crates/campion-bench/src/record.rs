@@ -33,7 +33,7 @@ const SCHEMA_VERSION: u32 = 1;
 ///   "known": { "optimum": "-267" },
 ///   "options": {},
 ///   "contradiction": null,
-///   "run": { "schema_version": 1, "instance": { "...": "..." } }
+///   "run": { "schema_version": 2, "instance": { "...": "..." } }
 /// }
 /// ```
 ///
@@ -62,7 +62,7 @@ const SCHEMA_VERSION: u32 = 1;
 /// `memory_bytes` on a system that does not report them, and `known` and
 /// `contradiction`.
 #[derive(Debug, Serialize)]
-pub struct BenchRecord<'a, A> {
+pub struct BenchRecord<'a, A, W> {
     schema_version: u32,
     name: &'a str,
     commit: Option<&'a Commit>,
@@ -70,16 +70,16 @@ pub struct BenchRecord<'a, A> {
     known: Option<&'a Known>,
     options: &'a Options,
     contradiction: Option<&'a str>,
-    run: &'a RunRecord<A>,
+    run: &'a RunRecord<A, W>,
 }
 
-impl<'a, A> BenchRecord<'a, A> {
+impl<'a, A, W> BenchRecord<'a, A, W> {
     pub fn new(
         entry: &'a Entry,
         commit: Option<&'a Commit>,
         hardware: &'a Hardware,
         contradiction: Option<&'a str>,
-        run: &'a RunRecord<A>,
+        run: &'a RunRecord<A, W>,
     ) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,

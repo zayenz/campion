@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use campion_core::{Cost, Limits, Report};
+use campion_core::{Cost, Limits, Report, SolutionChecker};
 use campion_pbqp::brute_force::{self, TooManyAssignments};
 use campion_pbqp::exact::{self, Decision, Inputs};
 use campion_pbqp::heuristic::{self, Config};
@@ -309,6 +309,23 @@ impl From<campion_core::Status> for Status {
     }
 }
 
+/// Which way a problem's objective runs. PBQP always minimises.
+#[pyclass(eq, frozen, module = "campion.pbqp")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Minimise,
+    Maximise,
+}
+
+impl From<campion_core::Direction> for Direction {
+    fn from(direction: campion_core::Direction) -> Self {
+        match direction {
+            campion_core::Direction::Minimise => Self::Minimise,
+            campion_core::Direction::Maximise => Self::Maximise,
+        }
+    }
+}
+
 /// The effort a solve spent: search nodes, and elapsed time in seconds.
 #[pyclass(frozen, get_all, module = "campion.pbqp")]
 #[derive(Clone, Copy)]
@@ -404,7 +421,7 @@ macro_rules! bind_cost_type {
                 let report = py
                     .detach(|| brute_force::solve(&self.0, limits))
                     .map_err(too_many_assignments)?;
-                Ok(report.into())
+                Ok($result::new(self.0.direction(), report))
             }
 
             /// Runs the heuristic configuration `config` names without the
@@ -414,7 +431,8 @@ macro_rules! bind_cost_type {
             fn solve_heuristic(&self, py: Python<'_>, config: &str, time_limit: Option<f64>) -> PyResult<$result> {
                 let config = heuristic_config(config)?;
                 limits(time_limit)?;
-                Ok(py.detach(|| heuristic::solve(&self.0, config)).into())
+                let report = py.detach(|| heuristic::solve(&self.0, config));
+                Ok($result::new(self.0.direction(), report))
             }
 
             /// Runs the exact configuration `config` names without the GIL,
@@ -452,7 +470,7 @@ macro_rules! bind_cost_type {
                     let report = py
                         .detach(|| solve_with_proof(&self.0, config, &inputs, &opb, &proof))
                         .map_err(proof_error)?;
-                    return Ok(report.into());
+                    return Ok($result::new(self.0.direction(), report));
                 }
                 let mut callbacks = Callbacks {
                     on_solution,
@@ -463,29 +481,33 @@ macro_rules! bind_cost_type {
                 if let Some(error) = callbacks.error {
                     return Err(error);
                 }
-                Ok(solved.map_err(exact_solve_error)?.report.into())
+                let report = solved.map_err(exact_solve_error)?.report;
+                Ok($result::new(self.0.direction(), report))
             }
         }
 
-        /// What a solve found.
+        /// What a solve found, with the proven bound on the optimum in the
+        /// problem's direction.
         #[pyclass(frozen, get_all, module = "campion.pbqp")]
         struct $result {
             status: Status,
             assignment: Option<Assignment>,
             cost: Option<$cost>,
-            lower_bound: Option<$cost>,
+            bound: Option<$cost>,
+            direction: Direction,
             statistics: Statistics,
         }
 
-        impl From<Report<$cost, Assignment>> for $result {
-            fn from(report: Report<$cost, Assignment>) -> Self {
+        impl $result {
+            fn new(direction: campion_core::Direction, report: Report<$cost, Assignment>) -> Self {
                 let Report { outcome, statistics } = report;
                 let solution = outcome.solution();
                 Self {
                     status: outcome.status().into(),
                     assignment: solution.map(|solution| solution.assignment().clone()),
                     cost: solution.map(|solution| solution.cost()),
-                    lower_bound: outcome.lower_bound(),
+                    bound: outcome.bound(),
+                    direction: direction.into(),
                     statistics: statistics.into(),
                 }
             }
@@ -503,8 +525,8 @@ pub mod pbqp {
 
     #[pymodule_export]
     use super::{
-        Assign, BuildError, CostRangeError, EmptyDomainError, Float64Graph, Float64GraphBuilder, Float64Result,
-        Int64Graph, Int64GraphBuilder, Int64Result, InvalidCostError, MatrixShapeError, OptionLabelCountError, Remove,
-        SelfEdgeError, Statistics, Status, TooManyAssignmentsError, UnknownNodeError,
+        Assign, BuildError, CostRangeError, Direction, EmptyDomainError, Float64Graph, Float64GraphBuilder,
+        Float64Result, Int64Graph, Int64GraphBuilder, Int64Result, InvalidCostError, MatrixShapeError,
+        OptionLabelCountError, Remove, SelfEdgeError, Statistics, Status, TooManyAssignmentsError, UnknownNodeError,
     };
 }

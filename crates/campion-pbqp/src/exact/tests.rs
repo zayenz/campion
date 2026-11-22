@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 use std::time::Duration;
 
 use campion_core::{Outcome, Status};
-use campion_testkit::{assert_claims_hold, lowest_accepted_cost, property_config, proven_optimum};
+use campion_testkit::{assert_claims_hold, best_accepted_cost, property_config, proven_optimum};
 use proptest::prelude::*;
 use proptest::sample::Index;
 // Explicit, so that it wins over the glob import of exact::Strategy.
@@ -444,15 +444,6 @@ fn check_partial_claims(
     optimum: Option<i64>,
 ) -> Result<(), TestCaseError> {
     assert_claims_hold(instance, outcome, optimum);
-    match outcome {
-        Outcome::Infeasible => prop_assert_eq!(optimum, None),
-        Outcome::Optimal(_) => {}
-        Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
-            if let (Some(bound), Some(optimum)) = (lower_bound, optimum) {
-                prop_assert!(*bound <= optimum, "lower bound {bound} above the optimum {optimum}");
-            }
-        }
-    }
     Ok(())
 }
 
@@ -631,7 +622,7 @@ fn check_external_offer(
         NoObserver,
     )
     .unwrap();
-    let Outcome::Optimal(reported) = &solved.report.outcome else {
+    let Outcome::Optimal { solution: reported, .. } = &solved.report.outcome else {
         return Err(TestCaseError::fail(format!("{:?}", solved.report.outcome)));
     };
     prop_assert_eq!(reported.cost(), cost);
@@ -694,7 +685,7 @@ proptest! {
                 let report = solve(&instance, config, &inputs).unwrap().report;
                 prop_assert!(matches!(report.outcome.status(), Status::Feasible | Status::Unknown));
                 prop_assert_eq!(report.statistics.nodes, limit);
-                prop_assert!(report.outcome.lower_bound().is_some());
+                prop_assert!(report.outcome.bound().is_some());
                 check_partial_claims(&instance, &report.outcome, optimum)?;
             }
         }
@@ -746,7 +737,7 @@ proptest! {
             .map(|priced| priced.assignment)
             .filter(|assignment| satisfies(assignment, &assumptions))
             .collect();
-        let expected = lowest_accepted_cost(&instance, &allowed);
+        let expected = best_accepted_cost(&instance, &allowed);
         let inputs = Inputs { assumptions: assumptions.clone(), ..Inputs::default() };
         // The named configuration seeds with RN, which ignores assumptions.
         for config in [Config::DFS_BAB, CONFIGS[4], CONFIGS[24]] {
@@ -766,7 +757,7 @@ proptest! {
         let inputs = Inputs { warm_start: Some(warm_start.clone()), ..Inputs::default() };
         for config in [Config::DFS_BAB, CONFIGS[4]] {
             let (solved, events) = solve_recorded(&instance, config, Stop::AtFixpoint, &inputs);
-            let Outcome::Optimal(solution) = &solved.report.outcome else {
+            let Outcome::Optimal { solution, .. } = &solved.report.outcome else {
                 return Err(TestCaseError::fail(format!("{:?}", solved.report.outcome)));
             };
             prop_assert_eq!(solution.assignment(), &warm_start);
@@ -830,7 +821,7 @@ proptest! {
             // Without limits the root propagates, and an abandoned region
             // keeps a finite bound.
             if matches!(outcome.status(), Status::Feasible | Status::Unknown) {
-                prop_assert!(outcome.lower_bound().is_some());
+                prop_assert!(outcome.bound().is_some());
             }
         }
     }
@@ -858,7 +849,7 @@ fn the_alternating_root_raises_the_root_bound_on_a_potts_grid() {
             ..Inputs::default()
         };
         let config = Config { seed: None, ..config };
-        solve(&instance, config, &inputs).unwrap().report.outcome.lower_bound()
+        solve(&instance, config, &inputs).unwrap().report.outcome.bound()
     };
     assert_eq!(root_bound(Config::DFS_BAB_WDEG_EDAC), Some(25));
     assert_eq!(root_bound(Config::DFS_BAB_WDEG_EDAC_ALT), Some(26));
@@ -1008,15 +999,12 @@ fn a_zero_time_limit_stops_before_the_root() {
         ..Inputs::default()
     };
     let seeded = solve(&instance, Config::DFS_BAB, &inputs).unwrap();
-    assert!(matches!(
-        seeded.report.outcome,
-        Outcome::Feasible { lower_bound: None, .. }
-    ));
+    assert!(matches!(seeded.report.outcome, Outcome::Feasible { bound: None, .. }));
     assert_eq!(seeded.certificate, None);
     assert_eq!(seeded.report.statistics.nodes, 0);
 
     let unseeded = solve(&instance, CONFIGS[0], &inputs).unwrap();
-    assert_eq!(unseeded.report.outcome, Outcome::Unknown { lower_bound: None });
+    assert_eq!(unseeded.report.outcome, Outcome::Unknown { bound: None });
     assert_eq!(unseeded.certificate, None);
 }
 

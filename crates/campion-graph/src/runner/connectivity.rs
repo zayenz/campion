@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use campion_core::{Limits, Report};
+use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use super::{infeasible_report, optimal_report, solver_info};
@@ -22,6 +22,11 @@ impl Adapter for Dinic {
     type Instance = max::FlowNetwork;
     type Cost = i64;
     type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.dinic")
@@ -56,6 +61,11 @@ impl Adapter for StoerWagner {
     type Instance = WeightedGraph;
     type Cost = i64;
     type Assignment = Vec<bool>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.stoer_wagner")
@@ -90,6 +100,11 @@ impl Adapter for Gusfield {
     type Instance = WeightedGraph;
     type Cost = i64;
     type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.cut_tree")
@@ -125,6 +140,11 @@ impl Adapter for Tarjan {
     type Instance = Digraph;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.scc")

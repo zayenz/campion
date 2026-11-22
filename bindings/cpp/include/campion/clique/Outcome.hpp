@@ -11,6 +11,7 @@
 #include <functional>
 #include <optional>
 #include <cstdlib>
+#include "Direction.hpp"
 #include "Statistics.hpp"
 #include "Status.hpp"
 #include "../diplomat_runtime.hpp"
@@ -23,6 +24,11 @@ namespace capi {
     campion::clique::capi::Status campion_clique_Outcome_status(const campion::clique::capi::Outcome* self);
 
     campion::diplomat::capi::DiplomatU32View campion_clique_Outcome_nodes(const campion::clique::capi::Outcome* self);
+
+    typedef struct campion_clique_Outcome_bound_result {union {int64_t ok; }; bool is_ok;} campion_clique_Outcome_bound_result;
+    campion_clique_Outcome_bound_result campion_clique_Outcome_bound(const campion::clique::capi::Outcome* self);
+
+    campion::clique::capi::Direction campion_clique_Outcome_direction(const campion::clique::capi::Outcome* self);
 
     campion::clique::capi::Statistics campion_clique_Outcome_statistics(const campion::clique::capi::Outcome* self);
 
@@ -40,6 +46,16 @@ inline campion::clique::Status campion::clique::Outcome::status() const {
 inline campion::diplomat::span<const uint32_t> campion::clique::Outcome::nodes() const DIPLOMAT_LIFETIME_BOUND {
     auto result = campion::clique::capi::campion_clique_Outcome_nodes(this->AsFFI());
     return campion::diplomat::span<const uint32_t>(result.data, result.len);
+}
+
+inline std::optional<int64_t> campion::clique::Outcome::bound() const {
+    auto result = campion::clique::capi::campion_clique_Outcome_bound(this->AsFFI());
+    return result.is_ok ? std::optional<int64_t>(result.ok) : std::nullopt;
+}
+
+inline campion::clique::Direction campion::clique::Outcome::direction() const {
+    auto result = campion::clique::capi::campion_clique_Outcome_direction(this->AsFFI());
+    return campion::clique::Direction::FromFFI(result);
 }
 
 inline campion::clique::Statistics campion::clique::Outcome::statistics() const {

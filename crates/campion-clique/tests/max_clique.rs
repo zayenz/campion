@@ -87,7 +87,7 @@ fn a_node_limit_stops_at_the_same_point_on_every_run() {
     assert_eq!(first.statistics.nodes, limit);
     assert_eq!(second.statistics.nodes, limit);
     assert_eq!(first.outcome.status(), Status::Feasible);
-    assert_eq!(first.outcome.lower_bound(), None);
+    assert_eq!(first.outcome.bound(), None);
     assert_eq!(instance.check(first.outcome.solution().unwrap()), Ok(()));
 }
 
@@ -112,10 +112,10 @@ fn a_zero_time_limit_stops_with_the_greedy_clique() {
 
     let report = solve(&graph, limits);
 
-    let Outcome::Feasible { solution, lower_bound } = &report.outcome else {
+    let Outcome::Feasible { solution, bound } = &report.outcome else {
         panic!("a stopped solve ended with {:?}", report.outcome.status());
     };
-    assert_eq!(*lower_bound, None);
+    assert_eq!(*bound, None);
     assert_eq!(Instance::new(&graph, Problem::MaxClique).check(solution), Ok(()));
     assert_eq!(report.statistics.nodes, 0);
 }

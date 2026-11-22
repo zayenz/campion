@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
 
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Direction, SolutionChecker};
 
 use super::{Instance, TreeEdge};
 use crate::flow::{FlowStatus, FlowWorkspace};
@@ -16,6 +16,10 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<TreeEdge<C>>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, edges: &Vec<TreeEdge<C>>) -> Result<C, Violation> {
         self.confirmed_total(edges)

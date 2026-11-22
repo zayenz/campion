@@ -40,8 +40,21 @@ def test_solves_the_cli_fixtures(solve: Solver, fixture: str, expected: list[int
 
     assert result.status == clique.Status.Optimal
     assert result.nodes.tolist() == expected
+    assert result.bound == len(expected)
     assert not result.nodes.flags.writeable
     assert result.statistics.elapsed >= 0
+
+
+@pytest.mark.parametrize(
+    ("solve", "direction"),
+    [
+        (clique.max_clique, clique.Direction.Maximise),
+        (clique.max_independent_set, clique.Direction.Maximise),
+        (clique.min_vertex_cover, clique.Direction.Minimise),
+    ],
+)
+def test_each_solver_reports_its_direction(solve: Solver, direction: clique.Direction):
+    assert solve(read_graph("petersen")).direction == direction
 
 
 @pytest.mark.parametrize("solve", [clique.max_clique, clique.max_independent_set, clique.min_vertex_cover])
@@ -52,6 +65,7 @@ def test_a_node_limit_stops_with_the_best_set_so_far(solve: Solver):
     result = solve(petersen, node_limit=1)
 
     assert result.status == clique.Status.Feasible
+    assert result.bound is None
     assert result.statistics.nodes == 1
     assert solve(petersen, node_limit=1).nodes.tolist() == result.nodes.tolist()
 

@@ -46,7 +46,7 @@ use std::panic;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use campion_core::{Outcome as SolveOutcome, Report as SolveReport, Solution as CoreSolution, Statistics};
+use campion_core::{Bound, Outcome as SolveOutcome, Report as SolveReport, Solution as CoreSolution, Statistics};
 
 use super::dfs::{Dfs, DiveEnd, DiveLimit, IncumbentView, Root, Setup};
 use super::events::{SearchEvent, SearchEventKind, SearchObserver};
@@ -376,14 +376,19 @@ impl<C: ExactCost> GlobalBound<C> {
         match (is_proof, solution) {
             (true, Some(solution)) => {
                 self.report_rise(pool, view, observer);
-                SolveOutcome::Optimal(solution)
+                SolveOutcome::Optimal { solution, witness: () }
             }
             (true, None) => SolveOutcome::Infeasible,
             (false, solution) => {
                 let lower_bound = self.final_lower_bound(pool, view);
                 match solution {
-                    Some(solution) => SolveOutcome::Feasible { solution, lower_bound },
-                    None => SolveOutcome::Unknown { lower_bound },
+                    Some(solution) => SolveOutcome::Feasible {
+                        solution,
+                        bound: lower_bound.map(Bound::from),
+                    },
+                    None => SolveOutcome::Unknown {
+                        bound: lower_bound.map(Bound::from),
+                    },
                 }
             }
         }

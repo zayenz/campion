@@ -101,7 +101,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&GaleShapley, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);
@@ -151,7 +151,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&Irving, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);
@@ -193,7 +193,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             let CostValue::Integer(cost) = record.solution.unwrap().cost else {
                 panic!("{} has no integer cost", entry.name);

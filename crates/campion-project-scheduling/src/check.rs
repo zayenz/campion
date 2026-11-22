@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::SolutionChecker;
+use campion_core::{Direction, SolutionChecker};
 
 use crate::model::{ActivityId, PrecedenceId, Project, ResourceId, Schedule};
 
@@ -16,6 +16,10 @@ impl SolutionChecker for Project {
     type Cost = i64;
     type Assignment = Schedule;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, schedule: &Schedule) -> Result<i64, Violation> {
         if schedule.len() != self.activity_count() {

@@ -73,7 +73,7 @@ fn every_adapter_finds_the_known_distances() {
         assert_eq!(record.solver.configuration["source"], "1");
         assert_eq!(record.costs.digits, 0);
         assert_eq!(record.status, Status::Optimal);
-        assert_eq!(record.lower_bound, Some(CostValue::Integer(5)));
+        assert_eq!(record.bound, Some(CostValue::Integer(5)));
         assert_eq!(record.statistics.nodes, 0);
         assert_eq!(record.solution, solution([Some(0), Some(2), Some(3), None], 5));
     }
@@ -128,7 +128,7 @@ fn a_negative_cycle_is_infeasible() {
     for record in [bellman_ford, brute_force] {
         assert_eq!(record.status, Status::Infeasible);
         assert_eq!(record.solution, None);
-        assert_eq!(record.lower_bound, None);
+        assert_eq!(record.bound, None);
     }
 }
 

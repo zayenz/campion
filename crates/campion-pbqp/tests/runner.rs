@@ -33,7 +33,7 @@ fn plain_run_finds_the_known_optimum() {
     assert_eq!(record.costs.cost_type, "i64");
     assert_eq!(record.costs.digits, 6);
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(COST)));
+    assert_eq!(record.bound, Some(CostValue::Integer(COST)));
     assert_eq!(record.statistics.nodes, 4);
     assert_eq!(
         record.solution,
@@ -63,7 +63,7 @@ fn compressed_copies_give_the_same_result() {
         assert_eq!(record.instance.sha256, plain.instance.sha256, "{name}");
         assert_eq!(record.status, plain.status, "{name}");
         assert_eq!(record.solution, plain.solution, "{name}");
-        assert_eq!(record.lower_bound, plain.lower_bound, "{name}");
+        assert_eq!(record.bound, plain.bound, "{name}");
         assert_eq!(record.statistics.nodes, plain.statistics.nodes, "{name}");
     }
 }
@@ -156,10 +156,10 @@ fn assert_traced(record: &RunRecord<Vec<usize>>) {
         other => panic!("{other:?}"),
     };
     let solutions: Vec<i64> = trace.solutions.iter().map(cost).collect();
-    let bounds: Vec<i64> = trace.lower_bounds.iter().map(cost).collect();
+    let bounds: Vec<i64> = trace.bounds.iter().map(cost).collect();
     assert!(solutions.is_sorted_by(|a, b| a > b), "{solutions:?}");
     assert!(bounds.is_sorted_by(|a, b| a < b), "{bounds:?}");
-    for points in [&trace.solutions, &trace.lower_bounds] {
+    for points in [&trace.solutions, &trace.bounds] {
         assert!(
             points.is_sorted_by(|a, b| a.elapsed_seconds <= b.elapsed_seconds),
             "{points:?}"

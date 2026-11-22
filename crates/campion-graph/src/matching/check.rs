@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::SolutionChecker;
+use campion_core::{Direction, SolutionChecker};
 
 use crate::{EdgeId, Graph, NodeId, UnionFind, View, ViewError};
 
@@ -211,6 +211,10 @@ impl SolutionChecker for Instance<'_> {
     type Cost = i64;
     type Assignment = Vec<EdgeId>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn recompute_cost(&self, matching: &Vec<EdgeId>) -> Result<i64, Violation> {
         self.confirm_matching(matching)?;

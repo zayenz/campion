@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Direction, SolutionChecker};
 
 use super::{Instance, checked_total};
 use crate::{EdgeId, UnionFind};
@@ -21,6 +21,10 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<EdgeId>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, forest: &Vec<EdgeId>) -> Result<C, Violation> {
         let mut claimed = forest.clone();

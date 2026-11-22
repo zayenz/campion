@@ -47,7 +47,7 @@
 
 use std::path::{Path, PathBuf};
 
-use campion_core::{Limits, Outcome, Solution, SolutionChecker, Status};
+use campion_core::{Bound, Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
     BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring, GreedyElimination,
@@ -113,7 +113,7 @@ fn assert_finds_the_known_optimum(record: &RunRecord<Vec<usize>>, solver: &str) 
     assert_eq!(record.instance.format, "dimacs");
     assert_eq!(record.costs.digits, 0);
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(COST)));
+    assert_eq!(record.bound, Some(CostValue::Integer(COST)));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -167,7 +167,7 @@ fn the_matching_adapter_records_the_size_as_cost_and_bound() {
     assert_eq!(record.solver.id, "graph.hopcroft_karp");
     assert_eq!(record.costs.digits, 0);
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(2)));
+    assert_eq!(record.bound, Some(CostValue::Integer(2)));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -226,7 +226,7 @@ fn edmonds_records_the_size_as_cost_and_bound() {
     assert_eq!(record.solver.id, "graph.edmonds");
     assert_eq!(record.costs.digits, 0);
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(3)));
+    assert_eq!(record.bound, Some(CostValue::Integer(3)));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -263,7 +263,7 @@ fn edmonds_solves_an_odd_cycle() {
     let record = run(&Edmonds, &fixture, Limits::default()).unwrap();
 
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(1)));
+    assert_eq!(record.bound, Some(CostValue::Integer(1)));
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn the_weighted_blossom_records_the_weight_as_cost_and_bound() {
     assert_eq!(record.solver.configuration["mode"], "maximum_weight");
     assert_eq!(record.costs.digits, 0);
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(10)));
+    assert_eq!(record.bound, Some(CostValue::Integer(10)));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -312,7 +312,7 @@ fn minimum_perfect_mode_records_the_lightest_perfect_matching() {
     assert_eq!(record.solver.id, "graph.weighted_blossom");
     assert_eq!(record.solver.configuration["mode"], "minimum_perfect");
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(7)));
+    assert_eq!(record.bound, Some(CostValue::Integer(7)));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -360,7 +360,7 @@ fn the_assignment_adapter_records_the_cost_and_bound() {
     assert_eq!(record.solver.id, "graph.assignment");
     assert_eq!(record.costs.digits, 0);
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(3)));
+    assert_eq!(record.bound, Some(CostValue::Integer(3)));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -418,7 +418,7 @@ fn dinic_records_the_flow_and_its_value() {
 
     assert_eq!(record.solver.id, "graph.dinic");
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(5)));
+    assert_eq!(record.bound, Some(CostValue::Integer(5)));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -474,7 +474,7 @@ fn stoer_wagner_records_the_cut_and_its_value() {
 
     assert_eq!(record.solver.id, "graph.stoer_wagner");
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(4)));
+    assert_eq!(record.bound, Some(CostValue::Integer(4)));
     assert_eq!(
         record.solution,
         Some(RecordedSolution {
@@ -538,7 +538,7 @@ fn gusfield_records_the_tree_and_its_total() {
 
     assert_eq!(record.solver.id, "graph.cut_tree");
     assert_eq!(record.status, Status::Optimal);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(CUT_TREE_TOTAL)));
+    assert_eq!(record.bound, Some(CostValue::Integer(CUT_TREE_TOTAL)));
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(CUT_TREE_TOTAL));
     assert_eq!(solution.certificate.len(), 2 * 7);
@@ -686,7 +686,7 @@ fn greedy_colouring_proves_the_triangle_optimal_with_its_clique() {
 
         assert_eq!(record.solver.id, "graph.dsatur");
         assert_eq!(record.status, Status::Optimal);
-        assert_eq!(record.lower_bound, Some(CostValue::Integer(3)));
+        assert_eq!(record.bound, Some(CostValue::Integer(3)));
         assert_eq!(record.statistics.nodes, 0);
         let solution = record.solution.unwrap();
         assert_eq!(solution.cost, CostValue::Integer(3));
@@ -718,11 +718,11 @@ fn greedy_colouring_reports_feasible_with_the_clique_as_the_bound() {
 
     let report = GreedyColouring::Dsatur.solve(&graph, Limits::default()).unwrap();
 
-    let Outcome::Feasible { solution, lower_bound } = report.outcome else {
+    let Outcome::Feasible { solution, bound } = report.outcome else {
         panic!("a clique of two cannot prove three colours optimal");
     };
     assert_eq!(solution.cost(), 3);
-    assert_eq!(lower_bound, Some(2));
+    assert_eq!(bound, Some(Bound::from(2)));
     assert_eq!(solution.assignment().len(), 5 + 2);
 }
 
@@ -751,11 +751,11 @@ fn greedy_elimination_reports_feasible_with_the_degeneracy_as_the_bound() {
     for adapter in [GreedyElimination::MinFill, GreedyElimination::MinDegree] {
         let report = adapter.solve(&graph, Limits::default()).unwrap();
 
-        let Outcome::Feasible { solution, lower_bound } = report.outcome else {
+        let Outcome::Feasible { solution, bound } = report.outcome else {
             panic!("the degeneracy cannot prove width 3 optimal");
         };
         assert_eq!(solution.cost(), 3);
-        assert_eq!(lower_bound, Some(2));
+        assert_eq!(bound, Some(Bound::from(2)));
         assert_eq!(solution.assignment().len(), 9);
     }
 }

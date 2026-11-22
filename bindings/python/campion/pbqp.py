@@ -36,6 +36,7 @@ INF = _native.INF
 
 Assign = _native.Assign
 Remove = _native.Remove
+Direction = _native.Direction
 Status = _native.Status
 Statistics = _native.Statistics
 Int64Graph = _native.Int64Graph
@@ -72,6 +73,7 @@ __all__ = [
     "Config",
     "CostArray",
     "CostRangeError",
+    "Direction",
     "EmptyDomainError",
     "Float64Graph",
     "Float64Result",
@@ -226,7 +228,8 @@ def solve(
       the search's upper bound. It is never passed to `on_solution`.
     - `on_solution(cost, assignment)`: called for each solution cheaper than
       every one before.
-    - `on_bound(bound)`: called each time the lower bound rises.
+    - `on_bound(bound)`: called each time the lower bound rises. The bound
+      is a lower bound because PBQP minimises.
     - `proof`: the files, created or truncated, to which the solve writes
       the OPB model of the graph under the assumptions and a VeriPB proof of
       the result's bounds. The two files must differ. Only `int64` graphs
@@ -252,8 +255,10 @@ def solve(
     infinite cost. `statistics.nodes` counts those decisions. The heuristic
     takes no limits, so `time_limit` has no effect on it.
 
-    An `Optimal` result has a lower bound equal to its cost, and an
-    `Infeasible` one has `None` for the assignment, cost and lower bound. For
+    A result's `bound` is the proven bound on the optimum in its `direction`,
+    which is always `Direction.Minimise`, so the bound is a lower bound. An
+    `Optimal` result has a bound equal to its cost, and an `Infeasible` one
+    has `None` for the assignment, cost and bound. For
     `float64` graphs `Status.Optimal` means best under floating-point
     arithmetic, and it is never certified.
 

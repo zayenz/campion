@@ -52,7 +52,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution, SolutionChecker, Statistics};
+use campion_core::{Direction, Limits, Outcome, Report, Solution, SolutionChecker, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use crate::check::{Pair, Violation};
@@ -79,6 +79,11 @@ impl Adapter for GaleShapley {
     type Instance = TwoSided;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -105,7 +110,7 @@ impl Adapter for GaleShapley {
         let solution =
             Solution::new(proposer_partners(instance, &matching), cost).expect("a count of agents is finite");
         Ok(Report {
-            outcome: Outcome::Optimal(solution),
+            outcome: Outcome::Optimal { solution, witness: () },
             statistics: Statistics {
                 nodes: 0,
                 elapsed: start.elapsed(),
@@ -140,6 +145,11 @@ impl Adapter for Optimal {
     type Instance = TwoSided;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let mode = match self.objective {
@@ -167,7 +177,7 @@ impl Adapter for Optimal {
         let solution = Solution::new(proposer_partners(instance, &result.matching), result.cost)
             .expect("the range of optimal costs keeps them finite");
         Ok(Report {
-            outcome: Outcome::Optimal(solution),
+            outcome: Outcome::Optimal { solution, witness: () },
             statistics: Statistics {
                 nodes: 0,
                 elapsed: start.elapsed(),
@@ -184,6 +194,11 @@ impl Adapter for Irving {
     type Instance = Roommates;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -213,7 +228,7 @@ impl Adapter for Irving {
                 let cost = 2 * matching.len() as i64;
                 let solution =
                     Solution::new(roommate_partners(instance, &matching), cost).expect("a count of agents is finite");
-                Outcome::Optimal(solution)
+                Outcome::Optimal { solution, witness: () }
             }
             RoommatesOutcome::Infeasible { .. } => Outcome::Infeasible,
         };
@@ -251,6 +266,11 @@ impl Adapter for BruteForce {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -303,7 +323,10 @@ fn read_two_sided(bytes: &[u8]) -> Result<TwoSided, FamilyError> {
 /// checker recomputed for it.
 fn optimal(partners: Vec<u32>, checked_cost: Result<i64, Violation>) -> Outcome<i64, Vec<u32>> {
     let cost = checked_cost.expect("the oracle keeps only stable matchings");
-    Outcome::Optimal(Solution::new(partners, cost).expect("a count of agents is finite"))
+    Outcome::Optimal {
+        solution: Solution::new(partners, cost).expect("a count of agents is finite"),
+        witness: (),
+    }
 }
 
 /// Returns each proposer's receiver in `matching`, counted from one, or 0.

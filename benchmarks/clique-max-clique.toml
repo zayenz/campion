@@ -11,8 +11,8 @@
 # cite the challenge: D. S. Johnson and M. A. Trick (eds.), "Cliques, Coloring, and
 # Satisfiability", DIMACS Series 26, AMS, 1996.
 #
-# The recorded cost is the clique's size, which the solver maximises, so the manifest
-# sets `objective = "maximise"`. Each known optimum is the clique number in Table 1 of
+# The recorded cost is the clique's size, which the solver maximises, as the run
+# record's direction says. Each known optimum is the clique number in Table 1 of
 # P. Prosser, "Exact algorithms for maximum clique: a computational study",
 # https://arxiv.org/abs/1207.4616, where MCQ, MCSa and MCSb all prove it.
 #
@@ -22,7 +22,6 @@
 # run belongs to the task that promotes the clique solvers.
 
 solver = "clique.max_clique"
-objective = "maximise"
 time_limit_seconds = 60
 
 [[instance]]

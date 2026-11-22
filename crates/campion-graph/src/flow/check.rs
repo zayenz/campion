@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
 
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Direction, SolutionChecker};
 
 use super::Instance;
 use crate::assignment::magnitude;
@@ -15,6 +15,10 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<C>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
 
     fn recompute_cost(&self, flows: &Vec<C>) -> Result<C, Violation> {
         self.feasible_value(flows)

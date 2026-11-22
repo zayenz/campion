@@ -110,7 +110,7 @@ use campion_core::{Limits, Outcome};
 let points = Points::new(vec![9.0, 0.0, 10.0, 1.0, 11.0], 5, 1)?;
 let report = kmeans_1d::solve(&Instance::new(points.view(), 2)?, Limits::default())?;
 
-let Outcome::Optimal(clustering) = report.outcome else { unreachable!() };
+let Outcome::Optimal { solution: clustering, .. } = report.outcome else { unreachable!() };
 assert_eq!(clustering.assignment().labels, [1, 0, 1, 0, 1]);
 assert_eq!(clustering.cost(), 2.5);
 ```

@@ -191,7 +191,7 @@ mod tests {
             let file = cache.instance(entry).unwrap();
             let record = run(&adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
-            assert_eq!(known.contradiction(&record, manifest.objective), None, "{}", entry.name);
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
             // The checksum ties these points to the file.
             let (points, clusters) = match &entry.source {

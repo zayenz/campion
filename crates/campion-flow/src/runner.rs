@@ -44,7 +44,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::formats::{self, min};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
@@ -69,6 +69,11 @@ impl Adapter for Ssp {
     type Instance = Network<i64>;
     type Cost = i64;
     type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -99,6 +104,11 @@ impl Adapter for NetworkSimplex {
     type Instance = Network<i64>;
     type Cost = i64;
     type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -129,6 +139,11 @@ impl Adapter for BruteForce {
     type Instance = Network<i64>;
     type Cost = i64;
     type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -159,6 +174,11 @@ impl Adapter for ChinesePostman {
     type Instance = chinese_postman::Instance;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -190,7 +210,10 @@ impl Adapter for ChinesePostman {
             PostmanOutcome::Optimal(tour) => {
                 let weight = instance.check_tour(&tour)?;
                 let walk = tour.walk.iter().map(|arc| arc.index() as u32).collect();
-                Outcome::Optimal(Solution::new(walk, weight).expect("a checked weight is finite"))
+                Outcome::Optimal {
+                    solution: Solution::new(walk, weight).expect("a checked weight is finite"),
+                    witness: (),
+                }
             }
             PostmanOutcome::Infeasible(_) => Outcome::Infeasible,
         };
@@ -226,7 +249,7 @@ fn recorded_outcome(network: &Network<i64>, outcome: FlowOutcome<i64>) -> Result
         FlowOutcome::Optimal(optimal) => {
             let cost = network.check_flow(&optimal.flows)?;
             let solution = Solution::new(optimal.flows, cost).expect("a checked cost is finite");
-            Ok(Outcome::Optimal(solution))
+            Ok(Outcome::Optimal { solution, witness: () })
         }
         FlowOutcome::Infeasible(_) => Ok(Outcome::Infeasible),
         FlowOutcome::Unbounded(_) => Err(Unbounded.into()),

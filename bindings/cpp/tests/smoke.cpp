@@ -1,4 +1,5 @@
 #include <campion/free_functions.hpp>
+#include <campion/pbqp/Direction.hpp>
 #include <campion/pbqp/Float64GraphBuilder.hpp>
 #include <campion/pbqp/Int64GraphBuilder.hpp>
 #include <campion/pbqp/free_functions.hpp>
@@ -30,6 +31,7 @@ namespace {
 namespace pbqp = campion::pbqp;
 using pbqp::BuildError;
 using pbqp::Config;
+using pbqp::Direction;
 using pbqp::SolveError;
 using pbqp::Status;
 
@@ -115,7 +117,8 @@ template <typename Cost> void solves_the_cli_fixture(Cost expected_cost) {
     expect(result->status() == Status::Optimal);
     expect(result->cost() == expected_cost);
     expect(has_assignment(*result, {1, 1}));
-    expect(result->lower_bound() == result->cost());
+    expect(result->bound() == result->cost());
+    expect(result->direction() == Direction::Minimise);
     expect(result->statistics().nodes == 4);
     expect(result->statistics().elapsed >= 0.0);
 }
@@ -129,11 +132,11 @@ void heuristic_solves_the_cli_fixture() {
     expect(result->status() == Status::Optimal);
     expect(result->cost() == 1.75);
     expect(has_assignment(*result, {1, 1}));
-    expect(result->lower_bound() == result->cost());
+    expect(result->bound() == result->cost());
     expect(result->statistics().nodes == 0);
 }
 
-template <typename Cost> void exact_solve_reports_progress_and_the_lower_bound(Cost expected_cost) {
+template <typename Cost> void exact_solve_reports_progress_and_the_bound(Cost expected_cost) {
     const auto graph = read_graph<Cost>(CAMPION_TINY_FIXTURE);
     std::vector<std::pair<Cost, std::vector<uint64_t>>> solutions;
     std::vector<Cost> bounds;
@@ -147,7 +150,7 @@ template <typename Cost> void exact_solve_reports_progress_and_the_lower_bound(C
 
     expect(result->status() == Status::Optimal);
     expect(result->cost() == expected_cost);
-    expect(result->lower_bound() == result->cost());
+    expect(result->bound() == result->cost());
     expect(!solutions.empty() && solutions.back() == std::pair{expected_cost, std::vector<uint64_t>{1, 1}});
     expect(!bounds.empty() && bounds.back() <= expected_cost);
     expect(value_of(pbqp::solve(*graph, Config::DfsBab, std::nullopt))->cost() == expected_cost);
@@ -198,7 +201,7 @@ void exact_solve_takes_a_configuration() {
     const auto searched = value_of(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdac, 60.0, {}, std::nullopt,
                                                      record_solution, record_bound));
     expect(searched->status() == Status::Optimal);
-    expect(searched->lower_bound() == searched->cost());
+    expect(searched->bound() == searched->cost());
     expect(!solutions.empty() && solutions.back() == std::vector<uint64_t>{1, 1});
     expect(!bounds.empty());
 
@@ -246,7 +249,7 @@ template <typename Cost> void graph_with_only_forbidden_options_is_infeasible() 
     expect(result->status() == Status::Infeasible);
     expect(!result->assignment().has_value());
     expect(!result->cost().has_value());
-    expect(!result->lower_bound().has_value());
+    expect(!result->bound().has_value());
 }
 
 void builder_refusals_are_typed() {
@@ -419,8 +422,8 @@ int main() try {
     // Every cost in the fixture is a multiple of 0.25, so the sum is exact.
     solves_the_cli_fixture<double>(1.75);
     heuristic_solves_the_cli_fixture();
-    exact_solve_reports_progress_and_the_lower_bound<int64_t>(1'750'000);
-    exact_solve_reports_progress_and_the_lower_bound<double>(1.75);
+    exact_solve_reports_progress_and_the_bound<int64_t>(1'750'000);
+    exact_solve_reports_progress_and_the_bound<double>(1.75);
     exact_solve_takes_assumptions_and_a_warm_start();
     exact_solve_takes_a_configuration();
     exact_solve_writes_a_proof_for_int64_costs();

@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::Status;
+use campion_core::{Direction, Status};
 use campion_runner::{CostValue, RunRecord};
 use serde::{Deserialize, Serialize};
 
@@ -15,59 +15,6 @@ const MAX_FRACTION_DIGITS: usize = 18;
 /// It is far above the rounding error of summing benchmark-sized `f64` costs,
 /// and far below a difference in solution quality worth reporting.
 const F64_RELATIVE_TOLERANCE: f64 = 1e-9;
-
-/// Which way a manifest's solver optimises the recorded cost, which the
-/// manifest's `objective` field gives, by default `minimise`.
-///
-/// A recorded cost is always the problem's objective value, such as a clique's
-/// size, so a maximised objective is not negated. The run record has one bound,
-/// `lower_bound`, which a known value is checked against as the bound on the
-/// side the solver cannot reach: a lower bound when it minimises and an upper
-/// bound when it maximises. A proven optimum is its own bound either way.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Objective {
-    /// The lowest cost is best.
-    #[default]
-    Minimise,
-    /// The highest cost is best.
-    Maximise,
-}
-
-impl Objective {
-    /// Orders a cost after a value by how much worse it is: `Greater` means
-    /// worse than the value, and `Less` better.
-    fn by_badness(self, order: Ordering) -> Ordering {
-        match self {
-            Self::Minimise => order,
-            Self::Maximise => order.reverse(),
-        }
-    }
-
-    /// Returns the word that places a worse cost relative to a value.
-    fn worse(self) -> &'static str {
-        match self {
-            Self::Minimise => "above",
-            Self::Maximise => "below",
-        }
-    }
-
-    /// Returns the word that places a better cost relative to a value.
-    fn better(self) -> &'static str {
-        match self {
-            Self::Minimise => "below",
-            Self::Maximise => "above",
-        }
-    }
-
-    /// Returns the name of the proven bound that the run record holds.
-    fn bound(self) -> &'static str {
-        match self {
-            Self::Minimise => "lower bound",
-            Self::Maximise => "upper bound",
-        }
-    }
-}
 
 /// What a manifest knows about the cost of an instance. Both kinds hold a real
 /// cost, so the check divides a record's costs by the record's scale first.
@@ -83,23 +30,29 @@ pub enum Known {
     /// The proven optimal cost.
     Optimum(Decimal),
     /// The cost of the best solution known. It is an upper bound on the optimum
-    /// of a minimising family and a lower bound on that of a maximising one.
+    /// of a minimising problem and a lower bound on that of a maximising one.
     BestBound(Decimal),
 }
 
 impl Known {
-    /// Describes how `record` contradicts this value, if it does, for a solver
-    /// that optimises in the direction of `objective`.
+    /// Describes how `record` contradicts this value, if it does, in the
+    /// record's direction.
+    ///
+    /// A recorded cost is always the problem's objective value, such as a
+    /// clique's size, so a maximised objective is not negated. The record's
+    /// bound lies on the side the solver cannot pass: a lower bound when it
+    /// minimises and an upper bound when it maximises. A proven optimum is its
+    /// own bound either way.
     ///
     /// A run contradicts the value if it proves infeasibility, proves optimal a
     /// cost worse than the value, finds a cost better than an optimum, or proves
     /// a bound worse than the value. A solution better than a best bound is a
     /// new best, and a run that stopped with a worse solution has only failed to
     /// reach the value. Neither is a contradiction.
-    pub fn contradiction<A>(&self, record: &RunRecord<A>, objective: Objective) -> Option<String> {
+    pub fn contradiction<A, W>(&self, record: &RunRecord<A, W>) -> Option<String> {
         let (Self::Optimum(value) | Self::BestBound(value)) = *self;
-        let digits = record.costs.digits;
-        let badness_of = |cost| objective.by_badness(compare(cost, digits, value));
+        let (digits, direction) = (record.costs.digits, record.direction);
+        let badness_of = |cost| by_badness(direction, compare(cost, digits, value));
 
         if record.status == Status::Infeasible {
             return Some(format!("the run proved infeasibility, but the manifest gives {self}"));
@@ -108,18 +61,18 @@ impl Known {
             let cost = real_cost(solution.cost, digits);
             let badness = badness_of(solution.cost);
             if record.status == Status::Optimal && badness == Ordering::Greater {
-                let worse = objective.worse();
+                let worse = worse_side(direction);
                 return Some(format!("the run proved {cost} optimal, {worse} the {self}"));
             }
             if matches!(self, Self::Optimum(_)) && badness == Ordering::Less {
-                let better = objective.better();
+                let better = better_side(direction);
                 return Some(format!("the run found the cost {cost}, {better} the {self}"));
             }
         }
-        if let Some(bound) = record.lower_bound
+        if let Some(bound) = record.bound
             && badness_of(bound) == Ordering::Greater
         {
-            let (name, worse) = (objective.bound(), objective.worse());
+            let (name, worse) = (bound_name(direction), worse_side(direction));
             let bound = real_cost(bound, digits);
             return Some(format!("the run proved the {name} {bound}, {worse} the {self}"));
         }
@@ -133,6 +86,39 @@ impl Display for Known {
             Self::Optimum(value) => write!(formatter, "optimum {value}"),
             Self::BestBound(value) => write!(formatter, "best bound {value}"),
         }
+    }
+}
+
+/// Orders a cost after a value by how much worse it is in `direction`:
+/// `Greater` means worse than the value, and `Less` better.
+fn by_badness(direction: Direction, order: Ordering) -> Ordering {
+    match direction {
+        Direction::Minimise => order,
+        Direction::Maximise => order.reverse(),
+    }
+}
+
+/// Returns the word that places a worse cost relative to a value.
+fn worse_side(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Minimise => "above",
+        Direction::Maximise => "below",
+    }
+}
+
+/// Returns the word that places a better cost relative to a value.
+fn better_side(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Minimise => "below",
+        Direction::Maximise => "above",
+    }
+}
+
+/// Returns the name of the proven bound that a record in `direction` holds.
+fn bound_name(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Minimise => "lower bound",
+        Direction::Maximise => "upper bound",
     }
 }
 
@@ -242,7 +228,7 @@ impl Display for Decimal {
 mod tests {
     use std::path::Path;
 
-    use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+    use campion_core::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics};
     use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, run};
 
     use super::*;
@@ -304,16 +290,23 @@ mod tests {
         );
     }
 
-    /// An adapter whose solve returns a fixed outcome at fixed digits.
+    /// An adapter whose solve returns a fixed outcome at fixed digits, in a
+    /// fixed direction.
     struct Fixed<C> {
         outcome: Outcome<C, ()>,
         digits: u32,
+        direction: Direction,
     }
 
     impl<C: RecordedCost> Adapter for Fixed<C> {
         type Instance = ();
         type Cost = C;
         type Assignment = ();
+        type Witness = ();
+
+        fn direction(&self) -> Direction {
+            self.direction
+        }
 
         fn solver(&self) -> SolverInfo {
             SolverInfo {
@@ -339,29 +332,46 @@ mod tests {
         }
     }
 
-    /// Records an `i64` outcome at two digits.
+    /// Records a minimised `i64` outcome at two digits.
     fn record(outcome: Outcome<i64, ()>) -> RunRecord<()> {
-        record_at(outcome, 2)
+        record_at(outcome, 2, Direction::Minimise)
     }
 
-    /// Records an `f64` outcome, which always has zero digits.
+    /// Records a minimised `f64` outcome, which always has zero digits.
     fn float_record(outcome: Outcome<f64, ()>) -> RunRecord<()> {
-        record_at(outcome, 0)
+        record_at(outcome, 0, Direction::Minimise)
     }
 
-    fn record_at<C: RecordedCost>(outcome: Outcome<C, ()>, digits: u32) -> RunRecord<()> {
+    /// Records a maximised `i64` outcome at two digits.
+    fn maximised_record(outcome: Outcome<i64, ()>) -> RunRecord<()> {
+        record_at(outcome, 2, Direction::Maximise)
+    }
+
+    fn record_at<C: RecordedCost>(outcome: Outcome<C, ()>, digits: u32, direction: Direction) -> RunRecord<()> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-pbqp/tests/fixtures/tiny.pbqp");
-        run(&Fixed { outcome, digits }, &path, Limits::default()).unwrap()
+        let adapter = Fixed {
+            outcome,
+            digits,
+            direction,
+        };
+        run(&adapter, &path, Limits::default()).unwrap()
     }
 
     fn solution<C: RecordedCost>(cost: C) -> Solution<C, ()> {
         Solution::new((), cost).unwrap()
     }
 
-    fn feasible<C: RecordedCost>(cost: C, lower_bound: Option<C>) -> Outcome<C, ()> {
+    fn feasible<C: RecordedCost>(cost: C, bound: Option<C>) -> Outcome<C, ()> {
         Outcome::Feasible {
             solution: solution(cost),
-            lower_bound,
+            bound: bound.map(Bound::from),
+        }
+    }
+
+    fn optimal<C: RecordedCost>(cost: C) -> Outcome<C, ()> {
+        Outcome::Optimal {
+            solution: solution(cost),
+            witness: (),
         }
     }
 
@@ -376,25 +386,25 @@ mod tests {
 
     #[test]
     fn a_matching_run_contradicts_nothing() {
-        let run = record(Outcome::Optimal(solution(175)));
-        assert_eq!(OPTIMUM.contradiction(&run, Objective::Minimise), None);
-        assert_eq!(BEST_BOUND.contradiction(&run, Objective::Minimise), None);
+        let run = record(optimal(175));
+        assert_eq!(OPTIMUM.contradiction(&run), None);
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
     }
 
     #[test]
     fn infeasibility_contradicts_either_kind() {
         let run = record(Outcome::Infeasible);
         for known in [OPTIMUM, BEST_BOUND] {
-            let message = known.contradiction(&run, Objective::Minimise).unwrap();
+            let message = known.contradiction(&run).unwrap();
             assert!(message.contains("infeasibility"), "{message}");
         }
     }
 
     #[test]
     fn a_proven_optimum_above_the_value_contradicts_either_kind() {
-        let run = record(Outcome::Optimal(solution(176)));
+        let run = record(optimal(176));
         for known in [OPTIMUM, BEST_BOUND] {
-            let message = known.contradiction(&run, Objective::Minimise).unwrap();
+            let message = known.contradiction(&run).unwrap();
             assert!(message.contains("1.76"), "{message}");
         }
     }
@@ -403,23 +413,23 @@ mod tests {
     fn a_lower_bound_above_the_value_contradicts_either_kind() {
         let run = record(feasible(200, Some(176)));
         for known in [OPTIMUM, BEST_BOUND] {
-            let message = known.contradiction(&run, Objective::Minimise).unwrap();
+            let message = known.contradiction(&run).unwrap();
             assert!(message.contains("lower bound 1.76"), "{message}");
         }
 
         let run = record(Outcome::Unknown {
-            lower_bound: Some(i64::MAX),
+            bound: Some(Bound::from(i64::MAX)),
         });
-        let message = OPTIMUM.contradiction(&run, Objective::Minimise).unwrap();
+        let message = OPTIMUM.contradiction(&run).unwrap();
         assert!(message.contains("lower bound inf"), "{message}");
     }
 
     #[test]
     fn a_cost_below_the_value_contradicts_only_an_optimum() {
-        for run in [record(feasible(174, None)), record(Outcome::Optimal(solution(174)))] {
-            let message = OPTIMUM.contradiction(&run, Objective::Minimise).unwrap();
+        for run in [record(feasible(174, None)), record(optimal(174))] {
+            let message = OPTIMUM.contradiction(&run).unwrap();
             assert!(message.contains("1.74"), "{message}");
-            assert_eq!(BEST_BOUND.contradiction(&run, Objective::Minimise), None);
+            assert_eq!(BEST_BOUND.contradiction(&run), None);
         }
     }
 
@@ -428,11 +438,11 @@ mod tests {
         let stopped = [
             record(feasible(200, None)),
             record(feasible(200, Some(100))),
-            record(Outcome::Unknown { lower_bound: None }),
+            record(Outcome::Unknown { bound: None }),
         ];
         for run in &stopped {
-            assert_eq!(OPTIMUM.contradiction(run, Objective::Minimise), None);
-            assert_eq!(BEST_BOUND.contradiction(run, Objective::Minimise), None);
+            assert_eq!(OPTIMUM.contradiction(run), None);
+            assert_eq!(BEST_BOUND.contradiction(run), None);
         }
     }
 
@@ -444,17 +454,17 @@ mod tests {
     #[test]
     fn an_f64_optimum_within_the_tolerance_contradicts_nothing() {
         for error in [0.0, 5e-10, -5e-10] {
-            let run = float_record(Outcome::Optimal(solution(near_value(error))));
-            assert_eq!(OPTIMUM.contradiction(&run, Objective::Minimise), None, "{error}");
-            assert_eq!(BEST_BOUND.contradiction(&run, Objective::Minimise), None, "{error}");
+            let run = float_record(optimal(near_value(error)));
+            assert_eq!(OPTIMUM.contradiction(&run), None, "{error}");
+            assert_eq!(BEST_BOUND.contradiction(&run), None, "{error}");
         }
     }
 
     #[test]
     fn an_f64_optimum_beyond_the_tolerance_above_contradicts_either_kind() {
-        let run = float_record(Outcome::Optimal(solution(near_value(1e-8))));
+        let run = float_record(optimal(near_value(1e-8)));
         for known in [OPTIMUM, BEST_BOUND] {
-            let message = known.contradiction(&run, Objective::Minimise).unwrap();
+            let message = known.contradiction(&run).unwrap();
             assert!(message.contains("above the"), "{message}");
         }
     }
@@ -462,49 +472,44 @@ mod tests {
     #[test]
     fn an_f64_cost_beyond_the_tolerance_below_contradicts_only_an_optimum() {
         let run = float_record(feasible(near_value(-1e-8), None));
-        let message = OPTIMUM.contradiction(&run, Objective::Minimise).unwrap();
+        let message = OPTIMUM.contradiction(&run).unwrap();
         assert!(message.contains("below the"), "{message}");
-        assert_eq!(BEST_BOUND.contradiction(&run, Objective::Minimise), None);
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
 
         let run = float_record(feasible(near_value(-5e-10), None));
-        assert_eq!(OPTIMUM.contradiction(&run, Objective::Minimise), None);
+        assert_eq!(OPTIMUM.contradiction(&run), None);
     }
 
     #[test]
     fn a_worse_f64_heuristic_cost_is_no_contradiction() {
         let run = float_record(feasible(9.5, None));
-        assert_eq!(OPTIMUM.contradiction(&run, Objective::Minimise), None);
-        assert_eq!(BEST_BOUND.contradiction(&run, Objective::Minimise), None);
+        assert_eq!(OPTIMUM.contradiction(&run), None);
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
     }
 
     #[test]
     fn an_f64_lower_bound_counts_only_beyond_the_tolerance() {
         let run = float_record(feasible(9.5, Some(near_value(1e-8))));
-        let message = OPTIMUM.contradiction(&run, Objective::Minimise).unwrap();
+        let message = OPTIMUM.contradiction(&run).unwrap();
         assert!(message.contains("lower bound"), "{message}");
 
         let run = float_record(feasible(9.5, Some(near_value(5e-10))));
-        assert_eq!(OPTIMUM.contradiction(&run, Objective::Minimise), None);
-        assert_eq!(BEST_BOUND.contradiction(&run, Objective::Minimise), None);
-    }
-
-    /// Checks `run` against a known value of a maximising solver.
-    fn maximised(known: Known, run: &RunRecord<()>) -> Option<String> {
-        known.contradiction(run, Objective::Maximise)
+        assert_eq!(OPTIMUM.contradiction(&run), None);
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
     }
 
     #[test]
     fn a_maximised_matching_run_contradicts_nothing() {
-        let run = record(Outcome::Optimal(solution(175)));
-        assert_eq!(maximised(OPTIMUM, &run), None);
-        assert_eq!(maximised(BEST_BOUND, &run), None);
+        let run = maximised_record(optimal(175));
+        assert_eq!(OPTIMUM.contradiction(&run), None);
+        assert_eq!(BEST_BOUND.contradiction(&run), None);
     }
 
     #[test]
     fn a_maximised_infeasibility_contradicts_either_kind() {
-        let run = record(Outcome::Infeasible);
+        let run = maximised_record(Outcome::Infeasible);
         for known in [OPTIMUM, BEST_BOUND] {
-            let message = maximised(known, &run).unwrap();
+            let message = known.contradiction(&run).unwrap();
             assert!(message.contains("infeasibility"), "{message}");
         }
     }
@@ -512,45 +517,45 @@ mod tests {
     #[test]
     fn a_maximised_stopped_run_below_the_value_is_no_contradiction() {
         let stopped = [
-            record(feasible(174, None)),
-            record(Outcome::Unknown { lower_bound: None }),
+            maximised_record(feasible(174, None)),
+            maximised_record(Outcome::Unknown { bound: None }),
         ];
         for run in &stopped {
-            assert_eq!(maximised(OPTIMUM, run), None);
-            assert_eq!(maximised(BEST_BOUND, run), None);
+            assert_eq!(OPTIMUM.contradiction(run), None);
+            assert_eq!(BEST_BOUND.contradiction(run), None);
         }
     }
 
     #[test]
     fn a_maximised_size_above_the_value_contradicts_only_an_optimum() {
-        for run in [record(feasible(176, None)), record(Outcome::Optimal(solution(176)))] {
-            let message = maximised(OPTIMUM, &run).unwrap();
+        for run in [maximised_record(feasible(176, None)), maximised_record(optimal(176))] {
+            let message = OPTIMUM.contradiction(&run).unwrap();
             assert!(message.contains("1.76, above the optimum"), "{message}");
-            assert_eq!(maximised(BEST_BOUND, &run), None);
+            assert_eq!(BEST_BOUND.contradiction(&run), None);
         }
     }
 
     #[test]
     fn a_maximised_proven_optimum_below_the_value_contradicts_either_kind() {
-        let run = record(Outcome::Optimal(solution(174)));
+        let run = maximised_record(optimal(174));
         for known in [OPTIMUM, BEST_BOUND] {
-            let message = maximised(known, &run).unwrap();
+            let message = known.contradiction(&run).unwrap();
             assert!(message.contains("proved 1.74 optimal, below the"), "{message}");
         }
     }
 
     #[test]
     fn a_maximised_upper_bound_below_the_value_contradicts_either_kind() {
-        let run = record(feasible(100, Some(174)));
+        let run = maximised_record(feasible(100, Some(174)));
         for known in [OPTIMUM, BEST_BOUND] {
-            let message = maximised(known, &run).unwrap();
+            let message = known.contradiction(&run).unwrap();
             assert!(message.contains("upper bound 1.74, below the"), "{message}");
         }
 
         for bound in [175, 200, i64::MAX] {
-            let run = record(feasible(100, Some(bound)));
-            assert_eq!(maximised(OPTIMUM, &run), None, "{bound}");
-            assert_eq!(maximised(BEST_BOUND, &run), None, "{bound}");
+            let run = maximised_record(feasible(100, Some(bound)));
+            assert_eq!(OPTIMUM.contradiction(&run), None, "{bound}");
+            assert_eq!(BEST_BOUND.contradiction(&run), None, "{bound}");
         }
     }
 }

@@ -183,7 +183,7 @@ fn a_zero_time_limit_stops_every_parallel_worker_before_its_root() {
         // The RN seed runs before the first search node, so a solution may
         // come with no bound.
         assert!(matches!(report.outcome.status(), Status::Feasible | Status::Unknown));
-        assert_eq!(report.outcome.lower_bound(), None);
+        assert_eq!(report.outcome.bound(), None);
         assert_eq!(report.statistics.nodes, 0);
     }
 }
@@ -208,7 +208,7 @@ fn an_observer_that_breaks_stops_every_parallel_worker() {
         solved.report.outcome.status(),
         Status::Feasible | Status::Optimal
     ));
-    if let Some(bound) = solved.report.outcome.lower_bound() {
+    if let Some(bound) = solved.report.outcome.bound() {
         assert!(bound <= solution.cost());
     }
 }

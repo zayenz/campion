@@ -71,12 +71,9 @@ pub fn solve(instance: &Instance, limits: Limits) -> Result<Report<i64, Schedule
     // The precedences are acyclic, so a full enumeration tries at least one
     // schedule.
     let outcome = match (search.best, tried_all) {
-        (Some(solution), true) => Outcome::Optimal(solution),
-        (Some(solution), false) => Outcome::Feasible {
-            solution,
-            lower_bound: None,
-        },
-        (None, _) => Outcome::Unknown { lower_bound: None },
+        (Some(solution), true) => Outcome::Optimal { solution, witness: () },
+        (Some(solution), false) => Outcome::Feasible { solution, bound: None },
+        (None, _) => Outcome::Unknown { bound: None },
     };
     Ok(Report {
         outcome,

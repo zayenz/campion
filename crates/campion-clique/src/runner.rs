@@ -40,7 +40,7 @@ use std::io::BufWriter;
 #[cfg(feature = "proof")]
 use std::path::{Path, PathBuf};
 
-use campion_core::{Limits, Outcome, Report, Solution};
+use campion_core::{Direction, Limits, Report};
 use campion_graph::formats;
 use campion_graph::{Graph, NodeId};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
@@ -76,6 +76,11 @@ impl Adapter for BruteForce {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        self.problem.direction()
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("clique.brute_force", self.problem)
@@ -103,6 +108,11 @@ impl Adapter for MaxClique {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Problem::MaxClique.direction()
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("clique.max_clique", Problem::MaxClique)
@@ -129,6 +139,11 @@ impl Adapter for MaxIndependentSet {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Problem::MaxIndependentSet.direction()
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("clique.max_independent_set", Problem::MaxIndependentSet)
@@ -155,6 +170,11 @@ impl Adapter for MinVertexCover {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Problem::MinVertexCover.direction()
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("clique.min_vertex_cover", Problem::MinVertexCover)
@@ -193,6 +213,11 @@ impl Adapter for ProvedMaxClique {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Problem::MaxClique.direction()
+    }
 
     fn solver(&self) -> SolverInfo {
         MaxClique.solver()
@@ -266,19 +291,9 @@ fn solver_info(id: &str, problem: Problem) -> SolverInfo {
 
 /// Replaces each node of the report's solution by its index, which the record keeps.
 fn with_node_indices(report: Report<i64, Vec<NodeId>>) -> Report<i64, Vec<usize>> {
-    let indexed = |solution: Solution<i64, Vec<NodeId>>| {
-        let nodes = solution.assignment().iter().map(|node| node.index()).collect();
-        Solution::new(nodes, solution.cost()).expect("the cost was already finite")
-    };
-    let outcome = match report.outcome {
-        Outcome::Optimal(solution) => Outcome::Optimal(indexed(solution)),
-        Outcome::Feasible { solution, lower_bound } => Outcome::Feasible {
-            solution: indexed(solution),
-            lower_bound,
-        },
-        Outcome::Infeasible => Outcome::Infeasible,
-        Outcome::Unknown { lower_bound } => Outcome::Unknown { lower_bound },
-    };
+    let outcome = report
+        .outcome
+        .map_assignment(|nodes| nodes.iter().map(|node| node.index()).collect());
     Report {
         outcome,
         statistics: report.statistics,

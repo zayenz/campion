@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use campion_core::{Limits, Report};
+use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
 use super::{finite_cost, optimal_report, solver_info};
@@ -18,6 +18,11 @@ impl Adapter for EdgeIterator {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<u64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.triangles")
@@ -48,6 +53,11 @@ impl Adapter for WangCheng {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<u32>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("graph.k_truss")

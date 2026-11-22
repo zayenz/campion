@@ -152,7 +152,7 @@ fn json_option_prints_the_run_record() {
 
     assert_eq!(output.status.code(), Some(0));
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(record["schema_version"], 1);
+    assert_eq!(record["schema_version"], 2);
     assert_eq!(record["solver"]["id"], "graph.kruskal");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["instance"]["format"], "dimacs");
@@ -223,7 +223,7 @@ fn a_matching_json_option_prints_the_run_record() {
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.hopcroft_karp");
     assert_eq!(record["status"], "optimal");
-    assert_eq!(record["lower_bound"], 2);
+    assert_eq!(record["bound"], 2);
     assert_eq!(record["solution"], json!({ "cost": 2, "certificate": [0, 2] }));
 }
 
@@ -262,7 +262,7 @@ fn a_general_matching_json_option_prints_the_run_record() {
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.edmonds");
     assert_eq!(record["status"], "optimal");
-    assert_eq!(record["lower_bound"], 3);
+    assert_eq!(record["bound"], 3);
     assert_eq!(record["solution"], json!({ "cost": 3, "certificate": [3, 5, 6] }));
 }
 
@@ -317,7 +317,7 @@ fn a_weighted_matching_json_option_prints_the_run_record() {
     assert_eq!(record["solver"]["id"], "graph.weighted_blossom");
     assert_eq!(record["solver"]["configuration"]["mode"], "maximum_weight");
     assert_eq!(record["status"], "optimal");
-    assert_eq!(record["lower_bound"], 10);
+    assert_eq!(record["bound"], 10);
     assert_eq!(record["solution"], json!({ "cost": 10, "certificate": [2] }));
 }
 
@@ -412,7 +412,7 @@ fn an_assignment_json_option_prints_the_run_record() {
     let record: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["solver"]["id"], "graph.assignment");
     assert_eq!(record["status"], "optimal");
-    assert_eq!(record["lower_bound"], 3);
+    assert_eq!(record["bound"], 3);
     assert_eq!(record["solution"], json!({ "cost": 3, "certificate": [0, 1] }));
 }
 
@@ -691,7 +691,7 @@ fn a_colouring_algorithm_option_selects_each_heuristic() {
         assert_eq!(record["solver"]["configuration"]["algorithm"], configuration);
         assert_eq!(record["status"], "optimal");
         assert_eq!(record["solution"]["cost"], 3);
-        assert_eq!(record["lower_bound"], 3);
+        assert_eq!(record["bound"], 3);
     }
 }
 

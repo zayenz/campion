@@ -30,7 +30,7 @@ use std::ops::ControlFlow;
 #[cfg(feature = "proof")]
 use std::path::{Path, PathBuf};
 
-use campion_core::{Limits, Report};
+use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, TracedReport, Tracer};
 
 use crate::exact::{self, ExactCost, Inputs};
@@ -88,6 +88,11 @@ impl<C: FileCost + RecordedCost> Adapter for BruteForce<C> {
     type Instance = Instance<C>;
     type Cost = C;
     type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -139,6 +144,11 @@ impl<C: FileCost + RecordedCost> Adapter for Heuristic<C> {
     type Instance = Instance<C>;
     type Cost = C;
     type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let id = self
@@ -174,8 +184,8 @@ impl<C: FileCost + RecordedCost> Adapter for Heuristic<C> {
         if let Some(solution) = report.outcome.solution() {
             tracer.solution(solution.cost());
         }
-        if let Some(bound) = report.outcome.lower_bound() {
-            tracer.lower_bound(bound);
+        if let Some(bound) = report.outcome.bound() {
+            tracer.bound(bound);
         }
         Ok((report, Some(tracer.finish())))
     }
@@ -248,6 +258,11 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
     type Instance = Instance<C>;
     type Cost = C;
     type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let id = self.config.id().expect("an exact adapter holds a named configuration");
@@ -317,6 +332,11 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
     type Instance = Instance<C>;
     type Cost = C;
     type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         let id = self
@@ -385,6 +405,11 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
     type Instance = Instance<C>;
     type Cost = C;
     type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
@@ -456,6 +481,11 @@ impl Adapter for ProvedExact {
     type Instance = Instance<i64>;
     type Cost = i64;
     type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         self.exact.solver()
@@ -544,7 +574,7 @@ impl<C: RecordedCost> exact::Observer<C> for Tracer<C> {
     }
 
     fn on_bound(&mut self, bound: C) -> ControlFlow<()> {
-        self.lower_bound(bound);
+        self.bound(bound);
         ControlFlow::Continue(())
     }
 }

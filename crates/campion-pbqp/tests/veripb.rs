@@ -250,11 +250,11 @@ fn assert_proof_accepted(
     assert!(output.status.success(), "{name}: {}", describe(&output));
     let verified = verified_bounds(&output).unwrap_or_else(|| panic!("{name}: {}", describe(&output)));
     let proved = match &solved.report.outcome {
-        Outcome::Optimal(solution) => Some(solution.cost().to_string()),
+        Outcome::Optimal { solution, .. } => Some(solution.cost().to_string()),
         Outcome::Infeasible => Some("INF".to_owned()),
-        Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+        Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
             if config.strategy == Strategy::Hbfs {
-                let reported = lower_bound.unwrap_or(instance.offset());
+                let reported = solved.report.outcome.bound().unwrap_or(instance.offset());
                 assert_eq!(verified.lower, reported.to_string(), "{name}");
             }
             None
@@ -471,7 +471,7 @@ fn veripb_accepts_the_proofs_of_solves_under_a_discrepancy_limit() {
                     };
                     let name = format!("{name}-{config_name}-{seed_name}-{limit}");
                     let solved = assert_proof_accepted(&veripb, &directory, &name, &instance, config, &inputs);
-                    if !matches!(solved.report.outcome, Outcome::Optimal(_) | Outcome::Infeasible) {
+                    if !matches!(solved.report.outcome, Outcome::Optimal { .. } | Outcome::Infeasible) {
                         cut += 1;
                     }
                 }

@@ -52,7 +52,7 @@ fn add_precedences(builder: &mut InstanceBuilder, precedences: &[(usize, usize)]
 /// that the checker agrees with its cost, and returns the cost.
 fn optimum(instance: &Instance) -> i64 {
     let report = solve(instance, Limits::default()).unwrap();
-    let Outcome::Optimal(solution) = report.outcome else {
+    let Outcome::Optimal { solution, .. } = report.outcome else {
         panic!("an unlimited solve is optimal, not {:?}", report.outcome.status())
     };
     assert_eq!(instance.check(&solution), Ok(()));
@@ -215,10 +215,10 @@ fn stopping_on_a_node_limit_keeps_the_best_schedule_so_far() {
     let report = solve(&instance, limits).unwrap();
 
     // The first five orders are 0, 1, 2 to 2, 0, 1, of which 2, 0, 1 is best.
-    let Outcome::Feasible { solution, lower_bound } = report.outcome else {
+    let Outcome::Feasible { solution, bound } = report.outcome else {
         panic!("a stopped solve is not {:?}", report.outcome.status())
     };
-    assert_eq!((solution.cost(), lower_bound), (5, None));
+    assert_eq!((solution.cost(), bound), (5, None));
     assert_eq!(instance.check(&solution), Ok(()));
     assert_eq!(report.statistics.nodes, 5);
 }
@@ -245,7 +245,7 @@ fn stopping_before_any_schedule_is_unknown() {
     };
     for limits in [no_nodes, no_time] {
         let report = solve(&weighted_tardiness(), limits).unwrap();
-        assert_eq!(report.outcome, Outcome::Unknown { lower_bound: None });
+        assert_eq!(report.outcome, Outcome::Unknown { bound: None });
     }
 }
 

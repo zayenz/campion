@@ -159,10 +159,7 @@ pub fn solve<T: Coordinate>(
     };
     Ok(Run {
         report: Report {
-            outcome: Outcome::Feasible {
-                solution,
-                lower_bound: None,
-            },
+            outcome: Outcome::Feasible { solution, bound: None },
             statistics,
         },
         training,

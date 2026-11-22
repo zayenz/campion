@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::iter::zip;
 
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Direction, SolutionChecker};
 
 use super::Instance;
 use crate::{EdgeId, Graph, components};
@@ -14,6 +14,10 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<bool>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, side: &Vec<bool>) -> Result<C, Violation> {
         self.confirm_side(side)?;

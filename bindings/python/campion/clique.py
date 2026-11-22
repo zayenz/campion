@@ -10,7 +10,11 @@ does.
 A finished solve is `Status.Optimal`. A `time_limit` in seconds or a
 `node_limit` of search nodes may stop it first, and then it is
 `Status.Feasible` with the best set so far. A solve always keeps a set, so no
-other status occurs. The solvers are deterministic, so a node limit stops a
+other status occurs. `Result.direction` is `Direction.Maximise` for maximum
+clique and independent set and `Direction.Minimise` for minimum vertex cover,
+and `Result.bound` is the proven bound on the best size in that direction: an
+upper bound when maximising and a lower bound when minimising. An optimal
+result's size is its own bound, and a stopped solve has none yet. The solvers are deterministic, so a node limit stops a
 solve at the same point on every run, and `Result.statistics` reports the
 search nodes visited and the seconds elapsed.
 
@@ -23,11 +27,13 @@ These are preview algorithms, so their API may still change.
 from ._campion import clique as _native
 from .graph import Graph
 
+Direction = _native.Direction
 Status = _native.Status
 Statistics = _native.Statistics
 Result = _native.Result
 
 __all__ = [
+    "Direction",
     "Result",
     "Statistics",
     "Status",

@@ -12,7 +12,7 @@
 //! let points = Points::new(vec![0.0, 1.0, 9.0, 10.0, 11.0], 5, 1)?;
 //! let report = brute_force::solve(&Instance::new(points.view(), 2)?, Limits::default())?;
 //!
-//! let Outcome::Optimal(clustering) = report.outcome else { unreachable!() };
+//! let Outcome::Optimal { solution: clustering, .. } = report.outcome else { unreachable!() };
 //! assert_eq!(clustering.assignment().labels, [0, 0, 1, 1, 1]);
 //! assert_eq!(clustering.assignment().centroids, [0.5, 10.0]);
 //! assert_eq!(clustering.cost(), 2.5);
@@ -75,12 +75,15 @@ pub fn solve<T: Coordinate>(
     } = search;
     statistics.elapsed = start.elapsed();
     let outcome = match (best, is_stopped) {
-        (Some(best), false) => Outcome::Optimal(solution(instance, best)?),
+        (Some(best), false) => Outcome::Optimal {
+            solution: solution(instance, best)?,
+            witness: (),
+        },
         (Some(best), true) => Outcome::Feasible {
             solution: solution(instance, best)?,
-            lower_bound: None,
+            bound: None,
         },
-        (None, true) => Outcome::Unknown { lower_bound: None },
+        (None, true) => Outcome::Unknown { bound: None },
         (None, false) => return Err(BruteForceError::NumericRange(NumericRangeError)),
     };
     Ok(Report { outcome, statistics })

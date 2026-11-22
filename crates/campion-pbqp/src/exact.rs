@@ -1165,7 +1165,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
     let control = Control::new(inputs.limits);
     validate(instance, inputs, [config.strategy])?;
     offer_warm_start(instance, inputs, incumbent);
-    let mut coordinator = portfolio::Coordinator::new(progress, &control);
+    let mut coordinator = portfolio::Coordinator::new(instance.direction(), progress, &control);
     let mut observer = (observer, portfolio::Inline::alone(&mut coordinator));
     Ok(run_worker(
         instance,

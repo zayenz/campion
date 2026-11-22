@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Direction, SolutionChecker};
 
 use super::{DenseInstance, IN_RANGE, Instance, Model, Pair, magnitude};
 use crate::spanning::checked_total;
@@ -14,6 +14,10 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     type Cost = C;
     type Assignment = Vec<EdgeId>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, edges: &Vec<EdgeId>) -> Result<C, Violation> {
         let chosen = self.chosen_pairs(edges)?;
@@ -30,6 +34,10 @@ impl<C: Cost> SolutionChecker for DenseInstance<'_, C> {
     type Cost = C;
     type Assignment = Vec<Option<u32>>;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, columns: &Vec<Option<u32>>) -> Result<C, Violation> {
         let chosen = self.chosen_pairs(columns)?;

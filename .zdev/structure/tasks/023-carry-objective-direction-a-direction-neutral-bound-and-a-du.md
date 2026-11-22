@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-023"
 key = "outcome-bound-direction-witness"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "high"
@@ -28,12 +28,20 @@ The 2026-11-22 inventory found minimisation assumed in `crates/campion-pbqp/src/
 
 ## Done when
 
-- [ ] `Outcome` has `bound` and a dual-witness type parameter, and its documentation says which side the bound is on for a minimising and a maximising problem.
-- [ ] Core has a `Direction`; every runnable solver declares one, and the run record carries direction, bound and witness, with `SCHEMA_VERSION` changed as the record's rule requires.
-- [ ] The PBQP portfolio, graph's bounded report, the testkit and the bench handle maximisation, and the testkit checks every reported bound, including `Feasible` and `Unknown` ones, against its oracle.
-- [ ] The CLI text summary prints the bound; Python and C++ expose `bound` and the direction for PBQP and clique, with updated stubs and regenerated headers.
-- [ ] Flow's arc lower bounds are unchanged.
+- [x] `Outcome` has `bound` and a dual-witness type parameter, and its documentation says which side the bound is on for a minimising and a maximising problem.
+- [x] Core has a `Direction`; every runnable solver declares one, and the run record carries direction, bound and witness, with `SCHEMA_VERSION` changed as the record's rule requires.
+- [x] The PBQP portfolio, graph's bounded report, the testkit and the bench handle maximisation, and the testkit checks every reported bound, including `Feasible` and `Unknown` ones, against its oracle.
+- [x] The CLI text summary prints the bound; Python and C++ expose `bound` and the direction for PBQP and clique, with updated stubs and regenerated headers.
+- [x] Flow's arc lower bounds are unchanged.
 
 ## Validation
 
 - `just check`
+
+## Result
+
+Core's Outcome<C, A, W = ()> now reports a direction-neutral bound() with an optional dual witness (Bound<C, W>; Optimal carries its own witness), and core has a Direction that every SolutionChecker and runner Adapter declares. Run records move to schema 2 with direction, bound and witness; the PBQP portfolio, graph's bounded report, the testkit and the bench handle maximisation, and the testkit checks Feasible and Unknown bounds and false Infeasible claims. The CLI prints the bound, and Python and C++ expose bound and direction for PBQP and clique. No family produces a witness yet; flow's arc lower bounds are unchanged.
+
+Validation:
+
+- just check passed (implementer and verifier: Rust, Python 660 tests, C++ ctest 10/10, ffi-check clean); independent verifier pass

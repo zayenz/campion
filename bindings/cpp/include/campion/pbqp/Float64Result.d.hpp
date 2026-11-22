@@ -13,6 +13,7 @@
 namespace campion {
 namespace pbqp {
 struct Statistics;
+class Direction;
 class Status;
 } // namespace pbqp
 } // namespace campion
@@ -27,7 +28,8 @@ namespace capi {
 
 namespace campion::pbqp {
 /**
- * What a solve found.
+ * What a solve found, with the proven bound on the optimum in the
+ * problem's direction.
  */
 class Float64Result {
 public:
@@ -38,7 +40,13 @@ public:
 
   inline std::optional<double> cost() const;
 
-  inline std::optional<double> lower_bound() const;
+  /**
+   * Returns the proven bound on the optimum, a lower bound because
+   * PBQP minimises. An optimal result's cost is its own bound.
+   */
+  inline std::optional<double> bound() const;
+
+  inline campion::pbqp::Direction direction() const;
 
   inline campion::pbqp::Statistics statistics() const;
 

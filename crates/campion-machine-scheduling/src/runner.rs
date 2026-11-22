@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
 use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
@@ -74,6 +74,11 @@ impl Adapter for BruteForce {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.brute_force")
@@ -90,7 +95,8 @@ impl Adapter for BruteForce {
     fn solve(&self, instance: &Instance, limits: Limits) -> Result<Report<i64, Vec<Placement>>, FamilyError> {
         let report = brute_force::solve(instance, limits)?;
         Ok(Report {
-            outcome: placements_outcome(report.outcome),
+            // Brute force's schedule has one piece per job, in job order.
+            outcome: report.outcome.map_assignment(|schedule| placements(&schedule)),
             statistics: report.statistics,
         })
     }
@@ -104,6 +110,11 @@ impl Adapter for Smith {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.smith")
@@ -130,6 +141,11 @@ impl Adapter for Edd {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.edd")
@@ -156,6 +172,11 @@ impl Adapter for MooreHodgson {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.moore_hodgson")
@@ -182,6 +203,11 @@ impl Adapter for LawlerMoore {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.lawler_moore")
@@ -208,6 +234,11 @@ impl Adapter for Lawler {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.lawler")
@@ -234,6 +265,11 @@ impl Adapter for McNaughton {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Stretch>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.mcnaughton")
@@ -262,6 +298,11 @@ impl Adapter for List {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.list")
@@ -288,6 +329,11 @@ impl Adapter for Lpt {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.lpt")
@@ -314,6 +360,11 @@ impl Adapter for Spt {
     type Instance = Instance;
     type Cost = i64;
     type Assignment = Vec<Placement>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn solver(&self) -> SolverInfo {
         solver_info("machine.spt")
@@ -396,7 +447,7 @@ fn approximate_report(
 ) -> Result<Report<i64, Vec<Placement>>, ClassError> {
     timed_report(rule, instance, |approximation| Outcome::Feasible {
         solution: Solution::new(placements(&approximation.schedule), approximation.value).expect("the cost is finite"),
-        lower_bound: Some(approximation.lower_bound),
+        bound: Some(Bound::from(approximation.lower_bound)),
     })
 }
 
@@ -420,7 +471,10 @@ fn timed_report<T, A, E>(
 
 /// Returns the outcome that proves `assignment` of cost `value` optimal.
 fn optimal<A>(assignment: A, value: i64) -> Outcome<i64, A> {
-    Outcome::Optimal(Solution::new(assignment, value).expect("the cost is finite"))
+    Outcome::Optimal {
+        solution: Solution::new(assignment, value).expect("the cost is finite"),
+        witness: (),
+    }
 }
 
 /// Returns the placements of a schedule that has one piece per job, in job
@@ -446,21 +500,4 @@ fn stretches(schedule: &Schedule) -> Vec<Stretch> {
             end: piece.end,
         })
         .collect()
-}
-
-/// Replaces the schedule of the outcome's solution, which has one piece per
-/// job in job order, by its placements.
-fn placements_outcome(outcome: Outcome<i64, Schedule>) -> Outcome<i64, Vec<Placement>> {
-    let with_placements = |solution: Solution<i64, Schedule>| {
-        Solution::new(placements(solution.assignment()), solution.cost()).expect("the cost was finite already")
-    };
-    match outcome {
-        Outcome::Optimal(solution) => Outcome::Optimal(with_placements(solution)),
-        Outcome::Feasible { solution, lower_bound } => Outcome::Feasible {
-            solution: with_placements(solution),
-            lower_bound,
-        },
-        Outcome::Infeasible => Outcome::Infeasible,
-        Outcome::Unknown { lower_bound } => Outcome::Unknown { lower_bound },
-    }
 }

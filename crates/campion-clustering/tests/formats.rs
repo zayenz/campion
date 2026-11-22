@@ -89,7 +89,10 @@ fn writing_then_reading_gives_the_same_points() {
 fn the_oracle_labels_of_two_pairs_are_written_one_per_line() {
     let points = read_points(TWO_PAIRS).unwrap();
     let report = brute_force::solve(&Instance::new(points.view(), 2).unwrap(), Limits::default()).unwrap();
-    let Outcome::Optimal(clustering) = report.outcome else {
+    let Outcome::Optimal {
+        solution: clustering, ..
+    } = report.outcome
+    else {
         panic!("the oracle proves its clustering optimal");
     };
 

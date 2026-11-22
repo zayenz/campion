@@ -13,7 +13,7 @@
 //! let graph = Graph::from_edges(4, &[0, 1, 2, 2], &[1, 2, 0, 3])?;
 //! let report = solve(&Instance::new(&graph, Problem::MaxClique), Limits::default())?;
 //!
-//! let Outcome::Optimal(clique) = report.outcome else { unreachable!() };
+//! let Outcome::Optimal { solution: clique, .. } = report.outcome else { unreachable!() };
 //! assert_eq!(clique.assignment(), &[NodeId::new(0), NodeId::new(1), NodeId::new(2)]);
 //! assert_eq!(clique.cost(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -71,7 +71,10 @@ pub fn solve(instance: &Instance<'_>, limits: Limits) -> Result<Report<i64, Vec<
     statistics.elapsed = start.elapsed();
     let best = best.expect("every graph has a solution of each problem");
     Ok(Report {
-        outcome: Outcome::Optimal(solution(best)),
+        outcome: Outcome::Optimal {
+            solution: solution(best),
+            witness: (),
+        },
         statistics,
     })
 }
@@ -81,9 +84,9 @@ fn stopped_outcome(best: Option<u64>) -> Outcome<i64, Vec<NodeId>> {
     match best {
         Some(set) => Outcome::Feasible {
             solution: solution(set),
-            lower_bound: None,
+            bound: None,
         },
-        None => Outcome::Unknown { lower_bound: None },
+        None => Outcome::Unknown { bound: None },
     }
 }
 
@@ -111,11 +114,9 @@ fn is_solution(problem: Problem, set: u64, neighbours: &[u64]) -> bool {
 }
 
 fn is_better(problem: Problem, set: u64, best: u64) -> bool {
-    if problem.is_maximised() {
-        set.count_ones() > best.count_ones()
-    } else {
-        set.count_ones() < best.count_ones()
-    }
+    problem
+        .direction()
+        .is_better(i64::from(set.count_ones()), i64::from(best.count_ones()))
 }
 
 fn solution(set: u64) -> Solution<i64, Vec<NodeId>> {

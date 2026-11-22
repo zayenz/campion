@@ -166,16 +166,13 @@ fn solve_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeS
             graph.backpropagate(&mut assignment);
             let cost = instance.total_cost(&assignment);
             match Solution::new(assignment, cost) {
-                Some(solution) if rn_steps == 0 => Outcome::Optimal(solution),
-                Some(solution) => Outcome::Feasible {
-                    solution,
-                    lower_bound: None,
-                },
-                None => Outcome::Unknown { lower_bound: None },
+                Some(solution) if rn_steps == 0 => Outcome::Optimal { solution, witness: () },
+                Some(solution) => Outcome::Feasible { solution, bound: None },
+                None => Outcome::Unknown { bound: None },
             }
         }
         Err(_) if rn_steps == 0 => Outcome::Infeasible,
-        Err(_) => Outcome::Unknown { lower_bound: None },
+        Err(_) => Outcome::Unknown { bound: None },
     };
     let statistics = Statistics {
         nodes: rn_steps,
@@ -361,7 +358,7 @@ mod tests {
             prop_assert!(optimum.is_some_and(|optimum| optimum <= solution.cost()));
         }
         match &report.outcome {
-            Outcome::Optimal(solution) => {
+            Outcome::Optimal { solution, .. } => {
                 prop_assert_eq!(rn_steps, 0);
                 prop_assert_eq!(Some(solution.cost()), optimum);
             }
@@ -369,9 +366,9 @@ mod tests {
                 prop_assert_eq!(rn_steps, 0);
                 prop_assert_eq!(optimum, None);
             }
-            Outcome::Feasible { lower_bound, .. } | Outcome::Unknown { lower_bound } => {
+            Outcome::Feasible { bound, .. } | Outcome::Unknown { bound } => {
                 prop_assert!(rn_steps > 0);
-                prop_assert_eq!(*lower_bound, None);
+                prop_assert_eq!(bound, &None);
             }
         }
         let again = solve(instance, config);
@@ -440,7 +437,7 @@ mod tests {
         let instance = build(&vec![vec![0, 0, 0]; 4], &edges);
         for config in CONFIGS {
             let report = solve(&instance, config);
-            assert_eq!(report.outcome, Outcome::Unknown { lower_bound: None });
+            assert_eq!(report.outcome, Outcome::Unknown { bound: None });
             assert!(report.statistics.nodes > 0);
         }
     }

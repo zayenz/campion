@@ -138,7 +138,7 @@ fn list_scheduling_records_a_feasible_schedule_with_its_lower_bound() {
 
     assert_eq!(record.solver.id, "machine.list");
     assert_eq!(record.status, Status::Feasible);
-    assert_eq!(record.lower_bound, Some(CostValue::Integer(6)));
+    assert_eq!(record.bound, Some(CostValue::Integer(6)));
     let placement = |machine, start| Placement { machine, start };
     let certificate = vec![
         placement(0, 0),

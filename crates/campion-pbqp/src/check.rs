@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_core::{Cost, SolutionChecker};
+use campion_core::{Cost, Direction, SolutionChecker};
 
 use crate::model::{Assignment, EdgeId, Instance, NodeId};
 
@@ -15,6 +15,10 @@ impl<C: Cost> SolutionChecker for Instance<C> {
     type Cost = C;
     type Assignment = Assignment;
     type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
 
     fn recompute_cost(&self, assignment: &Assignment) -> Result<C, Violation> {
         if assignment.len() != self.node_count() {

@@ -15,7 +15,7 @@ use std::fmt::{self, Display, Formatter};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use campion_core::{Limits, Report};
+use campion_core::{Direction, Limits, Report};
 use serde::Serialize;
 
 mod input;
@@ -31,7 +31,11 @@ pub type FamilyError = Box<dyn Error + Send + Sync>;
 
 /// A report and the [`Trace`] of the solve that made it, if the adapter
 /// recorded one, as [`Adapter::solve_traced`] returns them.
-pub type TracedReport<C, A> = (Report<C, A>, Option<Trace>);
+pub type TracedReport<C, A, W = ()> = (Report<C, A, W>, Option<Trace>);
+
+/// The report of an adapter's solve, in the adapter's cost, assignment and
+/// witness types.
+type AdapterReport<A> = Report<<A as Adapter>::Cost, <A as Adapter>::Assignment, <A as Adapter>::Witness>;
 
 /// Connects one solver of a family to the runner.
 pub trait Adapter {
@@ -41,6 +45,13 @@ pub trait Adapter {
     type Cost: RecordedCost;
     /// The family's assignment type, which the record keeps as its certificate.
     type Assignment: Serialize + Clone;
+    /// The solver's dual witness, the evidence for its bound, which the record
+    /// keeps beside the bound. `()` means the solver gives none.
+    type Witness: Serialize + Clone;
+
+    /// Returns which way the problem's objective runs, as the record will
+    /// show it.
+    fn direction(&self) -> Direction;
 
     /// Describes the solver, as the record will show it.
     fn solver(&self) -> SolverInfo;
@@ -55,11 +66,7 @@ pub trait Adapter {
 
     /// Solves the instance within `limits`. An error means the solver refused
     /// the instance, so that there is nothing to record.
-    fn solve(
-        &self,
-        instance: &Self::Instance,
-        limits: Limits,
-    ) -> Result<Report<Self::Cost, Self::Assignment>, FamilyError>;
+    fn solve(&self, instance: &Self::Instance, limits: Limits) -> Result<AdapterReport<Self>, FamilyError>;
 
     /// Solves as [`solve`](Self::solve) does and also returns the [`Trace`]
     /// of the solve's progress, which [`run`] puts in the record. An adapter
@@ -69,13 +76,17 @@ pub trait Adapter {
         &self,
         instance: &Self::Instance,
         limits: Limits,
-    ) -> Result<TracedReport<Self::Cost, Self::Assignment>, FamilyError> {
+    ) -> Result<(AdapterReport<Self>, Option<Trace>), FamilyError> {
         Ok((self.solve(instance, limits)?, None))
     }
 }
 
 /// Runs the adapter's solver on the instance file at `path`.
-pub fn run<A: Adapter>(adapter: &A, path: &Path, limits: Limits) -> Result<RunRecord<A::Assignment>, RunError> {
+pub fn run<A: Adapter>(
+    adapter: &A,
+    path: &Path,
+    limits: Limits,
+) -> Result<RunRecord<A::Assignment, A::Witness>, RunError> {
     let (file, instance) = open_and_read(adapter, path)?;
     let digits = adapter.digits(&instance);
     let (report, trace) = adapter
@@ -88,6 +99,7 @@ pub fn run<A: Adapter>(adapter: &A, path: &Path, limits: Limits) -> Result<RunRe
     Ok(RunRecord::new(
         identity,
         adapter.solver(),
+        adapter.direction(),
         limits,
         digits,
         report,

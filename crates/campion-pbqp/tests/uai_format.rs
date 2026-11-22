@@ -115,7 +115,7 @@ fn assert_costs_match(file: &[u8], domains: &[usize], factors: &[Factor]) {
 
 fn optimum<C: Cost>(instance: &Instance<C>) -> Assignment {
     match brute_force::solve(instance, Limits::default()).unwrap().outcome {
-        Outcome::Optimal(solution) => {
+        Outcome::Optimal { solution, .. } => {
             instance.check(&solution).unwrap();
             solution.assignment().clone()
         }

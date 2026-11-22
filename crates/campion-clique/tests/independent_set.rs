@@ -150,7 +150,7 @@ fn a_node_limit_counts_the_nodes_of_every_component() {
         assert_eq!(first.statistics.nodes, limit, "{problem:?}");
         assert_eq!(second.statistics.nodes, limit, "{problem:?}");
         assert_eq!(first.outcome.status(), Status::Feasible, "{problem:?}");
-        assert_eq!(first.outcome.lower_bound(), None, "{problem:?}");
+        assert_eq!(first.outcome.bound(), None, "{problem:?}");
         assert_eq!(
             Instance::new(&graph, problem).check(first.outcome.solution().unwrap()),
             Ok(())

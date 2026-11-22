@@ -42,13 +42,13 @@ pub fn property_config() -> Config {
 ///
 /// Panics if `model` rejects the solution, or if the solve ended without a
 /// proof.
-pub fn proven_optimum<M>(model: &M, outcome: &Outcome<M::Cost, M::Assignment>) -> Option<M::Cost>
+pub fn proven_optimum<M, W>(model: &M, outcome: &Outcome<M::Cost, M::Assignment, W>) -> Option<M::Cost>
 where
     M: SolutionChecker,
     M::Violation: Debug,
 {
     match outcome {
-        Outcome::Optimal(solution) => {
+        Outcome::Optimal { solution, .. } => {
             model.check(solution).unwrap();
             Some(solution.cost())
         }
@@ -57,30 +57,48 @@ where
     }
 }
 
-/// Returns the lowest cost that `model` gives any of `assignments`, or `None`
-/// if it rejects them all. Given every assignment, this is an optimum that no
-/// solver took part in.
-pub fn lowest_accepted_cost<M: SolutionChecker>(model: &M, assignments: &[M::Assignment]) -> Option<M::Cost> {
+/// Returns the best cost, in the model's direction, that `model` gives any of
+/// `assignments`, or `None` if it rejects them all. Given every assignment,
+/// this is an optimum that no solver took part in.
+pub fn best_accepted_cost<M: SolutionChecker>(model: &M, assignments: &[M::Assignment]) -> Option<M::Cost> {
+    let direction = model.direction();
     assignments
         .iter()
         .filter_map(|assignment| model.recompute_cost(assignment).ok())
-        .reduce(|lowest, cost| if cost < lowest { cost } else { lowest })
+        .reduce(|best, cost| if direction.is_better(cost, best) { cost } else { best })
 }
 
 /// Asserts that a possibly limited solve claims nothing that contradicts the
-/// known `optimum`: `model` accepts its solution, which costs no less than the
-/// optimum, and a claim of optimality has the optimum as its bound.
-pub fn assert_claims_hold<M>(model: &M, outcome: &Outcome<M::Cost, M::Assignment>, optimum: Option<M::Cost>)
+/// known `optimum`, in the model's direction: `model` accepts its solution,
+/// which is no better than the optimum; a claim of optimality has the
+/// optimum's cost; a claim of infeasibility means there is no optimum; and
+/// every bound, whatever the outcome, is no better than the optimum. A
+/// witness is family-specific, so this leaves it to the family's checks.
+pub fn assert_claims_hold<M, W>(model: &M, outcome: &Outcome<M::Cost, M::Assignment, W>, optimum: Option<M::Cost>)
 where
     M: SolutionChecker,
     M::Violation: Debug,
 {
+    let direction = model.direction();
     if let Some(solution) = outcome.solution() {
         model.check(solution).unwrap();
-        assert!(optimum.unwrap() <= solution.cost());
+        let optimum = optimum.expect("a model with a solution has an optimum");
+        assert!(
+            !direction.is_better(solution.cost(), optimum),
+            "solution {:?} beats the optimum {optimum:?}",
+            solution.cost()
+        );
     }
-    if outcome.status() == Status::Optimal {
-        assert_eq!(outcome.lower_bound(), optimum);
+    match outcome.status() {
+        Status::Optimal => assert_eq!(outcome.bound(), optimum),
+        Status::Infeasible => assert_eq!(optimum, None, "a model with an optimum is claimed infeasible"),
+        Status::Feasible | Status::Unknown => {}
+    }
+    if let (Some(bound), Some(optimum)) = (outcome.bound(), optimum) {
+        assert!(
+            !direction.is_better(optimum, bound),
+            "bound {bound:?} passes the optimum {optimum:?}"
+        );
     }
 }
 

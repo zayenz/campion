@@ -194,7 +194,7 @@ fn zero_limits_stop_before_the_root() {
             // The RN seed runs before the first search node, so a solution
             // may come with no bound.
             assert!(matches!(report.outcome.status(), Status::Feasible | Status::Unknown));
-            assert_eq!(report.outcome.lower_bound(), None);
+            assert_eq!(report.outcome.bound(), None);
             assert_eq!(report.statistics.nodes, 0);
         }
     }

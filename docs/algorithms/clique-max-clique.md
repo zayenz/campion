@@ -105,7 +105,7 @@ use campion_graph::{Graph, NodeId};
 let graph = Graph::from_edges(4, &[0, 1, 2, 2], &[1, 2, 0, 3])?;
 let report = solve(&graph, Limits::default());
 
-let Outcome::Optimal(clique) = report.outcome else { unreachable!() };
+let Outcome::Optimal { solution: clique, .. } = report.outcome else { unreachable!() };
 assert_eq!(clique.assignment(), &[NodeId::new(0), NodeId::new(1), NodeId::new(2)]);
 assert_eq!(Instance::new(&graph, Problem::MaxClique).check(&clique), Ok(()));
 ```
