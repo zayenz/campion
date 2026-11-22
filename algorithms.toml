@@ -344,6 +344,13 @@ maturity = "experimental"
 source = "Katz, A new status index derived from sociometric analysis, Psychometrika 18, 1953; fixed-point iteration as in NetworkX's katz_centrality"
 
 [[algorithm]]
+id = "network.hits"
+family = "network"
+module = "campion_network::hits"
+maturity = "experimental"
+source = "Kleinberg, Authoritative sources in a hyperlinked environment, Journal of the ACM 46(5), 1999; power iteration on AᵀA, normalised to sum 1 as in NetworkX's hits"
+
+[[algorithm]]
 id = "clique.max_clique"
 family = "clique"
 module = "campion_clique::max_clique"

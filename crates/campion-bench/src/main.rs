@@ -37,7 +37,7 @@ use campion_graph::runner::{
 use campion_machine_scheduling::runner::{
     Assignment, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt,
 };
-use campion_network::runner::{Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration};
+use campion_network::runner::{HitsIteration, Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration};
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
     MinRatioCycle, Yen,
@@ -183,6 +183,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "network.pagerank" => run_fixed(PowerIteration::default(), &manifest, &cache, out),
         "network.eigenvector" => run_fixed(ShiftedPowerIteration, &manifest, &cache, out),
         "network.katz" => run_fixed(KatzIteration::default(), &manifest, &cache, out),
+        "network.hits" => run_fixed(HitsIteration, &manifest, &cache, out),
         "flow.ssp" => run_fixed(Ssp, &manifest, &cache, out),
         "flow.network_simplex" => run_fixed(NetworkSimplex, &manifest, &cache, out),
         "flow.chinese_postman" => run_fixed(ChinesePostman, &manifest, &cache, out),

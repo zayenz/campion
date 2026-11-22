@@ -12,9 +12,12 @@ use std::path::{Path, PathBuf};
 use campion_core::{Limits, Status};
 use campion_graph::{Digraph, Graph, NodeId};
 use campion_network::eigenvector::{self, EigenvectorOptions};
+use campion_network::hits::{self, HitsOptions};
 use campion_network::katz::{self, KatzOptions};
 use campion_network::pagerank::{self, Dangling, PageRankOptions};
-use campion_network::runner::{BruteForce, Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration};
+use campion_network::runner::{
+    BruteForce, HitsIteration, Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration,
+};
 use campion_runner::{Adapter, CostValue, RunError, read, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -188,4 +191,32 @@ fn a_katz_iteration_that_does_not_converge_fails_the_solve() {
         ..KatzIteration::default()
     };
     assert!(matches!(refusal(&adapter, "star.txt"), RunError::Solve { .. }));
+}
+
+#[test]
+fn hits_iteration_records_the_iterations_and_the_scores() {
+    let (cost, certificate) = solved(&HitsIteration, "linked-pages.dimacs");
+
+    let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
+    let found = hits::solve((&digraph).into(), &HitsOptions::default()).unwrap();
+    assert_eq!(cost, CostValue::Integer(found.iterations as i64));
+    assert_eq!(
+        (certificate.hubs, certificate.authorities),
+        (found.hubs, found.authorities)
+    );
+    assert_eq!(
+        (
+            certificate.eigenvalue,
+            certificate.hub_residual,
+            certificate.authority_residual
+        ),
+        (found.eigenvalue, found.hub_residual, found.authority_residual)
+    );
+    assert_eq!(HitsIteration.solver().id, "network.hits");
+}
+
+#[test]
+fn a_graph_without_unique_hubs_and_authorities_fails_the_solve() {
+    // The star is bipartite, so its centre and its leaves tie.
+    assert!(matches!(refusal(&HitsIteration, "star.txt"), RunError::Solve { .. }));
 }

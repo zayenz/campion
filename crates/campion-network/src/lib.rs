@@ -31,10 +31,16 @@
 //! iteration, with an affine residual that [`katz::check`] recomputes, and an error bound
 //! when α times the largest in-degree is below one. It counts links as PageRank does.
 //!
+//! [`hits::solve`] finds HITS hubs and authorities by power iteration on AᵀA, each
+//! normalised to sum 1, with the residuals of both eigen-equations that [`hits::check`]
+//! recomputes, and refuses a graph on which they are not unique. It counts links as
+//! PageRank does.
+//!
 //! - [`diameter`] holds iFUB, its reusable workspace and the checker.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
 //! - [`eigenvector`] holds power iteration on A + I and its reusable workspace.
 //! - [`katz`] holds fixed-point iteration, its reusable workspace and the checker.
+//! - [`hits`] holds power iteration on AᵀA, its reusable workspace and the checker.
 //! - [`brute_force`] holds the oracles that tests compare the measures with.
 //!
 //! The `runner` feature adds the `campion-runner` adapters, which read the graph layouts
@@ -43,6 +49,7 @@
 pub mod brute_force;
 pub mod diameter;
 pub mod eigenvector;
+pub mod hits;
 pub mod katz;
 pub mod pagerank;
 #[cfg(feature = "runner")]

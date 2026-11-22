@@ -82,11 +82,37 @@
 //!
 //! Both build A from [`Links::arcs`], counting links as [`katz`](crate::katz#the-measure)
 //! does. The elimination takes O(n³) time and O(n²) space.
+//!
+//! [`hits`] finds the hubs and authorities as the eigenvectors of the largest eigenvalues
+//! of the dense matrices AAᵀ and AᵀA, by the cyclic Jacobi eigenvalue algorithm, rather
+//! than by iterating, and [`hits_residuals`] recomputes ‖AAᵀh − λh‖₂ and ‖AᵀAa − λa‖₂
+//! from the definition:
+//!
+//! ```
+//! use campion_graph::Digraph;
+//! use campion_network::brute_force;
+//!
+//! // Node 0 links to nodes 1 and 2, and node 3 to node 2: AᵀA has the largest eigenvalue
+//! // (3 + √5) / 2.
+//! let digraph = Digraph::from_edges(4, &[0, 0, 3], &[1, 2, 2])?;
+//! let found = brute_force::hits((&digraph).into())?;
+//!
+//! assert!((found.eigenvalue - (3.0 + 5_f64.sqrt()) / 2.0).abs() < 1e-12);
+//! assert!(found.authorities[2] > found.authorities[1] && found.hubs[0] > found.hubs[3]);
+//! let residuals = brute_force::hits_residuals((&digraph).into(), &found.hubs, &found.authorities, found.eigenvalue);
+//! assert!(residuals.hub < 1e-12 && residuals.authority < 1e-12);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Both build A from [`Links::arcs`], counting links as [`hits`](crate::hits#the-measure)
+//! does. [`hits`] calls two eigenvalues equal within 1e-9 times the largest, as the solve
+//! does, and takes O(n³) time per sweep and O(n²) space.
 
 use campion_graph::{Graph, NodeId, components};
 
 use crate::diameter::DiameterError;
 use crate::eigenvector::EigenvectorError;
+use crate::hits::HitsError;
 use crate::katz::{KatzError, KatzOptions};
 use crate::pagerank::{Dangling, Links, PageRankError, PageRankOptions, validate};
 
@@ -292,6 +318,121 @@ pub fn katz_residual(links: Links<'_>, options: &KatzOptions, scores: &[f64]) ->
     difference
         .iter()
         .fold(0.0, |largest: f64, entry| largest.max(entry.abs()))
+}
+
+/// The hubs and authorities of a graph and their common eigenvalue.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HubsAndAuthorities {
+    /// The largest eigenvalue λ of AᵀA and AAᵀ.
+    pub eigenvalue: f64,
+    /// The gap between λ and the next eigenvalue of AᵀA, or λ for a single node. The
+    /// error of a vector with residual r is at most about r over the gap.
+    pub gap: f64,
+    /// The eigenvector of λ of AAᵀ, indexed by [`NodeId`], summing to 1.
+    pub hubs: Vec<f64>,
+    /// The eigenvector of λ of AᵀA, indexed by [`NodeId`], summing to 1.
+    pub authorities: Vec<f64>,
+}
+
+/// Returns the hubs and authorities of `links` from the eigenvectors of the largest
+/// eigenvalues of AAᵀ and AᵀA, by the cyclic Jacobi eigenvalue algorithm, or why they are
+/// not unique, as [`hits::solve`](crate::hits::solve) defines it. An empty graph gives
+/// empty vectors.
+pub fn hits(links: Links<'_>) -> Result<HubsAndAuthorities, HitsError> {
+    /// How close, relative to the largest, the second largest eigenvalue may be before
+    /// the two count as equal.
+    const TIE: f64 = 1e-9;
+    let nodes = links.node_count() as usize;
+    let mut adjacency = vec![vec![0.0; nodes]; nodes];
+    for [tail, head] in links.arcs() {
+        adjacency[tail.index()][head.index()] += 1.0;
+    }
+    // AᵀA[v][w] sums over the rows u, and AAᵀ[u][x] over the columns v.
+    let gram = |entry: &dyn Fn(usize, usize, usize) -> f64| -> Vec<Vec<f64>> {
+        (0..nodes)
+            .map(|row| {
+                (0..nodes)
+                    .map(|column| (0..nodes).map(|k| entry(row, column, k)).sum())
+                    .collect()
+            })
+            .collect()
+    };
+    let authority_matrix = gram(&|row, column, k| adjacency[k][row] * adjacency[k][column]);
+    let hub_matrix = gram(&|row, column, k| adjacency[row][k] * adjacency[column][k]);
+
+    // The largest eigenvalue of `matrix`, the gap below it, and its eigenvector.
+    let principal = |matrix: Vec<Vec<f64>>| -> Result<(f64, f64, Vec<f64>), HitsError> {
+        let (eigenvalues, eigenvectors) = jacobi_eigenpairs(matrix);
+        let mut order: Vec<usize> = (0..nodes).collect();
+        order.sort_by(|&first, &second| eigenvalues[second].total_cmp(&eigenvalues[first]));
+        let largest = eigenvalues[order[0]];
+        if largest <= 0.0 {
+            return Err(HitsError::NoArcs);
+        }
+        let gap = largest - order.get(1).map_or(0.0, |&second| eigenvalues[second]);
+        if gap <= TIE * largest {
+            return Err(HitsError::NotUnique);
+        }
+        let mut vector: Vec<f64> = eigenvectors.iter().map(|row| row[order[0]]).collect();
+        // Dividing by the sum also turns a negative eigenvector positive.
+        let sum: f64 = vector.iter().sum();
+        vector.iter_mut().for_each(|entry| *entry /= sum);
+        Ok((largest, gap, vector))
+    };
+    if nodes == 0 {
+        return Ok(HubsAndAuthorities {
+            eigenvalue: 0.0,
+            gap: 0.0,
+            hubs: Vec::new(),
+            authorities: Vec::new(),
+        });
+    }
+    let (eigenvalue, gap, authorities) = principal(authority_matrix)?;
+    let (_, _, hubs) = principal(hub_matrix)?;
+    Ok(HubsAndAuthorities {
+        eigenvalue,
+        gap,
+        hubs,
+        authorities,
+    })
+}
+
+/// The residuals of the hub and authority eigen-equations.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HitsResiduals {
+    /// ‖AAᵀh − λh‖₂.
+    pub hub: f64,
+    /// ‖AᵀAa − λa‖₂.
+    pub authority: f64,
+}
+
+/// Returns ‖AAᵀh − λh‖₂ and ‖AᵀAa − λa‖₂ for the adjacency matrix A of `links`, the
+/// `hubs` h, the `authorities` a and the `eigenvalue` λ, pushing each arc of
+/// [`Links::arcs`] in turn.
+pub fn hits_residuals(links: Links<'_>, hubs: &[f64], authorities: &[f64], eigenvalue: f64) -> HitsResiduals {
+    let nodes = links.node_count() as usize;
+    let residual = |vector: &[f64], first: fn([NodeId; 2]) -> [usize; 2], second: fn([NodeId; 2]) -> [usize; 2]| {
+        // y = Mᵀ x and then M y, along the arcs in the direction of `first` and `second`.
+        let mut middle = vec![0.0; nodes];
+        for arc in links.arcs() {
+            let [from, to] = first(arc);
+            middle[to] += vector[from];
+        }
+        let mut difference: Vec<f64> = vector.iter().map(|entry| -eigenvalue * entry).collect();
+        for arc in links.arcs() {
+            let [from, to] = second(arc);
+            difference[to] += middle[from];
+        }
+        difference.iter().map(|entry| entry * entry).sum::<f64>().sqrt()
+    };
+    let forward = |[tail, head]: [NodeId; 2]| [tail.index(), head.index()];
+    let backward = |[tail, head]: [NodeId; 2]| [head.index(), tail.index()];
+    HitsResiduals {
+        // Aᵀh along the arcs, and then A of that against them.
+        hub: residual(hubs, forward, backward),
+        // Aa against the arcs, and then Aᵀ of that along them.
+        authority: residual(authorities, backward, forward),
+    }
 }
 
 /// Returns the eigenvalues of the symmetric `matrix` and the matrix whose column k is a

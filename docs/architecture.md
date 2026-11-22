@@ -167,14 +167,16 @@ Known deviations, recorded here and left as they are:
 
 - `campion-pbqp/src/heuristic.rs` and `campion-pbqp/src/exact.rs` name their
   settings `Config`.
-- `campion-network/src/pagerank.rs`, `campion-network/src/katz.rs` and
-  `campion-network/src/eigenvector.rs` name their settings `PageRankOptions`,
-  `KatzOptions` and `EigenvectorOptions`.
+- `campion-network/src/pagerank.rs`, `campion-network/src/katz.rs`,
+  `campion-network/src/eigenvector.rs` and `campion-network/src/hits.rs` name
+  their settings `PageRankOptions`, `KatzOptions`, `EigenvectorOptions` and
+  `HitsOptions`.
 - `campion-project-scheduling/src/cpm/check.rs` and
   `campion-project-scheduling/src/stn/check.rs` have free `check` functions,
   as do `campion-network/src/pagerank/check.rs`,
   `campion-network/src/katz/check.rs`,
-  `campion-network/src/diameter/check.rs` and
+  `campion-network/src/diameter/check.rs`,
+  `campion-network/src/hits/check.rs` and
   `campion-path-search/src/contraction_hierarchy/check.rs` (`check_query`).
 - In `algorithms.toml`, the solver ids of `campion-stable-matching` start
   `stable.`, those of `campion-project-scheduling` `project.` and those of
@@ -233,6 +235,7 @@ workspace returns its answer with no witness.
 | `KatzWorkspace` | `campion-network` | Not applicable | Residual error bound (`katz::check`) |
 | `EigenvectorWorkspace` | `campion-network` | Not applicable | Gap: residual reported, no check |
 | `DiameterWorkspace` | `campion-network` | Not applicable | Bound log (`diameter::check`) |
+| `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`hits::check`) |
 
 ## Runner and command line
 

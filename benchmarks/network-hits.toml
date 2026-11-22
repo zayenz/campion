@@ -1,0 +1,74 @@
+# Generated graphs and digraphs for HITS hubs and authorities by power iteration on AᵀA.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The solver runs with its defaults: a residual ‖AᵀAx − λx‖₂ of at most 1e-12 λ for the
+# unit vector x of every block of AᵀA, and at most 10,000 steps. The recorded cost is the
+# iteration count, and the certificate holds the hubs and authorities, each summing to 1,
+# with their eigenvalue and both residuals. The manifest test confirms every result with
+# campion_network::hits::check, and compares the two smallest with the dense Jacobi
+# oracle, campion_network::brute_force::hits. The known iteration counts are the solver's
+# own, so they catch regressions, and `just crosscheck` compares every vector with
+# NetworkX's `hits`.
+#
+# The dense graph of 16 nodes and the random graph of 2,000 nodes with 20 neighbours per
+# node on average are the eigenvector manifest's, and the random digraphs of 40 and 5,000
+# nodes with two arcs per node on average the PageRank manifest's. None is bipartite, so
+# the hubs and authorities of each are unique. The graphs' edges link both ways, so their
+# hubs equal their authorities.
+#
+# Each sha256 pins gnm, directed_gnm, fill_weights and the output of the `p edge` and
+# `p sp` writers. A change to any of them must update this file in the same commit, and
+# earlier results are then not comparable.
+#
+# The recorded run belongs to the task that promotes HITS.
+
+solver = "network.hits"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "14" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "directed-gnm-40-1.dimacs"
+sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
+known = { optimum = "56" }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 40
+edges = 80
+
+[[instance]]
+name = "gnm-2000-20000-1.dimacs"
+sha256 = "19a01bef5165ff28e80cbea2ecd07f488b22b71d498bd3ffc85d43b87ed9dc7d"
+known = { optimum = "14" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 2000
+edges = 20000
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "directed-gnm-5000-1.dimacs"
+sha256 = "6b5b35a9279762fd831a81edcd0ff75dba92094fc7fdc76bdc38d3c5c5433565"
+known = { optimum = "1065" }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 5000
+edges = 10000

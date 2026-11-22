@@ -69,6 +69,19 @@
 //! iteration count, narrowed to `i64` by a checked conversion, and the outcome is optimal.
 //! Invalid options and an iteration that does not converge are errors, which the runner
 //! reports as failed solves. It ignores [`Limits`], and `statistics.nodes` is zero.
+//!
+//! # HITS
+//!
+//! [`HitsIteration`] finds HITS hubs and authorities by [`hits::solve`], with its default
+//! options. It reads a [`LinkFile`] as [`PowerIteration`] does, ignores any weights, and
+//! counts every link, self-loops and parallel edges included, as [`hits`] does.
+//!
+//! Its certificate, a [`HitsCertificate`], holds the hubs, the authorities, their
+//! eigenvalue and both residuals. Its cost is the iteration count, narrowed to `i64` by a
+//! checked conversion, and the outcome is optimal. A graph whose hubs and authorities are
+//! not unique, a graph with nodes but no arcs and an iteration that does not converge are
+//! errors, which the runner reports as failed solves. It ignores [`Limits`], and
+//! `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -82,6 +95,7 @@ use serde::Serialize;
 use crate::brute_force::DistanceMatrix;
 use crate::diameter;
 use crate::eigenvector::{self, EigenvectorOptions};
+use crate::hits::{self, HitsOptions};
 use crate::katz::{self, KatzOptions};
 use crate::pagerank::{self, Dangling, Links, PageRankOptions};
 
@@ -93,6 +107,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.pagerank",
     "network.eigenvector",
     "network.katz",
+    "network.hits",
 ];
 
 /// Runs [`diameter::solve`], iFUB from a 4-Sweep start, on the graph layouts that
@@ -447,6 +462,62 @@ impl Adapter for KatzIteration {
             scores: found.scores,
             residual: found.residual,
             error_bound: found.error_bound,
+        };
+        Ok(optimal_report(certificate, cost, start.elapsed()))
+    }
+}
+
+/// Runs [`hits::solve`], power iteration on AᵀA, on a [`LinkFile`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HitsIteration;
+
+/// The certificate of [`HitsIteration`] in a run record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HitsCertificate {
+    /// Each node's hub score, counted from zero, summing to 1.
+    pub hubs: Vec<f64>,
+    /// Each node's authority score, counted from zero, summing to 1.
+    pub authorities: Vec<f64>,
+    /// The largest eigenvalue λ of AᵀA and AAᵀ, as the authorities' Rayleigh quotient.
+    pub eigenvalue: f64,
+    /// The residual ‖AAᵀh − λh‖₂ of the hubs h.
+    pub hub_residual: f64,
+    /// The residual ‖AᵀAa − λa‖₂ of the authorities a.
+    pub authority_residual: f64,
+}
+
+impl Adapter for HitsIteration {
+    type Instance = LinkFile;
+    type Cost = i64;
+    type Assignment = HitsCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("network.hits")
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<LinkFile, FamilyError> {
+        LinkFile::read(format, bytes)
+    }
+
+    fn digits(&self, _file: &LinkFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, HitsCertificate>, FamilyError> {
+        let start = Instant::now();
+        let found = hits::solve(file.links(), &HitsOptions::default())?;
+        let cost = finite_cost(found.iterations, "iteration count")?;
+        let certificate = HitsCertificate {
+            hubs: found.hubs,
+            authorities: found.authorities,
+            eigenvalue: found.eigenvalue,
+            hub_residual: found.hub_residual,
+            authority_residual: found.authority_residual,
         };
         Ok(optimal_report(certificate, cost, start.elapsed()))
     }

@@ -1,5 +1,6 @@
 //! Runs `campion network diameter`, `campion network pagerank`,
-//! `campion network eigenvector` and `campion network katz` on instance files.
+//! `campion network eigenvector`, `campion network katz` and `campion network hits` on
+//! instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -245,4 +246,53 @@ fn an_invalid_or_non_converging_katz_alpha_is_an_error() {
     );
     assert_fails_with(&katz("star.txt", &["--beta", "inf"]), "beta must be finite");
     assert_fails_with(&katz("star.txt", &["--alpha", "0.6"]), "did not converge");
+}
+
+fn hits(name: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["network", "hits"])
+        .arg(network_fixture(name))
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn hits_prints_the_hubs_and_authorities_with_their_residuals() {
+    let output = hits("linked-pages.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let lines: Vec<&str> = text(&output.stdout).lines().collect();
+    assert_eq!(lines[0], "status: Optimal");
+    assert!(lines[1].starts_with("cost: "), "{}", lines[1]);
+    assert!(lines[2].starts_with("hubs: ") && lines[3].starts_with("authorities: "));
+    assert_eq!(lines[2].split_whitespace().count(), 6, "{}", lines[2]);
+    assert_eq!(lines[3].split_whitespace().count(), 6, "{}", lines[3]);
+    assert!(lines[4].starts_with("eigenvalue: "));
+    assert!(lines[5].starts_with("hub residual: ") && lines[6].starts_with("authority residual: "));
+}
+
+#[test]
+fn hits_of_a_graph_gives_equal_hubs_and_authorities() {
+    // The self-loop keeps the path from being bipartite, so its scores are unique.
+    let record = record(&hits("multigraph-path.dimacs", &["--json"]));
+
+    assert_eq!(record["solver"]["id"], "network.hits");
+    assert_eq!(record["status"], "optimal");
+    let certificate = &record["solution"]["certificate"];
+    let vector = |name: &str| -> Vec<f64> {
+        let scores = certificate[name].as_array().unwrap();
+        scores.iter().map(|score| score.as_f64().unwrap()).collect()
+    };
+    let (hubs, authorities) = (vector("hubs"), vector("authorities"));
+    assert!((hubs.iter().sum::<f64>() - 1.0).abs() <= 1e-12);
+    for (hub, authority) in hubs.iter().zip(&authorities) {
+        assert!((hub - authority).abs() <= 1e-9, "{hub} != {authority}");
+    }
+}
+
+#[test]
+fn hits_needs_unique_hubs_and_authorities() {
+    assert_fails_with(&hits("star.txt", &[]), "not unique");
+    assert_fails_with(&hits("disconnected.txt", &[]), "not unique");
 }

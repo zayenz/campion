@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0c57dbb65dba8713dbfb4a0c417863aa534eaccd292f227c5bef02092a085619 # shrinks to (nodes, pairs, directed) = (4, [(2, 3), (3, 2), (0, 2), (2, 3), (3, 2), (3, 2), (0, 1), (1, 1)], false)
+cc 2a4e86fb7905e3be8f7897c8df8f9f23e58952dd2e20907149bb737b80a3af14 # shrinks to (nodes, pairs, directed) = (7, [(4, 0), (3, 4), (4, 3), (5, 5), (3, 4), (3, 2), (4, 3), (5, 2)], false), salt = 11145748185326274
+cc 9b17aee3e533e56855eb6f4e929d269842754fa1354b62b270fe4b8a1df9cb06 # shrinks to (nodes, pairs, directed) = (8, [(0, 3), (2, 3), (2, 1), (6, 5), (7, 6), (0, 3), (0, 3), (7, 4), (1, 5), (4, 4)], false), salt = 0

@@ -9,9 +9,10 @@ use std::process;
 use campion_graph::{NodeId, SimpleGraph};
 use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
 use campion_network::diameter;
+use campion_network::hits::{self, Hits};
 use campion_network::katz::{self, Katz, KatzOptions};
 use campion_network::pagerank::{self, PageRank, PageRankOptions};
-use campion_network::runner::{Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration};
+use campion_network::runner::{HitsIteration, Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration};
 use campion_runner::{Adapter, CostValue, read, run};
 
 use crate::cache::Cache;
@@ -214,6 +215,59 @@ fn the_katz_manifest_holds_checked_results() {
             let exact = network_oracles::katz(graph.links(), &options).unwrap();
             let difference = (found.scores.iter().zip(&exact))
                 .map(|(score, exact)| (score - exact).abs())
+                .fold(0.0, f64::max);
+            assert!(difference <= 1e-9, "{}: {difference}", entry.name);
+            oracle_checks += 1;
+        }
+    }
+    assert_eq!(oracle_checks, 2);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn the_hits_manifest_holds_checked_results() {
+    let name = "network-hits";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+    let manifest = Manifest::load(&path).unwrap();
+    let adapter = HitsIteration;
+    assert_eq!(manifest.solver, adapter.solver().id);
+    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+    let cache = Cache::new(directory.clone());
+    let mut oracle_checks = 0;
+
+    for entry in &manifest.instances {
+        let file = cache.instance(entry).unwrap();
+        let record = run(&adapter, &file, manifest.limits()).unwrap();
+        let known = entry.known.as_ref().unwrap();
+        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+        let solution = record.solution.unwrap();
+        let CostValue::Integer(iterations) = solution.cost else {
+            panic!("{} has a non-integer cost", entry.name);
+        };
+        // The checksum ties this graph to the file, and it saves reading a large
+        // file a second time, which takes seconds in a debug build.
+        let graph = match &entry.source {
+            Source::Gnm(generator) => LinkFile::Graph(generator.weighted_graph().unwrap().graph),
+            Source::DirectedGnm(generator) => LinkFile::Digraph(generator.digraph().unwrap()),
+            _ => panic!("{} is not generated", entry.name),
+        };
+        let certificate = solution.certificate;
+        let found = Hits {
+            hubs: certificate.hubs,
+            authorities: certificate.authorities,
+            eigenvalue: certificate.eigenvalue,
+            hub_residual: certificate.hub_residual,
+            authority_residual: certificate.authority_residual,
+            iterations: u64::try_from(iterations).unwrap(),
+        };
+        assert_eq!(hits::check(graph.links(), &found), Ok(()), "{}", entry.name);
+
+        if graph.links().node_count() <= 40 {
+            let oracle = network_oracles::hits(graph.links()).unwrap();
+            let difference = [(&found.hubs, &oracle.hubs), (&found.authorities, &oracle.authorities)]
+                .into_iter()
+                .flat_map(|(ours, theirs)| ours.iter().zip(theirs).map(|(ours, theirs)| (ours - theirs).abs()))
                 .fold(0.0, f64::max);
             assert!(difference <= 1e-9, "{}: {difference}", entry.name);
             oracle_checks += 1;

@@ -353,6 +353,36 @@ impl InArcs {
     pub(crate) fn largest_in_degree(&self) -> usize {
         self.starts.windows(2).map(|pair| pair[1] - pair[0]).max().unwrap_or(0)
     }
+
+    /// Replaces `reversed` with the index of the reversed arcs, whose tails of node u are
+    /// the heads of the arcs out of u in this index, in ascending order. It allocates as
+    /// [`index`](Self::index) does.
+    pub(crate) fn reverse_into(&self, reversed: &mut InArcs) {
+        let nodes = self.starts.len().saturating_sub(1);
+        // Count each node's out-arcs at its successor's start, turn the counts into each
+        // node's start shifted one place up, and advance that start past each head placed,
+        // which leaves every start where it belongs.
+        reversed.starts.clear();
+        reversed.starts.resize(nodes + 1, 0);
+        for tail in &self.tails {
+            reversed.starts[tail.index() + 1] += 1;
+        }
+        let mut start = 0;
+        for slot in &mut reversed.starts[1..] {
+            let count = *slot;
+            *slot = start;
+            start += count;
+        }
+        reversed.tails.clear();
+        reversed.tails.resize(self.tails.len(), NodeId::new(0));
+        for head in 0..nodes {
+            for tail in self.tails(head) {
+                let slot = &mut reversed.starts[tail.index() + 1];
+                reversed.tails[*slot] = NodeId::new(head as u32);
+                *slot += 1;
+            }
+        }
+    }
 }
 
 /// The distributions that a jump and a dangling node's score follow.

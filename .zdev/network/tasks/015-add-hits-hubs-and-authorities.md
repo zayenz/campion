@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-015"
 key = "hits"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,15 +21,26 @@ Read "Float checks" in the [brief](../brief.md). Reuse the iteration and residua
 
 ## Done when
 
-- [ ] On small generated digraphs and graphs with a simple principal eigenvalue, including self-loops and parallel edges, hubs and authorities agree with the dense oracle within a stated tolerance, sum to 1, and their residuals match a recomputation.
-- [ ] A graph whose principal eigenvalue is not simple gives the typed error or follows the documented policy, and an unconverged run is never reported as converged.
-- [ ] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion network hits` works on a file. An adapter, `benchmarks/network-hits.toml` and `docs/algorithms/network-hits.md` exist.
-- [ ] `just crosscheck` compares hubs and authorities with NetworkX's `hits` within a stated tolerance, with no mismatch.
+- [x] On small generated digraphs and graphs with a simple principal eigenvalue, including self-loops and parallel edges, hubs and authorities agree with the dense oracle within a stated tolerance, sum to 1, and their residuals match a recomputation.
+- [x] A graph whose principal eigenvalue is not simple gives the typed error or follows the documented policy, and an unconverged run is never reported as converged.
+- [x] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion network hits` works on a file. An adapter, `benchmarks/network-hits.toml` and `docs/algorithms/network-hits.md` exist.
+- [x] `just crosscheck` compares hubs and authorities with NetworkX's `hits` within a stated tolerance, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/network-hits.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-network`.
 - Run `just crosscheck`.
+
+## Result
+
+campion-network gives HITS hub and authority scores with residuals of both eigen-equations and a free checker, through network.hits with a campion network hits command, bench arm, manifest benchmarks/network-hits.toml, page docs/algorithms/network-hits.md and a crosscheck arm against NetworkX.
+
+Validation:
+
+- just rust passed
+- just bench benchmarks/network-hits.toml passed (dirty-checkout warning expected)
+- just crosscheck passed with no mismatch
+- git diff --check passed after the documentation repair; independent verification verdict pass

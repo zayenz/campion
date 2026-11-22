@@ -98,3 +98,4 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [PageRank by power iteration](network-pagerank.md)
 - [Eigenvector centrality by power iteration on A + I](network-eigenvector.md)
 - [Katz centrality by fixed-point iteration](network-katz.md)
+- [HITS hubs and authorities by power iteration on AᵀA](network-hits.md)

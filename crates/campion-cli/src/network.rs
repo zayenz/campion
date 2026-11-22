@@ -6,8 +6,8 @@ use std::process::ExitCode;
 use campion_graph::NodeId;
 use campion_network::pagerank::Dangling;
 use campion_network::runner::{
-    EigenvectorCertificate, Ifub, KatzCertificate, KatzIteration, PageRankCertificate, PowerIteration,
-    ShiftedPowerIteration,
+    EigenvectorCertificate, HitsCertificate, HitsIteration, Ifub, KatzCertificate, KatzIteration, PageRankCertificate,
+    PowerIteration, ShiftedPowerIteration,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -40,6 +40,13 @@ pub(crate) enum Command {
     /// edges included
     #[command(after_help = EXIT_CODES)]
     Katz(KatzArgs),
+    /// Find each node's HITS hub and authority score by power iteration on AᵀA, each
+    /// summing to 1, with their eigenvalue and the residual of each. The cost is the
+    /// iteration count. A graph on which they are not unique, such as a connected
+    /// bipartite graph, and an iteration that does not converge are errors. Every link
+    /// counts, self-loops and parallel edges included
+    #[command(after_help = EXIT_CODES)]
+    Hits(LinkFileArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -65,6 +72,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             };
             solve(&adapter, &args.instance, args.json)
         }
+        Command::Hits(args) => solve(&HitsIteration, &args.instance, args.json),
     }
 }
 
@@ -116,6 +124,18 @@ pub(crate) struct KatzArgs {
     json: bool,
 }
 
+#[derive(Args)]
+pub(crate) struct LinkFileArgs {
+    /// The graph file, read as for `campion network pagerank`: a DIMACS `p sp` file is a
+    /// digraph, and any other file a graph, whose edges link both ways. Its weights are
+    /// ignored
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum DanglingPolicy {
     Personalisation,
@@ -157,6 +177,20 @@ impl Certificate for KatzCertificate {
             "scores: {}\nresidual: {:e}\nerror bound: {error_bound}",
             spaced(&self.scores),
             self.residual
+        )
+    }
+}
+
+/// The hubs and the authorities on one line each, then their eigenvalue and residuals.
+impl Certificate for HitsCertificate {
+    fn summary(&self) -> String {
+        format!(
+            "hubs: {}\nauthorities: {}\neigenvalue: {}\nhub residual: {:e}\nauthority residual: {:e}",
+            spaced(&self.hubs),
+            spaced(&self.authorities),
+            self.eigenvalue,
+            self.hub_residual,
+            self.authority_residual
         )
     }
 }

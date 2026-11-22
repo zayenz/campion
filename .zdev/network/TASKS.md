@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 25
-- Ready: 4
+- Ready: 3
 - Blocked: 11
-- Done: 10
+- Done: 11
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@
 | [network-012](tasks/012-add-pagerank-and-personalised-pagerank.md) | Add PageRank and personalised PageRank | done | network-005 |
 | [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | done | network-012 |
 | [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | done | network-012 |
-| [network-015](tasks/015-add-hits-hubs-and-authorities.md) | Add HITS hubs and authorities | ready | network-012 |
+| [network-015](tasks/015-add-hits-hubs-and-authorities.md) | Add HITS hubs and authorities | done | network-012 |
 | [network-016](tasks/016-promote-triangles-and-k-truss-to-preview.md) | Promote triangles and k-truss to preview | done | network-002, network-004, network-003 |
 | [network-017](tasks/017-promote-network-measures-to-preview.md) | Promote the distance measures to preview | blocked | network-005, network-006, network-007, network-008, network-022 |
 | [network-018](tasks/018-reach-triangles-clustering-and-k-truss-from-python.md) | Reach triangles, clustering and k-truss from Python | ready | network-016 |

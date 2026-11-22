@@ -54,6 +54,12 @@ For `graph.dominators` it runs `campion graph dominators` from node 1, reads the
 file with Iris, and compares each node's immediate dominator with NetworkX's
 `immediate_dominators`, and the depth sum of the dominator tree with the recorded cost.
 
+For `network.hits` it runs `campion network hits` and compares the hubs and the
+authorities with NetworkX's `hits` on the same simple graph or digraph weighted by
+multiplicity. Both normalise each vector to sum 1. NetworkX stops when a step moves its
+hubs, scaled to a largest entry of 1, by less than its tolerance in the 1-norm, 1e-11
+here, and the largest entry of either difference must be within 1e-9.
+
 It also runs both `campion flow min-cost <file> --json --algorithm ...` solvers on every
 instance of benchmarks/flow-ssp.toml and benchmarks/flow-network-simplex.toml, and compares
 each total cost with NetworkX's `network_simplex` and OR-tools' `SimpleMinCostFlow`. It reads
@@ -119,6 +125,8 @@ EIGENVECTOR_TOLERANCE = 1e-13
 EIGENVECTOR_AGREEMENT = 1e-8
 KATZ_TOLERANCE = 1e-13
 KATZ_AGREEMENT = 1e-9
+HITS_TOLERANCE = 1e-11
+HITS_AGREEMENT = 1e-9
 FLOW_MANIFESTS = (Path("benchmarks/flow-ssp.toml"), Path("benchmarks/flow-network-simplex.toml"))
 
 
@@ -602,6 +610,17 @@ def katz_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
     yield "katz", verdict, "within tolerance"
 
 
+def hits_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields whether Campion's hubs and authorities are each within HITS_AGREEMENT of
+    NetworkX's in every entry."""
+    their_hubs, their_authorities = nx.hits(weighted_link_graph(path), max_iter=100_000, tol=HITS_TOLERANCE)
+    certificate = campion(binary, "hits", path, family="network")["solution"]["certificate"]
+    for side, theirs in (("hubs", their_hubs), ("authorities", their_authorities)):
+        difference = max((abs(ours - theirs[node]) for node, ours in enumerate(certificate[side], 1)), default=0.0)
+        verdict = "within tolerance" if difference <= HITS_AGREEMENT else f"off by {difference:.3e}"
+        yield f"hits {side}", verdict, "within tolerance"
+
+
 @dataclass(frozen=True)
 class Arc:
     tail: int
@@ -955,6 +974,8 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             yield from eigenvector_checks(binary, path)
         case "network.katz":
             yield from katz_checks(binary, path)
+        case "network.hits":
+            yield from hits_checks(binary, path)
         case "flow.ssp" | "flow.network_simplex":
             for algorithm in ("ssp", "network-simplex"):
                 ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))
