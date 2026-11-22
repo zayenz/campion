@@ -129,9 +129,9 @@ pub mod ffi {
 
         /// Returns the proven bound on the best size: an upper bound when the problem
         /// maximises and a lower bound when it minimises. An optimal outcome's size is its
-        /// own bound. A stopped maximum independent set or minimum vertex cover solve has
-        /// the bound of the linear relaxation or a clique partition, and a stopped maximum
-        /// clique solve has none.
+        /// own bound. A stopped maximum clique solve has the bound of its DSATUR colouring,
+        /// and a stopped maximum independent set or minimum vertex cover solve has the
+        /// bound of the linear relaxation or a clique partition.
         pub fn bound(&self) -> Option<i64> {
             self.bound
         }

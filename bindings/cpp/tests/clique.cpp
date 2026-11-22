@@ -103,9 +103,7 @@ void a_node_limit_stops_with_the_best_set_so_far() {
         expect(stopped->status() == Status::Feasible);
         const auto bound = stopped->bound();
         const auto size = static_cast<int64_t>(nodes_of(*stopped).size());
-        if (solve == clique::max_clique) {
-            expect(!bound.has_value());
-        } else if (stopped->direction() == Direction::Maximise) {
+        if (stopped->direction() == Direction::Maximise) {
             expect(bound.has_value() && *bound >= size);
         } else {
             expect(bound.has_value() && *bound <= size);

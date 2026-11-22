@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-013"
 key = "neutral-bound"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 priority = "low"
 blocked_by = ["structure-023"]
@@ -20,10 +20,18 @@ A maximum clique solve stopped by a limit reports the colour bound it has alread
 
 ## Done when
 
-- [ ] A max clique solve stopped by a node limit reports a bound at least the size of its best clique, with a colouring witness that a check accepts and that rejects a tampered colouring.
-- [ ] On small generated graphs the bound is at least the oracle's maximum clique.
-- [ ] The run record and the Python and C++ results carry the bound.
+- [x] A max clique solve stopped by a node limit reports a bound at least the size of its best clique, with a colouring witness that a check accepts and that rejects a tampered colouring.
+- [x] On small generated graphs the bound is at least the oracle's maximum clique.
+- [x] The run record and the Python and C++ results carry the bound.
 
 ## Validation
 
 - Run `just rust`, and `just check` if the bindings change.
+
+## Result
+
+A maximum clique solve stopped by a limit reports the root DSATUR colour count as its bound, with the colouring as a dual witness that graph's colouring check verifies; the run record and Python and C++ results carry the bound.
+
+Validation:
+
+- just check (rust, python, cpp, including ffi-check, clang-tidy and the archive test) passed

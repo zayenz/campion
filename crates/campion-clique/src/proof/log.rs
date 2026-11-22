@@ -63,7 +63,7 @@ impl<'a, W: Write> ProofLog<'a, W> {
 
     /// Writes the conclusion for the solve's `outcome` and flushes the proof, or returns
     /// the first error the log met.
-    pub(super) fn finish(mut self, outcome: &Outcome<i64, Vec<NodeId>>) -> io::Result<()> {
+    pub(super) fn finish<Witness>(mut self, outcome: &Outcome<i64, Vec<NodeId>, Witness>) -> io::Result<()> {
         if let Some(error) = self.error {
             return Err(error);
         }

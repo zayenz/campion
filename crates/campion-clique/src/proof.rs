@@ -87,10 +87,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
 
-use campion_core::{Limits, Report};
-use campion_graph::NodeId;
+use campion_core::Limits;
 
-use crate::max_clique;
+use crate::max_clique::{self, CliqueReport};
 use crate::model::{Instance, Problem};
 use encoding::Encoding;
 use log::ProofLog;
@@ -158,7 +157,7 @@ pub fn solve(
     limits: Limits,
     opb: impl Write,
     proof: impl Write,
-) -> Result<Report<i64, Vec<NodeId>>, ProofError> {
+) -> Result<CliqueReport, ProofError> {
     if instance.problem() != Problem::MaxClique {
         return Err(ProofError::Unsupported(instance.problem()));
     }

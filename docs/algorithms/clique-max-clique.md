@@ -35,10 +35,17 @@ The recolouring step of MCS (Re-NUMBER) is left out.
 
 Each search node is one step. Before it, the solver stops if `Limits` are reached, and
 then counts it in `statistics.nodes`. A stopped solve is `Feasible` with the best clique so
-far and no bound. The greedy clique is always there, so the outcome is never `Unknown`. The
+far. The greedy clique is always there, so the outcome is never `Unknown`. The
 solve is deterministic, so a node limit of N stops after exactly N search nodes at the same
 point on every run; a time limit may stop it at a different point. A graph that the
 initial bound settles visits no search node and is optimal under any limit.
+
+A stopped solve's bound is the number of colours of the initial DSATUR colouring, an upper
+bound on every clique, and its witness is that `campion_graph::colouring::Colouring`: a
+proper colouring with k colours proves that no clique has more than k nodes. The solver has
+computed it before the search, so the bound costs nothing extra. An optimal solve that the
+colouring settles has the colouring as its witness too, and one that the search finishes
+has none. The run record keeps the witness as each node's colour.
 
 ## Proof logging
 
@@ -61,7 +68,8 @@ Proof logging is opt-in because it is slow: Gocht et al. report mean slowdowns o
 `campion_clique::Instance` implements `campion_core::SolutionChecker`. For
 `Problem::MaxClique` the checker confirms from the graph alone that the nodes are distinct,
 in range and pairwise adjacent, and that the cost is their number. It shares no code with
-the solver.
+the solver. `campion_graph::colouring::Instance::check_colouring` confirms the colouring
+witness of a bound from the graph alone, and the bound is then its colour count.
 
 ## The oracle
 

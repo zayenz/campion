@@ -112,6 +112,23 @@ fn a_stopped_kernel_solver_records_its_bound_and_witness() {
 }
 
 #[test]
+fn a_stopped_max_clique_records_its_colouring_bound() {
+    // The Petersen graph has no triangle and needs three colours.
+    let limits = Limits {
+        nodes: Some(0),
+        ..Limits::default()
+    };
+
+    let record = run(&MaxClique, &fixture_named("petersen.dimacs"), limits).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.bound, Some(CostValue::Integer(3)));
+    let colours = record.witness.flatten().expect("a stopped solve records a witness");
+    assert_eq!(colours.len(), 10);
+    assert!(colours.iter().all(|&colour| colour < 3), "{colours:?}");
+}
+
+#[test]
 fn brute_force_defaults_to_maximum_clique() {
     assert_eq!(BruteForce::default().solver().configuration["problem"], "max-clique");
 }

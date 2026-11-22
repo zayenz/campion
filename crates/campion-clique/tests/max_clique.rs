@@ -1,13 +1,15 @@
 //! The solver `campion_clique::max_clique` against the oracle on generated graphs, under
-//! renamed nodes, and under node and time limits.
+//! renamed nodes, and under node and time limits, with the bounds and colouring witnesses
+//! of stopped solves.
 
 use std::time::Duration;
 
 use campion_clique::generators::gnp;
-use campion_clique::max_clique::solve;
+use campion_clique::max_clique::{CliqueReport, solve};
 use campion_clique::{Instance, Problem, brute_force};
 use campion_core::{Limits, Outcome, SolutionChecker, Status};
 use campion_graph::Graph;
+use campion_graph::colouring::{self, Violation};
 use campion_testkit::{property_config, proven_optimum, shuffled};
 use proptest::prelude::*;
 
@@ -35,6 +37,19 @@ fn renamed(graph: &Graph, order: &[usize]) -> Graph {
 /// A dense graph whose initial bound leaves a search of many nodes.
 fn hard_graph() -> Graph {
     gnp(80, 80, 5).unwrap()
+}
+
+/// Returns the bound that the colouring witness of `report` proves on `graph`, once the
+/// colouring check accepts it.
+fn proven_bound(graph: &Graph, report: &CliqueReport) -> i64 {
+    let colouring = report
+        .outcome
+        .witness()
+        .and_then(Option::as_ref)
+        .expect("the bound has a colouring witness");
+    let check = colouring::Instance::new(graph).check_colouring(&colouring.colours, colouring.colour_count);
+    assert_eq!(check, Ok(()));
+    i64::from(colouring.colour_count)
 }
 
 fn node_limit(nodes: u64) -> Limits {
@@ -87,8 +102,55 @@ fn a_node_limit_stops_at_the_same_point_on_every_run() {
     assert_eq!(first.statistics.nodes, limit);
     assert_eq!(second.statistics.nodes, limit);
     assert_eq!(first.outcome.status(), Status::Feasible);
-    assert_eq!(first.outcome.bound(), None);
     assert_eq!(instance.check(first.outcome.solution().unwrap()), Ok(()));
+}
+
+#[test]
+fn a_stopped_solve_bounds_its_clique_with_a_colouring_that_the_check_confirms() {
+    let graph = hard_graph();
+
+    let report = solve(&graph, node_limit(50));
+
+    let Outcome::Feasible {
+        solution,
+        bound: Some(bound),
+    } = &report.outcome
+    else {
+        panic!("a stopped solve has a bound, not {:?}", report.outcome);
+    };
+    assert!(bound.value >= solution.cost(), "{} < {}", bound.value, solution.cost());
+    assert_eq!(bound.value, proven_bound(&graph, &report));
+
+    // Giving a node the colour of a neighbour breaks the colouring.
+    let mut tampered = bound.witness.clone().unwrap();
+    let [first, second] = graph.edges()[0];
+    tampered.colours[first.index()] = tampered.colours[second.index()];
+    let check = colouring::Instance::new(&graph).check_colouring(&tampered.colours, tampered.colour_count);
+    assert!(matches!(check, Err(Violation::SameColour { .. })), "{check:?}");
+}
+
+#[test]
+fn a_stopped_solve_bounds_the_oracle_optimum_on_generated_graphs() {
+    for nodes in 1..=12 {
+        for edge_percent in [10, 30, 50, 70, 90] {
+            for seed in 0..3 {
+                let graph = gnp(nodes, edge_percent, u64::from(nodes * 1000 + edge_percent) + seed).unwrap();
+                for limit in [0, 1, 3] {
+                    let report = solve(&graph, node_limit(limit));
+
+                    let bound = report.outcome.bound().unwrap();
+                    assert!(bound >= oracle_optimum(&graph), "{nodes} {edge_percent} {seed} {limit}");
+                    if report.outcome.status() == Status::Feasible {
+                        assert_eq!(
+                            bound,
+                            proven_bound(&graph, &report),
+                            "{nodes} {edge_percent} {seed} {limit}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -112,10 +174,10 @@ fn a_zero_time_limit_stops_with_the_greedy_clique() {
 
     let report = solve(&graph, limits);
 
-    let Outcome::Feasible { solution, bound } = &report.outcome else {
+    let Outcome::Feasible { solution, .. } = &report.outcome else {
         panic!("a stopped solve ended with {:?}", report.outcome.status());
     };
-    assert_eq!(*bound, None);
+    assert_eq!(report.outcome.bound(), Some(proven_bound(&graph, &report)));
     assert_eq!(Instance::new(&graph, Problem::MaxClique).check(solution), Ok(()));
     assert_eq!(report.statistics.nodes, 0);
 }

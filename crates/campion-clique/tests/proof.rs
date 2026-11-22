@@ -3,16 +3,17 @@
 //! `tests/veripb.rs`.
 
 use campion_clique::generators::gnp;
+use campion_clique::max_clique::CliqueReport;
 use campion_clique::proof::{self, ProofError};
 use campion_clique::{Instance, Problem, max_clique};
-use campion_core::{Limits, Outcome, Report};
-use campion_graph::{Graph, NodeId};
+use campion_core::{Limits, Outcome};
+use campion_graph::Graph;
 
 /// The model, the proof and the report of a proof-mode solve of a maximum clique.
 struct Proved {
     opb: String,
     proof: String,
-    report: Report<i64, Vec<NodeId>>,
+    report: CliqueReport,
 }
 
 fn solve(graph: &Graph, limits: Limits) -> Proved {
@@ -25,7 +26,7 @@ fn solve(graph: &Graph, limits: Limits) -> Proved {
     }
 }
 
-fn cost(report: &Report<i64, Vec<NodeId>>) -> i64 {
+fn cost(report: &CliqueReport) -> i64 {
     report.outcome.solution().unwrap().cost()
 }
 

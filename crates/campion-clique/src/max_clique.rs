@@ -51,9 +51,36 @@
 //! Each search node is one step: before it, the solver stops if `limits` are reached, and
 //! then counts it in the statistics. The solver is deterministic, so a node limit of N
 //! stops it after exactly N search nodes, at the same point on every run. A stopped solve
-//! is [`Outcome::Feasible`] with the best clique so far and no bound. The greedy clique is
-//! always there, so the outcome is never [`Outcome::Unknown`]. A solve that the initial
-//! bound settles is optimal under any limit, since it visits no search node.
+//! is [`Outcome::Feasible`] with the best clique so far. The greedy clique is always there,
+//! so the outcome is never [`Outcome::Unknown`]. A solve that the initial bound settles is
+//! optimal under any limit, since it visits no search node.
+//!
+//! # The bound and its witness
+//!
+//! A stopped solve's bound is the number of colours of the DSATUR colouring, an upper
+//! bound on the size of every clique, and its witness is that colouring. The witness of an
+//! optimal solve that the colouring settles is the colouring too, and an optimal solve
+//! that the search finishes has none. [`colouring::Instance::check_colouring`] confirms a
+//! witness from the graph alone, and then the bound is its colour count:
+//!
+//! ```
+//! use campion_clique::max_clique::solve;
+//! use campion_core::{Limits, Outcome};
+//! use campion_graph::Graph;
+//! use campion_graph::colouring::Instance;
+//!
+//! // A cycle of five nodes, which has no triangle but needs three colours.
+//! let graph = Graph::from_edges(5, &[0, 1, 2, 3, 4], &[1, 2, 3, 4, 0])?;
+//! let limits = Limits { nodes: Some(0), ..Limits::default() };
+//! let report = solve(&graph, limits);
+//!
+//! let Outcome::Feasible { solution: clique, bound: Some(bound) } = &report.outcome else { unreachable!() };
+//! let colouring = bound.witness.as_ref().unwrap();
+//! assert_eq!((clique.cost(), bound.value), (2, 3));
+//! assert_eq!(Instance::new(&graph).check_colouring(&colouring.colours, colouring.colour_count), Ok(()));
+//! assert_eq!(i64::from(colouring.colour_count), bound.value);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 //!
 //! With the `proof` feature, `proof::solve` runs this solver and logs a VeriPB proof of
 //! each of the steps above.
@@ -74,25 +101,25 @@
 use std::ops::ControlFlow;
 use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::colouring::{self, Colouring};
 use campion_graph::{BitGraph, Graph, InducedSubgraph, NodeId, degeneracy};
+
+/// The report of a maximum clique solve. The witness is the colouring that proves the
+/// bound, which an optimal solve that the search finishes does not have.
+pub type CliqueReport = Report<i64, Vec<NodeId>, Option<Colouring>>;
 
 /// Finds a maximum clique of `graph`, whose self-loops and parallel edges are inert.
 ///
 /// The solution's nodes are in ascending order and its cost is their number. A finished
 /// solve is optimal. A solve that `limits` stop is feasible with the best clique so far
-/// and no bound, as the [module](self#limits) describes.
-pub fn solve(graph: &Graph, limits: Limits) -> Report<i64, Vec<NodeId>> {
+/// and the colouring bound, as the [module](self#the-bound-and-its-witness) describes.
+pub fn solve(graph: &Graph, limits: Limits) -> CliqueReport {
     solve_observed(graph, limits, &mut ())
 }
 
 /// [`solve`], which also tells `observer` each step that a proof must log.
-pub(crate) fn solve_observed(
-    graph: &Graph,
-    limits: Limits,
-    observer: &mut impl SearchObserver,
-) -> Report<i64, Vec<NodeId>> {
+pub(crate) fn solve_observed(graph: &Graph, limits: Limits, observer: &mut impl SearchObserver) -> CliqueReport {
     let start = Instant::now();
     let incumbent = colouring::greedy_clique(graph);
     observer.incumbent_found(&incumbent);
@@ -106,7 +133,7 @@ pub(crate) fn solve_observed(
         return Report {
             outcome: Outcome::Optimal {
                 solution: solution(incumbent),
-                witness: (),
+                witness: Some(colouring),
             },
             statistics,
         };
@@ -136,8 +163,17 @@ pub(crate) fn solve_observed(
     };
     let solution = solution(best);
     let outcome = match flow {
-        ControlFlow::Continue(()) => Outcome::Optimal { solution, witness: () },
-        ControlFlow::Break(()) => Outcome::Feasible { solution, bound: None },
+        ControlFlow::Continue(()) => Outcome::Optimal {
+            solution,
+            witness: None,
+        },
+        ControlFlow::Break(()) => Outcome::Feasible {
+            solution,
+            bound: Some(Bound {
+                value: i64::from(colouring.colour_count),
+                witness: Some(colouring),
+            }),
+        },
     };
     let mut statistics = search.statistics;
     statistics.elapsed = start.elapsed();
