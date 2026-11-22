@@ -1149,8 +1149,8 @@ impl<C> Observer<C> for Unobserved {}
 /// shared with others, `stop` as the stopping policy below the root, search
 /// events sent to `observer`, the progress to `progress` as [`solve_observed`]
 /// reports it, and the search graph's kernel events to `kernel`. Proof logging
-/// uses it to watch one worker's search directly.
-#[cfg(any(feature = "proof", test))]
+/// uses it to watch one worker's search directly, and [LNS](crate::lns) to
+/// time each repair's root.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"

@@ -10,7 +10,10 @@
 //! infeasible, for an HBFS solve that discards open nodes, finished and
 //! stopped, for solves that restart, for solves under a discrepancy limit,
 //! and for clause pairs that a proof introduces before its
-//! normalisation step and at a cost move. A finished solve's proof must prove
+//! normalisation step and at a cost move. It must accept every proof that
+//! `proof::solve_lns` writes, finished or stopped, and such a proof must
+//! prove the offset as the lower bound and the reported cost, or none, as the
+//! upper. A finished exact solve's proof must prove
 //! its result, a stopped HBFS solve's proof the lower bound it reports, and a
 //! proof with a mutated removal step must fail. At the ends of the i64 cost range,
 //! VeriPB must accept proofs whose `pol` sums leave i64 and reject one whose
@@ -30,9 +33,9 @@ mod mutation;
 use campion_core::{Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{Branching, Config, Decision, Inputs, Solved, Strategy};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
-use campion_pbqp::proof::{Variable, solve_exact, write_opb};
+use campion_pbqp::proof::{Variable, solve_exact, solve_lns, write_opb};
 use campion_pbqp::runner::BruteForce;
-use campion_pbqp::{Assignment, Instance, NodeId, brute_force};
+use campion_pbqp::{Assignment, Instance, NodeId, brute_force, lns};
 use campion_proof::{Conclusion, Literal, ProofWriter};
 
 const FORBIDDEN: i64 = i64::MAX;
@@ -598,6 +601,58 @@ fn veripb_accepts_the_proofs_of_an_hbfs_solve_that_discards_open_nodes() {
         );
         assert_proof_accepted(&veripb, &directory, &name, &instance, Config::HBFS_WDEG_EDAC, &inputs);
     }
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_lns() {
+    let veripb = veripb();
+    let directory = directory("veripb-lns");
+    let parameters = Uniform {
+        nodes: 10,
+        max_options: 4,
+        edge_percent: 50,
+        forbidden_percent: 5,
+        max_magnitude: 9,
+    };
+    let generated = (0..20_u64).map(|seed| {
+        (
+            format!("uniform-{seed}"),
+            uniform(&parameters, seed, |draw| draw).unwrap(),
+        )
+    });
+    let mut open = 0;
+    for (name, instance) in instances().into_iter().chain(generated) {
+        for nodes in [None, Some(0), Some(20)] {
+            let name = format!("{name}-{}", nodes.map_or("all".to_owned(), |nodes| nodes.to_string()));
+            let model = directory.join(format!("{name}.opb"));
+            let proof = model.with_extension("pbp");
+            let opb = BufWriter::new(File::create(&model).unwrap());
+            let log = BufWriter::new(File::create(&proof).unwrap());
+            let limits = Limits {
+                nodes,
+                ..Limits::default()
+            };
+            let solved = solve_lns(&instance, lns::Config::default(), limits, opb, log).unwrap();
+            let output = Command::new(&veripb).arg(&model).arg(&proof).output().unwrap();
+            assert!(output.status.success(), "{name}: {}", describe(&output));
+            let verified = verified_bounds(&output).unwrap_or_else(|| panic!("{name}: {}", describe(&output)));
+            let upper = solved
+                .report
+                .outcome
+                .solution()
+                .map_or("INF".to_owned(), |solution| solution.cost().to_string());
+            let expected = Verified {
+                lower: instance.offset().to_string(),
+                upper,
+            };
+            assert_eq!(verified, expected, "{name}");
+            if verified.lower != verified.upper {
+                open += 1;
+            }
+        }
+    }
+    assert!(open > 0, "every proof closed the gap");
 }
 
 /// Two nodes with `unary` costs joined by one edge with `costs`.

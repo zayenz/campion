@@ -129,7 +129,7 @@ use std::collections::VecDeque;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution, SolutionChecker, Statistics};
+use campion_core::{Cost, Limits, Outcome, Report, Solution, SolutionChecker, Statistics};
 use campion_random::SplitMix64;
 
 use crate::exact::{ExactCost, Observer, Unobserved};
@@ -584,14 +584,7 @@ impl Restarts {
 
     fn new<C: ExactCost>(graph: &WorkingGraph<'_, C>) -> Self {
         let is_movable: Box<[bool]> = (0..graph.node_count())
-            .map(|node| {
-                let node = NodeId::new(node);
-                let domain = 0..graph.instance().domain_size(node);
-                domain
-                    .filter(|&option| !graph.unary_cost(node, option).is_infinite())
-                    .count()
-                    >= 2
-            })
+            .map(|node| is_movable(graph.instance(), NodeId::new(node)))
             .collect();
         let movable = (0..graph.node_count())
             .filter(|&node| is_movable[node])
@@ -663,6 +656,13 @@ impl Restarts {
     }
 }
 
+/// Returns whether `node` is movable: whether it has at least two options of
+/// finite unary cost, so that a search can change its option.
+pub(crate) fn is_movable<C: Cost>(instance: &Instance<C>, node: NodeId) -> bool {
+    let costs = instance.vector(instance.node(node).costs());
+    costs.iter().filter(|cost| !cost.is_infinite()).count() >= 2
+}
+
 /// Returns the first option of least gain.
 fn least_gain<S: PartialOrd>(gains: &[S]) -> usize {
     (1..gains.len()).fold(
@@ -718,7 +718,6 @@ fn has_zero_cost<C: ExactCost>(graph: &WorkingGraph<'_, C>, assignment: &[usize]
 
 #[cfg(test)]
 mod tests {
-    use campion_core::Cost;
     use campion_testkit::{property_config, proven_optimum};
     use proptest::prelude::*;
     use proptest::test_runner::TestCaseError;

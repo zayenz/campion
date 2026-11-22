@@ -17,8 +17,8 @@
 //! rise of its lower bound as it happens, through an [`exact::Observer`]; a
 //! proof-logging solve reports those of the search that its proof logs. The
 //! heuristic finds one solution, which its trace records at the end of the
-//! solve, with the lower bound of an optimal result. Local search reports each
-//! improving solution as it happens, through the same observer.
+//! solve, with the lower bound of an optimal result. Local search and LNS
+//! report each improving solution as it happens, through the same observer.
 
 use std::collections::BTreeMap;
 #[cfg(feature = "proof")]
@@ -37,7 +37,7 @@ use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, TracedRepor
 use crate::exact::{self, ExactCost, Inputs};
 use crate::formats::{self, FileCost};
 use crate::heuristic::{self, Config};
-use crate::{Assignment, Instance, brute_force, local_search};
+use crate::{Assignment, Instance, brute_force, lns, local_search};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -73,6 +73,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.hbfs_max_degree_edac",
     local_search::Method::Descent.id(),
     local_search::Method::Tabu.id(),
+    lns::ID,
 ];
 
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
@@ -363,6 +364,62 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for LocalSearch<C> {
     }
 }
 
+/// Runs [`lns::solve`] with cost type `C` and one seed, as `pbqp.lns`, on the
+/// formats that [`BruteForce`] reads. A run passes its limits to the search,
+/// and the record names the seed.
+#[derive(Debug, Clone, Copy)]
+pub struct Lns<C> {
+    config: lns::Config,
+    cost: PhantomData<C>,
+}
+
+impl<C> Lns<C> {
+    /// LNS seeded by `seed`.
+    pub fn new(seed: u64) -> Self {
+        Self {
+            config: lns::Config { seed },
+            cost: PhantomData,
+        }
+    }
+}
+
+impl<C: FileCost + RecordedCost + ExactCost> Adapter for Lns<C> {
+    type Instance = Instance<C>;
+    type Cost = C;
+    type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: lns::ID.to_owned(),
+            configuration: BTreeMap::new(),
+            seed: Some(self.config.seed),
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
+        read(format, bytes)
+    }
+
+    fn digits(&self, instance: &Instance<C>) -> u32 {
+        instance.digits()
+    }
+
+    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        Ok(self.solve_traced(instance, limits)?.0)
+    }
+
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
+        let mut tracer = Tracer::start();
+        let solved = lns::solve_observed(instance, self.config, limits, &mut tracer);
+        Ok((solved.report, Some(tracer.finish())))
+    }
+}
+
 /// Runs [`exact::solve`] with cost type `C` under a named configuration that
 /// searches in parallel, on the formats that [`BruteForce`] reads. A run
 /// passes its limits, summed over the threads, and the thread count to the
@@ -635,8 +692,8 @@ fn traced<C: RecordedCost, E: Into<FamilyError>>(
     Ok((solved.report, Some(tracer.finish())))
 }
 
-/// Records the progress of an exact or local search solve in the run record,
-/// and never stops it.
+/// Records the progress of an exact, local search or LNS solve in the run
+/// record, and never stops it.
 impl<C: RecordedCost> exact::Observer<C> for Tracer<C> {
     fn on_solution(&mut self, cost: C, _assignment: &[usize]) -> ControlFlow<()> {
         self.solution(cost);

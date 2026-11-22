@@ -158,11 +158,13 @@ impl<'a, W: Write> ProofLog<'a, W> {
         })
     }
 
-    /// Logs the warm start as a solution. The incumbent takes it without an
-    /// event, so the solve logs it before the search starts.
-    pub(crate) fn log_warm_start(&self, warm_start: &Assignment, cost: i64) {
+    /// Logs `assignment` as a solution of cost `cost`, unless the log holds
+    /// one that costs no more. An exact solve logs its warm start so before
+    /// the search starts, since the incumbent takes it without an event, and
+    /// LNS each improving solution.
+    pub(crate) fn log_solution(&self, assignment: &[usize], cost: i64) {
         let mut state = self.state.borrow_mut();
-        state.attempt(|state| state.log_solution(cost, warm_start).map_err(ProofError::Io));
+        state.attempt(|state| state.log_solution(cost, assignment).map_err(ProofError::Io));
     }
 
     /// Writes the conclusion of the solve that ended with `outcome` and

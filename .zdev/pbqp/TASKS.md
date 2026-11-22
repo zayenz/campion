@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 131
-- Ready: 20
+- Ready: 19
 - Blocked: 24
-- Done: 87
+- Done: 88
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -82,7 +82,7 @@
 | [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | done | pbqp-069 |
 | [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | done | pbqp-071 |
 | [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | done | pbqp-053 |
-| [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | ready | pbqp-070, pbqp-073, pbqp-071 |
+| [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | done | pbqp-070, pbqp-073, pbqp-071 |
 | [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | ready | pbqp-069 |
 | [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | blocked | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
 | [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | blocked | pbqp-076, pbqp-075 |

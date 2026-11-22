@@ -5,7 +5,8 @@
 //! [`solve_exact`] runs [`exact::solve`] and also writes the model, under the
 //! solve's assumptions, and a VeriPB proof of the result's bounds, and
 //! [`solve_exact_observed`] also reports the solve's progress as
-//! [`exact::solve_observed`] does. The
+//! [`exact::solve_observed`] does. [`solve_lns`] runs [`lns::solve`] and
+//! writes the model and a proof of the bounds its solutions give. The
 //! encoding shares nothing with the solvers, like the solution checker, so
 //! that a mistake in one cannot hide behind a mistake in the other. `f64`
 //! costs are not exact and are refused.
@@ -156,6 +157,15 @@
 //! lower bound, as for a stopped solve. The solver reports a lower bound of
 //! at least that, from the bounds of the cut regions.
 //!
+//! Proofs also cover large neighbourhood search ([`solve_lns`]). Its repairs
+//! search under assumptions that fix every node outside a neighbourhood, so
+//! what they derive holds only under those assumptions, and none of their
+//! steps is logged. The model has no assumptions. The proof logs the start
+//! solution and each improving solution as `soli`, and concludes `BOUNDS`
+//! with the offset, from the normalisation step, and the last solution's
+//! cost, or `INF` if there is none. Like the result of LNS, it never proves
+//! optimality or infeasibility.
+//!
 //! A stopped HBFS solve can report a lower bound L above the root's: the
 //! highest of the lower bounds it reported while it ran, each the least of
 //! the incumbent's cost and the bounds of the regions not yet closed. Its
@@ -204,10 +214,12 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 
-use campion_core::SolutionChecker;
+use campion_core::{Limits, SolutionChecker};
 
 use crate::exact::{self, Config, Inputs, SolveError, Solved};
+use crate::lns;
 use crate::model::{EdgeId, Instance, NodeId};
 use crate::propagation::Stop;
 use crate::search::Incumbent;
@@ -305,8 +317,11 @@ impl ProofCost for f64 {}
 mod sealed {
     use std::io::Write;
 
+    use campion_core::Limits;
+
     use super::ProofError;
     use crate::exact::{Config, Inputs, Observer, Solved};
+    use crate::lns;
     use crate::model::Instance;
 
     pub trait Sealed: Sized {
@@ -324,6 +339,16 @@ mod sealed {
             proof: impl Write,
             observer: &mut (impl Observer<Self> + ?Sized),
         ) -> Result<Solved<Self>, ProofError>;
+
+        /// Runs [`super::solve_lns`] on exact costs, or refuses inexact ones
+        /// before writing anything.
+        fn solve_lns(
+            instance: &Instance<Self>,
+            config: lns::Config,
+            limits: Limits,
+            opb: impl Write,
+            proof: impl Write,
+        ) -> Result<lns::Solved<Self>, ProofError>;
     }
 
     impl Sealed for i64 {
@@ -341,6 +366,16 @@ mod sealed {
         ) -> Result<Solved<Self>, ProofError> {
             super::solve_with_proof(instance, config, inputs, opb, proof, observer)
         }
+
+        fn solve_lns(
+            instance: &Instance<Self>,
+            config: lns::Config,
+            limits: Limits,
+            opb: impl Write,
+            proof: impl Write,
+        ) -> Result<lns::Solved<Self>, ProofError> {
+            super::solve_lns_with_proof(instance, config, limits, opb, proof)
+        }
     }
 
     impl Sealed for f64 {
@@ -356,6 +391,16 @@ mod sealed {
             _proof: impl Write,
             _observer: &mut (impl Observer<Self> + ?Sized),
         ) -> Result<Solved<Self>, ProofError> {
+            Err(ProofError::InexactCosts)
+        }
+
+        fn solve_lns(
+            _instance: &Instance<Self>,
+            _config: lns::Config,
+            _limits: Limits,
+            _opb: impl Write,
+            _proof: impl Write,
+        ) -> Result<lns::Solved<Self>, ProofError> {
             Err(ProofError::InexactCosts)
         }
     }
@@ -542,7 +587,7 @@ fn solve_with_proof(
         let cost = instance
             .recompute_cost(warm_start)
             .expect("the warm start passed validation");
-        log.log_warm_start(warm_start, cost);
+        log.log_solution(warm_start, cost);
     }
     let incumbent = Incumbent::new();
     let solved = exact::solve_shared(
@@ -558,4 +603,50 @@ fn solve_with_proof(
     .map_err(ProofError::Solve)?;
     log.finish(&solved.report.outcome)?;
     Ok(solved)
+}
+
+/// [`lns::solve`] that also writes the OPB model of `instance`, without
+/// assumptions, to `opb`, and to `proof` a VeriPB proof that logs each
+/// solution the search reports and concludes the bounds they give, as the
+/// [module documentation](self) describes. The search itself is the one
+/// [`lns::solve`] runs.
+///
+/// # Errors
+///
+/// Returns [`ProofError::InexactCosts`] for `f64` costs, before writing
+/// anything, and [`ProofError::Io`] if writing fails. After an error, discard
+/// what the writers hold.
+pub fn solve_lns<C: ProofCost>(
+    instance: &Instance<C>,
+    config: lns::Config,
+    limits: Limits,
+    opb: impl Write,
+    proof: impl Write,
+) -> Result<lns::Solved<C>, ProofError> {
+    C::solve_lns(instance, config, limits, opb, proof)
+}
+
+fn solve_lns_with_proof(
+    instance: &Instance<i64>,
+    config: lns::Config,
+    limits: Limits,
+    opb: impl Write,
+    proof: impl Write,
+) -> Result<lns::Solved<i64>, ProofError> {
+    let encoding = Encoding::new(instance, &[]);
+    encoding.write(opb)?;
+    let log = ProofLog::start(&encoding, proof, exact::Strategy::Dfs)?;
+    let solved = lns::solve_observed(instance, config, limits, &mut LoggedSolutions(&log));
+    log.finish(&solved.report.outcome)?;
+    Ok(solved)
+}
+
+/// Logs each solution that an LNS solve reports.
+struct LoggedSolutions<'l, 'a, W: Write>(&'l ProofLog<'a, W>);
+
+impl<W: Write> exact::Observer<i64> for LoggedSolutions<'_, '_, W> {
+    fn on_solution(&mut self, cost: i64, assignment: &[usize]) -> ControlFlow<()> {
+        self.0.log_solution(assignment, cost);
+        ControlFlow::Continue(())
+    }
 }

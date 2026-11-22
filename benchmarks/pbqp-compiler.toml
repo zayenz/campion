@@ -60,8 +60,9 @@
 # pbqp.dfs_bab_wdeg, pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac, pbqp.hbfs_wdeg_edac,
 # pbqp.dfs_bab_wdeg_edac_luby and pbqp.dfs_bab_wdeg_edac_dee, and
 # pbqp-compiler-portfolio-1.toml, -2, -4 and -8 for pbqp.portfolio at 1, 2, 4 and
-# 8 threads, and pbqp-compiler-ls-descent.toml and pbqp-compiler-ls-tabu.toml for
-# pbqp.ls_descent and pbqp.ls_tabu, so keep the fourteen in step.
+# 8 threads, pbqp-compiler-ls-descent.toml and pbqp-compiler-ls-tabu.toml for
+# pbqp.ls_descent and pbqp.ls_tabu, and pbqp-compiler-lns.toml for pbqp.lns, so
+# keep the fifteen in step.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

@@ -85,6 +85,13 @@ maturity = "experimental"
 source = "Tabu search with TabuCol's move table, randomised tenure and aspiration: Galinier and Hao, Hybrid evolutionary algorithms for graph coloring, 1999; on the gain vectors of pbqp.ls_descent from pbqp.rn_llvm, with the tenure counting nodes that pay a cost in place of conflicting nodes and keeping the whole moved node tabu, written for Campion"
 
 [[algorithm]]
+id = "pbqp.lns"
+family = "pbqp"
+module = "campion_pbqp::lns"
+maturity = "experimental"
+source = "Unified decomposition-guided variable neighbourhood search (UDGVNS): Ouali, Allouche, de Givry, Loudni, Lebbah, Loukil and Boizumault, Variable neighborhood search for graphical model energy minimization, 2020, with the defaults of toulbar2 -vns (k_min 4, Add1/Jump growth, Mult2 discrepancy growth); clusters from the min-fill tree decomposition, nodes outside the neighbourhood fixed by assumptions and repairs by pbqp.dfs_bab_wdeg_edac under a discrepancy limit, started from pbqp.ls_descent, written for Campion"
+
+[[algorithm]]
 id = "graph.kruskal"
 family = "graph"
 module = "campion_graph::spanning"

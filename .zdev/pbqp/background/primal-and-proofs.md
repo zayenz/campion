@@ -653,6 +653,118 @@ has no restarts and stays near its start (cap131, CELAR7-SUB0), and each
 iteration scans every option of every paying node, O(Σ d), where descent
 looks at O(d) entries per node it takes from its worklist.
 
+## Measured LNS against tabu search and wdeg-edac (pbqp-074)
+
+`pbqp.lns` is UDGVNS (Ouali et al. 2020; toulbar2 `-vns`) with toulbar2's
+defaults. It starts from RN and one descent, and its clusters are the min-fill
+bags restricted to movable nodes. Each neighbourhood is repaired by
+`pbqp.dfs_bab_wdeg_edac`, with the incumbent as warm start, every other movable
+node fixed by an assumption, and a discrepancy limit. k grows by Add1 and then
+jumps to every movable node; the discrepancy limit grows by Mult2. The search
+stops when a repair of every movable node ends optimal or infeasible, since
+that repair cut no branch. `campion_pbqp::lns` documents the rules.
+
+Method: a throwaway snapshot commit of the pbqp-074 working tree (3a55247,
+over 4b51e51) in a detached worktree, built with the default release profile.
+It ran `benchmarks/pbqp-{gap,mid,compiler}-lns.toml`, the matching `-ls-tabu`
+manifests, and scratch copies of the LNS manifests with
+`solver = "pbqp.dfs_bab_wdeg_edac"`. The runs went one at a time, with the
+three solvers back to back on each track. Seed 0, 60 s limit, Apple M1 Max,
+wall time only. The figures come from `benchmarks/pbqp_primal.py`: the mean
+primal integral over the limit, and the mean time to best-known, where a run
+that never reaches it counts as 120 s. Every figure is **measured under
+load**. The one-minute load per segment (LNS, tabu, wdeg-edac):
+
+- gap: 56.0 → 37.1, 37.1 → 22.1 and 22.1 → 18.1;
+- mid: 18.1 → 15.5, 15.5 → 65.4 and 65.4 → 63.3;
+- compiler: 63.3 → 48.3, 48.3 → 29.5 and 29.5 → 48.0.
+
+The solution checker, run by a scratch program, accepted all 175 final
+solutions. Only uniform-32-2 has none: LNS ends Unknown there, and the other
+two prove it infeasible. Two runs of the gap manifest under a 20 000-node
+limit gave identical statuses, solutions, node counts and traces.
+
+| Track | Configuration | Primal integral | Time to best-known (s) | Best-known reached |
+|---|---|---:|---:|---:|
+| gap (8) | `pbqp.lns` | 0.0307 | 0.43 | 8/8 |
+| gap (8) | `pbqp.ls_tabu` | 4.067 | 30.04 | 6/8 |
+| gap (8) | `pbqp.dfs_bab_wdeg_edac` | 0.0136 | 0.05 | 8/8 |
+| mid (15 with a reference) | `pbqp.lns` | 0.0016 | 0.03 | 15/15 |
+| mid (15 with a reference) | `pbqp.ls_tabu` | 0.0589 | 11.61 | 14/15 |
+| mid (15 with a reference) | `pbqp.dfs_bab_wdeg_edac` | 0.0021 | 0.02 | 15/15 |
+| compiler (30) | `pbqp.lns` | 0.0842 | 0.11 | 30/30 |
+| compiler (30) | `pbqp.ls_tabu` | 0.157 | 4.07 | 29/30 |
+| compiler (30) | `pbqp.dfs_bab_wdeg_edac` | 0.0824 | 0.08 | 30/30 |
+
+- **Against tabu search.** LNS reaches the best-known on every instance with
+  a reference. Its final cost is lower than tabu's on five instances and
+  never higher:
+  - CELAR7-SUB0: 10310 against 20306;
+  - cap131: 7934385, the optimum, against 8344484;
+  - regalloc-30-1: −749 against −741;
+  - BZ2_compressBlock.2: 26 against 27;
+  - sqlite3GenerateConstraintChecks: 1009.064720 against 1019.232200.
+
+  LNS is ahead on every track's primal integral and time to best-known.
+  Tabu search reaches the best-known first on 5 instances, all small and by
+  at most 0.1 s.
+- **Against wdeg-edac.** The exact solver proves 8/8 gap, 15/16 mid and 25/30
+  compiler instances optimal. It reaches the best-known first on 6 gap, 6 mid
+  and 25 compiler instances, where LNS does on 2, 5 and 4. The primal
+  integrals are close:
+  - gap: wdeg-edac 0.0136, LNS 0.0307. Four fifths of LNS's figure comes from
+    cap131, which LNS needs 3.2 s to solve.
+  - compiler: wdeg-edac 0.0824, LNS 0.0842. Both figures come mostly from the
+    first second and a half on sqlite3VdbeExec.1, before any solution.
+  - mid: LNS 0.0016, wdeg-edac 0.0021.
+
+  The final costs agree everywhere except on sqlite3GenerateConstraintChecks.
+  There LNS ends at 1009.064720 and wdeg-edac at 1060.469030, the manifest's
+  best_bound.
+- **Stopping.** LNS ends early on all 8 gap and 16 mid instances and on 24
+  of the 30 compiler instances. On 13 of them it runs no repair: RN and
+  descent already prove the start optimal (cost 0) on 2 gap and 10 compiler
+  instances, and on uniform-32-2 (mid) the start proves the instance
+  infeasible and LNS returns Unknown at once. The other early stops come from an
+  exhausted repair of every movable node. Every early stop on an instance
+  with a reference ends at it; uniform-32-2 has none. The six compiler runs to the limit
+  are ecjpake_zkp_write, mpi_miller_rabin, convertToWithoutRowidTable,
+  sqlite3GenerateConstraintChecks, BZ2_compressBlock.2 and sqlite3VdbeExec.1.
+  LNS is the clear primal method of the two local ones. Against the exact
+  solver it gains only where exact search stalls, as on
+  sqlite3GenerateConstraintChecks.
+
+**Setup share.** `lns::Solved::setup` sums, over the repairs, the time from
+the start of each repair to the end of its root's propagation. That covers
+building the assumptions and the search graph and propagating the root, so
+it bounds the assumption setup from above. A scratch program on the snapshot
+ran `lns::solve` with seed 0 and a 10 s limit on every instance of the three
+tracks, read as i64 the way campion-bench reads it, and printed setup over
+elapsed time. Load was 48.0 → 59.2 (gap), 59.2 → 83.4 (mid) and 83.4 → 111.0
+(compiler), so these figures are **measured under load** too.
+
+| Track | Instances with repairs | Repairs | Setup / elapsed, pooled | Median share | Range |
+|---|---:|---:|---:|---:|---:|
+| gap | 6 of 8 | 1757 | 3.33 / 13.77 s = 0.24 | 0.71 | 0.02–0.85 |
+| mid | 15 of 16 | 3111 | 0.44 / 19.69 s = 0.02 | 0.52 | 0.003–0.79 |
+| compiler | 20 of 30 | 1663 | 22.42 / 61.03 s = 0.37 | 0.62 | 0.002–0.86 |
+
+Each repair builds the search graph of the whole instance and propagates its
+root, so it pays a set-up cost that grows with the instance and not with the
+neighbourhood. That cost dominates when the repairs are small:
+
+- 0.85 on cap131;
+- 0.86 on generateSortTail.1;
+- 0.77 on sqlite3GenerateConstraintChecks, with 102 repairs in 10 s;
+- 0.75 on BZ2_compressBlock.2;
+- 0.57 on sqlite3VdbeExec.1.
+
+Where repairs search long, the share is negligible: 0.002 on
+ecjpake_zkp_write (2.4 million nodes) and 0.003 on regalloc-30-2.
+*Inference:* reusing one search graph across repairs and changing only the
+assumptions would speed up the large compiler instances most. At a share of
+0.75, it could at most quadruple the repair rate.
+
 ## Min-fill widths of the gap and compiler manifests (pbqp-070)
 
 `campion_pbqp::tree_decomposition::min_fill` gives campion-graph's min-fill

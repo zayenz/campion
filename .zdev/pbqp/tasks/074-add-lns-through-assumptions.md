@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-074"
 key = "lns"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -28,12 +28,20 @@ D10 in `brief.md` gives the basic plan, and [primal-and-proofs.md](../background
 
 ## Done when
 
-- [ ] `pbqp.lns` runs from the RN or descent solution, and its documentation states the neighbourhoods, the growth of k and of the discrepancy limit, and the solution-only result contract.
-- [ ] Every reported solution passes the checker, and repeated seeded runs under a node budget give identical results.
-- [ ] A focused test on a small instance where the neighbourhood grows to the whole graph and the repair search exhausts it shows the status stays `Feasible`, and that in proof mode the proof concludes bounds, not optimality, and VeriPB accepts it; an infeasible instance gives `Unknown`.
-- [ ] Manifests run it on the gap, mid-sized and compiler manifests, and the task result reports primal integral and time to best-known against `pbqp.ls_tabu` and `pbqp.dfs_bab_wdeg_edac`, and the share of time spent setting up assumptions.
+- [x] `pbqp.lns` runs from the RN or descent solution, and its documentation states the neighbourhoods, the growth of k and of the discrepancy limit, and the solution-only result contract.
+- [x] Every reported solution passes the checker, and repeated seeded runs under a node budget give identical results.
+- [x] A focused test on a small instance where the neighbourhood grows to the whole graph and the repair search exhausts it shows the status stays `Feasible`, and that in proof mode the proof concludes bounds, not optimality, and VeriPB accepts it; an infeasible instance gives `Unknown`.
+- [x] Manifests run it on the gap, mid-sized and compiler manifests, and the task result reports primal integral and time to best-known against `pbqp.ls_tabu` and `pbqp.dfs_bab_wdeg_edac`, and the share of time spent setting up assumptions.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Added pbqp.lns, UDGVNS-style LNS through D7 assumptions with toulbar2's k and discrepancy-limit growth, solution-only results and a proof mode that logs solutions and concludes bounds. Measured under load it beats pbqp.ls_tabu on every track and is close to pbqp.dfs_bab_wdeg_edac, improving only sqlite3GenerateConstraintChecks; setup share pooled 0.24/0.02/0.37.
+
+Validation:
+
+- just check and just veripb passed; LNS tests (8), local_search tests, clippy with and without features, registry test pass; checker accepted 175 final solutions; node-limited reruns identical; codex re-verifier PASS after a D18 tie fix; zdev check ok; git diff --check clean.
