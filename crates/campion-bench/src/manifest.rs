@@ -223,6 +223,10 @@ pub enum Source {
     /// The output of [`generators::generate`](campion_machine_scheduling::generators::generate) on
     /// identical machines, without release dates, due dates, weights or precedences.
     IdenticalMachines(machine::GeneratedIdenticalMachines),
+    /// The output of [`generators::generate`](campion_machine_scheduling::generators::generate) on
+    /// unrelated machines, minimising the total completion without release dates, due dates,
+    /// weights or precedences.
+    UnrelatedMachines(machine::GeneratedUnrelatedMachines),
     /// The output of [`UniformTwoSided::generate`](campion_stable_matching::generators::UniformTwoSided::generate).
     UniformTwoSided(stable_matching::GeneratedUniformTwoSided),
     /// The output of

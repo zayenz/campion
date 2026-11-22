@@ -78,11 +78,17 @@
 //!   4/3 − 1/(3m) of the optimum;
 //! - [`spt`], the shortest processing time rule for P‖ΣCj.
 //!
+//! [`assignment`] solves R‖ΣCj on any machine environment by reducing it to an
+//! assignment, and returns an
+//! [`AssignmentSchedule`](assignment::AssignmentSchedule) whose potentials prove
+//! it optimal, or an [`AssignmentError`](assignment::AssignmentError).
+//!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native machine-scheduling format. The `generators` feature
 //! adds the `generators` module of seeded instance generators, and the
 //! `runner` feature adds the `runner` module of `campion-runner` adapters.
 
+pub mod assignment;
 pub mod brute_force;
 mod builder;
 mod check;

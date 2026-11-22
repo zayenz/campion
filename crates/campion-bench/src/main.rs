@@ -34,7 +34,9 @@ use campion_graph::runner::{
     HopcroftKarp, Kruskal, MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner,
     Tarjan, WangCheng, WeightedBlossom,
 };
-use campion_machine_scheduling::runner::{Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt};
+use campion_machine_scheduling::runner::{
+    Assignment, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt,
+};
 use campion_network::runner::{Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration};
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
@@ -194,6 +196,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "machine.list" => run_fixed(List, &manifest, &cache, out),
         "machine.lpt" => run_fixed(Lpt, &manifest, &cache, out),
         "machine.spt" => run_fixed(Spt, &manifest, &cache, out),
+        "machine.assignment" => run_fixed(Assignment, &manifest, &cache, out),
         "stable.gale_shapley" => run_fixed(GaleShapley, &manifest, &cache, out),
         "stable.roommates" => run_fixed(Irving, &manifest, &cache, out),
         "stable.optimal" => run_fixed(Optimal::default(), &manifest, &cache, out),

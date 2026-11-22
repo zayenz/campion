@@ -1,0 +1,10 @@
+# Three jobs on two unrelated machines, minimising the total completion. The
+# assignment runs job 0 on machine 0 and jobs 1 and 2 on machine 1, so they
+# complete at 1, 1 and 4 for a total of 6.
+machine-scheduling 3 0 0 0
+machines unrelated 2
+objective sum-wc
+preemption no
+job 0 0 1 1 4
+job 1 0 1 2 1
+job 2 0 1 3 3

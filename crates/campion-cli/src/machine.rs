@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_machine_scheduling::runner::{
-    BruteForce, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt,
+    Assignment, BruteForce, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith, Spt,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -31,6 +31,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             MachineAlgorithm::List => solve(&List, &args.instance, args.json),
             MachineAlgorithm::Lpt => solve(&Lpt, &args.instance, args.json),
             MachineAlgorithm::Spt => solve(&Spt, &args.instance, args.json),
+            MachineAlgorithm::Assignment => solve(&Assignment, &args.instance, args.json),
             MachineAlgorithm::BruteForce => solve(&BruteForce, &args.instance, args.json),
         },
     }
@@ -47,7 +48,8 @@ pub(crate) struct MachineSolveArgs {
     /// have more than 2^26 cells. McNaughton's rule solves P|pmtn|Cmax, printing each piece
     /// as job:start-end@machine, and SPT solves P||sum Cj. List scheduling and LPT
     /// approximate P||Cmax within 2 - 1/m and 4/3 - 1/(3m) and report a feasible schedule
-    /// with a lower bound.
+    /// with a lower bound. The assignment reduction solves R||sum Cj, recording its
+    /// potentials as the witness, and refuses a cost matrix of more than 2^24 cells.
     /// Brute force tries every job order and machine assignment of a non-preemptive
     /// instance of any class, so it takes small instances only
     #[arg(long, value_enum)]
@@ -69,5 +71,6 @@ enum MachineAlgorithm {
     List,
     Lpt,
     Spt,
+    Assignment,
     BruteForce,
 }

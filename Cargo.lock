@@ -272,6 +272,7 @@ name = "campion-machine-scheduling"
 version = "0.0.0"
 dependencies = [
  "campion-core",
+ "campion-graph",
  "campion-machine-scheduling",
  "campion-random",
  "campion-runner",

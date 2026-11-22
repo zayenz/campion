@@ -1,0 +1,53 @@
+# Generated instances of R||sum Cj for the assignment reduction.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_machine_scheduling::generators::generate the instances: jobs on unrelated
+# machines with one processing time per machine from 0 to max_processing_time, without
+# release dates, due dates, weights or precedences.
+# Every weight is 1, so the weighted completion sum-wc is the total completion.
+#
+# The recorded cost is the total completion, the certificate each job's placement and the
+# witness the assignment's potentials. The assignment is exact, so each optimum is the
+# solver's own result, which the manifest test confirms with the instance's checker and the
+# potentials, and with the brute-force oracle on small instances in the crate's tests.
+#
+# Each sha256 pins generate and the output of the native machine-scheduling writer. A
+# change to either must update this file in the same commit, and earlier results are then
+# not comparable. The recorded run belongs to the task that promotes machine scheduling.
+
+solver = "machine.assignment"
+time_limit_seconds = 60
+
+[[instance]]
+name = "unrelated-sum-c-50-2-1.machine"
+sha256 = "34235894383d58b4542ac00700bce3b67c16c14f040830a866802a2e349ccc3a"
+known = { optimum = "12509" }
+
+[instance.source.unrelated_machines]
+seed = 1
+jobs = 50
+machines = 2
+max_processing_time = 100
+
+[[instance]]
+name = "unrelated-sum-c-100-4-1.machine"
+sha256 = "9b282745940c22494b493e0801bb8a7c118119ad489f482a41d9f3c6273ec6be"
+known = { optimum = "14279" }
+
+[instance.source.unrelated_machines]
+seed = 1
+jobs = 100
+machines = 4
+max_processing_time = 100
+
+[[instance]]
+name = "unrelated-sum-c-200-8-1.machine"
+sha256 = "88d994345af5136693e9dd33904aaa1b5d62ab9afe90e082c452b6d1cc9dfd8e"
+known = { optimum = "16378" }
+
+[instance.source.unrelated_machines]
+seed = 1
+jobs = 200
+machines = 8
+max_processing_time = 100

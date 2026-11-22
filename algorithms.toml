@@ -533,6 +533,13 @@ maturity = "experimental"
 source = "Conway, Maxwell and Miller, Theory of Scheduling, Addison-Wesley, 1967: the shortest processing time rule for P||sum Cj"
 
 [[algorithm]]
+id = "machine.assignment"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::assignment"
+maturity = "experimental"
+source = "Brucker, Scheduling Algorithms, Springer: R||sum Cj as an assignment of jobs to positions, solved by campion_graph::assignment::dense_minimum_assignment"
+
+[[algorithm]]
 id = "project.cpm"
 family = "project-scheduling"
 module = "campion_project_scheduling::cpm"

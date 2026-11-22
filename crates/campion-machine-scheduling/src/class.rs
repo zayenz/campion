@@ -21,6 +21,8 @@ pub enum ClassError {
     /// The instance does not allow preemption, which the rule's schedule
     /// needs.
     NonPreemptive,
+    /// The instance allows preemption, which the rule does not.
+    Preemption,
     /// Some jobs have different weights.
     UnequalWeights,
     /// The rule minimises `required`, not the instance's objective `found`.
@@ -35,6 +37,7 @@ impl Display for ClassError {
             Self::ReleaseDates => write!(formatter, "the rule does not allow release dates"),
             Self::Precedences => write!(formatter, "the rule does not allow precedences"),
             Self::NonPreemptive => write!(formatter, "the rule needs preemption"),
+            Self::Preemption => write!(formatter, "the rule does not allow preemption"),
             Self::UnequalWeights => write!(formatter, "the rule needs equal weights"),
             Self::Objective { required, found } => {
                 write!(formatter, "the rule minimises {required:?}, not {found:?}")
@@ -75,6 +78,20 @@ pub(crate) fn refuse_outside_identical_class(instance: &Instance, objective: Obj
         return Err(ClassError::ReleaseDates);
     }
     refuse_precedences(instance)?;
+    refuse_other_objective(instance, objective)
+}
+
+/// Refuses an instance with release dates, precedences or preemption, or
+/// that does not minimise `objective`. Every machine environment counts as
+/// unrelated machines.
+pub(crate) fn refuse_outside_unrelated_class(instance: &Instance, objective: Objective) -> Result<(), ClassError> {
+    if instance.has_release_dates() {
+        return Err(ClassError::ReleaseDates);
+    }
+    refuse_precedences(instance)?;
+    if instance.allows_preemption() {
+        return Err(ClassError::Preemption);
+    }
     refuse_other_objective(instance, objective)
 }
 

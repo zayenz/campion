@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_machine_scheduling::brute_force::BruteForceError;
-use campion_machine_scheduling::runner::{BruteForce, Edd, List, McNaughton, Placement, Smith, Spt, Stretch};
+use campion_machine_scheduling::runner::{
+    Assignment, BruteForce, Edd, List, McNaughton, Placement, Smith, Spt, Stretch,
+};
 use campion_machine_scheduling::{ClassError, Objective};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -168,4 +170,18 @@ fn spt_records_the_optimum_and_the_placements() {
         Placement { machine: 1, start: 0 },
     ];
     assert_eq!(record.solution.unwrap().certificate, certificate);
+}
+
+#[test]
+fn assignment_records_the_optimum_and_the_potentials_as_the_witness() {
+    let record = run(&Assignment, &fixture("unrelated-completion.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.assignment");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.bound, Some(CostValue::Integer(6)));
+    let witness = record.witness.unwrap();
+    // The potentials sum to the optimum, which the free slots do not change.
+    let total: i64 = witness.jobs.iter().chain(&witness.slots).sum();
+    assert_eq!(total, 6);
+    assert_eq!(witness.slots.len(), 6);
 }

@@ -137,6 +137,46 @@ impl GeneratedIdenticalMachines {
     }
 }
 
+/// The seed and parameters of an R||sum Cj instance from [`machine_generators::generate`],
+/// without release dates, due dates, weights or precedences.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedUnrelatedMachines {
+    seed: u64,
+    jobs: usize,
+    machines: usize,
+    max_processing_time: u32,
+}
+
+impl GeneratedUnrelatedMachines {
+    /// Generates the instance and returns its native file, or the reason the parameters
+    /// give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let instance = self.instance()?;
+        let mut file = Vec::new();
+        machine::write(&instance, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn instance(&self) -> Result<MachineInstance, String> {
+        let parameters = MachineParameters {
+            jobs: self.jobs,
+            environment: Environment::Unrelated {
+                machines: self.machines,
+            },
+            objective: MachineObjective::WeightedCompletion,
+            max_processing_time: self.max_processing_time,
+            max_release_date: None,
+            max_due_date: None,
+            max_weight: None,
+            max_steps: None,
+            precedence_percent: 0,
+            preemptive: false,
+        };
+        machine_generators::generate(&parameters, self.seed).map_err(|error| error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
@@ -146,11 +186,13 @@ mod tests {
     use std::process;
 
     use campion_core::{Solution, SolutionChecker};
+    use campion_graph::assignment::DenseInstance;
     use campion_machine_scheduling::runner::{
-        Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Placement, Smith, Spt, Stretch,
+        Assignment, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Placement, Smith, Spt, Stretch,
     };
     use campion_machine_scheduling::{
-        Piece, Schedule, Sequence, edd, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt,
+        Piece, Schedule, Sequence, assignment, edd, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith,
+        spt,
     };
     use campion_runner::{Adapter, CostValue, run};
 
@@ -217,6 +259,51 @@ mod tests {
             (result.schedule, result.value)
         };
         assert_identical_manifest_checks("machine-spt", Spt, solve, placements);
+    }
+
+    /// Runs the assignment on each entry of its manifest, solves each instance again,
+    /// checks the schedule and its potentials and compares them with the run record.
+    #[test]
+    fn the_assignment_manifest_holds_checked_results() {
+        let name = "machine-assignment";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Assignment.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Assignment, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let Source::UnrelatedMachines(generator) = &entry.source else {
+                panic!("{} is not generated on unrelated machines", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let result = assignment::solve(&instance).unwrap();
+            let checked = Solution::new(result.schedule.clone(), result.value).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
+            let costs = assignment::slot_costs(&instance).unwrap();
+            let jobs = u32::try_from(instance.job_count()).unwrap();
+            let matrix = DenseInstance::new(jobs, assignment::slot_count(&instance), &costs).unwrap();
+            let certificate = &result.certificate;
+            let proof = matrix.check_potentials(
+                &certificate.columns,
+                &certificate.row_potentials,
+                &certificate.column_potentials,
+            );
+            assert_eq!(proof, Ok(()), "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            assert_eq!(solution.cost, CostValue::Integer(result.value), "{}", entry.name);
+            assert_eq!(solution.certificate, placements(&result.schedule), "{}", entry.name);
+            let witness = record.witness.unwrap();
+            assert_eq!(witness.jobs, certificate.row_potentials, "{}", entry.name);
+            assert_eq!(witness.slots, certificate.column_potentials, "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
     }
 
     /// Runs `adapter` on each entry of the identical-machines manifest `name`, solves

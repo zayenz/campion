@@ -72,6 +72,7 @@ impl Cache {
             Source::MaximumLags(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::SingleMachine(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::IdenticalMachines(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::UnrelatedMachines(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::UniformTwoSided(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::UniformRoommates(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::GaussianMixture(generator) => materialise(generator.generate(), &entry.name, &part)?,

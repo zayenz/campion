@@ -163,3 +163,21 @@ fn spt_prints_the_total_completion_and_the_placements() {
         "status: Optimal\ncost: 7\nassignment: 1@0 0@0 0@1\n"
     );
 }
+
+#[test]
+fn assignment_prints_the_total_completion_and_records_the_potentials() {
+    let fixture = fixture("unrelated-completion.machine");
+    let output = solve(&fixture, "assignment", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 6\nassignment: 0@0 0@1 1@1\n"
+    );
+
+    let output = solve(&fixture, "assignment", &["--json"]);
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "machine.assignment");
+    assert_eq!(record["witness"]["jobs"].as_array().unwrap().len(), 3);
+    assert_eq!(record["witness"]["slots"].as_array().unwrap().len(), 6);
+}

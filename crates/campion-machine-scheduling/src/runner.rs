@@ -36,6 +36,12 @@
 //!
 //! [`McNaughton`] preempts, so its certificate is one [`Stretch`] per piece,
 //! ordered by job, then start, in place of the placements.
+//!
+//! [`Assignment`] also ignores [`Limits`] and visits no nodes. It proves its
+//! schedule optimal with [`SlotPotentials`] as the run record's witness. An
+//! instance outside its class, or too large or with costs too large for its
+//! assignment, is an [`AssignmentError`](assignment::AssignmentError), which
+//! the runner reports as a failed solve.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -47,8 +53,8 @@ use serde::Serialize;
 
 use crate::formats::machine;
 use crate::{
-    Approximation, ClassError, Instance, Schedule, Sequence, brute_force, edd, lawler, lawler_moore, list, lpt,
-    mcnaughton, moore_hodgson, smith, spt,
+    Approximation, ClassError, Instance, Schedule, Sequence, assignment, brute_force, edd, lawler, lawler_moore, list,
+    lpt, mcnaughton, moore_hodgson, smith, spt,
 };
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -64,6 +70,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "machine.list",
     "machine.lpt",
     "machine.spt",
+    "machine.assignment",
 ];
 
 /// Runs [`brute_force::solve`] on native machine-scheduling files.
@@ -385,6 +392,58 @@ impl Adapter for Spt {
     }
 }
 
+/// Runs [`assignment::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Assignment;
+
+impl Adapter for Assignment {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Placement>;
+    type Witness = SlotPotentials;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.assignment")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(
+        &self,
+        instance: &Instance,
+        _limits: Limits,
+    ) -> Result<Report<i64, Vec<Placement>, SlotPotentials>, FamilyError> {
+        Ok(timed_report(assignment::solve, instance, |result| Outcome::Optimal {
+            solution: Solution::new(placements(&result.schedule), result.value).expect("the cost is finite"),
+            witness: SlotPotentials {
+                jobs: result.certificate.row_potentials,
+                slots: result.certificate.column_potentials,
+            },
+        })?)
+    }
+}
+
+/// The potentials of [`Assignment`]'s job-to-slot assignment, in a run record,
+/// which prove it optimal. The slots are numbered as
+/// [`assignment::slot_costs`] numbers them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SlotPotentials {
+    /// One potential per job, in job order.
+    pub jobs: Vec<i64>,
+    /// One potential per slot.
+    pub slots: Vec<i64>,
+}
+
 /// Where and when a job of a non-preemptive schedule runs, in a run record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Placement {
@@ -453,11 +512,11 @@ fn approximate_report(
 
 /// Runs `rule`, times it, and turns its result into an outcome with
 /// `outcome`.
-fn timed_report<T, A, E>(
+fn timed_report<T, A, W, E>(
     rule: fn(&Instance) -> Result<T, E>,
     instance: &Instance,
-    outcome: impl FnOnce(T) -> Outcome<i64, A>,
-) -> Result<Report<i64, A>, E> {
+    outcome: impl FnOnce(T) -> Outcome<i64, A, W>,
+) -> Result<Report<i64, A, W>, E> {
     let start = Instant::now();
     let result = rule(instance)?;
     Ok(Report {
