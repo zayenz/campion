@@ -43,6 +43,10 @@ dev = [
     "ruff==0.17.3",
     "ty==0.0.97",
 ]
+stable-matching = [
+    "gecode-iris>=0.1.0",
+    "matching>=1.4.3",
+]
 toulbar2 = [
     "pytoulbar2>=1.4.0.1",
 ]

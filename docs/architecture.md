@@ -283,8 +283,13 @@ One changelog has a section per family.
   solvers with NetworkX and OR-tools, on the instances of their manifests, through the optional `crosscheck` dependency group. `just crosscheck-toulbar2`
   compares the exact PBQP solver with toulbar2 on generated and public
   instances, through the optional `toulbar2` dependency group, and prints the
-  solve times of both. `just veripb` installs the pinned VeriPB into
-  `target/tools` and checks the OPB encodings of the PBQP fixtures and
+  solve times of both. `just crosscheck-stable-matching` compares Gale-Shapley
+  and stable roommates with the Python `matching` package on the instances of
+  their manifests, through the optional `stable-matching` dependency group, and
+  fails on an instance that `matching` cannot take. The roommates instances with
+  incomplete lists, which it cannot take, have a manifest of their own.
+  `just veripb` installs the pinned VeriPB into `target/tools` and checks the
+  OPB encodings of the PBQP fixtures and
   campion-proof's hand-written proofs with it. `just proof-check` solves a
   manifest's PBQP instances with the six proof-logging solvers, by default
   `benchmarks/pbqp-proof.toml`, with and without proof mode, and reports the

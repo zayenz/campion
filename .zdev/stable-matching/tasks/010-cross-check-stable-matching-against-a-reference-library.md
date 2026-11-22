@@ -3,7 +3,7 @@ schema_version = 1
 id = "stable-matching-010"
 key = "tier2-crosscheck"
 area = "stable-matching"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -23,12 +23,22 @@ This is Tier 2 in `docs/architecture.md`, and the brief's "Testing" names matchi
 
 ## Done when
 
-- [ ] A `just` recipe runs the comparison and fails on any mismatch, and a passing run is reported in the task result.
-- [ ] It covers every instance of `benchmarks/stable-matching-gale-shapley.toml` and `benchmarks/stable-matching-roommates.toml`. The roommates instances with incomplete lists move from that manifest into a separate manifest, such as `benchmarks/stable-matching-roommates-incomplete.toml`, which the bench still runs and the cross-check does not cover.
-- [ ] An entry the reference cannot take, such as a roommates instance with incomplete lists for a reference that needs complete ones, makes the recipe fail with a message naming it.
-- [ ] Ordinary `just check` does not need the reference library.
+- [x] A `just` recipe runs the comparison and fails on any mismatch, and a passing run is reported in the task result.
+- [x] It covers every instance of `benchmarks/stable-matching-gale-shapley.toml` and `benchmarks/stable-matching-roommates.toml`. The roommates instances with incomplete lists move from that manifest into a separate manifest, such as `benchmarks/stable-matching-roommates-incomplete.toml`, which the bench still runs and the cross-check does not cover.
+- [x] An entry the reference cannot take, such as a roommates instance with incomplete lists for a reference that needs complete ones, makes the recipe fail with a message naming it.
+- [x] Ordinary `just check` does not need the reference library.
 
 ## Validation
 
 - Run the new `just` recipe.
 - Run `just check`.
+
+## Result
+
+just crosscheck-stable-matching compares Gale-Shapley and Stable Roommates with the matching library (resident-optimal HospitalResident, StableRoommates) on every instance it supports and fails on any mismatch or unsupported instance; the incomplete-list roommates instances move to their own manifest
+
+Validation:
+
+- just crosscheck-stable-matching passed with 0 failures on all four instances
+- just check passed
+- ruff format, ruff check and ty check passed on the new script; git diff --check clean

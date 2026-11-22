@@ -127,8 +127,19 @@ mod tests {
     }
 
     #[test]
-    fn the_roommates_manifest_holds_checked_results() {
-        let name = "stable-matching-roommates";
+    fn the_roommates_manifests_hold_checked_results() {
+        // The instance with complete lists is too large for the oracle, so only the
+        // incomplete-lists manifest reaches it.
+        let mut oracle_checks = 0;
+        for name in ["stable-matching-roommates", "stable-matching-roommates-incomplete"] {
+            oracle_checks += check_roommates_manifest(name);
+        }
+        assert!(oracle_checks > 0);
+    }
+
+    /// Solves every instance of the named roommates manifest again, checks it, and
+    /// returns how many instances the oracle also checked.
+    fn check_roommates_manifest(name: &str) -> usize {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
         assert_eq!(manifest.solver, Irving.solver().id);
@@ -163,8 +174,8 @@ mod tests {
                 Err(TooManyCandidates) => {}
             }
         }
-        assert!(oracle_checks > 0);
         fs::remove_dir_all(directory).unwrap();
+        oracle_checks
     }
 
     #[test]

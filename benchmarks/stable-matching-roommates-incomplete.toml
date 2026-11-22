@@ -1,0 +1,48 @@
+# Generated roommates instances with incomplete lists for the stable matching by Irving's
+# algorithm.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_stable_matching::generators::UniformRoommates the instances: each pair of agents
+# accept each other with a chance of acceptance_percent in a hundred, and every agent ranks
+# the agents it accepts in a uniformly random order. The entries hold a small instance and
+# 5,000 agents with sparse lists. They are apart from stable-matching-roommates.toml because
+# the reference library of `just crosscheck-stable-matching` needs complete lists.
+#
+# An instance without a stable matching is infeasible, which the known optimum counts as a
+# contradiction, so each seed is the first from 1 whose instance has a stable matching.
+#
+# The recorded cost is the number of matched agents. Every stable matching of a roommates
+# instance matches the same agents, so these optima do not depend on the solver. The first
+# comes from the oracle, campion_stable_matching::brute_force. The second is too large for
+# it, so it is the solver's own result accepted by the stability checker. It catches
+# regressions, and the manifest test checks each result again.
+#
+# Each sha256 pins UniformRoommates and the output of the stable matching writer. A change
+# to either must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# The recorded run belongs to the task that promotes the stable matching algorithms.
+
+solver = "stable.roommates"
+time_limit_seconds = 60
+
+[[instance]]
+name = "roommates-8-1.stable"
+sha256 = "9ffd5fde1ae6f137ddc75a1007b6414a567ec33bfd79b968a0dda463e9c018d2"
+known = { optimum = "8" }
+
+[instance.source.uniform_roommates]
+seed = 1
+agents = 8
+acceptance_percent = 70
+
+[[instance]]
+name = "roommates-5000-1.stable"
+sha256 = "52b861d000f4be154119d672ac0eb56b0c859b37701d7e36e4d5312f1e6756d2"
+known = { optimum = "4998" }
+
+[instance.source.uniform_roommates]
+seed = 1
+agents = 5000
+acceptance_percent = 1

@@ -49,6 +49,11 @@ crosscheck:
     cargo build --release --locked -p campion-cli -p campion-bench
     uv run --locked --isolated --only-group crosscheck python benchmarks/crosscheck.py target/release/campion target/release/campion-bench
 
+# Compare Gale-Shapley and stable roommates with the Python matching package on their manifests' instances.
+crosscheck-stable-matching:
+    cargo build --release --locked -p campion-cli -p campion-bench
+    uv run --locked --isolated --only-group stable-matching python benchmarks/stable_matching_crosscheck.py target/release/campion target/release/campion-bench
+
 # Compare the exact PBQP solver with toulbar2 on the manifests' instances, by default the dfs-bab and public ones.
 crosscheck-toulbar2 *manifests="benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-public.toml":
     cargo build --release --locked -p campion-cli -p campion-bench

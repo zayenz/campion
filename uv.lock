@@ -48,6 +48,10 @@ dev = [
     { name = "ruff" },
     { name = "ty" },
 ]
+stable-matching = [
+    { name = "gecode-iris" },
+    { name = "matching" },
+]
 toulbar2 = [
     { name = "pytoulbar2" },
 ]
@@ -70,6 +74,10 @@ dev = [
     { name = "pytest", specifier = "==9.2.0" },
     { name = "ruff", specifier = "==0.17.3" },
     { name = "ty", specifier = "==0.0.97" },
+]
+stable-matching = [
+    { name = "gecode-iris", specifier = ">=0.1.0" },
+    { name = "matching", specifier = ">=1.4.3" },
 ]
 toulbar2 = [{ name = "pytoulbar2", specifier = ">=1.4.0.1" }]
 
@@ -157,6 +165,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/01/e1/2069291243c926a2ff1cd706c7f3eeb9b62144bf60f77c9fb9ff2fb26bd3/iniconfig-2.3.1.tar.gz", hash = "sha256:67f4b9c50da0dedf52af349e7749a80a9057a5031199791b906c3bb3ae878960", size = 21209, upload-time = "2026-10-06T22:48:38.076Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl", hash = "sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7", size = 7552, upload-time = "2026-10-06T22:48:36.959Z" },
+]
+
+[[package]]
+name = "matching"
+version = "1.4.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a3/d2/0c0802609e9f3fd7029ece2a1fc7145be669c6713f3be1da353ac4cdb8ce/matching-1.4.3.tar.gz", hash = "sha256:130d9e88661f623dc39e84675facee2ce2b192420a2f8c4f274a38393837a5de", size = 25144, upload-time = "2023-10-04T14:30:50.198Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b8/07/a405824cf7392682d949bd482695dbff004dfa259b9be0e32780ffb88941/matching-1.4.3-py3-none-any.whl", hash = "sha256:0ce02354174aff8e0dc6fdc155a0f25e113107b7dbf983e51a8288e1726efdd1", size = 30065, upload-time = "2023-10-04T14:30:48.015Z" },
 ]
 
 [[package]]
