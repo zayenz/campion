@@ -95,3 +95,4 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Diameter by iFUB](network-diameter.md)
 - [PageRank by power iteration](network-pagerank.md)
 - [Eigenvector centrality by power iteration on A + I](network-eigenvector.md)
+- [Katz centrality by fixed-point iteration](network-katz.md)

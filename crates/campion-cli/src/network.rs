@@ -6,7 +6,8 @@ use std::process::ExitCode;
 use campion_graph::NodeId;
 use campion_network::pagerank::Dangling;
 use campion_network::runner::{
-    EigenvectorCertificate, Ifub, PageRankCertificate, PowerIteration, ShiftedPowerIteration,
+    EigenvectorCertificate, Ifub, KatzCertificate, KatzIteration, PageRankCertificate, PowerIteration,
+    ShiftedPowerIteration,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -32,6 +33,13 @@ pub(crate) enum Command {
     /// self-loops and parallel edges included
     #[command(after_help = EXIT_CODES)]
     Eigenvector(GraphFileArgs),
+    /// Find each node's unnormalised Katz centrality x = αAᵀx + β1 by fixed-point
+    /// iteration, with its residual, and the error bound it gives when alpha times the
+    /// largest in-degree is below 1. The cost is the iteration count. An alpha at which the
+    /// iteration does not converge is an error. Every link counts, self-loops and parallel
+    /// edges included
+    #[command(after_help = EXIT_CODES)]
+    Katz(KatzArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -50,6 +58,13 @@ pub(crate) fn run(command: Command) -> ExitCode {
             solve(&adapter, &args.instance, args.json)
         }
         Command::Eigenvector(args) => solve(&ShiftedPowerIteration, &args.instance, args.json),
+        Command::Katz(args) => {
+            let adapter = KatzIteration {
+                alpha: args.alpha,
+                beta: args.beta,
+            };
+            solve(&adapter, &args.instance, args.json)
+        }
     }
 }
 
@@ -81,6 +96,26 @@ pub(crate) struct PageRankArgs {
     json: bool,
 }
 
+#[derive(Args)]
+pub(crate) struct KatzArgs {
+    /// The graph file, read as for `campion network pagerank`: a DIMACS `p sp` file is a
+    /// digraph, and any other file a graph, whose edges link both ways. Its weights are
+    /// ignored
+    instance: PathBuf,
+
+    /// The attenuation per link, finite and non-negative
+    #[arg(long, default_value_t = KatzIteration::default().alpha, allow_negative_numbers = true)]
+    alpha: f64,
+
+    /// The base score of every node, finite
+    #[arg(long, default_value_t = KatzIteration::default().beta, allow_negative_numbers = true)]
+    beta: f64,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum DanglingPolicy {
     Personalisation,
@@ -106,6 +141,21 @@ impl Certificate for EigenvectorCertificate {
             "scores: {}\neigenvalue: {}\nresidual: {:e}",
             spaced(&self.scores),
             self.eigenvalue,
+            self.residual
+        )
+    }
+}
+
+/// The centrality on one `scores` line, then its residual and the error bound, or `none`
+/// when alpha times the largest in-degree is at least 1.
+impl Certificate for KatzCertificate {
+    fn summary(&self) -> String {
+        let error_bound = self
+            .error_bound
+            .map_or_else(|| "none".to_owned(), |bound| format!("{bound:e}"));
+        format!(
+            "scores: {}\nresidual: {:e}\nerror bound: {error_bound}",
+            spaced(&self.scores),
             self.residual
         )
     }

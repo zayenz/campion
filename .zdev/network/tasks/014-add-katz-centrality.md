@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-014"
 key = "katz"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,15 +21,26 @@ Read "Float checks" in the [brief](../brief.md). Reuse the iteration and residua
 
 ## Done when
 
-- [ ] On small generated graphs and digraphs, including self-loops and parallel edges, the vector agrees with the dense linear solve within a stated tolerance, and the residual matches a recomputation.
-- [ ] A negative or non-finite α gives the typed error, a non-converging α (for example above 1/λmax) gives the non-convergence error, and the checker rejects a perturbed vector.
-- [ ] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion network katz` works on a file, with `--alpha` and `--beta`. An adapter, `benchmarks/network-katz.toml` and `docs/algorithms/network-katz.md` exist.
-- [ ] `just crosscheck` compares the vector with NetworkX's `katz_centrality(..., normalized=False)` within a stated tolerance, with no mismatch.
+- [x] On small generated graphs and digraphs, including self-loops and parallel edges, the vector agrees with the dense linear solve within a stated tolerance, and the residual matches a recomputation.
+- [x] A negative or non-finite α gives the typed error, a non-converging α (for example above 1/λmax) gives the non-convergence error, and the checker rejects a perturbed vector.
+- [x] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion network katz` works on a file, with `--alpha` and `--beta`. An adapter, `benchmarks/network-katz.toml` and `docs/algorithms/network-katz.md` exist.
+- [x] `just crosscheck` compares the vector with NetworkX's `katz_centrality(..., normalized=False)` within a stated tolerance, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/network-katz.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-network`.
 - Run `just crosscheck`.
+
+## Result
+
+Add Katz centrality: a fixed-point iteration x = alpha A^T x + beta 1 over the PageRank in-arc index with typed option errors, an affine residual and an error bound when alpha times the largest in-degree is below one, a checker that recomputes the residual, a dense-solve oracle, the runner adapter, campion network katz, a benchmark manifest, a NetworkX cross-check, an algorithm page and an experimental algorithms.toml entry.
+
+Validation:
+
+- just rust passed
+- just bench benchmarks/network-katz.toml passed: 4 instances optimal with known costs
+- just crosscheck passed with 0 mismatches
+- git diff --check clean

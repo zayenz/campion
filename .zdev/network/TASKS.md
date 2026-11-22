@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 25
-- Ready: 5
+- Ready: 4
 - Blocked: 11
-- Done: 9
+- Done: 10
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -22,7 +22,7 @@
 | [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | blocked | network-010 |
 | [network-012](tasks/012-add-pagerank-and-personalised-pagerank.md) | Add PageRank and personalised PageRank | done | network-005 |
 | [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | done | network-012 |
-| [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | ready | network-012 |
+| [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | done | network-012 |
 | [network-015](tasks/015-add-hits-hubs-and-authorities.md) | Add HITS hubs and authorities | ready | network-012 |
 | [network-016](tasks/016-promote-triangles-and-k-truss-to-preview.md) | Promote triangles and k-truss to preview | done | network-002, network-004, network-003 |
 | [network-017](tasks/017-promote-network-measures-to-preview.md) | Promote the distance measures to preview | blocked | network-005, network-006, network-007, network-008, network-022 |

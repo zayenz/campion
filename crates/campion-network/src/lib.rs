@@ -27,9 +27,14 @@
 //! iteration on A + I, which converges on bipartite graphs too, with its residual
 //! ‖Ax − λx‖₂. Its adjacency matrix counts links as PageRank does.
 //!
+//! [`katz::solve`] finds the unnormalised Katz centrality x = αAᵀx + β1 by fixed-point
+//! iteration, with an affine residual that [`katz::check`] recomputes, and an error bound
+//! when α times the largest in-degree is below one. It counts links as PageRank does.
+//!
 //! - [`diameter`] holds iFUB, its reusable workspace and the checker.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
 //! - [`eigenvector`] holds power iteration on A + I and its reusable workspace.
+//! - [`katz`] holds fixed-point iteration, its reusable workspace and the checker.
 //! - [`brute_force`] holds the oracles that tests compare the measures with.
 //!
 //! The `runner` feature adds the `campion-runner` adapters, which read the graph layouts
@@ -38,6 +43,7 @@
 pub mod brute_force;
 pub mod diameter;
 pub mod eigenvector;
+pub mod katz;
 pub mod pagerank;
 #[cfg(feature = "runner")]
 pub mod runner;

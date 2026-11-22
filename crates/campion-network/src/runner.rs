@@ -56,6 +56,19 @@
 //! and feasible when the iteration limit stopped it. An empty or disconnected graph and a
 //! digraph are errors, which the runner reports as failed solves. It ignores [`Limits`],
 //! and `statistics.nodes` is zero.
+//!
+//! # Katz centrality
+//!
+//! [`KatzIteration`] finds the unnormalised Katz centrality by [`katz::solve`], with its
+//! alpha and beta. It reads a [`LinkFile`] as [`PowerIteration`] does, ignores any
+//! weights, and counts every link, self-loops and parallel edges included, as [`katz`]
+//! does.
+//!
+//! Its certificate, a [`KatzCertificate`], holds the centrality, its residual and the
+//! error bound, if alpha times the largest in-degree is below one. Its cost is the
+//! iteration count, narrowed to `i64` by a checked conversion, and the outcome is optimal.
+//! Invalid options and an iteration that does not converge are errors, which the runner
+//! reports as failed solves. It ignores [`Limits`], and `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -69,6 +82,7 @@ use serde::Serialize;
 use crate::brute_force::DistanceMatrix;
 use crate::diameter;
 use crate::eigenvector::{self, EigenvectorOptions};
+use crate::katz::{self, KatzOptions};
 use crate::pagerank::{self, Dangling, Links, PageRankOptions};
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -78,6 +92,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.brute_force",
     "network.pagerank",
     "network.eigenvector",
+    "network.katz",
 ];
 
 /// Runs [`diameter::solve`], iFUB from a 4-Sweep start, on the graph layouts that
@@ -338,6 +353,80 @@ impl Adapter for ShiftedPowerIteration {
     }
 }
 
+/// Runs [`katz::solve`], fixed-point iteration, on a [`LinkFile`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KatzIteration {
+    /// The attenuation per link, finite and non-negative. The default is 0.1.
+    pub alpha: f64,
+    /// The base score of every node, finite. The default is 1.
+    pub beta: f64,
+}
+
+impl Default for KatzIteration {
+    fn default() -> Self {
+        let options = KatzOptions::default();
+        Self {
+            alpha: options.alpha,
+            beta: options.beta,
+        }
+    }
+}
+
+/// The certificate of [`KatzIteration`] in a run record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KatzCertificate {
+    /// Each node's centrality, counted from zero.
+    pub scores: Vec<f64>,
+    /// The residual of the centrality x, ‖x − (αAᵀx + β1)‖∞.
+    pub residual: f64,
+    /// The residual divided by 1 − αd, for the largest in-degree d, which bounds the
+    /// centrality's largest error when αd < 1, and otherwise `None`.
+    pub error_bound: Option<f64>,
+}
+
+impl Adapter for KatzIteration {
+    type Instance = LinkFile;
+    type Cost = i64;
+    type Assignment = KatzCertificate;
+
+    fn solver(&self) -> SolverInfo {
+        let configuration = BTreeMap::from([
+            ("alpha".to_owned(), self.alpha.to_string()),
+            ("beta".to_owned(), self.beta.to_string()),
+        ]);
+        SolverInfo {
+            id: "network.katz".to_owned(),
+            configuration,
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<LinkFile, FamilyError> {
+        LinkFile::read(format, bytes)
+    }
+
+    fn digits(&self, _file: &LinkFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, KatzCertificate>, FamilyError> {
+        let start = Instant::now();
+        let options = KatzOptions {
+            alpha: self.alpha,
+            beta: self.beta,
+            ..KatzOptions::default()
+        };
+        let found = katz::solve(file.links(), &options)?;
+        let cost = finite_cost(found.iterations, "iteration count")?;
+        let certificate = KatzCertificate {
+            scores: found.scores,
+            residual: found.residual,
+            error_bound: found.error_bound,
+        };
+        Ok(optimal_report(certificate, cost, start.elapsed()))
+    }
+}
+
 fn solver_info(id: &str) -> SolverInfo {
     SolverInfo {
         id: id.to_owned(),
@@ -376,7 +465,7 @@ fn iterated_report<A>(certificate: A, cost: i64, converged: bool, elapsed: Durat
 /// Reports `certificate` as a proven optimum of the finite `cost`.
 fn optimal_report<A>(certificate: A, cost: i64, elapsed: Duration) -> Report<i64, A> {
     Report {
-        outcome: Outcome::Optimal(Solution::new(certificate, cost).expect("a narrowed diameter is finite")),
+        outcome: Outcome::Optimal(Solution::new(certificate, cost).expect("a narrowed cost is finite")),
         statistics: Statistics { nodes: 0, elapsed },
     }
 }

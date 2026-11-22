@@ -60,11 +60,34 @@
 //! Both build A from [`Links::arcs`], counting links as
 //! [`eigenvector`](crate::eigenvector#the-measure) does. The Jacobi algorithm takes
 //! O(n³) time per sweep and O(n²) space, so it serves small graphs only.
+//!
+//! [`katz`] solves the Katz system (I − αAᵀ)x = β1 directly, by Gaussian elimination
+//! with partial pivoting, rather than by iterating, and [`katz_residual`] recomputes
+//! ‖x − (αAᵀx + β1)‖∞ from the definition:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_network::brute_force;
+//! use campion_network::katz::KatzOptions;
+//!
+//! // A single edge 0-1 with α = 1/2: each score is 1 + x/2 of the other, so 2.
+//! let graph = Graph::from_edges(2, &[0], &[1])?;
+//! let options = KatzOptions { alpha: 0.5, ..KatzOptions::default() };
+//! let scores = brute_force::katz((&graph).into(), &options)?;
+//!
+//! assert!((scores[0] - 2.0).abs() < 1e-12 && (scores[1] - 2.0).abs() < 1e-12);
+//! assert!(brute_force::katz_residual((&graph).into(), &options, &scores) < 1e-12);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Both build A from [`Links::arcs`], counting links as [`katz`](crate::katz#the-measure)
+//! does. The elimination takes O(n³) time and O(n²) space.
 
 use campion_graph::{Graph, NodeId, components};
 
 use crate::diameter::DiameterError;
 use crate::eigenvector::EigenvectorError;
+use crate::katz::{KatzError, KatzOptions};
 use crate::pagerank::{Dangling, Links, PageRankError, PageRankOptions, validate};
 
 /// The distance between every two nodes.
@@ -236,6 +259,39 @@ pub fn eigenvector_residual(links: Links<'_>, scores: &[f64], eigenvalue: f64) -
         difference[head.index()] += scores[tail.index()];
     }
     difference.iter().map(|entry| entry * entry).sum::<f64>().sqrt()
+}
+
+/// Returns the Katz centrality of `links` under `options`, solved directly from the
+/// linear system (I − αAᵀ)x = β1, or why the options are invalid. It ignores the
+/// tolerance and the iteration limit. The system must be non-singular, as it is when
+/// α ρ(A) < 1 and the centrality exists.
+pub fn katz(links: Links<'_>, options: &KatzOptions) -> Result<Vec<f64>, KatzError> {
+    crate::katz::validate(options)?;
+    let nodes = links.node_count() as usize;
+    // The augmented matrix [I − αAᵀ | β1], whose row v is the equation of x[v].
+    let mut system: Vec<Vec<f64>> = (0..nodes)
+        .map(|row| {
+            let mut equation: Vec<f64> = (0..nodes).map(|column| f64::from(u8::from(row == column))).collect();
+            equation.push(options.beta);
+            equation
+        })
+        .collect();
+    for [tail, head] in links.arcs() {
+        system[head.index()][tail.index()] -= options.alpha;
+    }
+    Ok(solve_linear(&mut system))
+}
+
+/// Returns ‖x − (αAᵀx + β1)‖∞ for the adjacency matrix A of `links`, the vector x of
+/// `scores`, and α and β of `options`, pushing each arc of [`Links::arcs`] in turn.
+pub fn katz_residual(links: Links<'_>, options: &KatzOptions, scores: &[f64]) -> f64 {
+    let mut difference: Vec<f64> = scores.iter().map(|score| score - options.beta).collect();
+    for [tail, head] in links.arcs() {
+        difference[head.index()] -= options.alpha * scores[tail.index()];
+    }
+    difference
+        .iter()
+        .fold(0.0, |largest: f64, entry| largest.max(entry.abs()))
 }
 
 /// Returns the eigenvalues of the symmetric `matrix` and the matrix whose column k is a

@@ -117,6 +117,7 @@ checked_modules!(
     campion_network::brute_force,
     campion_network::diameter,
     campion_network::eigenvector,
+    campion_network::katz,
     campion_network::pagerank,
     campion_clique::brute_force,
     campion_clique::independent_set,

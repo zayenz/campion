@@ -348,6 +348,11 @@ impl InArcs {
     pub(crate) fn tails(&self, index: usize) -> &[NodeId] {
         &self.tails[self.starts[index]..self.starts[index + 1]]
     }
+
+    /// Returns the largest number of arcs into one node, or 0 for a graph without nodes.
+    pub(crate) fn largest_in_degree(&self) -> usize {
+        self.starts.windows(2).map(|pair| pair[1] - pair[0]).max().unwrap_or(0)
+    }
 }
 
 /// The distributions that a jump and a dangling node's score follow.

@@ -323,6 +323,13 @@ maturity = "experimental"
 source = "Bonacich, Factoring and weighting approaches to status scores and clique identification, Journal of Mathematical Sociology 2, 1972; power iteration on A + I as in NetworkX's eigenvector_centrality"
 
 [[algorithm]]
+id = "network.katz"
+family = "network"
+module = "campion_network::katz"
+maturity = "experimental"
+source = "Katz, A new status index derived from sociometric analysis, Psychometrika 18, 1953; fixed-point iteration as in NetworkX's katz_centrality"
+
+[[algorithm]]
 id = "clique.max_clique"
 family = "clique"
 module = "campion_clique::max_clique"

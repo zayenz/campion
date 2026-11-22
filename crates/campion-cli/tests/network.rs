@@ -1,5 +1,5 @@
-//! Runs `campion network diameter`, `campion network pagerank` and
-//! `campion network eigenvector` on instance files.
+//! Runs `campion network diameter`, `campion network pagerank`,
+//! `campion network eigenvector` and `campion network katz` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -198,4 +198,51 @@ fn eigenvector_needs_a_connected_graph() {
     assert_fails_with(&eigenvector("disconnected.txt", &[]), "not connected");
     assert_fails_with(&eigenvector("empty.dimacs", &[]), "no node");
     assert_fails_with(&eigenvector("linked-pages.dimacs", &[]), "digraph");
+}
+
+fn katz(name: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["network", "katz"])
+        .arg(network_fixture(name))
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn katz_prints_the_centrality_with_its_residual_and_error_bound() {
+    let output = katz("linked-pages.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let lines: Vec<&str> = text(&output.stdout).lines().collect();
+    assert_eq!(lines[0], "status: Optimal");
+    assert!(lines[1].starts_with("cost: "), "{}", lines[1]);
+    assert_eq!(lines[2].split_whitespace().count(), 6, "{}", lines[2]);
+    assert!(lines[3].starts_with("residual: ") && lines[4].starts_with("error bound: "));
+}
+
+#[test]
+fn katz_takes_alpha_and_beta() {
+    // With alpha 1/2 and beta 2, the star's centre c and leaves l have c = 3l/2 + 2 and
+    // l = c/2 + 2, so c = 20 and l = 12. Alpha times the largest in-degree, 3, is above 1,
+    // so there is no error bound.
+    let record = record(&katz("star.txt", &["--alpha", "0.5", "--beta", "2", "--json"]));
+
+    assert_eq!(record["solver"]["id"], "network.katz");
+    assert_eq!(record["solver"]["configuration"]["beta"], "2");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["certificate"]["error_bound"], Value::Null);
+    for (score, exact) in scores(&record).iter().zip([20.0, 12.0, 12.0, 12.0]) {
+        assert!((score - exact).abs() <= 1e-9, "{score} != {exact}");
+    }
+}
+
+#[test]
+fn an_invalid_or_non_converging_katz_alpha_is_an_error() {
+    assert_fails_with(
+        &katz("star.txt", &["--alpha", "-0.5"]),
+        "alpha must be finite and non-negative",
+    );
+    assert_fails_with(&katz("star.txt", &["--beta", "inf"]), "beta must be finite");
+    assert_fails_with(&katz("star.txt", &["--alpha", "0.6"]), "did not converge");
 }

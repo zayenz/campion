@@ -44,6 +44,12 @@ unit length. NetworkX stops when a step moves its vector by less than N times it
 tolerance, 1e-13 per node here, and the largest entry of the difference must be within
 1e-8.
 
+For `network.katz` it runs `campion network katz` with its defaults, alpha 0.1 and beta
+1, and compares the vector with NetworkX's `katz_centrality(..., normalized=False)` on the
+same simple graph or digraph weighted by multiplicity. NetworkX stops when a step moves
+its vector by less than N times its tolerance, 1e-13 per node here, and the largest entry
+of the difference must be within 1e-9 times the largest score or 1, whichever is larger.
+
 It also runs both `campion flow min-cost <file> --json --algorithm ...` solvers on every
 instance of benchmarks/flow-ssp.toml and benchmarks/flow-network-simplex.toml, and compares
 each total cost with NetworkX's `network_simplex` and OR-tools' `SimpleMinCostFlow`. It reads
@@ -107,6 +113,8 @@ RATIO_SPEC = Path("crates/campion-path-search/formats/ratio.iris")
 PAGERANK_TOLERANCE = 1e-10
 EIGENVECTOR_TOLERANCE = 1e-13
 EIGENVECTOR_AGREEMENT = 1e-8
+KATZ_TOLERANCE = 1e-13
+KATZ_AGREEMENT = 1e-9
 FLOW_MANIFESTS = (Path("benchmarks/flow-ssp.toml"), Path("benchmarks/flow-network-simplex.toml"))
 
 
@@ -519,20 +527,47 @@ def pagerank_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
         yield run.what, verdict, "within bounds"
 
 
-def eigenvector_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
-    """Yields whether Campion's centrality is within EIGENVECTOR_AGREEMENT of NetworkX's in
-    every entry."""
-    graph = nx.Graph()
+def weighted_link_graph(path: Path) -> Any:
+    """Reads the links of link_graph as a NetworkX simple graph or digraph in which each edge
+    weighs as many as its parallel edges and a self-loop weighs its count: the adjacency
+    matrix that Campion counts links by."""
     links = link_graph(path)
+    graph = nx.DiGraph() if links.is_directed() else nx.Graph()
     graph.add_nodes_from(links)
     for u, v in links.edges():
         multiplicity = graph.get_edge_data(u, v, {"weight": 0})["weight"]
         graph.add_edge(u, v, weight=multiplicity + 1)
+    return graph
+
+
+def eigenvector_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields whether Campion's centrality is within EIGENVECTOR_AGREEMENT of NetworkX's in
+    every entry."""
+    graph = weighted_link_graph(path)
     theirs = nx.eigenvector_centrality(graph, max_iter=100_000, tol=EIGENVECTOR_TOLERANCE, weight="weight")
     certificate = campion(binary, "eigenvector", path, family="network")["solution"]["certificate"]
     difference = max(abs(ours - theirs[node]) for node, ours in enumerate(certificate["scores"], 1))
     verdict = "within tolerance" if difference <= EIGENVECTOR_AGREEMENT else f"off by {difference:.3e}"
     yield "eigenvector", verdict, "within tolerance"
+
+
+def katz_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields whether Campion's centrality is within KATZ_AGREEMENT of NetworkX's in every
+    entry, relative to the largest score or 1."""
+    theirs = nx.katz_centrality(
+        weighted_link_graph(path),
+        alpha=0.1,
+        beta=1.0,
+        max_iter=10_000,
+        tol=KATZ_TOLERANCE,
+        normalized=False,
+        weight="weight",
+    )
+    scores = campion(binary, "katz", path, family="network")["solution"]["certificate"]["scores"]
+    difference = max((abs(ours - theirs[node]) for node, ours in enumerate(scores, 1)), default=0.0)
+    allowance = KATZ_AGREEMENT * max([1.0, *map(abs, scores)])
+    verdict = "within tolerance" if difference <= allowance else f"off by {difference:.3e} > {allowance:.3e}"
+    yield "katz", verdict, "within tolerance"
 
 
 @dataclass(frozen=True)
@@ -881,6 +916,8 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             yield from pagerank_checks(binary, path)
         case "network.eigenvector":
             yield from eigenvector_checks(binary, path)
+        case "network.katz":
+            yield from katz_checks(binary, path)
         case "flow.ssp" | "flow.network_simplex":
             for algorithm in ("ssp", "network-simplex"):
                 ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))

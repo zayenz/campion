@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 use campion_core::{Limits, Status};
 use campion_graph::{Digraph, Graph, NodeId};
 use campion_network::eigenvector::{self, EigenvectorOptions};
+use campion_network::katz::{self, KatzOptions};
 use campion_network::pagerank::{self, Dangling, PageRankOptions};
-use campion_network::runner::{BruteForce, Ifub, LinkFile, PowerIteration, ShiftedPowerIteration};
+use campion_network::runner::{BruteForce, Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration};
 use campion_runner::{Adapter, CostValue, RunError, read, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -148,4 +149,43 @@ fn a_graph_without_an_eigenvector_centrality_fails_the_solve() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn katz_iteration_records_the_iterations_and_the_centrality() {
+    let adapter = KatzIteration { alpha: 0.2, beta: 2.0 };
+    let (cost, certificate) = solved(&adapter, "linked-pages.dimacs");
+
+    let digraph = Digraph::from_edges(5, &[0, 1, 2, 2, 0, 0, 3, 1], &[1, 2, 0, 2, 3, 3, 1, 4]).unwrap();
+    let options = KatzOptions {
+        alpha: 0.2,
+        beta: 2.0,
+        ..KatzOptions::default()
+    };
+    let found = katz::solve((&digraph).into(), &options).unwrap();
+    assert_eq!(cost, CostValue::Integer(found.iterations as i64));
+    assert_eq!(certificate.scores, found.scores);
+    assert_eq!(
+        (certificate.residual, certificate.error_bound),
+        (found.residual, found.error_bound)
+    );
+    let solver = adapter.solver();
+    assert_eq!(solver.id, "network.katz");
+    assert_eq!(
+        (
+            solver.configuration["alpha"].as_str(),
+            solver.configuration["beta"].as_str()
+        ),
+        ("0.2", "2")
+    );
+}
+
+#[test]
+fn a_katz_iteration_that_does_not_converge_fails_the_solve() {
+    // The star's largest eigenvalue is √3, so α = 0.6 is above its reciprocal.
+    let adapter = KatzIteration {
+        alpha: 0.6,
+        ..KatzIteration::default()
+    };
+    assert!(matches!(refusal(&adapter, "star.txt"), RunError::Solve { .. }));
 }
