@@ -18,10 +18,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use campion_core::{Limits, Report};
+use campion_core::{Bound, Limits};
 use campion_graph::{Graph, NodeId};
 
-use crate::independent_set::{self, ComponentTooLarge};
+use crate::independent_set::{self, ComponentTooLarge, SetReport};
 
 /// Finds a minimum vertex cover of `graph`, whose self-loops and parallel edges are
 /// inert.
@@ -29,8 +29,10 @@ use crate::independent_set::{self, ComponentTooLarge};
 /// The solution's nodes are in ascending order and its cost is their number. The status,
 /// the statistics, the [limits](independent_set#limits) and the errors are those of
 /// [`independent_set::solve`]: a stopped solve is feasible with the nodes outside the
-/// independent set found so far.
-pub fn solve(graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<NodeId>>, ComponentTooLarge> {
+/// independent set found so far. Its bound is the lower bound on the size of a vertex
+/// cover that the same witness proves: the number of nodes less the upper bound on an
+/// independent set.
+pub fn solve(graph: &Graph, limits: Limits) -> Result<SetReport, ComponentTooLarge> {
     let found = independent_set::find(graph, limits)?;
     let mut is_independent = vec![false; graph.node_count() as usize];
     for node in &found.set {
@@ -40,5 +42,9 @@ pub fn solve(graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<NodeId>>, 
         .map(NodeId::new)
         .filter(|node| !is_independent[node.index()])
         .collect();
-    Ok(independent_set::report(cover, found.is_maximum, found.statistics))
+    let bound = found.bound.map(|Bound { value, witness }| Bound {
+        value: i64::from(graph.node_count()) - value,
+        witness,
+    });
+    Ok(independent_set::report(cover, bound, found.statistics))
 }

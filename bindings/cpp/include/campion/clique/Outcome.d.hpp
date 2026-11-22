@@ -42,7 +42,9 @@ public:
   /**
    * Returns the proven bound on the best size: an upper bound when the problem
    * maximises and a lower bound when it minimises. An optimal outcome's size is its
-   * own bound, and a stopped solve has none yet.
+   * own bound. A stopped maximum independent set or minimum vertex cover solve has
+   * the bound of the linear relaxation or a clique partition, and a stopped maximum
+   * clique solve has none.
    */
   inline std::optional<int64_t> bound() const;
 

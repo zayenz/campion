@@ -44,18 +44,28 @@
 //! A stopped solve keeps what it has: a component whose search a limit stopped
 //! contributes the best clique of that search, and a component not yet searched
 //! contributes no nodes. The lift of those nodes is an independent set, so a stopped solve
-//! is [`Outcome::Feasible`] with no bound, never [`Outcome::Unknown`]. Like the clique
-//! solver, the solve is deterministic, so a node limit stops it at the same point on every
-//! run, and a graph that the kernel decides completely is optimal under any limit.
+//! is [`Outcome::Feasible`], never [`Outcome::Unknown`]. Its bound is an upper bound on
+//! the size of an independent set of the input, from the linear relaxation or a clique
+//! partition, with a [`DoubleCliqueCover`] of the input as its witness, as
+//! [`clique_cover`](crate::clique_cover#the-bound-of-the-solvers) describes. The bound
+//! takes a maximum matching after the search stops, so a stopped solve can run that long
+//! past a time limit. A finished solve has no witness. Like the clique solver, the solve
+//! is deterministic, so a node limit stops it at the same point on every run, and a graph
+//! that the kernel decides completely is optimal under any limit.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::time::Instant;
 
-use campion_core::{Limits, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::{BitGraph, Components, Graph, GraphBuilder, NodeId};
 
+use crate::clique_cover::{self, DoubleCliqueCover};
 use crate::{kernel, max_clique};
+
+/// The report of an independent set or vertex cover solve. A stopped solve's bound has a
+/// [`DoubleCliqueCover`] as its witness, and a finished solve has none.
+pub type SetReport = Report<i64, Vec<NodeId>, Option<DoubleCliqueCover>>;
 
 /// The most nodes that a component of the kernel may have.
 ///
@@ -68,20 +78,22 @@ pub const MAX_COMPONENT_NODES: u32 = 2048;
 /// inert.
 ///
 /// The solution's nodes are in ascending order and its cost is their number. A finished
-/// solve is optimal. A solve that `limits` stop is feasible with no bound, as the
-/// [module](self#limits) describes. A component of the kernel of more than
-/// [`MAX_COMPONENT_NODES`] nodes is [`ComponentTooLarge`].
-pub fn solve(graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<NodeId>>, ComponentTooLarge> {
+/// solve is optimal. A solve that `limits` stop is feasible, with an upper bound on the
+/// size of an independent set and its witness, as the [module](self#limits) describes. A
+/// component of the kernel of more than [`MAX_COMPONENT_NODES`] nodes is
+/// [`ComponentTooLarge`].
+pub fn solve(graph: &Graph, limits: Limits) -> Result<SetReport, ComponentTooLarge> {
     let found = find(graph, limits)?;
-    Ok(report(found.set, found.is_maximum, found.statistics))
+    Ok(report(found.set, found.bound, found.statistics))
 }
 
 /// An independent set from [`find`].
 pub(crate) struct Found {
     /// The set's nodes, in ascending order.
     pub(crate) set: Vec<NodeId>,
-    /// Whether the solve finished, which proves the set maximum.
-    pub(crate) is_maximum: bool,
+    /// An upper bound on the size of an independent set, if a limit stopped the solve.
+    /// A finished solve has none, as it proves the set maximum.
+    pub(crate) bound: Option<Bound<i64, DoubleCliqueCover>>,
     pub(crate) statistics: Statistics,
 }
 
@@ -129,22 +141,35 @@ pub(crate) fn find(graph: &Graph, limits: Limits) -> Result<Found, ComponentTooL
         );
     }
     let set = kernel.lift(&kernel_set);
+    let bound = (!is_maximum).then(|| clique_cover::independence_bound(graph));
     Ok(Found {
         set,
-        is_maximum,
+        bound,
         statistics: budget.spent(),
     })
 }
 
-/// Returns the report of a solution of `nodes`, optimal if `is_optimal` and feasible with
-/// no bound otherwise.
-pub(crate) fn report(nodes: Vec<NodeId>, is_optimal: bool, statistics: Statistics) -> Report<i64, Vec<NodeId>> {
+/// Returns the report of a solution of `nodes`: optimal without a `bound`, and feasible
+/// with it otherwise.
+pub(crate) fn report(
+    nodes: Vec<NodeId>,
+    bound: Option<Bound<i64, DoubleCliqueCover>>,
+    statistics: Statistics,
+) -> SetReport {
     let size = nodes.len() as i64;
     let solution = Solution::new(nodes, size).expect("a set size is finite");
-    let outcome = if is_optimal {
-        Outcome::Optimal { solution, witness: () }
-    } else {
-        Outcome::Feasible { solution, bound: None }
+    let outcome = match bound {
+        None => Outcome::Optimal {
+            solution,
+            witness: None,
+        },
+        Some(Bound { value, witness }) => Outcome::Feasible {
+            solution,
+            bound: Some(Bound {
+                value,
+                witness: Some(witness),
+            }),
+        },
     };
     Report { outcome, statistics }
 }

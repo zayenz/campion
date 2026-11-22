@@ -33,6 +33,9 @@
 //!   graph and solves what remains as maximum clique on the complement.
 //! - [`vertex_cover`] holds the exact minimum vertex cover solver, which returns the nodes
 //!   outside a maximum independent set.
+//! - [`clique_cover`] holds the upper bounds on independent sets, and lower bounds on
+//!   vertex covers, that stopped independent set and vertex cover solves report, with the
+//!   cliques that prove them and their check.
 //! - [`brute_force`] holds the oracle that tests compare the solvers with.
 //! - `generators` holds the seeded G(n, p) generator, behind the `generators` feature.
 //! - `proof` runs the maximum clique solver and writes a VeriPB proof of its result,
@@ -44,6 +47,7 @@
 //! through `campion_graph::formats::read_graph`.
 
 pub mod brute_force;
+pub mod clique_cover;
 #[cfg(feature = "generators")]
 pub mod generators;
 pub mod independent_set;

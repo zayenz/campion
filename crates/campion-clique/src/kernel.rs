@@ -116,7 +116,7 @@
 //!   the degree, folding, domination and twin rules and the LP kernel by bipartite
 //!   matching.
 
-use campion_graph::matching::maximum_bipartite_matching;
+use campion_graph::matching::{BipartiteMatching, maximum_bipartite_matching};
 use campion_graph::{Graph, NodeId, Sides, SimpleGraph};
 
 /// A reduction rule, as the [module](self#the-rules) describes.
@@ -224,6 +224,27 @@ pub fn reduce_with(graph: &Graph, rules: &[Rule]) -> Kernel {
         }
     }
     residual.into_kernel(graph.node_count())
+}
+
+/// Returns the bipartite double cover of the graph of `node_count` nodes whose arcs are
+/// `arcs`, each edge given once from each end, with a maximum matching of it. The left
+/// copy of node i is node i of the double cover and its right copy node `node_count` + i,
+/// and an arc from u to v joins the left copy of u to the right copy of v.
+pub(crate) fn match_double_cover(
+    node_count: u32,
+    arcs: impl Iterator<Item = (u32, u32)>,
+) -> (Graph, BipartiteMatching) {
+    let (sources, targets): (Vec<u32>, Vec<u32>) = arcs.map(|(tail, head)| (tail, node_count + head)).unzip();
+    let copy_count = node_count
+        .checked_mul(2)
+        .expect("the double cover has fewer than 2³² nodes");
+    let double_cover =
+        Graph::from_edges(copy_count, &sources, &targets).expect("the double cover fits within a Graph's limits");
+    let is_right = (0..copy_count).map(|copy| copy >= node_count).collect();
+    let sides = Sides::new(&double_cover, is_right).expect("every edge joins a left copy to a right copy");
+    let matching =
+        maximum_bipartite_matching(&double_cover, &sides).expect("the sides were checked against the double cover");
+    (double_cover, matching)
 }
 
 /// A step of the reduction that [`Kernel::lift`] replays, over residual nodes.
@@ -406,23 +427,13 @@ impl Residual {
     /// minimum vertex cover of the bipartite double cover.
     fn doubled_relaxation(&self, live: &[NodeId]) -> Vec<u8> {
         let count = u32::try_from(live.len()).expect("live nodes are fewer than residual ids");
-        let positions = self.positions(live);
-        // The left copy of live node i is node i of the double cover, the right copy node
-        // count + i. Each edge appears from both its ends, so both its arcs are added.
-        let (mut sources, mut targets) = (Vec::new(), Vec::new());
-        for (left, &node) in (0..).zip(live) {
-            for neighbour in self.live_neighbours(node) {
-                sources.push(left);
-                targets.push(count + positions[neighbour.index()]);
-            }
-        }
-        let node_count = count.checked_mul(2).expect("the double cover has fewer than 2³² nodes");
-        let double_cover =
-            Graph::from_edges(node_count, &sources, &targets).expect("the double cover fits within a Graph's limits");
-        let is_right = (0..node_count).map(|node| node >= count).collect();
-        let sides = Sides::new(&double_cover, is_right).expect("every edge joins a left copy to a right copy");
-        let matching =
-            maximum_bipartite_matching(&double_cover, &sides).expect("the sides were checked against the double cover");
+        let positions = &self.positions(live);
+        // Each edge appears from both its ends, so both its arcs are added.
+        let arcs = (0..).zip(live).flat_map(|(position, &node)| {
+            self.live_neighbours(node)
+                .map(move |neighbour| (position, positions[neighbour.index()]))
+        });
+        let (_, matching) = match_double_cover(count, arcs);
 
         let mut doubled_values = vec![0; live.len()];
         for copy in matching.cover {

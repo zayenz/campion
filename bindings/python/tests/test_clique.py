@@ -65,7 +65,13 @@ def test_a_node_limit_stops_with_the_best_set_so_far(solve: Solver):
     result = solve(petersen, node_limit=1)
 
     assert result.status == clique.Status.Feasible
-    assert result.bound is None
+    bound = result.bound
+    if solve is clique.max_clique:
+        assert bound is None
+    elif result.direction == clique.Direction.Maximise:
+        assert bound is not None and bound >= len(result.nodes)
+    else:
+        assert bound is not None and bound <= len(result.nodes)
     assert result.statistics.nodes == 1
     assert solve(petersen, node_limit=1).nodes.tolist() == result.nodes.tolist()
 

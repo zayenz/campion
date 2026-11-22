@@ -3,9 +3,9 @@
 # Tasks: clique
 
 - Total: 15
-- Ready: 2
+- Ready: 1
 - Blocked: 1
-- Done: 12
+- Done: 13
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -22,5 +22,5 @@
 | [clique-011](tasks/011-reach-the-clique-solvers-from-c.md) | Reach the clique solvers from C++ | done | clique-009 |
 | [clique-012](tasks/012-add-folding-and-domination-to-the-vertex-cover-kernel.md) | Add folding and domination to the vertex-cover kernel | done | clique-003 |
 | [clique-013](tasks/013-report-an-upper-bound-when-a-maximum-clique-search-stops.md) | Report an upper bound when a maximum clique search stops | ready | structure-023 (structure: done) |
-| [clique-014](tasks/014-report-the-lp-bound-when-an-independent-set-or-vertex-cover.md) | Report the LP bound when an independent-set or vertex-cover search stops | ready | structure-023 (structure: done) |
+| [clique-014](tasks/014-report-the-lp-bound-when-an-independent-set-or-vertex-cover.md) | Report the LP bound when an independent-set or vertex-cover search stops | done | structure-023 (structure: done) |
 | [clique-015](tasks/015-compute-clique-independent-set-and-vertex-cover-bounds-witho.md) | Compute clique, independent-set and vertex-cover bounds without solving | blocked | clique-013, clique-014 |

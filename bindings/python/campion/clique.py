@@ -14,9 +14,12 @@ other status occurs. `Result.direction` is `Direction.Maximise` for maximum
 clique and independent set and `Direction.Minimise` for minimum vertex cover,
 and `Result.bound` is the proven bound on the best size in that direction: an
 upper bound when maximising and a lower bound when minimising. An optimal
-result's size is its own bound, and a stopped solve has none yet. The solvers are deterministic, so a node limit stops a
-solve at the same point on every run, and `Result.statistics` reports the
-search nodes visited and the seconds elapsed.
+result's size is its own bound. A stopped maximum independent set or minimum
+vertex cover solve has the bound of the linear relaxation or a clique
+partition, and a stopped maximum clique solve has none. The solvers are
+deterministic, so a node limit stops a solve at the same point on every run,
+and `Result.statistics` reports the search nodes visited and the seconds
+elapsed.
 
 Proofs are not available here; the command line and Rust write them for
 maximum clique.

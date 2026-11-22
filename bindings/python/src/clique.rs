@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use campion_clique::independent_set::ComponentTooLarge;
+use campion_clique::independent_set::{ComponentTooLarge, SetReport};
 use campion_clique::{self as solvers, Problem};
 use campion_core::{Limits, Outcome, Report};
 use campion_graph::NodeId;
@@ -62,7 +62,7 @@ struct SolveResult {
 }
 
 impl SolveResult {
-    fn new(py: Python<'_>, problem: Problem, report: Report<i64, Vec<NodeId>>) -> PyResult<Self> {
+    fn new<W>(py: Python<'_>, problem: Problem, report: Report<i64, Vec<NodeId>, W>) -> PyResult<Self> {
         let Report { outcome, statistics } = report;
         let bound = outcome.bound();
         let (status, solution) = match outcome {
@@ -113,7 +113,7 @@ fn max_clique(
 }
 
 /// `independent_set::solve` or `vertex_cover::solve`.
-type ComponentSolver = fn(&campion_graph::Graph, Limits) -> Result<Report<i64, Vec<NodeId>>, ComponentTooLarge>;
+type ComponentSolver = fn(&campion_graph::Graph, Limits) -> Result<SetReport, ComponentTooLarge>;
 
 /// Runs a solver of `problem` that reduces the graph to components of a bounded size,
 /// without the GIL.

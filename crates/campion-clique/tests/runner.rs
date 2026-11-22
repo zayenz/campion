@@ -88,6 +88,30 @@ fn the_kernel_solvers_find_a_largest_independent_set_and_a_smallest_cover() {
 }
 
 #[test]
+fn a_stopped_kernel_solver_records_its_bound_and_witness() {
+    // The kernel leaves the Petersen graph whole. It has a perfect matching and no
+    // triangle, so its independent sets have at most 5 of its 10 nodes.
+    let limits = Limits {
+        nodes: Some(0),
+        ..Limits::default()
+    };
+    let independent = run(&MaxIndependentSet, &fixture_named("petersen.dimacs"), limits).unwrap();
+    let cover = run(&MinVertexCover, &fixture_named("petersen.dimacs"), limits).unwrap();
+
+    for (record, bound) in [(&independent, 5), (&cover, 5)] {
+        assert_eq!(record.status, Status::Feasible);
+        assert_eq!(record.bound, Some(CostValue::Integer(bound)));
+        let cliques = record
+            .witness
+            .clone()
+            .flatten()
+            .expect("a stopped solve records a witness");
+        let covered = cliques.iter().flatten().count();
+        assert!(covered >= 2 * 10, "{cliques:?}");
+    }
+}
+
+#[test]
 fn brute_force_defaults_to_maximum_clique() {
     assert_eq!(BruteForce::default().solver().configuration["problem"], "max-clique");
 }

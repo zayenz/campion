@@ -25,8 +25,10 @@ have at most 2048 nodes, and returns `ComponentTooLarge` otherwise.
 The status, the statistics, the limits and the errors are those of the independent set
 solver: one budget of time and search nodes covers the kernel and every component, and
 `statistics.nodes` counts the search nodes of all components. A stopped solve is
-`Feasible`, with no bound, and its cover is the nodes outside the independent set found so
-far, so it is always a cover. The solve is deterministic, so a node limit stops it at the
+`Feasible`, and its cover is the nodes outside the independent set found so far, so it is
+always a cover. Its bound is the number of nodes less the independent set solver's
+[upper bound](clique-max-independent-set.md#limits), a lower bound on the size of a
+vertex cover, with the same `DoubleCliqueCover` as its witness. The solve is deterministic, so a node limit stops it at the
 same point on every run, and a graph that the kernel decides completely is optimal under
 any limit.
 

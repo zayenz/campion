@@ -29,7 +29,9 @@
 //! The certificate is the solution's nodes in ascending order, counting from zero, so file
 //! node 1 is node 0. The cost is their number, the problem's objective value, which a
 //! clique and an independent set maximise. The adapters honour [`Limits`], and a solve
-//! that a limit stops is feasible or unknown, with no bound. A graph that the solver
+//! that a limit stops is feasible or unknown. [`MaxIndependentSet`] and [`MinVertexCover`]
+//! then record a bound, whose witness is the cliques of its [`DoubleCliqueCover`], each as
+//! a list of nodes counting from zero; the other adapters record no bound. A graph that the solver
 //! refuses is an error, which the runner reports as a failed solve.
 
 use std::collections::BTreeMap;
@@ -40,11 +42,13 @@ use std::io::BufWriter;
 #[cfg(feature = "proof")]
 use std::path::{Path, PathBuf};
 
-use campion_core::{Direction, Limits, Report};
+use campion_core::{Bound, Direction, Limits, Outcome, Report};
 use campion_graph::formats;
 use campion_graph::{Graph, NodeId};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 
+use crate::clique_cover::DoubleCliqueCover;
+use crate::independent_set::SetReport;
 use crate::model::{Instance, Problem};
 use crate::{brute_force, independent_set, max_clique, vertex_cover};
 
@@ -139,7 +143,7 @@ impl Adapter for MaxIndependentSet {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
-    type Witness = ();
+    type Witness = Option<Vec<Vec<usize>>>;
 
     fn direction(&self) -> Direction {
         Problem::MaxIndependentSet.direction()
@@ -157,8 +161,8 @@ impl Adapter for MaxIndependentSet {
         0
     }
 
-    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        Ok(with_node_indices(independent_set::solve(graph, limits)?))
+    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
+        Ok(with_cover_indices(independent_set::solve(graph, limits)?))
     }
 }
 
@@ -170,7 +174,7 @@ impl Adapter for MinVertexCover {
     type Instance = Graph;
     type Cost = i64;
     type Assignment = Vec<usize>;
-    type Witness = ();
+    type Witness = Option<Vec<Vec<usize>>>;
 
     fn direction(&self) -> Direction {
         Problem::MinVertexCover.direction()
@@ -188,8 +192,8 @@ impl Adapter for MinVertexCover {
         0
     }
 
-    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
-        Ok(with_node_indices(vertex_cover::solve(graph, limits)?))
+    fn solve(&self, graph: &Graph, limits: Limits) -> Result<Report<i64, Vec<usize>, Self::Witness>, FamilyError> {
+        Ok(with_cover_indices(vertex_cover::solve(graph, limits)?))
     }
 }
 
@@ -290,12 +294,45 @@ fn solver_info(id: &str, problem: Problem) -> SolverInfo {
 }
 
 /// Replaces each node of the report's solution by its index, which the record keeps.
-fn with_node_indices(report: Report<i64, Vec<NodeId>>) -> Report<i64, Vec<usize>> {
-    let outcome = report
-        .outcome
-        .map_assignment(|nodes| nodes.iter().map(|node| node.index()).collect());
+fn with_node_indices<W>(report: Report<i64, Vec<NodeId>, W>) -> Report<i64, Vec<usize>, W> {
     Report {
-        outcome,
+        outcome: report.outcome.map_assignment(|nodes| indices(&nodes)),
         statistics: report.statistics,
     }
+}
+
+/// Replaces each node of the report's solution and of its witness's cliques by its index,
+/// which the record keeps.
+fn with_cover_indices(report: SetReport) -> Report<i64, Vec<usize>, Option<Vec<Vec<usize>>>> {
+    let cliques = |cover: Option<DoubleCliqueCover>| {
+        cover.map(|cover| cover.cliques.iter().map(|clique| indices(clique)).collect())
+    };
+    let bound_cliques = |bound: Option<Bound<i64, Option<DoubleCliqueCover>>>| {
+        bound.map(|Bound { value, witness }| Bound {
+            value,
+            witness: cliques(witness),
+        })
+    };
+    let outcome = match report.outcome {
+        Outcome::Optimal { solution, witness } => Outcome::Optimal {
+            solution,
+            witness: cliques(witness),
+        },
+        Outcome::Feasible { solution, bound } => Outcome::Feasible {
+            solution,
+            bound: bound_cliques(bound),
+        },
+        Outcome::Infeasible => Outcome::Infeasible,
+        Outcome::Unknown { bound } => Outcome::Unknown {
+            bound: bound_cliques(bound),
+        },
+    };
+    with_node_indices(Report {
+        outcome,
+        statistics: report.statistics,
+    })
+}
+
+fn indices(nodes: &[NodeId]) -> Vec<usize> {
+    nodes.iter().map(|node| node.index()).collect()
 }

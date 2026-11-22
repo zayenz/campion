@@ -31,7 +31,7 @@ fn limits(time_limit: Option<f64>, node_limit: Option<u64>) -> Result<Limits, ff
 }
 
 /// Returns what C++ reads of the report of a solver of `problem`.
-fn outcome(problem: Problem, report: Report<i64, Vec<NodeId>>) -> Box<ffi::Outcome> {
+fn outcome<W>(problem: Problem, report: Report<i64, Vec<NodeId>, W>) -> Box<ffi::Outcome> {
     let Report { outcome, statistics } = report;
     let bound = outcome.bound();
     let (status, solution) = match outcome {
@@ -129,7 +129,9 @@ pub mod ffi {
 
         /// Returns the proven bound on the best size: an upper bound when the problem
         /// maximises and a lower bound when it minimises. An optimal outcome's size is its
-        /// own bound, and a stopped solve has none yet.
+        /// own bound. A stopped maximum independent set or minimum vertex cover solve has
+        /// the bound of the linear relaxation or a clique partition, and a stopped maximum
+        /// clique solve has none.
         pub fn bound(&self) -> Option<i64> {
             self.bound
         }

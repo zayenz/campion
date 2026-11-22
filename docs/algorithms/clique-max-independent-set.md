@@ -45,9 +45,21 @@ component with what is left. `statistics.nodes` counts the search nodes of all c
 A stopped solve keeps what it has: a stopped component contributes the best clique of its
 search, and a component not yet searched contributes no nodes. The lift turns any
 independent set of the reduced graph into one of the input, so a stopped solve is
-`Feasible` with no bound, never `Unknown`. The solve
-is deterministic, so a node limit stops it at the same point on every run, and a graph that
-the kernel decides completely is optimal under any limit.
+`Feasible`, never `Unknown`. The solve is deterministic, so a node limit stops it at the
+same point on every run, and a graph that the kernel decides completely is optimal under
+any limit.
+
+A stopped solve's bound is an upper bound on the size of an independent set of the input.
+Its witness is a `campion_clique::clique_cover::DoubleCliqueCover`, cliques of the input
+that hold every node at least twice: an independent set meets each clique at most once,
+so it has at most half as many nodes as the cliques, summed over the groups of nodes that
+cliques sharing nodes join. In each connected component the solver takes the tighter of
+two covers: the edges and nodes of a maximum matching of the bipartite double cover, which
+prove the Nemhauser-Trotter bound of the linear relaxation, and a greedy clique partition
+with each clique listed twice. It computes the bound after the search stops, with one
+maximum matching, so a stopped solve can run that long past a time limit. The kernel's
+reductions can prove tighter bounds, but on the reduced graph, which a reader of the input
+cannot check.
 
 ## Proof logging
 
@@ -62,7 +74,8 @@ not logged.
 `campion_clique::Instance` implements `campion_core::SolutionChecker`. For
 `Problem::MaxIndependentSet` the checker confirms from the graph alone that the nodes are
 distinct, in range and pairwise non-adjacent, and recomputes the cost as their number. It
-shares no code with the solver.
+shares no code with the solver. `DoubleCliqueCover::check` confirms the witness of a
+stopped solve from the graph alone and returns the bound it proves.
 
 ## The oracle
 

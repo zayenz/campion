@@ -1,18 +1,20 @@
 //! The solvers `campion_clique::independent_set` and `campion_clique::vertex_cover` against
 //! the oracle on generated graphs, under renamed nodes, under node and time limits that
-//! span several components, and on components above the vertex limit.
+//! span several components, with the bounds and witnesses of stopped solves, and on
+//! components above the vertex limit.
 
 use std::time::{Duration, Instant};
 
+use campion_clique::clique_cover::{CoverViolation, DoubleCliqueCover};
 use campion_clique::generators::gnp;
-use campion_clique::independent_set::{ComponentTooLarge, MAX_COMPONENT_NODES};
-use campion_clique::{Instance, Problem, brute_force, independent_set, kernel, vertex_cover};
-use campion_core::{Limits, Report, SolutionChecker, Status};
+use campion_clique::independent_set::{ComponentTooLarge, MAX_COMPONENT_NODES, SetReport};
+use campion_clique::{Instance, Problem, Violation, brute_force, independent_set, kernel, vertex_cover};
+use campion_core::{Limits, Outcome, SolutionChecker, Status};
 use campion_graph::{Graph, NodeId};
-use campion_testkit::{property_config, proven_optimum, shuffled};
+use campion_testkit::{assert_claims_hold, property_config, proven_optimum, shuffled};
 use proptest::prelude::*;
 
-type Solver = fn(&Graph, Limits) -> Result<Report<i64, Vec<NodeId>>, ComponentTooLarge>;
+type Solver = fn(&Graph, Limits) -> Result<SetReport, ComponentTooLarge>;
 
 const SOLVERS: [(Problem, Solver); 2] = [
     (Problem::MaxIndependentSet, independent_set::solve),
@@ -150,7 +152,11 @@ fn a_node_limit_counts_the_nodes_of_every_component() {
         assert_eq!(first.statistics.nodes, limit, "{problem:?}");
         assert_eq!(second.statistics.nodes, limit, "{problem:?}");
         assert_eq!(first.outcome.status(), Status::Feasible, "{problem:?}");
-        assert_eq!(first.outcome.bound(), None, "{problem:?}");
+        assert_eq!(
+            first.outcome.bound(),
+            Some(proven_bound(problem, &graph, &first.outcome)),
+            "{problem:?}"
+        );
         assert_eq!(
             Instance::new(&graph, problem).check(first.outcome.solution().unwrap()),
             Ok(())
@@ -199,6 +205,103 @@ fn a_graph_that_the_kernel_decides_is_optimal_under_any_limit() {
             Some(oracle_optimum(problem, &graph))
         );
     }
+}
+
+/// Returns the bound that the witness of a stopped solve of `problem` proves on `graph`.
+fn proven_bound(
+    problem: Problem,
+    graph: &Graph,
+    outcome: &Outcome<i64, Vec<NodeId>, Option<DoubleCliqueCover>>,
+) -> i64 {
+    let Outcome::Feasible { bound: Some(bound), .. } = outcome else {
+        panic!("a stopped solve has a bound, not {outcome:?}");
+    };
+    let cover = bound.witness.as_ref().expect("a stopped solve's bound has a witness");
+    let independence_bound = i64::from(cover.check(graph).unwrap());
+    match problem {
+        Problem::MinVertexCover => i64::from(graph.node_count()) - independence_bound,
+        _ => independence_bound,
+    }
+}
+
+#[test]
+fn a_stopped_solve_bounds_the_oracle_optimum_with_a_witness() {
+    let mut stopped = 0;
+    for nodes in 1..=16 {
+        for edge_percent in [10, 20, 30, 50, 70, 90] {
+            for seed in 0..3 {
+                let graph = gnp(nodes, edge_percent, u64::from(nodes * 1000 + edge_percent) + seed).unwrap();
+                for (problem, solver) in SOLVERS {
+                    let report = solver(&graph, node_limit(0)).unwrap();
+                    let instance = Instance::new(&graph, problem);
+
+                    assert_claims_hold(&instance, &report.outcome, Some(oracle_optimum(problem, &graph)));
+                    if report.outcome.status() == Status::Feasible {
+                        stopped += 1;
+                        assert_eq!(
+                            report.outcome.bound(),
+                            Some(proven_bound(problem, &graph, &report.outcome)),
+                            "{problem:?} {nodes} {edge_percent} {seed}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(stopped > 50, "{stopped}");
+}
+
+#[test]
+fn a_stopped_solve_takes_the_tighter_bound_of_each_component() {
+    // A prism of 5 rungs, without triangles, so that the relaxation proves 5 and a clique
+    // partition no less, and a complete graph of 5 nodes, whose relaxation proves 2 and
+    // whose clique partition 1.
+    let (mut sources, mut targets): (Vec<u32>, Vec<u32>) = prism_edges(5, 0).unzip();
+    for first in 10..15 {
+        for second in first + 1..15 {
+            sources.push(first);
+            targets.push(second);
+        }
+    }
+    let graph = Graph::from_edges(15, &sources, &targets).unwrap();
+
+    let report = independent_set::solve(&graph, node_limit(0)).unwrap();
+
+    assert_eq!(report.outcome.bound(), Some(6));
+    assert_eq!(proven_bound(Problem::MaxIndependentSet, &graph, &report.outcome), 6);
+}
+
+#[test]
+fn a_tampered_witness_is_rejected() {
+    let graph = prism(5);
+    let report = independent_set::solve(&graph, node_limit(0)).unwrap();
+    let Outcome::Feasible { bound: Some(bound), .. } = report.outcome else {
+        panic!("the kernel leaves a prism whole, so the stopped solve has a bound");
+    };
+    let cover = bound.witness.unwrap();
+
+    let mut dropped = cover.clone();
+    let removed = dropped.cliques.pop().unwrap();
+    assert_eq!(
+        dropped.check(&graph),
+        Err(CoverViolation::Undercovered {
+            node: *removed.iter().min().unwrap()
+        })
+    );
+
+    // Nodes 0 and 2 of the prism are not adjacent.
+    let mut widened = cover;
+    widened.cliques[0] = vec![NodeId::new(0), NodeId::new(2)];
+    assert_eq!(
+        widened.check(&graph),
+        Err(CoverViolation::NotClique {
+            index: 0,
+            violation: Violation::NotAdjacent {
+                first: NodeId::new(0),
+                second: NodeId::new(2)
+            }
+        })
+    );
 }
 
 #[test]

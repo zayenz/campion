@@ -3,7 +3,7 @@ schema_version = 1
 id = "clique-014"
 key = "mis-vc-lp-bound"
 area = "clique"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,19 @@ Follows the core outcome redesign (`structure-023`), which adds `bound`, `Direct
 
 ## Done when
 
-- [ ] A stopped independent-set solve reports a bound at least the size of its best set, and a stopped vertex-cover solve a bound at most its best cover, each with a witness that a check accepts and that rejects a tampered witness.
-- [ ] On small generated graphs the bound is at least the oracle's maximum independent set (at most its minimum cover).
-- [ ] The run record carries the bound and witness.
+- [x] A stopped independent-set solve reports a bound at least the size of its best set, and a stopped vertex-cover solve a bound at most its best cover, each with a witness that a check accepts and that rejects a tampered witness.
+- [x] On small generated graphs the bound is at least the oracle's maximum independent set (at most its minimum cover).
+- [x] The run record carries the bound and witness.
 
 ## Validation
 
 - `just rust`
+
+## Result
+
+Stopped independent-set and vertex-cover solves return Feasible with a sound bound and a DoubleCliqueCover witness, taking per component the tighter of a bipartite-double-cover matching bound and a doubled greedy clique partition; the witness is checked independently against the input graph.
+
+Validation:
+
+- just rust passed (fmt check, clippy -D warnings, workspace tests, clustering-feature builds, rustdoc -D warnings)
+- Independent verification against snapshot W193cf4c6e44a6914 passed
