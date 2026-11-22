@@ -1,0 +1,242 @@
+# Mid-sized generated PBQP instances for beam RN, pbqp.rn_beam.
+#
+# The instances, seeds, parameters, checksums, known optima and time limit are
+# those of pbqp-mid.toml. Keep it in step with pbqp-mid.toml. The entries give no
+# options, so every run uses the default width of
+# campion_pbqp::heuristic::beam::Config, which the run record names; an entry's
+# `options = { width = W }` sets another. Beam RN is a heuristic, so a worse
+# solution than a known optimum is not a contradiction; compare it with
+# pbqp.rn_llvm, pbqp.rn_early_llvm and pbqp.rn_early_ratio on the same instances
+# by cost and time.
+#
+# Each sha256 pins the generator's stream and the output of the .pbqp writer,
+# as in pbqp-generated.toml. A change to either must update the seventeen
+# generated manifests in the same commit.
+#
+#   just bench benchmarks/pbqp-mid-rn-beam.toml
+
+solver = "pbqp.rn_beam"
+time_limit_seconds = 60
+
+[[instance]]
+name = "regalloc-20-1.pbqp"
+sha256 = "db1ed2dcbbbfc908b05e6f5290ee8a74b0b8a92ce61c0ee6c242c7f60643c632"
+known = { optimum = "-623" }
+
+[instance.source.regalloc]
+seed = 1
+nodes = 20
+program_points = 24
+max_live_range = 6
+registers = 3
+single_percent = 50
+remat_percent = 30
+coalesce_percent = 20
+max_cost = 100
+
+[[instance]]
+name = "regalloc-20-2.pbqp"
+sha256 = "89d6c9ca71e32023afdb5c4d647465edb9202b35ae04186782724b9d2eaa9f50"
+known = { optimum = "-687" }
+
+[instance.source.regalloc]
+seed = 2
+nodes = 20
+program_points = 24
+max_live_range = 6
+registers = 3
+single_percent = 50
+remat_percent = 30
+coalesce_percent = 20
+max_cost = 100
+
+[[instance]]
+name = "regalloc-30-1.pbqp"
+sha256 = "8ed19c585802c87e5cc827e1576db28b88200da1f676bfef2245f14f6863a426"
+known = { optimum = "-749" }
+
+[instance.source.regalloc]
+seed = 1
+nodes = 30
+program_points = 34
+max_live_range = 6
+registers = 3
+single_percent = 50
+remat_percent = 30
+coalesce_percent = 20
+max_cost = 100
+
+[[instance]]
+name = "regalloc-30-2.pbqp"
+sha256 = "a00428a467b1254a1b2c83a5d5053878142fab1d521b5812e3ae7c27eb61cea0"
+known = { optimum = "-846" }
+
+[instance.source.regalloc]
+seed = 2
+nodes = 30
+program_points = 34
+max_live_range = 6
+registers = 3
+single_percent = 50
+remat_percent = 30
+coalesce_percent = 20
+max_cost = 100
+
+[[instance]]
+name = "grid-8x8-1.pbqp"
+sha256 = "a294e52be9c03f542c0bbaa004d6f3fb2df52d0da8655844a99247887a4daf36"
+known = { optimum = "590" }
+
+[instance.source.grid]
+seed = 1
+width = 8
+height = 8
+labels = 4
+max_cost = 20
+pairwise = { truncated_linear = { truncation = 2 } }
+
+[[instance]]
+name = "grid-8x8-2.pbqp"
+sha256 = "846b1130123cd16652897bb0b8385468bbee778119a9f1bf729608b70511bbe4"
+known = { optimum = "571" }
+
+[instance.source.grid]
+seed = 2
+width = 8
+height = 8
+labels = 4
+max_cost = 20
+pairwise = { truncated_linear = { truncation = 2 } }
+
+[[instance]]
+name = "grid-9x9-1.pbqp"
+sha256 = "cd70cecf7606aac5595bae00eed5ea128c0bbb82e07c3f3be0da324b896f5cf9"
+known = { optimum = "771" }
+
+[instance.source.grid]
+seed = 1
+width = 9
+height = 9
+labels = 4
+max_cost = 20
+pairwise = { truncated_linear = { truncation = 2 } }
+
+[[instance]]
+name = "grid-9x9-2.pbqp"
+sha256 = "628461f9909f39ebcfefaf17625dffafa43e8866db6cf6e12c357e126359803d"
+known = { optimum = "755" }
+
+[instance.source.grid]
+seed = 2
+width = 9
+height = 9
+labels = 4
+max_cost = 20
+pairwise = { truncated_linear = { truncation = 2 } }
+
+[[instance]]
+name = "uniform-32-1.pbqp"
+sha256 = "8c26bcff6d6f242bc82e82629cedc65600065a7c99dfae955d86aab9b86ff302"
+known = { optimum = "-2157" }
+
+[instance.source.uniform]
+seed = 1
+nodes = 32
+max_options = 4
+edge_percent = 30
+forbidden_percent = 2
+max_magnitude = 100
+
+[[instance]]
+name = "uniform-32-2.pbqp"
+sha256 = "3a540525f6ab728509ed64c11c14bd2c9b1b4eee6faa32bbc5345923e955441e"
+
+[instance.source.uniform]
+seed = 2
+nodes = 32
+max_options = 4
+edge_percent = 30
+forbidden_percent = 2
+max_magnitude = 100
+
+[[instance]]
+name = "uniform-40-1.pbqp"
+sha256 = "01f337ef8d13b6124d72843a2d5bfdb44f38126fae4ff8434c0d70c54841c668"
+known = { optimum = "-3773" }
+
+[instance.source.uniform]
+seed = 1
+nodes = 40
+max_options = 4
+edge_percent = 30
+forbidden_percent = 2
+max_magnitude = 100
+
+[[instance]]
+name = "uniform-40-2.pbqp"
+sha256 = "9a7027f428c4389d61c7992165b14b6a6d7ee75909eab2d34baf179fe1c74a2b"
+known = { optimum = "-5078" }
+
+[instance.source.uniform]
+seed = 2
+nodes = 40
+max_options = 4
+edge_percent = 30
+forbidden_percent = 2
+max_magnitude = 100
+
+[[instance]]
+name = "isel-48-1.pbqp"
+sha256 = "9cd54d1976529cc837b255610584882a8bd4b9a994b04ea0c1c41b78d9994640"
+known = { optimum = "572" }
+
+[instance.source.isel]
+seed = 1
+nodes = 48
+kinds = 3
+max_patterns = 3
+max_operands = 3
+convertible_percent = 50
+max_cost = 20
+
+[[instance]]
+name = "isel-48-2.pbqp"
+sha256 = "7a59adcc5587910bc682fb347e5482cd4538664339798733601e49d43ed5e11e"
+known = { optimum = "606" }
+
+[instance.source.isel]
+seed = 2
+nodes = 48
+kinds = 3
+max_patterns = 3
+max_operands = 3
+convertible_percent = 50
+max_cost = 20
+
+[[instance]]
+name = "isel-64-1.pbqp"
+sha256 = "e54f86e547f91278f046d86734a504aae46b34fac1e236e1e82f1b79cbd80633"
+known = { optimum = "773" }
+
+[instance.source.isel]
+seed = 1
+nodes = 64
+kinds = 3
+max_patterns = 3
+max_operands = 3
+convertible_percent = 50
+max_cost = 20
+
+[[instance]]
+name = "isel-64-2.pbqp"
+sha256 = "7f0fa6e13e5ea072c654c51755bc7664ec4a8c35f921032d51eaccba209f0c9f"
+known = { optimum = "770" }
+
+[instance.source.isel]
+seed = 2
+nodes = 64
+kinds = 3
+max_patterns = 3
+max_operands = 3
+convertible_percent = 50
+max_cost = 20

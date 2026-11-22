@@ -8,7 +8,7 @@
 # primal integral and time to best-known in benchmarks/pbqp_primal.py.
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the sixteen
+# as in pbqp-generated.toml. A change to either must update the seventeen
 # generated manifests in the same commit.
 #
 #   just bench benchmarks/pbqp-mid-ls-descent.toml

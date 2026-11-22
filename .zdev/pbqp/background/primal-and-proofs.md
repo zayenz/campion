@@ -765,6 +765,94 @@ ecjpake_zkp_write (2.4 million nodes) and 0.003 on regalloc-30-2.
 assumptions would speed up the large compiler instances most. At a share of
 0.75, it could at most quadruple the repair rate.
 
+## Measured beam RN against the RN configurations (pbqp-075)
+
+`pbqp.rn_beam` (`campion_pbqp::heuristic::beam`) keeps a beam of W
+early-decision RN runs. A layer is one RN step. Each entry reduces its own
+graph, picks its node by LLVM's rule, and makes a child for each live option
+a of finite unary cost. The beam keeps the W children of least g + s(a),
+where s(a) is the score early RN chooses by and g is the sum of c̃ of the
+entry's earlier decisions. Ties go to the parent's rank and then to the
+option. A kept child forks its parent's graph and engine, and the last kept
+child of a parent takes the parent itself. Width 1 therefore never forks and
+reproduces `pbqp.rn_early_llvm`. A property test on generated i64 and dyadic
+f64 instances checks this, and the fixture of `tests/heuristic_results.rs`
+checks it on the 24 fixture instances. The default width is 16.
+
+Method: a throwaway snapshot commit of the pbqp-075 working tree (c02c57d,
+over fffce3d) in a detached worktree, built with the default release profile,
+so the records say `dirty: false`. Scratch copies of
+`benchmarks/pbqp-{gap,mid,compiler}-rn-beam.toml` set widths 1, 4, 16 and 64:
+1 to check that it matches early RN, then steps of four. 256 was dropped after
+a probe at 64 took 515 s on sqlite3VdbeExec.1. Further scratch copies ran
+`pbqp.rn_llvm`, `pbqp.rn_early_llvm` and `pbqp.rn_early_ratio`, since only
+the compiler track has a committed RN manifest. The runs went one at a time,
+with the seven configurations back to back on each track. Apple M1 Max, wall
+time only. Every figure is **measured under load**. The one-minute load was
+92.5 → 92.7 over the gap segments, 92.6 throughout the mid segments, and on
+the compiler track 92.6 → 82.2 over the RN configurations and width 1, then
+82.2 → 64.1 (width 4), 64.1 → 37.0 (16) and 37.0 → 54.2 (64). Gap is the
+final primal gap of `benchmarks/pbqp_primal.py` against the manifest's
+reference, averaged over the instances that have one. A scratch checker
+accepted all 379 final solutions. The 7 runs without one are uniform-32-2,
+which is infeasible, under each configuration. Two runs of the gap track at
+width 16 gave identical statuses, solutions and RN step counts.
+
+| Track | Configuration | Mean gap | Reference reached | Lower / higher cost than `rn_early_llvm` | Wall time, total (s) |
+|---|---|---:|---:|---:|---:|
+| gap (8) | `pbqp.rn_llvm` | 0.335 | 2/8 | 0 / 6 | 0.018 |
+| gap (8) | `pbqp.rn_early_llvm` | 0.206 | 2/8 | — | 0.027 |
+| gap (8) | `pbqp.rn_early_ratio` | 0.214 | 2/8 | 3 / 1 | 0.027 |
+| gap (8) | `pbqp.rn_beam`, W = 1 | 0.206 | 2/8 | 0 / 0 | 0.028 |
+| gap (8) | `pbqp.rn_beam`, W = 4 | 0.199 | 3/8 | 3 / 2 | 0.091 |
+| gap (8) | `pbqp.rn_beam`, W = 16 | 0.130 | 3/8 | 5 / 1 | 0.344 |
+| gap (8) | `pbqp.rn_beam`, W = 64 | 0.135 | 3/8 | 5 / 1 | 1.395 |
+| mid (15 with a reference) | `pbqp.rn_llvm` | 0.214 | 0/15 | 4 / 11 | 0.003 |
+| mid (15 with a reference) | `pbqp.rn_early_llvm` | 0.133 | 0/15 | — | 0.003 |
+| mid (15 with a reference) | `pbqp.rn_early_ratio` | 0.154 | 1/15 | 5 / 9 | 0.003 |
+| mid (15 with a reference) | `pbqp.rn_beam`, W = 1 | 0.133 | 0/15 | 0 / 0 | 0.004 |
+| mid (15 with a reference) | `pbqp.rn_beam`, W = 4 | 0.110 | 3/15 | 10 / 4 | 0.012 |
+| mid (15 with a reference) | `pbqp.rn_beam`, W = 16 | 0.085 | 2/15 | 9 / 5 | 0.042 |
+| mid (15 with a reference) | `pbqp.rn_beam`, W = 64 | 0.069 | 4/15 | 9 / 4 | 0.160 |
+| compiler (30) | `pbqp.rn_llvm` | 0.0012 | 29/30 | 9 / 0 | 2.64 |
+| compiler (30) | `pbqp.rn_early_llvm` | 0.0897 | 21/30 | — | 2.93 |
+| compiler (30) | `pbqp.rn_early_ratio` | 0.0742 | 25/30 | 4 / 4 | 0.75 |
+| compiler (30) | `pbqp.rn_beam`, W = 1 | 0.0897 | 21/30 | 0 / 0 | 3.05 |
+| compiler (30) | `pbqp.rn_beam`, W = 4 | 0.0730 | 22/30 | 1 / 0 | 29.7 |
+| compiler (30) | `pbqp.rn_beam`, W = 16 | 0.0638 | 23/30 | 2 / 2 | 143.9 |
+| compiler (30) | `pbqp.rn_beam`, W = 64 | 0.0655 | 23/30 | 2 / 4 | 593.9 |
+
+- **Width 1.** On all 54 instances it gives the same status, solution and RN
+  step count as `pbqp.rn_early_llvm`, in about the same time.
+- **Cost.** A wider beam lowers the mean gap of early RN on every track, but
+  not monotonically. A beam keeps the W best children of the whole layer, so
+  the child that a narrower beam keeps can be crowded out. On gap, width 16
+  is lowest, at 0.130 against 0.206 for early RN. CELAR7-SUB0 drops from
+  20314 to 11011 (optimum 10310) and CELAR6-SUB0 from 414 to 322 (159). On
+  mid, width 64 is lowest, at 0.069 against 0.133, and wins mostly on regalloc
+  and uniform instances: regalloc-30-2 goes from −453 to −741 (−846). On
+  compiler, the late-decision baseline `pbqp.rn_llvm` stays far ahead (gap
+  0.0012, 29/30) of every early-decision configuration. Beam narrows the
+  distance only a little: 0.0638 at width 16 against 0.0897. It still ends at
+  162.5–164.5 on BZ2_compressBlock.2 (reference 26; `rn_llvm` 27) and at
+  1168.88 on sqlite3GenerateConstraintChecks at every width (`rn_llvm`
+  1060.47). `pbqp.lns` and `pbqp.dfs_bab_wdeg_edac` reached the reference
+  on every instance with one, on all three tracks (pbqp-074).
+- **Time.** Each layer forks up to W working graphs, and a fork copies the
+  graph's state, whose size grows with edges × options. On the gap and mid
+  instances the cost stays under 0.7 s per instance at width 64. On compiler,
+  width 4 takes 21.5 s on sqlite3VdbeExec.1 (4118 nodes; early RN takes 3997
+  RN steps there),
+  width 16 takes 106 s and width 64 takes 438 s. At width 64, BZ2_compressBlock.2
+  (66 s) and sqlite3GenerateConstraintChecks (87 s) also pass the 60 s
+  limit, which beam RN, like RN, does not read. Width 1 never forks, so it
+  costs what early RN costs.
+- **Default.** Width 16 has the lowest mean gap on gap and compiler and is
+  second on mid. Wider beams cost four times as much without a consistent
+  gain. *Inference:* beam RN is useful as a stronger construction heuristic
+  on small and mid-sized instances. On the large compiler graphs it is
+  dominated by `pbqp.rn_llvm`, both in cost and in time.
+
 ## Min-fill widths of the gap and compiler manifests (pbqp-070)
 
 `campion_pbqp::tree_decomposition::min_fill` gives campion-graph's min-fill

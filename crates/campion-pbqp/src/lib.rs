@@ -33,7 +33,8 @@
 //! reports each problem as a [`Violation`]. [`heuristic::solve`] quickly finds
 //! a solution of a large instance with the RN heuristic of LLVM's PBQP
 //! register allocator, or one of its variants; it proves optimality only when
-//! the reductions alone solve the instance. [`exact::solve`] proves an optimum
+//! the reductions alone solve the instance, and [`heuristic::beam::solve`]
+//! runs a beam of its early-decision runs. [`exact::solve`] proves an optimum
 //! by depth-first branch and bound, seeded by the heuristic, and attaches a
 //! checkable certificate of its root lower bound to i64 results.
 //! [`local_search::solve`] improves the heuristic's solution by descent with

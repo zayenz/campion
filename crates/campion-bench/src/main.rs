@@ -43,7 +43,8 @@ use campion_path_search::runner::{
     MinRatioCycle, Yen,
 };
 use campion_pbqp::exact;
-use campion_pbqp::runner::{BruteForce, Exact, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
+use campion_pbqp::heuristic::beam;
+use campion_pbqp::runner::{Beam, BruteForce, Exact, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
 use campion_project_scheduling::runner::{Cpm, Stn};
 use campion_runner::{Adapter, RunError, run};
 use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
@@ -120,6 +121,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.rn_llvm" => run_fixed(Heuristic::<i64>::RN_LLVM, &manifest, &cache, out),
         "pbqp.rn_early_llvm" => run_fixed(Heuristic::<i64>::RN_EARLY_LLVM, &manifest, &cache, out),
         "pbqp.rn_early_ratio" => run_fixed(Heuristic::<i64>::RN_EARLY_RATIO, &manifest, &cache, out),
+        "pbqp.rn_beam" => run_entries(beam_adapter, &manifest, &cache, out),
         "pbqp.dfs_bab" => run_fixed(Exact::<i64>::DFS_BAB, &manifest, &cache, out),
         "pbqp.dfs_bab_rii" => run_fixed(Exact::<i64>::DFS_BAB_RII, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg" => run_fixed(Exact::<i64>::DFS_BAB_WDEG, &manifest, &cache, out),
@@ -300,6 +302,19 @@ fn run_fixed<A: Adapter + Clone>(
         Ok(adapter.clone())
     };
     run_entries(build, manifest, cache, out)
+}
+
+/// Builds the `pbqp.rn_beam` adapter of an entry from its options: an
+/// optional `width`, by default that of [`beam::Config::default`].
+fn beam_adapter(options: &Options) -> Result<Beam<i64>, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct BeamOptions {
+        width: Option<NonZeroUsize>,
+    }
+
+    let parsed: BeamOptions = options.parse()?;
+    Ok(Beam::new(parsed.width.unwrap_or(beam::Config::default().width)))
 }
 
 /// Builds the `pbqp.phbfs_wdeg_edac` adapter of an entry from its options,

@@ -1,0 +1,225 @@
+# The compiler track of pbqp-compiler.toml for beam RN, pbqp.rn_beam.
+#
+# The instances, URLs, checksums, known values and time limit are those of
+# pbqp-compiler.toml. Keep it in step with the other pbqp-compiler*.toml
+# manifests. The entries give no options, so every run uses the default width of
+# campion_pbqp::heuristic::beam::Config, which the run record names; an entry's
+# `options = { width = W }` sets another. Beam RN is a heuristic, so a worse
+# solution than a known optimum is not a contradiction; compare it with
+# pbqp.rn_llvm, pbqp-compiler-rn-llvm.toml, and with pbqp.rn_early_llvm and
+# pbqp.rn_early_ratio on the same instances by cost and time:
+#
+#   just bench benchmarks/pbqp-compiler-rn-beam.toml
+
+solver = "pbqp.rn_beam"
+time_limit_seconds = 60
+
+[[instance]]
+# 1 nodes, 0 edges, bzip2 (bzip2-1.0.6)
+name = "aarch64-unknown-linux-musl__bzip2__bzlib.c__BZ2_bzlibVersion.0.pbqpgraph.zst"
+sha256 = "011ac7a8f125bfb4156f32d2142fa83eb75ec118b2e787fb3da18f9dad948ca9"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__bzip2__bzlib.c__BZ2_bzlibVersion.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 3 nodes, 3 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__dhm.c__mbedtls_dhm_get_value.0.pbqpgraph.zst"
+sha256 = "77b4e124ea70c7e2c1b7e87958cd3868cd82ecfb5a86250d3cdc3113d5e8a91b"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__dhm.c__mbedtls_dhm_get_value.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 4 nodes, 3 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__x509write_crt.c__mbedtls_x509write_crt_set_serial_raw.0.pbqpgraph.zst"
+sha256 = "ced91df7a23bd5ddf131222d87086d44930f2574c69cf5bf2921804b8b00f010"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__x509write_crt.c__mbedtls_x509write_crt_set_serial_raw.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 5 nodes, 6 edges, comd (BSD-3-Clause)
+name = "aarch64-unknown-linux-musl__comd__eam.c__typeNotSupported.0.pbqpgraph.zst"
+sha256 = "c02c3f645b3eca8e12b9b5e4cb4c7bf24992f65250441e9bcb19ec99ce55d71c"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__comd__eam.c__typeNotSupported.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 5 nodes, 3 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3VdbeIntValue.0.pbqpgraph.zst"
+sha256 = "869767388ede4c292930e891305fda9b0a475fc6834808bb6c2322a4ea6ff551"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3VdbeIntValue.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 6 nodes, 12 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3_str_append.0.pbqpgraph.zst"
+sha256 = "b086cd65801c757da42ee236eb839cc5f79390dcfe9d8d348604b305f31416b1"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3_str_append.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 8 nodes, 18 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__entropy.c__mbedtls_entropy_init.0.pbqpgraph.zst"
+sha256 = "91a370c72578506347370c7b9da70cebed0a200328b28e4f1b1c998a53841dc0"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__entropy.c__mbedtls_entropy_init.0.pbqpgraph.zst" }
+known = { optimum = "1" }
+
+[[instance]]
+# 8 nodes, 28 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3_bind_text64.0.pbqpgraph.zst"
+sha256 = "e51f71586371146d9eb4e65a65f3cf6389eb51ced8fd792eee4c4cbe95350718"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3_bind_text64.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 10 nodes, 30 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__bignum_core.c__mbedtls_mpi_core_uint_le_mpi.0.pbqpgraph.zst"
+sha256 = "af04efee9ca7e6e744ae265eca33ea0989d7cf95eaadde9655e82eaa81d40c12"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__bignum_core.c__mbedtls_mpi_core_uint_le_mpi.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 11 nodes, 20 edges, lua (MIT)
+name = "x86_64-unknown-linux-musl__lua__src__lstrlib.c__str_lower.0.pbqpgraph.zst"
+sha256 = "62b51cacc4f21f8239e67ef22ab3de26e8a60f2e187eeaaa6580803ad54bec45"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__lua__src__lstrlib.c__str_lower.0.pbqpgraph.zst" }
+known = { optimum = "4" }
+
+[[instance]]
+# 12 nodes, 30 edges, stanford (Apache-2.0 WITH LLVM-exception AND NCSA)
+name = "x86_64-unknown-linux-musl__stanford__Towers.c__Move.0.pbqpgraph.zst"
+sha256 = "f21887fd8d7dcbd65ec7e0196d05fb7deebc2fcbe006956fb7627005d403f2d4"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__stanford__Towers.c__Move.0.pbqpgraph.zst" }
+known = { optimum = "4" }
+
+[[instance]]
+# 14 nodes, 57 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "x86_64-unknown-linux-musl__mbedtls__library__psa_crypto.c__psa_generate_random.0.pbqpgraph.zst"
+sha256 = "b0fbd1cd0158e3831c0b774254cb89912c31a0e62498ae0995ca487ab52c897d"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__mbedtls__library__psa_crypto.c__psa_generate_random.0.pbqpgraph.zst" }
+known = { optimum = "9" }
+
+[[instance]]
+# 16 nodes, 52 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3ResolveExprNames.0.pbqpgraph.zst"
+sha256 = "d0b41223823a4343bcb32b096625684bcb1af2c9af7dec955d3734b30830a689"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3ResolveExprNames.0.pbqpgraph.zst" }
+known = { optimum = "3" }
+
+[[instance]]
+# 18 nodes, 68 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__shell.c__quickscan.0.pbqpgraph.zst"
+sha256 = "2a28c5685863939207b11ac03463a6ab6d75e4f4eec1977da439dc313e5cda65"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__shell.c__quickscan.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 20 nodes, 56 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__ssl_msg.c__mbedtls_ssl_check_record.0.pbqpgraph.zst"
+sha256 = "7e724aa7dab644c19d3e6b95cfa6d62a50a72fc18bfd5177e9e068cf3fceb22b"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__ssl_msg.c__mbedtls_ssl_check_record.0.pbqpgraph.zst" }
+known = { optimum = "6" }
+
+[[instance]]
+# 22 nodes, 70 edges, minigmg (BSD-3-Clause-LBNL)
+name = "aarch64-unknown-linux-musl__minigmg__solver.c__CG.0.pbqpgraph.zst"
+sha256 = "5c291ffd0fa615a06c769efee6fae226daf9f3ca2fbb645f5bdf5bd3aa949b76"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__minigmg__solver.c__CG.0.pbqpgraph.zst" }
+known = { optimum = "13" }
+
+[[instance]]
+# 25 nodes, 172 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__shell.c__utf8_width_print.1.pbqpgraph.zst"
+sha256 = "7663b159ea012fb8734a7a041b30253607ccc180540daf6637d4d2c4b4630be8"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__shell.c__utf8_width_print.1.pbqpgraph.zst" }
+known = { optimum = "6" }
+
+[[instance]]
+# 29 nodes, 116 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__ecjpake.c__ecjpake_zkp_write.0.pbqpgraph.zst"
+sha256 = "c68e011dab16dac893034ed97c80b124e4ed9b38b8f385ecc1c1c470c0d2d042"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__ecjpake.c__ecjpake_zkp_write.0.pbqpgraph.zst" }
+known = { best_bound = "21.00157" }
+
+[[instance]]
+# 32 nodes, 116 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3AddDefaultValue.1.pbqpgraph.zst"
+sha256 = "55dc5f4103856163fb77c6c38f1427bc733c2367ac5e2212a49b1e6914e6b4e8"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3AddDefaultValue.1.pbqpgraph.zst" }
+known = { optimum = "11" }
+
+[[instance]]
+# 37 nodes, 149 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3SrcListDelete.0.pbqpgraph.zst"
+sha256 = "fb7f0479bb40c3791a179565b448093a6b37461932320e02f86ecfa8e65497c5"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3SrcListDelete.0.pbqpgraph.zst" }
+known = { optimum = "9" }
+
+[[instance]]
+# 43 nodes, 143 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "x86_64-unknown-linux-musl__mbedtls__library__x509_crt.c__x509_get_crt_ext.1.pbqpgraph.zst"
+sha256 = "fa09f1bbe7711fefa5edb4ebb10ba6ce75b5b8d3d4468b3148110f2fbca88d4a"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__mbedtls__library__x509_crt.c__x509_get_crt_ext.1.pbqpgraph.zst" }
+known = { optimum = "6" }
+
+[[instance]]
+# 56 nodes, 321 edges, sqlite (blessing)
+name = "aarch64-unknown-linux-musl__sqlite__sqlite3.c__pragmaVtabConnect.0.pbqpgraph.zst"
+sha256 = "79303a664b7f763e73aa79813fafa9f33012f9091cd27233f2aa9e6c5af6455e"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__sqlite__sqlite3.c__pragmaVtabConnect.0.pbqpgraph.zst" }
+known = { optimum = "11" }
+
+[[instance]]
+# 67 nodes, 74 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__psa_crypto.c__mbedtls_to_psa_error.0.pbqpgraph.zst"
+sha256 = "6e57e47a715e1419dacca83cd4f14d9196febb1251845b4e3d9f2bab91200a06"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__psa_crypto.c__mbedtls_to_psa_error.0.pbqpgraph.zst" }
+known = { optimum = "0" }
+
+[[instance]]
+# 84 nodes, 497 edges, xsbench (MIT)
+name = "aarch64-unknown-linux-musl__xsbench__Materials.c__load_mats.1.pbqpgraph.zst"
+sha256 = "f6b3e541fded10b1abc1abeb3b677c3df5931ec9f0ff4465db00f2ccc7ea9557"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__xsbench__Materials.c__load_mats.1.pbqpgraph.zst" }
+known = { optimum = "13" }
+
+[[instance]]
+# 116 nodes, 1321 edges, mbedtls (Apache-2.0 OR GPL-2.0-or-later)
+name = "aarch64-unknown-linux-musl__mbedtls__library__bignum.c__mpi_miller_rabin.0.pbqpgraph.zst"
+sha256 = "21682abd9424c382e2264a2b3c6c76d4a1b577e9b9657b7d11b4f84b34a32c6c"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__bignum.c__mpi_miller_rabin.0.pbqpgraph.zst" }
+known = { best_bound = "78.00062" }
+
+[[instance]]
+# 167 nodes, 1238 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__convertToWithoutRowidTable.0.pbqpgraph.zst"
+sha256 = "93cb163bb818d741bb44b6acc893365cd421a65c23ed48dcd25930d993f1c5d0"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__convertToWithoutRowidTable.0.pbqpgraph.zst" }
+known = { best_bound = "59.06431" }
+
+[[instance]]
+# 361 nodes, 1382 edges, sqlite (blessing)
+name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__generateSortTail.1.pbqpgraph.zst"
+sha256 = "9782992a041ac024c27bd0d13351b5987495efadb34e5949afb2bfdea6cdb9dd"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__generateSortTail.1.pbqpgraph.zst" }
+known = { optimum = "14" }
+
+[[instance]]
+# 883 nodes, 40809 edges, sqlite (blessing)
+name = "aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3GenerateConstraintChecks.0.pbqpgraph.zst"
+sha256 = "c67a201c111470e7e35cf4d00a13da731a72b8dd7b0f3d8d1966b537e34052d1"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3GenerateConstraintChecks.0.pbqpgraph.zst" }
+known = { best_bound = "1060.46903" }
+
+[[instance]]
+# 1900 nodes, 13662 edges, bzip2 (bzip2-1.0.6)
+name = "x86_64-unknown-linux-musl__bzip2__compress.c__BZ2_compressBlock.2.pbqpgraph.zst"
+sha256 = "c204178221e313e163529bcd5ce709f4b207cfdb956226738f54257f54f79f13"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__bzip2__compress.c__BZ2_compressBlock.2.pbqpgraph.zst" }
+known = { best_bound = "26" }
+
+[[instance]]
+# 4118 nodes, 28170 edges, sqlite (blessing)
+name = "aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3VdbeExec.1.pbqpgraph.zst"
+sha256 = "cf2095e4c5a8937ef2f1b373d6abe18d485295a132c76ec2250e7757feb50ecf"
+source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3VdbeExec.1.pbqpgraph.zst" }
+known = { optimum = "321" }

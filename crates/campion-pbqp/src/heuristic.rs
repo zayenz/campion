@@ -15,8 +15,9 @@
 //!   node's other options, and folds its edges into the neighbours.
 //!
 //! The [`Selection`] rules pick the node: LLVM's rule, the ratio of spill cost
-//! to degree, or the largest degree. [`Config`] names the configurations that
-//! the solver registry will offer:
+//! to degree, or the largest degree. [`beam`] runs a beam of early-decision
+//! runs. [`Config`] names the configurations that the solver registry will
+//! offer:
 //!
 //! ```
 //! use campion_core::Status;
@@ -47,6 +48,7 @@ use crate::propagation::{Classes, Engine, Stop, Wipeout};
 use crate::reduction::{fold_into_neighbour, lowest, remove_infinite_unary};
 use crate::working::{Adjacent, DecisionId, Elimination, EliminationRule, Reason, WorkingGraph};
 
+pub mod beam;
 pub(crate) mod selection;
 
 use selection::{LlvmRule, MaxDegreeRule, NodeSelection, RatioRule};
@@ -159,7 +161,8 @@ pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assig
 }
 
 /// What the RN heuristic reached: the backpropagated assignment, whatever
-/// its cost, or the wipeout that ended it, and the RN steps it took.
+/// its cost, or the wipeout that ended it, and the RN steps it took. For beam
+/// RN, the assignment is the cheapest one that an entry reached.
 pub(crate) struct Run {
     pub(crate) assignment: Result<Assignment, Wipeout>,
     pub(crate) rn_steps: u64,
@@ -196,11 +199,7 @@ pub(crate) fn run<C: Cost>(instance: &Instance<C>, config: Config) -> Run {
 fn run_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeSelection) -> Run {
     let mut graph = WorkingGraph::new(instance);
     let mut rn_steps = 0;
-    let assignment = eliminate_every_node(&mut graph, timing, rule, &mut rn_steps).map(|()| {
-        let mut assignment = vec![0; instance.node_count()];
-        graph.backpropagate(&mut assignment);
-        assignment
-    });
+    let assignment = eliminate_every_node(&mut graph, timing, rule, &mut rn_steps).map(|()| backpropagated(&graph));
     Run { assignment, rn_steps }
 }
 
@@ -217,20 +216,38 @@ fn eliminate_every_node<C: Cost>(
     rn_steps: &mut u64,
 ) -> Result<(), Wipeout> {
     let mut engine = Engine::new(graph, Classes::HEURISTIC);
-    loop {
-        engine.run(graph, Stop::AtFixpoint, C::INFINITY)?;
-        let remaining = (0..graph.node_count())
-            .map(NodeId::new)
-            .filter(|&node| !graph.is_eliminated(node));
-        let Some(node) = rule.select(graph, remaining) else {
-            return Ok(());
-        };
+    while let Some(node) = reduce_and_select(graph, &mut engine, rule)? {
         *rn_steps += 1;
         match timing {
             Timing::Late => decide_late(graph, node),
             Timing::Early => decide_early(graph, node, DecisionId::new(*rn_steps))?,
         }
     }
+    Ok(())
+}
+
+/// Runs `engine` on `graph` to its fixpoint and returns the node that `rule`
+/// picks among the remaining nodes, or `None` once every node is eliminated.
+///
+/// Returns a [`Wipeout`] if a reduction empties a domain.
+fn reduce_and_select<C: Cost>(
+    graph: &mut WorkingGraph<'_, C>,
+    engine: &mut Engine<C>,
+    rule: &impl NodeSelection,
+) -> Result<Option<NodeId>, Wipeout> {
+    engine.run(graph, Stop::AtFixpoint, C::INFINITY)?;
+    let remaining = (0..graph.node_count())
+        .map(NodeId::new)
+        .filter(|&node| !graph.is_eliminated(node));
+    Ok(rule.select(graph, remaining))
+}
+
+/// Returns the assignment that backpropagation gives once every node of
+/// `graph` is eliminated.
+fn backpropagated<C: Cost>(graph: &WorkingGraph<'_, C>) -> Assignment {
+    let mut assignment = vec![0; graph.node_count()];
+    graph.backpropagate(&mut assignment);
+    assignment
 }
 
 /// Late-decision RN: disconnects the live edges of `node` without moving
@@ -244,15 +261,30 @@ fn decide_late<C: Cost>(graph: &mut WorkingGraph<'_, C>, node: NodeId) {
     graph.eliminate(Elimination { node, rule });
 }
 
-/// Early-decision RN: removes every live option of `node` but the one that
-/// [`early_choice`] gives, as the decision `id`, folds each live edge into its
-/// neighbour as RI does and eliminates the node.
+/// Early-decision RN: removes the options of `node` with an infinite unary
+/// cost and then decides the option that [`early_choice`] gives, as
+/// [`decide_early_as`] does.
 ///
 /// Returns a [`Wipeout`] if `node` or a neighbour has no live option left.
 fn decide_early<C: Cost>(graph: &mut WorkingGraph<'_, C>, node: NodeId, id: DecisionId) -> Result<(), Wipeout> {
     remove_infinite_unary(graph, node)?;
+    let chosen = early_choice(graph, node);
+    decide_early_as(graph, node, chosen, id)
+}
+
+/// Decides `chosen` at `node` early: removes the node's options of infinite
+/// unary cost and then every other live option, as the decision `id`, folds
+/// each live edge into its neighbour as RI does and eliminates the node.
+///
+/// Returns a [`Wipeout`] if `node` or a neighbour has no live option left.
+fn decide_early_as<C: Cost>(
+    graph: &mut WorkingGraph<'_, C>,
+    node: NodeId,
+    chosen: usize,
+    id: DecisionId,
+) -> Result<(), Wipeout> {
+    remove_infinite_unary(graph, node)?;
     let used = adjacent_by_neighbour(graph, node);
-    let chosen = early_choice(graph, node, &used);
     for option in 0..graph.domain(node).len() {
         if option != chosen {
             graph.remove_option(node, option, Reason::Decision { id });
@@ -270,12 +302,36 @@ fn decide_early<C: Cost>(graph: &mut WorkingGraph<'_, C>, node: NodeId, id: Deci
     Ok(())
 }
 
-/// Returns the live option a of `node` with the least
-/// c̃(a) + Σ min_b (C̃(a, b) + c̃(b)), summed over `used`, the node's live
-/// edges, with b ranging over the neighbour's live options. Costs are the
-/// reparametrised ones, and a tie goes to the lowest option (D18).
-fn early_choice<C: Cost>(graph: &WorkingGraph<'_, C>, node: NodeId, used: &[Adjacent]) -> usize {
-    let cost = |own| {
+/// Returns the live option a of `node` of least [`early_scores`], the lowest
+/// option on a tie (D18).
+///
+/// # Panics
+///
+/// Panics if `node` has no live option of finite unary cost.
+fn early_choice<C: Cost>(graph: &WorkingGraph<'_, C>, node: NodeId) -> usize {
+    let mut scores = early_scores(graph, node);
+    let first = scores
+        .next()
+        .expect("an RN node has a live option of finite unary cost");
+    let (chosen, _) = scores.fold(
+        first,
+        |(best, least), (option, score)| {
+            if score < least { (option, score) } else { (best, least) }
+        },
+    );
+    chosen
+}
+
+/// Returns each live option a of `node` with a finite unary cost, in
+/// increasing order, with its score s(a) = c̃(a) + Σ min_b (C̃(a, b) + c̃(b)),
+/// summed over the node's live edges in neighbour order, with b ranging over
+/// the neighbour's live options. Costs are the reparametrised ones.
+///
+/// Removing options of `node` moves no cost, so the scores are the same
+/// before and after [`remove_infinite_unary`].
+fn early_scores<'g, C: Cost>(graph: &'g WorkingGraph<'_, C>, node: NodeId) -> impl Iterator<Item = (usize, C)> + 'g {
+    let used = adjacent_by_neighbour(graph, node);
+    let score = move |own| {
         used.iter().fold(graph.unary_cost(node, own), |sum, &entry| {
             let neighbour = entry.neighbour;
             let through = graph.domain(neighbour).iter().map(|other| {
@@ -286,13 +342,11 @@ fn early_choice<C: Cost>(graph: &WorkingGraph<'_, C>, node: NodeId, used: &[Adja
             sum.plus(lowest(through))
         })
     };
-    let mut options = graph.domain(node).iter();
-    let first = options.next().expect("an RN node has a live option");
-    let (chosen, _) = options.fold((first, cost(first)), |(best, least), option| {
-        let cost = cost(option);
-        if cost < least { (option, cost) } else { (best, least) }
-    });
-    chosen
+    graph
+        .domain(node)
+        .iter()
+        .filter(move |&option| !graph.unary_cost(node, option).is_infinite())
+        .map(move |option| (option, score(option)))
 }
 
 /// Returns the live edges of `node`, ordered by neighbour (D18).
@@ -372,8 +426,16 @@ mod tests {
     /// Checks every claim of a heuristic solve against brute force and the
     /// checker, and that a second run repeats it.
     fn check_solve<C: Cost>(instance: &Instance<C>, config: Config) -> Result<(), TestCaseError> {
+        check_claims(instance, |instance| solve(instance, config))
+    }
+
+    /// [`check_solve`] for any solve of the heuristic's statuses.
+    fn check_claims<C: Cost>(
+        instance: &Instance<C>,
+        solve: impl Fn(&Instance<C>) -> Report<C, Assignment>,
+    ) -> Result<(), TestCaseError> {
         let optimum = optimum(instance);
-        let report = solve(instance, config);
+        let report = solve(instance);
         let rn_steps = report.statistics.nodes;
 
         if let Some(solution) = report.outcome.solution() {
@@ -394,7 +456,7 @@ mod tests {
                 prop_assert_eq!(bound, &None);
             }
         }
-        let again = solve(instance, config);
+        let again = solve(instance);
         prop_assert_eq!(again.outcome, report.outcome);
         prop_assert_eq!(again.statistics.nodes, rn_steps);
         Ok(())
@@ -416,6 +478,68 @@ mod tests {
                 check_solve(&instance, config)?;
             }
         }
+
+        #[test]
+        fn beam_of_width_one_is_early_rn_on_i64(instance in generated(|draw| draw)) {
+            check_width_one(&instance)?;
+        }
+
+        #[test]
+        fn beam_of_width_one_is_early_rn_on_dyadic_f64(instance in generated(|draw| draw as f64 / 8.0)) {
+            check_width_one(&instance)?;
+        }
+
+        #[test]
+        fn beam_solutions_check_and_claims_hold_on_i64(instance in generated(|draw| draw)) {
+            for width in BEAM_WIDTHS {
+                check_claims(&instance, |instance| beam::solve(instance, beam_config(width)))?;
+            }
+        }
+
+        #[test]
+        fn beam_solutions_check_and_claims_hold_on_dyadic_f64(instance in generated(|draw| draw as f64 / 8.0)) {
+            for width in BEAM_WIDTHS {
+                check_claims(&instance, |instance| beam::solve(instance, beam_config(width)))?;
+            }
+        }
+    }
+
+    /// Beam widths that keep children of several entries on the generated
+    /// instances.
+    const BEAM_WIDTHS: [usize; 2] = [2, 5];
+
+    fn beam_config(width: usize) -> beam::Config {
+        beam::Config {
+            width: width.try_into().unwrap(),
+        }
+    }
+
+    /// Checks that a beam of width 1 reports what `pbqp.rn_early_llvm`
+    /// reports, RN steps included.
+    fn check_width_one<C: Cost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
+        let early = solve(instance, Config::RN_EARLY_LLVM);
+        let beam = beam::solve(instance, beam_config(1));
+        prop_assert_eq!(beam.outcome, early.outcome);
+        prop_assert_eq!(beam.statistics.nodes, early.statistics.nodes);
+        Ok(())
+    }
+
+    #[test]
+    fn beam_of_width_one_keeps_early_rns_option_when_keys_round_together() {
+        // Two disconnected K4s whose nodes pay h for option 1 and h on each
+        // edge where both ends take option 0, with h = 2^55 and then h = 1.
+        // After the first component, g is so large that g + 1 and g + 3 round
+        // to one f64 key, but early RN still picks the option of score 1.
+        let mut builder = Instance::<f64>::builder();
+        for scale in [2f64.powi(55), 1.0] {
+            let nodes: Vec<_> = (0..4).map(|_| builder.add_node(vec![0.0, scale]).unwrap()).collect();
+            let both_zero = builder.add_matrix(2, 2, vec![scale, 0.0, 0.0, 0.0]).unwrap();
+            for (first, second) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
+                builder.add_edge(nodes[first], nodes[second], both_zero).unwrap();
+            }
+        }
+        let instance = builder.build().unwrap();
+        check_width_one(&instance).unwrap();
     }
 
     #[test]

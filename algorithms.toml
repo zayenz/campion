@@ -43,6 +43,13 @@ maturity = "preview"
 source = "The RN heuristic of Scholz and Eckstein, 2002, with an early decision and the spill-cost-to-degree selection rule, written for Campion"
 
 [[algorithm]]
+id = "pbqp.rn_beam"
+family = "pbqp"
+module = "campion_pbqp::heuristic::beam"
+maturity = "experimental"
+source = "Beam search along the RN heuristic of Scholz and Eckstein, 2002: a beam of early-decision runs with LLVM's selection rule, each child ranked by the cost of its earlier decisions plus the early-decision score of its option, written for Campion"
+
+[[algorithm]]
 id = "pbqp.dfs_bab"
 family = "pbqp"
 module = "campion_pbqp::exact"

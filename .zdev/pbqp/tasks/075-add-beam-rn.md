@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-075"
 key = "beam-rn"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,11 +27,19 @@ D10 and D17 (Beam and best-first search) in `brief.md` put beam RN in S4. Early-
 
 ## Done when
 
-- [ ] `pbqp.rn_beam` runs with a documented width, ranking key and node-selection policy.
-- [ ] A property test on generated i64 and dyadic f64 instances shows width 1 returns the same assignment and cost as `pbqp.rn_early_llvm`, and the fixtures of `crates/campion-pbqp/tests/heuristic_results.rs` agree.
-- [ ] Every reported solution passes the checker, and manifests run it on the gap, mid-sized and compiler manifests with the task result comparing cost and time against the RN configurations for several widths.
+- [x] `pbqp.rn_beam` runs with a documented width, ranking key and node-selection policy.
+- [x] A property test on generated i64 and dyadic f64 instances shows width 1 returns the same assignment and cost as `pbqp.rn_early_llvm`, and the fixtures of `crates/campion-pbqp/tests/heuristic_results.rs` agree.
+- [x] Every reported solution passes the checker, and manifests run it on the gap, mid-sized and compiler manifests with the task result comparing cost and time against the RN configurations for several widths.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Added pbqp.rn_beam, a beam of early-decision RN runs keyed g + s(a) with cloned per-entry working graphs; width 1 reproduces pbqp.rn_early_llvm exactly, including f64 keys that round together. Measured under load, width 16 lowers early RN's mean primal gap from 0.206 to 0.130 (gap) and 0.0897 to 0.0638 (compiler); late-decision rn_llvm still wins on the compiler track.
+
+Validation:
+
+- just check passed; heuristic property tests, width-1 regression, heuristic_results fixtures (48 Beam lines), clippy, registry test pass; checker accepted 379 solutions; width-16 rerun identical; codex re-verifier PASS after a tie-order fix; zdev check ok; git diff --check clean.

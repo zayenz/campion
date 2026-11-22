@@ -16,8 +16,8 @@
 //! in the run record. An exact solve reports each improving solution and each
 //! rise of its lower bound as it happens, through an [`exact::Observer`]; a
 //! proof-logging solve reports those of the search that its proof logs. The
-//! heuristic finds one solution, which its trace records at the end of the
-//! solve, with the lower bound of an optimal result. Local search and LNS
+//! heuristic and beam RN find one solution, which the trace records at the end
+//! of the solve, with the lower bound of an optimal result. Local search and LNS
 //! report each improving solution as it happens, through the same observer.
 
 use std::collections::BTreeMap;
@@ -36,7 +36,7 @@ use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, TracedRepor
 
 use crate::exact::{self, ExactCost, Inputs};
 use crate::formats::{self, FileCost};
-use crate::heuristic::{self, Config};
+use crate::heuristic::{self, Config, beam};
 use crate::{Assignment, Instance, brute_force, lns, local_search};
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -46,6 +46,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.rn_llvm",
     "pbqp.rn_early_llvm",
     "pbqp.rn_early_ratio",
+    beam::ID,
     "pbqp.dfs_bab",
     "pbqp.dfs_bab_rii",
     "pbqp.dfs_bab_wdeg",
@@ -183,16 +184,80 @@ impl<C: FileCost + RecordedCost> Adapter for Heuristic<C> {
         instance: &Instance<C>,
         _limits: Limits,
     ) -> Result<TracedReport<C, Assignment>, FamilyError> {
-        let mut tracer = Tracer::start();
-        let report = heuristic::solve(instance, self.config);
-        if let Some(solution) = report.outcome.solution() {
-            tracer.solution(solution.cost());
-        }
-        if let Some(bound) = report.outcome.bound() {
-            tracer.bound(bound);
-        }
-        Ok((report, Some(tracer.finish())))
+        Ok(traced_at_end(|| heuristic::solve(instance, self.config)))
     }
+}
+
+/// Runs [`beam::solve`] with cost type `C` and one width, as `pbqp.rn_beam`,
+/// on the formats that [`BruteForce`] reads. Like [`Heuristic`], it takes no
+/// limits, so a run ignores them. Its configuration records the width.
+#[derive(Debug, Clone, Copy)]
+pub struct Beam<C> {
+    config: beam::Config,
+    cost: PhantomData<C>,
+}
+
+impl<C> Beam<C> {
+    /// Beam RN that keeps `width` entries.
+    pub fn new(width: NonZeroUsize) -> Self {
+        Self {
+            config: beam::Config { width },
+            cost: PhantomData,
+        }
+    }
+}
+
+impl<C: FileCost + RecordedCost> Adapter for Beam<C> {
+    type Instance = Instance<C>;
+    type Cost = C;
+    type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: beam::ID.to_owned(),
+            configuration: BTreeMap::from([("width".to_owned(), self.config.width.to_string())]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
+        read(format, bytes)
+    }
+
+    fn digits(&self, instance: &Instance<C>) -> u32 {
+        instance.digits()
+    }
+
+    fn solve(&self, instance: &Instance<C>, _limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        Ok(beam::solve(instance, self.config))
+    }
+
+    fn solve_traced(
+        &self,
+        instance: &Instance<C>,
+        _limits: Limits,
+    ) -> Result<TracedReport<C, Assignment>, FamilyError> {
+        Ok(traced_at_end(|| beam::solve(instance, self.config)))
+    }
+}
+
+/// Runs a solve that finds at most one solution and returns its report with
+/// a trace that records the solution and any bound at the end.
+fn traced_at_end<C: RecordedCost>(solve: impl FnOnce() -> Report<C, Assignment>) -> TracedReport<C, Assignment> {
+    let mut tracer = Tracer::start();
+    let report = solve();
+    if let Some(solution) = report.outcome.solution() {
+        tracer.solution(solution.cost());
+    }
+    if let Some(bound) = report.outcome.bound() {
+        tracer.bound(bound);
+    }
+    (report, Some(tracer.finish()))
 }
 
 /// Runs [`exact::solve`] with cost type `C` under a named configuration, on
