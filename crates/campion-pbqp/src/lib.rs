@@ -47,6 +47,10 @@
 //! [`formats::qaplib`], which reads QAPLIB quadratic assignment instances as
 //! dense PBQP.
 //!
+//! [`tree_decomposition::min_fill`] gives campion-graph's min-fill
+//! elimination order of the interaction graph, with its tree decomposition
+//! as bags of PBQP nodes.
+//!
 //! The `proof` feature adds the `proof` module, which writes an `i64`
 //! instance as an OPB model in the local-polytope encoding and runs the exact
 //! solver with a VeriPB proof of its bounds.
@@ -77,6 +81,7 @@ pub mod runner;
 mod search;
 #[cfg(test)]
 mod testing;
+pub mod tree_decomposition;
 mod working;
 
 pub use builder::{BuildError, InstanceBuilder};

@@ -312,6 +312,7 @@ name = "campion-pbqp"
 version = "0.0.0"
 dependencies = [
  "campion-core",
+ "campion-graph",
  "campion-pbqp",
  "campion-proof",
  "campion-random",

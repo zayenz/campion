@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-070"
 key = "elim-order"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,10 +27,18 @@ D10 in `brief.md` settles that S4's elimination order and tree decomposition are
 
 ## Done when
 
-- [ ] campion-pbqp returns the elimination order, the bags as PBQP node sets and the width for an instance, and the graph area's tree-decomposition validator accepts the decomposition on generated instances and small corpus fixtures.
-- [ ] Mapping is deterministic: the same instance gives the same order and bags, and an instance with no edges gives singleton bags of width 0.
-- [ ] The task result records the min-fill width of each instance in the gap and compiler manifests, for use by LNS and bucket elimination.
+- [x] campion-pbqp returns the elimination order, the bags as PBQP node sets and the width for an instance, and the graph area's tree-decomposition validator accepts the decomposition on generated instances and small corpus fixtures.
+- [x] Mapping is deterministic: the same instance gives the same order and bags, and an instance with no edges gives singleton bags of width 0.
+- [x] The task result records the min-fill width of each instance in the gap and compiler manifests, for use by LNS and bucket elimination.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+campion_pbqp::tree_decomposition::min_fill builds the interaction graph as a campion-graph graph, calls campion-graph's min-fill order and tree decomposition, and returns the order, the bags as PBQP node sets and the width; the crate-visible min_fill_of serves reduced graphs, with ties to the lowest PBQP id. Min-fill widths of the gap and compiler manifests are recorded in background/primal-and-proofs.md; most compiler graphs have width at most 11, sqlite3GenerateConstraintChecks 88 and cap131 50.
+
+Validation:
+
+- just check passed; campion-graph's validator accepted generated, fixture and all 38 manifest decompositions; zdev check pbqp ok

@@ -1197,8 +1197,9 @@ Read only the file whose question you are working on.
   long-lived workers, including its false-optimality defects. Read it for
   D12, the incumbent, DFS pruning and S3.
 - [primal-and-proofs.md](background/primal-and-proofs.md): VeriPB encoding
-  and step justification, what S1/S2 must record, and local search and LNS
-  for pairwise problems. Read it for D10, D19, S4 and S6.
+  and step justification, what S1/S2 must record, local search and LNS
+  for pairwise problems, and the min-fill widths of the gap and compiler
+  manifests. Read it for D10, D19, S4, S6 and bucket elimination.
 - [toulbar2-gap.md](background/toulbar2-gap.md): the measured gap between
   the S2 solver and toulbar2, split by toulbar2 feature and by campion's
   node ordering. Read it for S5a, variable ordering and roadmap order.

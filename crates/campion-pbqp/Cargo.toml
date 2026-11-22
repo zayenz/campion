@@ -17,6 +17,7 @@ runner = ["dep:campion-runner", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
+campion-graph = { path = "../campion-graph", default-features = false }
 campion-proof = { path = "../campion-proof", optional = true }
 campion-random = { path = "../campion-random", optional = true }
 campion-runner = { path = "../campion-runner", optional = true }

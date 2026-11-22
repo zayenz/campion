@@ -600,6 +600,80 @@ API. Only if profiling shows setup dominating, add sub-instance extraction (a
 small instance sharing interned matrix handles, with overlaid unaries and an
 id map). No general "graph view" trait up front. *Inference.*
 
+## Min-fill widths of the gap and compiler manifests (pbqp-070)
+
+`campion_pbqp::tree_decomposition::min_fill` gives campion-graph's min-fill
+elimination order of an instance's interaction graph, with its bags as PBQP
+nodes. The tables give the width of each instance of
+`benchmarks/pbqp-gap.toml` and `benchmarks/pbqp-compiler.toml`, for LNS
+cluster sizes and the bucket-elimination threshold (pbqp-102). The width is
+the largest bag minus one, an upper bound on the treewidth. It is a function
+of the graph and the tie rule (lowest node id first), so it does not depend
+on load or on the cost type. "Joined pairs" counts the node pairs that edges
+join; parallel edges, as in the CELAR instances, join a pair once.
+
+Method: a scratch program, built on the pbqp-070 working tree over commit
+384000a, read each cached manifest file (`.wcsp` and pbqp-papa `.json` with
+the crate's readers, `.pbqpgraph.zst` decompressed with `zstd -d` first) as
+an `f64` instance, ran `min_fill`, and checked every decomposition with
+campion-graph's `check_tree_decomposition`; all 38 passed. The largest,
+sqlite3VdbeExec.1, took 0.14 s on an Apple M1 Max.
+
+Gap manifest:
+
+| Instance | Nodes | Edges | Joined pairs | Width |
+|---|---:|---:|---:|---:|
+| CELAR6-SUB0.wcsp | 16 | 207 | 57 | 7 |
+| CELAR7-SUB0.wcsp | 16 | 188 | 70 | 9 |
+| warehouse.wcsp | 15 | 50 | 50 | 5 |
+| smallLibfirmGraph.json | 42 | 31 | 31 | 5 |
+| problematic.json | 45 | 69 | 69 | 6 |
+| CELAR6-SUB1.wcsp | 14 | 300 | 75 | 9 |
+| cap131.wcsp | 100 | 2500 | 2500 | 50 |
+| example.wcsp | 25 | 63 | 63 | 8 |
+
+Compiler manifest, named by function:
+
+| Instance | Nodes | Edges | Joined pairs | Width |
+|---|---:|---:|---:|---:|
+| BZ2_bzlibVersion.0 | 1 | 0 | 0 | 0 |
+| mbedtls_dhm_get_value.0 | 3 | 3 | 3 | 2 |
+| mbedtls_x509write_crt_set_serial_raw.0 | 4 | 3 | 3 | 2 |
+| typeNotSupported.0 | 5 | 6 | 6 | 3 |
+| sqlite3VdbeIntValue.0 | 5 | 3 | 3 | 1 |
+| sqlite3_str_append.0 | 6 | 12 | 12 | 4 |
+| mbedtls_entropy_init.0 | 8 | 18 | 18 | 4 |
+| sqlite3_bind_text64.0 | 8 | 28 | 28 | 7 |
+| mbedtls_mpi_core_uint_le_mpi.0 | 10 | 30 | 30 | 5 |
+| str_lower.0 | 11 | 20 | 20 | 3 |
+| Move.0 | 12 | 30 | 30 | 5 |
+| psa_generate_random.0 | 14 | 57 | 57 | 7 |
+| sqlite3ResolveExprNames.0 | 16 | 52 | 52 | 5 |
+| quickscan.0 | 18 | 68 | 68 | 6 |
+| mbedtls_ssl_check_record.0 | 20 | 56 | 56 | 5 |
+| CG.0 | 22 | 70 | 70 | 5 |
+| utf8_width_print.1 | 25 | 172 | 172 | 11 |
+| ecjpake_zkp_write.0 | 29 | 116 | 116 | 10 |
+| sqlite3AddDefaultValue.1 | 32 | 116 | 116 | 7 |
+| sqlite3SrcListDelete.0 | 37 | 149 | 149 | 5 |
+| x509_get_crt_ext.1 | 43 | 143 | 143 | 7 |
+| pragmaVtabConnect.0 | 56 | 321 | 321 | 10 |
+| mbedtls_to_psa_error.0 | 67 | 74 | 74 | 4 |
+| load_mats.1 | 84 | 497 | 497 | 11 |
+| mpi_miller_rabin.0 | 116 | 1321 | 1321 | 19 |
+| convertToWithoutRowidTable.0 | 167 | 1238 | 1238 | 16 |
+| generateSortTail.1 | 361 | 1382 | 1382 | 9 |
+| sqlite3GenerateConstraintChecks.0 | 883 | 40809 | 40809 | 88 |
+| BZ2_compressBlock.2 | 1900 | 13662 | 13662 | 15 |
+| sqlite3VdbeExec.1 | 4118 | 28170 | 28170 | 17 |
+
+cap131's 100 nodes form a complete bipartite graph between 50 and 50 nodes,
+whose treewidth is 50, so its width is exact. Most compiler graphs have
+width at most 11; the exceptions are mpi_miller_rabin (19),
+convertToWithoutRowidTable (16), BZ2_compressBlock.2 (15),
+sqlite3VdbeExec.1 (17) and sqlite3GenerateConstraintChecks (88), whose
+40809 edges on 883 nodes are dense.
+
 ## Unverified or open items
 
 The parallel merge scheme; the two absences above; the "from memory"
