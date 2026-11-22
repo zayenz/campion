@@ -148,37 +148,60 @@ impl Config {
 ///
 /// The statistics count each RN step as one search node.
 pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assignment> {
-    match config.selection {
-        Selection::Llvm => solve_with(instance, config.timing, &LlvmRule),
-        Selection::Ratio => solve_with(instance, config.timing, &RatioRule),
-        Selection::MaxDegree => solve_with(instance, config.timing, &MaxDegreeRule),
-    }
-}
-
-/// [`solve`] with the selection rule `rule`.
-fn solve_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeSelection) -> Report<C, Assignment> {
     let start = Instant::now();
-    let mut graph = WorkingGraph::new(instance);
-    let mut rn_steps = 0;
-    let outcome = match eliminate_every_node(&mut graph, timing, rule, &mut rn_steps) {
-        Ok(()) => {
-            let mut assignment = vec![0; instance.node_count()];
-            graph.backpropagate(&mut assignment);
-            let cost = instance.total_cost(&assignment);
-            match Solution::new(assignment, cost) {
-                Some(solution) if rn_steps == 0 => Outcome::Optimal { solution, witness: () },
-                Some(solution) => Outcome::Feasible { solution, bound: None },
-                None => Outcome::Unknown { bound: None },
-            }
-        }
-        Err(_) if rn_steps == 0 => Outcome::Infeasible,
-        Err(_) => Outcome::Unknown { bound: None },
-    };
+    let run = run(instance, config);
+    let outcome = run.outcome(instance);
     let statistics = Statistics {
-        nodes: rn_steps,
+        nodes: run.rn_steps,
         elapsed: start.elapsed(),
     };
     Report { outcome, statistics }
+}
+
+/// What the RN heuristic reached: the backpropagated assignment, whatever
+/// its cost, or the wipeout that ended it, and the RN steps it took.
+pub(crate) struct Run {
+    pub(crate) assignment: Result<Assignment, Wipeout>,
+    pub(crate) rn_steps: u64,
+}
+
+impl Run {
+    /// Returns the outcome that [`solve`] reports for this run.
+    pub(crate) fn outcome<C: Cost>(&self, instance: &Instance<C>) -> Outcome<C, Assignment> {
+        match &self.assignment {
+            Ok(assignment) => {
+                let cost = instance.total_cost(assignment);
+                match Solution::new(assignment.clone(), cost) {
+                    Some(solution) if self.rn_steps == 0 => Outcome::Optimal { solution, witness: () },
+                    Some(solution) => Outcome::Feasible { solution, bound: None },
+                    None => Outcome::Unknown { bound: None },
+                }
+            }
+            Err(_) if self.rn_steps == 0 => Outcome::Infeasible,
+            Err(_) => Outcome::Unknown { bound: None },
+        }
+    }
+}
+
+/// Runs the RN heuristic on `instance` under `config`, as [`solve`] does.
+pub(crate) fn run<C: Cost>(instance: &Instance<C>, config: Config) -> Run {
+    match config.selection {
+        Selection::Llvm => run_with(instance, config.timing, &LlvmRule),
+        Selection::Ratio => run_with(instance, config.timing, &RatioRule),
+        Selection::MaxDegree => run_with(instance, config.timing, &MaxDegreeRule),
+    }
+}
+
+/// [`run`] with the selection rule `rule`.
+fn run_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeSelection) -> Run {
+    let mut graph = WorkingGraph::new(instance);
+    let mut rn_steps = 0;
+    let assignment = eliminate_every_node(&mut graph, timing, rule, &mut rn_steps).map(|()| {
+        let mut assignment = vec![0; instance.node_count()];
+        graph.backpropagate(&mut assignment);
+        assignment
+    });
+    Run { assignment, rn_steps }
 }
 
 /// Reduces `graph`, and takes an RN step at the node that `rule` picks among

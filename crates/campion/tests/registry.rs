@@ -87,6 +87,7 @@ checked_modules!(
     campion_pbqp::brute_force,
     campion_pbqp::exact,
     campion_pbqp::heuristic,
+    campion_pbqp::local_search,
     campion_graph::arborescence,
     campion_graph::assignment,
     campion_graph::brute_force,

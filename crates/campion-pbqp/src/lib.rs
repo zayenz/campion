@@ -35,8 +35,10 @@
 //! register allocator, or one of its variants; it proves optimality only when
 //! the reductions alone solve the instance. [`exact::solve`] proves an optimum
 //! by depth-first branch and bound, seeded by the heuristic, and attaches a
-//! checkable certificate of its root lower bound to i64 results. The
-//! `generators` feature adds seeded instance generators.
+//! checkable certificate of its root lower bound to i64 results.
+//! [`local_search::solve`] improves the heuristic's solution by descent with
+//! seeded restarts until a move or time limit. The `generators` feature adds
+//! seeded instance generators.
 //!
 //! The default `formats` feature adds [`formats::pbqp`], which reads and writes
 //! the native `.pbqp` text format, readers for the compiler instances of
@@ -70,6 +72,7 @@ pub mod formats;
 pub mod generators;
 pub mod heuristic;
 mod intern;
+pub mod local_search;
 mod metadata;
 mod model;
 #[cfg(feature = "proof")]

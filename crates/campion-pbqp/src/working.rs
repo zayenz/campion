@@ -173,7 +173,6 @@ pub(crate) struct OrientedMatrix<'g, C, O> {
 impl<'g, C: Cost, O: Orientation> OrientedMatrix<'g, C, O> {
     /// Returns the cost of choosing `own` at this endpoint and `other` at the
     /// other one.
-    #[cfg(test)]
     pub(crate) fn cost(&self, own: usize, other: usize) -> C {
         match O::SIDE {
             Side::First => self.matrix.cost(own, other),

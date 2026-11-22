@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 131
-- Ready: 20
-- Blocked: 27
-- Done: 84
+- Ready: 22
+- Blocked: 24
+- Done: 85
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -79,10 +79,10 @@
 | [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064, pbqp-120 |
 | [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | done | — |
 | [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | done | graph-044 (graph: done) |
-| [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | ready | pbqp-069 |
-| [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | blocked | pbqp-071 |
+| [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | done | pbqp-069 |
+| [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | ready | pbqp-071 |
 | [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | done | pbqp-053 |
-| [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | blocked | pbqp-070, pbqp-073, pbqp-071 |
+| [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | ready | pbqp-070, pbqp-073, pbqp-071 |
 | [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | ready | pbqp-069 |
 | [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | blocked | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
 | [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | blocked | pbqp-076, pbqp-075 |
@@ -138,5 +138,5 @@
 | [pbqp-127](tasks/127-log-veripb-proofs-for-lexicographic-pbqp-solves.md) | Log VeriPB proofs for lexicographic PBQP solves | proofs | blocked | pbqp-126, pbqp-125 |
 | [pbqp-128](tasks/128-relax-cost-from-copy-to-clone.md) | Relax `Cost` from `Copy` to `Clone` | — | blocked | pbqp-126 |
 | [pbqp-129](tasks/129-add-a-heap-allocated-lexicographic-cost.md) | Add a heap-allocated lexicographic cost | — | blocked | pbqp-128 |
-| [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, seeds, refusal records and a check command | — | blocked | pbqp-071, structure-023 (structure: done) |
+| [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, seeds, refusal records and a check command | — | ready | pbqp-071, structure-023 (structure: done) |
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | ready | — |

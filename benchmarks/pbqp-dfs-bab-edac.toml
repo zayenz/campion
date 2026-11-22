@@ -15,7 +15,7 @@
 #   just toulbar2-reference benchmarks/pbqp-dfs-bab.toml --lc-level 4 --configuration bare
 #
 # Each sha256 pins the generator's stream and the output of the .pbqp writer,
-# as in pbqp-generated.toml. A change to either must update the thirteen generated
+# as in pbqp-generated.toml. A change to either must update the fourteen generated
 # manifests in the same commit.
 
 solver = "pbqp.dfs_bab_edac"

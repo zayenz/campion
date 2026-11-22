@@ -166,8 +166,9 @@ mod portfolio;
 
 pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker};
 
-/// A cost type that exact search supports: `i64`, which is exact and
-/// certified, and `f64`, which is neither (D2).
+/// A cost type that exact search and [local search](crate::local_search)
+/// support: `i64`, which is exact and certified, and `f64`, which is neither
+/// (D2).
 ///
 /// An f64 result is optimal under floating-point arithmetic in the
 /// normalised scale, and can be wrong in the caller's scale when costs span
@@ -186,12 +187,14 @@ impl ExactCost for f64 {}
 )]
 mod sealed {
     use crate::certificate::Certificate;
+    use crate::local_search::GainCost;
     use crate::propagation::PruningTop;
     use crate::search::AtomicCost;
     use crate::working::WorkingGraph;
 
-    /// What exact search needs of a cost type beyond [`Cost`](campion_core::Cost).
-    pub trait Sealed: PruningTop + AtomicCost {
+    /// What exact and local search need of a cost type beyond
+    /// [`Cost`](campion_core::Cost).
+    pub trait Sealed: PruningTop + AtomicCost + GainCost {
         /// Returns the certificate of the graph's c₀, for a certified cost
         /// type.
         fn root_certificate<Obs>(graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate>;

@@ -11,7 +11,7 @@ readme = "../../README.md"
 [features]
 default = ["formats"]
 formats = ["dep:gecode-iris", "dep:serde", "dep:serde_json"]
-generators = ["dep:campion-random"]
+generators = []
 proof = ["dep:campion-proof"]
 runner = ["dep:campion-runner", "formats"]
 
@@ -19,7 +19,7 @@ runner = ["dep:campion-runner", "formats"]
 campion-core = { path = "../campion-core" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-proof = { path = "../campion-proof", optional = true }
-campion-random = { path = "../campion-random", optional = true }
+campion-random = { path = "../campion-random" }
 campion-runner = { path = "../campion-runner", optional = true }
 gecode-iris = { version = "0.1.0", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }

@@ -24,7 +24,8 @@
 # pbqp.dfs_bab_wdeg, pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac, pbqp.hbfs_wdeg_edac,
 # pbqp.dfs_bab_wdeg_edac_luby and pbqp.dfs_bab_wdeg_edac_dee, and
 # pbqp-gap-portfolio-1.toml, -2, -4 and -8 for pbqp.portfolio at 1, 2, 4 and 8
-# threads, so keep the eleven in step.
+# threads, and pbqp-gap-ls-descent.toml for pbqp.ls_descent, so keep the twelve
+# in step.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

@@ -930,9 +930,10 @@ documentation page records the one-minute load average before and after, and
 the figure is reported together with those readings. Load does not reject a
 run. A figure measured with a reading above the machine's core count is
 marked as measured under load. Configurations that are compared are run
-interleaved or back to back, so that they see similar load, and the
-comparison is made in CPU time as well as wall time. (The user relaxed the
-rule on 2026-11-22. From 2026-11-14 to 2026-11-21, a run was repeated when
+interleaved or back to back, so that they see similar load; once run
+records carry CPU time, comparisons report it beside wall time. (The user
+relaxed the rule on 2026-11-22. From 2026-11-14 to 2026-11-21, a run was
+repeated when
 the reading before exceeded the core count, or the reading after exceeded the
 core count plus the run's own threads. Loads from parallel sessions,
 reaching 617, then blocked measurements for hours.) Node counts and proved
