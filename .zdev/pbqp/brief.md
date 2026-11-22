@@ -118,6 +118,25 @@ guaranteed exactness, and only i64 results are certified. `f64` is supported
 but not certified. Python and C++ see two concrete graph and solver types
 selected by dtype.
 
+Wider exact costs (user, 2026-11-22, after an outside report on compiler
+layout selection whose folded six-priority costs reach about 6.6e27):
+
+- `i128` becomes a second exact integer type, with ∞ as `i128::MAX` and the
+  same construction range rule. Callers choose it explicitly, through the
+  library type or a CLI and bench selector. i64 stays the default and never
+  promotes automatically; an instance that does not fit i64 gets the typed
+  range error, which names the selector.
+- A lexicographic cost holds i64 components compared in priority order, and
+  the cost type and its storage are generic. `Lex<K>` is the fixed-width
+  `Copy` form; library code chooses any K. The CLI and bench ship a few
+  sizes and pick the smallest that holds an instance's priorities, padding
+  the missing trailing components with zeros. A heap-allocated form, for
+  priority counts chosen at run time, follows by relaxing `Cost`'s `Copy`
+  requirement without slowing i64.
+- Each type is certified only once its proof task lands. Until then proof
+  mode refuses it with a typed error before writing any file. The bindings
+  keep their i64 and f64 dtypes.
+
 Numeric rules:
 
 - i64 represents ∞ as `i64::MAX`.
