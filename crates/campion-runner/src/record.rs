@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
+use std::marker::PhantomData;
 use std::path::Path;
+use std::time::Instant;
 
 use campion_core::{Cost, Limits, Report, Statistics, Status};
 use serde::{Serialize, Serializer};
@@ -31,7 +33,8 @@ pub const SCHEMA_VERSION: u32 = 1;
 ///   "status": "optimal",
 ///   "solution": { "cost": 1750000, "certificate": [1, 1] },
 ///   "lower_bound": 1750000,
-///   "statistics": { "nodes": 4, "elapsed_seconds": 0.00001 }
+///   "statistics": { "nodes": 4, "elapsed_seconds": 0.00001 },
+///   "trace": null
 /// }
 /// ```
 ///
@@ -56,15 +59,27 @@ pub const SCHEMA_VERSION: u32 = 1;
 ///   optimum is its own bound, whichever way the problem runs.
 /// - `statistics` has the search `nodes` visited and `elapsed_seconds`, the
 ///   wall-clock time of the solve alone.
+/// - `trace` is the anytime progress of the solve, or `null` when the adapter
+///   does not observe its solver's progress. It has two lists, `solutions` and
+///   `lower_bounds`, of points `{ "elapsed_seconds": 0.25, "cost": 1750000 }`,
+///   each in the order the solve reported them. `solutions` holds the cost of
+///   each improving solution, so its costs strictly fall, and `lower_bounds`
+///   holds each rise of the proven lower bound. `elapsed_seconds` is the
+///   wall-clock time since the adapter began the solve, so it can exceed
+///   `statistics.elapsed_seconds` by the adapter's own overhead. The final
+///   `solution` and `lower_bound` stay the result of the run, and a trace can
+///   end with a point that is less than final, for example when the solver
+///   proves its bound without reporting it. Records written before the trace
+///   existed have no `trace` key, which reads as `null`.
 ///
 /// # Missing and infinite values
 ///
 /// A missing value is always JSON `null`, and no key is ever left out. That
-/// covers `seed`, each limit, `solution` and `lower_bound`.
+/// covers `seed`, each limit, `solution`, `lower_bound` and `trace`.
 ///
 /// An infinite cost is the string `"inf"`, as in the `.pbqp` format, because
 /// `serde_json` writes a float infinity as `null`, which would mean missing.
-/// Only `lower_bound` can be infinite, because a solution has a finite cost.
+/// Only a lower bound can be infinite, because a solution has a finite cost.
 /// Finite costs are JSON numbers, and an `i64` cost is written exactly.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RunRecord<A> {
@@ -89,6 +104,8 @@ pub struct RunRecord<A> {
     /// The effort the solve spent.
     #[serde(serialize_with = "serialize_statistics")]
     pub statistics: Statistics,
+    /// The progress of the solve, if the adapter observed it.
+    pub trace: Option<Trace>,
 }
 
 impl<A: Clone> RunRecord<A> {
@@ -98,6 +115,7 @@ impl<A: Clone> RunRecord<A> {
         limits: Limits,
         digits: u32,
         report: Report<C, A>,
+        trace: Option<Trace>,
     ) -> Self {
         let Report { outcome, statistics } = report;
         Self {
@@ -116,6 +134,87 @@ impl<A: Clone> RunRecord<A> {
             }),
             lower_bound: outcome.lower_bound().map(RecordedCost::to_value),
             statistics,
+            trace,
+        }
+    }
+}
+
+/// The anytime progress of a solve, as a [`Tracer`] recorded it: each
+/// improving solution and each rise of the lower bound, with its time.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Trace {
+    /// The cost of each improving solution, in the order found.
+    pub solutions: Vec<TracePoint>,
+    /// Each rise of the proven lower bound, in the order proved.
+    pub lower_bounds: Vec<TracePoint>,
+}
+
+/// One point of a [`Trace`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct TracePoint {
+    /// The wall-clock seconds since the solve began.
+    pub elapsed_seconds: f64,
+    /// The recorded cost of the solution or bound.
+    pub cost: CostValue,
+}
+
+/// Records a [`Trace`] while a solve runs, timing each point from the moment
+/// the tracer was created.
+///
+/// An adapter whose solver reports its progress creates one just before the
+/// solve and passes on each report:
+///
+/// ```
+/// use campion_runner::Tracer;
+///
+/// let mut tracer = Tracer::<i64>::start();
+/// tracer.solution(12);
+/// tracer.lower_bound(7);
+/// tracer.solution(9);
+/// let trace = tracer.finish();
+/// assert_eq!(trace.solutions.len(), 2);
+/// assert_eq!(trace.lower_bounds.len(), 1);
+/// ```
+#[derive(Debug, Clone)]
+pub struct Tracer<C> {
+    start: Instant,
+    trace: Trace,
+    cost: PhantomData<C>,
+}
+
+impl<C: RecordedCost> Tracer<C> {
+    /// Starts an empty trace whose times count from now.
+    pub fn start() -> Self {
+        Self {
+            start: Instant::now(),
+            trace: Trace::default(),
+            cost: PhantomData,
+        }
+    }
+
+    /// Records that the solve has just found a solution of cost `cost`, lower
+    /// than every one recorded before.
+    pub fn solution(&mut self, cost: C) {
+        let point = self.point(cost);
+        self.trace.solutions.push(point);
+    }
+
+    /// Records that the solve has just proved the lower bound `bound`, higher
+    /// than every one recorded before.
+    pub fn lower_bound(&mut self, bound: C) {
+        let point = self.point(bound);
+        self.trace.lower_bounds.push(point);
+    }
+
+    /// Returns the recorded trace.
+    pub fn finish(self) -> Trace {
+        self.trace
+    }
+
+    fn point(&self, cost: C) -> TracePoint {
+        TracePoint {
+            elapsed_seconds: self.start.elapsed().as_secs_f64(),
+            cost: cost.to_value(),
         }
     }
 }

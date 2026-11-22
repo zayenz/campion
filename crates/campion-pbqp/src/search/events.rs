@@ -56,6 +56,38 @@ impl<C> SearchObserver<C> for NoObserver {
     fn observe(&mut self, _event: SearchEvent<'_, C>) {}
 }
 
+impl<C, O: SearchObserver<C> + ?Sized> SearchObserver<C> for &mut O {
+    fn observe(&mut self, event: SearchEvent<'_, C>) {
+        (**self).observe(event);
+    }
+
+    fn observe_root(&mut self, outcome: RootOutcome) {
+        (**self).observe_root(outcome);
+    }
+
+    fn is_stop_requested(&self) -> bool {
+        (**self).is_stop_requested()
+    }
+}
+
+/// Two observers of one search: each event goes to the first, then to the
+/// second, and the search stops when either asks.
+impl<C: Copy, A: SearchObserver<C>, B: SearchObserver<C>> SearchObserver<C> for (A, B) {
+    fn observe(&mut self, event: SearchEvent<'_, C>) {
+        self.0.observe(event);
+        self.1.observe(event);
+    }
+
+    fn observe_root(&mut self, outcome: RootOutcome) {
+        self.0.observe_root(outcome);
+        self.1.observe_root(outcome);
+    }
+
+    fn is_stop_requested(&self) -> bool {
+        self.0.is_stop_requested() || self.1.is_stop_requested()
+    }
+}
+
 /// One event of a search, tagged with the worker that made it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SearchEvent<'e, C> {

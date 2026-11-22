@@ -7,16 +7,20 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
-use campion_runner::{Adapter, FamilyError, RecordedCost, RunError, RunRecord, SolverInfo, run};
+use campion_runner::{
+    Adapter, CostValue, FamilyError, RecordedCost, RunError, RunRecord, SolverInfo, Trace, TracePoint, TracedReport,
+    run,
+};
 use serde_json::{Value, json};
 
 const NOTE_SHA256: &str = "a3bbdff3261ca1df96d2bb91a0a7e3d62a6973a3190e51d85e5545d7bae8a0f5";
 
-/// An adapter that takes any file and answers with a fixed report.
+/// An adapter that takes any file and answers with a fixed report and trace.
 struct Stub<C> {
     solver: SolverInfo,
     digits: u32,
     report: Report<C, Vec<usize>>,
+    trace: Option<Trace>,
 }
 
 impl<C: RecordedCost> Adapter for Stub<C> {
@@ -39,6 +43,10 @@ impl<C: RecordedCost> Adapter for Stub<C> {
     fn solve(&self, _instance: &(), _limits: Limits) -> Result<Report<C, Vec<usize>>, FamilyError> {
         Ok(self.report.clone())
     }
+
+    fn solve_traced(&self, _instance: &(), _limits: Limits) -> Result<TracedReport<C, Vec<usize>>, FamilyError> {
+        Ok((self.report.clone(), self.trace.clone()))
+    }
 }
 
 fn stub<C>(outcome: Outcome<C, Vec<usize>>) -> Stub<C> {
@@ -56,6 +64,7 @@ fn stub<C>(outcome: Outcome<C, Vec<usize>>) -> Stub<C> {
                 elapsed: Duration::from_millis(1500),
             },
         },
+        trace: None,
     }
 }
 
@@ -129,6 +138,7 @@ fn record_has_the_documented_schema() {
             "solution": { "cost": 1_750_000, "certificate": [1, 0] },
             "lower_bound": 1_250_000,
             "statistics": { "nodes": 12, "elapsed_seconds": 1.5 },
+            "trace": null,
         })
     );
 }
@@ -154,6 +164,33 @@ fn missing_values_are_null_and_keep_their_keys() {
             "solution": null,
             "lower_bound": null,
             "statistics": { "nodes": 12, "elapsed_seconds": 1.5 },
+            "trace": null,
+        })
+    );
+}
+
+#[test]
+fn trace_lists_solutions_and_bounds_with_their_times() {
+    let point = |elapsed_seconds, cost| TracePoint { elapsed_seconds, cost };
+    let adapter = Stub {
+        trace: Some(Trace {
+            solutions: vec![point(0.5, CostValue::Integer(9)), point(1.25, CostValue::Integer(7))],
+            lower_bounds: vec![point(0.25, CostValue::Integer(3)), point(1.5, CostValue::Infinite)],
+        }),
+        ..stub::<i64>(Outcome::Unknown { lower_bound: None })
+    };
+
+    assert_eq!(
+        json_of(&adapter)["trace"],
+        json!({
+            "solutions": [
+                { "elapsed_seconds": 0.5, "cost": 9 },
+                { "elapsed_seconds": 1.25, "cost": 7 },
+            ],
+            "lower_bounds": [
+                { "elapsed_seconds": 0.25, "cost": 3 },
+                { "elapsed_seconds": 1.5, "cost": "inf" },
+            ],
         })
     );
 }

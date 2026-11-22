@@ -1085,27 +1085,35 @@ pub fn solve_portfolio_observed<C: ExactCost, O: Observer<C> + ?Sized>(
 }
 
 /// The observer of an unobserved solve.
-struct Unobserved;
+pub(crate) struct Unobserved;
 
 impl<C> Observer<C> for Unobserved {}
 
-/// [`solve`] on the calling thread, as worker 0, with the incumbent shared
-/// with others, `stop` as the stopping policy below the root, search events
-/// sent to `observer` and the search graph's kernel events to `kernel`.
-/// Proof logging uses it to watch one worker's search directly.
+/// [`solve_observed`] on the calling thread, as worker 0, with the incumbent
+/// shared with others, `stop` as the stopping policy below the root, search
+/// events sent to `observer`, the progress to `progress` as [`solve_observed`]
+/// reports it, and the search graph's kernel events to `kernel`. Proof logging
+/// uses it to watch one worker's search directly.
 #[cfg(any(feature = "proof", test))]
-pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Observer<C>>(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate service of the search; a struct would only regroup them"
+)]
+pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + ?Sized, K: working::Observer<C>>(
     instance: &Instance<C>,
     config: Config,
     stop: Stop,
     inputs: &Inputs,
     incumbent: &Incumbent<C, usize>,
     observer: &mut O,
+    progress: &mut P,
     kernel: K,
 ) -> Result<Solved<C>, SolveError> {
     let control = Control::new(inputs.limits);
     validate(instance, inputs)?;
     offer_warm_start(instance, inputs, incumbent);
+    let mut coordinator = portfolio::Coordinator::new(progress, &control);
+    let mut observer = (observer, portfolio::Inline::alone(&mut coordinator));
     Ok(run_worker(
         instance,
         config,
@@ -1114,7 +1122,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, K: working::Obser
         incumbent,
         &control,
         WorkerId(0),
-        observer,
+        &mut observer,
         kernel,
     ))
 }

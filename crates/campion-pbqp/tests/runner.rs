@@ -1,14 +1,16 @@
 //! The brute-force solver through `campion-runner`, on a `.pbqp` file with a
 //! hand-computed optimum, its compressed copies and a fixture of every other
-//! supported format.
+//! supported format, and the traces that the other adapters record.
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Solution, SolutionChecker, Status};
 use campion_pbqp::Instance;
+use campion_pbqp::exact;
 use campion_pbqp::formats::pbqp;
-use campion_pbqp::runner::BruteForce;
+use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ParallelExact, Portfolio, ProvedExact};
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
 const COST: i64 = 1_750_000;
@@ -136,5 +138,56 @@ fn every_format_solves_and_checks() {
         };
         let claimed = Solution::new(solution.certificate, cost).unwrap();
         assert_eq!(instance.check(&claimed), Ok(()), "{name}");
+    }
+}
+
+#[test]
+fn brute_force_records_no_trace() {
+    assert_eq!(run_exact("tiny.pbqp").trace, None);
+}
+
+/// Checks that the record's trace ends with its solution, that the trace's
+/// solution costs strictly fall and its bounds rise, and that the times of
+/// each list never fall.
+fn assert_traced(record: &RunRecord<Vec<usize>>) {
+    let trace = record.trace.as_ref().expect("the adapter records a trace");
+    let cost = |point: &campion_runner::TracePoint| match point.cost {
+        CostValue::Integer(cost) => cost,
+        other => panic!("{other:?}"),
+    };
+    let solutions: Vec<i64> = trace.solutions.iter().map(cost).collect();
+    let bounds: Vec<i64> = trace.lower_bounds.iter().map(cost).collect();
+    assert!(solutions.is_sorted_by(|a, b| a > b), "{solutions:?}");
+    assert!(bounds.is_sorted_by(|a, b| a < b), "{bounds:?}");
+    for points in [&trace.solutions, &trace.lower_bounds] {
+        assert!(
+            points.is_sorted_by(|a, b| a.elapsed_seconds <= b.elapsed_seconds),
+            "{points:?}"
+        );
+    }
+    assert_eq!(
+        trace.solutions.last().map(|point| point.cost),
+        record.solution.as_ref().map(|solution| solution.cost)
+    );
+}
+
+#[test]
+fn exact_and_heuristic_runs_record_their_trace() {
+    let path = fixture("tiny.pbqp");
+    let limits = Limits::default();
+    let two = NonZeroUsize::new(2).unwrap();
+    let files = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let proved = ProvedExact::new(Exact::DFS_BAB, files.join("traced.opb"), files.join("traced.pbp"));
+    let records = [
+        run(&Exact::<i64>::DFS_BAB, &path, limits).unwrap(),
+        run(&proved, &path, limits).unwrap(),
+        run(&Exact::<i64>::HBFS_WDEG_EDAC, &path, limits).unwrap(),
+        run(&ParallelExact::<i64>::phbfs_wdeg_edac(two), &path, limits).unwrap(),
+        run(&Portfolio::<i64>::new(exact::Portfolio::default(), two), &path, limits).unwrap(),
+        run(&Heuristic::<i64>::RN_LLVM, &path, limits).unwrap(),
+    ];
+    for record in &records {
+        assert_eq!(record.status, Status::Optimal, "{}", record.solver.id);
+        assert_traced(record);
     }
 }

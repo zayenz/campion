@@ -296,7 +296,7 @@ enum Progress<C> {
 /// Passes the progress of every worker to the caller's observer, so that it
 /// keeps the [`Observer`] contract across workers: solutions of strictly
 /// falling cost and rising bounds.
-struct Coordinator<'o, C, O: ?Sized> {
+pub(super) struct Coordinator<'o, C, O: ?Sized> {
     observer: &'o mut O,
     control: &'o Control,
     /// The cost of the cheapest solution passed on, or ∞.
@@ -315,7 +315,7 @@ struct RaisedBound<C> {
 }
 
 impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
-    fn new(observer: &'o mut O, control: &'o Control) -> Self {
+    pub(super) fn new(observer: &'o mut O, control: &'o Control) -> Self {
         Self {
             observer,
             control,
@@ -374,10 +374,20 @@ impl<'o, C: ExactCost, O: Observer<C> + ?Sized> Coordinator<'o, C, O> {
 /// The search observer of worker 0, on the calling thread: it passes the
 /// worker's own progress to the coordinator, and the progress that other
 /// workers sent so far at each search node and each progress event.
-struct Inline<'i, 'o, C, O: ?Sized> {
+pub(super) struct Inline<'i, 'o, C, O: ?Sized> {
     coordinator: &'i mut Coordinator<'o, C, O>,
     /// The other workers' messages, or `None` when worker 0 runs alone.
     receiver: Option<&'i Receiver<Message<C>>>,
+}
+
+impl<'i, 'o, C, O: ?Sized> Inline<'i, 'o, C, O> {
+    /// The search observer of worker 0 running alone.
+    pub(super) fn alone(coordinator: &'i mut Coordinator<'o, C, O>) -> Self {
+        Self {
+            coordinator,
+            receiver: None,
+        }
+    }
 }
 
 impl<C: ExactCost, O: Observer<C> + ?Sized> SearchObserver<C> for Inline<'_, '_, C, O> {

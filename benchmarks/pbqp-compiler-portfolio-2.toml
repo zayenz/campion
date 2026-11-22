@@ -1,7 +1,7 @@
 # The compiler track for the default portfolio of exact workers at 2 threads,
 # pbqp.portfolio.
 #
-# The instances, URLs, checksums, known optima and time limit are those of
+# The instances, URLs, checksums, known values and time limit are those of
 # pbqp-compiler.toml, so that the results of the portfolio and the single
 # configurations compare. Keep it in step with pbqp-compiler.toml. Each entry runs the
 # first 2 workers of the default portfolio (campion_pbqp::exact::Portfolio), which
@@ -160,6 +160,7 @@ options = { threads = 2 }
 name = "aarch64-unknown-linux-musl__mbedtls__library__ecjpake.c__ecjpake_zkp_write.0.pbqpgraph.zst"
 sha256 = "c68e011dab16dac893034ed97c80b124e4ed9b38b8f385ecc1c1c470c0d2d042"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__ecjpake.c__ecjpake_zkp_write.0.pbqpgraph.zst" }
+known = { best_bound = "21.00157" }
 options = { threads = 2 }
 
 [[instance]]
@@ -215,6 +216,7 @@ options = { threads = 2 }
 name = "aarch64-unknown-linux-musl__mbedtls__library__bignum.c__mpi_miller_rabin.0.pbqpgraph.zst"
 sha256 = "21682abd9424c382e2264a2b3c6c76d4a1b577e9b9657b7d11b4f84b34a32c6c"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__bignum.c__mpi_miller_rabin.0.pbqpgraph.zst" }
+known = { best_bound = "78.00062" }
 options = { threads = 2 }
 
 [[instance]]
@@ -222,6 +224,7 @@ options = { threads = 2 }
 name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__convertToWithoutRowidTable.0.pbqpgraph.zst"
 sha256 = "93cb163bb818d741bb44b6acc893365cd421a65c23ed48dcd25930d993f1c5d0"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__convertToWithoutRowidTable.0.pbqpgraph.zst" }
+known = { best_bound = "59.06431" }
 options = { threads = 2 }
 
 [[instance]]
@@ -237,6 +240,7 @@ options = { threads = 2 }
 name = "aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3GenerateConstraintChecks.0.pbqpgraph.zst"
 sha256 = "c67a201c111470e7e35cf4d00a13da731a72b8dd7b0f3d8d1966b537e34052d1"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3GenerateConstraintChecks.0.pbqpgraph.zst" }
+known = { best_bound = "1060.46903" }
 options = { threads = 2 }
 
 [[instance]]
@@ -244,6 +248,7 @@ options = { threads = 2 }
 name = "x86_64-unknown-linux-musl__bzip2__compress.c__BZ2_compressBlock.2.pbqpgraph.zst"
 sha256 = "c204178221e313e163529bcd5ce709f4b207cfdb956226738f54257f54f79f13"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__bzip2__compress.c__BZ2_compressBlock.2.pbqpgraph.zst" }
+known = { best_bound = "26" }
 options = { threads = 2 }
 
 [[instance]]

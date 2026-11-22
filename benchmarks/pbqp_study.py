@@ -37,6 +37,12 @@ differ only in their ordering form a group, and the summary reports each group's
 its orderings. It prints Markdown tables and writes the figures as JSON, to OUT/summary.json
 unless given --save.
 
+Beside the ranking, which they do not change, `summarize` reports for each solver and track the
+mean primal integral and the mean time to the reference, with the number of runs that reached
+it, from each run's anytime trace and its entry's `known` value, as benchmarks/pbqp_primal.py
+defines them. It lists the instances excluded for lack of a reference and the runs that beat
+their reference.
+
 `just pbqp-study ARGS` builds campion-bench in release and runs this script.
 """
 
@@ -50,6 +56,8 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
+
+from pbqp_primal import primal_result
 
 TRACKS = {
     "pairwise": ["benchmarks/pbqp-gap.toml", "benchmarks/pbqp-dfs-bab.toml", "benchmarks/pbqp-mid.toml"],
@@ -177,12 +185,15 @@ def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
     """Returns each solver's per-track results and scores, the ranking, the chosen solver and the commit."""
     commits = set()
     results: dict[str, dict[str, TrackResult]] = {}
+    primal: dict[str, dict[str, Any]] = {}
     for solver in solvers:
         results[solver] = {}
+        primal[solver] = {}
         for track, manifests in TRACKS.items():
             records = [record for manifest in manifests for record in load_records(out, solver, Path(manifest))]
             commits |= {(record["commit"] or {}).get("id") for record in records}
             results[solver][track] = track_result(records)
+            primal[solver][track] = asdict(primal_result(records, TIME_LIMIT_SECONDS))
     if len(commits) != 1:
         raise SystemExit(f"the records come from more than one commit: {sorted(map(str, commits))}")
 
@@ -201,6 +212,7 @@ def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
             "configuration": asdict(configuration(solver)),
             "features": features(solver),
             "tracks": {track: asdict(result) for track, result in tracks.items()},
+            "primal": primal[solver],
         }
         | scores[solver]
         for solver, tracks in results.items()
@@ -349,6 +361,7 @@ def render(summary: dict[str, Any]) -> str:
             f"| {rank} | `{solver}` | {scores['proved_score']:.4f} | {scores['par2_score']:.2f} | {margin:.1%} |"
         )
     lines += ["", f"Tied with the leader: {', '.join(summary['tied_with_leader'])}. Chosen: `{summary['chosen']}`."]
+    lines += render_primal(summary)
     if summary["ordering_spread"]:
         header = "| Group | Orderings | " + " | ".join(
             f"{track} proved | {track} PAR2 (s)" for track in summary["tracks"]
@@ -364,6 +377,43 @@ def render(summary: dict[str, Any]) -> str:
             cells += ["{:.4f}–{:.4f}".format(*span["proved_score"]), "{:.2f}–{:.2f}".format(*span["par2_score"])]
             lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
+
+
+def render_primal(summary: dict[str, Any]) -> list[str]:
+    """Returns the Markdown lines of the anytime figures: per track, a table in ranking order, then
+    the excluded instances, the untraced runs and the runs that beat their reference."""
+    solvers = summary["solvers"]
+    limit = summary["time_limit_seconds"]
+    lines = []
+    for track in summary["tracks"]:
+        lines += [
+            "",
+            (
+                f"**{track}, anytime** (means over the instances with a reference; a run that never reaches it "
+                f"counts at {2 * limit} s)"
+            ),
+            "",
+            "| Configuration | Primal integral (s) | Time to reference (s) | Reached |",
+            "|---|---:|---:|---:|",
+        ]
+        notes = []
+        for solver in summary["ranking"]:
+            result = solvers[solver]["primal"][track]
+            integral, time = result["primal_integral"], result["time_to_reference"]
+            cells = ["–" if value is None else f"{value:.2f}" for value in (integral, time)]
+            lines.append(f"| `{solver}` | {cells[0]} | {cells[1]} | {result['reached']}/{result['instances']} |")
+            if result["untraced"]:
+                notes.append(f"`{solver}` has no trace for {', '.join(result['untraced'])}.")
+            notes += [
+                f"`{solver}` found {beat['cost']} on {beat['name']}, below the reference {beat['reference']}."
+                for beat in result["beat_reference"]
+            ]
+        excluded = solvers[summary["ranking"][0]]["primal"][track]["excluded"]
+        if excluded:
+            notes.insert(0, f"Excluded for lack of a reference: {', '.join(excluded)}.")
+        if notes:
+            lines += [""] + notes
+    return lines
 
 
 if __name__ == "__main__":

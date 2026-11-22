@@ -20,7 +20,33 @@
 # at the 60 s limit, as in pbqp-public.toml. When the manifest was added, both
 # proved the same 25 optima and neither proved the other five: ecjpake_zkp_write,
 # mpi_miller_rabin, convertToWithoutRowidTable, sqlite3GenerateConstraintChecks and
-# BZ2_compressBlock.2. To measure and cross-check the track:
+# BZ2_compressBlock.2.
+#
+# Those five have a fixed `best_bound` instead, the reference of the primal integral
+# and the time to best-known solution in benchmarks/pbqp_study.py. It is the lowest
+# cost found by one reference run (pbqp-069, 2026-11-22, commit a93339e, Apple M1
+# Max), and later runs never move it: a run that beats it is listed, not a
+# contradiction. The run solved each entry with pbqp.dfs_bab_wdeg_edac through
+# campion-bench at a 600 s wall-clock limit, and with toulbar2 (pytoulbar2 1.4.0.1)
+# at its defaults with LcLevel 4 at a 600 s CPU limit. The ten runs ran at once on a
+# machine with a load average near 350, so the campion runs had less CPU than their
+# limit suggests. The costs found, campion then toulbar2:
+#
+#   ecjpake_zkp_write                  21.00157 (optimal)  21.00157 (optimal)
+#   mpi_miller_rabin                   78.00062            78.00062
+#   convertToWithoutRowidTable         59.06431            77.55789
+#   sqlite3GenerateConstraintChecks    1060.46903          1079.23711
+#   BZ2_compressBlock.2                26                  26
+#
+# To repeat it, write a manifest with these five entries, `solver =
+# "pbqp.dfs_bab_wdeg_edac"` and `time_limit_seconds = 600`, then run
+#
+#   just bench MANIFEST
+#   just toulbar2-reference MANIFEST --limit 600 --configuration defaults --lc-level 4
+#
+# and take the lower cost of each entry.
+#
+# To measure and cross-check the track:
 #
 #   just bench benchmarks/pbqp-compiler.toml
 #   just crosscheck-toulbar2 benchmarks/pbqp-compiler.toml
@@ -163,6 +189,7 @@ known = { optimum = "6" }
 name = "aarch64-unknown-linux-musl__mbedtls__library__ecjpake.c__ecjpake_zkp_write.0.pbqpgraph.zst"
 sha256 = "c68e011dab16dac893034ed97c80b124e4ed9b38b8f385ecc1c1c470c0d2d042"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__ecjpake.c__ecjpake_zkp_write.0.pbqpgraph.zst" }
+known = { best_bound = "21.00157" }
 
 [[instance]]
 # 32 nodes, 116 edges, sqlite (blessing)
@@ -211,12 +238,14 @@ known = { optimum = "13" }
 name = "aarch64-unknown-linux-musl__mbedtls__library__bignum.c__mpi_miller_rabin.0.pbqpgraph.zst"
 sha256 = "21682abd9424c382e2264a2b3c6c76d4a1b577e9b9657b7d11b4f84b34a32c6c"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__mbedtls__library__bignum.c__mpi_miller_rabin.0.pbqpgraph.zst" }
+known = { best_bound = "78.00062" }
 
 [[instance]]
 # 167 nodes, 1238 edges, sqlite (blessing)
 name = "x86_64-unknown-linux-musl__sqlite__sqlite3.c__convertToWithoutRowidTable.0.pbqpgraph.zst"
 sha256 = "93cb163bb818d741bb44b6acc893365cd421a65c23ed48dcd25930d993f1c5d0"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__sqlite__sqlite3.c__convertToWithoutRowidTable.0.pbqpgraph.zst" }
+known = { best_bound = "59.06431" }
 
 [[instance]]
 # 361 nodes, 1382 edges, sqlite (blessing)
@@ -230,12 +259,14 @@ known = { optimum = "14" }
 name = "aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3GenerateConstraintChecks.0.pbqpgraph.zst"
 sha256 = "c67a201c111470e7e35cf4d00a13da731a72b8dd7b0f3d8d1966b537e34052d1"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3GenerateConstraintChecks.0.pbqpgraph.zst" }
+known = { best_bound = "1060.46903" }
 
 [[instance]]
 # 1900 nodes, 13662 edges, bzip2 (bzip2-1.0.6)
 name = "x86_64-unknown-linux-musl__bzip2__compress.c__BZ2_compressBlock.2.pbqpgraph.zst"
 sha256 = "c204178221e313e163529bcd5ce709f4b207cfdb956226738f54257f54f79f13"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/x86_64-unknown-linux-musl__bzip2__compress.c__BZ2_compressBlock.2.pbqpgraph.zst" }
+known = { best_bound = "26" }
 
 [[instance]]
 # 4118 nodes, 28170 edges, sqlite (blessing)

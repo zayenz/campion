@@ -3,7 +3,9 @@
 //!
 //! [`write_opb`] writes an `i64` instance from the caller's original tables.
 //! [`solve_exact`] runs [`exact::solve`] and also writes the model, under the
-//! solve's assumptions, and a VeriPB proof of the result's bounds. The
+//! solve's assumptions, and a VeriPB proof of the result's bounds, and
+//! [`solve_exact_observed`] also reports the solve's progress as
+//! [`exact::solve_observed`] does. The
 //! encoding shares nothing with the solvers, like the solution checker, so
 //! that a mistake in one cannot hide behind a mistake in the other. `f64`
 //! costs are not exact and are refused.
@@ -295,7 +297,7 @@ mod sealed {
     use std::io::Write;
 
     use super::ProofError;
-    use crate::exact::{Config, Inputs, Solved};
+    use crate::exact::{Config, Inputs, Observer, Solved};
     use crate::model::Instance;
 
     pub trait Sealed: Sized {
@@ -303,14 +305,15 @@ mod sealed {
         /// not exact.
         fn exact(instance: &Instance<Self>) -> Option<&Instance<i64>>;
 
-        /// Runs [`super::solve_exact`] on exact costs, or refuses inexact
-        /// ones before writing anything.
+        /// Runs [`super::solve_exact_observed`] on exact costs, or refuses
+        /// inexact ones before writing anything.
         fn solve_exact(
             instance: &Instance<Self>,
             config: Config,
             inputs: &Inputs,
             opb: impl Write,
             proof: impl Write,
+            observer: &mut (impl Observer<Self> + ?Sized),
         ) -> Result<Solved<Self>, ProofError>;
     }
 
@@ -325,8 +328,9 @@ mod sealed {
             inputs: &Inputs,
             opb: impl Write,
             proof: impl Write,
+            observer: &mut (impl Observer<Self> + ?Sized),
         ) -> Result<Solved<Self>, ProofError> {
-            super::solve_with_proof(instance, config, inputs, opb, proof)
+            super::solve_with_proof(instance, config, inputs, opb, proof, observer)
         }
     }
 
@@ -341,6 +345,7 @@ mod sealed {
             _inputs: &Inputs,
             _opb: impl Write,
             _proof: impl Write,
+            _observer: &mut (impl Observer<Self> + ?Sized),
         ) -> Result<Solved<Self>, ProofError> {
             Err(ProofError::InexactCosts)
         }
@@ -477,7 +482,27 @@ pub fn solve_exact<C: ProofCost>(
     opb: impl Write,
     proof: impl Write,
 ) -> Result<Solved<C>, ProofError> {
-    C::solve_exact(instance, config, inputs, opb, proof)
+    C::solve_exact(instance, config, inputs, opb, proof, &mut exact::Unobserved)
+}
+
+/// [`solve_exact`] that reports its progress to `observer`, as
+/// [`exact::solve_observed`] does: the solutions and lower bounds of the
+/// search that the proof logs, as it finds them. An observer that stops the
+/// solve stops it as a limit would, and the proof then proves what a stopped
+/// solve reports.
+///
+/// # Errors
+///
+/// As for [`solve_exact`].
+pub fn solve_exact_observed<C: ProofCost, O: exact::Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    config: Config,
+    inputs: &Inputs,
+    opb: impl Write,
+    proof: impl Write,
+    observer: &mut O,
+) -> Result<Solved<C>, ProofError> {
+    C::solve_exact(instance, config, inputs, opb, proof, observer)
 }
 
 fn solve_with_proof(
@@ -486,6 +511,7 @@ fn solve_with_proof(
     inputs: &Inputs,
     opb: impl Write,
     proof: impl Write,
+    observer: &mut (impl exact::Observer<i64> + ?Sized),
 ) -> Result<Solved<i64>, ProofError> {
     if inputs.threads > NonZeroUsize::MIN {
         return Err(ProofError::Parallel {
@@ -510,8 +536,17 @@ fn solve_with_proof(
         log.log_warm_start(warm_start, cost);
     }
     let incumbent = Incumbent::new();
-    let solved = exact::solve_shared(instance, config, Stop::AtFixpoint, inputs, &incumbent, &mut &log, &log)
-        .map_err(ProofError::Solve)?;
+    let solved = exact::solve_shared(
+        instance,
+        config,
+        Stop::AtFixpoint,
+        inputs,
+        &incumbent,
+        &mut &log,
+        observer,
+        &log,
+    )
+    .map_err(ProofError::Solve)?;
     log.finish(&solved.report.outcome)?;
     Ok(solved)
 }

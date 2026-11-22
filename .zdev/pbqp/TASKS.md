@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 120
-- Ready: 15
-- Blocked: 24
-- Done: 81
+- Ready: 16
+- Blocked: 22
+- Done: 82
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -77,13 +77,13 @@
 | [pbqp-066](tasks/066-add-deterministic-parallel-hbfs-by-bulk-synchronous-rounds.md) | Add deterministic parallel HBFS by bulk-synchronous rounds | parallel | done | pbqp-065 |
 | [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | ready | pbqp-062, pbqp-066 |
 | [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064, pbqp-120 |
-| [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | ready | — |
+| [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | done | — |
 | [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | ready | graph-044 (graph: done) |
-| [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | blocked | pbqp-069 |
+| [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | ready | pbqp-069 |
 | [pbqp-072](tasks/072-add-tabu-search-on-gain-vectors.md) | Add tabu search on gain vectors | primal | blocked | pbqp-071 |
 | [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | ready | pbqp-053 |
 | [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | blocked | pbqp-070, pbqp-073, pbqp-071 |
-| [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | blocked | pbqp-069 |
+| [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | ready | pbqp-069 |
 | [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | blocked | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
 | [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | blocked | pbqp-076, pbqp-075 |
 | [pbqp-078](tasks/078-promote-the-chosen-primal-configurations.md) | Promote the chosen primal configurations | primal | blocked | pbqp-077 |

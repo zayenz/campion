@@ -23,11 +23,15 @@ mod record;
 
 pub use record::{
     CostScale, CostValue, InstanceIdentity, RecordedCost, RecordedSolution, RunRecord, SCHEMA_VERSION, SolverInfo,
-    sha256_hex,
+    Trace, TracePoint, Tracer, sha256_hex,
 };
 
 /// The error type of a family's reader or solver.
 pub type FamilyError = Box<dyn Error + Send + Sync>;
+
+/// A report and the [`Trace`] of the solve that made it, if the adapter
+/// recorded one, as [`Adapter::solve_traced`] returns them.
+pub type TracedReport<C, A> = (Report<C, A>, Option<Trace>);
 
 /// Connects one solver of a family to the runner.
 pub trait Adapter {
@@ -56,18 +60,39 @@ pub trait Adapter {
         instance: &Self::Instance,
         limits: Limits,
     ) -> Result<Report<Self::Cost, Self::Assignment>, FamilyError>;
+
+    /// Solves as [`solve`](Self::solve) does and also returns the [`Trace`]
+    /// of the solve's progress, which [`run`] puts in the record. An adapter
+    /// whose solver reports its progress overrides this, recording with a
+    /// [`Tracer`]; the default calls `solve` and returns no trace.
+    fn solve_traced(
+        &self,
+        instance: &Self::Instance,
+        limits: Limits,
+    ) -> Result<TracedReport<Self::Cost, Self::Assignment>, FamilyError> {
+        Ok((self.solve(instance, limits)?, None))
+    }
 }
 
 /// Runs the adapter's solver on the instance file at `path`.
 pub fn run<A: Adapter>(adapter: &A, path: &Path, limits: Limits) -> Result<RunRecord<A::Assignment>, RunError> {
     let (file, instance) = open_and_read(adapter, path)?;
     let digits = adapter.digits(&instance);
-    let report = adapter.solve(&instance, limits).map_err(|source| RunError::Solve {
-        path: path.to_owned(),
-        source,
-    })?;
+    let (report, trace) = adapter
+        .solve_traced(&instance, limits)
+        .map_err(|source| RunError::Solve {
+            path: path.to_owned(),
+            source,
+        })?;
     let identity = InstanceIdentity::new(path, file.format, &file.bytes);
-    Ok(RunRecord::new(identity, adapter.solver(), limits, digits, report))
+    Ok(RunRecord::new(
+        identity,
+        adapter.solver(),
+        limits,
+        digits,
+        report,
+        trace,
+    ))
 }
 
 /// Reads the instance file at `path` with the adapter's reader, as [`run`]

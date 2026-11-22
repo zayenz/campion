@@ -11,6 +11,13 @@
 //! println!("{:?}", record.status);
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
+//!
+//! The heuristic and exact adapters record a [`Trace`](campion_runner::Trace)
+//! in the run record. An exact solve reports each improving solution and each
+//! rise of its lower bound as it happens, through an [`exact::Observer`]; a
+//! proof-logging solve reports those of the search that its proof logs. The
+//! heuristic finds one solution, which its trace records at the end of the
+//! solve, with the lower bound of an optimal result.
 
 use std::collections::BTreeMap;
 #[cfg(feature = "proof")]
@@ -19,11 +26,12 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 #[cfg(feature = "proof")]
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Report};
-use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo};
+use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, TracedReport, Tracer};
 
 use crate::exact::{self, ExactCost, Inputs};
 use crate::formats::{self, FileCost};
@@ -155,6 +163,22 @@ impl<C: FileCost + RecordedCost> Adapter for Heuristic<C> {
     fn solve(&self, instance: &Instance<C>, _limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
         Ok(heuristic::solve(instance, self.config))
     }
+
+    fn solve_traced(
+        &self,
+        instance: &Instance<C>,
+        _limits: Limits,
+    ) -> Result<TracedReport<C, Assignment>, FamilyError> {
+        let mut tracer = Tracer::start();
+        let report = heuristic::solve(instance, self.config);
+        if let Some(solution) = report.outcome.solution() {
+            tracer.solution(solution.cost());
+        }
+        if let Some(bound) = report.outcome.lower_bound() {
+            tracer.lower_bound(bound);
+        }
+        Ok((report, Some(tracer.finish())))
+    }
 }
 
 /// Runs [`exact::solve`] with cost type `C` under a named configuration, on
@@ -243,11 +267,15 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        Ok(self.solve_traced(instance, limits)?.0)
+    }
+
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
         let inputs = Inputs {
             limits,
             ..Inputs::default()
         };
-        Ok(exact::solve(instance, self.config, &inputs)?.report)
+        traced(|tracer| exact::solve_observed(instance, self.config, &inputs, tracer))
     }
 }
 
@@ -315,12 +343,16 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        Ok(self.solve_traced(instance, limits)?.0)
+    }
+
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
         let inputs = Inputs {
             limits,
             threads: self.threads,
             ..Inputs::default()
         };
-        Ok(exact::solve(instance, self.config, &inputs)?.report)
+        traced(|tracer| exact::solve_observed(instance, self.config, &inputs, tracer))
     }
 }
 
@@ -374,20 +406,25 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
     }
 
     fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        Ok(self.solve_traced(instance, limits)?.0)
+    }
+
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
         let inputs = Inputs {
             limits,
             threads: self.threads,
             ..Inputs::default()
         };
-        Ok(exact::solve_portfolio(instance, &self.portfolio, &inputs)?.report)
+        traced(|tracer| exact::solve_portfolio_observed(instance, &self.portfolio, &inputs, tracer))
     }
 }
 
-/// Runs [`proof::solve_exact`](crate::proof::solve_exact) with `i64` costs
-/// under a named exact configuration, and writes the OPB model and the VeriPB
-/// proof to two files. It reads the formats that [`BruteForce`] reads, and a
-/// run passes its limits to the search and gives no assumptions or warm
-/// start.
+/// Runs [`proof::solve_exact_observed`](crate::proof::solve_exact_observed)
+/// with `i64` costs under a named exact configuration, and writes the OPB
+/// model and the VeriPB proof to two files. It reads the formats that
+/// [`BruteForce`] reads, a run passes its limits to the search and gives no
+/// assumptions or warm start, and the run record traces the progress of the
+/// search that the proof logs, as for [`Exact`].
 ///
 /// The two paths must name different files. They are created only after the
 /// instance has been read, and if the solve then fails, the adapter removes
@@ -432,10 +469,18 @@ impl Adapter for ProvedExact {
         instance.digits()
     }
 
+    fn solve(&self, instance: &Instance<i64>, limits: Limits) -> Result<Report<i64, Assignment>, FamilyError> {
+        Ok(self.solve_traced(instance, limits)?.0)
+    }
+
     /// Creates the two files only once the instance has been read, and
     /// removes them if the solve fails, since what they hold is then no proof.
     /// Files that were never created are left alone.
-    fn solve(&self, instance: &Instance<i64>, limits: Limits) -> Result<Report<i64, Assignment>, FamilyError> {
+    fn solve_traced(
+        &self,
+        instance: &Instance<i64>,
+        limits: Limits,
+    ) -> Result<TracedReport<i64, Assignment>, FamilyError> {
         if same_destination(&self.opb, &self.proof) {
             return Err(format!(
                 "the model and the proof need different files, not {}",
@@ -449,12 +494,10 @@ impl Adapter for ProvedExact {
             limits,
             ..Inputs::default()
         };
-        crate::proof::solve_exact(instance, self.exact.config, &inputs, opb, proof)
-            .map(|solved| solved.report)
-            .map_err(|error| {
-                remove(&[&self.opb, &self.proof]);
-                error.into()
-            })
+        traced(|tracer| {
+            crate::proof::solve_exact_observed(instance, self.exact.config, &inputs, opb, proof, tracer)
+                .inspect_err(|_| remove(&[&self.opb, &self.proof]))
+        })
     }
 }
 
@@ -481,6 +524,29 @@ fn same_destination(first: &Path, second: &Path) -> bool {
             (fs::canonicalize(first), fs::canonicalize(second)),
             (Ok(first), Ok(second)) if first == second
         )
+}
+
+/// Runs an exact solve that reports its progress to a fresh tracer, and
+/// returns its report with the trace.
+fn traced<C: RecordedCost, E: Into<FamilyError>>(
+    solve: impl FnOnce(&mut Tracer<C>) -> Result<exact::Solved<C>, E>,
+) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    let mut tracer = Tracer::start();
+    let solved = solve(&mut tracer).map_err(Into::into)?;
+    Ok((solved.report, Some(tracer.finish())))
+}
+
+/// Records an exact solve's progress in the run record, and never stops it.
+impl<C: RecordedCost> exact::Observer<C> for Tracer<C> {
+    fn on_solution(&mut self, cost: C, _assignment: &[usize]) -> ControlFlow<()> {
+        self.solution(cost);
+        ControlFlow::Continue(())
+    }
+
+    fn on_bound(&mut self, bound: C) -> ControlFlow<()> {
+        self.lower_bound(bound);
+        ControlFlow::Continue(())
+    }
 }
 
 /// Reads an instance in any format the crate reads, each reader keeping its

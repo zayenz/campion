@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-069"
 key = "primal-metrics"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -28,11 +28,19 @@ The S4 exit criterion in D14 of `brief.md` is that primal integral and time to b
 
 ## Done when
 
-- [ ] Run records of PBQP exact and heuristic solves carry the trace of improving solutions and bounds with elapsed time, and the record's documentation defines it.
-- [ ] The five compiler entries without a known value carry a `best_bound` from the documented reference run, and the manifest comment says how to reproduce it.
-- [ ] `pbqp_study.py` reports per track the primal integral (the primal gap integrated to the time limit, with gap 1 over any interval with no solution) and time to best-known solution (the first time the cost reaches the reference; a run that never reaches it counts at twice the limit, as PAR2 does, and the number reaching it is reported), and lists any instance excluded for lack of a reference, and any run that beat its reference, beside the totals.
-- [ ] Tests of the metric on hand-built traces cover an initial interval with no solution, a run with no solution at all, a zero reference, negative costs and a reference of the other sign, a run that beats its reference (its gap is 0, and further improvement never increases the gap or the primal integral), and an instance without a reference.
+- [x] Run records of PBQP exact and heuristic solves carry the trace of improving solutions and bounds with elapsed time, and the record's documentation defines it.
+- [x] The five compiler entries without a known value carry a `best_bound` from the documented reference run, and the manifest comment says how to reproduce it.
+- [x] `pbqp_study.py` reports per track the primal integral (the primal gap integrated to the time limit, with gap 1 over any interval with no solution) and time to best-known solution (the first time the cost reaches the reference; a run that never reaches it counts at twice the limit, as PAR2 does, and the number reaching it is reported), and lists any instance excluded for lack of a reference, and any run that beat its reference, beside the totals.
+- [x] Tests of the metric on hand-built traces cover an initial interval with no solution, a run with no solution at all, a zero reference, negative costs and a reference of the other sign, a run that beats its reference (its gap is 0, and further improvement never increases the gap or the primal integral), and an instance without a reference.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+PBQP run records carry an optional trace of improving solutions and lower bounds with elapsed time, from the heuristic, exact, parallel, portfolio and proof-logging adapters (brute force records none); benchmarks/pbqp_primal.py computes primal integral and time to reference, which pbqp_study.py reports per track beside the unchanged ranking; the five compiler entries without a known value carry a best_bound from a documented 600 s campion and toulbar2 reference run at a93339e, in all 17 compiler manifests. Proof files are byte-identical before and after.
+
+Validation:
+
+- just check passed; pbqp_primal tests passed; proof and OPB bytes identical in 24 runs and VeriPB accepted the tiny.pbqp proof; zdev check pbqp ok
