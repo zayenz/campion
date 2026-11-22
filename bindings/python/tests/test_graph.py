@@ -1,4 +1,5 @@
 import math
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, cast
 
@@ -1034,15 +1035,15 @@ def test_minimum_arborescence_weights_are_not_cast():
         graph.minimum_arborescence(graph.Digraph(2, [0], [1]), np.array([1], dtype=">i8"), 0)
 
 
-def read_edge_fixture(name: str) -> graph.Graph:
-    """Reads a DIMACS `p edge` fixture as a graph with Iris."""
+def read_edge_fixture(name: str, kind: Any = graph.Graph) -> Any:
+    """Reads a DIMACS `p edge` fixture as a graph of `kind` with Iris."""
     path = FIXTURES / name
     data = EDGE_SPEC.read(path.read_bytes(), origin=str(path))
     # The spec declares node_count an integer.
     node_count = cast(int, data["node_count"])
     sources = [node - 1 for node in data.ints("first")]
     targets = [node - 1 for node in data.ints("second")]
-    return graph.Graph(node_count, sources, targets)
+    return kind(node_count, sources, targets)
 
 
 # The command-line tests in crates/campion-cli/tests/graph.rs assert the same results for
@@ -1154,3 +1155,76 @@ def test_an_unknown_algorithm_is_refused(solve: Any):
 def test_orders_and_decompositions_refuse_digraphs(solve: Any):
     with pytest.raises(TypeError):
         solve(graph.Digraph(2, [0], [1]))
+
+
+# The command-line tests of `campion graph triangles`, `campion graph k-truss` and
+# `campion graph statistics` assert the same results for `tiny-edge.dimacs` and
+# `cut-edge.dimacs`. A `Digraph` counts as the undirected graph underneath it, so both
+# kinds give the same results.
+
+
+@pytest.mark.parametrize("kind", BOTH_KINDS)
+def test_triangle_counts_solve_the_cli_fixtures(kind: Any):
+    tiny = graph.triangle_counts(read_edge_fixture("tiny-edge.dimacs", kind))
+    cut = graph.triangle_counts(read_edge_fixture("cut-edge.dimacs", kind))
+
+    assert tiny.per_node.dtype == np.int64
+    assert tiny.per_node.tolist() == [1, 1, 0, 1]
+    assert tiny.total == 1
+    assert cut.per_node.tolist() == [1, 2, 1, 2, 2, 1, 2, 1]
+    assert cut.total == 4
+
+
+@pytest.mark.parametrize("kind", BOTH_KINDS)
+def test_clustering_is_exact_on_the_cli_fixtures(kind: Any):
+    tiny = graph.clustering(read_edge_fixture("tiny-edge.dimacs", kind))
+    cut = graph.clustering(read_edge_fixture("cut-edge.dimacs", kind))
+
+    # The parallel edge closes the triangle once, and the self-loop at node 2 adds nothing.
+    assert tiny.local == (1, 1, 0, 1)
+    assert tiny.average == 0.75
+    assert tiny.transitivity == 1
+    third, two_thirds = Fraction(1, 3), Fraction(2, 3)
+    assert cut.local == (1, third, third, two_thirds, two_thirds, third, third, 1)
+    assert all(type(ratio) is Fraction for ratio in cut.local)
+    assert cut.transitivity == Fraction(6, 13)
+    assert type(cut.transitivity) is Fraction
+    assert cut.average == pytest.approx(7 / 12, abs=1e-15)
+
+
+@pytest.mark.parametrize("kind", BOTH_KINDS)
+def test_truss_decomposition_solves_the_cli_fixtures(kind: Any):
+    tiny = graph.truss_decomposition(read_edge_fixture("tiny-edge.dimacs", kind))
+    cut = graph.truss_decomposition(read_edge_fixture("cut-edge.dimacs", kind))
+
+    # The parallel edges share their pair's number, and the self-loop has none.
+    assert tiny.truss_numbers.dtype == np.int64
+    assert tiny.truss_numbers.tolist() == [3, 3, -1, 3, 3]
+    assert tiny.order.dtype == np.int64
+    assert tiny.order.tolist() == [[1, 3], [0, 3], [0, 1]]
+    assert tiny.max_truss == 3
+    assert cut.truss_numbers.tolist() == [3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3]
+    order = [[5, 6], [1, 2], [6, 7], [3, 6], [4, 5], [1, 4], [3, 7], [2, 6], [2, 3], [1, 5], [0, 4], [0, 1]]
+    assert cut.order.tolist() == order
+    assert cut.max_truss == 3
+
+
+def test_measures_of_no_nodes_are_zero():
+    empty = graph.Graph(0, [], [])
+
+    assert graph.triangle_counts(empty).total == 0
+    found = graph.clustering(empty)
+    assert found.local == ()
+    assert (found.average, found.transitivity) == (0.0, 0)
+    decomposition = graph.truss_decomposition(empty)
+    assert decomposition.order.shape == (0, 2)
+    assert decomposition.max_truss == 0
+
+
+def test_measure_results_are_read_only():
+    tiny = read_edge_fixture("tiny-edge.dimacs")
+    decomposition = graph.truss_decomposition(tiny)
+
+    for array in [graph.triangle_counts(tiny).per_node, decomposition.truss_numbers, decomposition.order]:
+        with pytest.raises(ValueError):
+            array[0] = 0

@@ -1,8 +1,8 @@
 # k-truss decomposition
 
 Maturity: preview. The module is `campion_graph::truss`, reached through the facade as
-`campion::graph::truss`, and its id in run records is `graph.k_truss`. It has no Python
-or C++ interface yet.
+`campion::graph::truss`, and its id in run records is `graph.k_truss`. Python reaches it
+as `campion.graph.truss_decomposition`. It has no C++ interface yet.
 
 ## What it does
 
@@ -116,6 +116,39 @@ assert_eq!(checked, Ok(()));
 let cycle = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
 assert_eq!(truss_decomposition(&SimpleGraph::underlying(&cycle)).max_truss, 3);
 ```
+
+## Python
+
+`campion.graph.truss_decomposition` takes a `Graph` or a `Digraph` and gives the answer of
+the Rust function, on the simple graph underneath it, so a `Digraph` decomposes as its
+underlying undirected graph. This is the instance of the Rust example:
+
+```python
+from campion import graph
+
+# A triangle 0, 1, 2 with a pendant node 3 on node 0, a parallel edge and a loop.
+triangle = graph.Graph(4, [0, 1, 2, 0, 1, 3], [1, 2, 0, 3, 0, 3])
+
+truss = graph.truss_decomposition(triangle)
+print(truss.truss_numbers, truss.max_truss)
+print(truss.order.tolist())
+
+# A directed cycle is the triangle underneath it.
+cycle = graph.Digraph(3, [0, 1, 2], [1, 2, 0])
+print(graph.truss_decomposition(cycle).max_truss)
+```
+
+```text
+[ 3  3  3  2  3 -1] 3
+[[0, 3], [1, 2], [0, 2], [0, 1]]
+3
+```
+
+A `TrussDecomposition` holds `truss_numbers`, one per edge with -1 for a self-loop where
+Rust has `None`, and `order`, of shape `(k, 2)` with a row per pair, lower node first, both
+as read-only `int64` arrays, and `max_truss` as an `int`. The results match Rust's
+exactly. Python has no checker, so to check a result, use the Rust one. The solve releases
+the GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

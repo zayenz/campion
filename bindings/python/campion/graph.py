@@ -14,7 +14,8 @@ dtype chooses the cost type, which is `int64` or `float64` in the machine's
 byte order. Other dtypes raise `TypeError`, since nothing is cast implicitly. A
 list becomes the array NumPy gives it. The two sides of a bipartite graph are
 one `bool` per node, `True` for the right side. Results are read-only NumPy
-arrays.
+arrays, except exact ratios, which are `fractions.Fraction` values so that no
+digit of their numerator or denominator is lost.
 
 An infinite cost is `INF` in an `int64` array and `math.inf` in a `float64`
 array. `INF` inside a `float64` array is an ordinary large number. An infinite
@@ -65,6 +66,9 @@ Colouring = _native.Colouring
 PerfectEliminationOrder = _native.PerfectEliminationOrder
 ChordlessCycle = _native.ChordlessCycle
 TreeDecomposition = _native.TreeDecomposition
+TriangleCounts = _native.TriangleCounts
+Clustering = _native.Clustering
+TrussDecomposition = _native.TrussDecomposition
 
 ColouringAlgorithm: TypeAlias = Literal["dsatur", "largest_first", "smallest_last", "rlf"]
 EliminationAlgorithm: TypeAlias = Literal["min_fill", "min_degree"]
@@ -76,6 +80,7 @@ __all__ = [
     "Barrier",
     "BipartiteMatching",
     "ChordlessCycle",
+    "Clustering",
     "Colouring",
     "ColouringAlgorithm",
     "Condensation",
@@ -97,8 +102,11 @@ __all__ = [
     "PerfectEliminationOrder",
     "StrongComponents",
     "TreeDecomposition",
+    "TriangleCounts",
+    "TrussDecomposition",
     "Unreachable",
     "WeightedMatching",
+    "clustering",
     "condensation",
     "core_decomposition",
     "global_minimum_cut",
@@ -117,6 +125,8 @@ __all__ = [
     "strongly_connected_components",
     "topological_order",
     "tree_decomposition",
+    "triangle_counts",
+    "truss_decomposition",
 ]
 
 
@@ -560,3 +570,60 @@ def tree_decomposition(graph: Graph, algorithm: EliminationAlgorithm = "min_fill
     `Digraph`.
     """
     return _native.tree_decomposition(graph, algorithm)
+
+
+def triangle_counts(graph: Graph | Digraph) -> TriangleCounts:
+    """Returns the triangles of the simple graph underneath `graph`, from the
+    preview edge iterator.
+
+    A triangle is three nodes, each adjacent to the other two. Self-loops add
+    nothing and parallel edges count once, and a `Digraph` counts as the
+    undirected graph underneath it, so opposite edges count once too.
+    `TriangleCounts.per_node` holds the number of triangles that hold each node
+    as a read-only `int64` array, and `total` is the number of triangles, an
+    `int`. Both are exact.
+
+    Raises `TypeError` if `graph` is neither kind of graph.
+    """
+    return _native.triangle_counts(graph)
+
+
+def clustering(graph: Graph | Digraph) -> Clustering:
+    """Returns the clustering of the simple graph underneath `graph`, from the
+    preview edge iterator, with the meanings of NetworkX's `clustering`,
+    `average_clustering` and `transitivity`.
+
+    The graph is read as `triangle_counts` reads it. `Clustering.local` holds
+    each node's local clustering coefficient as a tuple of exact
+    `fractions.Fraction` values: the number of edges among its neighbours over
+    the number of pairs of them, and zero for a node of degree below two.
+    `transitivity` is three times the number of triangles over the number of
+    paths of two edges, an exact `Fraction`, zero when there is no such path.
+    `average` is the mean of the local values, a `float`, which adds each
+    exact value as a `float` in node id order and divides by the node count,
+    and is zero for a graph with no nodes.
+
+    Raises `TypeError` if `graph` is neither kind of graph.
+    """
+    return _native.clustering(graph)
+
+
+def truss_decomposition(graph: Graph | Digraph) -> TrussDecomposition:
+    """Returns the truss number of every edge of the simple graph underneath
+    `graph`, from preview Wang-Cheng peeling.
+
+    The k-truss, for k of two or more, is the largest subgraph in which every
+    pair of adjacent nodes is in at least k - 2 triangles inside it, and a
+    pair's truss number is the largest k whose k-truss holds it. The graph is
+    read as `triangle_counts` reads it, so parallel edges, and on a `Digraph`
+    opposite edges, are one pair, and a self-loop is no pair.
+
+    `TrussDecomposition.truss_numbers` holds each edge's truss number, its
+    pair's, or -1 for a self-loop. `order` has shape `(k, 2)`, with a row per
+    distinct pair, lower node first, in the order the peeling removed them,
+    along which truss numbers never fall. Both are read-only `int64` arrays.
+    `max_truss` is the largest truss number, or 0 for a graph with no pair.
+
+    Raises `TypeError` if `graph` is neither kind of graph.
+    """
+    return _native.truss_decomposition(graph)

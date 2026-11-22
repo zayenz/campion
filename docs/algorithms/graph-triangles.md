@@ -1,8 +1,9 @@
 # Triangles, clustering and transitivity
 
 Maturity: preview. The module is `campion_graph::triangles`, reached through the facade
-as `campion::graph::triangles`, and its id in run records is `graph.triangles`. It has no
-Python or C++ interface yet.
+as `campion::graph::triangles`, and its id in run records is `graph.triangles`. Python
+reaches it as `campion.graph.triangle_counts` and `campion.graph.clustering`. It has no
+C++ interface yet.
 
 ## What it does
 
@@ -114,6 +115,43 @@ assert_eq!(clustering.transitivity, Ratio::new(3, 5).unwrap());
 let cycle = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
 assert_eq!(count(&SimpleGraph::underlying(&cycle)).total, 1);
 ```
+
+## Python
+
+`campion.graph.triangle_counts` and `campion.graph.clustering` take a `Graph` or a
+`Digraph` and give the answers of the Rust functions, on the simple graph underneath it,
+so a `Digraph` counts as its underlying undirected graph. This is the instance of the Rust
+example:
+
+```python
+from campion import graph
+
+# A triangle 0, 1, 2 with a pendant node 3 on node 0, a parallel edge and a loop.
+triangle = graph.Graph(4, [0, 1, 2, 0, 1, 3], [1, 2, 0, 3, 0, 3])
+
+counts = graph.triangle_counts(triangle)
+print(counts.per_node, counts.total)
+
+clustering = graph.clustering(triangle)
+print(*clustering.local, clustering.transitivity, clustering.average)
+
+# A directed cycle counts as the triangle underneath it.
+cycle = graph.Digraph(3, [0, 1, 2], [1, 2, 0])
+print(graph.triangle_counts(cycle).total)
+```
+
+```text
+[1 1 1 0] 1
+1/3 1 1 0 3/5 0.5833333333333333
+1
+```
+
+A `TriangleCounts` holds `per_node` as a read-only `int64` array and `total` as an `int`.
+A `Clustering` holds `local`, a tuple with each node's coefficient, and `transitivity`, as
+`fractions.Fraction` values, whose integers have no fixed width, so Rust's exact `i128`
+ratios arrive whole. `average` is the same `float` as Rust's. The results match Rust's
+exactly. Python has no checker, so to check a result, use the Rust oracles. Each solve
+releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
 
 ## Measured results
 

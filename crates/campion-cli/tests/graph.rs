@@ -762,13 +762,16 @@ fn a_k_truss_json_option_prints_the_run_record() {
     assert_eq!(record["solver"]["id"], "graph.k_truss");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["solution"]["cost"], 3);
-    // Four triangles hold every edge but 2-3 and 6-7, counting nodes from one.
+    // Four triangles hold every edge but 2-3 and 6-7, counting nodes from one. The
+    // peeling order follows as pairs of nodes counted from zero, which the Python test of
+    // `truss_decomposition` expects too.
     let certificate = record["solution"]["certificate"].as_array().unwrap();
     assert_eq!(
         certificate[..12],
         json!([3, 3, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3]).as_array().unwrap()[..]
     );
-    assert_eq!(certificate.len(), 12 + 2 * 12);
+    let order = json!([5, 6, 1, 2, 6, 7, 3, 6, 4, 5, 1, 4, 3, 7, 2, 6, 2, 3, 1, 5, 0, 4, 0, 1]);
+    assert_eq!(certificate[12..], order.as_array().unwrap()[..]);
 }
 
 #[test]
@@ -1031,8 +1034,14 @@ fn statistics_json_option_prints_exact_ratios() {
     // serde_json parses a float to within a unit in the last place, so floats compare
     // within a tolerance.
     let close = |value: &Value, expected: f64| (value.as_f64().unwrap() - expected).abs() < 1e-15;
-    assert_eq!(values["clustering"][1]["numerator"], 1);
-    assert_eq!(values["clustering"][1]["denominator"], 3);
+    // The Python test of `clustering` expects the same exact ratios.
+    let local = |ratio: &Value| (ratio["numerator"].clone(), ratio["denominator"].clone());
+    let clustering: Vec<_> = values["clustering"].as_array().unwrap().iter().map(local).collect();
+    let expected = [(1, 1), (1, 3), (1, 3), (2, 3), (2, 3), (1, 3), (1, 3), (1, 1)];
+    assert_eq!(
+        clustering,
+        expected.map(|(numerator, denominator)| (json!(numerator), json!(denominator)))
+    );
     assert!(close(&values["average_clustering"], 7.0 / 12.0));
     assert_eq!(values["transitivity"]["numerator"], 6);
     assert_eq!(values["transitivity"]["denominator"], 13);
