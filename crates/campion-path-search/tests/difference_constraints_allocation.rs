@@ -1,0 +1,81 @@
+//! Shows that a warm [`DifferenceConstraints`] workspace allocates nothing. This binary
+//! installs the counting allocator, so it holds only what needs it.
+
+use campion_graph::NodeId;
+use campion_graph::generators::fill_weights;
+use campion_path_search::difference_constraints::{Addition, DifferenceConstraint, DifferenceConstraints};
+use campion_testkit::{CountingAllocator, allocations_in};
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+const NODES: u32 = 50;
+const WEIGHT_LIMIT: u64 = 100;
+
+/// Seeded constraints between random nodes, mostly negative so that some close
+/// negative cycles.
+fn constraints(count: usize, seed: u64) -> Vec<DifferenceConstraint> {
+    let mut ends = vec![0; 2 * count];
+    fill_weights(&mut ends, 0..=i64::from(NODES) - 1, seed).unwrap();
+    let mut weights = vec![0; count];
+    fill_weights(&mut weights, -(WEIGHT_LIMIT as i64)..=WEIGHT_LIMIT as i64 / 4, seed + 1).unwrap();
+    let node = |end: i64| NodeId::new(end as u32);
+    (0..count)
+        .map(|index| DifferenceConstraint {
+            from: node(ends[2 * index]),
+            to: node(ends[2 * index + 1]),
+            weight: weights[index],
+        })
+        .collect()
+}
+
+/// Adds every constraint, then rolls them all back. Returns how many were rejected.
+fn round(system: &mut DifferenceConstraints, constraints: &[DifferenceConstraint]) -> usize {
+    let mark = system.mark();
+    let mut rejected = 0;
+    for &constraint in constraints {
+        if let Addition::Rejected { .. } = system.add(constraint).unwrap() {
+            rejected += 1;
+        }
+    }
+    system.rollback(mark);
+    rejected
+}
+
+/// The same constraints with every one reversed.
+fn reversed(constraints: &[DifferenceConstraint]) -> Vec<DifferenceConstraint> {
+    let reverse = |constraint: &DifferenceConstraint| DifferenceConstraint {
+        from: constraint.to,
+        to: constraint.from,
+        weight: constraint.weight,
+    };
+    constraints.iter().map(reverse).collect()
+}
+
+/// The rollbacks keep the lowered potentials, so rounds of opposing constraints drift
+/// down until the bound makes the workspace recompute them, inside the measured rounds
+/// too.
+#[test]
+fn a_warm_workspace_adds_rejects_recomputes_and_rolls_back_without_allocating() {
+    let forward = constraints(300, 7);
+    let backward = reversed(&forward);
+    let mut system = DifferenceConstraints::new(NODES, WEIGHT_LIMIT).unwrap();
+    let mut rejected = 0;
+    for _ in 0..20 {
+        rejected += round(&mut system, &forward);
+        rejected += round(&mut system, &backward);
+    }
+    let warm_recomputations = system.recomputations();
+    assert!(rejected > 0, "no constraint was rejected");
+    assert!(warm_recomputations > 0, "no recomputation happened");
+
+    let allocations = allocations_in(|| {
+        for _ in 0..20 {
+            round(&mut system, &forward[..200]);
+            round(&mut system, &backward);
+        }
+    });
+
+    assert_eq!(allocations, 0);
+    assert!(system.recomputations() > warm_recomputations);
+}

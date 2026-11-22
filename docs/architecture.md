@@ -227,6 +227,7 @@ workspace returns its answer with no witness.
 | `DijkstraWorkspace` | `campion-path-search` | Negative edge, as an error | Distances and parents (`check_shortest_paths`) |
 | `QueryWorkspace` (contraction hierarchy) | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
 | `AStarWorkspace`, `BidirectionalWorkspace` | `campion-path-search` | Gap for an unreachable target | Gap: `check_query` reruns Dijkstra |
+| `DifferenceConstraints` | `campion-path-search` | Negative cycle through the rejected constraint (`Addition::Rejected`) | Feasible potentials (`potentials`) |
 | `SspWorkspace` | `campion-flow` | Infeasible cut (`check_infeasible`); negative cycle when unbounded (`check_unbounded`) | Potentials (`check_optimal`) |
 | `PageRankWorkspace` | `campion-network` | Not applicable | Residual error bound (`pagerank::check`) |
 | `KatzWorkspace` | `campion-network` | Not applicable | Residual error bound (`katz::check`) |

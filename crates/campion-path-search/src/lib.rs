@@ -42,6 +42,10 @@
 //! that prove no cycle has a lower mean. [`min_ratio_cycle`] finds a cycle of least weight
 //! over transit time, of which the mean is the case with every time one.
 //!
+//! [`difference_constraints`] keeps potentials that satisfy a growing system of
+//! difference constraints, repairs them per added constraint, rejects a constraint that
+//! closes a negative cycle with that cycle, and undoes additions back to a mark.
+//!
 //! [`girth`] finds a shortest cycle of a [`Graph`](campion_graph::Graph) or a
 //! [`Digraph`](campion_graph::Digraph), whose number of edges is the girth.
 //!
@@ -61,6 +65,8 @@
 //! - [`min_ratio_cycle`] holds the minimum ratio cycle problem and the checks of its
 //!   results.
 //! - [`girth`] holds the shortest cycle of a graph or digraph.
+//! - [`difference_constraints`] holds the incremental workspace of difference
+//!   constraints.
 //! - [`yen`] holds Yen's k shortest simple paths.
 //! - `formats` holds the `p ratio` file form, a weight and a transit time per arc, with
 //!   the `formats` feature.
@@ -79,6 +85,7 @@ pub mod bidirectional;
 pub mod brute_force;
 pub mod contraction_hierarchy;
 pub mod dag_paths;
+pub mod difference_constraints;
 pub mod dijkstra;
 pub mod floyd_warshall;
 #[cfg(feature = "formats")]

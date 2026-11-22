@@ -3,7 +3,7 @@ schema_version = 1
 id = "path-search-021"
 key = "incremental-difference"
 area = "path-search"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -25,12 +25,21 @@ Precedence and difference-logic propagators in CP and SMT solvers keep feasible 
 
 ## Done when
 
-- [ ] A differential test applies random sequences of additions and rollbacks to generated systems: after every step the workspace reports acceptance exactly when Bellman-Ford on the current constraints plus the new one finds no negative cycle, its potentials satisfy every current constraint, a rejected addition leaves the constraints, potentials and marks as they were, and a returned cycle is negative and contains the rejected constraint.
-- [ ] An addition that keeps the potentials feasible changes no potential, and one that needs repair relabels only nodes whose potential changes, shown by a counter; a normalisation or recomputation that the bound policy triggers is counted separately.
-- [ ] Many alternating additions and rollbacks of opposing constraints keep every potential within the stated bound.
-- [ ] Once warm, additions and rollbacks within the capacity already reached allocate nothing, shown by a test with a counting allocator.
-- [ ] Costs that could overflow are refused with a typed error.
+- [x] A differential test applies random sequences of additions and rollbacks to generated systems: after every step the workspace reports acceptance exactly when Bellman-Ford on the current constraints plus the new one finds no negative cycle, its potentials satisfy every current constraint, a rejected addition leaves the constraints, potentials and marks as they were, and a returned cycle is negative and contains the rejected constraint.
+- [x] An addition that keeps the potentials feasible changes no potential, and one that needs repair relabels only nodes whose potential changes, shown by a counter; a normalisation or recomputation that the bound policy triggers is counted separately.
+- [x] Many alternating additions and rollbacks of opposing constraints keep every potential within the stated bound.
+- [x] Once warm, additions and rollbacks within the capacity already reached allocate nothing, shown by a test with a counting allocator.
+- [x] Costs that could overflow are refused with a typed error.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add incremental difference constraints with Cotton-Maler potential repair, negative-cycle explanations, rollback marks and bounded potentials with full recomputation
+
+Validation:
+
+- just rust exited 0 (fmt, clippy -D warnings, workspace tests including the new difference-constraint tests and doctest, experimental-feature checks, rustdoc -D warnings)
+- Independent verification passed against snapshot W97ada35bb868ec87
