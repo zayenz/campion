@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::chordal`, reached through the facade as
 `campion::graph::chordal`, and its id in run records is `graph.chordal`.
-Python reaches it as `campion.graph.recognise_chordal`. It has no C++ interface yet.
+Python reaches it as `campion.graph.recognise_chordal`, and C++ as
+`campion::graph::recognise_chordal`.
 
 ## What it does
 
@@ -172,6 +173,49 @@ a `ChordlessCycle`, whose `nodes` are a read-only `int64` array in walking order
 results match Rust's exactly. Python has no checker, so to check a result, use the Rust
 one. A `Digraph` raises `TypeError`. The solve releases the GIL and runs to completion, so
 Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::recognise_chordal` gives the verdict of `recognise`, and on a chordal
+graph the clique, colouring and independent set of its order. This is the instance of the
+Rust example:
+
+```cpp
+#include <campion/graph/ChordalOutcome.hpp>
+#include <campion/graph/Colouring.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// Two triangles that share the edge between nodes 1 and 2.
+const std::array<uint32_t, 5> sources{0, 1, 2, 1, 2};
+const std::array<uint32_t, 5> targets{1, 2, 0, 3, 3};
+
+auto diamond = graph::Graph::create(4, sources, targets).ok().value();
+auto found = graph::recognise_chordal(*diamond).ok().value();
+// found->is_chordal() is true, found->order() holds 3, 1, 2 and 0,
+// found->colouring().clique() holds 1, 2 and 3, found->colouring().colour_count()
+// is 3, and found->independent_set() holds 0 and 3.
+
+// A four-cycle has no chord.
+const std::array<uint32_t, 4> square_sources{0, 1, 2, 3};
+const std::array<uint32_t, 4> square_targets{1, 2, 3, 0};
+auto square = graph::Graph::create(4, square_sources, square_targets).ok().value();
+auto cycle = graph::recognise_chordal(*square).ok().value();
+// cycle->is_chordal() is false, and cycle->cycle() holds 1, 2, 3 and 0.
+```
+
+It returns a `ChordalOutcome`. On a chordal graph `is_chordal()` is true, `cycle()` is
+empty, `order()` and `independent_set()` are spans of `uint32_t`, and `colouring()` is a
+`Colouring`, as `greedy_colouring` returns, with the maximum clique as its `clique()`.
+Otherwise `cycle()` holds a chordless cycle in walking order, and the other spans and the
+colouring are empty. Every span and the colouring live as long as the outcome. Rust has no
+workspace for the search, so neither does C++. The results match Rust's exactly.
+C++ has no checker, so to check a result, use the Rust one. The call returns an error
+result only as `OrderError::Panic`, when Campion panicked, which is a bug.
+`Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Measured results
 

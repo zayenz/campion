@@ -14,6 +14,8 @@
 
 use campion_graph::{ArcId, EdgeId, NodeId, arborescence, assignment, cut, cut_tree, flow, matching, spanning};
 
+pub mod orders;
+
 impl From<campion_graph::GraphError> for ffi::GraphError {
     fn from(error: campion_graph::GraphError) -> Self {
         use campion_graph::GraphError as Refusal;

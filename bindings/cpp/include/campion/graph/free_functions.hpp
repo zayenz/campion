@@ -12,9 +12,14 @@
 #include "../diplomat_runtime.hpp"
 #include "ArborescenceError.hpp"
 #include "AssignmentError.hpp"
+#include "ChordalOutcome.hpp"
+#include "Colouring.hpp"
+#include "ColouringAlgorithm.hpp"
 #include "Condensation.hpp"
+#include "CoreDecomposition.hpp"
 #include "CutError.hpp"
 #include "CutTreeError.hpp"
+#include "DecompositionAlgorithm.hpp"
 #include "Digraph.hpp"
 #include "Float64ArborescenceOutcome.hpp"
 #include "Float64AssignmentOutcome.hpp"
@@ -30,7 +35,9 @@
 #include "Int64CutTree.hpp"
 #include "Int64Forest.hpp"
 #include "Int64PerfectMatchingOutcome.hpp"
+#include "OrderError.hpp"
 #include "SccError.hpp"
+#include "TreeDecomposition.hpp"
 #include "WeightError.hpp"
 
 
@@ -76,6 +83,18 @@ namespace capi {
 
     typedef struct campion_graph_minimum_weight_perfect_matching_int64_result {union {campion::graph::capi::Int64PerfectMatchingOutcome* ok; campion::graph::capi::WeightError err;}; bool is_ok;} campion_graph_minimum_weight_perfect_matching_int64_result;
     campion_graph_minimum_weight_perfect_matching_int64_result campion_graph_minimum_weight_perfect_matching_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatI64View weights);
+
+    typedef struct campion_graph_core_decomposition_result {union {campion::graph::capi::CoreDecomposition* ok; campion::graph::capi::OrderError err;}; bool is_ok;} campion_graph_core_decomposition_result;
+    campion_graph_core_decomposition_result campion_graph_core_decomposition(const campion::graph::capi::Graph* graph);
+
+    typedef struct campion_graph_greedy_colouring_result {union {campion::graph::capi::Colouring* ok; campion::graph::capi::OrderError err;}; bool is_ok;} campion_graph_greedy_colouring_result;
+    campion_graph_greedy_colouring_result campion_graph_greedy_colouring(const campion::graph::capi::Graph* graph, campion::graph::capi::ColouringAlgorithm algorithm);
+
+    typedef struct campion_graph_recognise_chordal_result {union {campion::graph::capi::ChordalOutcome* ok; campion::graph::capi::OrderError err;}; bool is_ok;} campion_graph_recognise_chordal_result;
+    campion_graph_recognise_chordal_result campion_graph_recognise_chordal(const campion::graph::capi::Graph* graph);
+
+    typedef struct campion_graph_tree_decomposition_result {union {campion::graph::capi::TreeDecomposition* ok; campion::graph::capi::OrderError err;}; bool is_ok;} campion_graph_tree_decomposition_result;
+    campion_graph_tree_decomposition_result campion_graph_tree_decomposition(const campion::graph::capi::Graph* graph, campion::graph::capi::DecompositionAlgorithm algorithm);
 
     } // extern "C"
 } // namespace capi
@@ -150,6 +169,24 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMat
     auto result = campion::graph::capi::campion_graph_minimum_weight_perfect_matching_int64(graph.AsFFI(),
         {weights.data(), weights.size()});
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>, campion::graph::WeightError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>>(std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>(campion::graph::Int64PerfectMatchingOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>, campion::graph::WeightError>(campion::diplomat::Err<campion::graph::WeightError>(campion::graph::WeightError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::CoreDecomposition>, campion::graph::OrderError> core_decomposition(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_core_decomposition(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::CoreDecomposition>, campion::graph::OrderError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::CoreDecomposition>>(std::unique_ptr<campion::graph::CoreDecomposition>(campion::graph::CoreDecomposition::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::CoreDecomposition>, campion::graph::OrderError>(campion::diplomat::Err<campion::graph::OrderError>(campion::graph::OrderError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Colouring>, campion::graph::OrderError> greedy_colouring(const campion::graph::Graph& graph, campion::graph::ColouringAlgorithm algorithm) {
+    auto result = campion::graph::capi::campion_graph_greedy_colouring(graph.AsFFI(),
+        algorithm.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Colouring>, campion::graph::OrderError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Colouring>>(std::unique_ptr<campion::graph::Colouring>(campion::graph::Colouring::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Colouring>, campion::graph::OrderError>(campion::diplomat::Err<campion::graph::OrderError>(campion::graph::OrderError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::ChordalOutcome>, campion::graph::OrderError> recognise_chordal(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_recognise_chordal(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::ChordalOutcome>, campion::graph::OrderError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::ChordalOutcome>>(std::unique_ptr<campion::graph::ChordalOutcome>(campion::graph::ChordalOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::ChordalOutcome>, campion::graph::OrderError>(campion::diplomat::Err<campion::graph::OrderError>(campion::graph::OrderError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::TreeDecomposition>, campion::graph::OrderError> tree_decomposition(const campion::graph::Graph& graph, campion::graph::DecompositionAlgorithm algorithm) {
+    auto result = campion::graph::capi::campion_graph_tree_decomposition(graph.AsFFI(),
+        algorithm.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::TreeDecomposition>, campion::graph::OrderError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::TreeDecomposition>>(std::unique_ptr<campion::graph::TreeDecomposition>(campion::graph::TreeDecomposition::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::TreeDecomposition>, campion::graph::OrderError>(campion::diplomat::Err<campion::graph::OrderError>(campion::graph::OrderError::FromFFI(result.err)));
 }
 
 } // namespace

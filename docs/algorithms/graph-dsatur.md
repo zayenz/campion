@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::colouring`, reached through the facade as
 `campion::graph::colouring`, and its id in run records is `graph.dsatur`.
-Python reaches it as `campion.graph.greedy_colouring`. It has no C++ interface yet.
+Python reaches it as `campion.graph.greedy_colouring`, and C++ as
+`campion::graph::greedy_colouring`.
 
 ## What it does
 
@@ -155,6 +156,41 @@ colour count equal to its length proves the colouring optimal. The results match
 exactly. Python has no checker, so to check a result, use the Rust one. An unknown
 algorithm raises `ValueError` and a `Digraph` raises `TypeError`. The solve releases the
 GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::greedy_colouring` runs one heuristic and the greedy clique, as the
+command line does. Its `ColouringAlgorithm` is `Dsatur`, `LargestFirst`, `SmallestLast`
+or `Rlf`. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Colouring.hpp>
+#include <campion/graph/ColouringAlgorithm.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A triangle with a pendant node 3 on node 0.
+const std::array<uint32_t, 4> sources{0, 1, 2, 0};
+const std::array<uint32_t, 4> targets{1, 2, 0, 3};
+
+auto triangle = graph::Graph::create(4, sources, targets).ok().value();
+auto colouring = graph::greedy_colouring(*triangle, graph::ColouringAlgorithm::Dsatur).ok().value();
+// colouring->colours() holds 0, 1, 2 and 1, colouring->colour_count() is 3, and
+// colouring->clique() holds 0, 1 and 2.
+auto rlf = graph::greedy_colouring(*triangle, graph::ColouringAlgorithm::Rlf).ok().value();
+// rlf->colour_count() is 3.
+```
+
+It returns a `Colouring`, whose `colours()` and `clique()` are spans of `uint32_t` that
+live as long as it does, and whose `colour_count()` is a `uint32_t`. The clique is the
+one `greedy_clique` gives, so a colour count equal to its size proves the colouring
+optimal. Rust has no workspace for the heuristics, so neither does C++. The results match
+Rust's exactly. C++ has no checker, so to check a result, use the Rust one. The call returns an error
+result only as `OrderError::Panic`, when Campion panicked, which is a bug.
+`Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Measured results
 

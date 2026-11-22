@@ -3,8 +3,8 @@
 Maturity: preview. The module is `campion_graph::tree_decomposition`, reached through the
 facade as `campion::graph::tree_decomposition`, and its ids in run records are
 `graph.min_fill` and `graph.min_degree`. MCS-M is not measured or registered on its own.
-Python reaches min-fill and min-degree as `campion.graph.tree_decomposition`. It has no
-C++ interface yet.
+Python reaches min-fill and min-degree as `campion.graph.tree_decomposition`, and C++ as
+`campion::graph::tree_decomposition`.
 
 ## What it does
 
@@ -195,6 +195,46 @@ arrays, and `width` is an `int`. Python does not return the fill edges. The resu
 Rust's exactly. Python has no checker, so to check a result, use the Rust one. An unknown
 algorithm raises `ValueError` and a `Digraph` raises `TypeError`. The solve releases the
 GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::tree_decomposition` runs one heuristic, whose `DecompositionAlgorithm`
+is `MinFill` or `MinDegree`. MCS-M stays Rust-only. This is the instance of the Rust
+example:
+
+```cpp
+#include <campion/graph/DecompositionAlgorithm.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/TreeDecomposition.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A four-cycle needs one fill edge, which gives width 2.
+const std::array<uint32_t, 4> sources{0, 1, 2, 3};
+const std::array<uint32_t, 4> targets{1, 2, 3, 0};
+
+auto square = graph::Graph::create(4, sources, targets).ok().value();
+auto found = graph::tree_decomposition(*square, graph::DecompositionAlgorithm::MinFill).ok().value();
+// found->width() is 2, found->order() holds 0, 1, 2 and 3, found->bag_nodes()
+// holds 0, 1, 3, 1, 2, 3, 2, 3 and 3, found->bag_offsets() holds 0, 3, 6, 8
+// and 9, found->edge_sources() holds 0, 1 and 2, and found->edge_targets()
+// holds 1, 2 and 3.
+auto by_degree = graph::tree_decomposition(*square, graph::DecompositionAlgorithm::MinDegree).ok().value();
+// by_degree->width() is 2.
+```
+
+It returns a `TreeDecomposition`. Bag `i` holds `order()[i]` and its later neighbours in
+the fill graph, which are the entries of `bag_nodes()` from `bag_offsets()[i]` up to, but
+not including, `bag_offsets()[i + 1]`, and tree edge `j` joins bags `edge_sources()[j]`
+and `edge_targets()[j]`, so `Graph::create` can build the tree from them. The offsets
+are `size_t`, the other spans `uint32_t`, and `width()` is a `uint32_t`. Every span lives
+as long as the decomposition. C++ does not return the fill edges, and Rust has no
+workspace for the elimination, so neither does C++. The results match Rust's exactly.
+C++ has no checker, so to check a result, use the Rust one. The call returns an error
+result only as `OrderError::Panic`, when Campion panicked, which is a bug.
+`Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Measured results
 

@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::degeneracy`, reached through the facade as
 `campion::graph::degeneracy`, and its id in run records is `graph.degeneracy`.
-Python reaches it as `campion.graph.core_decomposition`. It has no C++ interface yet.
+Python reaches it as `campion.graph.core_decomposition`, and C++ as
+`campion::graph::core_decomposition`.
 
 ## What it does
 
@@ -138,6 +139,37 @@ It returns a `CoreDecomposition`, whose `core_numbers` and `order` are read-only
 arrays and whose `degeneracy` is an `int`. The results match Rust's exactly. Python has
 no checker, so to check a result, use the Rust one. A `Digraph` raises `TypeError`. The
 solve releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion/graph` builds a `Graph` from a node count and two spans of edge ends, and
+`core_decomposition` gives the answer of the Rust function. This is the instance of the
+Rust example:
+
+```cpp
+#include <campion/graph/CoreDecomposition.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A triangle with a pendant node 3 on node 0.
+const std::array<uint32_t, 4> sources{0, 1, 2, 0};
+const std::array<uint32_t, 4> targets{1, 2, 0, 3};
+
+auto triangle = graph::Graph::create(4, sources, targets).ok().value();
+auto cores = graph::core_decomposition(*triangle).ok().value();
+// cores->core_numbers() holds 2, 2, 2 and 1, cores->order() holds 3, 0, 2 and 1,
+// and cores->degeneracy() is 2.
+```
+
+It returns a `CoreDecomposition`, whose `core_numbers()` and `order()` are spans of
+`uint32_t` that live as long as it does, and whose `degeneracy()` is a `uint32_t`. Rust
+has no workspace for the peeling, so neither does C++. The results match Rust's exactly.
+C++ has no checker, so to check a result, use the Rust one. The call returns an error
+result only as `OrderError::Panic`, when Campion panicked, which is a bug.
+`Graph::create` refuses its input with the `GraphError` values that
+[Kruskal's page](graph-kruskal.md#c) lists. The solve runs to completion.
 
 ## Measured results
 

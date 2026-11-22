@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-049"
 key = "cpp-orders"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,8 +21,17 @@ Follow `cpp-directed` (`graph-034`): the Diplomat bridge in `bindings/cpp/src/gr
 
 ## Done when
 
-- [ ] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Expose core decomposition, the four greedy colourings, chordal recognition and tree decompositions to C++ through a new Diplomat bridge module with generated headers, an orders ctest and C++ doc sections
+
+Validation:
+
+- just check passes, including ffi-check and all 10 ctests with campion_orders
+- Independent verification confirmed ctest values against CLI tests and C++ doc examples against the Rust library
