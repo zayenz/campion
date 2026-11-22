@@ -2,8 +2,8 @@
 
 # Tasks: structure
 
-- Total: 22
-- Ready: 7
+- Total: 23
+- Ready: 8
 - Blocked: 0
 - Done: 15
 
@@ -31,3 +31,4 @@
 | [structure-020](tasks/020-test-that-no-instance-reader-panics-on-arbitrary-input.md) | Test that no instance reader panics on arbitrary input | ready | — |
 | [structure-021](tasks/021-record-the-parallelism-policy-in-an-adr.md) | Record the parallelism policy in an ADR | ready | — |
 | [structure-022](tasks/022-decide-the-scope-of-a-first-release.md) | Decide the scope of a first release | ready | — |
+| [structure-023](tasks/023-carry-objective-direction-a-direction-neutral-bound-and-a-du.md) | Carry objective direction, a direction-neutral bound and a dual witness in core's outcome | ready | — |
