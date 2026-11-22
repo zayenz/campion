@@ -2,9 +2,9 @@
 
 # Tasks: pbqp
 
-- Total: 120
+- Total: 122
 - Ready: 16
-- Blocked: 20
+- Blocked: 22
 - Done: 84
 
 | ID | Task | Slice | State | Blocked by |
@@ -129,3 +129,5 @@
 | [pbqp-118](tasks/118-give-reparametrised-lines-their-orientation-as-a-type.md) | Give reparametrised lines their orientation as a type | perf | done | pbqp-117 |
 | [pbqp-119](tasks/119-check-minus-sum-s-finite-subtrahends-only-in-debug-builds.md) | Check minus_sum's finite subtrahends only in debug builds | perf | done | pbqp-118 |
 | [pbqp-120](tasks/120-share-closed-root-regions-between-portfolio-workers.md) | Share closed root regions between portfolio workers | parallel | ready | pbqp-064 |
+| [pbqp-121](tasks/121-report-the-rn-heuristic-s-root-bound.md) | Report the RN heuristic's root bound | — | blocked | structure-023 (structure: open) |
+| [pbqp-122](tasks/122-compute-a-pbqp-root-bound-with-its-certificate-without-searc.md) | Compute a PBQP root bound with its Δ-certificate without searching | — | blocked | structure-023 (structure: open) |
