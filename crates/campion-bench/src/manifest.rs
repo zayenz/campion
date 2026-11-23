@@ -179,6 +179,9 @@ pub enum Source {
     RandomWalk(graph::GeneratedRandomWalk),
     /// The formula of [`planted_two_sat`](campion_graph::generators::planted_two_sat), as a `p cnf` file.
     PlantedTwoSat(graph::GeneratedPlantedTwoSat),
+    /// The instance of [`planted_circulation`](campion_graph::generators::planted_circulation), as a
+    /// `p min` file with every cost zero.
+    PlantedCirculation(graph::GeneratedPlantedCirculation),
     /// The output of [`random_bipartite`](campion_graph::generators::random_bipartite), with no costs.
     RandomBipartite(graph::GeneratedBipartite),
     /// The output of [`random_bipartite`](campion_graph::generators::random_bipartite) with costs from

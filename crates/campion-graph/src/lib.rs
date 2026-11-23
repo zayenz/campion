@@ -246,6 +246,11 @@
 //! [`closure`] builds on [`flow`] too, for a heaviest closure of a node-weighted [`Digraph`]
 //! and a densest subgraph of a [`Graph`], each with a minimum cut that proves it.
 //!
+//! [`circulation::solve`] finds a flow on a [`Digraph`] that meets lower and upper bounds
+//! per edge and a supply per node, by one maximum flow, or a barrier set of nodes that
+//! proves that none exists, by Hoffman's condition. [`circulation::Instance`] checks
+//! either.
+//!
 //! [`biconnectivity::decompose`] finds the bridges, cut vertices, biconnected and
 //! 2-edge-connected components and block-cut tree of a [`Graph`], with chains that let
 //! [`biconnectivity::Instance`] prove the bridges exact.
@@ -477,6 +482,7 @@ mod bit_graph;
 pub mod brute_force;
 mod builder;
 pub mod chordal;
+pub mod circulation;
 pub mod closure;
 pub mod colour_refinement;
 pub mod colouring;

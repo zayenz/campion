@@ -17,7 +17,8 @@
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`],
 //! [`MinimumArborescence`] and [`LengauerTarjan`], [`Hierholzer`] reads `p edge` files as
 //! graphs and `p sp` files as digraphs, ignoring their weights, and
-//! [`AspvallPlassTarjan`] reads `p cnf` files of clauses of one or two literals. The
+//! [`AspvallPlassTarjan`] reads `p cnf` files of clauses of one or two literals, and
+//! [`Circulation`] reads `p min` files, ignoring their costs. The
 //! runner still needs an extension to exist, so generated instances use `.dimacs`.
 //! [`EdgeIterator`], [`WangCheng`] and [`GreedyElimination`] read `p edge` files, PACE `.gr` files, edge
 //! lists, Matrix Market and METIS files, choosing the layout by the
@@ -43,7 +44,7 @@
 //! [`AspvallPlassTarjan`], whose certificate is each variable's value, counting variables
 //! from zero, [`Hierholzer`], whose certificate is the trail's arcs in order, arc `2e`
 //! traversing edge `e` from its first end to its second and arc `2e + 1` back, counting
-//! edges from zero,
+//! edges from zero, [`Circulation`], whose certificate is the flow on each edge,
 //! [`MaximumCardinalitySearch`], whose certificate holds a perfect elimination
 //! order and then the nodes of a maximum clique, counting nodes from zero, and
 //! [`GreedyElimination`], whose certificate is the elimination order, counting nodes from
@@ -94,6 +95,10 @@
 //! nodes from zero. [`AspvallPlassTarjan`] reports cost 0 for a satisfying assignment,
 //! because the problem has no objective. [`Hierholzer`] reports the number of edges in its
 //! trail, as a summary, because every trail uses them all, and ignores weights.
+//! [`Circulation`] reports cost 0 for a feasible flow, because different feasible flows
+//! have different totals. Supplies that do not sum to zero, bounds that cross and totals
+//! out of [range](crate::circulation#range) are errors, which the runner reports as failed
+//! reads.
 //!
 //! These algorithms run to completion, so they ignore [`Limits`](campion_core::Limits), and their outcome
 //! is optimal or infeasible, except for [`GreedyColouring`] and [`GreedyElimination`].
@@ -109,10 +114,12 @@
 //! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, [`MinimumArborescence`] when the root
 //! cannot reach a node, [`MaximumCardinalitySearch`] when the graph is not chordal, and
-//! [`AspvallPlassTarjan`] when the formula is unsatisfiable, and [`Hierholzer`] when no
-//! Euler trail exists. The run record has no place for the Hall violator, the barrier,
-//! the path, the infinite edges, the unreachable nodes, the duals, the chordless cycle,
-//! the cycle of implications or the Euler obstruction, which the library returns. None counts search nodes, so `statistics.nodes` is zero.
+//! [`AspvallPlassTarjan`] when the formula is unsatisfiable, [`Hierholzer`] when no
+//! Euler trail exists, and [`Circulation`] when no flow meets the bounds and supplies.
+//! The run record has no place for the Hall violator, the barrier, the path, the infinite
+//! edges, the unreachable nodes, the duals, the chordless cycle, the cycle of
+//! implications, the Euler obstruction or the circulation's barrier, which the library
+//! returns. None counts search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -124,6 +131,7 @@ use campion_runner::{FamilyError, SolverInfo};
 use crate::spanning::Forest;
 
 mod assignments;
+mod circulations;
 mod connectivity;
 mod forests;
 mod matchings;
@@ -133,6 +141,7 @@ mod satisfiability;
 mod trails;
 
 pub use assignments::*;
+pub use circulations::*;
 pub use connectivity::*;
 pub use forests::*;
 pub use matchings::*;
@@ -167,6 +176,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.dominators",
     "graph.two_sat",
     "graph.euler",
+    "graph.circulation",
 ];
 
 fn solver_info(id: &str) -> SolverInfo {

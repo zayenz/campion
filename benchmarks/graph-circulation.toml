@@ -1,0 +1,53 @@
+# Generated feasible circulation instances for the reduction to one maximum flow.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format. Each instance is that of
+# campion_graph::generators::planted_circulation, in a `p min` file with every cost zero: a
+# directed_gnm digraph with a planted flow of 0 to 100 per arc, a lower bound at or below
+# it, an upper bound up to 100 above it or, on one arc in eight, none, and the supplies the
+# flow leaves.
+#
+# The recorded cost of a feasible flow is 0, because different feasible flows have
+# different totals, so every optimum is 0. The first instance is small enough for the oracle
+# over integer flows, campion_graph::brute_force::has_feasible_flow, to confirm that a flow
+# exists, and the planted flow shows it for the others. The manifest test checks the
+# solver's flow with campion_graph::circulation::Instance::check_flow on each.
+#
+# An infeasible instance records infeasible, which `known` treats as a contradiction, so the
+# manifest holds feasible instances only. Each sha256 pins planted_circulation and the
+# output of the `p min` writer. A change to either must update this file in the same
+# commit, and earlier results are then not comparable. The recorded run belongs to the
+# task that promotes the flow extensions.
+
+solver = "graph.circulation"
+time_limit_seconds = 60
+
+[[instance]]
+name = "planted-circulation-4-3-1.dimacs"
+sha256 = "5f40a74ebee7fd08654d67cf77322ade71a2ee0d1b838f2d20c69f2c71a6ab9d"
+known = { optimum = "0" }
+
+[instance.source.planted_circulation]
+seed = 1
+nodes = 4
+edges = 3
+
+[[instance]]
+name = "planted-circulation-2000-8000-1.dimacs"
+sha256 = "8d8068796ff45a23752618dfa0b48f1f01ae33f9acae3d77a8c0720e435cb708"
+known = { optimum = "0" }
+
+[instance.source.planted_circulation]
+seed = 1
+nodes = 2000
+edges = 8000
+
+[[instance]]
+name = "planted-circulation-20000-80000-1.dimacs"
+sha256 = "b61fa26abf0a5da55d23ce081f26c7cbd2a8624af895867aee619ae95a374047"
+known = { optimum = "0" }
+
+[instance.source.planted_circulation]
+seed = 1
+nodes = 20000
+edges = 80000

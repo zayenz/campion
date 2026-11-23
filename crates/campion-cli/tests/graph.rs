@@ -2,7 +2,7 @@
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
 //! `campion graph arborescence`, `campion graph dominators`, `campion graph two-sat`,
-//! `campion graph euler`, `campion graph statistics`,
+//! `campion graph euler`, `campion graph circulation`, `campion graph statistics`,
 //! `campion graph degeneracy`,
 //! `campion graph colouring`, `campion graph triangles`, `campion graph k-truss`,
 //! `campion graph chordal` and `campion graph tree-decomposition` on instance files.
@@ -1216,4 +1216,53 @@ fn euler_refuses_a_file_of_another_form() {
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
+}
+
+fn circulation(instance: &str, options: &[&str]) -> Output {
+    graph_command(
+        "circulation",
+        &fixture(&format!("../campion-graph/tests/fixtures/{instance}")),
+        options,
+    )
+}
+
+/// `tiny-min.dimacs` sends 3 units from node 1 to node 3: 1 by way of node 2, which its
+/// lower bound asks for, and 2 along the second parallel arc.
+#[test]
+fn circulation_prints_a_flow_within_the_bounds() {
+    let output = circulation("tiny-min.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 0\nassignment: 1 1 0 2\n");
+}
+
+#[test]
+fn a_circulation_json_option_prints_the_run_record() {
+    let output = circulation("tiny-min.dimacs", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.circulation");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 0);
+    assert_eq!(record["solution"]["certificate"], json!([1, 1, 0, 2]));
+}
+
+#[test]
+fn a_circulation_shortfall_is_infeasible() {
+    let output = circulation("infeasible-min.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn circulation_refuses_supplies_that_do_not_sum_to_zero() {
+    let output = circulation("unbalanced-min.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert_eq!(text(&output.stdout), "");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
+    assert!(error.contains("the supplies sum to 1, not zero"), "{error}");
 }

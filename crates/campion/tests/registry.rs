@@ -95,6 +95,7 @@ checked_modules!(
     campion_graph::assignment,
     campion_graph::brute_force,
     campion_graph::chordal,
+    campion_graph::circulation,
     campion_graph::colouring,
     campion_graph::cut,
     campion_graph::cut_tree,

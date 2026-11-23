@@ -87,6 +87,12 @@ the whole graph to be connected, so nodes without edges are dropped first. It al
 Campion's trail, which must take each edge once, forward on a digraph, each arc starting
 where the one before ends.
 
+For `graph.circulation` it runs `campion graph circulation`, reads the `p min` file with
+Iris and campion-graph's own reader spec, and compares whether a flow exists with whether
+NetworkX's `network_simplex` finds one at zero cost once the lower bounds are moved into
+the demands. Flows are not unique, so it checks feasibility only, and counts the arcs out
+of bounds and the nodes out of balance under Campion's flow, which must be none.
+
 For `network.hits` it runs `campion network hits` and compares the hubs and the
 authorities with NetworkX's `hits` on the same simple graph or digraph weighted by
 multiplicity. Both normalise each vector to sum 1. NetworkX stops when a step moves its
@@ -780,8 +786,12 @@ def hits_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
 
 @dataclass(frozen=True)
 class Arc:
+    """An arc of a `p min` file with its lower bound removed: the capacity is what remains
+    above the bound, or INFINITY."""
+
     tail: int
     head: int
+    lower: int
     capacity: int
     cost: int
 
@@ -819,7 +829,7 @@ def flow_network(path: Path) -> FlowNetwork:
         supplies[tail - 1] -= lower
         supplies[head - 1] += lower
         fixed_cost += lower * unit_cost
-        arcs.append(Arc(tail, head, capacity if capacity == INFINITY else capacity - lower, unit_cost))
+        arcs.append(Arc(tail, head, lower, capacity if capacity == INFINITY else capacity - lower, unit_cost))
     return FlowNetwork(supplies, arcs, fixed_cost)
 
 
@@ -862,6 +872,41 @@ def ortools_min_cost(path: Path) -> int | None:
     if status != solver.OPTIMAL:
         raise RuntimeError(f"OR-tools min-cost flow on {path} ended with status {status}")
     return network.fixed_cost + solver.optimal_cost()
+
+
+@cache
+def networkx_feasible(path: Path) -> bool:
+    """Returns whether a flow meets the bounds and supplies of a `p min` file, by whether
+    NetworkX's network simplex finds one at zero cost once the lower bounds are in the
+    supplies."""
+    network = flow_network(path)
+    graph = nx.MultiDiGraph()
+    graph.add_nodes_from((node, {"demand": -supply}) for node, supply in enumerate(network.supplies, 1))
+    for arc in network.arcs:
+        limit = {} if arc.capacity == INFINITY else {"capacity": arc.capacity}
+        graph.add_edge(arc.tail, arc.head, weight=0, **limit)
+    try:
+        nx.network_simplex(graph)
+    except nx.NetworkXUnfeasible:
+        return False
+    return True
+
+
+def circulation_violations(flows: list[int], path: Path) -> int:
+    """Returns the number of arcs whose flow is out of bounds plus the number of nodes whose
+    outflow minus inflow is not their supply, under one flow per arc of a `p min` file."""
+    network = flow_network(path)
+    # With the lower bounds in the supplies, what each arc carries above its bound must
+    # leave each node's shifted supply at zero.
+    balances = list(network.supplies)
+    out_of_bounds = 0
+    for arc, flow in zip(network.arcs, flows, strict=True):
+        extra = flow - arc.lower
+        if extra < 0 or (arc.capacity != INFINITY and extra > arc.capacity):
+            out_of_bounds += 1
+        balances[arc.tail - 1] -= extra
+        balances[arc.head - 1] += extra
+    return out_of_bounds + sum(balance != 0 for balance in balances)
 
 
 class TimedArc(NamedTuple):
@@ -1139,6 +1184,11 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
                 yield "valid trail", nodes is not None, True
                 yield "closed", bool(nodes) and nodes[0] == nodes[-1], closed
                 yield "edges", cost(record), length
+        case "graph.circulation":
+            record = campion(binary, "circulation", path)
+            yield "feasible", record["status"] == "optimal", networkx_feasible(path)
+            if record["solution"]:
+                yield "violations", circulation_violations(certificate(record), path), 0
         case "network.diameter":
             weighted = options.get("weighted", False)
             flags = ["--weighted"] if weighted else []

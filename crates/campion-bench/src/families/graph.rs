@@ -3,11 +3,12 @@
 use campion_graph::euler;
 use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
+use campion_graph::formats::min::{self, CostNetwork};
 use campion_graph::formats::{asn, cnf, sp};
 use campion_graph::generators::{
-    GeneratorError, PlantedTwoSat, RandomBipartite, directed_gnm, directed_random_walk, fill_weights, gnm,
-    grid_network, k_tree, partial_k_tree, planted_two_sat, random_bipartite, random_chordal, random_walk,
-    ring_of_cliques, series_parallel,
+    GeneratorError, PlantedCirculation, PlantedTwoSat, RandomBipartite, directed_gnm, directed_random_walk,
+    fill_weights, gnm, grid_network, k_tree, partial_k_tree, planted_circulation, planted_two_sat, random_bipartite,
+    random_chordal, random_walk, ring_of_cliques, series_parallel,
 };
 use campion_graph::{Digraph, Graph, NodeId};
 use serde::Deserialize;
@@ -132,6 +133,37 @@ impl GeneratedPlantedTwoSat {
 
     pub(super) fn planted(&self) -> Result<PlantedTwoSat, String> {
         planted_two_sat(self.variables, self.clauses, self.seed).map_err(|error| error.to_string())
+    }
+}
+
+/// The seed and parameters of a [`planted_circulation`] instance.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedPlantedCirculation {
+    seed: u64,
+    nodes: u32,
+    edges: u32,
+}
+
+impl GeneratedPlantedCirculation {
+    /// Generates the instance and returns its `p min` file, with every cost zero, or the
+    /// reason the parameters give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let PlantedCirculation { instance, .. } = self.planted()?;
+        let network = CostNetwork {
+            graph: instance.graph().clone(),
+            supplies: instance.supplies().to_vec(),
+            lower_bounds: instance.lower_bounds().to_vec(),
+            capacities: instance.upper_bounds().to_vec(),
+            costs: vec![0; instance.lower_bounds().len()],
+        };
+        let mut file = Vec::new();
+        min::write(&network, &mut file).expect("a valid instance has a bound per edge and writes to a vector");
+        Ok(file)
+    }
+
+    pub(super) fn planted(&self) -> Result<PlantedCirculation, String> {
+        planted_circulation(self.nodes, self.edges, self.seed).map_err(|error| error.to_string())
     }
 }
 
@@ -395,9 +427,10 @@ mod tests {
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
-        AspvallPlassTarjan, BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
-        GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
-        MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+        AspvallPlassTarjan, BatageljZaversnik, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal,
+        GreedyColouring, GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan,
+        MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng,
+        WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
@@ -1131,6 +1164,45 @@ mod tests {
                     oracle_checks += 1;
                 }
                 Err(BruteForceError::TooManyEulerEdges { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_circulation_manifest_holds_checked_results() {
+        let name = "graph-circulation";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Circulation.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Circulation, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            assert_eq!(solution.cost, CostValue::Integer(0), "{}", entry.name);
+            // The checksum ties this instance to the file, and it saves reading a large
+            // file a second time.
+            let Source::PlantedCirculation(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let instance = generator.planted().unwrap().instance;
+            assert_eq!(instance.check_flow(&solution.certificate), Ok(()), "{}", entry.name);
+
+            match brute_force::has_feasible_flow(&instance) {
+                Ok(feasible) => {
+                    assert!(feasible, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyFlows { .. }) => {}
                 Err(error) => panic!("{}: {error}", entry.name),
             }
         }

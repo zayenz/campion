@@ -18,7 +18,8 @@
 //! graphs of known treewidth, as oracles for elimination orders and tree
 //! decompositions. [`random_walk`] and [`directed_random_walk`] give graphs with a known
 //! Euler trail. [`planted_two_sat`] gives satisfiable 2-SAT formulas with an
-//! assignment that satisfies them.
+//! assignment that satisfies them, and [`planted_circulation`] feasible circulation
+//! instances with a flow that meets them.
 //!
 //! ```
 //! use campion_graph::generators::{fill_weights, gnm};
@@ -41,6 +42,7 @@ use std::ops::RangeInclusive;
 use campion_random::SplitMix64;
 
 use crate::builder::MAX_EDGES;
+use crate::circulation;
 use crate::two_sat::{self, Formula, FormulaError, Literal};
 use crate::{Digraph, Graph, NodeId, Sides};
 
@@ -514,6 +516,57 @@ pub fn planted_two_sat(variables: u32, clauses: u32, seed: u64) -> Result<Plante
     let formula =
         Formula::new(variables, drawn).expect("the counts are checked and every variable is drawn below them");
     Ok(PlantedTwoSat { formula, assignment })
+}
+
+/// The largest flow that [`planted_circulation`] plants on an edge, and the most room it
+/// leaves on either side of it.
+const PLANTED_FLOW_LIMIT: u64 = 100;
+
+/// A feasible circulation instance with a flow that meets its bounds and supplies, from
+/// [`planted_circulation`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlantedCirculation {
+    pub instance: circulation::Instance,
+    /// A flow per edge, which meets every bound and every supply of `instance`.
+    pub flows: Vec<i64>,
+}
+
+/// Generates a [`directed_gnm`] digraph with bounds and supplies that a random flow meets.
+///
+/// The flow comes first, a uniform value from 0 to 100 per edge. Each lower bound is then
+/// drawn uniformly from 0 to the edge's flow, and each upper bound from the flow to 100
+/// more, except that one edge in eight has no upper bound. Each node's supply is its
+/// outflow minus its inflow under the flow. The graph is that of `directed_gnm` with the
+/// same parameters, and its errors are the same, except that the
+/// [`circulation`] solve needs two more nodes and an arc per node, so
+/// [`GeneratorError::TooManyNodes`] and [`GeneratorError::TooManyEdges`] refuse a graph
+/// too large for those.
+pub fn planted_circulation(nodes: u32, edges: u32, seed: u64) -> Result<PlantedCirculation, GeneratorError> {
+    if nodes > u32::MAX - 2 {
+        let requested = u64::from(nodes) + 2;
+        return Err(GeneratorError::TooManyNodes { requested });
+    }
+    check_edge_count(u64::from(edges) + u64::from(nodes), EDGE_LIMIT)?;
+    let graph = directed_gnm(nodes, edges, seed)?;
+    let mut random = SplitMix64::new(seed.wrapping_add(1));
+    let mut supplies = vec![0; nodes as usize];
+    let mut flows = Vec::with_capacity(edges as usize);
+    let mut lower_bounds = Vec::with_capacity(edges as usize);
+    let mut upper_bounds = Vec::with_capacity(edges as usize);
+    for &[tail, head] in graph.edges() {
+        let flow = random.below(PLANTED_FLOW_LIMIT + 1) as i64;
+        let lower = flow - random.below(flow as u64 + 1) as i64;
+        let is_unbounded = random.below(8) == 0;
+        let room = random.below(PLANTED_FLOW_LIMIT + 1) as i64;
+        supplies[tail.index()] += flow;
+        supplies[head.index()] -= flow;
+        flows.push(flow);
+        lower_bounds.push(lower);
+        upper_bounds.push(if is_unbounded { i64::MAX } else { flow + room });
+    }
+    let instance = circulation::Instance::new(graph, supplies, lower_bounds, upper_bounds)
+        .expect("the planted flow balances the supplies, and the totals are far from the range limit");
+    Ok(PlantedCirculation { instance, flows })
 }
 
 /// Fills `weights` with independent values drawn uniformly from `range`. The

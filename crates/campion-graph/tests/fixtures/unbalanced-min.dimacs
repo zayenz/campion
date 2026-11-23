@@ -1,0 +1,6 @@
+c Node 1 sends 2 units, but node 2 demands only 1.
+
+p min 2 1
+n 1 2
+n 2 -1
+a 1 2 0 5 0

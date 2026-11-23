@@ -51,9 +51,10 @@ use std::path::{Path, PathBuf};
 use campion_core::{Bound, Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
-    AspvallPlassTarjan, BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
-    GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
-    MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    AspvallPlassTarjan, BatageljZaversnik, BruteForce, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal,
+    GreedyColouring, GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan,
+    MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng,
+    WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -777,6 +778,39 @@ fn hierholzer_refuses_another_form_of_file() {
     let error = run(&Hierholzer, &flow_fixture(), Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+/// `tiny-min.dimacs` sends 3 units from node 1 to node 3 within its bounds, and only 3 of
+/// the 4 units that `infeasible-min.dimacs` asks for can reach its node 3.
+#[test]
+fn circulation_records_a_feasible_flow_at_cost_zero() {
+    let path = named_fixture("tiny-min.dimacs");
+    let record = run(&Circulation, &path, Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.circulation");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.statistics.nodes, 0);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(0));
+    let instance = Circulation.read("dimacs", &std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(instance.check_flow(&solution.certificate), Ok(()));
+}
+
+#[test]
+fn circulation_records_a_shortfall_as_infeasible() {
+    let record = run(&Circulation, &named_fixture("infeasible-min.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn circulation_refuses_unbalanced_supplies_and_another_form_of_file() {
+    for path in [named_fixture("unbalanced-min.dimacs"), flow_fixture()] {
+        let error = run(&Circulation, &path, Limits::default()).unwrap_err();
+
+        assert!(matches!(error, RunError::Read { .. }), "{error}");
+    }
 }
 
 #[test]

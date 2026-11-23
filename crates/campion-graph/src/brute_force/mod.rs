@@ -25,6 +25,7 @@ use crate::spanning::ForestError;
 use crate::{EdgeId, Graph, NodeId, components};
 
 mod assignments;
+mod circulations;
 mod connectivity;
 mod cycles;
 mod forests;
@@ -35,6 +36,7 @@ mod satisfiability;
 mod trails;
 
 pub use assignments::*;
+pub use circulations::*;
 pub use connectivity::*;
 pub use cycles::*;
 pub use forests::*;
@@ -156,6 +158,9 @@ pub enum BruteForceError {
     TooManyVariables { variables: u32 },
     /// A graph has more than [`MAX_EULER_EDGES`] edges.
     TooManyEulerEdges { edges: usize },
+    /// A network has more than [`MAX_CIRCULATION_FLOWS`] flows to try, and `flows` is
+    /// their number, or `u64::MAX` if it does not fit.
+    TooManyFlows { flows: u64 },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -217,6 +222,9 @@ impl Display for BruteForceError {
             Self::TooManyEulerEdges { edges } => {
                 write!(formatter, "{edges} edges exceed the limit of {MAX_EULER_EDGES}")
             }
+            Self::TooManyFlows { flows } => {
+                write!(formatter, "{flows} flows exceed the limit of {MAX_CIRCULATION_FLOWS}")
+            }
         }
     }
 }
@@ -236,7 +244,8 @@ impl Error for BruteForceError {
             | Self::TooManyInducedNodes { .. }
             | Self::TooManyTreewidthNodes { .. }
             | Self::TooManyVariables { .. }
-            | Self::TooManyEulerEdges { .. } => None,
+            | Self::TooManyEulerEdges { .. }
+            | Self::TooManyFlows { .. } => None,
         }
     }
 }

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-057"
 key = "circulation"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,14 +21,25 @@ Stage G11 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] An independent checker confirms a flow (bounds respected, conservation with supplies) and a barrier set (requirement above its cut capacity), and refuses deliberately wrong ones.
-- [ ] Feasibility agrees with a brute-force oracle over integer flows on tiny generated networks.
-- [ ] It reads `p min` files through the shared campion-graph reader from flow-001, and supplies that do not sum to zero give an error.
-- [ ] A property test shows that permuting the input edges leaves feasibility unchanged.
-- [ ] `campion graph circulation` works on a `p min` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] An independent checker confirms a flow (bounds respected, conservation with supplies) and a barrier set (requirement above its cut capacity), and refuses deliberately wrong ones.
+- [x] Feasibility agrees with a brute-force oracle over integer flows on tiny generated networks.
+- [x] It reads `p min` files through the shared campion-graph reader from flow-001, and supplies that do not sum to zero give an error.
+- [x] A property test shows that permuting the input edges leaves feasibility unchanged.
+- [x] `campion graph circulation` works on a `p min` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-circulation.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Add a feasible-circulation solver with lower bounds and supplies: it reduces to one Dinitz max flow, returns flows or a Hoffman barrier, and has an independent checker, a brute-force oracle, a runner adapter, a CLI command, a bench manifest, docs, a crosscheck case and an experimental registry entry.
+
+Validation:
+
+- just rust passed (fmt, clippy, workspace tests, experimental-feature clippy and tests, rustdoc -D warnings)
+- just bench benchmarks/graph-circulation.toml matched every known optimum
+- just crosscheck reported 0 mismatches, all six graph-circulation checks ok
+- git diff --check clean

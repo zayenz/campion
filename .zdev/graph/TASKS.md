@@ -4,8 +4,8 @@
 
 - Total: 94
 - Ready: 13
-- Blocked: 11
-- Done: 70
+- Blocked: 10
+- Done: 71
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -65,7 +65,7 @@
 | [graph-054](tasks/054-promote-dominators-2-sat-and-euler-trails-to-preview.md) | Promote dominators, 2-SAT and Euler trails to preview | done | graph-050, graph-051, graph-053 |
 | [graph-055](tasks/055-reach-dominators-2-sat-and-euler-trails-from-python.md) | Reach dominators, 2-SAT and Euler trails from Python | done | graph-054 |
 | [graph-056](tasks/056-reach-dominators-2-sat-and-euler-trails-from-c.md) | Reach dominators, 2-SAT and Euler trails from C++ | done | graph-054 |
-| [graph-057](tasks/057-find-feasible-circulations-and-b-flows-with-lower-bounds.md) | Find feasible circulations and b-flows with lower bounds | ready | flow-001 (flow: done) |
+| [graph-057](tasks/057-find-feasible-circulations-and-b-flows-with-lower-bounds.md) | Find feasible circulations and b-flows with lower bounds | done | flow-001 (flow: done) |
 | [graph-058](tasks/058-add-maximum-weight-closure-and-densest-subgraph-builders.md) | Add maximum-weight closure and densest subgraph builders | done | — |
 | [graph-059](tasks/059-add-push-relabel-maximum-flow.md) | Add push-relabel maximum flow | ready | — |
 | [graph-060](tasks/060-add-the-hao-orlin-directed-global-minimum-cut.md) | Add the Hao-Orlin directed global minimum cut | blocked | graph-059 |
@@ -101,5 +101,5 @@
 | [graph-090](tasks/090-split-the-oracle-and-runner-files-by-problem-group.md) | Split the oracle and runner files by problem group | done | — |
 | [graph-091](tasks/091-decompose-under-a-view-without-allocating.md) | Decompose under a view without allocating | done | — |
 | [graph-092](tasks/092-return-a-hall-set-when-a-bipartite-matching-leaves-a-left-no.md) | Return a Hall set when a bipartite matching leaves a left node free | done | — |
-| [graph-093](tasks/093-re-solve-a-circulation-from-the-previous-flow-after-arcs-clo.md) | Re-solve a circulation from the previous flow after arcs close | blocked | graph-057 |
+| [graph-093](tasks/093-re-solve-a-circulation-from-the-previous-flow-after-arcs-clo.md) | Re-solve a circulation from the previous flow after arcs close | ready | graph-057 |
 | [graph-094](tasks/094-compute-dominators-under-a-view-without-allocating.md) | Compute dominators under a view without allocating | ready | graph-050 |
