@@ -200,21 +200,21 @@ source = "Tarjan, Finding optimum branchings, 1977; arc recovery from Camerini, 
 id = "graph.dominators"
 family = "graph"
 module = "campion_graph::dominators"
-maturity = "experimental"
+maturity = "preview"
 source = "Lengauer and Tarjan, A fast algorithm for finding dominators in a flowgraph, 1979; low-high order and its check from Georgiadis and Tarjan, Dominator tree certification and divergent spanning trees, 2016 (arXiv:1210.8303)"
 
 [[algorithm]]
 id = "graph.two_sat"
 family = "graph"
 module = "campion_graph::two_sat"
-maturity = "experimental"
+maturity = "preview"
 source = "Aspvall, Plass and Tarjan, A linear-time algorithm for testing the truth of certain quantified boolean formulas, 1979"
 
 [[algorithm]]
 id = "graph.euler"
 family = "graph"
 module = "campion_graph::euler"
-maturity = "experimental"
+maturity = "preview"
 source = "Hierholzer, Über die Möglichkeit, einen Linienzug ohne Wiederholung und ohne Unterbrechung zu umfahren, 1873"
 
 [[algorithm]]

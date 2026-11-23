@@ -1,6 +1,6 @@
 # Dominator trees
 
-Maturity: experimental. The module is `campion_graph::dominators`, reached through the
+Maturity: preview. The module is `campion_graph::dominators`, reached through the
 facade as `campion::graph::dominators`, and its id in run records is `graph.dominators`.
 It has no Python or C++ binding yet.
 
@@ -130,11 +130,29 @@ assert_eq!(instance.check_low_high(&tree.immediate_dominators, &tree.low_high_or
 
 ## Measured results
 
+These figures come from `benchmarks/graph-dominators.toml`, which has a 60-second time
+limit. They were measured at commit `eb5f629a` on an Apple M1 Max with 10 logical
+cores and 64 GiB of memory, running macOS. The time is that of the solve alone, from one
+run of each instance. To reproduce them, run this from a clean checkout. The output is
+evidence, so it is not committed.
+
+```sh
+just bench benchmarks/graph-dominators.toml > target/graph-dominators.jsonl
+```
+
+| Instance | Nodes | Arcs | Depth sum | Microseconds |
+|---|---:|---:|---:|---:|
+| `directed-gnm-40-2.dimacs` | 40 | 80 | 60 | 78 |
+| `directed-gnm-5000-2.dimacs` | 5,000 | 10,000 | 10,451 | 1,896 |
+| `directed-gnm-200000-1.dimacs` | 200,000 | 400,000 | 427,575 | 88,002 |
+
+All three runs finished with an optimal outcome, matching the known optimum, and no
+contradiction.
+
 `benchmarks/graph-dominators.toml` holds three directed random graphs of 40, 5,000 and
 200,000 nodes with two edges per node, from which node 1 reaches most but not all of the
 graph. The first entry's depth sum comes from the oracle. The other two are too large for
-it, so their sums are the solver's own results, accepted by its checker. The task that
-promotes the directed algorithms records the measured figures here.
+it, so their sums are the solver's own results, accepted by its checker.
 
 ## References
 

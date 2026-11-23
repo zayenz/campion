@@ -1,6 +1,6 @@
 # 2-SAT over strongly connected components
 
-Maturity: experimental. The module is `campion_graph::two_sat`, reached through the
+Maturity: preview. The module is `campion_graph::two_sat`, reached through the
 facade as `campion::graph::two_sat`, and its id in run records is `graph.two_sat`. It has
 no Python or C++ binding yet.
 
@@ -123,14 +123,32 @@ assert_eq!(formula.check_cycle(&cycle), Ok(()));
 
 ## Measured results
 
+These figures come from `benchmarks/graph-two-sat.toml`, which has a 60-second time
+limit. They were measured at commit `eb5f629a` on an Apple M1 Max with 10 logical
+cores and 64 GiB of memory, running macOS. The time is that of the solve alone, from one
+run of each instance. To reproduce them, run this from a clean checkout. The output is
+evidence, so it is not committed.
+
+```sh
+just bench benchmarks/graph-two-sat.toml > target/graph-two-sat.jsonl
+```
+
+| Instance | Variables | Clauses | Cost | Microseconds |
+|---|---:|---:|---:|---:|
+| `planted-two-sat-20-40-1.dimacs` | 20 | 40 | 0 | 94 |
+| `planted-two-sat-20000-40000-1.dimacs` | 20,000 | 40,000 | 0 | 3,986 |
+| `planted-two-sat-200000-400000-1.dimacs` | 200,000 | 400,000 | 0 | 81,463 |
+
+All three runs finished with an optimal outcome, matching the known optimum, and no
+contradiction.
+
 `benchmarks/graph-two-sat.toml` holds three formulas of 20, 20,000 and 200,000 variables
 with two clauses per variable, from `campion_graph::generators::planted_two_sat`, which
 draws each clause among those that a random planted assignment satisfies. A satisfying
 assignment records cost 0 and an unsatisfiable formula infeasible, which the benchmark's
 known optimum treats as a contradiction, so every instance is satisfiable. The oracle
 confirms the first one, and the manifest test checks the solver's assignment against
-every clause of each. The task that promotes the directed algorithms records the measured
-figures here.
+every clause of each.
 
 ## References
 

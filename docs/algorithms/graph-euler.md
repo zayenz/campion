@@ -1,6 +1,6 @@
 # Euler trails and circuits
 
-Maturity: experimental. The module is `campion_graph::euler`, reached through the facade
+Maturity: preview. The module is `campion_graph::euler`, reached through the facade
 as `campion::graph::euler`, and its id in run records is `graph.euler`. It has no Python
 or C++ binding yet.
 
@@ -126,6 +126,26 @@ assert_eq!(instance.check_obstruction(&obstruction), Ok(()));
 
 ## Measured results
 
+These figures come from `benchmarks/graph-euler.toml`, which has a 60-second time
+limit. They were measured at commit `eb5f629a` on an Apple M1 Max with 10 logical
+cores and 64 GiB of memory, running macOS. The time is that of the solve alone, from one
+run of each instance. To reproduce them, run this from a clean checkout. The output is
+evidence, so it is not committed.
+
+```sh
+just bench benchmarks/graph-euler.toml > target/graph-euler.jsonl
+```
+
+| Instance | Nodes | Edges | Trail length | Microseconds |
+|---|---:|---:|---:|---:|
+| `walk-6-12-open-1.dimacs` | 6 | 12 | 12 | 20 |
+| `directed-walk-1000-10000-closed-1.dimacs` | 1,000 | 10,000 | 10,000 | 242 |
+| `walk-50000-200000-closed-1.dimacs` | 50,000 | 200,000 | 200,000 | 28,130 |
+| `directed-walk-100000-400000-open-1.dimacs` | 100,000 | 400,000 | 400,000 | 62,967 |
+
+All four runs finished with an optimal outcome, matching the known optimum, and no
+contradiction.
+
 `benchmarks/graph-euler.toml` holds two graphs in `p edge` files and two digraphs in
 `p sp` files, of 12, 10,000, 200,000 and 400,000 edges, from
 `campion_graph::generators::random_walk` and `directed_random_walk`: walks of uniformly
@@ -133,8 +153,7 @@ drawn steps from node 0, so their edges in input order are an Euler trail, with 
 and parallel edges, and a closed walk returns to node 0. The recorded cost is the edge
 count, and a graph without a trail records infeasible, which the benchmark's known optimum
 treats as a contradiction, so every instance is a walk. The oracle confirms the first
-one, and the manifest test checks the solver's trail on each. The task that promotes the
-directed algorithms records the measured figures here.
+one, and the manifest test checks the solver's trail on each.
 
 ## References
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-054"
 key = "promote-directed-classics"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,11 +21,22 @@ Stage G10 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] A clean run of the dominators, 2-SAT and Euler manifests gives lines with `dirty` false and no contradiction.
-- [ ] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] The documentation pages state the measured figures and their commit.
+- [x] A clean run of the dominators, 2-SAT and Euler manifests gives lines with `dirty` false and no contradiction.
+- [x] Each solver has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] The documentation pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check graph`.
+
+## Result
+
+Promoted graph.dominators, graph.two_sat and graph.euler to preview in algorithms.toml, with measured results (commit, hardware, time limit, reproduce command) on each documentation page.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, docs)
+- zdev check graph passed
+- git diff --check clean
+- Benchmark run at eb5f629a: all 10 instances optimal with bounds equal to known optima
