@@ -491,7 +491,7 @@ after it is promoted.
 | S6: proof logging *(first step done)* | Two steps, for sequential DFS (D19). First: the local-polytope OPB encoding and VeriPB logging of Δ certificates, UB pruning, backtracking and RI, with proof mode refusing RII and RM. Then: `red` proofs for RII and RM eliminations (question 11). From here on each new feature lands with its proof step (D9) | Proofs check with VeriPB on the benchmark subset after each step; overhead measured. VeriPB is the only checker needed; CakePB is out of scope (user, 2026-11-11). First step met: all 18 proofs of `benchmarks/pbqp-proof.toml` check, with overhead measured in primal-and-proofs.md (pbqp-054) |
 | S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; a DFS restart policy for ordering robustness; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check. Met: deterministic mode and HBFS proofs (pbqp-066, pbqp-060), and the curves on both tracks, measured under load, with `pbqp.phbfs_wdeg_edac` chosen for promotion (pbqp-067, [parallel-speedup.md](background/parallel-speedup.md)) |
 | S4: primal side | Anytime traces and primal-integral recording in the harness; descent and tabu on gain vectors; the D7 discrepancy limit; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks |
-| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; experimental CABS/DP search with boundary state keys (D17); decomposition during search (DDS), with the root component split as its depth-0 case (user, 2026-11-23; [decomposition-during-search.md](background/decomposition-during-search.md)); from question 15, handling of interchangeable options and a stronger lower bound on the colouring core of flat register-allocation instances | Measured gap closure against toulbar2 on the pairwise track |
+| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; experimental CABS/DP search with boundary state keys (D17); decomposition during search (DDS), with the root component split as its depth-0 case (user, 2026-11-23; [decomposition-during-search.md](background/decomposition-during-search.md)); from question 15, dynamic interchangeable-register symmetry during DFS (pbqp-085) and a stronger lower bound on the colouring core of flat register-allocation instances | Measured gap closure against toulbar2 on the pairwise track |
 | S7: later | DFS work stealing by path replay (delayed from S3); listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
 
 ### D15. Views: adapt at compile time, materialise the rest
@@ -1111,6 +1111,27 @@ These are assumptions about the work on `plan/structure` and
     every configuration ends at the root lower bound, which FDAC and EDAC do
     not raise, so a stronger bound on the colouring core is needed as well
     ([toulbar2-gap.md](background/toulbar2-gap.md) §5).
+    - **Interchangeable registers.** Answered by pbqp-085
+      ([toulbar2-gap.md](background/toulbar2-gap.md) §9): the
+      interchangeability is exact. Register fragments, one option per node
+      joined by one-to-one ∞ entries, swap as automorphisms in classes as
+      large as colour refinement's bound, 6–24 registers on every compiler
+      instance; CELAR, cap131 and example have none. Dynamic unused-register
+      symmetry is chosen: in DFS, after an `Assign(n, r)` branch closes
+      cleanly, the `Remove(n, r)` branch also removes at n every register
+      interchangeable with r that no assignment on the path uses. It proves
+      27 of 30 compiler instances against the default's 25 (ecjpake_zkp_write
+      in 19 nodes, mpi_miller_rabin in 18,835), PAR2 12.20 s against
+      20.06 s, and ties on the pairwise track (+0.4%). Static root value
+      precedence over a clique per class proves 26 (ecjpake in one node), so
+      it is not within the tie. Proof mode refuses the dynamic rule: no
+      VeriPB 3.0.2 step checks its removals, because an ancestor's swap
+      moves the clauses derived inside a closed child and core deletion is
+      refused or moves the closures into the core. The root precedence step
+      `red … : swap(R_j, R_m)` does check, for k ≤ 12 on K_{k+1}. The other
+      three open compiler instances keep the root bound under both
+      candidates, even at 600 s on BZ2_compressBlock.2, so the
+      colouring-core bound (pbqp-100) is still needed.
 16. **Shared removals in a live state.** Answered by pbqp-064: a live
     `SearchState` takes in a guarded root removal as a restriction that it
     imposes again after every undo and replay past it. Sharing the root

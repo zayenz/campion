@@ -1951,3 +1951,292 @@ ranks each candidate on the mean of the four runs, the figure the decision
 uses. `pbqp_study.py` was not used, because its
 tracks are the 43-instance pairwise set and the compiler set rather than the
 gap manifest; `analyse.py` applies the same rule per track.
+
+## 9. Interchangeable registers (pbqp-085)
+
+**Question.** pbqp-045 found a class of candidate-interchangeable register
+options at every node with two live options on the compiler track (brief
+question 15, §5 above). Is that interchangeability exact, and which way of
+breaking it, if any, should the engine implement on top of
+`pbqp.dfs_bab_wdeg_edac`?
+
+### Candidates
+
+Both are one change from `pbqp.dfs_bab_wdeg_edac` and share one class
+finder, `RegisterClasses` in a scratch `symmetry.rs`:
+
+- **Fragments.** A union-find joins options (i, a) and (j, b) when
+  C_e(a, b) = ∞ is the only ∞ in its row and its column. A component that
+  holds at most one option per node is a register *fragment*. Unlike the
+  planning script, the finder has no notion of a spill option, so option 0
+  and single-node fragments take part too; every swap is checked exactly, so
+  this only adds classes.
+- **Classes.** Fragments are grouped by node set, and each fragment is
+  checked against one representative per class already found: a swap of
+  fragments X and Y is accepted when the unary costs agree at every node and
+  every edge entry in a moved row or column maps to an entry of the same
+  cost. Because (r X) and (r Y) give (X Y), one representative suffices.
+  Fragments that an assumption mentions are left out, so every swap fixes the
+  assumptions.
+- **A, dynamic unused-register symmetry**
+  (`pbqp.dfs_bab_wdeg_edac_sym`, `Symmetry::Dynamic`). In DFS with binary
+  branching, when the `Assign(n, r)` branch closes cleanly (no part
+  abandoned to a partial outcome or a limit cut, tracked by a counter of
+  abandons), the `Remove(n, r)` branch also removes, at n, every option whose
+  fragment lies in r's class, provided no `Assign` on the path uses r's
+  fragment or the partner's. Soundness: every removal on the path holds for
+  every solution below the upper bound that satisfies the path's assignments;
+  swapping r with an unused partner maps such a solution to one in the closed
+  `Assign(n, r)` region, which held none. DFS only, DEE off; other strategies
+  are refused with `SolveError::UnsupportedSymmetry`.
+- **B1, static root value precedence**
+  (`pbqp.dfs_bab_wdeg_edac_prec`, `Symmetry::Precedence`). For each class, a
+  greedy ∞-clique q₁, q₂, … over its nodes, largest degree first, and the
+  class's fragments ordered by first use along the clique in the incumbent
+  after seeding (the RN seed or the warm start). For each j, fragment F_m's
+  option at q_j is removed for every m > j. The removals are added to the
+  search's assumptions; the seed check sees only the real ones. Any strategy.
+- **C, component-local A**, was not built. Its gain comes when the graph
+  splits during search, so that classes broken on one side stay whole on the
+  other. That is decomposition during search (pbqp-132,
+  [decomposition-during-search.md](decomposition-during-search.md)): once
+  DDS solves components separately, A restricted to a component's nodes is
+  C, so C belongs after DDS rather than beside A.
+
+Proof mode refuses both prototypes.
+
+### Symmetry finding
+
+The interchangeability is exact. With the planning script (`swaps.py`) on
+29 of the 30 compiler instances, no ∞ entry aliases two fragments, every
+node with two or more live options lies in a swap class, and the mean
+largest class equals pbqp-045's colour-refinement bound on every instance.
+The Rust finder, run on all 30, finds 2–1,694 classes per instance with a
+largest class of 6–24 registers. On the five unproved instances:
+
+| Instance | Classes | Fragments | Largest class |
+|---|---:|---:|---:|
+| ecjpake_zkp_write | 9 | 154 | 19 |
+| mpi_miller_rabin | 27 | 496 | 19 |
+| convertToWithoutRowidTable | 32 | 267 | 16 |
+| sqlite3GenerateConstraintChecks | 245 | 4,136 | 24 |
+| BZ2_compressBlock.2 | 361 | 3,272 | 16 |
+
+The pairwise track has almost no such structure. CELAR6-SUB0, CELAR7-SUB0,
+CELAR6-SUB1, cap131, example and warehouse have no fragment at all;
+smallLibfirmGraph has 31 classes (largest 15), problematic 64 (largest 5),
+and the generated regalloc and isel instances at most three classes of two.
+The finder took at most 0.008 s on a pairwise instance. On the compiler track
+it took 2.99 s summed per run, 0.8% of A's summed PAR2, but 1.0–1.3 s each on
+the two 4,000-node sqlite instances, one of which (`sqlite3VdbeExec.1`) the
+root decides: 1.92 s under the baseline, 3.69 s under A and 2.97 s under B1.
+
+### Proof-step probes
+
+The probes (`target/pbqp-085/probe/`, VeriPB 3.0.2) use K_{k+1} with k
+interchangeable registers, spill cost 3 and costlier registers at N0, whose
+lower bound needs a pigeonhole argument.
+
+- **B1 checks.** At the root, under `strengthening_to_core on`,
+  `red 1 ~x_{q_j,R_m} >= 1 : swap(R_j,R_m)` for each j and m > j, then
+  `rup >= 1`, gives `s VERIFIED BOUNDS 3 <= obj <= 3` for k = 3, 4, 6, 8, 10
+  and 12.
+- **A has no checkable step in any form tried.**
+  1. Keeping each frame's symmetry clauses in the core fails from k = 4:
+     "Proofgoal 56 could not be autoproven" at `k4-keep.pbp:11`. An
+     ancestor's swap moves the closed child's register, so the goals include
+     the σ-image of every symmetry clause derived inside the child.
+  2. Checked `delc` without a witness stops with "Proof by contradiction
+     should be able to show contradiction by RUP" (`k4-delete.pbp:12`), an
+     error that does not fall back to unchecked deletion.
+  3. `delc id : σ ;` is refused: "Checked deletion with a witness cannot be
+     used while strengthening to core is activated."
+  4. Unchecked deletion under strengthening to core moves every derived
+     closure clause into the core, and the next `red` fails on a closure goal
+     (`k*-delete.pbp:9` with `-u`); switching strengthening off and on again
+     does the same (`k*-toggle.pbp`).
+  5. Without strengthening to core, the live closure ¬(P ∧ x_{n,r}) is a
+     goal whose σ-image is the clause being derived
+     (`k*-keep-derived.pbp:7`).
+
+  Routes left open: replaying the σ-image of the closed subtree's RUP steps
+  (about as large as unbroken search, and it needs σ to fix the path's
+  removals), `dom` with a loaded lex order (which fights dynamic ordering),
+  or a VeriPB release that allows witnessed core deletion under
+  strengthening to core.
+
+### Provenance
+
+Measured on 23 November 2026, 11:28–12:16 local time (UTC+1), on the
+Apple M1 Max with 64 GB and 10 cores, macOS 27.0.1, rustc 1.98.1, default
+release profile. The code was a local detached snapshot commit, `1d5b4b7`,
+of `95debee` plus both candidates, built and run from a clean worktree, so
+all 240 records say `dirty: false`. Each run was one campion-bench process
+over a whole manifest, one at a time, with the 60-second limit:
+`pbqp-gap.toml`, `pbqp-dfs-bab.toml` and `pbqp-mid.toml` (the pairwise
+track, 43 instances) and `pbqp-compiler.toml` (30), each copied with its
+`solver` line changed. The ranking rule now adds a generated layout track as
+a third track once its manifest exists; pbqp-123 had not landed, so the
+layout track did not exist yet and the ranking uses the two tracks.
+
+Before the timed runs, `cargo test -p campion-pbqp` passed in the snapshot,
+including scratch properties that check both candidates (and B1 under HBFS
+and Luby DFS) against brute force on every generator and on flat
+register-allocation instances with random assumptions and warm starts, and
+against the default on larger flat instances, also run with 400 cases each
+in release (those runs' counters were not kept; `test.log` holds the debug
+run). The toulbar2 cross-check (`just crosscheck-toulbar2`) agreed on all 88 runs of
+both ids over the dfs-bab manifest and the 25 proved compiler instances.
+
+**Load.** Readings above 10 mark a run **measured under load**: its times,
+its proved counts within the 60 s limit and the node counts of its
+time-limited instances depend on load. ecjpake shows it: unproved at 60 s
+under the baseline, proved in 66.1 s in the long run. Optima and the node
+counts of completed proofs and of node-limited runs do not.
+
+| Run | Local time | Load before | Load after | Under load |
+|---|---|---:|---:|---|
+| gap, baseline | 11:28 | 15.54 | 11.91 | yes |
+| gap, A | 11:28 | 11.91 | 10.08 | yes |
+| gap, B1 | 11:28–11:29 | 10.08 | 8.20 | yes |
+| dfs-bab, baseline | 11:29 | 8.20 | 8.20 | no |
+| dfs-bab, A | 11:29 | 8.20 | 8.20 | no |
+| dfs-bab, B1 | 11:29 | 8.20 | 8.20 | no |
+| mid, baseline | 11:29 | 8.20 | 8.51 | no |
+| mid, A | 11:29 | 8.51 | 9.43 | no |
+| mid, B1 | 11:29 | 9.43 | 9.87 | no |
+| compiler, baseline | 11:29–11:34 | 9.87 | 4.31 | no |
+| compiler, A | 11:34–11:37 | 4.31 | 7.96 | no |
+| compiler, B1 | 11:37–11:42 | 7.96 | 12.79 | yes |
+| node limit, baseline | 11:42–11:43 | 12.79 | 16.94 | yes |
+| node limit, A | 11:43–11:44 | 16.94 | 30.65 | yes |
+| node limit, B1 | 11:44–11:45 | 30.65 | 13.12 | yes |
+| 600 s, baseline | 11:45–11:56 | 13.12 | 8.45 | yes |
+| 600 s, A | 11:56–12:06 | 8.45 | 10.02 | yes |
+| 600 s, B1 | 12:06–12:16 | 10.02 | 87.73 | yes |
+
+### Results by track
+
+| Track | Configuration | Proved | PAR2 (s) | Nodes on common proved | Against the baseline |
+|---|---|---:|---:|---:|---|
+| pairwise | `pbqp.dfs_bab_wdeg_edac` | 43/43 | 0.52 | 357,222 | baseline |
+| pairwise | `pbqp.dfs_bab_wdeg_edac_sym` | 43/43 | 0.53 | 357,208 | +0.4%, tie |
+| pairwise | `pbqp.dfs_bab_wdeg_edac_prec` | 43/43 | 0.53 | 357,214 | +0.6%, tie |
+| compiler | `pbqp.dfs_bab_wdeg_edac` | 25/30 | 20.06 | 25 | baseline |
+| compiler | `pbqp.dfs_bab_wdeg_edac_sym` | 27/30 | 12.20 | 25 | proves more |
+| compiler | `pbqp.dfs_bab_wdeg_edac_prec` | 26/30 | 16.10 | 25 | proves more |
+
+Averaged with equal weight, the proved score is 0.917 for the baseline,
+0.950 for A and 0.933 for B1 (PAR2 10.29 s, 6.36 s and 8.32 s). The order
+comes from proved instances, not from a PAR2 margin, so no repeats were run.
+The three gap runs and B1's compiler run were measured under load, so their
+PAR2 and proved counts carry that mark; the order is kept as observed, and
+the relaxed load rule asks no rerun.
+Every instance that any configuration proves has the same optimum under all
+three. On the pairwise track only regalloc-12-1 changes: 23 nodes under the
+baseline, 9 under A (3 removals) and 15 under B1. The compiler track's
+instances that the baseline proves are all decided at the root. The five it
+leaves open, at 60 s (seconds and nodes when proved, otherwise incumbent,
+lower bound and nodes, in the source's units):
+
+| Instance | Baseline | A | B1 |
+|---|---|---|---|
+| ecjpake_zkp_write | 21.00157, LB 12, 9,012,577 | 0.005 s, 19 | 0.006 s, 1 |
+| mpi_miller_rabin | 78.00062, LB 24, 583,142 | 2.10 s, 18,835 | 78.00062, LB 24, 538,670 |
+| convertToWithoutRowidTable | 59.06431, LB 25, 3,424,042 | 59.06431, LB 25, 3,663,924 | 59.06431, LB 25, 2,698,426 |
+| sqlite3GenerateConstraintChecks | 1060.46903, LB 151, 396,904 | 1060.46903, LB 151, 381,375 | 1060.46903, LB 151, 589,925 |
+| BZ2_compressBlock.2 | 26, LB 23, 570,567 | 26, LB 23, 476,937 | 26, LB 23, 412,103 |
+
+A made 45 removals on ecjpake, 18,188 on mpi_miller_rabin, 4.77M on
+convertToWithoutRowidTable, 99,846 on sqlite3GenerateConstraintChecks and
+168,087 on BZ2_compressBlock.2, nearly all at a path depth of 16 or more
+(the path counts A's own removals). B1 removed 21 to
+45,243 options at the root per compiler instance.
+
+### Diagnostics
+
+With a node limit of 200,000, the five open instances give the same picture
+independent of load: A proves ecjpake in 19 nodes and mpi_miller_rabin in
+18,835, B1 proves ecjpake in one node, and every other run ends at the
+baseline's incumbent and root bound.
+
+With a 600 s limit, measured under load:
+
+| Instance | Baseline | A | B1 |
+|---|---|---|---|
+| ecjpake_zkp_write | 66.09 s, 9,946,027 | 0.005 s, 19 | 0.005 s, 1 |
+| BZ2_compressBlock.2 | 26, LB 23, 7,420,639 | 26, LB 23, 4,462,703 | 26, LB 23, 3,584,632 |
+
+No candidate proves BZ2_compressBlock.2 in 600 s; A made 1.25M removals on
+it. The baseline proves ecjpake just past the 60 s limit, so the 600 s run
+shows no proof that only a candidate reaches.
+
+### Findings
+
+1. **The symmetry is real and large on compiler instances, absent on the
+   rest.** Every compiler instance has classes of 6–24 interchangeable
+   registers; CELAR, cap131 and example have none, so there the candidates
+   cost only the finder.
+2. **Both candidates break the pigeonhole core of ecjpake.** With 12 nodes
+   whose registers all cost 1 and pressure on 18 zero-cost registers, the
+   baseline searches 9M nodes in 60 s (it proves the optimum after 66 s
+   with 9.9M). B1's root removals let EDAC reach the optimum without
+   branching; A needs 19 nodes.
+3. **Only A reaches deeper symmetry.** B1 fixes one clique's order per class
+   at the root. A also prunes the symmetric siblings of every cleanly closed
+   register choice in the tree, which proves mpi_miller_rabin in 18,835
+   nodes where both others stay at the root bound of 24 after 0.5M.
+4. **The other three open instances need a bound, not symmetry.** A prunes
+   millions of symmetric values on them, but the lower bound stays at the
+   root bound under every configuration, so their gap is the colouring-core
+   bound of question 15 (pbqp-100), not the search space.
+5. **The finder's cost is visible only on the largest instances.** It is
+   0.8% of A's compiler PAR2, but it adds about 1.3 s to the root-decided
+   `sqlite3VdbeExec.1`, which the implementation should avoid by building
+   the classes only when search branches.
+
+### Decision
+
+A ranks first under D17: two more compiler instances proved, and a tie on
+the pairwise track. B1 is not within the tie, since it proves one instance
+fewer, so the tie-break toward B1 does not apply. A is chosen, as
+`pbqp.dfs_bab_wdeg_edac_sym` at experimental; proof mode refuses it with a
+typed error, as D9 allows. B1's `red` step checks and stays the documented
+route if proof-logged symmetry breaking is wanted later. The two do not
+combine as built: B1's removals are not closed under the swaps A uses, so A
+would have to leave B1's fragments out of its classes. That combination
+was not measured. Whether symmetry breaking joins the default is pbqp-089's
+decision, after pbqp-100's bound lands.
+
+### Reproducing
+
+The code is `target/pbqp-085/symmetry.patch` in the task checkout
+`/Users/zayenz/projects/campion-pbqp-108`, the diff from `95debee` to the
+snapshot `1d5b4b7`, which the local branch `pbqp-085-measure` holds. The
+drivers `run.sh` and `repeats.sh`, `analyse.py`, `swaps.py`, the copied
+manifests, the probes, the JSON lines, the scratch stderr counters and the
+load log are in `target/pbqp-085/`, which is not tracked. To repeat:
+
+```sh
+git worktree add --detach target/pbqp-085/tree pbqp-085-measure   # 1d5b4b7
+# Without that branch: check out 95debee, apply ../symmetry.patch and commit,
+# so the run metadata names a clean snapshot as the retained runs do.
+(cd target/pbqp-085/tree && cargo build --release -p campion-bench)
+for id in sym prec; do for t in gap dfs-bab mid compiler; do
+  sed "s/^solver = .*/solver = \"pbqp.dfs_bab_wdeg_edac_$id\"/" benchmarks/pbqp-$t.toml \
+    > target/pbqp-085/manifests/$t-$id.toml
+done; done
+target/pbqp-085/run.sh
+uv run target/pbqp-085/analyse.py target/pbqp-085
+```
+
+The `base` manifests are the same copies with `pbqp.dfs_bab_wdeg_edac`; the
+`nodes-*` manifests hold the five open compiler instances with
+`node_limit = 200000`, and the `long-*` manifests ecjpake and
+BZ2_compressBlock.2 with a 600 s limit. Both drivers hard-code the task
+checkout's path; edit `cd` and `out` to run elsewhere. Each solve prints its
+class counts and finder time, and under A its removals by depth, to stderr
+as `pbqp-085 …` lines, which `run.sh` keeps in `runs/*.err`. The probes check
+with `veripb probe/kK.opb probe/kK-b1.pbp` (B1) and
+`veripb probe/k4.opb probe/k4-keep.pbp` (A's first failure); `gen.py` and
+`genb1.py` regenerate them.
