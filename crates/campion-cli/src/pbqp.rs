@@ -55,7 +55,9 @@ pub(crate) struct SolveArgs {
     /// `dfs-bab-wdeg-vac` VACε at the root and down to depth 2, both on costs
     /// scaled by 1000,
     /// `hbfs-wdeg-edac` searches hybrid best-first and
-    /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule, and brute force
+    /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule,
+    /// `dfs-bab-wdeg-edac-ls` improves its RN seed by local search first, and
+    /// brute force
     /// prove optimality, and the RN heuristics find a solution fast without
     /// proving it optimal
     #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
@@ -112,6 +114,7 @@ enum PbqpAlgorithm {
     DfsBabWdegEdacDeeSns,
     DfsBabWdegVacRoot,
     DfsBabWdegVac,
+    DfsBabWdegEdacLs,
 }
 
 fn solve_pbqp(args: &SolveArgs) -> ExitCode {
@@ -133,6 +136,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS,
             PbqpAlgorithm::DfsBabWdegVacRoot => Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT,
             PbqpAlgorithm::DfsBabWdegVac => Exact::<i64>::DFS_BAB_WDEG_VAC,
+            PbqpAlgorithm::DfsBabWdegEdacLs => Exact::<i64>::DFS_BAB_WDEG_EDAC_LS,
             _ => Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -170,6 +174,9 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT, instance, limits, json)
         }
         PbqpAlgorithm::DfsBabWdegVac => solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_VAC, instance, limits, json),
+        PbqpAlgorithm::DfsBabWdegEdacLs => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LS, instance, limits, json)
+        }
     }
 }
 

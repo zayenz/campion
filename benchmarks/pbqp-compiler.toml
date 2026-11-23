@@ -62,8 +62,10 @@
 # pbqp-compiler-portfolio-1.toml, -2, -4 and -8 for pbqp.portfolio at 1, 2, 4 and
 # 8 threads, pbqp-compiler-ls-descent.toml and pbqp-compiler-ls-tabu.toml for
 # pbqp.ls_descent and pbqp.ls_tabu, pbqp-compiler-lns.toml for pbqp.lns,
-# pbqp-compiler-fusion.toml for pbqp.fusion and pbqp-compiler-rn-beam.toml for
-# pbqp.rn_beam, so keep the seventeen in step.
+# pbqp-compiler-fusion.toml for pbqp.fusion, pbqp-compiler-rn-beam.toml for
+# pbqp.rn_beam, pbqp-compiler-ls-seed.toml for pbqp.dfs_bab_wdeg_edac_ls and
+# pbqp-compiler-portfolio-primal-4.toml for pbqp.portfolio_primal at 4 threads, so
+# keep the nineteen in step.
 
 solver = "pbqp.dfs_bab"
 time_limit_seconds = 60

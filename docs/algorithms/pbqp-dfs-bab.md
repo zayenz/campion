@@ -676,3 +676,50 @@ just bench benchmarks/pbqp-mid-vac.toml > target/pbqp-mid-vac.jsonl
 just bench benchmarks/pbqp-compiler-vac.toml > target/pbqp-compiler-vac.jsonl
 just crosscheck-toulbar2 benchmarks/pbqp-gap-vac.toml benchmarks/pbqp-mid-vac.toml benchmarks/pbqp-compiler-vac.toml
 ```
+
+## Local-search seed and primal workers
+
+`exact::Config::DFS_BAB_WDEG_EDAC_LS`, with the id
+`pbqp.dfs_bab_wdeg_edac_ls` in run records, is `pbqp.dfs_bab_wdeg_edac`
+with a local-search seed (`exact::LocalSearchSeed`). Before the root, RN's
+solution is improved by descent (`pbqp.ls_descent`) within 10,000 moves,
+with its generator seeded with 0. Each improving solution that satisfies
+the assumptions goes to the incumbent, so branch and bound starts with the
+cheapest as its cutoff. The seed stops early if the solve must stop, and it
+does not run when RN settles the instance or a warm start is given. In
+portfolio text the setting is `ls=descent:MOVES`, `ls=tabu:MOVES` or
+`ls=none`. Proof mode logs each seed solution with `soli`, like RN's, and
+VeriPB accepts the proofs.
+
+A portfolio can also list primal workers: `pbqp.ls_descent`,
+`pbqp.ls_tabu`, `pbqp.lns` and `pbqp.fusion`, each taking only `seed=N` and
+`threads=T`. They run until the solve stops and share the incumbent. They
+offer each solution they find, and they adopt the incumbent's solution when
+it is new: descent at each restart, LNS before each repair, and fusion into
+its pool before each fusion. They never prove anything, so a list that would
+select a primal worker first is refused, and the solve ends when its last
+exact worker finishes. The repairs of LNS and fusion count towards the
+summed node limit; local-search moves do not. `exact::Portfolio::primal`,
+the benchmark id `pbqp.portfolio_primal`, is `pbqp.dfs_bab_wdeg_edac` with
+`pbqp.lns`, `pbqp.ls_descent` and `pbqp.fusion`.
+
+Both are benchmark ids and are registered at experimental. The command line
+offers the seeded configuration as `--algorithm dfs-bab-wdeg-edac-ls`, so
+that `just proof-check` can run it. The bindings offer neither. Their
+manifests list the instances of `benchmarks/pbqp-gap.toml` and
+`pbqp-compiler.toml`:
+
+```sh
+just bench benchmarks/pbqp-gap-ls-seed.toml > target/pbqp-gap-ls-seed.jsonl
+just bench benchmarks/pbqp-compiler-ls-seed.toml > target/pbqp-compiler-ls-seed.jsonl
+just bench benchmarks/pbqp-gap-portfolio-primal-4.toml > target/pbqp-gap-portfolio-primal-4.jsonl
+just bench benchmarks/pbqp-compiler-portfolio-primal-4.toml > target/pbqp-compiler-portfolio-primal-4.jsonl
+```
+
+In the first measurements, taken under heavy load, the seed cut the gap
+set's nodes from 173,107 to 130,210 and found a cheaper solution on one
+unproved compiler entry. It also added a descent of about 0.6 s to a compiler
+entry that RN already solves. The primal portfolio could finish later than
+its exact worker, because the primal workers' set-up cannot be interrupted.
+The figures and the method are in "Measured primal workers (pbqp-076)" in
+`.zdev/pbqp/background/primal-and-proofs.md`.

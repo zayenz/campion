@@ -10,8 +10,8 @@ use campion_core::{Limits, Outcome, Solution};
 use crate::exact::{self, Decision, ExactCost, Inputs, Observer};
 use crate::model::{Assignment, Instance};
 use crate::propagation::Stop;
-use crate::search::Incumbent;
 use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
+use crate::search::{Control, Incumbent};
 use crate::tree_decomposition::TreeDecomposition;
 use crate::working::NoObserver;
 
@@ -26,6 +26,9 @@ pub(crate) struct Repair<'s, C> {
     pub(crate) rii: bool,
     pub(crate) discrepancy_limit: Option<u64>,
     pub(crate) limits: Limits,
+    /// The control of the portfolio that runs the search as a primal worker,
+    /// which stops the repair when it stops.
+    pub(crate) parent: Option<&'s Control>,
 }
 
 /// How a repair ended.
@@ -65,7 +68,10 @@ pub(crate) fn repair<C: ExactCost, O: Observer<C> + ?Sized>(
         rii: repair.rii,
         ..exact::Config::DFS_BAB_WDEG_EDAC
     };
-    let mut clock = RootClock(None);
+    let mut clock = RootClock {
+        root: None,
+        parent: repair.parent,
+    };
     let mut forward = Forward {
         observer,
         best: reported,
@@ -87,7 +93,7 @@ pub(crate) fn repair<C: ExactCost, O: Observer<C> + ?Sized>(
         exhausted: matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible),
         solution: outcome.solution().cloned(),
         nodes: solved.report.statistics.nodes,
-        setup: clock.0.unwrap_or_else(Instant::now) - started,
+        setup: clock.root.unwrap_or_else(Instant::now) - started,
         is_stopped: forward.is_stopped,
     }
 }
@@ -107,14 +113,22 @@ pub(crate) fn has_width_at_most_two(decomposition: &TreeDecomposition, is_freed:
         .all(|bag| bag.iter().filter(|node| is_freed[node.index()]).count() <= 3)
 }
 
-/// Records when a repair's root finished propagating, and never stops it.
-struct RootClock(Option<Instant>);
+/// Records when a repair's root finished propagating, and stops the repair
+/// when the parent control, if any, stops.
+struct RootClock<'c> {
+    root: Option<Instant>,
+    parent: Option<&'c Control>,
+}
 
-impl<C> SearchObserver<C> for RootClock {
+impl<C> SearchObserver<C> for RootClock<'_> {
     fn observe(&mut self, _event: SearchEvent<'_, C>) {}
 
     fn observe_root(&mut self, _outcome: RootOutcome) {
-        self.0 = Some(Instant::now());
+        self.root = Some(Instant::now());
+    }
+
+    fn is_stop_requested(&self) -> bool {
+        self.parent.is_some_and(Control::must_stop)
     }
 }
 

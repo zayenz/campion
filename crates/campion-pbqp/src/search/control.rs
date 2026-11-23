@@ -85,4 +85,10 @@ impl Control {
     pub(crate) fn elapsed(&self) -> Duration {
         self.start.elapsed()
     }
+
+    /// Returns the time that the time limit still allows, zero once it has
+    /// passed, or `None` without a time limit.
+    pub(crate) fn time_left(&self) -> Option<Duration> {
+        self.limits.time.map(|limit| limit.saturating_sub(self.elapsed()))
+    }
 }

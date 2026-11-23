@@ -114,7 +114,7 @@ use std::sync::Arc;
 
 pub(crate) use control::Control;
 pub use decision::Decision;
-pub(crate) use incumbent::{AtomicCost, Incumbent};
+pub(crate) use incumbent::{AtomicCost, Incumbent, Solution};
 
 use crate::model::{Instance, NodeId};
 use crate::propagation::{

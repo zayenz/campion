@@ -126,15 +126,17 @@
 //! ```
 
 use std::collections::VecDeque;
+use std::num::NonZeroU64;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
 use campion_core::{Cost, Limits, Outcome, Report, Solution, SolutionChecker, Statistics};
 use campion_random::SplitMix64;
 
-use crate::exact::{ExactCost, Observer, Unobserved};
+use crate::exact::{ExactCost, Observer, Shared, Unobserved};
 use crate::heuristic;
 use crate::model::{Assignment, Instance, NodeId};
+use crate::search::Control;
 use crate::working::{AtFirst, Side, WorkingGraph};
 
 mod state;
@@ -217,7 +219,80 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     let graph = WorkingGraph::new(instance);
     let mut random = SplitMix64::new(config.seed);
     let initial = rn.assignment.unwrap_or_else(|_| random_assignment(&graph, &mut random));
-    search_from(&graph, initial, random, config.method, limits, start, observer)
+    search_from(
+        &graph,
+        initial,
+        random,
+        config.method,
+        limits,
+        None,
+        None,
+        start,
+        observer,
+    )
+}
+
+/// [`solve_observed`] as a primal worker of a portfolio, which runs until
+/// `shared` stops it, without limits of its own. At each restart, a descent
+/// first adopts the shared incumbent's solution if it is new and cheaper than
+/// its own incumbent, makes it the best assignment and descends from it in
+/// place of the restart; tabu search has no restarts and adopts nothing.
+pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    config: Config,
+    shared: &Shared<'_, C>,
+    observer: &mut O,
+) -> Report<C, Assignment> {
+    let start = Instant::now();
+    let rn = heuristic::run(instance, heuristic::Config::RN_LLVM);
+    let graph = WorkingGraph::new(instance);
+    let mut random = SplitMix64::new(config.seed);
+    let initial = rn.assignment.unwrap_or_else(|_| random_assignment(&graph, &mut random));
+    search_from(
+        &graph,
+        initial,
+        random,
+        config.method,
+        Limits::default(),
+        Some(shared.control()),
+        Some(shared),
+        start,
+        observer,
+    )
+}
+
+/// Improves on `start`, or on a random start as [`solve_from_random`] draws
+/// it if there is none, by `method` with a generator seeded with 0, within
+/// `moves` moves and until `stop` stops it, and reports each improving
+/// solution to `observer`: the local-search seed of an exact search
+/// ([`LocalSearchSeed`](crate::exact::LocalSearchSeed)).
+pub(crate) fn improve<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    start: Option<Assignment>,
+    method: Method,
+    moves: NonZeroU64,
+    stop: &Control,
+    observer: &mut O,
+) {
+    let started = Instant::now();
+    let graph = WorkingGraph::new(instance);
+    let mut random = SplitMix64::new(0);
+    let initial = start.unwrap_or_else(|| random_assignment(&graph, &mut random));
+    let limits = Limits {
+        nodes: Some(moves.get()),
+        ..Limits::default()
+    };
+    search_from(
+        &graph,
+        initial,
+        random,
+        method,
+        limits,
+        Some(stop),
+        None,
+        started,
+        observer,
+    );
 }
 
 /// [`solve`] from a random start in place of RN's assignment: at every node
@@ -233,28 +308,46 @@ pub(crate) fn solve_from_random<C: ExactCost>(
     let graph = WorkingGraph::new(instance);
     let mut random = SplitMix64::new(config.seed);
     let initial = random_assignment(&graph, &mut random);
-    search_from(&graph, initial, random, config.method, limits, start, &mut Unobserved)
+    search_from(
+        &graph,
+        initial,
+        random,
+        config.method,
+        limits,
+        None,
+        None,
+        start,
+        &mut Unobserved,
+    )
 }
 
 /// Runs `method` from `initial` on `graph` within `limits`, counted from
-/// `start`, and reports as [`solve_observed`] does.
+/// `start`, until `stop` stops it, adopting the incumbent of `shared` at
+/// descent's restarts, and reports as [`solve_observed`] does.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of the search; a struct would only regroup them"
+)]
 fn search_from<C: ExactCost, O: Observer<C> + ?Sized>(
     graph: &WorkingGraph<'_, C>,
     initial: Assignment,
     random: SplitMix64,
     method: Method,
     limits: Limits,
+    stop: Option<&Control>,
+    shared: Option<&Shared<'_, C>>,
     start: Instant,
     observer: &mut O,
 ) -> Report<C, Assignment> {
     let budget = Budget {
         limits,
+        stop,
         start,
         moves: 0,
         pops: 0,
     };
     let (outcome, moves) = match method {
-        Method::Descent => Descent::new(graph, initial, random, budget, observer).run(),
+        Method::Descent => Descent::new(graph, initial, random, budget, shared, observer).run(),
         Method::Tabu => tabu::Tabu::new(graph, initial, random, budget, observer).run(),
     };
     let statistics = Statistics {
@@ -325,6 +418,12 @@ impl<C: ExactCost> Incumbent<C> {
         }
     }
 
+    /// Returns whether a solution of `cost` would be cheaper than the
+    /// incumbent, or whether there is no incumbent.
+    fn is_beaten_by(&self, cost: C) -> bool {
+        self.solution.as_ref().is_none_or(|incumbent| cost < incumbent.cost())
+    }
+
     /// Makes `assignment` the incumbent if it is lexicographically smaller
     /// and the checker gives it the incumbent's cost. The observer is not
     /// told, since the cost did not improve.
@@ -372,7 +471,11 @@ struct Descent<'g, 'o, C: ExactCost, O: ?Sized> {
     worklist: Worklist,
     restarts: Restarts,
     random: SplitMix64,
-    budget: Budget,
+    budget: Budget<'g>,
+    /// The portfolio's incumbent and stop, for a primal worker.
+    shared: Option<&'g Shared<'g, C>>,
+    /// The epoch of the shared incumbent's solution at the last look.
+    seen_epoch: u64,
     observer: &'o mut O,
 }
 
@@ -381,7 +484,8 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
         graph: &'g WorkingGraph<'g, C>,
         initial: Assignment,
         random: SplitMix64,
-        budget: Budget,
+        budget: Budget<'g>,
+        shared: Option<&'g Shared<'g, C>>,
         observer: &'o mut O,
     ) -> Self {
         let state = State::new(graph, initial);
@@ -400,6 +504,8 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
             restarts: Restarts::new(graph),
             random,
             budget,
+            shared,
+            seen_epoch: 0,
             observer,
         }
     }
@@ -422,10 +528,43 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
                 return ending;
             }
             let can_restart = self.budget.is_bounded() && self.restarts.has_movable();
-            if descent.is_break() || !can_restart || self.restart().is_break() {
+            if descent.is_break() || !can_restart {
+                return Ending::Stopped;
+            }
+            if !self.adopt_shared_best() && self.restart().is_break() {
                 return Ending::Stopped;
             }
         }
+    }
+
+    /// Makes the shared incumbent's solution the best assignment and this
+    /// search's incumbent, without offering it, if it changed since the last
+    /// look and costs less than the incumbent, and queues the nodes it
+    /// changes and their neighbours for the next descent. Returns whether it
+    /// did.
+    fn adopt_shared_best(&mut self) -> bool {
+        let Some(best) = self.shared.and_then(|shared| shared.newer_best(&mut self.seen_epoch)) else {
+            return false;
+        };
+        if !self.incumbent.is_beaten_by(best.cost) {
+            return false;
+        }
+        for node in (0..self.graph.node_count()).map(NodeId::new) {
+            let option = best.assignment[node.index()];
+            if self.state.assignment()[node.index()] != option {
+                self.state.move_to(node, option);
+                self.worklist.push(node);
+                for entry in self.graph.adjacent(node) {
+                    self.worklist.push(entry.neighbour);
+                }
+            }
+        }
+        self.best.clone_from(&best.assignment);
+        self.best_score = self.state.score();
+        self.moved.clear();
+        self.restarts.reset();
+        self.incumbent.solution = Solution::new(best.assignment.clone(), best.cost);
+        true
     }
 
     /// Moves nodes from the worklist to their option of least gain while
@@ -519,22 +658,25 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Descent<'g, 'o, C, O> {
 }
 
 /// The moves and the time a search may use.
-struct Budget {
+struct Budget<'c> {
     limits: Limits,
+    /// The portfolio's or the exact solve's control, which can stop the
+    /// search too.
+    stop: Option<&'c Control>,
     start: Instant,
     moves: u64,
     /// The nodes taken from worklists so far.
     pops: u64,
 }
 
-impl Budget {
+impl Budget<'_> {
     /// How many worklist nodes may pass between two looks at the clock.
     const TIME_CHECK_INTERVAL: u64 = 1024;
 
-    /// Returns whether a limit is set, which restarts and tabu search need
-    /// to end.
+    /// Returns whether a limit or a control is set, which restarts and tabu
+    /// search need to end.
     fn is_bounded(&self) -> bool {
-        self.limits.time.is_some() || self.limits.nodes.is_some()
+        self.limits.time.is_some() || self.limits.nodes.is_some() || self.stop.is_some()
     }
 
     /// Counts one move, or breaks if a limit is reached.
@@ -559,7 +701,7 @@ impl Budget {
             nodes: self.moves,
             elapsed: self.start.elapsed(),
         };
-        if self.limits.is_reached_by(&statistics) {
+        if self.limits.is_reached_by(&statistics) || self.stop.is_some_and(Control::must_stop) {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())

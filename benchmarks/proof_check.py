@@ -59,6 +59,7 @@ ALGORITHMS = [
     "dfs-bab-wdeg-edac-dee",
     "dfs-bab-wdeg-vac-root",
     "dfs-bab-wdeg-vac",
+    "dfs-bab-wdeg-edac-ls",
 ]
 # The exit codes of `campion pbqp solve` that come with a result, and with a proof
 # in proof mode: a solution, an infeasible instance, or a stop without either.

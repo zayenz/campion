@@ -126,7 +126,7 @@ use std::time::{Duration, Instant};
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 use campion_random::SplitMix64;
 
-use crate::exact::{Decision, ExactCost, Observer, Unobserved};
+use crate::exact::{Decision, ExactCost, Observer, Shared, Unobserved};
 use crate::local_search::{self, is_movable};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::tree_decomposition::{self, TreeDecomposition};
@@ -183,6 +183,37 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     let mut search = Search {
         instance,
         limits,
+        shared: None,
+        seen_epoch: 0,
+        start: Instant::now(),
+        incumbent: None,
+        nodes: 0,
+        repairs: 0,
+        setup: Duration::ZERO,
+        is_stopped: false,
+        observer,
+    };
+    search.run(config.seed);
+    search.into_solved()
+}
+
+/// [`solve_observed`] as a primal worker of a portfolio, which runs until
+/// `shared` stops it, without limits of its own. Before each repair it
+/// adopts the shared incumbent's solution, without reporting it, if that is
+/// new and precedes its own incumbent, and then restarts from the first
+/// neighbourhood size and discrepancy limit. Its repair nodes count towards
+/// the shared node limit.
+pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    config: Config,
+    shared: &Shared<'_, C>,
+    observer: &mut O,
+) -> Solved<C> {
+    let mut search = Search {
+        instance,
+        limits: Limits::default(),
+        shared: Some(shared),
+        seen_epoch: 0,
         start: Instant::now(),
         incumbent: None,
         nodes: 0,
@@ -199,6 +230,11 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
 struct Search<'a, 'o, C, O: ?Sized> {
     instance: &'a Instance<C>,
     limits: Limits,
+    /// The portfolio's incumbent and control, for a primal worker, which
+    /// replace the limits.
+    shared: Option<&'a Shared<'a, C>>,
+    /// The epoch of the shared incumbent's solution at the last look.
+    seen_epoch: u64,
     start: Instant,
     incumbent: Option<Solution<C, Assignment>>,
     /// The search nodes of the repairs so far.
@@ -271,6 +307,10 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         };
         let mut discrepancy_limit = first_limit;
         while let Some(limits) = self.remaining_limits() {
+            if self.adopt_shared_best() {
+                size = first_size;
+                discrepancy_limit = first_limit;
+            }
             let freed = if size == largest_size {
                 movable.clone()
             } else {
@@ -329,6 +369,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
                 rii: has_width_at_most_two(decomposition, &is_freed),
                 discrepancy_limit: Some(discrepancy_limit),
                 limits,
+                parent: self.shared.map(Shared::control),
             },
             self.incumbent.as_ref().map(Solution::cost),
             &mut *self.observer,
@@ -336,6 +377,9 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         self.is_stopped |= repaired.is_stopped;
         self.setup += repaired.setup;
         self.nodes += repaired.nodes;
+        if let Some(shared) = self.shared {
+            shared.add_nodes(repaired.nodes);
+        }
         self.repairs += 1;
 
         let found = repaired.solution;
@@ -367,9 +411,32 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         self.incumbent = Some(solution);
     }
 
+    /// Makes the shared incumbent's solution the incumbent, without
+    /// reporting it, if it changed since the last look and precedes the
+    /// incumbent, and returns whether it did.
+    fn adopt_shared_best(&mut self) -> bool {
+        let Some(best) = self.shared.and_then(|shared| shared.newer_best(&mut self.seen_epoch)) else {
+            return false;
+        };
+        let Some(solution) = Solution::new(best.assignment.clone(), best.cost) else {
+            return false;
+        };
+        let precedes_incumbent = self
+            .incumbent
+            .as_ref()
+            .is_none_or(|incumbent| precedes(&solution, incumbent));
+        if precedes_incumbent {
+            self.incumbent = Some(solution);
+        }
+        precedes_incumbent
+    }
+
     /// Returns the nodes and time left for the next repair, or `None` if a
-    /// limit is reached.
+    /// limit is reached or the shared control stops the search.
     fn remaining_limits(&self) -> Option<Limits> {
+        if let Some(shared) = self.shared {
+            return shared.remaining();
+        }
         let elapsed = self.start.elapsed();
         let statistics = Statistics {
             nodes: self.nodes,

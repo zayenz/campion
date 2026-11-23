@@ -1152,6 +1152,145 @@ example of the snapshot and run from it, checked them (`checker.txt`).
 `check.log` and `check.status` hold `just check`, and `veripb.log` and
 `veripb.status` the VeriPB acceptance tests of LNS and fusion.
 
+## Measured primal workers (pbqp-076)
+
+pbqp-076 adds two benchmark ids. `pbqp.dfs_bab_wdeg_edac_ls`
+(`exact::Config::DFS_BAB_WDEG_EDAC_LS`) is the default solver with a
+local-search seed. Descent improves RN's solution within 10,000 moves, with
+seed 0, before the root, and every improvement goes to the incumbent.
+`pbqp.portfolio_primal` (`exact::Portfolio::primal`) runs
+`pbqp.dfs_bab_wdeg_edac` with `pbqp.lns`, `pbqp.ls_descent` and
+`pbqp.fusion` as primal workers. They share the incumbent: each offers its
+solutions, and each adopts the incumbent's solution when it is new. Descent
+adopts at a restart, LNS before a repair, and fusion into its pool before a
+fusion. They run until the last exact worker ends.
+
+Method: a snapshot of the pbqp-076 working tree, committed as d4fdd10 on the
+local branch `pbqp-076-measure` over 7dfc0be, in a detached worktree, built
+with the default release profile. Every record has `dirty: false` and no
+contradiction. `just bench` ran the four new manifests and their baselines
+one at a time, back to back:
+
+- `benchmarks/pbqp-{gap,compiler}-ls-seed.toml` against the same entries
+  under `pbqp.dfs_bab_wdeg_edac`, the unseeded search, from two scratch
+  manifests;
+- `benchmarks/pbqp-{gap,compiler}-portfolio-primal-4.toml` against
+  `pbqp-{gap,compiler}-portfolio-4.toml`.
+
+All runs used a 60 s limit on the Apple M1 Max and recorded wall time only.
+Figures come from `benchmarks/pbqp_primal.py`. PAR2 counts an unproved
+entry as 120 s. The raw records, the load log, the driver and the analysis
+scripts are in `target/pbqp-076/` of the pbqp-108 worktree
+(`raw/*.jsonl`, `raw/load.log`, `run-benches.sh`, `analyse.py`,
+`figures.txt`, `integrals.py`, `integrals.txt`, `spot-vdbeexec.txt`).
+
+The one-minute load before and after each run follows. A run is **measured
+under load** when either reading is above 10. Every run was, so the times
+below support no claim that holds independent of load. The node counts,
+proved counts and final costs do not depend on time, except in runs that
+stopped at the limit.
+
+| Run | Load before | Load after | Under load |
+|---|---:|---:|---|
+| gap `pbqp.dfs_bab_wdeg_edac_ls` | 130.11 | 104.63 | yes |
+| gap `pbqp.dfs_bab_wdeg_edac` | 104.63 | 82.77 | yes |
+| compiler `pbqp.dfs_bab_wdeg_edac_ls` | 82.77 | 40.83 | yes |
+| compiler `pbqp.dfs_bab_wdeg_edac` | 40.83 | 30.58 | yes |
+| gap `pbqp.portfolio_primal`, 4 threads | 30.58 | 26.44 | yes |
+| gap `pbqp.portfolio`, 4 threads | 26.44 | 23.10 | yes |
+| compiler `pbqp.portfolio_primal`, 4 threads | 23.10 | 10.75 | yes |
+| compiler `pbqp.portfolio`, 4 threads | 10.75 | 37.05 | yes |
+| sqlite3VdbeExec.1 spot runs (command line) | 34.35 | 26.09 | yes |
+
+The cause of the load was not recorded.
+
+| Track | Configuration | Proved | PAR2 (s) | Primal integral | Time to best-known (s) | Best-known reached |
+|---|---|---:|---:|---:|---:|---:|
+| gap (8) | `pbqp.dfs_bab_wdeg_edac_ls` | 8 | 1.91 | 0.0039 | 0.02 | 8/8 |
+| gap (8) | `pbqp.dfs_bab_wdeg_edac` | 8 | 2.24 | 0.0141 | 0.05 | 8/8 |
+| compiler (30) | `pbqp.dfs_bab_wdeg_edac_ls` | 25 | 20.12 | 0.1145 | 0.12 | 30/30 |
+| compiler (30) | `pbqp.dfs_bab_wdeg_edac` | 25 | 20.06 | 0.0858 | 0.09 | 30/30 |
+| gap (8) | `pbqp.portfolio_primal`, 4 threads | 8 | 1.87 | 0.0036 | 0.01 | 8/8 |
+| gap (8) | `pbqp.portfolio`, 4 threads | 8 | 1.92 | 0.0058 | 0.06 | 8/8 |
+| compiler (30) | `pbqp.portfolio_primal`, 4 threads | 25 | 20.18 | 0.1174 | 0.12 | 30/30 |
+| compiler (30) | `pbqp.portfolio`, 4 threads | 25 | 20.07 | 0.0986 | 0.10 | 30/30 |
+
+- **The seed's nodes.** Both configurations prove the same 8 gap and 25
+  compiler entries, with the same optima. On the gap set the seeded search
+  needs 130,210 nodes in all against 173,107. It needs fewer nodes on 6
+  entries and the same on the other 2: CELAR7-SUB0 39 against 320,
+  CELAR6-SUB0 57 against 116, example 359 against 915, cap131 349 against
+  580, CELAR6-SUB1 129,403 against 171,171, and warehouse 1 against 3. On
+  every proved compiler entry both prove the optimum at the root, in one
+  node, so the seed can save nothing there.
+- **The seed's cost.** On the five unproved compiler entries, the seeded
+  search ends with the same cost on four. On sqlite3GenerateConstraintChecks
+  it ends at 1009.202750 against 1060.469030, below the manifest's
+  best_bound. The compiler integral is higher with the seed (0.1145 against
+  0.0858), mostly because of sqlite3VdbeExec.1 (2.578 against 1.752). In the
+  bench run its first solution, RN's 321, arrived at 2.58 s against 1.75 s.
+  Three spot runs of each configuration from the same snapshot put RN's
+  solution at the same time in both (1.92 to 2.03 s). The seed then spends
+  about 0.6 s on descent before the proof (2.61 to 2.67 s against 1.96 to
+  2.07 s in all). So the later first solution was load noise, and the extra
+  0.6 s is the seed's cost on an instance that RN already solves.
+- **The primal portfolio.** It proves the same entries as the default
+  portfolio at 4 threads, with the same optima. On the gap set it reaches
+  the best-known sooner on CELAR6-SUB1 (0.010 s against 0.416 s) and on
+  CELAR7-SUB0. It is later on cap131 (0.072 s against 0.025 s). On compiler
+  it ends sqlite3GenerateConstraintChecks at 1009.064720, the cost that LNS
+  reached alone in pbqp-098, against 1060.469030; the other four unproved
+  entries end at the same costs. Its node counts sum the exact worker's
+  nodes and the LNS and fusion repair nodes, while the default portfolio's
+  sum the nodes of four exact workers. The totals (296,720 against 656,155
+  on gap) therefore do not compare work.
+- **Primal workers that outlive the proof.** On sqlite3VdbeExec.1, where RN
+  is optimal and the root proves it, the primal portfolio takes 5.15 s
+  against 2.18 s. Each primal worker first runs its own RN, and fusion also
+  runs beam RN. LNS's start descent and its min-fill decomposition run too.
+  None of these is interruptible, so the solve waits for them after the
+  exact worker has proved the optimum. The higher compiler integral (0.1174
+  against 0.0986) has the same source plus the timing noise above.
+
+Findings and follow-ups:
+
+- The seed helps where branch and bound searches: every gap entry with more
+  than a few nodes needs fewer. It costs a descent on the compiler entries
+  that RN and the root already settle. A seed that skips descent when the
+  root bound meets RN's cost would need the root before the seed, which the
+  current order does not have.
+- Primal workers should check the stop inside RN, beam RN and LNS's start,
+  or skip them once the incumbent is proved. Until then a primal portfolio
+  can end later than its exact worker.
+- An LNS worker could keep a small elite pool of incumbents, as
+  portfolio-lessons §2 suggests, in place of adopting only the latest.
+- Primal workers ignore assumptions, and solutions that break one are
+  dropped. Assumption-aware primal workers would need assumptions in local
+  search and in LNS's fixed nodes.
+- With primal workers, repairs in flight can pass the summed node limit by
+  more than the number of workers less one, since each repair is capped by
+  the nodes left at its start.
+
+Reproduce from a clean checkout of the snapshot:
+
+```sh
+just bench benchmarks/pbqp-gap-ls-seed.toml > gap-ls-seed.jsonl
+just bench benchmarks/pbqp-compiler-ls-seed.toml > compiler-ls-seed.jsonl
+just bench benchmarks/pbqp-gap-portfolio-primal-4.toml > gap-portfolio-primal-4.jsonl
+just bench benchmarks/pbqp-gap-portfolio-4.toml > gap-portfolio-4.jsonl
+just bench benchmarks/pbqp-compiler-portfolio-primal-4.toml > compiler-portfolio-primal-4.jsonl
+just bench benchmarks/pbqp-compiler-portfolio-4.toml > compiler-portfolio-4.jsonl
+```
+
+The unseeded baselines are the ls-seed manifests with
+`solver = "pbqp.dfs_bab_wdeg_edac"`, kept as
+`target/pbqp-076/manifests/pbqp-{gap,compiler}-wdeg-edac.toml`;
+`target/pbqp-076/run-benches.sh` runs all eight with the load readings,
+from a snapshot worktree made with
+`git worktree add --detach target/pbqp-076/snapshot pbqp-076-measure`. Then
+run `python3 target/pbqp-076/analyse.py` and
+`python3 target/pbqp-076/integrals.py` from the repository root.
+
 ## Min-fill widths of the gap and compiler manifests (pbqp-070)
 
 `campion_pbqp::tree_decomposition::min_fill` gives campion-graph's min-fill

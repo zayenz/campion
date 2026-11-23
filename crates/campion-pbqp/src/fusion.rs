@@ -110,11 +110,12 @@ use std::time::Instant;
 use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
 use campion_random::SplitMix64;
 
-use crate::exact::{Decision, ExactCost, Observer, Unobserved};
+use crate::exact::{Decision, ExactCost, Observer, Shared, Unobserved};
 use crate::heuristic::{self, beam};
 use crate::lns::repair::{self, Repair, has_width_at_most_two, precedes};
 use crate::local_search::{self, is_movable};
 use crate::model::{Assignment, Instance, NodeId};
+use crate::search::Control;
 use crate::tree_decomposition::{self, TreeDecomposition};
 
 mod pool;
@@ -171,6 +172,37 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     let mut search = Search {
         instance,
         limits,
+        shared: None,
+        seen_epoch: 0,
+        start: Instant::now(),
+        pool: Pool::default(),
+        nodes: 0,
+        fusions: 0,
+        refills: 0,
+        is_stopped: false,
+        observer,
+    };
+    search.run(config.seed);
+    search.into_solved()
+}
+
+/// [`solve_observed`] as a primal worker of a portfolio, which runs until
+/// `shared` stops it, without limits of its own. Before each fusion or
+/// refill it adds the shared incumbent's solution to the pool as a source,
+/// without reporting it, if that is new and precedes the pool's best. Its
+/// fusion nodes count towards the shared node limit; the moves of its local
+/// searches do not.
+pub(crate) fn solve_shared<C: ExactCost, O: Observer<C> + ?Sized>(
+    instance: &Instance<C>,
+    config: Config,
+    shared: &Shared<'_, C>,
+    observer: &mut O,
+) -> Solved<C> {
+    let mut search = Search {
+        instance,
+        limits: Limits::default(),
+        shared: Some(shared),
+        seen_epoch: 0,
         start: Instant::now(),
         pool: Pool::default(),
         nodes: 0,
@@ -187,6 +219,11 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
 struct Search<'a, 'o, C, O: ?Sized> {
     instance: &'a Instance<C>,
     limits: Limits,
+    /// The portfolio's incumbent and control, for a primal worker, which
+    /// replace the limits.
+    shared: Option<&'a Shared<'a, C>>,
+    /// The epoch of the shared incumbent's solution at the last look.
+    seen_epoch: u64,
     start: Instant,
     pool: Pool<C>,
     /// The search nodes of the fusions and the moves of local search so far.
@@ -227,6 +264,7 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         let mut stalled = 0;
         let mut cost_at_refill = None;
         while let Some(limits) = self.remaining() {
+            self.adopt_shared_best();
             if let Some(pair) = self.pool.draw_pair(&mut random) {
                 self.fuse(&structure, pair, limits);
                 continue;
@@ -313,6 +351,21 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         self.pool.offer(solution, entry);
     }
 
+    /// Adds the shared incumbent's solution to the pool as a source, without
+    /// reporting it, if it changed since the last look and precedes the
+    /// pool's best.
+    fn adopt_shared_best(&mut self) {
+        let Some(best) = self.shared.and_then(|shared| shared.newer_best(&mut self.seen_epoch)) else {
+            return;
+        };
+        let Some(solution) = Solution::new(best.assignment.clone(), best.cost) else {
+            return;
+        };
+        if self.pool.best().is_none_or(|pool_best| precedes(&solution, pool_best)) {
+            self.pool.offer(solution, Entry::Source);
+        }
+    }
+
     /// Fuses `pair` within `limits` and offers the result to the pool.
     fn fuse(&mut self, structure: &Structure, pair: [pool::Member<C>; 2], limits: Limits) {
         let [first, second] = &pair;
@@ -321,11 +374,15 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             structure,
             [&first.solution, &second.solution],
             limits,
+            self.shared.map(Shared::control),
             self.pool.best().map(Solution::cost),
             &mut *self.observer,
         );
         self.is_stopped |= fused.is_stopped;
         self.nodes += fused.nodes;
+        if let Some(shared) = self.shared {
+            shared.add_nodes(fused.nodes);
+        }
         self.fusions += 1;
         // The repair reported the result already if it is cheaper than the
         // incumbent.
@@ -336,11 +393,14 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         self.pool.offer(fused.solution, entry);
     }
 
-    /// Returns the nodes and time left, or `None` if a limit is reached or
-    /// the observer asked to stop.
+    /// Returns the nodes and time left, or `None` if a limit is reached, the
+    /// observer asked to stop or the shared control stops the search.
     fn remaining(&self) -> Option<Limits> {
         if self.is_stopped {
             return None;
+        }
+        if let Some(shared) = self.shared {
+            return shared.remaining();
         }
         let elapsed = self.start.elapsed();
         let statistics = Statistics {
@@ -388,13 +448,15 @@ struct Fused<C> {
 }
 
 /// Fuses the two solutions `inputs` within `limits` and at most
-/// [`FUSION_NODES`] nodes, and reports to `observer` each solution found that
-/// is cheaper than `reported`, as the [module documentation](self) describes.
+/// [`FUSION_NODES`] nodes, until `parent`, if any, stops, and reports to
+/// `observer` each solution found that is cheaper than `reported`, as the
+/// [module documentation](self) describes.
 fn fuse<C: ExactCost, O: Observer<C> + ?Sized>(
     instance: &Instance<C>,
     structure: &Structure,
     inputs: [&Solution<C, Assignment>; 2],
     limits: Limits,
+    parent: Option<&Control>,
     reported: Option<C>,
     observer: &mut O,
 ) -> Fused<C> {
@@ -409,6 +471,7 @@ fn fuse<C: ExactCost, O: Observer<C> + ?Sized>(
             rii: has_width_at_most_two(&structure.decomposition, &is_freed),
             discrepancy_limit: None,
             limits: capped(limits, FUSION_NODES),
+            parent,
         },
         reported,
         observer,

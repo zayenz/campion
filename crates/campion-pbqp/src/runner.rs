@@ -75,6 +75,8 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.hbfs_max_degree_edac",
     "pbqp.dfs_bab_wdeg_vac_root",
     "pbqp.dfs_bab_wdeg_vac",
+    "pbqp.dfs_bab_wdeg_edac_ls",
+    "pbqp.portfolio_primal",
     local_search::Method::Descent.id(),
     local_search::Method::Tabu.id(),
     lns::ID,
@@ -322,6 +324,8 @@ impl<C> Exact<C> {
     pub const DFS_BAB_WDEG_VAC_ROOT: Self = Self::named(exact::Config::DFS_BAB_WDEG_VAC_ROOT);
     /// [`exact::Config::DFS_BAB_WDEG_VAC`], `pbqp.dfs_bab_wdeg_vac`.
     pub const DFS_BAB_WDEG_VAC: Self = Self::named(exact::Config::DFS_BAB_WDEG_VAC);
+    /// [`exact::Config::DFS_BAB_WDEG_EDAC_LS`], `pbqp.dfs_bab_wdeg_edac_ls`.
+    pub const DFS_BAB_WDEG_EDAC_LS: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_LS);
 
     const fn named(config: exact::Config) -> Self {
         Self {
@@ -632,26 +636,39 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
 }
 
 /// Runs [`exact::solve_portfolio`] with cost type `C`, as `pbqp.portfolio`,
-/// on the formats that [`BruteForce`] reads. A run passes its limits, summed
-/// over the workers, and the thread count to the solve, and gives no
-/// assumptions or warm start.
+/// or as `pbqp.portfolio_primal` for [`exact::Portfolio::primal`], on the
+/// formats that [`BruteForce`] reads. A run passes its limits, summed over
+/// the workers, and the thread count to the solve, and gives no assumptions
+/// or warm start.
 ///
 /// Its configuration records the thread count and the printed worker list,
 /// so a record keeps its meaning if the default list changes.
 #[derive(Debug, Clone)]
 pub struct Portfolio<C> {
+    id: &'static str,
     portfolio: exact::Portfolio,
     threads: NonZeroUsize,
     cost: PhantomData<C>,
 }
 
 impl<C> Portfolio<C> {
-    /// Runs the workers of `portfolio` that `threads` selects.
+    /// Runs the workers of `portfolio` that `threads` selects, as
+    /// `pbqp.portfolio`.
     pub fn new(portfolio: exact::Portfolio, threads: NonZeroUsize) -> Self {
         Self {
+            id: "pbqp.portfolio",
             portfolio,
             threads,
             cost: PhantomData,
+        }
+    }
+
+    /// Runs the workers of [`exact::Portfolio::primal`] that `threads`
+    /// selects, as `pbqp.portfolio_primal`.
+    pub fn primal(threads: NonZeroUsize) -> Self {
+        Self {
+            id: "pbqp.portfolio_primal",
+            ..Self::new(exact::Portfolio::primal(), threads)
         }
     }
 }
@@ -668,7 +685,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
 
     fn solver(&self) -> SolverInfo {
         SolverInfo {
-            id: "pbqp.portfolio".to_owned(),
+            id: self.id.to_owned(),
             configuration: BTreeMap::from([
                 ("threads".to_owned(), self.threads.to_string()),
                 ("workers".to_owned(), self.portfolio.to_string()),

@@ -1,7 +1,8 @@
 //! Exact solving by branch and bound (D5, D7, D17).
 //!
-//! [`solve`] seeds an upper bound with the RN heuristic or a warm start, then
-//! searches depth first, restarting under [`Strategy::LubyDfs`], or, under
+//! [`solve`] seeds an upper bound with the RN heuristic, which
+//! [`Config::local_search`] can improve by local search, or with a warm
+//! start, then searches depth first, restarting under [`Strategy::LubyDfs`], or, under
 //! [`Strategy::Hbfs`], by hybrid best-first search, which
 //! [`Strategy::ParallelHbfs`] runs on several threads and
 //! [`Strategy::DeterministicHbfs`] runs on several threads in reproducible
@@ -91,11 +92,12 @@
 //! # Portfolios
 //!
 //! [`solve_portfolio`] runs several workers, each searching the whole tree
-//! under its own [`Config`], on threads that share the incumbent and the
-//! limits (D12). A [`Portfolio`] is an ordered list of [`Worker`]s, each with
-//! the smallest thread count that includes it. [`Inputs::threads`] selects
+//! under its own [`Config`] or running a primal search, on threads that share
+//! the incumbent and the limits (D12). A [`Portfolio`] is an ordered list of
+//! [`Worker`]s, each with the smallest thread count that includes it. [`Inputs::threads`] selects
 //! the workers whose smallest count is at most it, in order, and at most that
-//! many. [`Portfolio::default`] is the benchmark id `pbqp.portfolio`. A plain
+//! many. [`Portfolio::default`] is the benchmark id `pbqp.portfolio`, and
+//! [`Portfolio::primal`] the benchmark id `pbqp.portfolio_primal`. A plain
 //! [`solve`] is a portfolio of one worker on the calling thread.
 //!
 //! - **Text form.** A portfolio prints and parses as
@@ -116,14 +118,28 @@
 //!   `rm` are `on` or `off`, `dee` is `off`, `restricted` or `sns` for
 //!   [`Dee::RootSubstitutability`], `vac` is `off`, `root:K` for [`Vac`]
 //!   with scale K at the root only, or `depth:D:K` for scale K down to
-//!   depth D ≥ 1, and `threads` is the smallest thread
+//!   depth D ≥ 1, `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
+//!   [`LocalSearchSeed`], and `threads` is the smallest thread
 //!   count, 1 if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
+//!   A primal worker's `ID` is `pbqp.ls_descent`, `pbqp.ls_tabu`, `pbqp.lns`
+//!   or `pbqp.fusion`, and it takes only `seed`, its generator's seed as an
+//!   integer, 0 if left out, and `threads`.
+//! - **Primal workers** ([`WorkerKind`]) run local search, LNS or fusion
+//!   from their own start until the solve stops, without limits of their
+//!   own. They offer each solution they report to the incumbent, and adopt
+//!   the incumbent's solution when it is new: a descent at each restart, LNS
+//!   before each repair and fusion into its pool before each fusion. They
+//!   ignore assumptions, so their solutions that break one are dropped. They
+//!   never prove, so [`Portfolio::new`] refuses a list from which some
+//!   thread count would select a primal worker first, and the solve stops
+//!   once every exact worker has finished.
 //! - **Proofs.** Each worker prunes only with bounds read from the
 //!   incumbent, whose cost never rises. So a worker that exhausts its search,
 //!   with no region abandoned, proves that nothing is cheaper than the final
 //!   incumbent, whichever worker found it. Only such a worker makes the
-//!   result `Optimal` or `Infeasible`, and it stops the others.
+//!   result `Optimal` or `Infeasible`, and it stops the others. A primal
+//!   worker only offers solutions.
 //! - **Bounds.** Each worker covers the whole tree, so each of its lower
 //!   bounds holds for the whole problem. A solve that stops without a proof
 //!   reports the highest final bound of any worker, at most the incumbent's
@@ -131,7 +147,10 @@
 //! - **Limits.** The node limit holds for the summed nodes of all workers,
 //!   and the time limit is one limit from the call. Workers check the limits
 //!   before each search node, so the total can pass the node limit by at most
-//!   the number of workers less one.
+//!   the number of workers less one. The repairs of LNS and fusion workers
+//!   count their nodes when they end, each within the nodes left at its
+//!   start, so with primal workers the total can pass the limit by more; the
+//!   moves of local search count towards no limit.
 //! - **Observers.** [`solve_portfolio_observed`] calls the observer on the
 //!   calling thread only, which runs the first worker. It receives the
 //!   solutions of every worker in strictly falling cost and their bounds as
@@ -154,12 +173,13 @@ use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 
-use campion_core::{Cost, Limits, Report, SolutionChecker};
+use campion_core::{Cost, Limits, Outcome, Report, SolutionChecker};
 
 pub use crate::certificate::{Certificate, Rejection};
 use crate::check::Violation;
 use crate::heuristic::selection::{LlvmRule, MaxDegreeRule, RatioRule};
 use crate::heuristic::{self, Selection};
+use crate::local_search;
 use crate::model::{Assignment, Instance};
 use crate::propagation::{Classes, Stop};
 pub use crate::search::Decision;
@@ -172,7 +192,9 @@ use crate::working::{self, WorkerId};
 
 mod portfolio;
 
-pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker};
+use portfolio::primal::Offer;
+pub(crate) use portfolio::primal::Shared;
+pub use portfolio::{ParsePortfolioError, Portfolio, PortfolioError, Worker, WorkerKind};
 
 /// A cost type that exact search and [local search](crate::local_search)
 /// support: `i64`, which is exact and certified, and `f64`, which is neither
@@ -793,6 +815,35 @@ impl Strategy {
     }
 }
 
+/// A local search that improves on the RN seed of an exact search before
+/// the search starts ([`Config::local_search`]).
+///
+/// - **Start.** It starts from the solution of [`Config::seed`], or of
+///   `pbqp.rn_llvm` if the configuration has no RN seed, also when that
+///   solution has an infinite cost; if RN wipes out, from an assignment that
+///   takes at every node an option drawn uniformly among those of finite
+///   unary cost. It does not run when RN solves the instance or proves it
+///   infeasible, nor, as RN does not, with a warm start.
+/// - **Offers.** Each improving solution it finds that satisfies the
+///   assumptions goes to the incumbent before the search starts, as RN's
+///   does, so the search prunes against the best of them. The search ignores
+///   the assumptions while it moves.
+/// - **Budget.** It makes at most [`moves`](Self::moves) moves, counted as
+///   [`local_search`] counts them, which are not search
+///   nodes. It stops early once the solve must stop: at a limit, or when it
+///   is stopped. Its
+///   random draws come from a generator seeded with 0, so the seed repeats
+///   with the same inputs (D18).
+/// - **Proofs.** In proof mode each offered solution is logged with `soli`,
+///   as RN's is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalSearchSeed {
+    /// The local-search method.
+    pub method: local_search::Method,
+    /// The most moves it makes.
+    pub moves: NonZeroU64,
+}
+
 /// A configuration of [`solve`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
@@ -803,6 +854,9 @@ pub struct Config {
     /// The RN configuration that seeds the upper bound, if any. A warm start
     /// replaces it.
     pub seed: Option<heuristic::Config>,
+    /// The local search that improves on the RN seed before the search
+    /// starts, if any. A warm start replaces it too.
+    pub local_search: Option<LocalSearchSeed>,
     /// Whether RII, the degree-two reduction, runs at every search node. An
     /// edge it creates while the root propagates leaves an i64 result without
     /// a certificate.
@@ -829,6 +883,7 @@ impl Config {
         branching: Branching::Binary,
         order: Order::Rule(Selection::Llvm),
         seed: Some(heuristic::Config::RN_LLVM),
+        local_search: None,
         rii: false,
         rm: false,
         consistency: Consistency::AcStar,
@@ -1064,19 +1119,31 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with its RN seed
+    /// improved by 10,000 moves of descent before the search
+    /// ([`LocalSearchSeed`]): `pbqp.dfs_bab_wdeg_edac_ls`. It is registered at
+    /// experimental.
+    pub const DFS_BAB_WDEG_EDAC_LS: Self = Self {
+        local_search: Some(LocalSearchSeed {
+            method: local_search::Method::Descent,
+            moves: NonZeroU64::new(10_000).unwrap(),
+        }),
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
     /// `pbqp.dfs_bab_wdeg_edac_alt`, `pbqp.dhbfs_wdeg_edac`,
-    /// `pbqp.dfs_bab_wdeg_vac_root` and `pbqp.dfs_bab_wdeg_vac`; the others
-    /// are benchmark ids.
+    /// `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac` and
+    /// `pbqp.dfs_bab_wdeg_edac_ls`; the others are benchmark ids.
     ///
     /// `pbqp.dfs_bab_wdeg_vac_root` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::ROOT`]; its `vac_root` part stands in for `edac`.
     /// `pbqp.dfs_bab_wdeg_vac` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::DEFAULT`]; its `vac` part stands in for `edac`. The
     /// benchmark ids follow
-    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby]`, each part naming a
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby][_ls]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
     /// `hbfs` for [`Strategy::Hbfs`], `phbfs` for
     /// [`Strategy::ParallelHbfs`] or `dhbfs` for
@@ -1086,8 +1153,9 @@ impl Config {
     /// the same with [`RootDac::Alternating`], `_dee` turns on
     /// [`Dee::Restricted`] and `_dee_sns` [`Dee::RootSubstitutability`],
     /// `_rii` turns on RII during
-    /// search, and `_luby` restarts on the Luby schedule with a unit of 100
-    /// failures. Binary branching and the `pbqp.rn_llvm` seed are the same in all.
+    /// search, `_luby` restarts on the Luby schedule with a unit of 100
+    /// failures, and `_ls` improves the seed by 10,000 moves of descent.
+    /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         Self::NAMED
             .iter()
@@ -1107,7 +1175,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 26] = [
+    pub(crate) const NAMED: [(Self, &'static str); 27] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -1134,6 +1202,7 @@ impl Config {
         (Self::HBFS_MAX_DEGREE_EDAC, "pbqp.hbfs_max_degree_edac"),
         (Self::DFS_BAB_WDEG_VAC_ROOT, "pbqp.dfs_bab_wdeg_vac_root"),
         (Self::DFS_BAB_WDEG_VAC, "pbqp.dfs_bab_wdeg_vac"),
+        (Self::DFS_BAB_WDEG_EDAC_LS, "pbqp.dfs_bab_wdeg_edac_ls"),
     ];
 }
 
@@ -1439,7 +1508,15 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     debug_assert_eq!(scaled.is_some(), config.vac.is_some(), "only VAC scales the instance");
     let mut view = IncumbentView::new(instance, incumbent).scaled_by(config.vac.map(|vac| vac.scale));
     if inputs.warm_start.is_none() {
-        seed_upper_bound(instance, config, &inputs.assumptions, worker, &mut view, observer);
+        seed_upper_bound(
+            instance,
+            config,
+            &inputs.assumptions,
+            control,
+            worker,
+            &mut view,
+            observer,
+        );
     }
     let setup = Setup {
         branching: config.branching,
@@ -1634,26 +1711,49 @@ pub(crate) fn offer_warm_start<C: ExactCost>(instance: &Instance<C>, inputs: &In
     }
 }
 
-/// Offers the solution of the configured RN seed, as a solution of `worker`,
-/// if it satisfies the assumptions.
+/// Offers the solution of the configured RN seed, then each improvement of
+/// the configured local search, which stops early when `control` says so
+/// ([`LocalSearchSeed`]), as solutions of `worker` that satisfy the
+/// assumptions.
 fn seed_upper_bound<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
     assumptions: &[Decision],
+    control: &Control,
     worker: WorkerId,
     view: &mut IncumbentView<'_, C>,
     observer: &mut impl SearchObserver<C>,
 ) {
-    let Some(seed) = config.seed else {
+    let rn = match (config.seed, config.local_search) {
+        (Some(seed), _) => seed,
+        (None, Some(_)) => heuristic::Config::RN_LLVM,
+        (None, None) => return,
+    };
+    let run = heuristic::run(instance, rn);
+    let outcome = run.outcome(instance);
+    let mut offer = Offer {
+        view,
+        worker,
+        observer,
+        assumptions,
+    };
+    if let Some(solution) = outcome.solution() {
+        let _ = offer.on_solution(solution.cost(), solution.assignment());
+    }
+    let Some(seed) = config.local_search else {
         return;
     };
-    // RN ignores assumptions, so its solution may break them.
-    let report = heuristic::solve(instance, seed);
-    if let Some(solution) = report.outcome.solution()
-        && satisfies(solution.assignment(), assumptions)
-    {
-        view.offer(solution.assignment(), worker, observer);
+    if matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible) {
+        return;
     }
+    local_search::improve(
+        instance,
+        run.assignment.ok(),
+        seed.method,
+        seed.moves,
+        control,
+        &mut offer,
+    );
 }
 
 /// Checks that every assumption names a node and option of `instance`, that

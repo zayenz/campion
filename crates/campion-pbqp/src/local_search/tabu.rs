@@ -31,7 +31,7 @@ pub(super) struct Tabu<'g, 'o, C: ExactCost, O: ?Sized> {
     /// scan is the number of moves before it.
     released: Box<[u64]>,
     random: SplitMix64,
-    budget: Budget,
+    budget: Budget<'g>,
     observer: &'o mut O,
 }
 
@@ -55,7 +55,7 @@ impl<'g, 'o, C: ExactCost, O: Observer<C> + ?Sized> Tabu<'g, 'o, C, O> {
         graph: &'g WorkingGraph<'g, C>,
         initial: Assignment,
         random: SplitMix64,
-        budget: Budget,
+        budget: Budget<'g>,
         observer: &'o mut O,
     ) -> Self {
         let state = State::new(graph, initial);
@@ -244,6 +244,7 @@ mod tests {
                 nodes: Some(10),
                 ..Limits::default()
             },
+            stop: None,
             start: Instant::now(),
             moves: 0,
             pops: 0,

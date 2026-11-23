@@ -27,6 +27,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         branching,
         order,
         seed: None,
+        local_search: None,
         rii: false,
         rm: false,
         consistency: Consistency::AcStar,
@@ -85,7 +86,7 @@ const fn with_luby(config: Config) -> Config {
 /// DAC root under DFS and HBFS, and dead-end elimination under AC*, FDAC and
 /// EDAC, with DFS and HBFS, with RII, and with the root's check of every
 /// pair.
-const CONFIGS: [Config; 38] = [
+const CONFIGS: [Config; 39] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -124,6 +125,7 @@ const CONFIGS: [Config; 38] = [
     with_dee(with_fdac(unseeded(Branching::Binary, Order::WeightedDegree))),
     with_dee(Config::HBFS_WDEG_EDAC),
     with_dee(Config::DFS_BAB_WDEG_EDAC_RII),
+    Config::DFS_BAB_WDEG_EDAC_LS,
 ];
 
 /// The configurations with dead-end elimination.
@@ -1263,6 +1265,68 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         }
     }
     assert!(restarts > 1, "a unit of one failure restarts soft_k4");
+}
+
+/// The local-search seed offers RN's solution, then descent's improvements
+/// on it, and branch and bound starts with descent's cost as its cutoff.
+#[test]
+fn the_local_search_seed_tightens_the_first_cutoff() {
+    let parameters = crate::generators::Uniform {
+        nodes: 30,
+        max_options: 4,
+        edge_percent: 30,
+        forbidden_percent: 2,
+        max_magnitude: 100,
+    };
+    let seed = Config::DFS_BAB_WDEG_EDAC_LS.local_search.unwrap();
+    let descent = crate::local_search::Config {
+        method: seed.method,
+        seed: 0,
+    };
+    let moves = Limits {
+        nodes: Some(seed.moves.get()),
+        ..Limits::default()
+    };
+    // The first instance on which descent improves on RN.
+    let (instance, rn_cost, descent_cost) = (0..)
+        .find_map(|draw| {
+            let instance = crate::generators::uniform(&parameters, draw, |cost| cost).unwrap();
+            let rn = heuristic::solve(&instance, heuristic::Config::RN_LLVM);
+            let rn_cost = rn.outcome.solution()?.cost();
+            let improved = crate::local_search::solve(&instance, descent, moves);
+            let descent_cost = improved.outcome.solution()?.cost();
+            (descent_cost < rn_cost).then_some((instance, rn_cost, descent_cost))
+        })
+        .unwrap();
+
+    let mut recorder = SearchRecorder::default();
+    let inputs = Inputs {
+        limits: Limits {
+            nodes: Some(1),
+            ..Limits::default()
+        },
+        ..Inputs::default()
+    };
+    solve_shared(
+        &instance,
+        Config::DFS_BAB_WDEG_EDAC_LS,
+        Stop::AtFixpoint,
+        &inputs,
+        &Incumbent::new(),
+        &mut recorder,
+        &mut Unobserved,
+        NoObserver,
+    )
+    .unwrap();
+    let events = recorder.0;
+    let first_path = events.iter().position(|event| cutoff(event).is_some()).unwrap();
+    let seeded: Vec<i64> = solutions(&events[..first_path])
+        .into_iter()
+        .map(|(cost, _)| cost)
+        .collect();
+    assert_eq!(seeded.first(), Some(&rn_cost));
+    assert_eq!(seeded.last(), Some(&descent_cost));
+    assert_eq!(cutoff(&events[first_path]), Some(descent_cost - instance.offset()));
 }
 
 mod deterministic_hbfs;

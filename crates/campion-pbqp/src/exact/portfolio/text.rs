@@ -1,18 +1,21 @@
 //! The text form of a [`Portfolio`]; see [Portfolios](crate::exact#portfolios).
 //!
-//! The printed form names each worker by the named configuration that
+//! The printed form names each exact worker by the named configuration that
 //! differs from it in the fewest settings, the first in registry order on
 //! ties, and lists only the settings that differ, in a fixed order, so that
-//! parsing what was printed gives the same portfolio.
+//! parsing what was printed gives the same portfolio. A primal worker is
+//! named by its solver id, with its generator seed unless it is 0.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::str::FromStr;
 
-use super::{Portfolio, PortfolioError, Worker};
-use crate::exact::{Branching, Config, Consistency, Dee, Order, RootDac, Strategy, Vac};
+use super::{Portfolio, PortfolioError, Worker, WorkerKind};
+use crate::exact::{Branching, Config, Consistency, Dee, LocalSearchSeed, Order, RootDac, Strategy, Vac};
 use crate::heuristic::{self, Selection};
+use crate::local_search::Method;
+use crate::{fusion, lns, local_search};
 
 /// Why a text is not a [`Portfolio`]. A worker's `index` is its position in
 /// the list, from 0; messages count from 1.
@@ -21,7 +24,7 @@ pub enum ParsePortfolioError {
     /// The text breaks the grammar at byte `offset`, where it needs
     /// `expected`.
     Syntax { offset: usize, expected: &'static str },
-    /// The worker's id names no exact configuration.
+    /// The worker's id names no exact configuration and no primal solver.
     UnknownId { index: usize, id: String },
     /// The worker sets a key that is not a setting.
     UnknownKey { index: usize, key: String },
@@ -44,7 +47,7 @@ impl Display for ParsePortfolioError {
             Self::UnknownId { index, id } => {
                 write!(
                     formatter,
-                    "worker {}: '{id}' is not a named exact configuration",
+                    "worker {}: '{id}' is not a named exact configuration or primal solver",
                     index + 1
                 )
             }
@@ -86,15 +89,30 @@ impl Display for Portfolio {
     }
 }
 
-/// Writes `worker` as its nearest named configuration and the settings that
-/// differ from it.
+/// Writes `worker`: an exact worker as its nearest named configuration and
+/// the settings that differ from it, a primal worker as its id and its seed
+/// unless it is 0.
 fn write_worker(formatter: &mut Formatter<'_>, worker: &Worker) -> fmt::Result {
-    let (base, id) = nearest_named(worker.config);
-    let mut settings: Vec<String> = Setting::ALL
-        .into_iter()
-        .filter(|setting| setting.value(worker.config) != setting.value(base))
-        .map(|setting| format!("{}={}", setting.name(), setting.value(worker.config)))
-        .collect();
+    let (id, mut settings) = match worker.kind {
+        WorkerKind::Exact(config) => {
+            let (base, id) = nearest_named(config);
+            let settings: Vec<String> = Setting::ALL
+                .into_iter()
+                .filter(|setting| setting.value(config) != setting.value(base))
+                .map(|setting| format!("{}={}", setting.name(), setting.value(config)))
+                .collect();
+            (id, settings)
+        }
+        primal => {
+            let (id, seed) = primal_id(primal).expect("a worker that is not exact is primal");
+            let settings = if seed == 0 {
+                Vec::new()
+            } else {
+                vec![format!("{SEED}={seed}")]
+            };
+            (id, settings)
+        }
+    };
     if worker.threads > NonZeroUsize::MIN {
         settings.push(format!("{THREADS}={}", worker.threads));
     }
@@ -123,6 +141,50 @@ fn nearest_named(config: Config) -> (Config, &'static str) {
 /// The key of a worker's smallest thread count.
 const THREADS: &str = "threads";
 
+/// The key of a primal worker's generator seed.
+const SEED: &str = "seed";
+
+/// The primal workers' ids, each with its kind at seed 0.
+const PRIMAL: [(&str, WorkerKind); 4] = [
+    (
+        Method::Descent.id(),
+        WorkerKind::LocalSearch(local_search::Config {
+            method: Method::Descent,
+            seed: 0,
+        }),
+    ),
+    (
+        Method::Tabu.id(),
+        WorkerKind::LocalSearch(local_search::Config {
+            method: Method::Tabu,
+            seed: 0,
+        }),
+    ),
+    (lns::ID, WorkerKind::Lns(lns::Config { seed: 0 })),
+    (fusion::ID, WorkerKind::Fusion(fusion::Config { seed: 0 })),
+];
+
+/// Returns the id and the generator seed of a primal worker, or `None` for
+/// an exact one.
+fn primal_id(kind: WorkerKind) -> Option<(&'static str, u64)> {
+    match kind {
+        WorkerKind::Exact(_) => None,
+        WorkerKind::LocalSearch(config) => Some((config.method.id(), config.seed)),
+        WorkerKind::Lns(config) => Some((lns::ID, config.seed)),
+        WorkerKind::Fusion(config) => Some((fusion::ID, config.seed)),
+    }
+}
+
+/// Returns the primal worker `kind` with generator seed `seed`.
+fn with_primal_seed(kind: WorkerKind, seed: u64) -> WorkerKind {
+    match kind {
+        WorkerKind::Exact(_) => kind,
+        WorkerKind::LocalSearch(config) => WorkerKind::LocalSearch(local_search::Config { seed, ..config }),
+        WorkerKind::Lns(_) => WorkerKind::Lns(lns::Config { seed }),
+        WorkerKind::Fusion(_) => WorkerKind::Fusion(fusion::Config { seed }),
+    }
+}
+
 /// A field of [`Config`] that the text form can set, in printing order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Setting {
@@ -135,10 +197,11 @@ enum Setting {
     Rm,
     Dee,
     Vac,
+    LocalSearch,
 }
 
 impl Setting {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Seed,
         Self::Strategy,
         Self::Order,
@@ -148,6 +211,7 @@ impl Setting {
         Self::Rm,
         Self::Dee,
         Self::Vac,
+        Self::LocalSearch,
     ];
 
     fn name(self) -> &'static str {
@@ -161,6 +225,7 @@ impl Setting {
             Self::Rm => "rm",
             Self::Dee => "dee",
             Self::Vac => "vac",
+            Self::LocalSearch => "ls",
         }
     }
 
@@ -224,6 +289,17 @@ impl Setting {
                 None => "off".to_owned(),
                 Some(Vac { scale, depth: 0 }) => format!("root:{scale}"),
                 Some(Vac { scale, depth }) => format!("depth:{depth}:{scale}"),
+            },
+            Self::LocalSearch => match config.local_search {
+                None => "none".to_owned(),
+                Some(LocalSearchSeed {
+                    method: Method::Descent,
+                    moves,
+                }) => format!("descent:{moves}"),
+                Some(LocalSearchSeed {
+                    method: Method::Tabu,
+                    moves,
+                }) => format!("tabu:{moves}"),
             },
         }
     }
@@ -332,6 +408,21 @@ impl Setting {
                 },
                 ..config
             },
+            Self::LocalSearch => Config {
+                local_search: match value.split_once(':') {
+                    None if value == "none" => None,
+                    Some((method, moves)) => Some(LocalSearchSeed {
+                        method: match method {
+                            "descent" => Method::Descent,
+                            "tabu" => Method::Tabu,
+                            _ => return None,
+                        },
+                        moves: moves.parse::<NonZeroU64>().ok()?,
+                    }),
+                    None => return None,
+                },
+                ..config
+            },
         })
     }
 }
@@ -355,21 +446,31 @@ impl<'t> Parser<'t> {
     /// Reads the worker at position `index`.
     fn worker(&mut self, index: usize) -> Result<Worker, ParsePortfolioError> {
         let id = self.word("a configuration id")?;
-        let config = Config::from_id(id).ok_or_else(|| ParsePortfolioError::UnknownId {
-            index,
-            id: id.to_owned(),
-        })?;
-        let mut worker = Worker::new(config);
+        let kind = Config::from_id(id)
+            .map(WorkerKind::Exact)
+            .or_else(|| {
+                PRIMAL
+                    .into_iter()
+                    .find(|&(primal, _)| primal == id)
+                    .map(|(_, kind)| kind)
+            })
+            .ok_or_else(|| ParsePortfolioError::UnknownId {
+                index,
+                id: id.to_owned(),
+            })?;
+        let is_exact = matches!(kind, WorkerKind::Exact(_));
+        let mut worker = Worker::new(kind);
         if !self.eat('(') {
             return Ok(worker);
         }
         let mut seen: Vec<&'static str> = Vec::new();
         loop {
             let key = self.word("a setting")?;
-            let setting = Setting::from_name(key);
+            let setting = Setting::from_name(key).filter(|_| is_exact);
             let name = match setting {
                 Some(setting) => setting.name(),
                 None if key == THREADS => THREADS,
+                None if key == SEED && !is_exact => SEED,
                 None => {
                     return Err(ParsePortfolioError::UnknownKey {
                         index,
@@ -388,9 +489,12 @@ impl<'t> Parser<'t> {
                 key: name,
                 value: value.to_owned(),
             };
-            match setting {
-                Some(setting) => worker.config = setting.with(worker.config, value).ok_or_else(invalid)?,
-                None => worker.threads = value.parse().map_err(|_| invalid())?,
+            match (setting, worker.kind) {
+                (Some(setting), WorkerKind::Exact(config)) => {
+                    worker.kind = WorkerKind::Exact(setting.with(config, value).ok_or_else(invalid)?);
+                }
+                _ if name == THREADS => worker.threads = value.parse().map_err(|_| invalid())?,
+                (_, kind) => worker.kind = with_primal_seed(kind, value.parse().map_err(|_| invalid())?),
             }
             if !self.eat(',') {
                 break;

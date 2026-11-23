@@ -156,9 +156,16 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.hbfs_max_degree_edac" => run_fixed(Exact::<i64>::HBFS_MAX_DEGREE_EDAC, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_vac_root" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_vac" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_VAC, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg_edac_ls" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_LS, &manifest, &cache, out),
         "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter, &manifest, &cache, out),
         "pbqp.dhbfs_wdeg_edac" => run_entries(dhbfs_adapter, &manifest, &cache, out),
         "pbqp.portfolio" => run_entries(portfolio_adapter, &manifest, &cache, out),
+        "pbqp.portfolio_primal" => run_entries(
+            |options| parallel_threads(options).map(Portfolio::<i64>::primal),
+            &manifest,
+            &cache,
+            out,
+        ),
         "pbqp.ls_descent" => run_entries(
             |options| seeded_adapter(options, LocalSearch::<i64>::descent),
             &manifest,

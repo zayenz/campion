@@ -19,8 +19,25 @@ pub(super) fn threads(count: usize) -> NonZeroUsize {
     NonZeroUsize::new(count).unwrap()
 }
 
-fn portfolios() -> [Portfolio; 2] {
-    [Portfolio::default(), MIXED.parse().unwrap()]
+/// A list with primal workers after an exact one, which seed their own
+/// generators.
+const PRIMAL_MIXED: &str = "pbqp.dfs_bab_wdeg_edac(ls=tabu:100), pbqp.ls_tabu(seed=3), pbqp.lns(seed=1)";
+
+fn portfolios() -> [Portfolio; 4] {
+    [
+        Portfolio::default(),
+        MIXED.parse().unwrap(),
+        Portfolio::primal(),
+        PRIMAL_MIXED.parse().unwrap(),
+    ]
+}
+
+/// Returns the exact configuration of each of `workers`.
+fn exact_configs(workers: &[Worker]) -> Vec<Config> {
+    workers
+        .iter()
+        .map(|worker| *worker.kind.exact().expect("an exact worker"))
+        .collect()
 }
 
 /// Runs the workers that `inputs.threads` selects from `portfolio`, under
@@ -235,17 +252,13 @@ fn many_short_runs_claim_nothing_false() {
             max_magnitude: 5,
         },
     ];
-    let mixed: Portfolio = MIXED.parse().unwrap();
+    let portfolios = portfolios();
     let mut runs = 0;
     for seed in 0..8 {
         for shape in &shapes {
             let instance = uniform(shape, seed, |draw| draw).unwrap();
             let optimum = optimum(&instance);
-            let portfolio = if seed % 2 == 0 {
-                Portfolio::default()
-            } else {
-                mixed.clone()
-            };
+            let portfolio = &portfolios[seed as usize % portfolios.len()];
             for count in [2, 4, 8] {
                 for limit in [None, Some(1), Some(4), Some(16), Some(64)] {
                     for stop in [Stop::AtFixpoint, Stop::AfterSteps(2)] {
@@ -257,7 +270,7 @@ fn many_short_runs_claim_nothing_false() {
                             threads: threads(count),
                             ..Inputs::default()
                         };
-                        let outcome = run_portfolio(&instance, &portfolio, stop, &inputs).report.outcome;
+                        let outcome = run_portfolio(&instance, portfolio, stop, &inputs).report.outcome;
                         check_portfolio_claims(&instance, &outcome, optimum).unwrap();
                         runs += 1;
                     }
@@ -304,23 +317,23 @@ fn the_node_limit_holds_for_all_workers_together() {
 #[test]
 fn a_zero_time_limit_stops_every_worker_before_its_root() {
     let instance = large_instance();
-    for count in [1, 2, 4, 8] {
-        let inputs = Inputs {
-            limits: Limits {
-                time: Some(Duration::ZERO),
-                ..Limits::default()
-            },
-            threads: threads(count),
-            ..Inputs::default()
-        };
-        let report = solve_portfolio(&instance, &Portfolio::default(), &inputs)
-            .unwrap()
-            .report;
-        // The RN seeds run before the first search node, so a solution may
-        // come with no bound.
-        assert!(matches!(report.outcome.status(), Status::Feasible | Status::Unknown));
-        assert_eq!(report.outcome.bound(), None);
-        assert_eq!(report.statistics.nodes, 0);
+    for portfolio in [Portfolio::default(), Portfolio::primal()] {
+        for count in [1, 2, 4, 8] {
+            let inputs = Inputs {
+                limits: Limits {
+                    time: Some(Duration::ZERO),
+                    ..Limits::default()
+                },
+                threads: threads(count),
+                ..Inputs::default()
+            };
+            let report = solve_portfolio(&instance, &portfolio, &inputs).unwrap().report;
+            // The RN seeds run before the first search node, so a solution
+            // may come with no bound.
+            assert!(matches!(report.outcome.status(), Status::Feasible | Status::Unknown));
+            assert_eq!(report.outcome.bound(), None);
+            assert_eq!(report.statistics.nodes, 0);
+        }
     }
 }
 
@@ -331,19 +344,146 @@ fn an_observer_that_breaks_stops_every_worker() {
         threads: threads(4),
         ..Inputs::default()
     };
-    let mut watcher = Watcher {
-        seen: Vec::new(),
-        stops_at_solution: true,
+    for portfolio in [Portfolio::default(), Portfolio::primal()] {
+        let mut watcher = Watcher {
+            seen: Vec::new(),
+            stops_at_solution: true,
+        };
+        let solved = solve_portfolio_observed(&instance, &portfolio, &inputs, &mut watcher).unwrap();
+        let costs = watcher.costs();
+        assert_eq!(costs.len(), 1);
+        let solution = solved.report.outcome.solution().unwrap();
+        assert!(solution.cost() <= *costs[0]);
+        assert!(matches!(
+            solved.report.outcome.status(),
+            Status::Feasible | Status::Optimal
+        ));
+    }
+}
+
+#[test]
+fn primal_workers_print_by_their_ids_and_parse_back() {
+    let primal = Portfolio::primal();
+    assert_eq!(
+        primal.to_string(),
+        "pbqp.dfs_bab_wdeg_edac, pbqp.lns, pbqp.ls_descent, pbqp.fusion"
+    );
+    assert_eq!(primal.to_string().parse::<Portfolio>(), Ok(primal));
+    let mixed: Portfolio = PRIMAL_MIXED.parse().unwrap();
+    assert_eq!(
+        mixed.workers()[1].kind,
+        WorkerKind::LocalSearch(crate::local_search::Config {
+            method: crate::local_search::Method::Tabu,
+            seed: 3,
+        })
+    );
+    assert_eq!(mixed.to_string(), PRIMAL_MIXED);
+    assert_eq!(mixed.to_string().parse::<Portfolio>(), Ok(mixed));
+}
+
+#[test]
+fn a_primal_worker_cannot_come_first() {
+    let cases = [
+        ("pbqp.lns, pbqp.dfs_bab", 1),
+        ("pbqp.dfs_bab(threads=2), pbqp.fusion", 1),
+        (
+            "pbqp.dfs_bab(threads=3), pbqp.ls_descent(threads=2), pbqp.dfs_bab_rii",
+            2,
+        ),
+    ];
+    for (text, threads_first) in cases {
+        assert_eq!(
+            text.parse::<Portfolio>(),
+            Err(ParsePortfolioError::Portfolio(PortfolioError::FirstWorkerNotComplete {
+                threads: threads(threads_first),
+            })),
+            "{text}"
+        );
+    }
+    let accepted = "pbqp.dfs_bab_rii, pbqp.dfs_bab(threads=3), pbqp.ls_descent(threads=2)";
+    assert!(accepted.parse::<Portfolio>().is_ok());
+}
+
+#[test]
+fn primal_workers_take_only_a_seed_and_threads() {
+    assert_eq!(
+        "pbqp.dfs_bab, pbqp.lns(dee=restricted)".parse::<Portfolio>(),
+        Err(ParsePortfolioError::UnknownKey {
+            index: 1,
+            key: "dee".to_owned(),
+        })
+    );
+    assert_eq!(
+        "pbqp.dfs_bab, pbqp.fusion(seed=pbqp.rn_llvm)".parse::<Portfolio>(),
+        Err(ParsePortfolioError::InvalidValue {
+            index: 1,
+            key: "seed",
+            value: "pbqp.rn_llvm".to_owned(),
+        })
+    );
+    assert_eq!(
+        "pbqp.dfs_bab(ls=descent:0)".parse::<Portfolio>(),
+        Err(ParsePortfolioError::InvalidValue {
+            index: 0,
+            key: "ls",
+            value: "descent:0".to_owned(),
+        })
+    );
+}
+
+/// A primal worker's solution reaches the shared incumbent through the
+/// portfolio's offer path, and an exact search on that incumbent starts
+/// with its cost as the cutoff.
+#[test]
+fn a_primal_solution_tightens_the_exact_cutoff() {
+    let instance = large_instance();
+    let incumbent = Incumbent::new();
+    let control = Control::new(Limits::default());
+    let inputs = Inputs::default();
+    let config = crate::local_search::Config::default();
+    let moves = Limits {
+        nodes: Some(1_000),
+        ..Limits::default()
     };
-    let solved = solve_portfolio_observed(&instance, &Portfolio::default(), &inputs, &mut watcher).unwrap();
-    let costs = watcher.costs();
-    assert_eq!(costs.len(), 1);
-    let solution = solved.report.outcome.solution().unwrap();
-    assert!(solution.cost() <= *costs[0]);
-    assert!(matches!(
-        solved.report.outcome.status(),
-        Status::Feasible | Status::Optimal
-    ));
+    let primal = portfolio::primal::run(
+        &instance,
+        WorkerId(1),
+        &inputs,
+        &incumbent,
+        &control,
+        &mut NoObserver,
+        |_, offer| crate::local_search::solve_observed(&instance, config, moves, offer),
+    );
+    let Outcome::Feasible { solution, bound: None } = &primal.report.outcome else {
+        panic!("{:?}", primal.report.outcome);
+    };
+    assert_eq!(incumbent.cost(), solution.cost());
+
+    let mut recorder = SearchRecorder::default();
+    let limited = Inputs {
+        limits: Limits {
+            nodes: Some(1),
+            ..Limits::default()
+        },
+        ..Inputs::default()
+    };
+    let unseeded = Config {
+        seed: None,
+        ..Config::DFS_BAB_WDEG_EDAC
+    };
+    solve_shared(
+        &instance,
+        unseeded,
+        Stop::AtFixpoint,
+        &limited,
+        &incumbent,
+        &mut recorder,
+        &mut Unobserved,
+        NoObserver,
+    )
+    .unwrap();
+    let first_cutoff = recorder.0.iter().find_map(cutoff);
+    assert_eq!(first_cutoff, Some(solution.cost() - instance.offset()));
 }
 
 #[test]
@@ -372,7 +512,7 @@ fn the_dee_setting_reaches_dead_end_elimination_on_any_configuration() {
     let text = "pbqp.dfs_bab_wdeg_edac_alt(dee=restricted), pbqp.dfs_bab_wdeg_edac(dee=sns)";
     let portfolio: Portfolio = text.parse().unwrap();
 
-    let configs: Vec<Config> = portfolio.workers().iter().map(|worker| worker.config).collect();
+    let configs = exact_configs(portfolio.workers());
     assert_eq!(
         configs,
         [
@@ -396,7 +536,7 @@ fn the_vac_setting_reaches_vac_at_any_scale_and_depth() {
                 pbqp.dfs_bab_wdeg_edac(vac=depth:2:1000), pbqp.dfs_bab_wdeg_vac(vac=root:1000)";
     let portfolio: Portfolio = text.parse().unwrap();
 
-    let configs: Vec<Config> = portfolio.workers().iter().map(|worker| worker.config).collect();
+    let configs = exact_configs(portfolio.workers());
     let scale_16 = |depth| Config {
         vac: Some(Vac {
             scale: NonZeroU32::new(16).unwrap(),
@@ -432,7 +572,7 @@ fn a_thread_count_selects_workers_in_order() {
         let workers = portfolio.select(threads(count));
         workers
             .iter()
-            .map(|worker| worker.config.id().unwrap())
+            .map(|worker| worker.kind.exact().unwrap().id().unwrap())
             .collect::<Vec<_>>()
     };
     assert_eq!(ids(1), ["pbqp.dfs_bab_rii"]);
@@ -580,8 +720,31 @@ fn invalid_portfolios_are_refused() {
     );
 }
 
-/// Workers drawn from every setting's values.
+/// Workers drawn from every setting's values, and primal workers.
 fn workers() -> impl Strategy<Value = Worker> {
+    let primal = (0..4_usize, any::<u64>()).prop_map(|(kind, seed)| match kind {
+        0 => WorkerKind::LocalSearch(crate::local_search::Config {
+            method: crate::local_search::Method::Descent,
+            seed,
+        }),
+        1 => WorkerKind::LocalSearch(crate::local_search::Config {
+            method: crate::local_search::Method::Tabu,
+            seed,
+        }),
+        2 => WorkerKind::Lns(crate::lns::Config { seed }),
+        _ => WorkerKind::Fusion(crate::fusion::Config { seed }),
+    });
+    let local_searches = prop_oneof![
+        Just(None),
+        (any::<bool>(), any::<NonZeroU64>()).prop_map(|(is_tabu, moves)| Some(LocalSearchSeed {
+            method: if is_tabu {
+                crate::local_search::Method::Tabu
+            } else {
+                crate::local_search::Method::Descent
+            },
+            moves,
+        })),
+    ];
     let seeds = prop_oneof![
         Just(None),
         Just(Some(heuristic::Config::RN_LLVM)),
@@ -611,26 +774,30 @@ fn workers() -> impl Strategy<Value = Worker> {
         Just(None),
         (any::<NonZeroU32>(), any::<u32>()).prop_map(|(scale, depth)| Some(Vac { scale, depth })),
     ];
-    (
-        (seeds, strategies, orders, consistencies),
-        (branchings, any::<bool>(), any::<bool>(), dees, vacs, 1..=8_usize),
+    let exact = (
+        (seeds, strategies, orders, consistencies, local_searches),
+        (branchings, any::<bool>(), any::<bool>(), dees, vacs),
     )
         .prop_map(
-            |((seed, strategy, order, consistency), (branching, rii, rm, dee, vac, count))| Worker {
-                config: Config {
+            |((seed, strategy, order, consistency, local_search), (branching, rii, rm, dee, vac))| {
+                WorkerKind::Exact(Config {
                     branching,
                     order,
                     seed,
+                    local_search,
                     rii,
                     rm,
                     consistency,
                     dee,
                     vac,
                     strategy,
-                },
-                threads: threads(count),
+                })
             },
-        )
+        );
+    (prop_oneof![4 => exact, 1 => primal], 1..=8_usize).prop_map(|(kind, count)| Worker {
+        kind,
+        threads: threads(count),
+    })
 }
 
 proptest! {
@@ -643,7 +810,9 @@ proptest! {
     ) {
         let index = single.index(list.len());
         list[index].threads = NonZeroUsize::MIN;
-        let portfolio = Portfolio::new(list).unwrap();
+        let portfolio = Portfolio::new(list);
+        prop_assume!(!matches!(portfolio, Err(PortfolioError::FirstWorkerNotComplete { .. })));
+        let portfolio = portfolio.unwrap();
         prop_assert_eq!(portfolio.to_string().parse::<Portfolio>(), Ok(portfolio));
     }
 }

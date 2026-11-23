@@ -163,6 +163,7 @@ fn check_fusion(instance: &Instance<i64>, seeds: [u64; 2], nodes: u64) -> Result
         [&first, &second],
         node_limit(nodes),
         None,
+        None,
         &mut observed,
     );
 

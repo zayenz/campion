@@ -1,5 +1,5 @@
-//! Portfolios of exact workers that share one incumbent (D12); see
-//! [Portfolios](super#portfolios).
+//! Portfolios of exact and primal workers that share one incumbent (D12);
+//! see [Portfolios](super#portfolios).
 //!
 //! [`run`] is the one mechanism behind every exact solve: a plain
 //! [`solve`](super::solve) is a portfolio of one worker, which runs on the
@@ -9,6 +9,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::panic;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
@@ -23,25 +24,78 @@ use crate::propagation::Stop;
 use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
 use crate::search::{Control, Incumbent};
 use crate::working::{NoObserver, WorkerId};
+use crate::{fusion, lns, local_search};
 
+pub(crate) mod primal;
 mod text;
 
 pub use text::ParsePortfolioError;
 
-/// One worker of a [`Portfolio`]: the configuration it searches with and the
-/// smallest thread count that includes it.
+/// What a [`Worker`] runs: complete search under an exact configuration, or
+/// a primal search that only offers solutions (D12).
+///
+/// A primal worker runs until the solve stops, without limits of its own,
+/// and shares the incumbent: see [Portfolios](super#portfolios).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkerKind {
+    /// Branch and bound, which can prove the result.
+    Exact(Config),
+    /// Local search, `pbqp.ls_descent` or `pbqp.ls_tabu`.
+    LocalSearch(local_search::Config),
+    /// Large neighbourhood search, `pbqp.lns`.
+    Lns(lns::Config),
+    /// Fusion over a solution pool, `pbqp.fusion`.
+    Fusion(fusion::Config),
+}
+
+impl WorkerKind {
+    /// Returns the exact configuration of an exact worker.
+    pub const fn exact(&self) -> Option<&Config> {
+        match self {
+            Self::Exact(config) => Some(config),
+            Self::LocalSearch(_) | Self::Lns(_) | Self::Fusion(_) => None,
+        }
+    }
+}
+
+impl From<Config> for WorkerKind {
+    fn from(config: Config) -> Self {
+        Self::Exact(config)
+    }
+}
+
+impl From<local_search::Config> for WorkerKind {
+    fn from(config: local_search::Config) -> Self {
+        Self::LocalSearch(config)
+    }
+}
+
+impl From<lns::Config> for WorkerKind {
+    fn from(config: lns::Config) -> Self {
+        Self::Lns(config)
+    }
+}
+
+impl From<fusion::Config> for WorkerKind {
+    fn from(config: fusion::Config) -> Self {
+        Self::Fusion(config)
+    }
+}
+
+/// One worker of a [`Portfolio`]: what it runs and the smallest thread count
+/// that includes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Worker {
-    pub config: Config,
+    pub kind: WorkerKind,
     /// The smallest thread count that selects the worker.
     pub threads: NonZeroUsize,
 }
 
 impl Worker {
-    /// A worker of `config` that every thread count includes.
-    pub const fn new(config: Config) -> Self {
+    /// A worker of `kind` that every thread count includes.
+    pub fn new(kind: impl Into<WorkerKind>) -> Self {
         Self {
-            config,
+            kind: kind.into(),
             threads: NonZeroUsize::MIN,
         }
     }
@@ -72,6 +126,10 @@ pub enum PortfolioError {
     /// need threads of their own, while a portfolio runs each worker on one
     /// thread.
     ParallelWorker { index: usize },
+    /// `threads` threads would select a primal worker first, while the
+    /// first worker of a selection runs on the calling thread and must be
+    /// able to prove (D12).
+    FirstWorkerNotComplete { threads: NonZeroUsize },
 }
 
 impl Display for PortfolioError {
@@ -93,6 +151,9 @@ impl Display for PortfolioError {
                     index + 1
                 )
             }
+            Self::FirstWorkerNotComplete { threads } => {
+                write!(formatter, "threads={threads} would select a primal worker first")
+            }
         }
     }
 }
@@ -104,9 +165,11 @@ impl Portfolio {
     ///
     /// # Errors
     ///
-    /// Refuses an empty list, a list without a worker at one thread, a
-    /// worker whose RN seed has no [id](heuristic::Config::id), and a worker
-    /// under [`Strategy::ParallelHbfs`] or [`Strategy::DeterministicHbfs`].
+    /// Refuses an empty list, a list without a worker at one thread, an
+    /// exact worker whose RN seed has no [id](heuristic::Config::id), an
+    /// exact worker under [`Strategy::ParallelHbfs`] or
+    /// [`Strategy::DeterministicHbfs`], and a list from which some thread
+    /// count would select a primal worker first.
     pub fn new(workers: Vec<Worker>) -> Result<Self, PortfolioError> {
         if workers.is_empty() {
             return Err(PortfolioError::Empty);
@@ -114,16 +177,51 @@ impl Portfolio {
         if !workers.iter().any(|worker| worker.threads == NonZeroUsize::MIN) {
             return Err(PortfolioError::NoSingleThreadWorker);
         }
+        let exact = |worker: &Worker| worker.kind.exact().copied();
         if let Some(index) = workers
             .iter()
-            .position(|worker| worker.config.seed.is_some_and(|seed| seed.id().is_none()))
+            .position(|worker| exact(worker).is_some_and(|config| config.seed.is_some_and(|seed| seed.id().is_none())))
         {
             return Err(PortfolioError::UnnamedSeed { index });
         }
-        if let Some(index) = workers.iter().position(|worker| worker.config.strategy.is_parallel()) {
+        if let Some(index) = workers
+            .iter()
+            .position(|worker| exact(worker).is_some_and(|config| config.strategy.is_parallel()))
+        {
             return Err(PortfolioError::ParallelWorker { index });
         }
+        // Thread count t selects first the first worker whose smallest
+        // thread count is at most t, so a primal worker comes first exactly
+        // when every worker before it has a larger one, at t = its own.
+        for (index, worker) in workers.iter().enumerate() {
+            let is_first_at_own_threads = workers[..index].iter().all(|earlier| earlier.threads > worker.threads);
+            if exact(worker).is_none() && is_first_at_own_threads {
+                return Err(PortfolioError::FirstWorkerNotComplete {
+                    threads: worker.threads,
+                });
+            }
+        }
         Ok(Self { workers })
+    }
+
+    /// The workers of `pbqp.portfolio_primal`, a benchmark-only list, each
+    /// at one thread:
+    ///
+    /// 1. `pbqp.dfs_bab_wdeg_edac`, the default solver;
+    /// 2. `pbqp.lns`;
+    /// 3. `pbqp.ls_descent`;
+    /// 4. `pbqp.fusion`.
+    ///
+    /// The primal workers start from their own RN and adopt the shared
+    /// incumbent as they go.
+    pub fn primal() -> Self {
+        let workers = vec![
+            Worker::new(Config::DFS_BAB_WDEG_EDAC),
+            Worker::new(lns::Config::default()),
+            Worker::new(local_search::Config::default()),
+            Worker::new(fusion::Config::default()),
+        ];
+        Self::new(workers).expect("the primal portfolio is valid")
     }
 
     /// Returns the workers, in order.
@@ -192,6 +290,54 @@ impl Default for Portfolio {
     }
 }
 
+/// Runs `worker` as `WorkerId(index)` with the shared `incumbent` and
+/// `control`, on `scaled` if it is an exact worker under VAC. An exact worker
+/// that proves its result, or that is the last of `exact_left` to finish,
+/// stops the solve, which ends the primal workers.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is a separate input of the worker; a struct would only regroup them"
+)]
+fn run_one<C: ExactCost, O: SearchObserver<C>>(
+    instance: &Instance<C>,
+    scaled: Option<&Instance<C>>,
+    worker: &Worker,
+    stop: Stop,
+    inputs: &Inputs,
+    incumbent: &Incumbent<C, usize>,
+    control: &Control,
+    exact_left: &AtomicUsize,
+    index: usize,
+    observer: &mut O,
+) -> Solved<C> {
+    let id = WorkerId(index);
+    match worker.kind {
+        WorkerKind::Exact(config) => {
+            let solved = run_worker(
+                instance, scaled, config, stop, inputs, incumbent, control, id, observer, NoObserver,
+            );
+            let proves = matches!(solved.report.outcome, Outcome::Optimal { .. } | Outcome::Infeasible);
+            if exact_left.fetch_sub(1, Ordering::Relaxed) == 1 || proves {
+                control.stop();
+            }
+            solved
+        }
+        WorkerKind::LocalSearch(config) => {
+            primal::run(instance, id, inputs, incumbent, control, observer, |shared, offer| {
+                local_search::solve_shared(instance, config, shared, offer)
+            })
+        }
+        WorkerKind::Lns(config) => primal::run(instance, id, inputs, incumbent, control, observer, |shared, offer| {
+            lns::solve_shared(instance, config, shared, offer).report
+        }),
+        WorkerKind::Fusion(config) => {
+            primal::run(instance, id, inputs, incumbent, control, observer, |shared, offer| {
+                fusion::solve_shared(instance, config, shared, offer).report
+            })
+        }
+    }
+}
+
 /// Solves `instance` with `workers`, worker i as `WorkerId(i)`, under `stop`
 /// below the root, sharing one incumbent and the limits of `inputs`, and
 /// reports the progress of all to `observer` on the calling thread.
@@ -207,12 +353,17 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     observer: &mut O,
 ) -> Result<Solved<C>, SolveError> {
     let control = Control::new(inputs.limits);
-    validate(instance, inputs, workers.iter().map(|worker| worker.config.strategy))?;
+    let exact = workers.iter().filter_map(|worker| worker.kind.exact());
+    validate(instance, inputs, exact.map(|config| config.strategy))?;
     let scaled = workers
         .iter()
-        .map(|worker| scaled_instance(instance, worker.config))
+        .map(|worker| match worker.kind.exact() {
+            Some(&config) => scaled_instance(instance, config),
+            None => Ok(None),
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let incumbent = Incumbent::new();
+    let exact_left = AtomicUsize::new(workers.iter().filter(|worker| worker.kind.exact().is_some()).count());
     offer_warm_start(instance, inputs, &incumbent);
     let (first, others) = workers.split_first().expect("a solve has a worker");
     let (sender, receiver) = mpsc::channel();
@@ -223,20 +374,20 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
             .zip(&scaled[1..])
             .map(|((index, worker), scaled)| {
                 let mut remote = Remote { sender: sender.clone() };
-                let (incumbent, control) = (&incumbent, &control);
+                let (incumbent, control, exact_left) = (&incumbent, &control, &exact_left);
                 scope.spawn(move || {
                     let _guard = StopOnPanic(control);
-                    run_worker(
+                    run_one(
                         instance,
                         scaled.as_ref(),
-                        worker.config,
+                        worker,
                         stop,
                         inputs,
                         incumbent,
                         control,
-                        WorkerId(index),
+                        exact_left,
+                        index,
                         &mut remote,
-                        NoObserver,
                     )
                 })
             })
@@ -249,17 +400,17 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
         };
         let first = {
             let _guard = StopOnPanic(&control);
-            run_worker(
+            run_one(
                 instance,
                 scaled[0].as_ref(),
-                first.config,
+                first,
                 stop,
                 inputs,
                 &incumbent,
                 &control,
-                WorkerId(0),
+                &exact_left,
+                0,
                 &mut inline,
-                NoObserver,
             )
         };
         for message in &receiver {

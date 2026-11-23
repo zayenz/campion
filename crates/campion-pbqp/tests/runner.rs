@@ -185,9 +185,13 @@ fn exact_and_heuristic_runs_record_their_trace() {
         run(&ParallelExact::<i64>::phbfs_wdeg_edac(two), &path, limits).unwrap(),
         run(&Portfolio::<i64>::new(exact::Portfolio::default(), two), &path, limits).unwrap(),
         run(&Heuristic::<i64>::RN_LLVM, &path, limits).unwrap(),
+        run(&Portfolio::<i64>::primal(NonZeroUsize::new(4).unwrap()), &path, limits).unwrap(),
     ];
     for record in &records {
         assert_eq!(record.status, Status::Optimal, "{}", record.solver.id);
         assert_traced(record);
     }
+    let primal = &records[6].solver;
+    assert_eq!(primal.id, "pbqp.portfolio_primal");
+    assert_eq!(primal.configuration["workers"], exact::Portfolio::primal().to_string());
 }
