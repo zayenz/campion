@@ -20,7 +20,8 @@ use campion_network::hits::{self, HitsOptions};
 use campion_network::katz::{self, KatzOptions};
 use campion_network::pagerank::{self, Dangling, PageRankOptions};
 use campion_network::runner::{
-    BruteForce, HitsIteration, Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration, TakesKosters,
+    BruteForce, ClosenessCertificate, ClosenessSearch, HitsIteration, Ifub, KatzIteration, LinkFile, PowerIteration,
+    ShiftedPowerIteration, TakesKosters,
 };
 use campion_runner::{Adapter, CostValue, RunError, read, run};
 
@@ -114,6 +115,78 @@ fn a_graph_without_eccentricities_or_a_diameter_fails_takes_kosters() {
         assert!(error.to_string().contains(message), "{error}");
     }
     let error = refusal(&TakesKosters { weighted: true }, "zero-weight.dimacs");
+    assert!(
+        error.to_string().contains("edge 1 has a weight that is not positive"),
+        "{error}"
+    );
+}
+
+#[test]
+fn closeness_search_records_the_distance_total_and_every_score() {
+    let weighted = ClosenessSearch {
+        weighted: true,
+        harmonic: false,
+    };
+    // Node 0 is 3, 7 and 9 from the others, so its closeness is 3 · 3 / (19 · 3).
+    let exact = ["3/19", "3/13", "3/13", "3/17"].map(str::to_owned).to_vec();
+    let scores = [19.0, 13.0, 13.0, 17.0].map(|sum| 3.0 / sum).to_vec();
+    assert_eq!(
+        solved(&weighted, "multigraph-path.dimacs"),
+        (
+            CostValue::Integer(62),
+            ClosenessCertificate::Closeness { scores, exact }
+        )
+    );
+    assert_eq!(weighted.solver().id, "network.closeness");
+    assert_eq!(weighted.solver().configuration["weighted"], "true");
+    assert_eq!(weighted.solver().configuration["harmonic"], "false");
+
+    // Every node is 1 from the one node that reaches it, out of three others.
+    let harmonic = ClosenessSearch {
+        weighted: false,
+        harmonic: true,
+    };
+    assert_eq!(
+        solved(&harmonic, "disconnected.txt"),
+        (
+            CostValue::Integer(4),
+            ClosenessCertificate::Harmonic { scores: vec![1.0; 4] }
+        )
+    );
+    assert_eq!(
+        solved(&ClosenessSearch::default(), "disconnected.txt").1,
+        ClosenessCertificate::Closeness {
+            scores: vec![1.0 / 3.0; 4],
+            exact: vec!["1/3".to_owned(); 4],
+        }
+    );
+    // Node 0 is reached from nodes 1, 2 and 3 at distances 3, 2 and 1.
+    let (cost, certificate) = solved(&harmonic, "chorded-cycle.dimacs");
+    assert_eq!(cost, CostValue::Integer(21));
+    let ClosenessCertificate::Harmonic { scores } = certificate else {
+        panic!("the harmonic variant records harmonic scores");
+    };
+    assert_eq!(scores[0], 1.0 / 3.0 + 1.0 / 2.0 + 1.0);
+}
+
+#[test]
+fn closeness_search_accepts_an_empty_graph_and_refuses_a_zero_weight() {
+    assert_eq!(
+        solved(&ClosenessSearch::default(), "empty.dimacs"),
+        (
+            CostValue::Integer(0),
+            ClosenessCertificate::Closeness {
+                scores: Vec::new(),
+                exact: Vec::new(),
+            }
+        )
+    );
+    let weighted = ClosenessSearch {
+        weighted: true,
+        harmonic: true,
+    };
+    let error = refusal(&weighted, "zero-weight.dimacs");
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(
         error.to_string().contains("edge 1 has a weight that is not positive"),
         "{error}"

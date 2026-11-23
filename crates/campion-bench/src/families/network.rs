@@ -8,12 +8,15 @@ use std::process;
 
 use campion_graph::NodeId;
 use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
+use campion_network::closeness;
 use campion_network::diameter;
 use campion_network::eccentricity;
 use campion_network::hits::{self, Hits};
 use campion_network::katz::{self, Katz, KatzOptions};
 use campion_network::pagerank::{self, PageRank, PageRankOptions};
-use campion_network::runner::{HitsIteration, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration};
+use campion_network::runner::{
+    ClosenessCertificate, HitsIteration, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration,
+};
 use campion_runner::{Adapter, CostValue, read, run};
 
 use crate::cache::Cache;
@@ -105,6 +108,57 @@ fn the_eccentricity_manifest_holds_checked_results() {
         }
     }
     assert_eq!(oracle_checks, 4);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn the_closeness_manifest_holds_checked_results() {
+    let name = "network-closeness";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+    let manifest = Manifest::load(&path).unwrap();
+    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+    let cache = Cache::new(directory.clone());
+    let (mut oracle_checks, mut harmonic_oracle_checks) = (0, 0);
+
+    for entry in &manifest.instances {
+        let adapter = crate::closeness_adapter(&entry.options).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let file = cache.instance(entry).unwrap();
+        let record = run(&adapter, &file, manifest.limits()).unwrap();
+        let known = entry.known.as_ref().unwrap();
+        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+        let solution = record.solution.unwrap();
+        let graph = read(&adapter, &file).unwrap();
+        let instance = graph.instance().unwrap();
+        let found = closeness::solve(&instance);
+        let total = i64::try_from(found.distance_total()).unwrap();
+        assert_eq!(solution.cost, CostValue::Integer(total), "{}", entry.name);
+        match &solution.certificate {
+            ClosenessCertificate::Closeness { exact, .. } => {
+                let expected: Vec<String> = found.as_slice().iter().map(ToString::to_string).collect();
+                assert_eq!(exact, &expected, "{}", entry.name);
+            }
+            ClosenessCertificate::Harmonic { scores } => assert_eq!(scores, found.harmonic(), "{}", entry.name),
+        }
+
+        if instance.node_count() <= 40 {
+            let matrix = DistanceMatrix::of(&instance);
+            assert_eq!(found.as_slice(), matrix.closeness(), "{}", entry.name);
+            oracle_checks += 1;
+            // Large weights can give the exact sums denominators beyond i128.
+            if let Some(harmonic) = matrix.harmonic_closeness() {
+                // The module's rounding bound, n · 2⁻⁵², and the oracle's conversion.
+                let tolerance = f64::from(instance.node_count() + 2) * f64::EPSILON;
+                for (&score, exact) in found.harmonic().iter().zip(harmonic) {
+                    let expected = exact.to_f64();
+                    assert!((score - expected).abs() <= tolerance * expected, "{}", entry.name);
+                }
+                harmonic_oracle_checks += 1;
+            }
+        }
+    }
+    assert_eq!((oracle_checks, harmonic_oracle_checks), (8, 6));
     fs::remove_dir_all(directory).unwrap();
 }
 

@@ -3,7 +3,7 @@
 //! [`DistanceMatrix::of`] finds every distance at once, by the Floyd-Warshall algorithm:
 //!
 //! ```
-//! use campion_graph::{Graph, NodeId};
+//! use campion_graph::{Graph, NodeId, Ratio};
 //! use campion_network::brute_force::DistanceMatrix;
 //! use campion_network::distance::Instance;
 //!
@@ -13,6 +13,8 @@
 //! assert_eq!(matrix.distance(NodeId::new(0), NodeId::new(3)), Some(2));
 //! assert_eq!(matrix.diameter(), Ok(2));
 //! assert_eq!(matrix.eccentricities(), Ok(vec![2, 2, 1, 2]));
+//! assert_eq!(matrix.closeness()[2], Ratio::from_integer(1));
+//! assert_eq!(matrix.harmonic_closeness().unwrap()[0], Ratio::new(5, 2).unwrap());
 //!
 //! // With weights, the way round the triangle is shorter than its heavy edge 1-2.
 //! let weights = [1, 5, 1, 2, 1];
@@ -115,7 +117,7 @@
 //! does. [`hits`] calls two eigenvalues equal within 1e-9 times the largest, as the solve
 //! does, and takes O(n³) time per sweep and O(n²) space.
 
-use campion_graph::{NodeId, components};
+use campion_graph::{NodeId, Ratio, components};
 
 use crate::diameter::DiameterError;
 use crate::distance::Instance;
@@ -231,6 +233,47 @@ impl DistanceMatrix {
                 .try_fold(0, |largest, &distance| Ok(largest.max(distance.ok_or(unreachable)?)))
         })
         .collect()
+    }
+
+    /// Returns each node's closeness, indexed by node id, from the distances to it, as
+    /// [`closeness::solve`](crate::closeness::solve) defines it.
+    pub fn closeness(&self) -> Vec<Ratio> {
+        let nodes = i128::from(self.nodes);
+        self.distances_to_each_node()
+            .map(|distances| {
+                let reachers = distances.len() as i128;
+                let sum: u64 = distances.iter().sum();
+                Ratio::new(reachers * reachers, i128::from(sum) * (nodes - 1)).unwrap_or(Ratio::from_integer(0))
+            })
+            .collect()
+    }
+
+    /// Returns each node's harmonic closeness, indexed by node id, as an exact sum of
+    /// 1 / d over the distances to it, as [`closeness::solve`](crate::closeness::solve)
+    /// defines it, or `None` if some sum does not fit an `i128` [`Ratio`], as distances
+    /// with many distinct prime factors can cause.
+    pub fn harmonic_closeness(&self) -> Option<Vec<Ratio>> {
+        self.distances_to_each_node()
+            .map(|distances| {
+                (distances.iter()).try_fold(Ratio::from_integer(0), |sum, &distance| {
+                    let distance = i128::from(distance);
+                    let numerator = sum.numerator().checked_mul(distance)?.checked_add(sum.denominator())?;
+                    Ratio::new(numerator, sum.denominator().checked_mul(distance)?)
+                })
+            })
+            .collect()
+    }
+
+    /// Returns, for each node in id order, the distances to it from the other nodes that
+    /// reach it, in ascending order of those nodes.
+    fn distances_to_each_node(&self) -> impl Iterator<Item = Vec<u64>> + '_ {
+        let nodes = || (0..self.nodes).map(NodeId::new);
+        nodes().map(move |to| {
+            nodes()
+                .filter(|&from| from != to)
+                .filter_map(|from| self.distance(from, to))
+                .collect()
+        })
     }
 }
 

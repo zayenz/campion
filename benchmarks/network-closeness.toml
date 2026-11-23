@@ -1,0 +1,207 @@
+# Generated graphs and digraphs, connected or not, for every node's closeness and harmonic
+# closeness by a search from every node.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# An entry with `weighted = true` in its options sums weights, with the lightest of
+# parallel edges, and the others count the edges of the simple graph. An entry with
+# `harmonic = true` records the harmonic closeness, and the others the closeness. The
+# `p sp` files are digraphs, whose closeness takes incoming distances. The recorded cost
+# is the sum of every finite distance from one node to another, over ordered pairs, which
+# both variants share; the certificate is each node's score.
+#
+# The dense graph of 16 nodes and the graph of 1,000 nodes and 8,000 edges are the
+# eccentricity manifest's files, with and without weights from 1 to 100. Each grid digraph
+# is grid_digraph, a grid whose edges run both ways as two arcs, each with its own weight
+# from 1 to 1000; they are the weighted diameter manifest's files. The directed graph of 40
+# nodes and 80 arcs, the PageRank manifest's file, is not strongly connected, and the graph
+# of 200 nodes and 150 edges, with weights from 1 to 20, is not connected, so both have
+# nodes that others do not reach.
+#
+# The optima are the distance totals of campion_network::closeness, and the manifest test
+# compares every entry's certificate with it, and every closeness and harmonic closeness
+# of the entries of at most 40 nodes with the Floyd-Warshall oracle,
+# campion_network::brute_force, the closeness exactly and the harmonic closeness within
+# its rounding bound. `just crosscheck` compares every score with NetworkX's
+# `closeness_centrality` or `harmonic_centrality`, and every distance total with the sum
+# of NetworkX's shortest path lengths.
+#
+# Each sha256 pins gnm, grid_digraph, directed_gnm, fill_weights and the output of the
+# `p edge` and `p sp` writers. A change to any of them must update this file in the same
+# commit, and earlier results are then not comparable.
+#
+# The recorded run belongs to the task that promotes the network measures.
+
+solver = "network.closeness"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "356" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "356" }
+options = { harmonic = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-16-1-weighted.dimacs"
+sha256 = "39f8a0b022234b87ebf3465bdff0b12ee89e3be909ef8d163e5fd7637d27f8af"
+known = { optimum = "10712" }
+options = { weighted = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 1
+max_weight = 100
+
+[[instance]]
+name = "gnm-16-1-weighted.dimacs"
+sha256 = "39f8a0b022234b87ebf3465bdff0b12ee89e3be909ef8d163e5fd7637d27f8af"
+known = { optimum = "10712" }
+options = { weighted = true, harmonic = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 1
+max_weight = 100
+
+[[instance]]
+name = "grid-digraph-4x4-1.dimacs"
+sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
+known = { optimum = "262229" }
+options = { weighted = true }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 4
+columns = 4
+min_weight = 1
+max_weight = 1000
+
+[[instance]]
+name = "grid-digraph-4x4-1.dimacs"
+sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
+known = { optimum = "262229" }
+options = { weighted = true, harmonic = true }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 4
+columns = 4
+min_weight = 1
+max_weight = 1000
+
+[[instance]]
+name = "directed-gnm-40-1.dimacs"
+sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
+known = { optimum = "2962" }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 40
+edges = 80
+
+[[instance]]
+name = "directed-gnm-40-1.dimacs"
+sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
+known = { optimum = "2962" }
+options = { harmonic = true }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 40
+edges = 80
+
+[[instance]]
+name = "gnm-200-1-weighted.dimacs"
+sha256 = "f8a1bde9c71df8da944f0cae775a2521d4a31ebd6bdfb19ce4ac08b9ca230916"
+known = { optimum = "1406954" }
+options = { weighted = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 200
+edges = 150
+min_weight = 1
+max_weight = 20
+
+[[instance]]
+name = "gnm-200-1-weighted.dimacs"
+sha256 = "f8a1bde9c71df8da944f0cae775a2521d4a31ebd6bdfb19ce4ac08b9ca230916"
+known = { optimum = "1406954" }
+options = { weighted = true, harmonic = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 200
+edges = 150
+min_weight = 1
+max_weight = 20
+
+[[instance]]
+name = "gnm-1000-1.dimacs"
+sha256 = "f02e65fc0f648a6133c8e00a10bbae3b11399678264c66d7542f52ea8909cff5"
+known = { optimum = "2772296" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 8000
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-1000-1-weighted.dimacs"
+sha256 = "53a2810f897480d668197b3960ece9b54c3f06a55c36092eb871e9e33b323b48"
+known = { optimum = "50497142" }
+options = { weighted = true, harmonic = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 8000
+min_weight = 1
+max_weight = 100
+
+[[instance]]
+name = "grid-digraph-30x30-1.dimacs"
+sha256 = "7f01a7e7f7a58abede59b8295a33c13183aeb26f8d7958feb9687dc01819ff59"
+known = { optimum = "4583660600" }
+options = { weighted = true }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 30
+columns = 30
+min_weight = 1
+max_weight = 1000

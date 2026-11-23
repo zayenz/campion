@@ -402,6 +402,13 @@ maturity = "experimental"
 source = "Takes and Kosters, Computing the eccentricity distribution of large graphs, Algorithms 6(1), 2013, in the form of NetworkX's extrema_bounding, with Dijkstra for weights and a search from every node of a digraph"
 
 [[algorithm]]
+id = "network.closeness"
+family = "network"
+module = "campion_network::closeness"
+maturity = "experimental"
+source = "Wasserman and Faust, Social Network Analysis, Cambridge University Press, 1994, for closeness corrected for unreachable nodes, and Marchiori and Latora, Harmony in the small-world, Physica A 285, 2000, for harmonic closeness, as NetworkX's closeness_centrality and harmonic_centrality define them, by a breadth-first search or Dijkstra from every node"
+
+[[algorithm]]
 id = "network.pagerank"
 family = "network"
 module = "campion_network::pagerank"

@@ -28,6 +28,10 @@
 //! [`Eccentricities`](eccentricity::Eccentricities) give the radius, the centre and the
 //! periphery.
 //!
+//! [`closeness::solve`] finds every node's closeness, an exact rational with the
+//! Wasserman-Faust correction for nodes that do not reach it, and its harmonic closeness,
+//! by a search from every node, with the same distances taken to each node.
+//!
 //! [`pagerank::solve`] finds PageRank and personalised PageRank scores by power
 //! iteration, with a residual that [`pagerank::check`] recomputes. It counts every link,
 //! self-loops and parallel edges included, as NetworkX's `pagerank` does on a multigraph.
@@ -50,6 +54,8 @@
 //!   workspace and the checker.
 //! - [`eccentricity`] holds Takes-Kosters bounding, the search from every node of a
 //!   digraph and the reusable workspace.
+//! - [`closeness`] holds the search from every node for both closeness measures and its
+//!   reusable workspace.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
 //! - [`eigenvector`] holds power iteration on A + I and its reusable workspace.
 //! - [`katz`] holds fixed-point iteration, its reusable workspace and the checker.
@@ -60,6 +66,7 @@
 //! of `campion-graph`.
 
 pub mod brute_force;
+pub mod closeness;
 pub mod diameter;
 pub mod distance;
 pub mod eccentricity;

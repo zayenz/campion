@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 25
-- Ready: 2
+- Ready: 1
 - Blocked: 8
-- Done: 15
+- Done: 16
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@
 | [network-004](tasks/004-add-k-truss-decomposition.md) | Add k-truss decomposition | done | network-001 |
 | [network-005](tasks/005-add-campion-network-with-the-ifub-diameter.md) | Add campion-network with the iFUB diameter | done | network-001, network-003 |
 | [network-006](tasks/006-add-eccentricities-radius-centre-and-periphery.md) | Add eccentricities, radius, centre and periphery | done | network-005, network-022 |
-| [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | ready | network-005, network-022 |
+| [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | done | network-005, network-022 |
 | [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | ready | network-005, network-022 |
 | [network-009](tasks/009-evaluate-modularity-and-compare-partitions.md) | Evaluate modularity and compare partitions | blocked | network-005, clustering-021 (clustering: open) |
 | [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | blocked | network-009 |

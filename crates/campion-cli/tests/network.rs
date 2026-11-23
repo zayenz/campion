@@ -1,5 +1,5 @@
-//! Runs `campion network diameter`, `campion network eccentricity`, `campion network pagerank`,
-//! `campion network eigenvector`, `campion network katz` and `campion network hits` on
+//! Runs `campion network diameter`, `campion network eccentricity`,
+//! `campion network closeness`, `campion network pagerank`, `campion network eigenvector`, `campion network katz` and `campion network hits` on
 //! instance files.
 
 use std::path::{Path, PathBuf};
@@ -141,6 +141,50 @@ fn a_graph_without_eccentricities_is_an_error() {
     assert_fails_with(&eccentricity("disconnected.txt", &[]), "not connected");
     assert_fails_with(&eccentricity("empty.dimacs", &[]), "no node");
     assert_fails_with(&eccentricity("linked-pages.dimacs", &[]), "not strongly connected");
+}
+
+fn closeness(name: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["network", "closeness"])
+        .arg(network_fixture(name))
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_closeness_of_an_edge_list_is_exact() {
+    let output = closeness("disconnected.txt", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let scores = vec![(1.0_f64 / 3.0).to_string(); 4].join(" ");
+    assert_eq!(
+        text(&output.stdout),
+        format!("status: Optimal\ncost: 4\nscores: {scores}\nexact: 1/3 1/3 1/3 1/3\n")
+    );
+}
+
+#[test]
+fn the_harmonic_and_weighted_options_choose_the_variant_and_the_distances() {
+    let output = closeness("multigraph-path.dimacs", &["--weighted", "--harmonic"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(text(&output.stdout).starts_with("status: Optimal\ncost: 62\nscores: "));
+
+    let output = closeness("multigraph-path.dimacs", &["--weighted", "--harmonic", "--json"]);
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "network.closeness");
+    assert_eq!(record["solver"]["configuration"]["weighted"], "true");
+    assert_eq!(record["solver"]["configuration"]["harmonic"], "true");
+    assert_eq!(record["solution"]["certificate"]["variant"], "harmonic");
+    // Node 1 is 3, 4 and 6 from the others, along the lightest parallel edge.
+    let score = record["solution"]["certificate"]["scores"][1].as_f64().unwrap();
+    assert!((score - (1.0 / 3.0 + 1.0 / 4.0 + 1.0 / 6.0)).abs() < 1e-15, "{score}");
+}
+
+#[test]
+fn closeness_refuses_a_weight_that_is_not_positive_and_finite() {
+    let output = closeness("infinite-weight.dimacs", &["--weighted"]);
+    assert_fails_with(&output, "edge 1 has an infinite weight");
 }
 
 fn pagerank(name: &str, options: &[&str]) -> Output {

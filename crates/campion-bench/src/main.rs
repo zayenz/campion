@@ -43,7 +43,7 @@ use campion_machine_scheduling::runner::{
     Smith, Spt, WeightedIntervals,
 };
 use campion_network::runner::{
-    HitsIteration, Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration, TakesKosters,
+    ClosenessSearch, HitsIteration, Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
@@ -225,6 +225,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
         "network.diameter" => run_entries(diameter_adapter, &manifest, &cache, out),
         "network.eccentricity" => run_entries(eccentricity_adapter, &manifest, &cache, out),
+        "network.closeness" => run_entries(closeness_adapter, &manifest, &cache, out),
         "network.pagerank" => run_fixed(PowerIteration::default(), &manifest, &cache, out),
         "network.eigenvector" => run_fixed(ShiftedPowerIteration, &manifest, &cache, out),
         "network.katz" => run_fixed(KatzIteration::default(), &manifest, &cache, out),
@@ -361,6 +362,24 @@ fn diameter_adapter(options: &Options) -> Result<Ifub, String> {
 /// [`distance_weighted`] reads them.
 fn eccentricity_adapter(options: &Options) -> Result<TakesKosters, String> {
     distance_weighted(options).map(|weighted| TakesKosters { weighted })
+}
+
+/// Builds the `network.closeness` adapter of an entry from its options: an optional
+/// `weighted`, as for the other distance solvers, and an optional `harmonic`, which
+/// records the harmonic closeness, both by default false.
+fn closeness_adapter(options: &Options) -> Result<ClosenessSearch, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ClosenessOptions {
+        weighted: Option<bool>,
+        harmonic: Option<bool>,
+    }
+
+    let parsed: ClosenessOptions = options.parse()?;
+    Ok(ClosenessSearch {
+        weighted: parsed.weighted.unwrap_or_default(),
+        harmonic: parsed.harmonic.unwrap_or_default(),
+    })
 }
 
 /// Returns whether a distance solver's entry reads each edge's weight as its length: its

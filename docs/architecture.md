@@ -236,6 +236,7 @@ workspace returns its answer with no witness.
 | `EigenvectorWorkspace` | `campion-network` | Not applicable | Gap: residual reported, no check |
 | `DiameterWorkspace` | `campion-network` | Not applicable | Bound log, or a search from every node of a digraph (`diameter::check`) |
 | `EccentricityWorkspace` | `campion-network` | Not applicable | Gap: no check |
+| `ClosenessWorkspace` | `campion-network` | Not applicable | Gap: no check |
 | `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`hits::check`) |
 
 ## Runner and command line

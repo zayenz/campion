@@ -13,8 +13,8 @@
 //!
 //! # Distances
 //!
-//! [`Ifub`], [`TakesKosters`] and [`BruteForce`] read a [`DistanceFile`]: a DIMACS `p sp` file as a
-//! digraph, and the undirected graph layouts of [`formats::read_graph`] as a graph, where
+//! [`Ifub`], [`TakesKosters`], [`ClosenessSearch`] and [`BruteForce`] read a
+//! [`DistanceFile`]: a DIMACS `p sp` file as a digraph, and the undirected graph layouts of [`formats::read_graph`] as a graph, where
 //! a `p` line or a Matrix Market banner decides the layout, and otherwise the extension
 //! does. Without `weighted` they ignore any weights, and count the edges of the simple
 //! graph, as [`diameter`] does. With `weighted` they read them, a graph's through
@@ -34,10 +34,20 @@
 //! the centre and the periphery follow from the certificate, and stay in the library's
 //! [`Eccentricities`](crate::eccentricity::Eccentricities).
 //!
+//! [`ClosenessSearch`] finds every node's closeness and harmonic closeness by
+//! [`closeness::solve`], and records one of them, as its `harmonic` setting chooses. Its
+//! certificate, a [`ClosenessCertificate`], holds each node's score, counted from zero,
+//! and for closeness each node's exact rational too. Its cost is the sum of every finite
+//! distance from one node to another, over ordered pairs, narrowed to `i64` by a checked
+//! conversion; the exact total stays in the library's
+//! [`Closeness`](crate::closeness::Closeness). Any graph is accepted, connected or not,
+//! and an empty graph gives no scores and a cost of 0.
+//!
 //! Each adapter's `weighted` setting is in the record's solver configuration. An empty
-//! graph, a disconnected graph, a digraph that is not strongly connected, a refused
-//! weight and a diameter that does not fit a finite `i64` are errors, which the runner
-//! reports as failed solves. These algorithms run to completion, so they ignore
+//! graph, a disconnected graph and a digraph that is not strongly connected are errors
+//! for the diameter and the eccentricities, and a refused weight and a cost that does
+//! not fit a finite `i64` for every distance adapter, which the runner reports as failed
+//! solves. These algorithms run to completion, so they ignore
 //! [`Limits`], and their outcome is optimal. None counts search nodes, so
 //! `statistics.nodes` is zero.
 //!
@@ -105,6 +115,7 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::brute_force::DistanceMatrix;
+use crate::closeness;
 use crate::diameter;
 use crate::distance::{Instance, WeightError};
 use crate::eccentricity;
@@ -118,6 +129,7 @@ use crate::pagerank::{self, Dangling, Links, PageRankOptions};
 pub const SOLVER_IDS: &[&str] = &[
     "network.diameter",
     "network.eccentricity",
+    "network.closeness",
     "network.brute_force",
     "network.pagerank",
     "network.eigenvector",
@@ -125,8 +137,8 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.hits",
 ];
 
-/// A graph file as [`Ifub`], [`TakesKosters`] and [`BruteForce`] read it, with its weights when they were
-/// asked for.
+/// A graph file as [`Ifub`], [`TakesKosters`], [`ClosenessSearch`] and [`BruteForce`]
+/// read it, with its weights when they were asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DistanceFile {
     /// A DIMACS `p sp` file's digraph, or another file's graph.
@@ -246,6 +258,76 @@ impl Adapter for TakesKosters {
         let found = eccentricity::solve(&file.instance()?)?;
         let diameter = finite_cost(found.diameter()?, "diameter")?;
         Ok(optimal_report(found.as_slice().to_vec(), diameter, start.elapsed()))
+    }
+}
+
+/// Runs [`closeness::solve`], a search from every node, on a [`DistanceFile`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ClosenessSearch {
+    /// Whether to read and use each edge's weight. The default is no weights.
+    pub weighted: bool,
+    /// Whether to record the harmonic closeness rather than the closeness. The default is
+    /// the closeness.
+    pub harmonic: bool,
+}
+
+/// The certificate of [`ClosenessSearch`] in a run record, tagged by its `variant`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "variant", rename_all = "snake_case")]
+pub enum ClosenessCertificate {
+    /// The closeness with the Wasserman-Faust correction.
+    Closeness {
+        /// Each node's closeness as the nearest `f64` to each part, divided.
+        scores: Vec<f64>,
+        /// Each node's exact closeness, written `n/d`, or `n` when it is an integer.
+        exact: Vec<String>,
+    },
+    /// The harmonic closeness.
+    Harmonic {
+        /// Each node's harmonic closeness.
+        scores: Vec<f64>,
+    },
+}
+
+impl Adapter for ClosenessSearch {
+    type Instance = DistanceFile;
+    type Cost = i64;
+    type Assignment = ClosenessCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        let mut info = distance_solver_info("network.closeness", self.weighted);
+        (info.configuration).insert("harmonic".to_owned(), self.harmonic.to_string());
+        info
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<DistanceFile, FamilyError> {
+        DistanceFile::read(format, bytes, self.weighted)
+    }
+
+    fn digits(&self, _file: &DistanceFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &DistanceFile, _limits: Limits) -> Result<Report<i64, ClosenessCertificate>, FamilyError> {
+        let start = Instant::now();
+        let found = closeness::solve(&file.instance()?);
+        let cost = finite_cost(found.distance_total(), "distance total")?;
+        let certificate = if self.harmonic {
+            ClosenessCertificate::Harmonic {
+                scores: found.harmonic().to_vec(),
+            }
+        } else {
+            ClosenessCertificate::Closeness {
+                scores: found.as_slice().iter().map(|value| value.to_f64()).collect(),
+                exact: found.as_slice().iter().map(ToString::to_string).collect(),
+            }
+        };
+        Ok(optimal_report(certificate, cost, start.elapsed()))
     }
 }
 
@@ -644,7 +726,8 @@ fn solver_info(id: &str) -> SolverInfo {
 
 /// Narrows `value`, the recorded summary named `what`, to a finite `i64` cost, or returns
 /// an error if it does not fit.
-fn finite_cost(value: u64, what: &str) -> Result<i64, FamilyError> {
+fn finite_cost(value: impl Into<u128>, what: &str) -> Result<i64, FamilyError> {
+    let value = value.into();
     i64::try_from(value)
         .ok()
         .filter(|cost| !cost.is_infinite())

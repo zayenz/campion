@@ -6,8 +6,8 @@ use std::process::ExitCode;
 use campion_graph::NodeId;
 use campion_network::pagerank::Dangling;
 use campion_network::runner::{
-    EigenvectorCertificate, HitsCertificate, HitsIteration, Ifub, KatzCertificate, KatzIteration, PageRankCertificate,
-    PowerIteration, ShiftedPowerIteration, TakesKosters,
+    ClosenessCertificate, ClosenessSearch, EigenvectorCertificate, HitsCertificate, HitsIteration, Ifub,
+    KatzCertificate, KatzIteration, PageRankCertificate, PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -28,6 +28,13 @@ pub(crate) enum Command {
     /// eccentricity. Distances are counted as for `campion network diameter`
     #[command(after_help = EXIT_CODES)]
     Eccentricity(DistanceArgs),
+    /// Find each node's closeness, from the distances to it, with the Wasserman-Faust
+    /// correction for the nodes that do not reach it, as an exact rational and an f64, or
+    /// with `--harmonic` the sum of 1/d over those distances, by a search from every node.
+    /// A digraph takes incoming distances. The cost is the sum of every finite distance
+    /// from one node to another. Distances are counted as for `campion network diameter`
+    #[command(after_help = EXIT_CODES)]
+    Closeness(ClosenessArgs),
     /// Find each node's PageRank score by power iteration, with the residual that bounds
     /// the scores' error. The cost is the iteration count, and the status is feasible if
     /// the iteration limit stopped the scores before they converged. Every link counts,
@@ -74,6 +81,14 @@ pub(crate) fn run(command: Command) -> ExitCode {
             &args.instance,
             args.json,
         ),
+        Command::Closeness(args) => solve(
+            &ClosenessSearch {
+                weighted: args.distance.weighted,
+                harmonic: args.harmonic,
+            },
+            &args.distance.instance,
+            args.distance.json,
+        ),
         Command::Pagerank(args) => {
             let adapter = PowerIteration {
                 alpha: args.alpha,
@@ -115,6 +130,16 @@ pub(crate) struct DistanceArgs {
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct ClosenessArgs {
+    #[command(flatten)]
+    distance: DistanceArgs,
+
+    /// Find the harmonic closeness rather than the closeness
+    #[arg(long)]
+    harmonic: bool,
 }
 
 #[derive(Args)]
@@ -181,6 +206,16 @@ pub(crate) struct LinkFileArgs {
 enum DanglingPolicy {
     Personalisation,
     Uniform,
+}
+
+/// The scores on one `scores` line, and for closeness the exact values on an `exact` line.
+impl Certificate for ClosenessCertificate {
+    fn summary(&self) -> String {
+        match self {
+            Self::Closeness { scores, exact } => format!("scores: {}\nexact: {}", spaced(scores), spaced(exact)),
+            Self::Harmonic { scores } => format!("scores: {}", spaced(scores)),
+        }
+    }
 }
 
 /// The scores on one `scores` line, then the residual and the error bound it gives.

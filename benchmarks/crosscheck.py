@@ -39,6 +39,14 @@ the manifest entry's options set `weighted`, and compares every node's eccentric
 NetworkX's `eccentricity` on the same graph or digraph as for `network.diameter`, which
 takes out-distances on a digraph.
 
+For `network.closeness` it runs `campion network closeness`, with `--weighted` and
+`--harmonic` where the manifest entry's options set `weighted` and `harmonic`, and compares
+every node's score with NetworkX's `closeness_centrality`, with its default Wasserman-Faust
+correction, or `harmonic_centrality`, on the same graph or digraph as for
+`network.diameter`; both take incoming distances on a digraph, as Campion does. The scores
+agree within a relative 1e-9, as `agree` compares floats. It compares the distance total,
+the recorded cost, exactly with the sum of NetworkX's shortest path lengths.
+
 For `network.pagerank` it runs `campion network pagerank` with its defaults, with
 `--dangling uniform`, with `--alpha 0.5` and with `--personalise 1`, and compares each
 score vector with NetworkX's `pagerank` on the multigraph, read with Iris, in which every
@@ -563,6 +571,24 @@ def eccentricities(path: Path, weighted: bool) -> list[int]:
     graph = distance_graph(path, weighted)
     by_node = nx.eccentricity(graph, weight="weight" if weighted else None)
     return [by_node[node] for node in sorted(graph)]
+
+
+def closeness_checks(binary: str, path: Path, options: dict[str, Any]) -> Iterator[tuple[str, Any, Any]]:
+    """Yields Campion's scores beside NetworkX's closeness, or harmonic closeness if the
+    entry's options set `harmonic`, in node order, and the distance total beside the sum of
+    NetworkX's shortest path lengths, on the graph that `distance_graph` reads."""
+    weighted, harmonic = options.get("weighted", False), options.get("harmonic", False)
+    flags = [*(["--weighted"] if weighted else []), *(["--harmonic"] if harmonic else [])]
+    record = campion(binary, "closeness", path, *flags, family="network")
+    graph = distance_graph(path, weighted)
+    weight = "weight" if weighted else None
+    measure = nx.harmonic_centrality if harmonic else nx.closeness_centrality
+    by_node = measure(graph, distance=weight)
+    prefix = "weighted " if weighted else ""
+    what = "harmonic closeness" if harmonic else "closeness"
+    yield prefix + what, certificate(record)["scores"], [float(by_node[node]) for node in sorted(graph)]
+    rows = nx.all_pairs_dijkstra_path_length(graph, weight=weight)
+    yield prefix + "distance total", cost(record), sum(sum(row.values()) for _, row in rows)
 
 
 def distance_graph(path: Path, weighted: bool) -> Any:
@@ -1124,6 +1150,8 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             what = "weighted eccentricities" if weighted else "eccentricities"
             record = campion(binary, "eccentricity", path, *flags, family="network")
             yield what, certificate(record), eccentricities(path, weighted)
+        case "network.closeness":
+            yield from closeness_checks(binary, path, options)
         case "network.pagerank":
             yield from pagerank_checks(binary, path)
         case "network.eigenvector":

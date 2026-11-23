@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-007"
 key = "closeness"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,15 +21,26 @@ Read "Exactness", "Graph semantics" and "Recorded cost" in the [brief](../brief.
 
 ## Done when
 
-- [ ] Closeness agrees exactly with the oracle, and harmonic closeness within a stated rounding bound of an exact rational oracle, on small generated graphs and digraphs, unweighted and weighted, including self-loops, parallel edges and disconnected graphs.
-- [ ] A zero, negative or infinite weight gives the typed error, and an empty graph gives empty results.
-- [ ] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion network closeness` works on a file, with `--weighted` and `--harmonic`. An adapter, `benchmarks/network-closeness.toml` and `docs/algorithms/network-closeness.md` exist.
-- [ ] `just crosscheck` compares both variants with NetworkX's `closeness_centrality` and `harmonic_centrality` within a stated tolerance, with no mismatch.
+- [x] Closeness agrees exactly with the oracle, and harmonic closeness within a stated rounding bound of an exact rational oracle, on small generated graphs and digraphs, unweighted and weighted, including self-loops, parallel edges and disconnected graphs.
+- [x] A zero, negative or infinite weight gives the typed error, and an empty graph gives empty results.
+- [x] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion network closeness` works on a file, with `--weighted` and `--harmonic`. An adapter, `benchmarks/network-closeness.toml` and `docs/algorithms/network-closeness.md` exist.
+- [x] `just crosscheck` compares both variants with NetworkX's `closeness_centrality` and `harmonic_centrality` within a stated tolerance, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/network-closeness.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-network`.
 - Run `just crosscheck`.
+
+## Result
+
+Added closeness (exact Ratio, Wasserman-Faust correction) and harmonic closeness (f64 with stated rounding bound) to campion-network, with brute-force oracles, property and allocation tests, the ClosenessSearch runner adapter, the campion network closeness CLI command, a bench arm and manifest, a NetworkX crosscheck arm, an algorithm page and an experimental algorithms.toml entry.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, all workspace tests, rustdoc -D warnings)
+- just bench benchmarks/network-closeness.toml passed: all 13 entries matched their known optimum
+- just crosscheck passed with 0 mismatches, including both network-closeness variants
+- git diff --check clean
