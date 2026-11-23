@@ -27,3 +27,6 @@ gecode-iris = { version = "0.1.0", optional = true }
 campion-stable-matching = { path = ".", features = ["generators", "runner"] }
 campion-testkit = { path = "../campion-testkit" }
 proptest = "1"
+
+[lints]
+workspace = true

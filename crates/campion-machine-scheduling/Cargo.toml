@@ -29,3 +29,6 @@ serde = { version = "1", features = ["derive"], optional = true }
 # covers them.
 campion-machine-scheduling = { path = ".", features = ["generators", "runner"] }
 proptest = "1"
+
+[lints]
+workspace = true

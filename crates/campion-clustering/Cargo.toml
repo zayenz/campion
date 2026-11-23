@@ -45,3 +45,6 @@ rayon = "1.12"
 [[bench]]
 name = "assignment"
 harness = false
+
+[lints]
+workspace = true

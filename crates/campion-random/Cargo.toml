@@ -7,3 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "The seeded random number generator of Campion's instance generators"
 readme = "../../README.md"
+
+[lints]
+workspace = true

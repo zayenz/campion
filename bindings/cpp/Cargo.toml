@@ -29,3 +29,7 @@ diplomat-runtime = "=0.16.1"
 
 [dev-dependencies]
 campion-testkit = { path = "../../crates/campion-testkit" }
+
+# Diplomat generates the unsafe C ABI.
+[lints.rust]
+unsafe_code = "allow"

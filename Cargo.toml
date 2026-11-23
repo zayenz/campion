@@ -2,6 +2,9 @@
 members = ["bindings/cpp", "bindings/python", "crates/campion", "crates/campion-bench", "crates/campion-cli", "crates/campion-clique", "crates/campion-clustering", "crates/campion-core", "crates/campion-flow", "crates/campion-graph", "crates/campion-machine-scheduling", "crates/campion-network", "crates/campion-path-search", "crates/campion-pbqp", "crates/campion-project-scheduling", "crates/campion-proof", "crates/campion-random", "crates/campion-runner", "crates/campion-stable-matching", "crates/campion-testkit"]
 resolver = "3"
 
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
 [workspace.package]
 version = "0.0.0"
 edition = "2024"

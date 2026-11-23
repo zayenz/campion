@@ -31,3 +31,6 @@ serde = { version = "1", features = ["derive"], optional = true }
 campion-project-scheduling = { path = ".", features = ["generators", "runner"] }
 campion-testkit = { path = "../campion-testkit" }
 proptest = "1"
+
+[lints]
+workspace = true

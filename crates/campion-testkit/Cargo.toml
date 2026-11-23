@@ -12,3 +12,7 @@ publish = false
 campion-core = { path = "../campion-core" }
 campion-random = { path = "../campion-random" }
 proptest = "1"
+
+# The counting allocator implements the unsafe `GlobalAlloc` trait.
+[lints.rust]
+unsafe_code = "allow"

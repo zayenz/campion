@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-015"
 key = "workspace-lints"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -25,9 +25,17 @@ No crate sets lints today, and the only hand-written `unsafe` under `crates/` is
 
 ## Done when
 
-- [ ] `Cargo.toml` has `[workspace.lints.rust]` with `unsafe_code = "forbid"`, and every member has `lints.workspace = true` or an explicit override with its reason.
-- [ ] `just check` passes.
+- [x] `Cargo.toml` has `[workspace.lints.rust]` with `unsafe_code = "forbid"`, and every member has `lints.workspace = true` or an explicit override with its reason.
+- [x] `just check` passes.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Forbid unsafe code workspace-wide; campion-testkit, the Python bindings and the C++ bridge override with a reason comment
+
+Validation:
+
+- just check passed

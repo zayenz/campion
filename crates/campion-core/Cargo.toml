@@ -7,3 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "Shared foundations for the Campion algorithms and solvers"
 readme = "../../README.md"
+
+[lints]
+workspace = true

@@ -34,3 +34,6 @@ campion-stable-matching = { path = "../campion-stable-matching", features = ["ru
 clap = { version = "4", features = ["derive"] }
 serde = "1"
 serde_json = "1"
+
+[lints]
+workspace = true

@@ -31,3 +31,6 @@ serde_json = { version = "1", optional = true }
 campion-pbqp = { path = ".", features = ["generators", "proof", "runner"] }
 campion-testkit = { path = "../campion-testkit" }
 proptest = "1"
+
+[lints]
+workspace = true

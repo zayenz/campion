@@ -24,3 +24,7 @@ campion-path-search = { path = "../../crates/campion-path-search" }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false, features = ["proof"] }
 campion-stable-matching = { path = "../../crates/campion-stable-matching" }
 pyo3 = "0.30"
+
+# PyO3 macros expand to unsafe code.
+[lints.rust]
+unsafe_code = "allow"

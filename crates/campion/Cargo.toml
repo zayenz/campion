@@ -52,3 +52,6 @@ campion-project-scheduling = { path = "../campion-project-scheduling", default-f
 campion-stable-matching = { path = "../campion-stable-matching", default-features = false, features = ["runner"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+
+[lints]
+workspace = true

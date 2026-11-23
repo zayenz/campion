@@ -25,3 +25,6 @@ campion-network = { path = ".", features = ["runner"] }
 campion-graph = { path = "../campion-graph", features = ["generators"] }
 campion-testkit = { path = "../campion-testkit" }
 proptest = "1"
+
+[lints]
+workspace = true

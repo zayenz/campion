@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 23
-- Ready: 6
+- Ready: 5
 - Blocked: 0
-- Done: 17
+- Done: 18
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@
 | [structure-012](tasks/012-register-every-runnable-solver-in-algorithms-toml-when-it-la.md) | Register every runnable solver in algorithms.toml when it lands | done | — |
 | [structure-013](tasks/013-share-one-seeded-generator-in-a-campion-random-crate.md) | Share one seeded generator in a campion-random crate | done | — |
 | [structure-014](tasks/014-write-down-the-family-api-conventions-and-the-embedding-witn.md) | Write down the family API conventions and the embedding witnesses | done | — |
-| [structure-015](tasks/015-forbid-unsafe-code-through-workspace-lints.md) | Forbid unsafe code through workspace lints | ready | — |
+| [structure-015](tasks/015-forbid-unsafe-code-through-workspace-lints.md) | Forbid unsafe code through workspace lints | done | — |
 | [structure-016](tasks/016-give-each-family-its-own-cli-and-bench-module.md) | Give each family its own CLI and bench module | done | — |
 | [structure-017](tasks/017-replace-the-generated-gitignore-with-a-short-one.md) | Replace the generated .gitignore with a short one | done | — |
 | [structure-018](tasks/018-get-ci-green-on-the-current-main.md) | Get CI green on the current main | ready | — |

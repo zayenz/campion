@@ -7,3 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "VeriPB proof logging for Campion"
 readme = "../../README.md"
+
+[lints]
+workspace = true
