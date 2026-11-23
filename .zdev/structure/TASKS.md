@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 23
-- Ready: 2
+- Ready: 1
 - Blocked: 0
-- Done: 21
+- Done: 22
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@
 | [structure-015](tasks/015-forbid-unsafe-code-through-workspace-lints.md) | Forbid unsafe code through workspace lints | done | — |
 | [structure-016](tasks/016-give-each-family-its-own-cli-and-bench-module.md) | Give each family its own CLI and bench module | done | — |
 | [structure-017](tasks/017-replace-the-generated-gitignore-with-a-short-one.md) | Replace the generated .gitignore with a short one | done | — |
-| [structure-018](tasks/018-get-ci-green-on-the-current-main.md) | Get CI green on the current main | ready | — |
+| [structure-018](tasks/018-get-ci-green-on-the-current-main.md) | Get CI green on the current main | done | — |
 | [structure-019](tasks/019-test-that-the-python-stubs-match-the-extension.md) | Test that the Python stubs match the extension | done | — |
 | [structure-020](tasks/020-test-that-no-instance-reader-panics-on-arbitrary-input.md) | Test that no instance reader panics on arbitrary input | done | — |
 | [structure-021](tasks/021-record-the-parallelism-policy-in-an-adr.md) | Record the parallelism policy in an ADR | done | — |
