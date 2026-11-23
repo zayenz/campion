@@ -12,6 +12,7 @@
 //! let matrix = DistanceMatrix::of(&Instance::undirected(&graph));
 //! assert_eq!(matrix.distance(NodeId::new(0), NodeId::new(3)), Some(2));
 //! assert_eq!(matrix.diameter(), Ok(2));
+//! assert_eq!(matrix.eccentricities(), Ok(vec![2, 2, 1, 2]));
 //!
 //! // With weights, the way round the triangle is shorter than its heavy edge 1-2.
 //! let weights = [1, 5, 1, 2, 1];
@@ -118,6 +119,7 @@ use campion_graph::{NodeId, components};
 
 use crate::diameter::DiameterError;
 use crate::distance::Instance;
+use crate::eccentricity::EccentricityError;
 use crate::eigenvector::EigenvectorError;
 use crate::hits::HitsError;
 use crate::katz::{KatzError, KatzOptions};
@@ -211,6 +213,24 @@ impl DistanceMatrix {
             largest = largest.max(distance.ok_or(unreachable)?);
         }
         Ok(largest)
+    }
+
+    /// Returns each node's eccentricity, its largest distance to another node, indexed by
+    /// node id, or the reason some is infinite, as
+    /// [`eccentricity::solve`](crate::eccentricity::solve) defines them.
+    pub fn eccentricities(&self) -> Result<Vec<u64>, EccentricityError> {
+        let unreachable = if self.directed {
+            EccentricityError::NotStronglyConnected
+        } else {
+            EccentricityError::Disconnected
+        };
+        let nodes = self.nodes as usize;
+        let rows = self.distances.chunks(nodes.max(1));
+        rows.map(|row| {
+            row.iter()
+                .try_fold(0, |largest, &distance| Ok(largest.max(distance.ok_or(unreachable)?)))
+        })
+        .collect()
     }
 }
 

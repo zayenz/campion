@@ -7,7 +7,7 @@ use campion_graph::NodeId;
 use campion_network::pagerank::Dangling;
 use campion_network::runner::{
     EigenvectorCertificate, HitsCertificate, HitsIteration, Ifub, KatzCertificate, KatzIteration, PageRankCertificate,
-    PowerIteration, ShiftedPowerIteration,
+    PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -21,7 +21,13 @@ pub(crate) enum Command {
     /// self-loops and counting parallel edges once, or with `--weighted` sums weights,
     /// taking the lightest parallel edge
     #[command(after_help = EXIT_CODES)]
-    Diameter(DiameterArgs),
+    Diameter(DistanceArgs),
+    /// Find each node's eccentricity, its largest distance to another node, counted from
+    /// zero, of a connected graph by Takes-Kosters bounding, or of a strongly connected
+    /// digraph by a search from every node. The cost is the diameter, the largest
+    /// eccentricity. Distances are counted as for `campion network diameter`
+    #[command(after_help = EXIT_CODES)]
+    Eccentricity(DistanceArgs),
     /// Find each node's PageRank score by power iteration, with the residual that bounds
     /// the scores' error. The cost is the iteration count, and the status is feasible if
     /// the iteration limit stopped the scores before they converged. Every link counts,
@@ -61,6 +67,13 @@ pub(crate) fn run(command: Command) -> ExitCode {
             &args.instance,
             args.json,
         ),
+        Command::Eccentricity(args) => solve(
+            &TakesKosters {
+                weighted: args.weighted,
+            },
+            &args.instance,
+            args.json,
+        ),
         Command::Pagerank(args) => {
             let adapter = PowerIteration {
                 alpha: args.alpha,
@@ -85,7 +98,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
 }
 
 #[derive(Args)]
-pub(crate) struct DiameterArgs {
+pub(crate) struct DistanceArgs {
     /// The graph file, which may be compressed as `.gz`, `.xz` or `.zst`. A DIMACS `p sp`
     /// file is a digraph. Any other file is a graph: another `p` line makes it DIMACS
     /// `p edge` and a `%%MatrixMarket` banner Matrix Market, and otherwise the extension

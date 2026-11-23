@@ -122,6 +122,7 @@ checked_modules!(
     campion_path_search::yen,
     campion_network::brute_force,
     campion_network::diameter,
+    campion_network::eccentricity,
     campion_network::eigenvector,
     campion_network::hits,
     campion_network::katz,

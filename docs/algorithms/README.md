@@ -105,6 +105,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 ## Network analysis
 
 - [Diameter by iFUB](network-diameter.md)
+- [Eccentricities, radius, centre and periphery by Takes-Kosters bounding](network-eccentricity.md)
 - [PageRank by power iteration](network-pagerank.md)
 - [Eigenvector centrality by power iteration on A + I](network-eigenvector.md)
 - [Katz centrality by fixed-point iteration](network-katz.md)

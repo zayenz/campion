@@ -6,7 +6,8 @@
 //! zero. Its middle edge has a parallel edge of weight 4 beside the one of weight 10, so
 //! its weighted diameter, from node 3 to node 0, is 2 + 4 + 3 = 9. `chorded-cycle.dimacs`
 //! is a `p sp` digraph, a directed four-cycle with a heavy chord, of diameter 3 from node 1
-//! to node 0, and with weights 7 from node 0 to node 3. `linked-pages.dimacs` is a `p sp` digraph of five pages with a self-loop, a
+//! to node 0, and with weights 7 from node 0 to node 3. Each file's eccentricities are
+//! the largest entry of each row of its distance matrix. `linked-pages.dimacs` is a `p sp` digraph of five pages with a self-loop, a
 //! doubled link and a page without out-links. `star.txt` is a star with centre 0 and
 //! three leaves.
 
@@ -19,7 +20,7 @@ use campion_network::hits::{self, HitsOptions};
 use campion_network::katz::{self, KatzOptions};
 use campion_network::pagerank::{self, Dangling, PageRankOptions};
 use campion_network::runner::{
-    BruteForce, HitsIteration, Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration,
+    BruteForce, HitsIteration, Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use campion_runner::{Adapter, CostValue, RunError, read, run};
 
@@ -73,6 +74,50 @@ fn ifub_reads_a_p_sp_file_as_a_digraph() {
     );
     let error = refusal(&Ifub::default(), "linked-pages.dimacs");
     assert!(error.to_string().contains("not strongly connected"), "{error}");
+}
+
+#[test]
+fn takes_kosters_records_the_diameter_and_every_eccentricity() {
+    let (unweighted, weighted) = (TakesKosters { weighted: false }, TakesKosters { weighted: true });
+
+    assert_eq!(
+        solved(&unweighted, "cycle-with-pendant.txt"),
+        (CostValue::Integer(4), vec![3, 4, 3, 3, 3, 3, 4])
+    );
+    assert_eq!(
+        solved(&unweighted, "multigraph-path.dimacs"),
+        (CostValue::Integer(3), vec![3, 2, 2, 3])
+    );
+    assert_eq!(
+        solved(&weighted, "multigraph-path.dimacs"),
+        (CostValue::Integer(9), vec![9, 6, 7, 9])
+    );
+    // The chord from node 0 to node 2 brings nodes 0 and 3 within 2 of every node.
+    assert_eq!(
+        solved(&unweighted, "chorded-cycle.dimacs"),
+        (CostValue::Integer(3), vec![2, 3, 3, 2])
+    );
+    assert_eq!(solved(&weighted, "chorded-cycle.dimacs").0, CostValue::Integer(7));
+    assert_eq!(weighted.solver().id, "network.eccentricity");
+    assert_eq!(weighted.solver().configuration["weighted"], "true");
+}
+
+#[test]
+fn a_graph_without_eccentricities_or_a_diameter_fails_takes_kosters() {
+    for (name, message) in [
+        ("disconnected.txt", "not connected"),
+        ("empty.dimacs", "no node"),
+        ("linked-pages.dimacs", "not strongly connected"),
+    ] {
+        let error = refusal(&TakesKosters::default(), name);
+        assert!(matches!(error, RunError::Solve { .. }), "{name}");
+        assert!(error.to_string().contains(message), "{error}");
+    }
+    let error = refusal(&TakesKosters { weighted: true }, "zero-weight.dimacs");
+    assert!(
+        error.to_string().contains("edge 1 has a weight that is not positive"),
+        "{error}"
+    );
 }
 
 #[test]

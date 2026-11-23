@@ -1,4 +1,4 @@
-//! Runs `campion network diameter`, `campion network pagerank`,
+//! Runs `campion network diameter`, `campion network eccentricity`, `campion network pagerank`,
 //! `campion network eigenvector`, `campion network katz` and `campion network hits` on
 //! instance files.
 
@@ -101,6 +101,46 @@ fn a_weight_that_is_not_positive_and_finite_is_an_error() {
         assert_fails_with(&diameter(name, &["--weighted"]), message);
     }
     assert_fails_with(&diameter("cycle-with-pendant.txt", &["--weighted"]), "carry no weights");
+}
+
+fn eccentricity(name: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["network", "eccentricity"])
+        .arg(network_fixture(name))
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_eccentricities_of_an_edge_list_count_edges() {
+    let output = eccentricity("cycle-with-pendant.txt", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 4\nassignment: 3 4 3 3 3 3 4\n"
+    );
+}
+
+#[test]
+fn the_weighted_option_sums_the_lightest_parallel_edges_into_eccentricities() {
+    let output = eccentricity("multigraph-path.dimacs", &["--weighted"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 9\nassignment: 9 6 7 9\n");
+    let record: Value =
+        serde_json::from_slice(&eccentricity("multigraph-path.dimacs", &["--weighted", "--json"]).stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "network.eccentricity");
+    assert_eq!(record["solver"]["configuration"]["weighted"], "true");
+    assert_eq!(record["solution"]["certificate"], json!([9, 6, 7, 9]));
+}
+
+#[test]
+fn a_graph_without_eccentricities_is_an_error() {
+    assert_fails_with(&eccentricity("disconnected.txt", &[]), "not connected");
+    assert_fails_with(&eccentricity("empty.dimacs", &[]), "no node");
+    assert_fails_with(&eccentricity("linked-pages.dimacs", &[]), "not strongly connected");
 }
 
 fn pagerank(name: &str, options: &[&str]) -> Output {

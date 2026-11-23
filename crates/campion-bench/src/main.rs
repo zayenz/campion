@@ -42,7 +42,9 @@ use campion_machine_scheduling::runner::{
     ActivitySelection, Assignment, Edd, IntervalPartitioning, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson,
     Smith, Spt, WeightedIntervals,
 };
-use campion_network::runner::{HitsIteration, Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration};
+use campion_network::runner::{
+    HitsIteration, Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration, TakesKosters,
+};
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
     MinRatioCycle, Yen,
@@ -209,6 +211,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.min_mean_cycle" => run_fixed(MinMeanCycle, &manifest, &cache, out),
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
         "network.diameter" => run_entries(diameter_adapter, &manifest, &cache, out),
+        "network.eccentricity" => run_entries(eccentricity_adapter, &manifest, &cache, out),
         "network.pagerank" => run_fixed(PowerIteration::default(), &manifest, &cache, out),
         "network.eigenvector" => run_fixed(ShiftedPowerIteration, &manifest, &cache, out),
         "network.katz" => run_fixed(KatzIteration::default(), &manifest, &cache, out),
@@ -335,19 +338,29 @@ fn beam_adapter(options: &Options) -> Result<Beam<i64>, String> {
     Ok(Beam::new(parsed.width.unwrap_or(beam::Config::default().width)))
 }
 
-/// Builds the `network.diameter` adapter of an entry from its options: an optional
-/// `weighted`, by default false, which reads each edge's weight as its length.
+/// Builds the `network.diameter` adapter of an entry from its options, as
+/// [`distance_weighted`] reads them.
 fn diameter_adapter(options: &Options) -> Result<Ifub, String> {
+    distance_weighted(options).map(|weighted| Ifub { weighted })
+}
+
+/// Builds the `network.eccentricity` adapter of an entry from its options, as
+/// [`distance_weighted`] reads them.
+fn eccentricity_adapter(options: &Options) -> Result<TakesKosters, String> {
+    distance_weighted(options).map(|weighted| TakesKosters { weighted })
+}
+
+/// Returns whether a distance solver's entry reads each edge's weight as its length: its
+/// only option, an optional `weighted`, by default false.
+fn distance_weighted(options: &Options) -> Result<bool, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct DiameterOptions {
+    struct DistanceOptions {
         weighted: Option<bool>,
     }
 
-    let parsed: DiameterOptions = options.parse()?;
-    Ok(Ifub {
-        weighted: parsed.weighted.unwrap_or_default(),
-    })
+    let parsed: DistanceOptions = options.parse()?;
+    Ok(parsed.weighted.unwrap_or_default())
 }
 
 /// Builds the `pbqp.phbfs_wdeg_edac` adapter of an entry from its options,

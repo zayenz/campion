@@ -23,6 +23,11 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`eccentricity::solve`] finds every node's eccentricity, by Takes-Kosters bounding on a
+//! graph and by a search from every node on a digraph, with the same distances, and the
+//! [`Eccentricities`](eccentricity::Eccentricities) give the radius, the centre and the
+//! periphery.
+//!
 //! [`pagerank::solve`] finds PageRank and personalised PageRank scores by power
 //! iteration, with a residual that [`pagerank::check`] recomputes. It counts every link,
 //! self-loops and parallel edges included, as NetworkX's `pagerank` does on a multigraph.
@@ -43,6 +48,8 @@
 //! - [`distance`] holds the instance of the distance measures and its weight rules.
 //! - [`diameter`] holds iFUB, the search from every node of a digraph, the reusable
 //!   workspace and the checker.
+//! - [`eccentricity`] holds Takes-Kosters bounding, the search from every node of a
+//!   digraph and the reusable workspace.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
 //! - [`eigenvector`] holds power iteration on A + I and its reusable workspace.
 //! - [`katz`] holds fixed-point iteration, its reusable workspace and the checker.
@@ -55,6 +62,7 @@
 pub mod brute_force;
 pub mod diameter;
 pub mod distance;
+pub mod eccentricity;
 pub mod eigenvector;
 pub mod hits;
 pub mod katz;

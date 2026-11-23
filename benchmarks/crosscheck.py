@@ -34,6 +34,11 @@ manifest entry's options set `weighted`, and compares the diameter with NetworkX
 with Iris, and with weights on the lightest of parallel edges, a `p edge` file read with
 Iris too.
 
+For `network.eccentricity` it runs `campion network eccentricity`, with `--weighted` where
+the manifest entry's options set `weighted`, and compares every node's eccentricity with
+NetworkX's `eccentricity` on the same graph or digraph as for `network.diameter`, which
+takes out-distances on a digraph.
+
 For `network.pagerank` it runs `campion network pagerank` with its defaults, with
 `--dangling uniform`, with `--alpha 0.5` and with `--personalise 1`, and compares each
 score vector with NetworkX's `pagerank` on the multigraph, read with Iris, in which every
@@ -536,16 +541,33 @@ def broken_clauses(assignment: list[bool], clauses: list[list[int]]) -> int:
 
 @cache
 def diameter(path: Path, weighted: bool) -> int:
-    """Returns the diameter of the file's simple graph, or of a `p sp` file's digraph,
-    counting edges, or if `weighted` summing weights over the lightest parallel edges.
+    """Returns the diameter of the file's distance graph, as `distance_graph` reads it.
     NetworkX raises on a graph that is not connected and a digraph that is not strongly
     connected, so every manifest instance is. Its bounding search, which serves graphs
     only, keeps the large graphs from an all-pairs search."""
     weight = "weight" if weighted else None
-    if problem_of(read_text(path)) == "sp":
-        return nx.diameter(path_digraph(path), weight=weight)
-    graph = lightest_graph(path) if weighted else unweighted_simple_graph(path)
+    graph = distance_graph(path, weighted)
+    if graph.is_directed():
+        return nx.diameter(graph, weight=weight)
     return nx.diameter(graph, usebounds=True, weight=weight)
+
+
+def eccentricities(path: Path, weighted: bool) -> list[int]:
+    """Returns each node's eccentricity in the file's distance graph, as `distance_graph`
+    reads it, in node order, by NetworkX's `eccentricity`, which searches from every node.
+    On a digraph it takes out-distances, as Campion does."""
+    graph = distance_graph(path, weighted)
+    by_node = nx.eccentricity(graph, weight="weight" if weighted else None)
+    return [by_node[node] for node in sorted(graph)]
+
+
+def distance_graph(path: Path, weighted: bool) -> Any:
+    """Returns the graph whose distances Campion's distance measures take: a `p sp` file's
+    digraph of lightest arcs, or the file's simple graph, with the lightest of parallel
+    edges if `weighted`. Without `weighted` the callers count edges and ignore weights."""
+    if problem_of(read_text(path)) == "sp":
+        return path_digraph(path)
+    return lightest_graph(path) if weighted else unweighted_simple_graph(path)
 
 
 def lightest_graph(path: Path) -> Any:
@@ -1092,6 +1114,12 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             flags = ["--weighted"] if weighted else []
             what = "weighted diameter" if weighted else "diameter"
             yield what, cost(campion(binary, "diameter", path, *flags, family="network")), diameter(path, weighted)
+        case "network.eccentricity":
+            weighted = options.get("weighted", False)
+            flags = ["--weighted"] if weighted else []
+            what = "weighted eccentricities" if weighted else "eccentricities"
+            record = campion(binary, "eccentricity", path, *flags, family="network")
+            yield what, certificate(record), eccentricities(path, weighted)
         case "network.pagerank":
             yield from pagerank_checks(binary, path)
         case "network.eigenvector":

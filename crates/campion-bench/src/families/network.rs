@@ -9,6 +9,7 @@ use std::process;
 use campion_graph::NodeId;
 use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
 use campion_network::diameter;
+use campion_network::eccentricity;
 use campion_network::hits::{self, Hits};
 use campion_network::katz::{self, Katz, KatzOptions};
 use campion_network::pagerank::{self, PageRank, PageRankOptions};
@@ -64,6 +65,47 @@ fn assert_diameter_manifest_holds(name: &str) -> usize {
     }
     fs::remove_dir_all(directory).unwrap();
     oracle_checks
+}
+
+#[test]
+fn the_eccentricity_manifest_holds_checked_results() {
+    let name = "network-eccentricity";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+    let manifest = Manifest::load(&path).unwrap();
+    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+    let cache = Cache::new(directory.clone());
+    let mut oracle_checks = 0;
+
+    for entry in &manifest.instances {
+        let adapter = crate::eccentricity_adapter(&entry.options).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let file = cache.instance(entry).unwrap();
+        let record = run(&adapter, &file, manifest.limits()).unwrap();
+        let known = entry.known.as_ref().unwrap();
+        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+        let solution = record.solution.unwrap();
+        let graph = read(&adapter, &file).unwrap();
+        let instance = graph.instance().unwrap();
+        let found = eccentricity::solve(&instance).unwrap();
+        assert_eq!(solution.certificate, found.as_slice(), "{}", entry.name);
+        let length = diameter::solve(&instance).unwrap().length;
+        assert_eq!(found.diameter(), Ok(length), "{}", entry.name);
+        assert_eq!(
+            solution.cost,
+            CostValue::Integer(i64::try_from(length).unwrap()),
+            "{}",
+            entry.name
+        );
+
+        if instance.node_count() <= 16 {
+            let oracle = DistanceMatrix::of(&instance).eccentricities();
+            assert_eq!(oracle.as_deref(), Ok(found.as_slice()), "{}", entry.name);
+            oracle_checks += 1;
+        }
+    }
+    assert_eq!(oracle_checks, 4);
+    fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

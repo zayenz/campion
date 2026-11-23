@@ -13,7 +13,7 @@
 //!
 //! # Distances
 //!
-//! [`Ifub`] and [`BruteForce`] read a [`DistanceFile`]: a DIMACS `p sp` file as a
+//! [`Ifub`], [`TakesKosters`] and [`BruteForce`] read a [`DistanceFile`]: a DIMACS `p sp` file as a
 //! digraph, and the undirected graph layouts of [`formats::read_graph`] as a graph, where
 //! a `p` line or a Matrix Market banner decides the layout, and otherwise the extension
 //! does. Without `weighted` they ignore any weights, and count the edges of the simple
@@ -28,11 +28,17 @@
 //! row-major n × n matrix of distances, the distance from node s to node t at s · n + t,
 //! and its cost is the diameter too.
 //!
+//! [`TakesKosters`] finds every node's eccentricity by [`eccentricity::solve`]. Its
+//! certificate is the eccentricity of each node, counted from zero, and its cost is the
+//! diameter, the largest of them, narrowed to `i64` by a checked conversion. The radius,
+//! the centre and the periphery follow from the certificate, and stay in the library's
+//! [`Eccentricities`](crate::eccentricity::Eccentricities).
+//!
 //! Each adapter's `weighted` setting is in the record's solver configuration. An empty
 //! graph, a disconnected graph, a digraph that is not strongly connected, a refused
 //! weight and a diameter that does not fit a finite `i64` are errors, which the runner
 //! reports as failed solves. These algorithms run to completion, so they ignore
-//! [`Limits`], and their outcome is optimal. Neither counts search nodes, so
+//! [`Limits`], and their outcome is optimal. None counts search nodes, so
 //! `statistics.nodes` is zero.
 //!
 //! # PageRank
@@ -101,6 +107,7 @@ use serde::Serialize;
 use crate::brute_force::DistanceMatrix;
 use crate::diameter;
 use crate::distance::{Instance, WeightError};
+use crate::eccentricity;
 use crate::eigenvector::{self, EigenvectorOptions};
 use crate::hits::{self, HitsOptions};
 use crate::katz::{self, KatzOptions};
@@ -110,6 +117,7 @@ use crate::pagerank::{self, Dangling, Links, PageRankOptions};
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
 pub const SOLVER_IDS: &[&str] = &[
     "network.diameter",
+    "network.eccentricity",
     "network.brute_force",
     "network.pagerank",
     "network.eigenvector",
@@ -117,7 +125,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.hits",
 ];
 
-/// A graph file as [`Ifub`] and [`BruteForce`] read it, with its weights when they were
+/// A graph file as [`Ifub`], [`TakesKosters`] and [`BruteForce`] read it, with its weights when they were
 /// asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DistanceFile {
@@ -200,6 +208,44 @@ impl Adapter for Ifub {
             finite_cost(found.length, "diameter")?,
             start.elapsed(),
         ))
+    }
+}
+
+/// Runs [`eccentricity::solve`], Takes-Kosters bounding on a graph and a search from
+/// every node on a digraph, on a [`DistanceFile`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TakesKosters {
+    /// Whether to read and use each edge's weight. The default is no weights.
+    pub weighted: bool,
+}
+
+impl Adapter for TakesKosters {
+    type Instance = DistanceFile;
+    type Cost = i64;
+    type Assignment = Vec<u64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        distance_solver_info("network.eccentricity", self.weighted)
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<DistanceFile, FamilyError> {
+        DistanceFile::read(format, bytes, self.weighted)
+    }
+
+    fn digits(&self, _file: &DistanceFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &DistanceFile, _limits: Limits) -> Result<Report<i64, Vec<u64>>, FamilyError> {
+        let start = Instant::now();
+        let found = eccentricity::solve(&file.instance()?)?;
+        let diameter = finite_cost(found.diameter()?, "diameter")?;
+        Ok(optimal_report(found.as_slice().to_vec(), diameter, start.elapsed()))
     }
 }
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-006"
 key = "eccentricities"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,16 +21,26 @@ Read Takes and Kosters from the [brief](../brief.md)'s sources; NetworkX's `extr
 
 ## Done when
 
-- [ ] Eccentricities, radius, centre and periphery agree with the oracle on small generated graphs and strongly connected digraphs, unweighted and weighted, including self-loops and parallel edges.
-- [ ] Disconnected, not strongly connected and empty inputs give the typed errors or empty results the brief names.
-- [ ] The largest eccentricity equals the iFUB diameter on generated graphs.
-- [ ] A property test shows that relabelling nodes permutes the eccentricities exactly.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion network eccentricity` works on a file, with `--weighted`. An adapter, `benchmarks/network-eccentricity.toml` and `docs/algorithms/network-eccentricity.md` exist.
-- [ ] `just crosscheck` compares eccentricities with NetworkX's `eccentricity`, with no mismatch.
+- [x] Eccentricities, radius, centre and periphery agree with the oracle on small generated graphs and strongly connected digraphs, unweighted and weighted, including self-loops and parallel edges.
+- [x] Disconnected, not strongly connected and empty inputs give the typed errors or empty results the brief names.
+- [x] The largest eccentricity equals the iFUB diameter on generated graphs.
+- [x] A property test shows that relabelling nodes permutes the eccentricities exactly.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion network eccentricity` works on a file, with `--weighted`. An adapter, `benchmarks/network-eccentricity.toml` and `docs/algorithms/network-eccentricity.md` exist.
+- [x] `just crosscheck` compares eccentricities with NetworkX's `eccentricity`, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/network-eccentricity.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-network`.
 - Run `just crosscheck`.
+
+## Result
+
+Add eccentricities, radius, centre and periphery by Takes-Kosters bounding on graphs and exact search on strongly connected digraphs, with the network.eccentricity adapter, CLI command, bench manifest, crosscheck arm and page.
+
+Validation:
+
+- just rust passed: fmt, clippy -D warnings, workspace tests, feature checks and docs
+- just bench benchmarks/network-eccentricity.toml: all 9 entries optimal and match known optima
+- just crosscheck passed: 9 network-eccentricity checks agree with NetworkX, 0 mismatches
