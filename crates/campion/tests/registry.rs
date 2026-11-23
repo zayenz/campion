@@ -122,6 +122,7 @@ checked_modules!(
     campion_path_search::min_mean_cycle,
     campion_path_search::min_ratio_cycle,
     campion_path_search::yen,
+    campion_network::betweenness,
     campion_network::brute_force,
     campion_network::closeness,
     campion_network::diameter,

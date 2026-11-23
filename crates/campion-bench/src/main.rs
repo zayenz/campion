@@ -43,7 +43,7 @@ use campion_machine_scheduling::runner::{
     Smith, Spt, WeightedIntervals,
 };
 use campion_network::runner::{
-    ClosenessSearch, HitsIteration, Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration, TakesKosters,
+    Brandes, ClosenessSearch, HitsIteration, Ifub, KatzIteration, PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
@@ -227,6 +227,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "network.diameter" => run_entries(diameter_adapter, &manifest, &cache, out),
         "network.eccentricity" => run_entries(eccentricity_adapter, &manifest, &cache, out),
         "network.closeness" => run_entries(closeness_adapter, &manifest, &cache, out),
+        "network.betweenness" => run_entries(betweenness_adapter, &manifest, &cache, out),
         "network.pagerank" => run_fixed(PowerIteration::default(), &manifest, &cache, out),
         "network.eigenvector" => run_fixed(ShiftedPowerIteration, &manifest, &cache, out),
         "network.katz" => run_fixed(KatzIteration::default(), &manifest, &cache, out),
@@ -383,6 +384,13 @@ fn closeness_adapter(options: &Options) -> Result<ClosenessSearch, String> {
         weighted: parsed.weighted.unwrap_or_default(),
         harmonic: parsed.harmonic.unwrap_or_default(),
     })
+}
+
+/// Builds the `network.betweenness` adapter of an entry from its options: an optional
+/// `weighted`, as for the other distance solvers. It records the node values only, since
+/// the cost is the largest of them.
+fn betweenness_adapter(options: &Options) -> Result<Brandes, String> {
+    distance_weighted(options).map(|weighted| Brandes { weighted, edges: false })
 }
 
 /// Returns whether a distance solver's entry reads each edge's weight as its length: its

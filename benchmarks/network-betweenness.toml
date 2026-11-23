@@ -1,0 +1,155 @@
+# Generated graphs and digraphs, connected or not, for every node's betweenness by Brandes'
+# algorithm with exact path counts.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# An entry with `weighted = true` in its options sums weights, with the lightest of
+# parallel edges, and the others count the edges of the simple graph. The `p sp` files are
+# digraphs. The recorded cost is the largest unnormalised node betweenness with three
+# decimal digits: the adapter's digits are 3, so the run record holds the value times
+# 1000, rounded, and each optimum below is that value; the certificate is each node's
+# betweenness.
+#
+# The files are the closeness manifest's. The dense graph of 16 nodes and the graph of
+# 1,000 nodes and 8,000 edges come with and without weights from 1 to 100. Each grid
+# digraph is grid_digraph, a grid whose edges run both ways as two arcs, each with its own
+# weight from 1 to 1000. Without weights the 30 × 30 grid digraph has up to C(58, 29) ≈
+# 3.0 · 10¹⁶ shortest paths between two nodes, beyond f64's exact integers. The directed
+# graph of 40 nodes and 80 arcs is not strongly connected, and the graph of 200 nodes and
+# 150 edges, with weights from 1 to 20, is not connected.
+#
+# The optima are those of campion_network::betweenness. The manifest test checks every
+# entry's known optimum and that its cost is the certificate's largest betweenness times
+# 1000, rounded. Only the 4 × 4 grid digraph's certificate is compared with
+# campion_network::betweenness and with the exact rational oracle,
+# campion_network::brute_force, within the module's rounding bound; the oracle enumerates
+# simple paths, so it cannot take the denser graphs. `just crosscheck` compares
+# every node's and edge's betweenness with NetworkX's unnormalised
+# `betweenness_centrality` and `edge_betweenness_centrality`, and every cost with NetworkX's
+# largest betweenness rounded to three decimal digits.
+#
+# Each sha256 pins gnm, grid_digraph, directed_gnm, fill_weights and the output of the
+# `p edge` and `p sp` writers. A change to any of them must update this file in the same
+# commit, and earlier results are then not comparable.
+#
+# The recorded run belongs to the task that promotes the network measures.
+
+solver = "network.betweenness"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1.dimacs"
+sha256 = "26a0c1c6f39097bcbebbdfdb9f4d53be90dfcace5b4a0c221a756cc3033b4e6f"
+known = { optimum = "8.961" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-16-1-weighted.dimacs"
+sha256 = "39f8a0b022234b87ebf3465bdff0b12ee89e3be909ef8d163e5fd7637d27f8af"
+known = { optimum = "25" }
+options = { weighted = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 1
+max_weight = 100
+
+[[instance]]
+name = "grid-digraph-4x4-1.dimacs"
+sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
+known = { optimum = "75" }
+options = { weighted = true }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 4
+columns = 4
+min_weight = 1
+max_weight = 1000
+
+[[instance]]
+name = "directed-gnm-40-1.dimacs"
+sha256 = "fb177d02987fed1cb39991ad43d862f83c1cb710ab2fa2cabce7384d300755a8"
+known = { optimum = "206.167" }
+
+[instance.source.directed_gnm]
+seed = 1
+nodes = 40
+edges = 80
+
+[[instance]]
+name = "gnm-200-1-weighted.dimacs"
+sha256 = "f8a1bde9c71df8da944f0cae775a2521d4a31ebd6bdfb19ce4ac08b9ca230916"
+known = { optimum = "2689.5" }
+options = { weighted = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 200
+edges = 150
+min_weight = 1
+max_weight = 20
+
+[[instance]]
+name = "gnm-1000-1.dimacs"
+sha256 = "f02e65fc0f648a6133c8e00a10bbae3b11399678264c66d7542f52ea8909cff5"
+known = { optimum = "3427.568" }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 8000
+min_weight = 0
+max_weight = 0
+
+[[instance]]
+name = "gnm-1000-1-weighted.dimacs"
+sha256 = "53a2810f897480d668197b3960ece9b54c3f06a55c36092eb871e9e33b323b48"
+known = { optimum = "35574.667" }
+options = { weighted = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 1000
+edges = 8000
+min_weight = 1
+max_weight = 100
+
+[[instance]]
+name = "grid-digraph-30x30-1.dimacs"
+sha256 = "7f01a7e7f7a58abede59b8295a33c13183aeb26f8d7958feb9687dc01819ff59"
+known = { optimum = "37961.049" }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 30
+columns = 30
+min_weight = 1
+max_weight = 1000
+
+[[instance]]
+name = "grid-digraph-30x30-1.dimacs"
+sha256 = "7f01a7e7f7a58abede59b8295a33c13183aeb26f8d7958feb9687dc01819ff59"
+known = { optimum = "135812" }
+options = { weighted = true }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 30
+columns = 30
+min_weight = 1
+max_weight = 1000

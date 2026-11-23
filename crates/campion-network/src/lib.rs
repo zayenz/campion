@@ -32,6 +32,10 @@
 //! Wasserman-Faust correction for nodes that do not reach it, and its harmonic closeness,
 //! by a search from every node, with the same distances taken to each node.
 //!
+//! [`betweenness::solve`] finds every node's and every edge's betweenness by Brandes'
+//! algorithm, over the same shortest paths, with exact `u128` path counts that report
+//! overflow or `f64` counts that report a value that is not finite.
+//!
 //! [`pagerank::solve`] finds PageRank and personalised PageRank scores by power
 //! iteration, with a residual that [`pagerank::check`] recomputes. It counts every link,
 //! self-loops and parallel edges included, as NetworkX's `pagerank` does on a multigraph.
@@ -56,6 +60,7 @@
 //!   digraph and the reusable workspace.
 //! - [`closeness`] holds the search from every node for both closeness measures and its
 //!   reusable workspace.
+//! - [`betweenness`] holds Brandes' algorithm and its reusable workspace.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
 //! - [`eigenvector`] holds power iteration on A + I and its reusable workspace.
 //! - [`katz`] holds fixed-point iteration, its reusable workspace and the checker.
@@ -65,6 +70,7 @@
 //! The `runner` feature adds the `campion-runner` adapters, which read the graph layouts
 //! of `campion-graph`.
 
+pub mod betweenness;
 pub mod brute_force;
 pub mod closeness;
 pub mod diameter;

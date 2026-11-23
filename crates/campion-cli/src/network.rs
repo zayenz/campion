@@ -6,8 +6,9 @@ use std::process::ExitCode;
 use campion_graph::NodeId;
 use campion_network::pagerank::Dangling;
 use campion_network::runner::{
-    ClosenessCertificate, ClosenessSearch, EigenvectorCertificate, HitsCertificate, HitsIteration, Ifub,
-    KatzCertificate, KatzIteration, PageRankCertificate, PowerIteration, ShiftedPowerIteration, TakesKosters,
+    BetweennessCertificate, Brandes, ClosenessCertificate, ClosenessSearch, EigenvectorCertificate, HitsCertificate,
+    HitsIteration, Ifub, KatzCertificate, KatzIteration, PageRankCertificate, PowerIteration, ShiftedPowerIteration,
+    TakesKosters,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -35,6 +36,15 @@ pub(crate) enum Command {
     /// from one node to another. Distances are counted as for `campion network diameter`
     #[command(after_help = EXIT_CODES)]
     Closeness(ClosenessArgs),
+    /// Find each node's unnormalised betweenness, the sum over pairs of other nodes of the
+    /// share of shortest paths between them that pass through it, by Brandes' algorithm
+    /// with exact path counts, and with `--edges` each edge's too, in input order. Each of
+    /// parallel edges as light as the lightest carries their pair's value, and a self-loop
+    /// 0. A graph counts each unordered pair once. The cost is the largest node
+    /// betweenness with three decimal digits. A path count beyond 128 bits is an error.
+    /// Distances are counted as for `campion network diameter`
+    #[command(after_help = EXIT_CODES)]
+    Betweenness(BetweennessArgs),
     /// Find each node's PageRank score by power iteration, with the residual that bounds
     /// the scores' error. The cost is the iteration count, and the status is feasible if
     /// the iteration limit stopped the scores before they converged. Every link counts,
@@ -85,6 +95,14 @@ pub(crate) fn run(command: Command) -> ExitCode {
             &ClosenessSearch {
                 weighted: args.distance.weighted,
                 harmonic: args.harmonic,
+            },
+            &args.distance.instance,
+            args.distance.json,
+        ),
+        Command::Betweenness(args) => solve(
+            &Brandes {
+                weighted: args.distance.weighted,
+                edges: args.edges,
             },
             &args.distance.instance,
             args.distance.json,
@@ -140,6 +158,16 @@ pub(crate) struct ClosenessArgs {
     /// Find the harmonic closeness rather than the closeness
     #[arg(long)]
     harmonic: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct BetweennessArgs {
+    #[command(flatten)]
+    distance: DistanceArgs,
+
+    /// Find each edge's betweenness as well as each node's
+    #[arg(long)]
+    edges: bool,
 }
 
 #[derive(Args)]
@@ -214,6 +242,16 @@ impl Certificate for ClosenessCertificate {
         match self {
             Self::Closeness { scores, exact } => format!("scores: {}\nexact: {}", spaced(scores), spaced(exact)),
             Self::Harmonic { scores } => format!("scores: {}", spaced(scores)),
+        }
+    }
+}
+
+/// The node values on one `nodes` line, and with edges the edge values on an `edges` line.
+impl Certificate for BetweennessCertificate {
+    fn summary(&self) -> String {
+        match &self.edges {
+            Some(edges) => format!("nodes: {}\nedges: {}", spaced(&self.nodes), spaced(edges)),
+            None => format!("nodes: {}", spaced(&self.nodes)),
         }
     }
 }

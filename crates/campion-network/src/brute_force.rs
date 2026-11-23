@@ -28,6 +28,29 @@
 //! parallel edges, and gives each edge length 1 without weights. It takes O(n³) time
 //! and O(n²) space, so it serves small graphs only.
 //!
+//! [`betweenness`] finds every node's and every edge's betweenness as exact rationals, by
+//! enumerating every simple path between every pair of nodes and keeping the shortest:
+//!
+//! ```
+//! use campion_graph::{Graph, Ratio};
+//! use campion_network::brute_force;
+//! use campion_network::distance::Instance;
+//!
+//! // A four-cycle: two shortest paths join opposite corners, one through each other node.
+//! let graph = Graph::from_edges(4, &[0, 1, 2, 3], &[1, 2, 3, 0])?;
+//! let exact = brute_force::betweenness(&Instance::undirected(&graph)).unwrap();
+//!
+//! assert_eq!(exact.nodes, vec![Ratio::new(1, 2).unwrap(); 4]);
+//! assert_eq!(exact.edges, vec![Ratio::from_integer(2); 4]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! It shares nothing with Brandes' algorithm but the instance: it builds the lightest
+//! length between each ordered pair of nodes from the input's edges, as
+//! [`DistanceMatrix::of`] does, and gives each input edge the value of its pair as
+//! [`betweenness`](crate::betweenness#the-measures) does. Its values are unnormalised. The
+//! number of simple paths grows exponentially, so it serves graphs of a few nodes only.
+//!
 //! [`pagerank`] solves the PageRank system (I − αPᵀ)x = (1−α)v directly, by Gaussian
 //! elimination with partial pivoting, rather than by iterating:
 //!
@@ -275,6 +298,148 @@ impl DistanceMatrix {
                 .collect()
         })
     }
+}
+
+/// Each node's and each edge's exact unnormalised betweenness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExactBetweenness {
+    /// The betweenness of node v at index v.
+    pub nodes: Vec<Ratio>,
+    /// The betweenness of edge e at index e.
+    pub edges: Vec<Ratio>,
+}
+
+/// Returns the exact unnormalised betweenness of every node and edge of `instance`, as
+/// [`betweenness::solve`](crate::betweenness::solve) defines it, by enumerating paths, or
+/// `None` if a sum does not fit an `i128` [`Ratio`].
+pub fn betweenness(instance: &Instance<'_>) -> Option<ExactBetweenness> {
+    let nodes = instance.node_count() as usize;
+    let lengths = lightest_lengths(instance);
+    let zero = Ratio::from_integer(0);
+    let mut through_node = vec![zero; nodes];
+    // The share of shortest paths along the step from node a to node b at a · n + b.
+    let mut through_step = vec![zero; nodes * nodes];
+    for from in 0..nodes {
+        for to in (0..nodes).filter(|&to| to != from) {
+            let paths = shortest_paths(&lengths, nodes, from, to);
+            let Ok(count) = i128::try_from(paths.len()) else {
+                return None;
+            };
+            for path in &paths {
+                let share = Ratio::new(1, count)?;
+                for &node in &path[1..path.len() - 1] {
+                    through_node[node] = sum(through_node[node], share)?;
+                }
+                for step in path.windows(2) {
+                    let entry = &mut through_step[step[0] * nodes + step[1]];
+                    *entry = sum(*entry, share)?;
+                }
+            }
+        }
+    }
+
+    let half = |value: Ratio| Ratio::new(value.numerator(), value.denominator().checked_mul(2)?);
+    let directed = instance.is_directed();
+    let nodes_found = if directed {
+        through_node
+    } else {
+        through_node.into_iter().map(half).collect::<Option<_>>()?
+    };
+    let edges_found = (instance.edge_lengths())
+        .map(|([first, second], length)| {
+            let (first, second) = (first.index(), second.index());
+            if first == second || lengths[first * nodes + second] != Some(length) {
+                return Some(zero);
+            }
+            let forward = through_step[first * nodes + second];
+            if directed {
+                return Some(forward);
+            }
+            half(sum(forward, through_step[second * nodes + first])?)
+        })
+        .collect::<Option<_>>()?;
+    Some(ExactBetweenness {
+        nodes: nodes_found,
+        edges: edges_found,
+    })
+}
+
+/// Returns the length of the lightest edge from node a to node b ≠ a at a · n + b, or
+/// `None` if there is none, both ways along an undirected edge.
+fn lightest_lengths(instance: &Instance<'_>) -> Vec<Option<u64>> {
+    let nodes = instance.node_count() as usize;
+    let mut lengths: Vec<Option<u64>> = vec![None; nodes * nodes];
+    for ([first, second], length) in instance.edge_lengths() {
+        if first == second {
+            continue;
+        }
+        let mut shorten = |from: NodeId, to: NodeId| {
+            let entry = &mut lengths[from.index() * nodes + to.index()];
+            *entry = Some(entry.map_or(length, |lightest| lightest.min(length)));
+        };
+        shorten(first, second);
+        if !instance.is_directed() {
+            shorten(second, first);
+        }
+    }
+    lengths
+}
+
+/// Returns every shortest path from `from` to `to`, as its nodes, by enumerating every
+/// simple path along `lengths`.
+fn shortest_paths(lengths: &[Option<u64>], nodes: usize, from: usize, to: usize) -> Vec<Vec<usize>> {
+    /// The shortest paths found so far and their length.
+    struct Shortest {
+        length: Option<u64>,
+        paths: Vec<Vec<usize>>,
+    }
+
+    /// Extends `path`, of `length`, by every node not on it, recording the paths to `to`.
+    fn extend(
+        lengths: &[Option<u64>],
+        nodes: usize,
+        to: usize,
+        path: &mut Vec<usize>,
+        length: u64,
+        found: &mut Shortest,
+    ) {
+        let last = *path.last().expect("a path starts at its source");
+        if last == to {
+            if found.length.is_none_or(|shortest| length < shortest) {
+                found.length = Some(length);
+                found.paths.clear();
+            }
+            if found.length == Some(length) {
+                found.paths.push(path.clone());
+            }
+            return;
+        }
+        for next in 0..nodes {
+            let Some(step) = lengths[last * nodes + next] else {
+                continue;
+            };
+            if path.contains(&next) {
+                continue;
+            }
+            path.push(next);
+            extend(lengths, nodes, to, path, length + step, found);
+            path.pop();
+        }
+    }
+
+    let mut found = Shortest {
+        length: None,
+        paths: Vec::new(),
+    };
+    extend(lengths, nodes, to, &mut vec![from], 0, &mut found);
+    found.paths
+}
+
+/// Returns `first + second`, or `None` if a part does not fit an `i128`.
+fn sum(first: Ratio, second: Ratio) -> Option<Ratio> {
+    let numerator = (first.numerator().checked_mul(second.denominator())?)
+        .checked_add(second.numerator().checked_mul(first.denominator())?)?;
+    Ratio::new(numerator, first.denominator().checked_mul(second.denominator())?)
 }
 
 /// Returns the PageRank scores of `links` under `options`, solved directly from the

@@ -131,23 +131,61 @@ impl<'a> Instance<'a> {
         matches!(self.topology, Topology::Directed { .. })
     }
 
+    /// Returns the number of edges, self-loops and parallel edges included.
+    pub(crate) fn edge_count(&self) -> u32 {
+        self.edges().len() as u32
+    }
+
     pub(crate) fn topology(&self) -> &Topology<'a> {
         &self.topology
+    }
+
+    /// Returns the length of `edge`: its weight, or 1 without weights.
+    pub(crate) fn edge_length(&self, edge: EdgeId) -> u64 {
+        // A confirmed weight is positive, so it converts exactly.
+        self.weights.map_or(1, |weights| weights[edge.index()] as u64)
     }
 
     /// Returns each edge's ends, in the order of its [`EdgeId`], and its length: its
     /// weight, or 1 without weights.
     pub(crate) fn edge_lengths(&self) -> impl Iterator<Item = ([NodeId; 2], u64)> + '_ {
-        let edges = match &self.topology {
-            Topology::Undirected { graph, .. } => graph.edges(),
-            Topology::Directed { graph, .. } => graph.edges(),
-        };
-        edges.iter().enumerate().map(|(position, &ends)| {
-            // A confirmed weight is positive, so it converts exactly.
-            let length = self.weights.map_or(1, |weights| weights[position] as u64);
-            (ends, length)
+        (self.edges().iter().enumerate())
+            .map(|(position, &ends)| (ends, self.edge_length(EdgeId::new(position as u32))))
+    }
+
+    /// Returns the steps from `node` to each of its successors in the simple graph, in
+    /// ascending order of the successor: both ways along an edge of a [`Graph`], and
+    /// from source to target along an edge of a [`Digraph`].
+    pub(crate) fn steps_from(&self, node: NodeId) -> impl Iterator<Item = Step<'_>> + '_ {
+        let successors = self.topology.successors(node);
+        successors.iter().enumerate().map(move |(index, &to)| {
+            let edges = self.topology.successor_edges(node, index);
+            let length = match self.weights {
+                None => 1,
+                Some(_) => (edges.iter().map(|&edge| self.edge_length(edge)).min())
+                    .expect("a simple graph's entry stands for at least one edge"),
+            };
+            Step { to, length, edges }
         })
     }
+
+    fn edges(&self) -> &[[NodeId; 2]] {
+        match &self.topology {
+            Topology::Undirected { graph, .. } => graph.edges(),
+            Topology::Directed { graph, .. } => graph.edges(),
+        }
+    }
+}
+
+/// A step from one node to a successor in the simple graph of an [`Instance`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Step<'a> {
+    /// The successor.
+    pub to: NodeId,
+    /// The length of the lightest of the parallel edges.
+    pub length: u64,
+    /// The parallel edges between the two nodes, in ascending order, of any length.
+    pub edges: &'a [EdgeId],
 }
 
 impl<'a> Topology<'a> {
@@ -162,6 +200,22 @@ impl<'a> Topology<'a> {
         Self::Directed {
             graph,
             simple: SimpleDigraph::new(graph),
+        }
+    }
+
+    /// Returns the distinct successors of `node` other than itself, in ascending order.
+    fn successors(&self, node: NodeId) -> &[NodeId] {
+        match self {
+            Self::Undirected { simple, .. } => simple.neighbours(node),
+            Self::Directed { simple, .. } => simple.out_neighbours(node),
+        }
+    }
+
+    /// Returns the input edges from `node` to `successors(node)[index]`.
+    fn successor_edges(&self, node: NodeId, index: usize) -> &[EdgeId] {
+        match self {
+            Self::Undirected { simple, .. } => simple.parallel_edges(node, index),
+            Self::Directed { simple, .. } => simple.out_parallel_edges(node, index),
         }
     }
 }
@@ -306,12 +360,8 @@ impl SearchWorkspace {
         let mut next = 0;
         while let Some(&node) = self.queue.get(next) {
             next += 1;
-            let neighbours = match topology {
-                Topology::Undirected { simple, .. } => simple.neighbours(node),
-                Topology::Directed { simple, .. } => simple.out_neighbours(node),
-            };
             let distance = self.distances[node.index()] + 1;
-            for &neighbour in neighbours {
+            for &neighbour in topology.successors(node) {
                 if self.distances[neighbour.index()] == UNREACHED {
                     self.distances[neighbour.index()] = distance;
                     self.predecessors[neighbour.index()] = Some(node);

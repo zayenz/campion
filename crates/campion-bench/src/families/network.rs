@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 use campion_graph::NodeId;
+use campion_network::betweenness::{self, BetweennessOptions};
 use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
 use campion_network::closeness;
 use campion_network::diameter;
@@ -159,6 +160,50 @@ fn the_closeness_manifest_holds_checked_results() {
         }
     }
     assert_eq!((oracle_checks, harmonic_oracle_checks), (8, 6));
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn the_betweenness_manifest_holds_checked_results() {
+    let name = "network-betweenness";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+    let manifest = Manifest::load(&path).unwrap();
+    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+    let cache = Cache::new(directory.clone());
+    let mut oracle_checks = 0;
+
+    for entry in &manifest.instances {
+        let adapter = crate::betweenness_adapter(&entry.options).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
+        let file = cache.instance(entry).unwrap();
+        let record = run(&adapter, &file, manifest.limits()).unwrap();
+        let known = entry.known.as_ref().unwrap();
+        assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+        // The cost is the largest betweenness of the certificate with three digits.
+        let solution = record.solution.unwrap();
+        let maximum = solution.certificate.nodes.iter().copied().fold(0.0, f64::max);
+        let cost = (maximum * 1000.0).round() as i64;
+        assert_eq!(solution.cost, CostValue::Integer(cost), "{}", entry.name);
+
+        // The oracle enumerates simple paths, which only the sparse 4 × 4 grid keeps few.
+        if entry.name.starts_with("grid-digraph-4x4") {
+            let graph = read(&adapter, &file).unwrap();
+            let instance = graph.instance().unwrap();
+            let found = betweenness::solve(&instance, &BetweennessOptions::default()).unwrap();
+            assert_eq!(solution.certificate.nodes, found.as_slice(), "{}", entry.name);
+            let exact = network_oracles::betweenness(&instance).unwrap();
+            // The module's rounding bound, (n + 3)² · 2⁻⁵³, and the oracle's conversion.
+            let tolerance = f64::from((instance.node_count() + 3).pow(2)) * f64::EPSILON;
+            let values = found.as_slice().iter().chain(found.edges());
+            for (&value, expected) in values.zip(exact.nodes.iter().chain(&exact.edges)) {
+                let expected = expected.to_f64();
+                assert!((value - expected).abs() <= tolerance * expected, "{}", entry.name);
+            }
+            oracle_checks += 1;
+        }
+    }
+    assert_eq!(oracle_checks, 1);
     fs::remove_dir_all(directory).unwrap();
 }
 

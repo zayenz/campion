@@ -416,6 +416,13 @@ maturity = "experimental"
 source = "Wasserman and Faust, Social Network Analysis, Cambridge University Press, 1994, for closeness corrected for unreachable nodes, and Marchiori and Latora, Harmony in the small-world, Physica A 285, 2000, for harmonic closeness, as NetworkX's closeness_centrality and harmonic_centrality define them, by a breadth-first search or Dijkstra from every node"
 
 [[algorithm]]
+id = "network.betweenness"
+family = "network"
+module = "campion_network::betweenness"
+maturity = "experimental"
+source = "Brandes, A faster algorithm for betweenness centrality, Journal of Mathematical Sociology 25(2), 2001, for node and edge betweenness with exact u128 or f64 path counts, normalised as NetworkX's betweenness_centrality and edge_betweenness_centrality, by a breadth-first search or Dijkstra from every node"
+
+[[algorithm]]
 id = "network.pagerank"
 family = "network"
 module = "campion_network::pagerank"

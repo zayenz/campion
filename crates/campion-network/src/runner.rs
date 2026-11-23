@@ -13,7 +13,7 @@
 //!
 //! # Distances
 //!
-//! [`Ifub`], [`TakesKosters`], [`ClosenessSearch`] and [`BruteForce`] read a
+//! [`Ifub`], [`TakesKosters`], [`ClosenessSearch`], [`Brandes`] and [`BruteForce`] read a
 //! [`DistanceFile`]: a DIMACS `p sp` file as a digraph, and the undirected graph layouts of [`formats::read_graph`] as a graph, where
 //! a `p` line or a Matrix Market banner decides the layout, and otherwise the extension
 //! does. Without `weighted` they ignore any weights, and count the edges of the simple
@@ -42,6 +42,16 @@
 //! conversion; the exact total stays in the library's
 //! [`Closeness`](crate::closeness::Closeness). Any graph is accepted, connected or not,
 //! and an empty graph gives no scores and a cost of 0.
+//!
+//! [`Brandes`] finds every node's and every edge's unnormalised betweenness by
+//! [`betweenness::solve`], with exact path counts. Its certificate, a
+//! [`BetweennessCertificate`], holds each node's betweenness, counted from zero, and with
+//! its `edges` setting each edge's too, in input order. Its cost is the largest node
+//! betweenness with three decimal digits: its `digits` is 3, so the cost is that value
+//! times 1000, rounded, narrowed to `i64` by a checked conversion; the full values stay in
+//! the library's [`Betweenness`](crate::betweenness::Betweenness). Any graph is accepted,
+//! connected or not, and an empty graph gives no values and a cost of 0. A path count
+//! beyond `u128` is an error.
 //!
 //! Each adapter's `weighted` setting is in the record's solver configuration. An empty
 //! graph, a disconnected graph and a digraph that is not strongly connected are errors
@@ -114,6 +124,7 @@ use campion_graph::{Digraph, Graph, NodeId};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
+use crate::betweenness::{self, BetweennessOptions};
 use crate::brute_force::DistanceMatrix;
 use crate::closeness;
 use crate::diameter;
@@ -130,6 +141,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.diameter",
     "network.eccentricity",
     "network.closeness",
+    "network.betweenness",
     "network.brute_force",
     "network.pagerank",
     "network.eigenvector",
@@ -137,8 +149,8 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.hits",
 ];
 
-/// A graph file as [`Ifub`], [`TakesKosters`], [`ClosenessSearch`] and [`BruteForce`]
-/// read it, with its weights when they were asked for.
+/// A graph file as [`Ifub`], [`TakesKosters`], [`ClosenessSearch`], [`Brandes`] and
+/// [`BruteForce`] read it, with its weights when they were asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DistanceFile {
     /// A DIMACS `p sp` file's digraph, or another file's graph.
@@ -326,6 +338,66 @@ impl Adapter for ClosenessSearch {
                 scores: found.as_slice().iter().map(|value| value.to_f64()).collect(),
                 exact: found.as_slice().iter().map(ToString::to_string).collect(),
             }
+        };
+        Ok(optimal_report(certificate, cost, start.elapsed()))
+    }
+}
+
+/// Runs [`betweenness::solve`], Brandes' algorithm with exact path counts, on a
+/// [`DistanceFile`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Brandes {
+    /// Whether to read and use each edge's weight. The default is no weights.
+    pub weighted: bool,
+    /// Whether to record each edge's betweenness as well as each node's. The default is
+    /// the nodes' only.
+    pub edges: bool,
+}
+
+/// The certificate of [`Brandes`] in a run record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BetweennessCertificate {
+    /// Each node's unnormalised betweenness.
+    pub nodes: Vec<f64>,
+    /// Each edge's unnormalised betweenness, in input order, if it was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edges: Option<Vec<f64>>,
+}
+
+/// The decimal digits of the recorded largest betweenness.
+const BETWEENNESS_DIGITS: u32 = 3;
+
+impl Adapter for Brandes {
+    type Instance = DistanceFile;
+    type Cost = i64;
+    type Assignment = BetweennessCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        let mut info = distance_solver_info("network.betweenness", self.weighted);
+        (info.configuration).insert("edges".to_owned(), self.edges.to_string());
+        info
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<DistanceFile, FamilyError> {
+        DistanceFile::read(format, bytes, self.weighted)
+    }
+
+    fn digits(&self, _file: &DistanceFile) -> u32 {
+        BETWEENNESS_DIGITS
+    }
+
+    fn solve(&self, file: &DistanceFile, _limits: Limits) -> Result<Report<i64, BetweennessCertificate>, FamilyError> {
+        let start = Instant::now();
+        let found = betweenness::solve(&file.instance()?, &BetweennessOptions::default())?;
+        let cost = scaled_cost(found.maximum(), BETWEENNESS_DIGITS, "largest betweenness")?;
+        let certificate = BetweennessCertificate {
+            nodes: found.as_slice().to_vec(),
+            edges: self.edges.then(|| found.edges().to_vec()),
         };
         Ok(optimal_report(certificate, cost, start.elapsed()))
     }
@@ -731,6 +803,17 @@ fn finite_cost(value: impl Into<u128>, what: &str) -> Result<i64, FamilyError> {
     i64::try_from(value)
         .ok()
         .filter(|cost| !cost.is_infinite())
+        .ok_or_else(|| format!("the {what} {value} does not fit in a finite 64-bit cost").into())
+}
+
+/// Scales `value`, the recorded summary named `what`, by 10 to the power `digits`, rounds
+/// it and narrows it to a finite `i64` cost, or returns an error if it does not fit.
+fn scaled_cost(value: f64, digits: u32, what: &str) -> Result<i64, FamilyError> {
+    let scaled = (value * 10_f64.powi(digits as i32)).round();
+    // Every f64 in this range converts exactly, and i64::MAX, infinity, is above it.
+    let fits = (-(2_f64.powi(63))..2_f64.powi(63)).contains(&scaled);
+    Some(scaled as i64)
+        .filter(|cost| fits && !cost.is_infinite())
         .ok_or_else(|| format!("the {what} {value} does not fit in a finite 64-bit cost").into())
 }
 

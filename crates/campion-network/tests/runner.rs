@@ -20,8 +20,8 @@ use campion_network::hits::{self, HitsOptions};
 use campion_network::katz::{self, KatzOptions};
 use campion_network::pagerank::{self, Dangling, PageRankOptions};
 use campion_network::runner::{
-    BruteForce, ClosenessCertificate, ClosenessSearch, HitsIteration, Ifub, KatzIteration, LinkFile, PowerIteration,
-    ShiftedPowerIteration, TakesKosters,
+    BetweennessCertificate, Brandes, BruteForce, ClosenessCertificate, ClosenessSearch, HitsIteration, Ifub,
+    KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use campion_runner::{Adapter, CostValue, RunError, read, run};
 
@@ -186,6 +186,68 @@ fn closeness_search_accepts_an_empty_graph_and_refuses_a_zero_weight() {
         harmonic: true,
     };
     let error = refusal(&weighted, "zero-weight.dimacs");
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(
+        error.to_string().contains("edge 1 has a weight that is not positive"),
+        "{error}"
+    );
+}
+
+#[test]
+fn brandes_records_the_largest_betweenness_with_three_digits() {
+    // Node 4 of the six-cycle carries the pendant node's paths to the other five as well.
+    let unweighted = Brandes::default();
+    assert_eq!(
+        solved(&unweighted, "cycle-with-pendant.txt"),
+        (
+            CostValue::Integer(7000),
+            BetweennessCertificate {
+                nodes: vec![2.5, 2.0, 2.5, 3.5, 7.0, 3.5, 0.0],
+                edges: None,
+            }
+        )
+    );
+    assert_eq!(unweighted.digits(&read(&unweighted, &fixture("star.txt")).unwrap()), 3);
+
+    // With weights the heavy parallel edge 1-2 and the self-loop carry nothing.
+    let weighted = Brandes {
+        weighted: true,
+        edges: true,
+    };
+    assert_eq!(
+        solved(&weighted, "multigraph-path.dimacs"),
+        (
+            CostValue::Integer(2000),
+            BetweennessCertificate {
+                nodes: vec![0.0, 2.0, 2.0, 0.0],
+                edges: Some(vec![3.0, 0.0, 4.0, 0.0, 3.0]),
+            }
+        )
+    );
+    assert_eq!(weighted.solver().id, "network.betweenness");
+    assert_eq!(weighted.solver().configuration["weighted"], "true");
+    assert_eq!(weighted.solver().configuration["edges"], "true");
+}
+
+#[test]
+fn brandes_accepts_an_empty_graph_and_refuses_a_zero_weight() {
+    assert_eq!(
+        solved(&Brandes::default(), "empty.dimacs"),
+        (
+            CostValue::Integer(0),
+            BetweennessCertificate {
+                nodes: Vec::new(),
+                edges: None,
+            }
+        )
+    );
+    let error = refusal(
+        &Brandes {
+            weighted: true,
+            edges: false,
+        },
+        "zero-weight.dimacs",
+    );
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(
         error.to_string().contains("edge 1 has a weight that is not positive"),

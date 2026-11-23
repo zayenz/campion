@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-008"
 key = "betweenness"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,17 +21,28 @@ Read "Betweenness overflow", "Exactness", "Determinism" and "Recorded cost" in t
 
 ## Done when
 
-- [ ] Node and edge betweenness agree with the exact rational oracle within a stated rounding bound on small generated graphs, unweighted and weighted, directed and undirected, including self-loops and parallel edges.
-- [ ] Corner to corner on a 35×35 grid, where σ is C(68,34) and exceeds `u64`, the exact variant succeeds. A chain of 130 diamonds, with 2¹³⁰ shortest paths, gives the overflow error.
-- [ ] The f64 variant succeeds on a graph whose counts exceed f64's exact integer range (2⁵³), and returns its typed error once a count or value becomes non-finite.
-- [ ] A zero, negative or infinite weight gives the typed error, and an empty graph gives empty results.
-- [ ] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
-- [ ] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
-- [ ] `campion network betweenness` works on a file, with `--weighted` and `--edges`. An adapter, `benchmarks/network-betweenness.toml` and `docs/algorithms/network-betweenness.md` exist.
-- [ ] `just crosscheck` compares node and edge betweenness with NetworkX's unnormalised `betweenness_centrality` and `edge_betweenness_centrality` within a stated tolerance, and the recorded cost with NetworkX's maximum rounded to 3 decimal digits the same way, with no mismatch.
+- [x] Node and edge betweenness agree with the exact rational oracle within a stated rounding bound on small generated graphs, unweighted and weighted, directed and undirected, including self-loops and parallel edges.
+- [x] Corner to corner on a 35×35 grid, where σ is C(68,34) and exceeds `u64`, the exact variant succeeds. A chain of 130 diamonds, with 2¹³⁰ shortest paths, gives the overflow error.
+- [x] The f64 variant succeeds on a graph whose counts exceed f64's exact integer range (2⁵³), and returns its typed error once a count or value becomes non-finite.
+- [x] A zero, negative or infinite weight gives the typed error, and an empty graph gives empty results.
+- [x] A property test shows that relabelling nodes permutes the result: exactly for integer and rational outputs, and within a stated tolerance for floating outputs.
+- [x] The workspace repeats a solve without allocating, shown by a test with a counting allocator.
+- [x] `campion network betweenness` works on a file, with `--weighted` and `--edges`. An adapter, `benchmarks/network-betweenness.toml` and `docs/algorithms/network-betweenness.md` exist.
+- [x] `just crosscheck` compares node and edge betweenness with NetworkX's unnormalised `betweenness_centrality` and `edge_betweenness_centrality` within a stated tolerance, and the recorded cost with NetworkX's maximum rounded to 3 decimal digits the same way, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/network-betweenness.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-network`.
 - Run `just crosscheck`.
+
+## Result
+
+Brandes node and edge betweenness, unweighted and weighted, with checked u128 shortest-path counts that report overflow and an f64 variant, checked against an exact rational oracle and exposed through the network.betweenness adapter, campion network betweenness, a bench manifest, a crosscheck arm, a documentation page and an experimental registry entry.
+
+Validation:
+
+- just rust passes
+- just bench benchmarks/network-betweenness.toml runs (dirty-checkout warning expected)
+- just crosscheck passes with no mismatch
+- independent verification pass on snapshot Wfaff33c9725c7ec0; cargo test -p campion-bench the_betweenness_manifest passes; git diff --check clean

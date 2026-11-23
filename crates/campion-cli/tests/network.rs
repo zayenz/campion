@@ -1,5 +1,5 @@
 //! Runs `campion network diameter`, `campion network eccentricity`,
-//! `campion network closeness`, `campion network pagerank`, `campion network eigenvector`, `campion network katz` and `campion network hits` on
+//! `campion network closeness`, `campion network betweenness`, `campion network pagerank`, `campion network eigenvector`, `campion network katz` and `campion network hits` on
 //! instance files.
 
 use std::path::{Path, PathBuf};
@@ -185,6 +185,55 @@ fn the_harmonic_and_weighted_options_choose_the_variant_and_the_distances() {
 fn closeness_refuses_a_weight_that_is_not_positive_and_finite() {
     let output = closeness("infinite-weight.dimacs", &["--weighted"]);
     assert_fails_with(&output, "edge 1 has an infinite weight");
+}
+
+fn betweenness(name: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["network", "betweenness"])
+        .arg(network_fixture(name))
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_betweenness_of_an_edge_list_records_the_largest_with_three_digits() {
+    let output = betweenness("cycle-with-pendant.txt", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 7.000\nnodes: 2.5 2 2.5 3.5 7 3.5 0\n"
+    );
+}
+
+#[test]
+fn the_weighted_and_edges_options_choose_the_distances_and_add_the_edges() {
+    let output = betweenness("multigraph-path.dimacs", &["--edges"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 2.000\nnodes: 0 2 2 0\nedges: 3 4 4 0 3\n"
+    );
+
+    let output = betweenness("multigraph-path.dimacs", &["--weighted", "--edges", "--json"]);
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "network.betweenness");
+    assert_eq!(record["solver"]["configuration"]["weighted"], "true");
+    assert_eq!(record["solver"]["configuration"]["edges"], "true");
+    assert_eq!(record["costs"]["digits"], 3);
+    assert_eq!(record["solution"]["cost"], 2000);
+    // The heavy parallel edge 1-2 and the self-loop carry nothing.
+    assert_eq!(
+        record["solution"]["certificate"]["edges"],
+        json!([3.0, 0.0, 4.0, 0.0, 3.0])
+    );
+}
+
+#[test]
+fn betweenness_refuses_a_weight_that_is_not_positive_and_finite() {
+    let output = betweenness("negative-weight.dimacs", &["--weighted"]);
+    assert_fails_with(&output, "edge 0 has a weight that is not positive");
 }
 
 fn pagerank(name: &str, options: &[&str]) -> Output {

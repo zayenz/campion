@@ -47,6 +47,16 @@ correction, or `harmonic_centrality`, on the same graph or digraph as for
 agree within a relative 1e-9, as `agree` compares floats. It compares the distance total,
 the recorded cost, exactly with the sum of NetworkX's shortest path lengths.
 
+For `network.betweenness` it runs `campion network betweenness --edges`, with `--weighted`
+where the manifest entry's options set `weighted`, and compares every node's betweenness
+with NetworkX's unnormalised `betweenness_centrality`, and every edge's with its
+unnormalised `edge_betweenness_centrality`, on the same graph or digraph as for
+`network.diameter`, within a relative 1e-9, as `agree` compares floats. Each input edge
+carries the value of its pair in that graph, except a self-loop and, with weights, an
+edge heavier than the lightest of its parallel edges, which carry 0. It compares the
+recorded cost, the largest betweenness times 1000, with NetworkX's largest betweenness
+times 1000 rounded half up, as Rust's `f64::round` rounds a positive value.
+
 For `network.pagerank` it runs `campion network pagerank` with its defaults, with
 `--dangling uniform`, with `--alpha 0.5` and with `--personalise 1`, and compares each
 score vector with NetworkX's `pagerank` on the multigraph, read with Iris, in which every
@@ -595,6 +605,48 @@ def closeness_checks(binary: str, path: Path, options: dict[str, Any]) -> Iterat
     yield prefix + what, certificate(record)["scores"], [float(by_node[node]) for node in sorted(graph)]
     rows = nx.all_pairs_dijkstra_path_length(graph, weight=weight)
     yield prefix + "distance total", cost(record), sum(sum(row.values()) for _, row in rows)
+
+
+def betweenness_checks(binary: str, path: Path, options: dict[str, Any]) -> Iterator[tuple[str, Any, Any]]:
+    """Yields Campion's node and edge betweenness beside NetworkX's, unnormalised, and the
+    recorded cost beside NetworkX's largest betweenness with three decimal digits, on the
+    graph that `distance_graph` reads."""
+    weighted = options.get("weighted", False)
+    record = campion(binary, "betweenness", path, "--edges", *(["--weighted"] if weighted else []), family="network")
+    graph = distance_graph(path, weighted)
+    weight = "weight" if weighted else None
+    by_node = nx.betweenness_centrality(graph, normalized=False, weight=weight)
+    by_pair = nx.edge_betweenness_centrality(graph, normalized=False, weight=weight)
+    nodes = [float(by_node[node]) for node in sorted(graph)]
+    prefix = "weighted " if weighted else ""
+    yield prefix + "betweenness", certificate(record)["nodes"], nodes
+    yield prefix + "edge betweenness", certificate(record)["edges"], edge_values(path, graph, by_pair, weighted)
+    yield prefix + "largest betweenness", cost(record), math.floor(max(nodes, default=0.0) * 1000 + 0.5)
+
+
+def edge_values(path: Path, graph: Any, by_pair: dict[tuple[int, int], float], weighted: bool) -> list[float]:
+    """Returns the value of each input edge of the file, in file order, from the values of
+    the pairs of `graph`: a self-loop and, if `weighted`, an edge heavier than its pair's
+    lightest edge carry 0."""
+    _, _, ends = multigraph_ends(path)
+    weights = edge_weights(path) if weighted else [None] * len(ends)
+    values = []
+    for (u, v), w in zip(ends, weights, strict=True):
+        if u == v or (weighted and w != graph[u][v]["weight"]):
+            values.append(0.0)
+        else:
+            values.append(float(by_pair[(u, v)] if (u, v) in by_pair else by_pair[(v, u)]))
+    return values
+
+
+def edge_weights(path: Path) -> list[int]:
+    """Reads each edge's weight from a `p sp` or `p edge` file with Iris, in file order, an
+    edge without a cost weighing 1."""
+    text = read_text(path)
+    if problem_of(text) == "sp":
+        return [arc.weight for arc in timed_arcs(path)[1]]
+    data = iris.Spec.load(EDGE_SPEC).read(text.encode(), origin=str(path))
+    return list(data.ints("cost"))
 
 
 def distance_graph(path: Path, weighted: bool) -> Any:
@@ -1202,6 +1254,8 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             yield what, certificate(record), eccentricities(path, weighted)
         case "network.closeness":
             yield from closeness_checks(binary, path, options)
+        case "network.betweenness":
+            yield from betweenness_checks(binary, path, options)
         case "network.pagerank":
             yield from pagerank_checks(binary, path)
         case "network.eigenvector":
