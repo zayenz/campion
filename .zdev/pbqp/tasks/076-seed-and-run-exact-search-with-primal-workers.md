@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-076"
 key = "primal-workers"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -27,11 +27,21 @@ D10 and D12 in `brief.md` say local search and LNS share the incumbent with bran
 
 ## Done when
 
-- [ ] An exact configuration can name a local-search seed, and VeriPB accepts proofs of a seeded sequential solve on the brute-forceable fixtures.
-- [ ] Portfolio worker lists accept local-search and LNS workers, and a benchmark-only list combining them with the default branch and bound is named.
-- [ ] The exact-search oracle checks cover the seeded configuration and the list, and manifests run them on the gap and compiler manifests.
+- [x] An exact configuration can name a local-search seed, and VeriPB accepts proofs of a seeded sequential solve on the brute-forceable fixtures.
+- [x] Portfolio worker lists accept local-search and LNS workers, and a benchmark-only list combining them with the default branch and bound is named.
+- [x] The exact-search oracle checks cover the seeded configuration and the list, and manifests run them on the gap and compiler manifests.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Exact configurations can seed their upper bound with local search after RN (pbqp.dfs_bab_wdeg_edac_ls), and portfolio worker lists accept local-search, LNS and fusion workers that share the incumbent and never prove; pbqp.portfolio_primal combines them with the default B&B. Primal workers' setup does not poll the shared stop, which delays portfolio completion (5.15 s against 2.18 s on sqlite3VdbeExec.1, measured under load).
+
+Validation:
+
+- just check and just veripb passed
+- just bench ran the four new gap and compiler manifests and their baselines one at a time from the clean snapshot pbqp-076-measure; results in primal-and-proofs.md
+- independent verifier PASS

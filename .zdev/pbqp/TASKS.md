@@ -2,10 +2,10 @@
 
 # Tasks: pbqp
 
-- Total: 135
-- Ready: 17
-- Blocked: 21
-- Done: 97
+- Total: 136
+- Ready: 18
+- Blocked: 20
+- Done: 98
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -84,8 +84,8 @@
 | [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | done | pbqp-053 |
 | [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | done | pbqp-070, pbqp-073, pbqp-071 |
 | [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | done | pbqp-069 |
-| [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | ready | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
-| [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | blocked | pbqp-076, pbqp-075 |
+| [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | done | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
+| [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | ready | pbqp-076, pbqp-075 |
 | [pbqp-078](tasks/078-promote-the-chosen-primal-configurations.md) | Promote the chosen primal configurations | primal | blocked | pbqp-077 |
 | [pbqp-079](tasks/079-add-restricted-dee.md) | Add restricted DEE | search | done | pbqp-053, pbqp-097 |
 | [pbqp-080](tasks/080-log-dominance-proofs-for-dee.md) | Log dominance proofs for DEE | search | done | pbqp-079 |
@@ -144,3 +144,4 @@
 | [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | blocked | pbqp-123 |
 | [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | ready | — |
 | [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |
+| [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | ready | — |
