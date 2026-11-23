@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 94
-- Ready: 15
+- Ready: 14
 - Blocked: 11
-- Done: 68
+- Done: 69
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -63,7 +63,7 @@
 | [graph-052](tasks/052-add-transitive-closure-and-reduction.md) | Add transitive closure and reduction | done | — |
 | [graph-053](tasks/053-find-euler-trails-and-circuits.md) | Find Euler trails and circuits | done | — |
 | [graph-054](tasks/054-promote-dominators-2-sat-and-euler-trails-to-preview.md) | Promote dominators, 2-SAT and Euler trails to preview | done | graph-050, graph-051, graph-053 |
-| [graph-055](tasks/055-reach-dominators-2-sat-and-euler-trails-from-python.md) | Reach dominators, 2-SAT and Euler trails from Python | ready | graph-054 |
+| [graph-055](tasks/055-reach-dominators-2-sat-and-euler-trails-from-python.md) | Reach dominators, 2-SAT and Euler trails from Python | done | graph-054 |
 | [graph-056](tasks/056-reach-dominators-2-sat-and-euler-trails-from-c.md) | Reach dominators, 2-SAT and Euler trails from C++ | ready | graph-054 |
 | [graph-057](tasks/057-find-feasible-circulations-and-b-flows-with-lower-bounds.md) | Find feasible circulations and b-flows with lower bounds | ready | flow-001 (flow: done) |
 | [graph-058](tasks/058-add-maximum-weight-closure-and-densest-subgraph-builders.md) | Add maximum-weight closure and densest subgraph builders | done | — |

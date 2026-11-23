@@ -11,7 +11,10 @@ from campion import graph
 FIXTURES = Path(__file__).parents[3] / "crates/campion-graph/tests/fixtures"
 TINY_FIXTURE = FIXTURES / "tiny-edge.dimacs"
 BOTH_KINDS = [graph.Graph, graph.Digraph]
-EDGE_SPEC = iris.Spec.load(Path(__file__).parents[3] / "crates/campion-graph/formats/edge.iris")
+FORMATS = Path(__file__).parents[3] / "crates/campion-graph/formats"
+EDGE_SPEC = iris.Spec.load(FORMATS / "edge.iris")
+SP_SPEC = iris.Spec.load(FORMATS / "sp.iris")
+CNF_SPEC = iris.Spec.load(FORMATS / "dimacs-cnf.iris")
 
 
 def read_edges(path: Path) -> tuple[int, list[int], list[int], list[int]]:
@@ -1228,3 +1231,181 @@ def test_measure_results_are_read_only():
     for array in [graph.triangle_counts(tiny).per_node, decomposition.truss_numbers, decomposition.order]:
         with pytest.raises(ValueError):
             array[0] = 0
+
+
+def read_sp_fixture(name: str) -> Any:
+    """Reads a DIMACS `p sp` fixture as a `Digraph` with Iris."""
+    path = FIXTURES / name
+    data = SP_SPEC.read(path.read_bytes(), origin=str(path))
+    # The spec declares node_count an integer.
+    node_count = cast(int, data["node_count"])
+    return graph.Digraph(node_count, [node - 1 for node in data.ints("tail")], [node - 1 for node in data.ints("head")])
+
+
+def read_cnf_fixture(name: str) -> tuple[int, list[list[int]]]:
+    """Reads a DIMACS `p cnf` fixture as a variable count and signed clauses with Iris."""
+    path = FIXTURES / name
+    data = CNF_SPEC.read(path.read_bytes(), origin=str(path))
+    # The spec declares both counts integers.
+    variable_count = cast(int, data["vars"])
+    clauses = [data.ints("clause", position) for position in range(cast(int, data["clauses"]))]
+    return variable_count, clauses
+
+
+# The command-line tests in crates/campion-cli/tests/graph.rs assert the same immediate
+# dominators and depth sums. From node 0 of `tiny-arborescence.dimacs` every path passes
+# through node 2, and from node 2, node 0 is entered from node 3 alone.
+
+
+@pytest.mark.parametrize(
+    ("name", "root", "dominators", "order", "depth_sum"),
+    [
+        ("tiny-arborescence.dimacs", 0, [-1, 2, 0, 2, 2], [0, 2, 3, 1, 4], 7),
+        ("tiny-arborescence.dimacs", 2, [3, 2, -1, 2, 2], [2, 4, 1, 3, 0], 5),
+        ("tiny-sp.dimacs", 0, [-1, 0, -1], [0, 1], 1),
+    ],
+)
+def test_dominator_tree_solves_the_cli_fixtures(
+    name: str, root: int, dominators: list[int], order: list[int], depth_sum: int
+):
+    found = graph.dominator_tree(read_sp_fixture(name), root)
+
+    assert found.immediate_dominators.tolist() == dominators
+    assert found.low_high_order.tolist() == order
+    assert found.depth_sum == depth_sum
+
+
+@pytest.mark.parametrize("root", [3, -1, 2**32])
+def test_dominator_tree_needs_a_root_in_the_graph(root: int):
+    with pytest.raises(ValueError):
+        graph.dominator_tree(graph.Digraph(3, [0], [1]), root)
+
+
+def test_two_sat_solves_the_cli_fixture():
+    variable_count, clauses = read_cnf_fixture("tiny-cnf.dimacs")
+
+    assignment = graph.two_sat(variable_count, clauses)
+
+    # The command-line test of this fixture expects the same assignment.
+    assert isinstance(assignment, np.ndarray)
+    assert assignment.dtype == np.bool_
+    assert assignment.tolist() == [False, True, False]
+
+
+def test_unsatisfiable_cli_fixture_returns_an_implication_cycle():
+    variable_count, clauses = read_cnf_fixture("unsatisfiable-cnf.dimacs")
+
+    cycle = graph.two_sat(variable_count, clauses)
+
+    # The command line reports this fixture infeasible.
+    assert isinstance(cycle, graph.ImplicationCycle)
+    literals = cycle.literals.tolist()
+    assert -literals[0] in literals
+    following = literals[1:] + literals[:1]
+    for literal, clause, implied in zip(literals, cycle.clauses.tolist(), following, strict=True):
+        assert sorted(clauses[clause]) == sorted([-literal, implied])
+
+
+def test_two_sat_reads_rows_of_an_array():
+    # x1 or x2, not x1 or x2 and x1 or not x2 hold only when both are true.
+    assignment = graph.two_sat(2, np.array([[1, 2], [-1, 2], [1, -2]], dtype=np.int32))
+
+    assert isinstance(assignment, np.ndarray)
+    assert assignment.tolist() == [True, True]
+
+
+def test_two_sat_of_no_variables_is_empty():
+    assignment = graph.two_sat(0, [])
+
+    assert isinstance(assignment, np.ndarray)
+    assert assignment.tolist() == []
+
+
+@pytest.mark.parametrize(
+    ("variable_count", "clauses"),
+    [
+        (3, [[1, 2, 3]]),
+        (1, [[]]),
+        (1, [[0]]),
+        (1, [[1, 2]]),
+        (1, [[-2]]),
+        (1, [[2**64]]),
+        (2**31, []),
+        (2**32, []),
+    ],
+)
+def test_two_sat_refuses_clauses_that_do_not_fit(variable_count: int, clauses: Any):
+    with pytest.raises(ValueError):
+        graph.two_sat(variable_count, clauses)
+
+
+@pytest.mark.parametrize("clauses", [[[1.0]], [1], ["1"]])
+def test_two_sat_literals_are_not_cast(clauses: Any):
+    with pytest.raises(TypeError):
+        graph.two_sat(1, clauses)
+
+
+# The command-line tests assert the same trails. Nodes 3 and 4 of `two-triangles.dimacs`
+# are odd, and node 0 of `tiny-euler-sp.dimacs` has one more arc out than in.
+
+
+def test_euler_trail_solves_the_cli_fixture_of_a_graph():
+    found = graph.euler_trail(read_edge_fixture("two-triangles.dimacs"))
+
+    assert isinstance(found, graph.EulerTrail)
+    assert found.arcs.tolist() == [4, 0, 2, 12, 6, 8, 10]
+    assert not found.is_circuit
+
+
+def test_euler_trail_solves_the_cli_fixture_of_a_digraph():
+    found = graph.euler_trail(read_sp_fixture("tiny-euler-sp.dimacs"))
+
+    assert isinstance(found, graph.EulerTrail)
+    assert found.arcs.tolist() == [0, 8, 2, 4, 6]
+    assert not found.is_circuit
+
+
+def test_euler_trail_of_disconnected_edges_names_two_nodes():
+    # The self-loop on node 2 of `tiny-edge.dimacs` lies apart from the other edges, so
+    # the command line reports it infeasible.
+    found = graph.euler_trail(read_edge_fixture("tiny-edge.dimacs"))
+
+    assert isinstance(found, graph.Disconnected)
+    assert sorted(found.nodes.tolist()) == [0, 2]
+
+
+@pytest.mark.parametrize("kind", BOTH_KINDS)
+def test_euler_trail_of_unbalanced_nodes_lists_them(kind: Any):
+    star = kind(4, [0, 0, 0], [1, 2, 3])
+
+    found = graph.euler_trail(star)
+
+    assert isinstance(found, graph.Unbalanced)
+    assert found.nodes.tolist() == [0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("kind", BOTH_KINDS)
+def test_euler_trail_of_a_cycle_is_a_circuit(kind: Any):
+    found = graph.euler_trail(kind(3, [0, 1, 2], [1, 2, 0]))
+
+    assert isinstance(found, graph.EulerTrail)
+    assert found.arcs.tolist() == [0, 2, 4]
+    assert found.is_circuit
+
+
+def test_classic_results_are_read_only():
+    digraph = graph.Digraph(2, [0], [1])
+    unsatisfiable = graph.two_sat(1, [[1], [-1]])
+    assert isinstance(unsatisfiable, graph.ImplicationCycle)
+    trail = graph.euler_trail(digraph)
+    assert isinstance(trail, graph.EulerTrail)
+    arrays = [
+        graph.dominator_tree(digraph, 0).immediate_dominators,
+        graph.two_sat(1, [[1]]),
+        unsatisfiable.literals,
+        trail.arcs,
+    ]
+
+    for array in arrays:
+        with pytest.raises(ValueError):
+            cast(Any, array)[0] = 0

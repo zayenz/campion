@@ -1,8 +1,8 @@
 # Euler trails and circuits
 
 Maturity: preview. The module is `campion_graph::euler`, reached through the facade
-as `campion::graph::euler`, and its id in run records is `graph.euler`. It has no Python
-or C++ binding yet.
+as `campion::graph::euler`, and its id in run records is `graph.euler`. Python reaches it
+as `campion.graph.euler_trail`. It has no C++ binding yet.
 
 ## What it does
 
@@ -123,6 +123,36 @@ let EulerOutcome::Obstruction(obstruction) = solve(&instance) else {
 };
 assert_eq!(instance.check_obstruction(&obstruction), Ok(()));
 ```
+
+## Python
+
+`campion.graph.euler_trail` takes a `Graph` or a `Digraph`. These are the instances of the
+Rust example:
+
+```python
+from campion import graph
+
+# A triangle with a pendant edge from node 0 to node 3: nodes 0 and 3 are odd.
+trail = graph.euler_trail(graph.Graph(4, [0, 1, 2, 0], [1, 2, 0, 3]))
+print(trail.arcs, trail.is_circuit)
+
+# Two arcs out of node 0 and none back leave no trail.
+print(graph.euler_trail(graph.Digraph(3, [0, 0], [1, 2])).nodes)
+```
+
+```text
+[0 2 4 6] False
+[0 1 2]
+```
+
+A trail or circuit is an `EulerTrail`, whose `arcs` are a read-only `int64` array of the
+arc ids, and whose `is_circuit` tells which of the two Rust found. An obstruction is an
+`Unbalanced` or a `Disconnected`, after Rust's two kinds, whose `nodes` are a read-only
+`int64` array of the listed nodes or the two nodes. The results match Rust's exactly.
+Python has no checker, so to check a result, use the Rust ones.
+
+Any other argument raises `TypeError`. The graph is copied for the solve, which releases
+the GIL and runs to completion.
 
 ## Measured results
 

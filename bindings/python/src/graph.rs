@@ -20,6 +20,7 @@ use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
+mod classics;
 mod measures;
 mod parameters;
 
@@ -877,6 +878,12 @@ pub mod graph {
         maximum_bipartite_matching, maximum_cardinality_matching, maximum_flow, maximum_matching,
         maximum_weight_matching, minimum_arborescence, minimum_assignment, minimum_cut_tree, minimum_spanning_forest,
         minimum_weight_perfect_matching, strongly_connected_components, topological_order,
+    };
+
+    #[pymodule_export]
+    use super::classics::{
+        Disconnected, DominatorTree, EulerTrail, ImplicationCycle, Unbalanced, dominator_tree, euler_trail,
+        solve_two_sat,
     };
 
     #[pymodule_export]

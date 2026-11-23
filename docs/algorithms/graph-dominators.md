@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::dominators`, reached through the
 facade as `campion::graph::dominators`, and its id in run records is `graph.dominators`.
-It has no Python or C++ binding yet.
+Python reaches it as `campion.graph.dominator_tree`. It has no C++ binding yet.
 
 ## What it does
 
@@ -127,6 +127,36 @@ assert_eq!(tree.immediate_dominators, [None, root, root, root, Some(NodeId::new(
 assert_eq!(tree.depth_sum, 5);
 assert_eq!(instance.check_low_high(&tree.immediate_dominators, &tree.low_high_order), Ok(()));
 ```
+
+## Python
+
+`campion.graph` builds a `Digraph` from a node count and two arrays of edge ends, and
+`dominator_tree` solves it from a root. This is the instance of the Rust example:
+
+```python
+from campion import graph
+
+# Two ways lead from node 0 to node 3, so only the root dominates it. Node 4 is entered
+# only from node 3, and node 5 cannot be reached.
+digraph = graph.Digraph(6, [0, 0, 1, 2, 3, 5], [1, 2, 3, 3, 4, 4])
+
+tree = graph.dominator_tree(digraph, 0)
+print(tree.immediate_dominators, tree.low_high_order, tree.depth_sum)
+```
+
+```text
+[-1  0  0  0  3 -1] [0 1 3 4 2] 5
+```
+
+The root is a node id counting from zero, as every id in `campion.graph` does, so it is
+one less than the command line's `--root`. The result is a `DominatorTree`. Its
+`immediate_dominators` are a read-only `int64` array of Rust's `immediate_dominators`,
+with -1 for `None`, its `low_high_order` a read-only `int64` array, and its `depth_sum`
+an `int`. They match Rust's exactly. Python has no checker, so to check a result, use
+Rust's `check_low_high`.
+
+A root the graph lacks, a negative root and one outside 32 bits raise `ValueError`, and a
+`Graph` raises `TypeError`. The solve releases the GIL and runs to completion.
 
 ## Measured results
 

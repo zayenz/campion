@@ -1,8 +1,8 @@
 # 2-SAT over strongly connected components
 
 Maturity: preview. The module is `campion_graph::two_sat`, reached through the
-facade as `campion::graph::two_sat`, and its id in run records is `graph.two_sat`. It has
-no Python or C++ binding yet.
+facade as `campion::graph::two_sat`, and its id in run records is `graph.two_sat`.
+Python reaches it as `campion.graph.two_sat`. It has no C++ binding yet.
 
 ## What it does
 
@@ -120,6 +120,42 @@ let Satisfiability::Unsatisfiable(cycle) = solve(&formula) else {
 };
 assert_eq!(formula.check_cycle(&cycle), Ok(()));
 ```
+
+## Python
+
+`campion.graph.two_sat` takes a variable count and the clauses, each a sequence of one or
+two signed literals, as a `p cnf` file writes them. This is the formula of the Rust
+example:
+
+```python
+from campion import graph
+
+# x1 or x2, not x1 or x2 and x1 or not x2 hold only when x1 and x2 are both true.
+print(graph.two_sat(2, [[1, 2], [-1, 2], [1, -2]]))
+
+# Adding not x1 or not x2 leaves no assignment.
+cycle = graph.two_sat(2, [[1, 2], [-1, 2], [1, -2], [-1, -2]])
+print(cycle.literals, cycle.clauses)
+```
+
+```text
+[ True  True]
+[ 1  2 -1  2] [1 3 0 2]
+```
+
+Variables count from one, unlike every other id in `campion.graph`, so that `-v` can
+negate any variable `v`. A clause of one literal `l` is `l ∨ l`, and the rows of a NumPy
+array of shape `(m, 2)` are clauses too. A satisfiable formula gives a read-only `bool`
+array whose entry `i` is the value of variable `i + 1`. An unsatisfiable one gives an
+`ImplicationCycle` with the steps of Rust's cycle as two read-only `int64` arrays:
+`literals` holds each step's literal, signed, and `clauses` the position of its clause,
+counting from zero. The results match Rust's exactly. Python has no checker, so to check
+a result, use the Rust ones.
+
+A clause of no literal or of more than two, a literal of 0 or of a variable beyond the
+count, and a count above 2³¹ − 1 or outside 32 bits raise `ValueError`. A clause that is
+not a sequence of integers raises `TypeError`, since nothing is cast implicitly. The solve
+releases the GIL and runs to completion.
 
 ## Measured results
 

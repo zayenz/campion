@@ -5,9 +5,11 @@ Nodes and edges have dense ids from zero, and edge ids follow input order. A
 `Digraph` edge runs from its source to its target. Graphs may have parallel
 edges and self-loops, and they never change once built, so one graph serves
 many weightings. Every id counts from 0, roots and terminals included, though
-the command line's `--root` counts nodes from 1 as a DIMACS file does. Arc `2e` runs along edge `e` from its first end to its second,
-and arc `2e + 1` runs back. A matching's `mates` hold, per node, the arc that
-leaves it along its matched edge, or -1 if it is free.
+the command line's `--root` counts nodes from 1 as a DIMACS file does. 2-SAT
+variables count from 1 too, so that a negative literal can negate any of them.
+Arc `2e` runs along edge `e` from its first end to its second, and arc `2e + 1`
+runs back. A matching's `mates` hold, per node, the arc that leaves it along
+its matched edge, or -1 if it is free.
 
 Weights, costs and capacities are an array with one cost per edge, and its
 dtype chooses the cost type, which is `int64` or `float64` in the machine's
@@ -31,6 +33,7 @@ a range that each page in `docs/algorithms` gives keep it exact.
 These are preview algorithms, so their API may still change.
 """
 
+from collections.abc import Iterable
 from typing import Literal, TypeAlias
 
 import numpy as np
@@ -69,6 +72,11 @@ TreeDecomposition = _native.TreeDecomposition
 TriangleCounts = _native.TriangleCounts
 Clustering = _native.Clustering
 TrussDecomposition = _native.TrussDecomposition
+DominatorTree = _native.DominatorTree
+ImplicationCycle = _native.ImplicationCycle
+EulerTrail = _native.EulerTrail
+Unbalanced = _native.Unbalanced
+Disconnected = _native.Disconnected
 
 ColouringAlgorithm: TypeAlias = Literal["dsatur", "largest_first", "smallest_last", "rlf"]
 EliminationAlgorithm: TypeAlias = Literal["min_fill", "min_degree"]
@@ -88,13 +96,17 @@ __all__ = [
     "CutTree",
     "Cycle",
     "Digraph",
+    "Disconnected",
+    "DominatorTree",
     "Duals",
     "EliminationAlgorithm",
+    "EulerTrail",
     "Forest",
     "GeneralMatching",
     "GlobalCut",
     "Graph",
     "HallViolator",
+    "ImplicationCycle",
     "InfiniteEdges",
     "InfinitePath",
     "LargestWeightedMatching",
@@ -104,11 +116,14 @@ __all__ = [
     "TreeDecomposition",
     "TriangleCounts",
     "TrussDecomposition",
+    "Unbalanced",
     "Unreachable",
     "WeightedMatching",
     "clustering",
     "condensation",
     "core_decomposition",
+    "dominator_tree",
+    "euler_trail",
     "global_minimum_cut",
     "greedy_colouring",
     "maximum_bipartite_matching",
@@ -127,6 +142,7 @@ __all__ = [
     "tree_decomposition",
     "triangle_counts",
     "truss_decomposition",
+    "two_sat",
 ]
 
 
@@ -627,3 +643,78 @@ def truss_decomposition(graph: Graph | Digraph) -> TrussDecomposition:
     Raises `TypeError` if `graph` is neither kind of graph.
     """
     return _native.truss_decomposition(graph)
+
+
+def dominator_tree(graph: Digraph, root: int) -> DominatorTree:
+    """Returns the dominator tree of `graph` from `root`, with a low-high order
+    that certifies it, from preview Lengauer-Tarjan.
+
+    A node `d` dominates a node `v` when every path from the root to `v` passes
+    through `d`, and `v`'s immediate dominator is the closest of its dominators
+    other than itself. `root` is a node id from 0, unlike the command line's
+    `--root`, which counts from 1. Self-loops, arcs into the root and arcs from
+    nodes the root cannot reach change nothing, and parallel arcs count as one.
+
+    `DominatorTree.immediate_dominators` holds each node's immediate dominator,
+    or -1 for the root and for every node the root cannot reach.
+    `low_high_order` is a preorder of the tree over the reachable nodes, in
+    which every node but the root has an arc from its immediate dominator, or
+    arcs from a node before it and from a node after it that it does not
+    dominate. Rust's `check_low_high` confirms both without computing
+    dominators. Both are read-only `int64` arrays. `depth_sum` is the sum of
+    the reachable nodes' depths in the tree.
+
+    Raises `ValueError` if `root` is not a node of `graph`, and `TypeError` if
+    `graph` is a `Graph`.
+    """
+    return _native.dominator_tree(graph, root)
+
+
+def two_sat(variable_count: int, clauses: Iterable[Iterable[int]]) -> npt.NDArray[np.bool_] | ImplicationCycle:
+    """Returns an assignment that satisfies every clause, or an
+    `ImplicationCycle` that shows none does, from preview Aspvall-Plass-Tarjan.
+
+    The variables count from 1, as in a DIMACS `p cnf` file, unlike every other
+    id here. Each clause is a sequence of one or two literals, where `v` is
+    variable `v` and `-v` its negation, so a row of a NumPy array of shape
+    `(m, 2)` is a clause too. A clause of one literal `l` is `l or l`.
+
+    The assignment is a read-only `bool` array with entry `i` the value of
+    variable `i + 1`. `ImplicationCycle.literals` holds signed literals and
+    `clauses` the position of a clause, counted from 0, per literal, both as
+    read-only `int64` arrays. Clause `clauses[i]` holds the negation of
+    `literals[i]` and the next literal, the first after the last, so each
+    literal implies the next. The cycle passes through some literal and its
+    negation, so that variable can be neither true nor false.
+
+    Raises `ValueError` if a clause has no literal or more than two, if a
+    literal is 0 or names a variable beyond `variable_count`, or if
+    `variable_count` exceeds 2**31 - 1. Raises `TypeError` if a clause is not a
+    sequence of integers.
+    """
+    return _native.two_sat(variable_count, clauses)
+
+
+def euler_trail(graph: Graph | Digraph) -> EulerTrail | Unbalanced | Disconnected:
+    """Returns a trail that uses every edge of `graph` exactly once, or the
+    reason that none exists, from preview Hierholzer.
+
+    The trail is a circuit when one exists, and otherwise starts at a node of
+    odd degree, or on a `Digraph` at the node with one more arc out than in.
+    `EulerTrail.arcs` holds its arcs in order as a read-only `int64` array,
+    where arc `2e` runs along edge `e` from its first end to its second and arc
+    `2e + 1` runs back, and only forward arcs occur on a `Digraph`.
+    `is_circuit` tells whether it ends where it starts. Parallel edges and
+    self-loops are traversed like any other edge, and a graph without edges has
+    the empty circuit.
+
+    If no trail exists, the result is an `Unbalanced`, whose `nodes` hold the
+    unbalanced nodes in ascending order when their imbalance adds up to more
+    than two: the nodes of odd degree of a `Graph`, or the nodes of a `Digraph`
+    whose out-degree and in-degree differ. Otherwise it is a `Disconnected`,
+    whose `nodes` hold two nodes that both have an edge but no chain of edges
+    joins, ignoring direction. Both are read-only `int64` arrays.
+
+    Raises `TypeError` if `graph` is neither kind of graph.
+    """
+    return _native.euler_trail(graph)

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-055"
 key = "python-directed-classics"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,8 +21,17 @@ Follow `python-directed` (`graph-033`): `bindings/python/src/graph.rs`, `binding
 
 ## Done when
 
-- [ ] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+campion.graph exposes dominator_tree, two_sat and euler_trail with read-only NumPy certificates and obstructions; pytests on committed fixtures match the CLI tests.
+
+Validation:
+
+- just check passed: Rust fmt, clippy, tests and docs; Python ruff, ty and pytest (708 passed); C++ build, ctest 11/11 and clang tooling
+- Independent verification passed on snapshot Wd415497fc7698738
