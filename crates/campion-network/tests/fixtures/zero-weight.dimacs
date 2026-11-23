@@ -1,0 +1,4 @@
+c An edge of weight zero.
+p edge 3 2
+e 1 2 1
+e 2 3 0

@@ -15,11 +15,13 @@ use crate::{Certificate, EXIT_CODES, GraphFileArgs, solve, spaced};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
-    /// Find the diameter, the largest distance between two nodes, of a connected graph by
-    /// iFUB, with two nodes that far apart, counted from zero. A distance counts edges,
-    /// ignoring self-loops and counting parallel edges once
+    /// Find the diameter, the largest distance from one node to another, of a connected
+    /// graph by iFUB, or of a strongly connected digraph by a search from every node, with
+    /// two nodes that far apart, counted from zero. A distance counts edges, ignoring
+    /// self-loops and counting parallel edges once, or with `--weighted` sums weights,
+    /// taking the lightest parallel edge
     #[command(after_help = EXIT_CODES)]
-    Diameter(GraphFileArgs),
+    Diameter(DiameterArgs),
     /// Find each node's PageRank score by power iteration, with the residual that bounds
     /// the scores' error. The cost is the iteration count, and the status is feasible if
     /// the iteration limit stopped the scores before they converged. Every link counts,
@@ -52,7 +54,13 @@ pub(crate) enum Command {
 /// Runs `command` and returns the exit code of its result.
 pub(crate) fn run(command: Command) -> ExitCode {
     match command {
-        Command::Diameter(args) => solve(&Ifub, &args.instance, args.json),
+        Command::Diameter(args) => solve(
+            &Ifub {
+                weighted: args.weighted,
+            },
+            &args.instance,
+            args.json,
+        ),
         Command::Pagerank(args) => {
             let adapter = PowerIteration {
                 alpha: args.alpha,
@@ -74,6 +82,26 @@ pub(crate) fn run(command: Command) -> ExitCode {
         }
         Command::Hits(args) => solve(&HitsIteration, &args.instance, args.json),
     }
+}
+
+#[derive(Args)]
+pub(crate) struct DiameterArgs {
+    /// The graph file, which may be compressed as `.gz`, `.xz` or `.zst`. A DIMACS `p sp`
+    /// file is a digraph. Any other file is a graph: another `p` line makes it DIMACS
+    /// `p edge` and a `%%MatrixMarket` banner Matrix Market, and otherwise the extension
+    /// decides: `.txt`, `.edges`, `.el` and `.tsv` are edge lists, `.graph` and `.metis`
+    /// METIS and `.mtx` Matrix Market. Only DIMACS, METIS and `integer` Matrix Market
+    /// files carry weights
+    instance: PathBuf,
+
+    /// Use each edge's weight as its length, rather than counting edges. A weight must be
+    /// a positive, finite integer, small enough that no distance can overflow
+    #[arg(long)]
+    weighted: bool,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Args)]

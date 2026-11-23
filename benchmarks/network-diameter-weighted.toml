@@ -1,0 +1,103 @@
+# Generated weighted graphs and digraphs for the exact diameter: iFUB from a 4-Sweep start
+# on a graph, and a search from every node on a digraph.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# Every entry but one sets `options = { weighted = true }`, so the recorded cost is the
+# largest least sum of weights from one node to another, with the lightest of parallel
+# edges. The other entry leaves the option out, so it counts arcs. The `p sp` files are
+# digraphs, whose diameter is the largest out-eccentricity; benchmarks/network-diameter.toml
+# holds the unweighted graphs.
+#
+# The dense graph of 16 nodes is the diameter manifest's graph, with weights from 1 to 100
+# in place of zeros. The ring of 800 cliques of five nodes is the diameter manifest's file,
+# whose weights run from 1 to 10. Each digraph is grid_digraph, a grid whose edges run both
+# ways as two arcs, each with its own weight from 1 to 1000, so it is strongly connected and
+# the distance back can differ from the distance there; they are the A* manifest's files.
+#
+# The optima of the three entries of 16 nodes come from the Floyd-Warshall oracle,
+# campion_network::brute_force. The other two are too large for it, so they are the
+# solver's own results, which the manifest test confirms with
+# campion_network::diameter::check. They catch regressions, and `just crosscheck` compares
+# every entry with NetworkX's `diameter`, weighted where the entry is.
+#
+# Each sha256 pins gnm, ring_of_cliques, grid_digraph, fill_weights and the output of the
+# `p edge` and `p sp` writers. A change to any of them must update this file in the same
+# commit, and earlier results are then not comparable.
+#
+# Every graph is connected and every digraph strongly connected, so every instance has a
+# diameter. The recorded run belongs to the task that promotes the network measures.
+
+solver = "network.diameter"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gnm-16-1-weighted.dimacs"
+sha256 = "39f8a0b022234b87ebf3465bdff0b12ee89e3be909ef8d163e5fd7637d27f8af"
+known = { optimum = "86" }
+options = { weighted = true }
+
+[instance.source.gnm]
+seed = 1
+weight_seed = 2
+nodes = 16
+edges = 64
+min_weight = 1
+max_weight = 100
+
+[[instance]]
+name = "grid-digraph-4x4-1.dimacs"
+sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
+known = { optimum = "6" }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 4
+columns = 4
+min_weight = 1
+max_weight = 1000
+
+[[instance]]
+name = "grid-digraph-4x4-1.dimacs"
+sha256 = "bf9f2cf1ec44d4f9170c8ceb55ef3288b680d307ffab0c6575509e94a6300260"
+known = { optimum = "2469" }
+options = { weighted = true }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 4
+columns = 4
+min_weight = 1
+max_weight = 1000
+
+[[instance]]
+name = "ring-of-cliques-800x5-1.dimacs"
+sha256 = "88f33b2480f141500cd6ecabfd2cdc9537607903762de4e3a8d3b05c643006a2"
+known = { optimum = "2624" }
+options = { weighted = true }
+
+[instance.source.ring_of_cliques]
+seed = 1
+clique_weight_seed = 2
+bridge_weight_seed = 3
+cliques = 800
+clique_size = 5
+bridges = 2
+min_clique_weight = 1
+max_clique_weight = 10
+min_bridge_weight = 1
+max_bridge_weight = 10
+
+[[instance]]
+name = "grid-digraph-30x30-1.dimacs"
+sha256 = "7f01a7e7f7a58abede59b8295a33c13183aeb26f8d7958feb9687dc01819ff59"
+known = { optimum = "14994" }
+options = { weighted = true }
+
+[instance.source.grid_digraph]
+seed = 1
+rows = 30
+columns = 30
+min_weight = 1
+max_weight = 1000

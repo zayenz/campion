@@ -369,7 +369,7 @@ id = "network.diameter"
 family = "network"
 module = "campion_network::diameter"
 maturity = "experimental"
-source = "Crescenzi, Grossi, Habib, Lanzi and Marino, On computing the diameter of real-world undirected graphs, Theoretical Computer Science 514, 2013: iFUB from a 4-Sweep start"
+source = "Crescenzi, Grossi, Habib, Lanzi and Marino, On computing the diameter of real-world undirected graphs, Theoretical Computer Science 514, 2013: iFUB from a 4-Sweep start, with Dijkstra for weights and a search from every node of a digraph"
 
 [[algorithm]]
 id = "network.pagerank"

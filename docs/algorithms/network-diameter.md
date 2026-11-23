@@ -8,36 +8,65 @@ is not published yet, and the facade reaches it as `campion::network::diameter` 
 
 ## What it does
 
-The diameter of a graph is the largest distance between two nodes, where a distance is
-the number of edges on a shortest path.
+The diameter of a graph is the largest distance from one node to another.
 
-- `diameter::solve` takes a `SimpleGraph` and returns a `Diameter`: `length`, the
-  diameter, `witness`, two nodes that far apart, and `certificate`, a `BoundLog` that says
-  why no two nodes are farther apart.
+- `diameter::solve` takes a `distance::Instance` and returns a `Diameter`: `length`, the
+  diameter, `witness`, two nodes whose distance from the first to the second is the
+  diameter, and `certificate`, why no two nodes are farther apart.
 - `diameter::DiameterWorkspace` solves like `solve`, and keeps its buffers between solves,
-  so a warm workspace repeats a solve on a graph with no more nodes without allocating.
+  so a warm workspace repeats a solve on an instance of the same kind, no larger, without
+  allocating.
 - `diameter::check` confirms a `Diameter` without trusting the solve.
 
-An empty graph gives `DiameterError::Empty`, and a disconnected graph
-`DiameterError::Disconnected`, because some distance is infinite. A single node has
-diameter 0, with itself twice as the witness.
+An empty graph gives `DiameterError::Empty`. A disconnected `Graph` gives
+`DiameterError::Disconnected` and a `Digraph` that is not strongly connected
+`DiameterError::NotStronglyConnected`, because some distance is infinite. A single node
+has diameter 0, with itself twice as the witness.
 
 ## Graph semantics
 
-Every `Graph` is accepted, with self-loops and parallel edges. The solve runs on the simple
-graph underneath it, which `SimpleGraph::new` builds, as NetworkX does: a self-loop is
-ignored, and parallel edges count once. Distances are `u64` in the library, and each is
-below n, which is below 2^32. The run record's cost is an `i64`, and the diameter is
-narrowed by a checked conversion, so a value that did not fit a finite `i64` would be an
-error rather than a wrapped value.
+`distance::Instance::undirected` and `distance::Instance::directed` take a `Graph` or a
+`Digraph` without weights, and `weighted_undirected` and `weighted_directed` take a weight
+per edge. Every graph is accepted, with self-loops and parallel edges, as in NetworkX:
 
-## The algorithm
+- without weights a distance counts the edges of a shortest path in the simple graph
+  underneath, `SimpleGraph` or `SimpleDigraph`, so a self-loop is ignored and parallel
+  edges count once;
+- with weights a distance is the least sum of weights along a path, so a self-loop never
+  helps and the lightest of parallel edges serves.
 
-Each search is a breadth-first search by `campion_graph::BfsWorkspace`, the reusable
-search of the `traversal` module, which takes each node's neighbours in ascending order.
+An edge of a `Graph` runs both ways, and an edge of a `Digraph` from its source to its
+target only. On a `Digraph` the diameter is the largest out-eccentricity: the largest
+distance from any node to any other.
 
-The diameter comes from iFUB, the iterative fringe upper bound of Crescenzi, Grossi,
-Habib, Lanzi and Marino (On computing the diameter of real-world undirected graphs,
+## Weights
+
+Weights are `i64`, and the weighted constructors return a `distance::WeightError` for:
+
+- a slice without one weight per edge, `WeightCount`;
+- a weight of zero or below, `NonPositive`;
+- `i64::MAX`, which is infinity for `Cost`, `Infinite`;
+- weights large enough for a distance to saturate, `Overflow`, by the range rule of
+  `campion_path_search::single_source`: with weights of at most W on n nodes, kW must stay
+  below `i64::MAX`, where k is 4n rounded up to a power of two.
+
+A self-loop's weight is checked like any other, though it is never part of a path.
+
+## Range
+
+Without weights a distance is below n, which is below 2^32. With weights the range rule
+keeps every distance below kW / 2, below 2^62. Distances are `u64` in the library. The run
+record's cost is an `i64`, and the diameter is narrowed by a checked conversion, so a value
+that did not fit a finite `i64` would be an error rather than a wrapped value.
+
+## The algorithms
+
+Without weights each search is a breadth-first search over the simple graph, taking each
+node's neighbours in ascending order. With weights it is Dijkstra's algorithm from
+`campion-path-search`, `DijkstraWorkspace`, over the graph itself.
+
+On a `Graph` the diameter comes from iFUB, the iterative fringe upper bound of Crescenzi,
+Grossi, Habib, Lanzi and Marino (On computing the diameter of real-world undirected graphs,
 Theoretical Computer Science 514, 2013), from a 4-Sweep start:
 
 1. 4-Sweep searches from r1, the node with the most distinct neighbours, and of those the
@@ -51,35 +80,43 @@ Theoretical Computer Science 514, 2013), from a 4-Sweep start:
    node of the level in ascending id order and logs each eccentricity. When the lower bound
    reaches twice the level, that level is the threshold, and the lower bound is the
    diameter: two nodes within the threshold of u are at most twice it apart, and every node
-   beyond it has a logged eccentricity.
+   beyond it has a logged eccentricity. With weights the levels are the distinct weighted
+   distances, and the same triangle inequality holds.
 
 A tie between farthest nodes goes to the lowest id, and the witness changes only on a
 strictly larger eccentricity, so the result is a function of the input. The worst case is a
-search from every node, O(nm) time, but iFUB usually needs far fewer.
+search from every node, O(nm) time without weights, but iFUB usually needs far fewer.
+
+On a `Digraph` the triangle inequality bounds the distances from u but not those to it, so
+the solve searches from every node, in ascending id order, and keeps the largest
+eccentricity. There is no iFUB for digraphs here.
 
 ## The checker
 
-The certificate is a `BoundLog` with the centre, the threshold and each logged node with its
-eccentricity, in the order iFUB searched them. `diameter::check` shares only the searches
-with the solve, and requires, in order:
+The certificate on a `Graph` is `Certificate::Fringe`, a `BoundLog` with the centre, the
+threshold and each logged node with its eccentricity, in the order iFUB searched them. On a
+`Digraph` it is `Certificate::Exhaustive`. `diameter::check` shares only the searches with
+the solve, and requires, in order:
 
-1. every node the result names to be a node of the graph;
+1. every node the result names to be a node of the instance;
 2. the witness pair exactly `length` apart, by one search from its first node;
-3. a centre that reaches every node, a threshold of at most half the length, and a log
-   entry for every node beyond the threshold;
-4. by one search from each logged node, exactly its logged eccentricity, at most the
-   length.
+3. for a bound log, an undirected instance, a centre that reaches every node, a threshold
+   of at most half the length, and a log entry for every node beyond the threshold;
+4. for a bound log, by one search from each logged node, exactly its logged eccentricity,
+   at most the length;
+5. for an exhaustive certificate, a search from every node that reaches every node within
+   the length.
 
 Each failure is a named `DiameterViolation`.
 
 ## The oracle
 
-`campion_network::brute_force::DistanceMatrix::of` finds every distance of a `Graph` by the
-Floyd-Warshall algorithm, written from the definitions: it walks the input's edges rather
-than the simple graph, ignores self-loops and gives each edge length 1.
-`DistanceMatrix::diameter` derives the diameter, with the same typed errors. It takes O(n³)
-time and O(n²) space, so it serves small graphs only. Its registry entry is
-`network.brute_force`, experimental.
+`campion_network::brute_force::DistanceMatrix::of` finds every distance of an instance by
+the Floyd-Warshall algorithm, written from the definitions: it walks the input's edges
+rather than the simple graph, ignores self-loops, takes the lightest of parallel edges and
+gives each edge length 1 without weights. `DistanceMatrix::diameter` derives the diameter,
+with the same typed errors. It takes O(n³) time and O(n²) space, so it serves small graphs
+only. Its registry entry is `network.brute_force`, experimental.
 
 ## Command line
 
@@ -93,20 +130,42 @@ cost: 4
 assignment: 1 6
 ```
 
-`campion network diameter` reads a DIMACS `p edge` file, a whitespace edge list, a Matrix
-Market coordinate file or a METIS graph, which may be compressed as `.gz`, `.xz` or `.zst`.
-A `p` line or a `%%MatrixMarket` banner decides the layout, whatever the extension.
-Otherwise the extension does: `.txt`, `.edges`, `.el` and `.tsv` are edge lists, `.graph`
-and `.metis` are METIS and `.mtx` is Matrix Market, and any other extension is an error.
-`campion_graph::formats` documents the layouts. An edge list's nodes are its ids in
-ascending order. The command ignores any weights.
+`campion network diameter` reads a DIMACS `p sp` file as a digraph, and a DIMACS `p edge`
+file, a whitespace edge list, a Matrix Market coordinate file or a METIS graph as a graph.
+Any of them may be compressed as `.gz`, `.xz` or `.zst`. A `p` line or a `%%MatrixMarket`
+banner decides the layout, whatever the extension. Otherwise the extension does: `.txt`,
+`.edges`, `.el` and `.tsv` are edge lists, `.graph` and `.metis` are METIS and `.mtx` is
+Matrix Market, and any other extension is an error. `campion_graph::formats` documents the
+layouts. An edge list's nodes are its ids in ascending order.
 
 The `cost` line is the diameter, and the `assignment` line the witness pair, two nodes
-counted from zero. Here a six-cycle with a pendant node 6 on node 4 has diameter 4, from
-node 1 to node 6.
+counted from zero, the distance running from the first to the second. Here a six-cycle with
+a pendant node 6 on node 4 has diameter 4, from node 1 to node 6.
 
-`--json` prints the run record instead of the summary, and `--help` lists the exit codes.
-An instance that cannot be read, an empty graph and a disconnected graph print an error and
+Without `--weighted` the command counts edges and ignores each edge's weight. With it, it
+uses the weights of a `p edge` file, where an edge without one weighs 1, a `p sp` file, a
+METIS file, where a file without weights gives each edge 1, or a Matrix Market file of the
+`integer` field. An edge list or a PACE file has no weights, so `--weighted` refuses it. A
+weight of zero or below, an infinite weight (`9223372036854775807`) or weights out of range
+print an error and exit with code 1:
+
+```sh
+cargo run --release -p campion-cli -- network diameter --weighted crates/campion-network/tests/fixtures/chorded-cycle.dimacs
+```
+
+```text
+status: Optimal
+cost: 7
+assignment: 0 3
+```
+
+This `p sp` file is a directed four-cycle with a chord, and with weights node 0 is 7 from
+node 3, by way of nodes 1 and 2. Counting arcs instead, its diameter is 3, from node 1 to
+node 0.
+
+`--json` prints the run record instead of the summary, with `weighted` in the solver
+configuration, and `--help` lists the exit codes. An instance that cannot be read, an empty
+graph, a disconnected graph and a digraph that is not strongly connected print an error and
 exit with code 1. The outcome is always optimal, and `statistics.nodes` is zero, because it
 does not count search nodes.
 
@@ -116,34 +175,50 @@ The crate is not published yet, so depend on it by path, or on the facade with i
 `network` feature.
 
 ```rust
-use campion_graph::{Graph, NodeId, SimpleGraph};
-use campion_network::diameter::{self, DiameterWorkspace, check};
+use campion_graph::{Digraph, Graph, NodeId};
+use campion_network::diameter::{self, Certificate, DiameterWorkspace, check};
+use campion_network::distance::Instance;
 
 // A six-cycle with a pendant node 6 on node 4, a parallel edge and a self-loop.
 let graph = Graph::from_edges(7, &[0, 1, 2, 3, 4, 5, 4, 0, 2], &[1, 2, 3, 4, 5, 0, 6, 1, 2])?;
-let simple = SimpleGraph::new(&graph);
+let instance = Instance::undirected(&graph);
 
-let found = diameter::solve(&simple)?;
+let found = diameter::solve(&instance)?;
 assert_eq!(found.length, 4);
 assert_eq!(found.witness, [NodeId::new(1), NodeId::new(6)]);
-assert_eq!(check(&simple, &found), Ok(()));
+assert_eq!(check(&instance, &found), Ok(()));
 
-// A workspace keeps its buffers, so a repeated solve allocates nothing.
+// With weights the lightest parallel edge serves. A workspace keeps its buffers, so a
+// repeated solve allocates nothing.
+let weights = [1, 1, 1, 1, 1, 1, 1, 9, 3];
+let weighted = Instance::weighted_undirected(&graph, &weights)?;
 let mut workspace = DiameterWorkspace::new();
-assert_eq!(workspace.solve(&simple)?.length, 4);
+assert_eq!(workspace.solve(&weighted)?.length, 4);
+
+// A digraph is searched from every node.
+let cycle = Digraph::from_edges(3, &[0, 1, 2], &[1, 2, 0])?;
+let found = diameter::solve(&Instance::directed(&cycle))?;
+assert_eq!((found.length, found.certificate), (2, Certificate::Exhaustive));
 ```
 
 ## Benchmarks
 
 `benchmarks/network-diameter.toml` holds a dense random graph of 16 nodes, a ring of 800
-cliques of five nodes and a series-parallel graph of 20,000 nodes, all connected. The first
-entry's diameter comes from the oracle, and the other two are the solver's own results,
-which the manifest test confirms with `diameter::check`. The task that promotes the network
-measures records the figures here. To run it:
+cliques of five nodes and a series-parallel graph of 20,000 nodes, all connected, and
+measures the default mode, without weights. `benchmarks/network-diameter-weighted.toml`
+sets `options = { weighted = true }` on its entries: the dense graph with weights from 1 to
+100, the ring of cliques with its weights from 1 to 10, and two strongly connected grid
+digraphs of 4 × 4 and 30 × 30 nodes, each arc weighing from 1 to 1000. One more entry runs
+the small grid digraph without the option, counting arcs. In each manifest the diameters of
+graphs of 16 nodes come from the oracle, and the others are the solver's own results, which
+the manifest test confirms with `diameter::check`. The task that promotes the network
+measures records the figures here. To run them:
 
 ```sh
 just bench benchmarks/network-diameter.toml > target/network-diameter.jsonl
+just bench benchmarks/network-diameter-weighted.toml > target/network-diameter-weighted.jsonl
 ```
 
 `just crosscheck` compares each diameter with NetworkX's `diameter`, with `usebounds`, on
-the simple graph of every instance of the manifest.
+the simple graph of every graph instance of both manifests, and on the digraph of every `p sp`
+instance, with the lightest of parallel edges' weights where the entry is weighted.

@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 25
-- Ready: 1
-- Blocked: 11
-- Done: 13
+- Ready: 3
+- Blocked: 8
+- Done: 14
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -14,9 +14,9 @@
 | [network-003](tasks/003-read-edge-lists-matrix-market-and-metis-files.md) | Read edge lists, Matrix Market and METIS files | done | network-002 |
 | [network-004](tasks/004-add-k-truss-decomposition.md) | Add k-truss decomposition | done | network-001 |
 | [network-005](tasks/005-add-campion-network-with-the-ifub-diameter.md) | Add campion-network with the iFUB diameter | done | network-001, network-003 |
-| [network-006](tasks/006-add-eccentricities-radius-centre-and-periphery.md) | Add eccentricities, radius, centre and periphery | blocked | network-005, network-022 |
-| [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | blocked | network-005, network-022 |
-| [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | blocked | network-005, network-022 |
+| [network-006](tasks/006-add-eccentricities-radius-centre-and-periphery.md) | Add eccentricities, radius, centre and periphery | ready | network-005, network-022 |
+| [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | ready | network-005, network-022 |
+| [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | ready | network-005, network-022 |
 | [network-009](tasks/009-evaluate-modularity-and-compare-partitions.md) | Evaluate modularity and compare partitions | blocked | network-005, clustering-021 (clustering: open) |
 | [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | blocked | network-009 |
 | [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | blocked | network-010 |
@@ -30,7 +30,7 @@
 | [network-019](tasks/019-reach-triangles-clustering-and-k-truss-from-c.md) | Reach triangles, clustering and k-truss from C++ | done | network-016 |
 | [network-020](tasks/020-reach-network-measures-from-python.md) | Reach network measures from Python | blocked | network-017, network-023, network-024 |
 | [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | blocked | network-017, network-023, network-024 |
-| [network-022](tasks/022-add-the-weighted-and-directed-diameter-with-the-networkx-cro.md) | Add the weighted and directed diameter with the NetworkX cross-check | ready | network-005 |
+| [network-022](tasks/022-add-the-weighted-and-directed-diameter-with-the-networkx-cro.md) | Add the weighted and directed diameter with the NetworkX cross-check | done | network-005 |
 | [network-023](tasks/023-promote-louvain-and-leiden-to-preview.md) | Promote Louvain and Leiden to preview | blocked | network-010, network-011, network-017 |
 | [network-024](tasks/024-promote-pagerank-and-the-spectral-centralities-to-preview.md) | Promote PageRank and the spectral centralities to preview | blocked | network-012, network-013, network-014, network-015, network-017 |
 | [network-025](tasks/025-allow-for-rounding-in-the-pagerank-relabelling-property-test.md) | Allow for rounding in the PageRank relabelling property test | done | network-012 |

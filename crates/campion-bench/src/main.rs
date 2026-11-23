@@ -206,7 +206,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "path-search.yen" => run_fixed(Yen::default(), &manifest, &cache, out),
         "path-search.min_mean_cycle" => run_fixed(MinMeanCycle, &manifest, &cache, out),
         "path-search.min_ratio_cycle" => run_fixed(MinRatioCycle, &manifest, &cache, out),
-        "network.diameter" => run_fixed(Ifub, &manifest, &cache, out),
+        "network.diameter" => run_entries(diameter_adapter, &manifest, &cache, out),
         "network.pagerank" => run_fixed(PowerIteration::default(), &manifest, &cache, out),
         "network.eigenvector" => run_fixed(ShiftedPowerIteration, &manifest, &cache, out),
         "network.katz" => run_fixed(KatzIteration::default(), &manifest, &cache, out),
@@ -328,6 +328,21 @@ fn beam_adapter(options: &Options) -> Result<Beam<i64>, String> {
 
     let parsed: BeamOptions = options.parse()?;
     Ok(Beam::new(parsed.width.unwrap_or(beam::Config::default().width)))
+}
+
+/// Builds the `network.diameter` adapter of an entry from its options: an optional
+/// `weighted`, by default false, which reads each edge's weight as its length.
+fn diameter_adapter(options: &Options) -> Result<Ifub, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct DiameterOptions {
+        weighted: Option<bool>,
+    }
+
+    let parsed: DiameterOptions = options.parse()?;
+    Ok(Ifub {
+        weighted: parsed.weighted.unwrap_or_default(),
+    })
 }
 
 /// Builds the `pbqp.phbfs_wdeg_edac` adapter of an entry from its options,

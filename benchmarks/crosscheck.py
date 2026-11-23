@@ -28,6 +28,12 @@ be the recorded cost. Campion's cycle shows that no ratio is above p / q, and Ne
 finds no negative cycle under the weights q * w - p * t, which shows that no ratio is
 below it.
 
+For `network.diameter` it runs `campion network diameter`, with `--weighted` where the
+manifest entry's options set `weighted`, and compares the diameter with NetworkX's
+`diameter`: on the simple graph of a graph file, or on the digraph of a `p sp` file read
+with Iris, and with weights on the lightest of parallel edges, a `p edge` file read with
+Iris too.
+
 For `network.pagerank` it runs `campion network pagerank` with its defaults, with
 `--dangling uniform`, with `--alpha 0.5` and with `--personalise 1`, and compares each
 score vector with NetworkX's `pagerank` on the multigraph, read with Iris, in which every
@@ -529,11 +535,31 @@ def broken_clauses(assignment: list[bool], clauses: list[list[int]]) -> int:
 
 
 @cache
-def diameter(path: Path) -> int:
-    """Returns the diameter of the simple graph, counting edges. NetworkX raises on a
-    disconnected graph, so every manifest instance is connected. Its bounding search keeps
-    the large instances from an all-pairs search."""
-    return nx.diameter(unweighted_simple_graph(path), usebounds=True)
+def diameter(path: Path, weighted: bool) -> int:
+    """Returns the diameter of the file's simple graph, or of a `p sp` file's digraph,
+    counting edges, or if `weighted` summing weights over the lightest parallel edges.
+    NetworkX raises on a graph that is not connected and a digraph that is not strongly
+    connected, so every manifest instance is. Its bounding search, which serves graphs
+    only, keeps the large graphs from an all-pairs search."""
+    weight = "weight" if weighted else None
+    if problem_of(read_text(path)) == "sp":
+        return nx.diameter(path_digraph(path), weight=weight)
+    graph = lightest_graph(path) if weighted else unweighted_simple_graph(path)
+    return nx.diameter(graph, usebounds=True, weight=weight)
+
+
+def lightest_graph(path: Path) -> Any:
+    """Reads a `p edge` file with Iris as a NetworkX graph without self-loops that keeps the
+    lightest of parallel edges, an edge without a cost weighing 1. Nodes count from one."""
+    text = read_text(path)
+    data = iris.Spec.load(EDGE_SPEC).read(text.encode(), origin=str(path))
+    graph = nx.Graph()
+    # The spec declares node_count an integer.
+    graph.add_nodes_from(range(1, cast(int, data["node_count"]) + 1))
+    for u, v, w in zip(*(data.ints(name) for name in ("first", "second", "cost")), strict=True):
+        if u != v and (not graph.has_edge(u, v) or w < graph[u][v]["weight"]):
+            graph.add_edge(u, v, weight=w)
+    return graph
 
 
 def unweighted_simple_graph(path: Path) -> Any:
@@ -976,8 +1002,9 @@ def certificate(record: dict[str, Any]) -> Any:
     return record["solution"]["certificate"] if record["solution"] else None
 
 
-def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
-    """Yields (what, Campion's value, the oracle's value) for one instance."""
+def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Iterator[tuple[str, Any, Any]]:
+    """Yields (what, Campion's value, the oracle's value) for one instance, run with the
+    manifest entry's `options`."""
     match solver:
         case "graph.kruskal" | "graph.filter_kruskal" | "graph.prim":
             algorithm = solver.removeprefix("graph.").replace("_", "-")
@@ -1061,7 +1088,10 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
                 yield "closed", bool(nodes) and nodes[0] == nodes[-1], closed
                 yield "edges", cost(record), length
         case "network.diameter":
-            yield "diameter", cost(campion(binary, "diameter", path, family="network")), diameter(path)
+            weighted = options.get("weighted", False)
+            flags = ["--weighted"] if weighted else []
+            what = "weighted diameter" if weighted else "diameter"
+            yield what, cost(campion(binary, "diameter", path, *flags, family="network")), diameter(path, weighted)
         case "network.pagerank":
             yield from pagerank_checks(binary, path)
         case "network.eigenvector":
@@ -1145,7 +1175,8 @@ def main(binary: str, bench: str) -> int:
             # campion-bench materialises instances only as it runs them.
             subprocess.run([bench, str(manifest)], check=True, stdout=subprocess.DEVNULL)
         for entry, path in zip(spec["instance"], paths, strict=True):
-            mismatches += report(manifest.stem, entry["name"], checks(binary, spec["solver"], path))
+            results = checks(binary, spec["solver"], path, entry.get("options", {}))
+            mismatches += report(manifest.stem, entry["name"], results)
             if problem_of(read_text(path)) == "edge":
                 edge_instances.setdefault(path, entry["name"])
     for path, name in edge_instances.items():

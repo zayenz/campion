@@ -1,43 +1,47 @@
 //! The exact diameter of a graph, the largest distance between two nodes, by iFUB from a
-//! 4-Sweep start.
+//! 4-Sweep start on a [`Graph`](campion_graph::Graph), and by a search from every node
+//! on a [`Digraph`](campion_graph::Digraph).
 //!
-//! [`solve`] takes a [`SimpleGraph`] and returns the diameter with a witness pair and a
-//! certificate that [`check`] confirms without trusting the search:
+//! [`solve`] takes a [`distance::Instance`](crate::distance::Instance), with or without
+//! weights, and returns the diameter with a witness pair and a certificate that
+//! [`check`] confirms without trusting the search:
 //!
 //! ```
-//! use campion_graph::{Graph, NodeId, SimpleGraph};
+//! use campion_graph::{Graph, NodeId};
 //! use campion_network::diameter::{self, check};
+//! use campion_network::distance::Instance;
 //!
 //! // A path of four nodes with a triangle hanging off node 2.
 //! let graph = Graph::from_edges(5, &[0, 1, 2, 2, 3], &[1, 2, 3, 4, 4])?;
-//! let simple = SimpleGraph::new(&graph);
+//! let instance = Instance::undirected(&graph);
 //!
-//! let found = diameter::solve(&simple)?;
+//! let found = diameter::solve(&instance)?;
 //! assert_eq!(found.length, 3);
 //! assert_eq!(found.witness, [NodeId::new(0), NodeId::new(3)]);
-//! assert_eq!(check(&simple, &found), Ok(()));
+//! assert_eq!(check(&instance, &found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! A distance is the number of edges on a shortest path. The search runs over the
-//! simple graph that [`SimpleGraph::new`] builds from a [`Graph`](campion_graph::Graph),
-//! as in NetworkX, so a self-loop is ignored and parallel edges count once.
+//! Distances are those of [the distance module](crate::distance#multigraphs): self-loops
+//! never help, and parallel edges count once without weights and by the lightest with
+//! weights.
 //!
 //! - An empty graph has no diameter, which [`DiameterError::Empty`] reports.
-//! - A graph must be connected, or [`DiameterError::Disconnected`], because some
+//! - A graph must be connected, or [`DiameterError::Disconnected`], and a digraph
+//!   strongly connected, or [`DiameterError::NotStronglyConnected`], because some
 //!   distance is infinite otherwise.
 //! - A single node has diameter 0, with itself twice as the witness.
 //!
 //! [`DiameterWorkspace`] repeats a solve without allocating. The solve runs to
 //! completion, so it takes no limits.
 //!
-//! # The algorithm
+//! # The algorithms
 //!
-//! iFUB (iterative fringe upper bound), as Crescenzi, Grossi, Habib, Lanzi and Marino
-//! describe it (On computing the diameter of real-world undirected graphs, Theoretical
-//! Computer Science 514, 2013, <https://doi.org/10.1016/j.tcs.2012.09.018>). Every search
-//! is a breadth-first search by [`BfsWorkspace`], which takes each node's neighbours in
-//! ascending order.
+//! On a [`Graph`](campion_graph::Graph), iFUB (iterative fringe upper bound), as
+//! Crescenzi, Grossi, Habib, Lanzi and Marino describe it (On computing the diameter of
+//! real-world undirected graphs, Theoretical Computer Science 514, 2013,
+//! <https://doi.org/10.1016/j.tcs.2012.09.018>). Every search is a breadth-first search,
+//! or Dijkstra's algorithm with weights.
 //!
 //! 1. 4-Sweep picks a centre. It searches from r1, the node of most distinct
 //!    neighbours, and of those the lowest id. From a1, the node farthest from r1, it
@@ -52,48 +56,69 @@
 //!    the lower bound. When the lower bound is at least twice the level, that level is
 //!    the threshold and the bound is the diameter: two nodes no farther than the
 //!    threshold from u are at most twice the threshold apart, through u, and every node
-//!    farther away has its eccentricity in the log.
+//!    farther away has its eccentricity in the log. The triangle inequality behind this
+//!    holds with weights too.
 //!
 //! A tie between farthest nodes goes to the lowest id, and the witness changes only when
 //! a search finds a strictly larger eccentricity, so the result is a function of the
-//! input. The worst case is a search from every node, O(nm) time, but on real-world
-//! graphs iFUB usually needs a few searches.
+//! input. The worst case is a search from every node, O(nm) time without weights, but
+//! on real-world graphs iFUB usually needs a few searches.
+//!
+//! On a [`Digraph`](campion_graph::Digraph) the triangle inequality bounds distances
+//! from u but not to it, so the solve searches from every node in ascending id order and
+//! keeps the largest eccentricity, in O(nm) time without weights.
 //!
 //! # Certificates
 //!
-//! The certificate, a [`BoundLog`], says why no two nodes are farther apart than the
-//! witness pair: it holds the centre, the threshold, and the eccentricity of every node
-//! farther from the centre than the threshold. [`check`] confirms the witness pair's
-//! distance by one search, and replays the log by one search from the centre and one
-//! from each logged node. It shares only the searches with [`solve`].
+//! The [`Certificate`] says why no two nodes are farther apart than the witness pair:
+//!
+//! - [`Certificate::Fringe`] on a graph: a [`BoundLog`] with the centre, the threshold,
+//!   and the eccentricity of every node farther from the centre than the threshold.
+//! - [`Certificate::Exhaustive`] on a digraph: every node was searched.
+//!
+//! [`check`] confirms the witness pair's distance by one search, and replays the
+//! certificate: for a [`BoundLog`] one search from the centre and one from each logged
+//! node, and for [`Certificate::Exhaustive`] one search from every node. It shares only
+//! the searches with [`solve`].
 
 use std::cmp::Reverse;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
-use campion_graph::{BfsWorkspace, NodeId, SimpleGraph};
+use campion_graph::NodeId;
+
+use crate::distance::{Instance, Reach, SearchWorkspace, Topology, start_node};
 
 mod check;
 
 pub use check::{DiameterViolation, check};
 
-/// Finds the diameter of `graph`, with a witness pair and a certificate, or returns why
-/// it has none.
-pub fn solve(graph: &SimpleGraph) -> Result<Diameter, DiameterError> {
+/// Finds the diameter of `instance`, with a witness pair and a certificate, or returns
+/// why it has none.
+pub fn solve(instance: &Instance<'_>) -> Result<Diameter, DiameterError> {
     let mut workspace = DiameterWorkspace::new();
-    workspace.solve(graph)?;
+    workspace.solve(instance)?;
     Ok(workspace.diameter)
 }
 
 /// The diameter of a graph and why it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diameter {
-    /// The largest distance between two nodes.
+    /// The largest distance from one node to another.
     pub length: u64,
-    /// Two nodes whose distance is `length`.
+    /// Two nodes whose distance, from the first to the second, is `length`.
     pub witness: [NodeId; 2],
     /// Why no two nodes are farther apart.
-    pub certificate: BoundLog,
+    pub certificate: Certificate,
+}
+
+/// Why no two nodes are farther apart than a [`Diameter`]'s witness pair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Certificate {
+    /// iFUB's bound log, on a [`Graph`](campion_graph::Graph).
+    Fringe(BoundLog),
+    /// Every node was searched, on a [`Digraph`](campion_graph::Digraph).
+    Exhaustive,
 }
 
 /// The bounds that end iFUB: a centre, and a threshold such that every node farther from
@@ -119,11 +144,12 @@ pub struct NodeEccentricity {
 
 /// The buffers of [`solve`] and its last result, reused between calls.
 ///
-/// Once it has solved a graph, a solve of a graph with no more nodes allocates nothing.
-/// A result replaces the one before it.
+/// Once it has solved an instance, a solve of an instance of the same kind, graph or
+/// digraph, unweighted or weighted, with no more nodes and no more edges, allocates
+/// nothing. A result replaces the one before it.
 #[derive(Debug, Clone)]
 pub struct DiameterWorkspace {
-    search: BfsWorkspace,
+    search: SearchWorkspace,
     /// Every node with its distance from the centre, farthest first, then by id.
     levels: Vec<LevelNode>,
     diameter: Diameter,
@@ -164,16 +190,12 @@ impl LowerBound {
 impl Default for DiameterWorkspace {
     fn default() -> Self {
         Self {
-            search: BfsWorkspace::new(),
+            search: SearchWorkspace::new(),
             levels: Vec::new(),
             diameter: Diameter {
                 length: 0,
                 witness: [NodeId::new(0); 2],
-                certificate: BoundLog {
-                    centre: NodeId::new(0),
-                    threshold: 0,
-                    eccentricities: Vec::new(),
-                },
+                certificate: Certificate::Exhaustive,
             },
         }
     }
@@ -185,48 +207,55 @@ impl DiameterWorkspace {
         Self::default()
     }
 
-    /// Solves `graph`, as [`solve`] does, and returns the result, which replaces the
+    /// Solves `instance`, as [`solve`] does, and returns the result, which replaces the
     /// previous one.
-    pub fn solve(&mut self, graph: &SimpleGraph) -> Result<&Diameter, DiameterError> {
-        let start = start_node(graph).ok_or(DiameterError::Empty)?;
-        let mut bound = LowerBound::at(start);
-        let centre = self.four_sweep(graph, start, &mut bound)?;
-        self.sweep(graph, centre, &mut bound);
-        self.rank_levels(graph.node_count());
+    pub fn solve(&mut self, instance: &Instance<'_>) -> Result<&Diameter, DiameterError> {
+        match instance.topology() {
+            Topology::Undirected { simple, .. } => {
+                let start = start_node(simple).ok_or(DiameterError::Empty)?;
+                self.fringe_upper_bound(instance, start)?;
+            }
+            Topology::Directed { .. } => self.search_every_node(instance)?,
+        }
+        Ok(&self.diameter)
+    }
 
-        // Refill the last log's buffer, which has room for a log of every node, so that
-        // a warm solve allocates nothing.
-        let mut eccentricities = std::mem::take(&mut self.diameter.certificate.eccentricities);
-        eccentricities.clear();
-        eccentricities.reserve(graph.node_count() as usize);
-        let threshold = self.scan_levels(graph, &mut bound, &mut eccentricities);
+    /// Runs iFUB from a 4-Sweep centre, starting at `start`, on a graph.
+    fn fringe_upper_bound(&mut self, instance: &Instance<'_>, start: NodeId) -> Result<(), DiameterError> {
+        let mut bound = LowerBound::at(start);
+        let centre = self.four_sweep(instance, start, &mut bound)?;
+        self.sweep(instance, centre, &mut bound);
+        self.rank_levels(instance.node_count());
+
+        let mut eccentricities = self.reclaim_log(instance.node_count());
+        let threshold = self.scan_levels(instance, &mut bound, &mut eccentricities);
         self.diameter = Diameter {
             length: bound.length,
             witness: bound.witness,
-            certificate: BoundLog {
+            certificate: Certificate::Fringe(BoundLog {
                 centre,
                 threshold,
                 eccentricities,
-            },
+            }),
         };
-        Ok(&self.diameter)
+        Ok(())
     }
 
     /// Runs 4-Sweep from `start`, raising `bound` with each eccentricity, and returns the
     /// centre, or [`DiameterError::Disconnected`] if `start` does not reach every node.
     fn four_sweep(
         &mut self,
-        graph: &SimpleGraph,
+        instance: &Instance<'_>,
         start: NodeId,
         bound: &mut LowerBound,
     ) -> Result<NodeId, DiameterError> {
-        let reach = self.sweep(graph, start, bound);
-        if reach.reached < graph.node_count() {
+        let reach = self.sweep(instance, start, bound);
+        if reach.reached < instance.node_count() {
             return Err(DiameterError::Disconnected);
         }
-        let second_start = self.sweep_to_middle(graph, reach.farthest, bound);
-        let reach = self.sweep(graph, second_start, bound);
-        Ok(self.sweep_to_middle(graph, reach.farthest, bound))
+        let second_start = self.sweep_to_middle(instance, reach.farthest, bound);
+        let reach = self.sweep(instance, second_start, bound);
+        Ok(self.sweep_to_middle(instance, reach.farthest, bound))
     }
 
     /// Orders the `nodes` by their distance from the last source, the centre, farthest
@@ -235,15 +264,24 @@ impl DiameterWorkspace {
         self.levels.clear();
         self.levels.extend((0..nodes).map(|node| {
             let node = NodeId::new(node);
-            let distance = self.search.level(node).expect("the graph is connected");
-            LevelNode {
-                distance: u64::from(distance),
-                node,
-            }
+            let distance = self.search.distance(node).expect("the graph is connected");
+            LevelNode { distance, node }
         }));
         // Each node appears once, so no two keys are equal and the order is total.
         self.levels
             .sort_unstable_by_key(|level| (Reverse(level.distance), level.node));
+    }
+
+    /// Returns the last bound log's buffer, emptied, with room for a log of all `nodes`,
+    /// so that a warm solve fills it without allocating.
+    fn reclaim_log(&mut self, nodes: u32) -> Vec<NodeEccentricity> {
+        let mut log = match std::mem::replace(&mut self.diameter.certificate, Certificate::Exhaustive) {
+            Certificate::Fringe(log) => log.eccentricities,
+            Certificate::Exhaustive => Vec::new(),
+        };
+        log.clear();
+        log.reserve(nodes as usize);
+        log
     }
 
     /// Scans the ranked levels from the farthest, searching from each node of a level
@@ -251,7 +289,7 @@ impl DiameterWorkspace {
     /// It logs each eccentricity in `eccentricities`.
     fn scan_levels(
         &mut self,
-        graph: &SimpleGraph,
+        instance: &Instance<'_>,
         bound: &mut LowerBound,
         eccentricities: &mut Vec<NodeEccentricity>,
     ) -> u64 {
@@ -264,7 +302,7 @@ impl DiameterWorkspace {
             }
             while self.levels.get(position).is_some_and(|next| next.distance == level) {
                 let node = self.levels[position].node;
-                let reach = self.sweep(graph, node, bound);
+                let reach = self.sweep(instance, node, bound);
                 eccentricities.push(NodeEccentricity {
                     node,
                     eccentricity: reach.eccentricity,
@@ -275,66 +313,53 @@ impl DiameterWorkspace {
     }
 
     /// Searches from `source` and raises `bound` with its eccentricity.
-    fn sweep(&mut self, graph: &SimpleGraph, source: NodeId, bound: &mut LowerBound) -> Reach {
-        let reach = search(&mut self.search, graph, source);
+    fn sweep(&mut self, instance: &Instance<'_>, source: NodeId, bound: &mut LowerBound) -> Reach {
+        let reach = self.search.search(instance, source);
         bound.raise(source, reach);
         reach
     }
 
     /// Searches from `source`, raises `bound` with its eccentricity, and returns the
     /// middle of the path from `source` to the node farthest from it.
-    fn sweep_to_middle(&mut self, graph: &SimpleGraph, source: NodeId, bound: &mut LowerBound) -> NodeId {
-        let reach = self.sweep(graph, source, bound);
+    fn sweep_to_middle(&mut self, instance: &Instance<'_>, source: NodeId, bound: &mut LowerBound) -> NodeId {
+        let reach = self.sweep(instance, source, bound);
         self.middle_of_path_to(reach.farthest)
     }
 
     /// Returns the node on the last search's shortest path to `end` whose distance from
     /// the source is the largest not above half that of `end`.
     fn middle_of_path_to(&self, end: NodeId) -> NodeId {
-        let half = self.search.level(end).expect("the graph is connected") / 2;
+        let half = self.search.distance(end).expect("the graph is connected") / 2;
         let mut node = end;
-        while self.search.level(node).expect("a path node is reached") > half {
-            node = self.search.parent(node).expect("a node beyond the source has a parent");
+        while self.search.distance(node).expect("a path node is reached") > half {
+            node = self
+                .search
+                .predecessor(node)
+                .expect("a node beyond the source has a predecessor");
         }
         node
     }
-}
 
-/// Returns the node that the search starts from: the one with the most distinct
-/// neighbours, and of those the lowest id, or `None` if there is no node.
-fn start_node(graph: &SimpleGraph) -> Option<NodeId> {
-    (0..graph.node_count())
-        .map(NodeId::new)
-        .max_by_key(|&node| (graph.degree(node), Reverse(node)))
-}
-
-/// What a search from one source found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Reach {
-    /// The node the source reaches farthest away, and of those the lowest id.
-    farthest: NodeId,
-    /// The distance to [`farthest`](Self::farthest), the largest finite distance from
-    /// the source.
-    eccentricity: u64,
-    /// How many nodes the source reaches, itself included.
-    reached: u32,
-}
-
-/// Searches `graph` from `source` with `workspace`, and returns what it reached.
-fn search(workspace: &mut BfsWorkspace, graph: &SimpleGraph, source: NodeId) -> Reach {
-    workspace.search(graph, source);
-    // The search discovers nodes by level, so the farthest ones end its order.
-    let order = workspace.order();
-    let level = |node: NodeId| workspace.level(node).expect("an ordered node is reached");
-    let eccentricity = level(*order.last().expect("a search reaches its source"));
-    let farthest = (order.iter().rev().copied())
-        .take_while(|&node| level(node) == eccentricity)
-        .min()
-        .expect("the last node is farthest");
-    Reach {
-        farthest,
-        eccentricity: u64::from(eccentricity),
-        reached: order.len() as u32,
+    /// Searches from every node of a digraph and keeps the largest eccentricity.
+    fn search_every_node(&mut self, instance: &Instance<'_>) -> Result<(), DiameterError> {
+        let nodes = instance.node_count();
+        if nodes == 0 {
+            return Err(DiameterError::Empty);
+        }
+        let mut bound = LowerBound::at(NodeId::new(0));
+        for source in (0..nodes).map(NodeId::new) {
+            let reach = self.search.search(instance, source);
+            if reach.reached < nodes {
+                return Err(DiameterError::NotStronglyConnected);
+            }
+            bound.raise(source, reach);
+        }
+        self.diameter = Diameter {
+            length: bound.length,
+            witness: bound.witness,
+            certificate: Certificate::Exhaustive,
+        };
+        Ok(())
     }
 }
 
@@ -343,8 +368,10 @@ fn search(workspace: &mut BfsWorkspace, graph: &SimpleGraph, source: NodeId) -> 
 pub enum DiameterError {
     /// The graph has no node.
     Empty,
-    /// Some node cannot reach another.
+    /// Some node of a [`Graph`](campion_graph::Graph) cannot reach another.
     Disconnected,
+    /// Some node of a [`Digraph`](campion_graph::Digraph) cannot reach another.
+    NotStronglyConnected,
 }
 
 impl Display for DiameterError {
@@ -352,6 +379,10 @@ impl Display for DiameterError {
         match self {
             Self::Empty => write!(formatter, "the graph has no node, so it has no diameter"),
             Self::Disconnected => write!(formatter, "the graph is not connected, so its diameter is infinite"),
+            Self::NotStronglyConnected => write!(
+                formatter,
+                "the digraph is not strongly connected, so its diameter is infinite"
+            ),
         }
     }
 }

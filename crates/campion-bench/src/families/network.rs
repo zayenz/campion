@@ -6,13 +6,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
 
-use campion_graph::{NodeId, SimpleGraph};
+use campion_graph::NodeId;
 use campion_network::brute_force::{self as network_oracles, DistanceMatrix};
 use campion_network::diameter;
 use campion_network::hits::{self, Hits};
 use campion_network::katz::{self, Katz, KatzOptions};
 use campion_network::pagerank::{self, PageRank, PageRankOptions};
-use campion_network::runner::{HitsIteration, Ifub, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration};
+use campion_network::runner::{HitsIteration, KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration};
 use campion_runner::{Adapter, CostValue, read, run};
 
 use crate::cache::Cache;
@@ -20,46 +20,50 @@ use crate::manifest::{Manifest, Source};
 
 #[test]
 fn the_diameter_manifest_holds_checked_results() {
-    let name = "network-diameter";
+    assert_eq!(assert_diameter_manifest_holds("network-diameter"), 1);
+}
+
+#[test]
+fn the_weighted_diameter_manifest_holds_checked_results() {
+    assert_eq!(assert_diameter_manifest_holds("network-diameter-weighted"), 3);
+}
+
+/// Runs every entry of the diameter manifest `name` with the adapter its options give,
+/// requires its known optimum, confirms the solve with `diameter::check`, and compares a
+/// graph of at most 16 nodes with the oracle. Returns how many it compared.
+fn assert_diameter_manifest_holds(name: &str) -> usize {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
     let manifest = Manifest::load(&path).unwrap();
-    let adapter = Ifub;
-    assert_eq!(manifest.solver, adapter.solver().id);
     let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
     let cache = Cache::new(directory.clone());
     let mut oracle_checks = 0;
 
     for entry in &manifest.instances {
+        let adapter = crate::diameter_adapter(&entry.options).unwrap();
+        assert_eq!(manifest.solver, adapter.solver().id);
         let file = cache.instance(entry).unwrap();
         let record = run(&adapter, &file, manifest.limits()).unwrap();
         let known = entry.known.as_ref().unwrap();
         assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
         let solution = record.solution.unwrap();
-        // The checksum ties this graph to the file, and it saves reading a large
-        // file a second time, which takes seconds in a debug build.
-        let graph = match &entry.source {
-            Source::Gnm(generator) => generator.weighted_graph().unwrap().graph,
-            Source::RingOfCliques(generator) => generator.weighted_graph().unwrap().graph,
-            Source::SeriesParallel(generator) => generator.graph().unwrap(),
-            _ => panic!("{} is not generated", entry.name),
-        };
-        let simple = SimpleGraph::new(&graph);
-        let found = diameter::solve(&simple).unwrap();
-        assert_eq!(diameter::check(&simple, &found), Ok(()), "{}", entry.name);
+        let graph = read(&adapter, &file).unwrap();
+        let instance = graph.instance().unwrap();
+        let found = diameter::solve(&instance).unwrap();
+        assert_eq!(diameter::check(&instance, &found), Ok(()), "{}", entry.name);
         let witness: Vec<usize> = found.witness.iter().map(|node| node.index()).collect();
         assert_eq!(solution.certificate, witness, "{}", entry.name);
         let length = i64::try_from(found.length).unwrap();
         assert_eq!(solution.cost, CostValue::Integer(length), "{}", entry.name);
 
-        if graph.node_count() <= 16 {
-            let oracle = DistanceMatrix::of(&graph).diameter();
+        if instance.node_count() <= 16 {
+            let oracle = DistanceMatrix::of(&instance).diameter();
             assert_eq!(oracle, Ok(found.length), "{}", entry.name);
             oracle_checks += 1;
         }
     }
-    assert!(oracle_checks > 0);
     fs::remove_dir_all(directory).unwrap();
+    oracle_checks
 }
 
 #[test]

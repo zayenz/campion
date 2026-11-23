@@ -234,7 +234,7 @@ workspace returns its answer with no witness.
 | `PageRankWorkspace` | `campion-network` | Not applicable | Residual error bound (`pagerank::check`) |
 | `KatzWorkspace` | `campion-network` | Not applicable | Residual error bound (`katz::check`) |
 | `EigenvectorWorkspace` | `campion-network` | Not applicable | Gap: residual reported, no check |
-| `DiameterWorkspace` | `campion-network` | Not applicable | Bound log (`diameter::check`) |
+| `DiameterWorkspace` | `campion-network` | Not applicable | Bound log, or a search from every node of a digraph (`diameter::check`) |
 | `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`hits::check`) |
 
 ## Runner and command line

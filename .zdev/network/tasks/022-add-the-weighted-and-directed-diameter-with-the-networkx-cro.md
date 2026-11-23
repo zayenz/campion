@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-022"
 key = "weighted-directed-diameter"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,12 +21,22 @@ Split from `network-005`, which now delivers the crate with the unweighted diame
 
 ## Done when
 
-- [ ] The diameter agrees with the oracle on small generated strongly connected digraphs and on weighted graphs, including graphs with self-loops and parallel edges.
-- [ ] A digraph that is not strongly connected gives its typed error, and a zero, negative or infinite weight with `--weighted` gives a typed error.
-- [ ] `campion network diameter --weighted` works on a file; `benchmarks/network-diameter-weighted.toml` selects weighted mode through an entry option, following "Options" under Benchmarking in `docs/architecture.md`, and holds at least one digraph; the documentation page covers both cases.
-- [ ] `just crosscheck` compares the weighted and directed diameters with NetworkX on that manifest's instances, with no mismatch.
+- [x] The diameter agrees with the oracle on small generated strongly connected digraphs and on weighted graphs, including graphs with self-loops and parallel edges.
+- [x] A digraph that is not strongly connected gives its typed error, and a zero, negative or infinite weight with `--weighted` gives a typed error.
+- [x] `campion network diameter --weighted` works on a file; `benchmarks/network-diameter-weighted.toml` selects weighted mode through an entry option, following "Options" under Benchmarking in `docs/architecture.md`, and holds at least one digraph; the documentation page covers both cases.
+- [x] `just crosscheck` compares the weighted and directed diameters with NetworkX on that manifest's instances, with no mismatch.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just crosscheck`.
+
+## Result
+
+campion network diameter handles weighted graphs (Dijkstra over the cheapest parallel edge, typed weight errors) and strongly connected digraphs (exact search from every node), with CLI --weighted, a weighted benchmark manifest and a NetworkX crosscheck.
+
+Validation:
+
+- just rust passed
+- just crosscheck passed with 0 mismatches
+- git diff --check clean

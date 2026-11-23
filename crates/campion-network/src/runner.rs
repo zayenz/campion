@@ -6,28 +6,34 @@
 //! use campion_core::Limits;
 //! use campion_network::runner::Ifub;
 //!
-//! let record = campion_runner::run(&Ifub, Path::new("graph.txt"), Limits::default())?;
+//! let record = campion_runner::run(&Ifub::default(), Path::new("graph.txt"), Limits::default())?;
 //! println!("{:?}", record.status);
 //! # Ok::<(), campion_runner::RunError>(())
 //! ```
 //!
 //! # Distances
 //!
-//! [`Ifub`] and [`BruteForce`] read the undirected graph layouts of
-//! [`formats::read_graph`]: a `p` line or a Matrix Market banner decides the layout, and
-//! otherwise the extension does. They ignore any weights, and count the edges of the
-//! simple graph, as [`diameter`] does.
+//! [`Ifub`] and [`BruteForce`] read a [`DistanceFile`]: a DIMACS `p sp` file as a
+//! digraph, and the undirected graph layouts of [`formats::read_graph`] as a graph, where
+//! a `p` line or a Matrix Market banner decides the layout, and otherwise the extension
+//! does. Without `weighted` they ignore any weights, and count the edges of the simple
+//! graph, as [`diameter`] does. With `weighted` they read them, a graph's through
+//! [`formats::read_weighted_graph`], which refuses an edge list or a PACE file, and every
+//! weight must be positive and finite, as [`distance`](crate::distance#weights) requires.
 //!
 //! [`Ifub`] finds the diameter by [`diameter::solve`]. Its certificate is the witness
-//! pair, two nodes counted from zero whose distance is the diameter, and its cost is the
-//! diameter, narrowed to `i64` by a checked conversion. [`BruteForce`] finds every distance
-//! by [`DistanceMatrix::of`]. Its certificate is the row-major n × n matrix of distances,
-//! the distance from node s to node t at s · n + t, and its cost is the diameter too.
+//! pair, two nodes counted from zero whose distance, from the first to the second, is the
+//! diameter, and its cost is the diameter, narrowed to `i64` by a checked conversion.
+//! [`BruteForce`] finds every distance by [`DistanceMatrix::of`]. Its certificate is the
+//! row-major n × n matrix of distances, the distance from node s to node t at s · n + t,
+//! and its cost is the diameter too.
 //!
-//! An empty or disconnected graph and a diameter that does not fit a finite `i64` are
-//! errors, which the runner reports as failed solves. These algorithms run to
-//! completion, so they ignore [`Limits`], and their outcome is optimal. Neither counts
-//! search nodes, so `statistics.nodes` is zero.
+//! Each adapter's `weighted` setting is in the record's solver configuration. An empty
+//! graph, a disconnected graph, a digraph that is not strongly connected, a refused
+//! weight and a diameter that does not fit a finite `i64` are errors, which the runner
+//! reports as failed solves. These algorithms run to completion, so they ignore
+//! [`Limits`], and their outcome is optimal. Neither counts search nodes, so
+//! `statistics.nodes` is zero.
 //!
 //! # PageRank
 //!
@@ -87,13 +93,14 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use campion_core::{Cost, Direction, Limits, Outcome, Report, Solution, Statistics};
-use campion_graph::formats;
-use campion_graph::{Digraph, Graph, NodeId, SimpleGraph};
+use campion_graph::formats::{self, edge::WeightedGraph, sp::WeightedDigraph};
+use campion_graph::{Digraph, Graph, NodeId};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::brute_force::DistanceMatrix;
 use crate::diameter;
+use crate::distance::{Instance, WeightError};
 use crate::eigenvector::{self, EigenvectorOptions};
 use crate::hits::{self, HitsOptions};
 use crate::katz::{self, KatzOptions};
@@ -110,13 +117,60 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.hits",
 ];
 
-/// Runs [`diameter::solve`], iFUB from a 4-Sweep start, on the graph layouts that
-/// [`formats::read_graph`] reads.
+/// A graph file as [`Ifub`] and [`BruteForce`] read it, with its weights when they were
+/// asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DistanceFile {
+    /// A DIMACS `p sp` file's digraph, or another file's graph.
+    pub graph: LinkFile,
+    /// One weight per edge, or `None` for a read without weights.
+    pub weights: Option<Vec<i64>>,
+}
+
+impl DistanceFile {
+    /// Reads a DIMACS `p sp` file as a digraph, and any other as a graph in `format`,
+    /// with its weights if `weighted` is set.
+    fn read(format: &str, bytes: &[u8], weighted: bool) -> Result<Self, FamilyError> {
+        if !weighted {
+            return Ok(Self {
+                graph: LinkFile::read(format, bytes)?,
+                weights: None,
+            });
+        }
+        let (graph, weights) = if formats::dimacs_problem(bytes).as_deref() == Some("sp") {
+            let WeightedDigraph { graph, weights } = formats::sp::read(bytes)?;
+            (LinkFile::Digraph(graph), weights)
+        } else {
+            let WeightedGraph { graph, weights } = formats::read_weighted_graph(format, bytes)?;
+            (LinkFile::Graph(graph), weights)
+        };
+        Ok(Self {
+            graph,
+            weights: Some(weights),
+        })
+    }
+
+    /// Returns the distance instance of the file, checking any weights.
+    pub fn instance(&self) -> Result<Instance<'_>, WeightError> {
+        match (&self.graph, &self.weights) {
+            (LinkFile::Graph(graph), None) => Ok(Instance::undirected(graph)),
+            (LinkFile::Graph(graph), Some(weights)) => Instance::weighted_undirected(graph, weights),
+            (LinkFile::Digraph(digraph), None) => Ok(Instance::directed(digraph)),
+            (LinkFile::Digraph(digraph), Some(weights)) => Instance::weighted_directed(digraph, weights),
+        }
+    }
+}
+
+/// Runs [`diameter::solve`], iFUB from a 4-Sweep start on a graph and a search from every
+/// node on a digraph, on a [`DistanceFile`].
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Ifub;
+pub struct Ifub {
+    /// Whether to read and use each edge's weight. The default is no weights.
+    pub weighted: bool,
+}
 
 impl Adapter for Ifub {
-    type Instance = Graph;
+    type Instance = DistanceFile;
     type Cost = i64;
     type Assignment = Vec<usize>;
     type Witness = ();
@@ -126,20 +180,20 @@ impl Adapter for Ifub {
     }
 
     fn solver(&self) -> SolverInfo {
-        solver_info("network.diameter")
+        distance_solver_info("network.diameter", self.weighted)
     }
 
-    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
-        Ok(formats::read_graph(format, bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<DistanceFile, FamilyError> {
+        DistanceFile::read(format, bytes, self.weighted)
     }
 
-    fn digits(&self, _graph: &Graph) -> u32 {
+    fn digits(&self, _file: &DistanceFile) -> u32 {
         0
     }
 
-    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+    fn solve(&self, file: &DistanceFile, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
         let start = Instant::now();
-        let found = diameter::solve(&SimpleGraph::new(graph))?;
+        let found = diameter::solve(&file.instance()?)?;
         let witness = found.witness.iter().map(|node| node.index()).collect();
         Ok(optimal_report(
             witness,
@@ -149,13 +203,16 @@ impl Adapter for Ifub {
     }
 }
 
-/// Runs the oracle [`DistanceMatrix::of`], the Floyd-Warshall algorithm, on the graph
-/// layouts that [`formats::read_graph`] reads.
+/// Runs the oracle [`DistanceMatrix::of`], the Floyd-Warshall algorithm, on a
+/// [`DistanceFile`].
 #[derive(Debug, Clone, Copy, Default)]
-pub struct BruteForce;
+pub struct BruteForce {
+    /// Whether to read and use each edge's weight. The default is no weights.
+    pub weighted: bool,
+}
 
 impl Adapter for BruteForce {
-    type Instance = Graph;
+    type Instance = DistanceFile;
     type Cost = i64;
     type Assignment = Vec<u64>;
     type Witness = ();
@@ -165,20 +222,20 @@ impl Adapter for BruteForce {
     }
 
     fn solver(&self) -> SolverInfo {
-        solver_info("network.brute_force")
+        distance_solver_info("network.brute_force", self.weighted)
     }
 
-    fn read(&self, format: &str, bytes: &[u8]) -> Result<Graph, FamilyError> {
-        Ok(formats::read_graph(format, bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<DistanceFile, FamilyError> {
+        DistanceFile::read(format, bytes, self.weighted)
     }
 
-    fn digits(&self, _graph: &Graph) -> u32 {
+    fn digits(&self, _file: &DistanceFile) -> u32 {
         0
     }
 
-    fn solve(&self, graph: &Graph, _limits: Limits) -> Result<Report<i64, Vec<u64>>, FamilyError> {
+    fn solve(&self, file: &DistanceFile, _limits: Limits) -> Result<Report<i64, Vec<u64>>, FamilyError> {
         let start = Instant::now();
-        let matrix = DistanceMatrix::of(graph);
+        let matrix = DistanceMatrix::of(&file.instance()?);
         let length = matrix.diameter()?;
         let nodes = || (0..matrix.node_count()).map(NodeId::new);
         let distances = nodes()
@@ -190,6 +247,14 @@ impl Adapter for BruteForce {
             finite_cost(length, "diameter")?,
             start.elapsed(),
         ))
+    }
+}
+
+/// Returns the solver fields of a distance adapter, with its `weighted` setting.
+fn distance_solver_info(id: &str, weighted: bool) -> SolverInfo {
+    SolverInfo {
+        configuration: BTreeMap::from([("weighted".to_owned(), weighted.to_string())]),
+        ..solver_info(id)
     }
 }
 
@@ -216,7 +281,7 @@ impl Default for PowerIteration {
     }
 }
 
-/// A graph file as [`PowerIteration`] reads it.
+/// A graph file as [`PowerIteration`] reads it, and the graph of a [`DistanceFile`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkFile {
     /// A file in a layout of [`formats::read_graph`].

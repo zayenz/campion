@@ -5,19 +5,25 @@
 //! ```
 //! use campion_graph::{Graph, NodeId};
 //! use campion_network::brute_force::DistanceMatrix;
+//! use campion_network::distance::Instance;
 //!
 //! // A triangle with a pendant node 3 on node 2, and a self-loop on node 0.
 //! let graph = Graph::from_edges(4, &[0, 1, 2, 2, 0], &[1, 2, 0, 3, 0])?;
-//! let matrix = DistanceMatrix::of(&graph);
-//!
+//! let matrix = DistanceMatrix::of(&Instance::undirected(&graph));
 //! assert_eq!(matrix.distance(NodeId::new(0), NodeId::new(3)), Some(2));
 //! assert_eq!(matrix.diameter(), Ok(2));
+//!
+//! // With weights, the way round the triangle is shorter than its heavy edge 1-2.
+//! let weights = [1, 5, 1, 2, 1];
+//! let matrix = DistanceMatrix::of(&Instance::weighted_undirected(&graph, &weights)?);
+//! assert_eq!(matrix.distance(NodeId::new(1), NodeId::new(3)), Some(4));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! It shares nothing with the searches: it walks the input's edges rather than the
-//! simple graph, ignores self-loops, and gives each edge length 1, so parallel edges
-//! count once. It takes O(n³) time and O(n²) space, so it serves small graphs only.
+//! It shares nothing with the searches but the [instance](crate::distance): it walks the
+//! input's edges rather than the simple graph, ignores self-loops, takes the lightest of
+//! parallel edges, and gives each edge length 1 without weights. It takes O(n³) time
+//! and O(n²) space, so it serves small graphs only.
 //!
 //! [`pagerank`] solves the PageRank system (I − αPᵀ)x = (1−α)v directly, by Gaussian
 //! elimination with partial pivoting, rather than by iterating:
@@ -108,37 +114,48 @@
 //! does. [`hits`] calls two eigenvalues equal within 1e-9 times the largest, as the solve
 //! does, and takes O(n³) time per sweep and O(n²) space.
 
-use campion_graph::{Graph, NodeId, components};
+use campion_graph::{NodeId, components};
 
 use crate::diameter::DiameterError;
+use crate::distance::Instance;
 use crate::eigenvector::EigenvectorError;
 use crate::hits::HitsError;
 use crate::katz::{KatzError, KatzOptions};
 use crate::pagerank::{Dangling, Links, PageRankError, PageRankOptions, validate};
 
-/// The distance between every two nodes.
+/// The distance from every node to every other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DistanceMatrix {
     nodes: u32,
+    directed: bool,
     /// The distance from node s to node t at s · n + t, or `None` if s cannot reach t.
     distances: Vec<Option<u64>>,
 }
 
 impl DistanceMatrix {
-    /// Finds every distance of `graph`, counting edges, by the Floyd-Warshall algorithm.
-    pub fn of(graph: &Graph) -> Self {
-        let nodes = graph.node_count() as usize;
+    /// Finds every distance of `instance` by the Floyd-Warshall algorithm.
+    pub fn of(instance: &Instance<'_>) -> Self {
+        let nodes = instance.node_count() as usize;
         let mut distances = vec![None; nodes * nodes];
         for node in 0..nodes {
             distances[node * nodes + node] = Some(0);
         }
-        for &[first, second] in graph.edges() {
-            if first != second {
-                distances[first.index() * nodes + second.index()] = Some(1);
-                distances[second.index() * nodes + first.index()] = Some(1);
+        let mut shorten = |from: NodeId, to: NodeId, length: u64| {
+            let entry = &mut distances[from.index() * nodes + to.index()];
+            if entry.is_none_or(|distance| length < distance) {
+                *entry = Some(length);
+            }
+        };
+        for ([first, second], length) in instance.edge_lengths() {
+            if first == second {
+                continue;
+            }
+            shorten(first, second, length);
+            if !instance.is_directed() {
+                shorten(second, first, length);
             }
         }
-        // Every distance is below n, so a sum of two cannot overflow.
+        // Every distance is below 2⁶² by the range rule, so a sum of two cannot overflow.
         for via in 0..nodes {
             for from in 0..nodes {
                 let Some(first) = distances[from * nodes + via] else {
@@ -157,6 +174,7 @@ impl DistanceMatrix {
         }
         Self {
             nodes: nodes as u32,
+            directed: instance.is_directed(),
             distances,
         }
     }
@@ -183,9 +201,14 @@ impl DistanceMatrix {
         if self.nodes == 0 {
             return Err(DiameterError::Empty);
         }
+        let unreachable = if self.directed {
+            DiameterError::NotStronglyConnected
+        } else {
+            DiameterError::Disconnected
+        };
         let mut largest = 0;
         for &distance in &self.distances {
-            largest = largest.max(distance.ok_or(DiameterError::Disconnected)?);
+            largest = largest.max(distance.ok_or(unreachable)?);
         }
         Ok(largest)
     }

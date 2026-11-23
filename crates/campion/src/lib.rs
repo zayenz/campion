@@ -54,12 +54,13 @@ pub use campion_path_search as path_search;
 /// Network analysis on `campion-graph` graphs, from `campion-network`.
 ///
 /// ```
-/// use campion::graph::{Graph, SimpleGraph};
+/// use campion::graph::Graph;
 /// use campion::network::diameter;
+/// use campion::network::distance::Instance;
 ///
 /// let path = Graph::from_edges(3, &[0, 1], &[1, 2])?;
 ///
-/// assert_eq!(diameter::solve(&SimpleGraph::new(&path))?.length, 2);
+/// assert_eq!(diameter::solve(&Instance::undirected(&path))?.length, 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "network")]

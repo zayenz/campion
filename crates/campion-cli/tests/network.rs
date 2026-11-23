@@ -63,9 +63,44 @@ fn the_json_option_prints_the_run_record() {
 }
 
 #[test]
+fn the_weighted_option_takes_the_lightest_parallel_edge() {
+    let output = diameter("multigraph-path.dimacs", &["--weighted"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 9\nassignment: 3 0\n");
+    let record: Value =
+        serde_json::from_slice(&diameter("multigraph-path.dimacs", &["--weighted", "--json"]).stdout).unwrap();
+    assert_eq!(record["solver"]["configuration"]["weighted"], "true");
+    assert_eq!(record["solution"]["cost"], 9);
+}
+
+#[test]
+fn the_diameter_of_a_p_sp_file_follows_the_arcs() {
+    let output = diameter("chorded-cycle.dimacs", &[]);
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 3\nassignment: 1 0\n");
+
+    let output = diameter("chorded-cycle.dimacs", &["--weighted"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 7\nassignment: 0 3\n");
+}
+
+#[test]
 fn a_graph_without_a_diameter_is_an_error() {
     assert_fails_with(&diameter("disconnected.txt", &[]), "not connected");
     assert_fails_with(&diameter("empty.dimacs", &[]), "no node");
+    assert_fails_with(&diameter("linked-pages.dimacs", &[]), "not strongly connected");
+}
+
+#[test]
+fn a_weight_that_is_not_positive_and_finite_is_an_error() {
+    for (name, message) in [
+        ("zero-weight.dimacs", "edge 1 has a weight that is not positive"),
+        ("negative-weight.dimacs", "edge 0 has a weight that is not positive"),
+        ("infinite-weight.dimacs", "edge 1 has an infinite weight"),
+    ] {
+        assert_fails_with(&diameter(name, &["--weighted"]), message);
+    }
+    assert_fails_with(&diameter("cycle-with-pendant.txt", &["--weighted"]), "carry no weights");
 }
 
 fn pagerank(name: &str, options: &[&str]) -> Output {

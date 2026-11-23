@@ -21,21 +21,24 @@
 //! # Graph layouts
 //!
 //! [`read_graph`] reads an undirected graph from a `p edge` or `p col` file, a
-//! PACE `.gr` file or the layouts that public graph collections use. Content
-//! decides first, and the file's suffix, as the runner passes it, decides
-//! otherwise, because a METIS file and an edge list can look alike:
+//! PACE `.gr` file or the layouts that public graph collections use, and
+//! [`read_weighted_graph`] reads its edge weights too. Content decides first,
+//! and the file's suffix, as the runner passes it, decides otherwise, because a
+//! METIS file and an edge list can look alike:
 //!
-//! | The file                                | Its layout              |
-//! |-----------------------------------------|-------------------------|
-//! | has a `p tw` or `p td` line first       | PACE, by [`pace_gr`]    |
-//! | has another `p` line first              | DIMACS, by [`edge`]     |
-//! | starts with a `%%MatrixMarket` banner   | [`matrix_market`]       |
-//! | ends in `.txt`, `.edges`, `.el`, `.tsv` | [`edge_list`]           |
-//! | ends in `.graph` or `.metis`            | [`metis`]               |
-//! | ends in `.mtx`                          | [`matrix_market`]       |
+//! | The file                                | Its layout              | Its weights                  |
+//! |-----------------------------------------|-------------------------|------------------------------|
+//! | has a `p tw` or `p td` line first       | PACE, by [`pace_gr`]    | none                         |
+//! | has another `p` line first              | DIMACS, by [`edge`]     | each edge's cost, or 1       |
+//! | starts with a `%%MatrixMarket` banner   | [`matrix_market`]       | the `integer` field's values |
+//! | ends in `.txt`, `.edges`, `.el`, `.tsv` | [`edge_list`]           | none                         |
+//! | ends in `.graph` or `.metis`            | [`metis`]               | each edge's weight, or 1     |
+//! | ends in `.mtx`                          | [`matrix_market`]       | the `integer` field's values |
 //!
 //! Any other file is an [`AmbiguousLayout`](ReadErrorKind::AmbiguousLayout)
-//! error:
+//! error. [`read_weighted_graph`] refuses a layout without weights as a
+//! [`Layout`](ReadErrorKind::Layout) error with no line, rather than give each
+//! edge weight 1, and a Matrix Market file of another field as its reader does:
 //!
 //! ```
 //! use campion_graph::formats;
@@ -47,6 +50,10 @@
 //! assert_eq!(formats::read_graph("txt", banner)?.edge_count(), 1);
 //!
 //! assert!(formats::read_graph("dat", b"10 20\n").is_err());
+//!
+//! let weighted = formats::read_weighted_graph("dimacs", b"p edge 2 1\ne 1 2 7\n")?;
+//! assert_eq!(weighted.weights, [7]);
+//! assert!(formats::read_weighted_graph("txt", b"10 20\n").is_err());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -124,20 +131,63 @@ pub fn read(input: &[u8]) -> Result<Instance, ReadError> {
 /// `input` holds the file's bytes, already decompressed. Any weights are
 /// ignored.
 pub fn read_graph(suffix: &str, input: &[u8]) -> Result<Graph, ReadError> {
+    match graph_layout(suffix, input)? {
+        GraphLayout::Pace => pace_gr::read(input),
+        GraphLayout::Dimacs => Ok(edge::read(input)?.graph),
+        GraphLayout::MatrixMarket => matrix_market::read(input),
+        GraphLayout::EdgeList => Ok(edge_list::read(input)?.graph),
+        GraphLayout::Metis => Ok(metis::read(input)?.graph),
+    }
+}
+
+/// Reads an undirected graph and its edge weights in the layout that the
+/// [table](self#graph-layouts) gives for its content and `suffix`, the file's
+/// extension without the dot.
+///
+/// `input` holds the file's bytes, already decompressed. A PACE file or an edge
+/// list has no weights, so it is a [`Layout`](ReadErrorKind::Layout) error with
+/// no line.
+pub fn read_weighted_graph(suffix: &str, input: &[u8]) -> Result<edge::WeightedGraph, ReadError> {
+    let unweighted = |layout: &str| ReadError {
+        line: None,
+        kind: ReadErrorKind::Layout {
+            message: format!("{layout} files carry no weights"),
+        },
+    };
+    match graph_layout(suffix, input)? {
+        GraphLayout::Pace => Err(unweighted("PACE")),
+        GraphLayout::Dimacs => edge::read(input),
+        GraphLayout::MatrixMarket => matrix_market::read_weighted(input),
+        GraphLayout::EdgeList => Err(unweighted("edge list")),
+        GraphLayout::Metis => metis::read(input),
+    }
+}
+
+/// A row of the [table](self#graph-layouts) of graph layouts.
+enum GraphLayout {
+    Pace,
+    Dimacs,
+    MatrixMarket,
+    EdgeList,
+    Metis,
+}
+
+/// Tells the layout of a graph file by the [table](self#graph-layouts).
+fn graph_layout(suffix: &str, input: &[u8]) -> Result<GraphLayout, ReadError> {
     let text = String::from_utf8_lossy(input);
     let first_line = data_lines(&text, &DIMACS_COMMENTS).next();
     match first_line.and_then(|(_, line)| problem_of(line)) {
-        Some("tw" | "td") => return pace_gr::read(input),
-        Some(_) => return Ok(edge::read(input)?.graph),
+        Some("tw" | "td") => return Ok(GraphLayout::Pace),
+        Some(_) => return Ok(GraphLayout::Dimacs),
         None => {}
     }
     if input.starts_with(MATRIX_MARKET_BANNER) {
-        return matrix_market::read(input);
+        return Ok(GraphLayout::MatrixMarket);
     }
     match suffix {
-        "txt" | "edges" | "el" | "tsv" => Ok(edge_list::read(input)?.graph),
-        "graph" | "metis" => Ok(metis::read(input)?.graph),
-        "mtx" => matrix_market::read(input),
+        "txt" | "edges" | "el" | "tsv" => Ok(GraphLayout::EdgeList),
+        "graph" | "metis" => Ok(GraphLayout::Metis),
+        "mtx" => Ok(GraphLayout::MatrixMarket),
         _ => Err(ReadError {
             line: None,
             kind: ReadErrorKind::AmbiguousLayout {
@@ -196,8 +246,8 @@ pub enum ReadErrorKind {
     ClauseLength { clause: usize, literals: Vec<i64> },
     /// The formula refused the file's clauses.
     Formula(FormulaError),
-    /// [`read_graph`] cannot tell the layout of a file with this suffix and
-    /// neither a `p` line nor a Matrix Market banner.
+    /// [`read_graph`] or [`read_weighted_graph`] cannot tell the layout of a
+    /// file with this suffix and neither a `p` line nor a Matrix Market banner.
     AmbiguousLayout { suffix: String },
 }
 

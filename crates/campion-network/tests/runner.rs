@@ -3,7 +3,10 @@
 //! `cycle-with-pendant.txt` is a six-cycle with a pendant node, of diameter 4 between
 //! nodes 1 and 6. `multigraph-path.dimacs` is a path of four nodes with weights, a
 //! parallel edge and a self-loop, of diameter 3 from node 3 to node 0, counting from
-//! zero. `linked-pages.dimacs` is a `p sp` digraph of five pages with a self-loop, a
+//! zero. Its middle edge has a parallel edge of weight 4 beside the one of weight 10, so
+//! its weighted diameter, from node 3 to node 0, is 2 + 4 + 3 = 9. `chorded-cycle.dimacs`
+//! is a `p sp` digraph, a directed four-cycle with a heavy chord, of diameter 3 from node 1
+//! to node 0, and with weights 7 from node 0 to node 3. `linked-pages.dimacs` is a `p sp` digraph of five pages with a self-loop, a
 //! doubled link and a page without out-links. `star.txt` is a star with centre 0 and
 //! three leaves.
 
@@ -42,34 +45,109 @@ fn refusal<A: Adapter>(adapter: &A, name: &str) -> RunError {
 
 #[test]
 fn ifub_records_the_diameter_and_its_witness() {
+    let (unweighted, weighted) = (Ifub { weighted: false }, Ifub { weighted: true });
+
     assert_eq!(
-        solved(&Ifub, "cycle-with-pendant.txt"),
+        solved(&unweighted, "cycle-with-pendant.txt"),
         (CostValue::Integer(4), vec![1, 6])
     );
     assert_eq!(
-        solved(&Ifub, "multigraph-path.dimacs"),
+        solved(&unweighted, "multigraph-path.dimacs"),
         (CostValue::Integer(3), vec![3, 0])
     );
-    assert_eq!(Ifub.solver().id, "network.diameter");
+    assert_eq!(
+        solved(&weighted, "multigraph-path.dimacs"),
+        (CostValue::Integer(9), vec![3, 0])
+    );
+}
+
+#[test]
+fn ifub_reads_a_p_sp_file_as_a_digraph() {
+    assert_eq!(
+        solved(&Ifub { weighted: false }, "chorded-cycle.dimacs"),
+        (CostValue::Integer(3), vec![1, 0])
+    );
+    assert_eq!(
+        solved(&Ifub { weighted: true }, "chorded-cycle.dimacs"),
+        (CostValue::Integer(7), vec![0, 3])
+    );
+    let error = refusal(&Ifub::default(), "linked-pages.dimacs");
+    assert!(error.to_string().contains("not strongly connected"), "{error}");
 }
 
 #[test]
 fn the_oracle_agrees_and_records_every_distance() {
-    for name in ["cycle-with-pendant.txt", "multigraph-path.dimacs"] {
-        let (cost, _) = solved(&Ifub, name);
-        assert_eq!(solved(&BruteForce, name).0, cost, "{name}");
+    let cases = [
+        ("cycle-with-pendant.txt", false),
+        ("multigraph-path.dimacs", false),
+        ("multigraph-path.dimacs", true),
+        ("chorded-cycle.dimacs", false),
+        ("chorded-cycle.dimacs", true),
+    ];
+    for (name, weighted) in cases {
+        let (cost, _) = solved(&Ifub { weighted }, name);
+        assert_eq!(solved(&BruteForce { weighted }, name).0, cost, "{name}");
     }
-    let (_, matrix) = solved(&BruteForce, "multigraph-path.dimacs");
+    let (_, matrix) = solved(&BruteForce { weighted: false }, "multigraph-path.dimacs");
     assert_eq!(matrix, [0, 1, 2, 3, 1, 0, 1, 2, 2, 1, 0, 1, 3, 2, 1, 0]);
-    assert_eq!(BruteForce.solver().id, "network.brute_force");
+    let (_, matrix) = solved(&BruteForce { weighted: true }, "multigraph-path.dimacs");
+    assert_eq!(matrix, [0, 3, 7, 9, 3, 0, 4, 6, 7, 4, 0, 2, 9, 6, 2, 0]);
+}
+
+#[test]
+fn the_weighted_setting_is_in_the_solver_configuration() {
+    for weighted in [false, true] {
+        for solver in [Ifub { weighted }.solver(), BruteForce { weighted }.solver()] {
+            assert_eq!(solver.configuration["weighted"], weighted.to_string());
+        }
+    }
+    assert_eq!(Ifub::default().solver().id, "network.diameter");
+    assert_eq!(BruteForce::default().solver().id, "network.brute_force");
+}
+
+#[test]
+fn a_weight_that_is_not_positive_and_finite_fails_a_weighted_solve() {
+    for (name, message) in [
+        ("zero-weight.dimacs", "edge 1 has a weight that is not positive"),
+        ("negative-weight.dimacs", "edge 0 has a weight that is not positive"),
+        ("infinite-weight.dimacs", "edge 1 has an infinite weight"),
+    ] {
+        for error in [
+            refusal(&Ifub { weighted: true }, name),
+            refusal(&BruteForce { weighted: true }, name),
+        ] {
+            assert!(matches!(error, RunError::Solve { .. }), "{name}");
+            assert!(error.to_string().contains(message), "{error}");
+        }
+        // Without weights the file's weights are ignored.
+        assert_eq!(
+            solved(&Ifub { weighted: false }, name).0,
+            CostValue::Integer(2),
+            "{name}"
+        );
+    }
 }
 
 #[test]
 fn a_graph_without_a_diameter_fails_the_solve() {
-    for name in ["disconnected.txt", "empty.dimacs"] {
-        assert!(matches!(refusal(&Ifub, name), RunError::Solve { .. }), "{name}");
-        assert!(matches!(refusal(&BruteForce, name), RunError::Solve { .. }), "{name}");
+    for name in ["disconnected.txt", "empty.dimacs", "linked-pages.dimacs"] {
+        assert!(
+            matches!(refusal(&Ifub::default(), name), RunError::Solve { .. }),
+            "{name}"
+        );
+        assert!(
+            matches!(refusal(&BruteForce::default(), name), RunError::Solve { .. }),
+            "{name}"
+        );
     }
+}
+
+#[test]
+fn an_edge_list_has_no_weights_to_read() {
+    let error = refusal(&Ifub { weighted: true }, "cycle-with-pendant.txt");
+
+    assert!(matches!(error, RunError::Read { .. }));
+    assert!(error.to_string().contains("carry no weights"), "{error}");
 }
 
 #[test]

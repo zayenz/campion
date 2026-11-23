@@ -1,21 +1,25 @@
 //! Network analysis on the graphs of `campion-graph`.
 //!
-//! [`diameter::solve`] finds the exact diameter of a graph, the largest distance between
-//! two nodes, by iFUB, with a witness pair and a certificate that [`diameter::check`]
-//! confirms. Like the measures of `campion-graph`, it takes the simple graph underneath
-//! a [`Graph`](campion_graph::Graph), so self-loops and parallel edges change nothing:
+//! [`distance`] holds the input of the distance measures: a
+//! [`Graph`](campion_graph::Graph) or a [`Digraph`](campion_graph::Digraph), unweighted or
+//! with strictly positive integer weights, and the multigraph semantics of its distances.
+//! [`diameter::solve`] finds the exact diameter, the largest distance between two nodes,
+//! by iFUB on a graph and by a search from every node on a digraph, with a witness pair
+//! and a certificate that [`diameter::check`] confirms. Self-loops never shorten a
+//! distance, and parallel edges count once, or by the lightest with weights:
 //!
 //! ```
-//! use campion_graph::{Graph, SimpleGraph};
+//! use campion_graph::Graph;
 //! use campion_network::diameter;
+//! use campion_network::distance::Instance;
 //!
 //! // A cycle of six nodes, with a parallel edge and a self-loop that change nothing.
 //! let graph = Graph::from_edges(6, &[0, 1, 2, 3, 4, 5, 0, 3], &[1, 2, 3, 4, 5, 0, 1, 3])?;
-//! let simple = SimpleGraph::new(&graph);
+//! let instance = Instance::undirected(&graph);
 //!
-//! let found = diameter::solve(&simple)?;
+//! let found = diameter::solve(&instance)?;
 //! assert_eq!(found.length, 3);
-//! assert_eq!(diameter::check(&simple, &found), Ok(()));
+//! assert_eq!(diameter::check(&instance, &found), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -36,7 +40,9 @@
 //! recomputes, and refuses a graph on which they are not unique. It counts links as
 //! PageRank does.
 //!
-//! - [`diameter`] holds iFUB, its reusable workspace and the checker.
+//! - [`distance`] holds the instance of the distance measures and its weight rules.
+//! - [`diameter`] holds iFUB, the search from every node of a digraph, the reusable
+//!   workspace and the checker.
 //! - [`pagerank`] holds power iteration, its reusable workspace and the checker.
 //! - [`eigenvector`] holds power iteration on A + I and its reusable workspace.
 //! - [`katz`] holds fixed-point iteration, its reusable workspace and the checker.
@@ -48,6 +54,7 @@
 
 pub mod brute_force;
 pub mod diameter;
+pub mod distance;
 pub mod eigenvector;
 pub mod hits;
 pub mod katz;

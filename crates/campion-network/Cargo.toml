@@ -16,6 +16,7 @@ runner = ["dep:campion-core", "dep:campion-runner", "dep:serde", "campion-graph/
 [dependencies]
 campion-core = { path = "../campion-core", optional = true }
 campion-graph = { path = "../campion-graph", default-features = false }
+campion-path-search = { path = "../campion-path-search" }
 campion-runner = { path = "../campion-runner", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 

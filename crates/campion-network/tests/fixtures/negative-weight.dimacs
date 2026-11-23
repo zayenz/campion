@@ -1,0 +1,4 @@
+c An edge of negative weight.
+p edge 3 2
+e 1 2 -4
+e 2 3 1

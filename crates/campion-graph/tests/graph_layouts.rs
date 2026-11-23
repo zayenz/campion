@@ -1,4 +1,5 @@
-//! How `formats::read_graph` tells the layout of a file.
+//! How `formats::read_graph` and `formats::read_weighted_graph` tell the layout of a
+//! file, and which layouts carry weights.
 
 use campion_graph::formats::{self, ReadErrorKind};
 
@@ -58,4 +59,33 @@ fn an_unlisted_suffix_is_ambiguous() {
             }
         );
     }
+}
+
+#[test]
+fn weights_come_from_dimacs_metis_and_integer_matrix_market_files() {
+    let dimacs = b"p edge 3 2\ne 1 2 5\ne 2 3\n";
+    let metis = b"3 2 1\n2 4\n1 4 3 6\n2 6\n";
+    let matrix_market = b"%%MatrixMarket matrix coordinate integer general\n3 3 2\n1 2 8\n2 3 9\n";
+    let weights = |suffix: &str, input: &[u8]| formats::read_weighted_graph(suffix, input).unwrap().weights;
+
+    assert_eq!(weights("dimacs", dimacs), [5, 1]);
+    assert_eq!(weights("graph", metis), [4, 6]);
+    assert_eq!(weights("graph", METIS), [1, 1]);
+    assert_eq!(weights("mtx", matrix_market), [8, 9]);
+}
+
+#[test]
+fn a_weighted_read_refuses_layouts_without_weights() {
+    let pace = b"p tw 3 2\n1 2\n2 3\n";
+    for (suffix, input) in [("txt", EDGE_LIST), ("gr", pace.as_slice())] {
+        let error = formats::read_weighted_graph(suffix, input).unwrap_err();
+
+        assert_eq!(error.line, None, "{suffix}");
+        assert!(matches!(error.kind, ReadErrorKind::Layout { .. }), "{suffix}");
+    }
+    assert!(formats::read_weighted_graph("mtx", MATRIX_MARKET).is_err());
+    assert!(matches!(
+        formats::read_weighted_graph("dat", EDGE_LIST).unwrap_err().kind,
+        ReadErrorKind::AmbiguousLayout { .. }
+    ));
 }
