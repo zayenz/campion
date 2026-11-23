@@ -2,10 +2,10 @@
 
 # Tasks: pbqp
 
-- Total: 133
+- Total: 134
 - Ready: 17
 - Blocked: 22
-- Done: 94
+- Done: 95
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -93,7 +93,7 @@
 | [pbqp-082](tasks/082-extend-vac-reversibly-to-a-depth-limit.md) | Extend VACε reversibly to a depth limit | search | done | pbqp-081 |
 | [pbqp-083](tasks/083-log-proofs-for-vac.md) | Log proofs for VACε | search | done | pbqp-082 |
 | [pbqp-084](tasks/084-evaluate-vac-based-branching-and-rasps-upper-bounds.md) | Evaluate VAC-based branching and RASPS upper bounds | search | done | pbqp-083 |
-| [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | ready | pbqp-053 |
+| [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | done | pbqp-053 |
 | [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | ready | pbqp-053 |
 | [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | ready | pbqp-053, pbqp-070 |
 | [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | blocked | pbqp-053, pbqp-123 |
@@ -142,3 +142,4 @@
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | ready | — |
 | [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | blocked | pbqp-131, pbqp-088 |
 | [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | blocked | pbqp-123 |
+| [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | ready | — |

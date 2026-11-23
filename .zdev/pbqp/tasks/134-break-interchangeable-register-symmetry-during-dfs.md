@@ -1,0 +1,42 @@
++++
+schema_version = 1
+id = "pbqp-134"
+key = "register-symmetry-dfs"
+area = "pbqp"
+status = "open"
+complexity = "advanced"
+afk = true
+priority = "normal"
+slice = "search"
+blocked_by = []
++++
+# Break interchangeable-register symmetry during DFS
+
+## Outcome
+
+The engine can break interchangeable-register symmetry during depth-first search as benchmark configuration `pbqp.dfs_bab_wdeg_edac_sym` at experimental in `algorithms.toml`: after an `Assign(n, r)` branch closes cleanly, the `Remove(n, r)` branch also removes at n every option whose register fragment is interchangeable with r's and unused by the path's assignments.
+
+## Context
+
+pbqp-085 chose this candidate (A) by the D17 rule: on the compiler track it proves 27 of 30 instances against the default's 25 and cuts PAR2 from 20.06 s to 12.20 s, and it ties on the pairwise track; static root value precedence (B1) proved 26 ([toulbar2-gap.md](../background/toulbar2-gap.md) §9, brief question 15). The prototype is `target/pbqp-085/symmetry.patch` in the pbqp-085 checkout, on 95debee: a class finder (`RegisterClasses`) that builds fragments with a union-find over one-to-one ∞ entries, groups them by node set and accepts a swap only when unary costs and every edge entry in the moved rows and columns agree; `Config::symmetry`; and the removal rule in `search/dfs.rs`, which counts abandoned parts (partial outcomes and limit cuts) so that only clean closures trigger removals. Use it as a starting point, not as reviewed code. The finder took 1.0-1.3 s on the two 4,000-node sqlite instances, which nearly doubled the root-decided `sqlite3VdbeExec.1`. No VeriPB 3.0.2 step checks A's removals (§9 lists the five forms tried), so proof mode refuses it, as D9 allows. Read the [search slice](../slices/search.md). The coordinator adds this task to pbqp-089's blockers.
+
+## Boundaries
+
+- Exact automorphisms only: fragments from one-to-one ∞ entries, and swaps checked against unary costs and every edge entry; no classes from colour refinement alone.
+- Fragments that an assumption mentions are left out of their classes.
+- DFS with binary branching and DEE off only; other strategies and DEE are refused with a typed error.
+- No change to defaults; promotion is pbqp-089's decision or a later task's.
+- Unsplit DFS only: component-local symmetry and decomposition during search stay with pbqp-132 and later work; a component's completion or budget cutoff must not count as a clean closure of a whole branch.
+
+## Done when
+
+- [ ] `pbqp.dfs_bab_wdeg_edac_sym` exists in the runner, the CLI, the bench tool and both bindings, with an experimental entry in `algorithms.toml`, and its documentation states the fragment and swap rules, the clean-closure condition and the refusals.
+- [ ] Property tests show that the configuration's optimum equals brute force on every instance generator and on flat register-allocation instances with random assumptions and warm starts, that a focused example removes symmetric registers after a clean closure and none after a limit cut, and that other strategies and DEE are refused.
+- [ ] Proof mode refuses the configuration with a typed `ProofError` variant, and a test shows the refusal.
+- [ ] The class finder runs only when search branches below the root, so instances the root decides pay nothing for it.
+- [ ] Its bench runs on the pairwise and compiler manifests from a clean checkout, one run at a time under the load rule, and the task result reports proved counts, PAR2 and the finder time against `pbqp.dfs_bab_wdeg_edac` over the full tracks. Every instance it proves has the default's optimum, and the toulbar2 cross-check passes on the instances that both solvers prove.
+
+## Validation
+
+- Run `just check`.
+- Run `just bench` on the new pairwise and compiler manifests from a clean checkout, on the M1 Max with one run at a time, and `just crosscheck-toulbar2` on manifests restricted to the instances that both solvers prove.
