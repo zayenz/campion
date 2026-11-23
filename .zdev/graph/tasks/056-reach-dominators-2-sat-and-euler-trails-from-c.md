@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-056"
 key = "cpp-directed-classics"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,8 +21,16 @@ Follow `cpp-directed` (`graph-034`): the Diplomat bridge in `bindings/cpp/src/gr
 
 ## Done when
 
-- [ ] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Each exposed solver has a ctest on a committed fixture, and a CLI test asserts the same expected result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Added a C++ bridge for dominator trees, 2-SAT (with DIMACS CNF reading through Iris) and Euler trails in bindings/cpp/src/graph/classics.rs, generated headers, a classics ctest on committed fixtures, and C++ sections in the dominators, Euler and 2-SAT algorithm pages.
+
+Validation:
+
+- just check exited 0 (Rust fmt, clippy, tests, docs, Python checks, ffi-check against diplomat-tool 0.17.0, ctests including campion_classics, clang-format, clang-tidy, archive consumer test); independent verification passed.

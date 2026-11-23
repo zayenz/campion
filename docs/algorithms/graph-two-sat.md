@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::two_sat`, reached through the
 facade as `campion::graph::two_sat`, and its id in run records is `graph.two_sat`.
-Python reaches it as `campion.graph.two_sat`. It has no C++ binding yet.
+Python reaches it as `campion.graph.two_sat`, and C++ as `campion::graph::two_sat`.
 
 ## What it does
 
@@ -156,6 +156,52 @@ A clause of no literal or of more than two, a literal of 0 or of a variable beyo
 count, and a count above 2³¹ − 1 or outside 32 bits raise `ValueError`. A clause that is
 not a sequence of integers raises `TypeError`, since nothing is cast implicitly. The solve
 releases the GIL and runs to completion.
+
+## C++
+
+`campion::graph::TwoSatFormula::create` takes a variable count and the clauses as two
+arrays of signed literals, as a `p cnf` file writes them, so that clause `i` is
+`firsts[i] ∨ seconds[i]`. `TwoSatFormula::read` reads a `p cnf` file instead, and
+`campion::graph::two_sat` solves either. This is the formula of the Rust example:
+
+```cpp
+#include <campion/graph/TwoSatFormula.hpp>
+#include <campion/graph/TwoSatOutcome.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// x1 or x2, not x1 or x2 and x1 or not x2 hold only when x1 and x2 are both true.
+const std::array<int32_t, 3> firsts{1, -1, 1};
+const std::array<int32_t, 3> seconds{2, 2, -2};
+auto formula = graph::TwoSatFormula::create(2, firsts, seconds).ok().value();
+auto outcome = graph::two_sat(*formula).ok().value();
+// outcome->is_satisfiable() is true and outcome->assignment() holds true and true.
+
+// Adding not x1 or not x2 leaves no assignment.
+const std::array<int32_t, 4> more_firsts{1, -1, 1, -1};
+const std::array<int32_t, 4> more_seconds{2, 2, -2, -2};
+formula = graph::TwoSatFormula::create(2, more_firsts, more_seconds).ok().value();
+outcome = graph::two_sat(*formula).ok().value();
+// outcome->cycle_literals() holds 1, 2, -1 and 2, and outcome->cycle_clauses() holds
+// 1, 3, 0 and 2.
+```
+
+Variables count from one, unlike every other id in `campion::graph`, so that `-v` can
+negate any variable `v`. A clause of one literal `l` repeats it, as `l ∨ l`. A
+satisfiable formula gives an `assignment()` span of `bool` whose entry `i` is the value
+of variable `i + 1`. An unsatisfiable one gives the steps of Rust's cycle as two spans:
+`cycle_literals()` holds each step's literal as a signed `int32_t`, and `cycle_clauses()`
+the `uint32_t` position of its clause, counting from zero. The spans live as long as the
+outcome does, and those of the other case are empty. The results match Rust's exactly.
+C++ has no checker, so to check a result, use the Rust ones.
+
+`create` and `read` refuse their input with a `FormulaError`: `UnknownVariable` for a
+literal of 0 or of a variable beyond the count, `LiteralCounts` for arrays of different
+lengths, `TooManyVariables` and `TooManyClauses` for counts beyond 2³¹ − 1 and 2³⁰ − 1,
+and, from `read`, `Layout` for a file that is not a `p cnf` file and `ClauseLength` for a
+clause of no literal or of more than two. Any call returns `FormulaError::Panic` if
+Campion panicked, which is a bug. The solve runs to completion.
 
 ## Measured results
 

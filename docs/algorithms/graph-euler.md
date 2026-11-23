@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::euler`, reached through the facade
 as `campion::graph::euler`, and its id in run records is `graph.euler`. Python reaches it
-as `campion.graph.euler_trail`. It has no C++ binding yet.
+as `campion.graph.euler_trail`, and C++ as `campion::graph::euler_trail`.
 
 ## What it does
 
@@ -153,6 +153,46 @@ Python has no checker, so to check a result, use the Rust ones.
 
 Any other argument raises `TypeError`. The graph is copied for the solve, which releases
 the GIL and runs to completion.
+
+## C++
+
+`campion::graph::euler_trail` takes a `Graph` or a `Digraph`. These are the instances of
+the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/EulerStatus.hpp>
+#include <campion/graph/EulerTrail.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A triangle with a pendant edge from node 0 to node 3: nodes 0 and 3 are odd.
+const std::array<uint32_t, 4> sources{0, 1, 2, 0};
+const std::array<uint32_t, 4> targets{1, 2, 0, 3};
+auto pendant = graph::Graph::create(4, sources, targets).ok().value();
+auto trail = graph::euler_trail(*pendant).ok().value();
+// trail->status() is EulerStatus::Trail and trail->arcs() holds 0, 2, 4 and 6.
+
+// Two arcs out of node 0 and none back leave no trail.
+const std::array<uint32_t, 2> tails{0, 0};
+const std::array<uint32_t, 2> heads{1, 2};
+auto fork = graph::Digraph::create(3, tails, heads).ok().value();
+auto obstruction = graph::euler_trail(*fork).ok().value();
+// obstruction->status() is EulerStatus::Unbalanced and obstruction->nodes() holds
+// 0, 1 and 2.
+```
+
+An `EulerTrail`'s `status()` is `Circuit` or `Trail` for the two kinds of trail Rust
+finds, and `Unbalanced` or `Disconnected` for its two kinds of obstruction. `arcs()` is a
+span of the trail's `uint32_t` arc ids, empty for an obstruction, and `nodes()` a span of
+the obstruction's nodes, empty for a trail. The spans live as long as the result does.
+The results match Rust's exactly. C++ has no checker, so to check a result, use the Rust
+ones.
+
+The call returns an error result only as `EulerError::Panic`, when Campion panicked,
+which is a bug. The graph is copied for the solve, which runs to completion.
 
 ## Measured results
 

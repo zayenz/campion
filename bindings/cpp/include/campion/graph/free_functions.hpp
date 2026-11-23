@@ -22,6 +22,10 @@
 #include "CutTreeError.hpp"
 #include "DecompositionAlgorithm.hpp"
 #include "Digraph.hpp"
+#include "DominatorError.hpp"
+#include "DominatorTree.hpp"
+#include "EulerError.hpp"
+#include "EulerTrail.hpp"
 #include "Float64ArborescenceOutcome.hpp"
 #include "Float64AssignmentOutcome.hpp"
 #include "Float64CutOutcome.hpp"
@@ -29,6 +33,7 @@
 #include "Float64Forest.hpp"
 #include "Float64PerfectMatchingOutcome.hpp"
 #include "ForestError.hpp"
+#include "FormulaError.hpp"
 #include "Graph.hpp"
 #include "Int64ArborescenceOutcome.hpp"
 #include "Int64AssignmentOutcome.hpp"
@@ -42,12 +47,26 @@
 #include "TreeDecomposition.hpp"
 #include "TriangleCounts.hpp"
 #include "TrussDecomposition.hpp"
+#include "TwoSatFormula.hpp"
+#include "TwoSatOutcome.hpp"
 #include "WeightError.hpp"
 
 
 namespace campion::graph {
 namespace capi {
     extern "C" {
+
+    typedef struct campion_graph_dominator_tree_result {union {campion::graph::capi::DominatorTree* ok; campion::graph::capi::DominatorError err;}; bool is_ok;} campion_graph_dominator_tree_result;
+    campion_graph_dominator_tree_result campion_graph_dominator_tree(const campion::graph::capi::Digraph* graph, uint32_t root);
+
+    typedef struct campion_graph_euler_trail_directed_result {union {campion::graph::capi::EulerTrail* ok; campion::graph::capi::EulerError err;}; bool is_ok;} campion_graph_euler_trail_directed_result;
+    campion_graph_euler_trail_directed_result campion_graph_euler_trail_directed(const campion::graph::capi::Digraph* graph);
+
+    typedef struct campion_graph_euler_trail_undirected_result {union {campion::graph::capi::EulerTrail* ok; campion::graph::capi::EulerError err;}; bool is_ok;} campion_graph_euler_trail_undirected_result;
+    campion_graph_euler_trail_undirected_result campion_graph_euler_trail_undirected(const campion::graph::capi::Graph* graph);
+
+    typedef struct campion_graph_two_sat_result {union {campion::graph::capi::TwoSatOutcome* ok; campion::graph::capi::FormulaError err;}; bool is_ok;} campion_graph_two_sat_result;
+    campion_graph_two_sat_result campion_graph_two_sat(const campion::graph::capi::TwoSatFormula* formula);
 
     typedef struct campion_graph_condensation_result {union {campion::graph::capi::Condensation* ok; campion::graph::capi::SccError err;}; bool is_ok;} campion_graph_condensation_result;
     campion_graph_condensation_result campion_graph_condensation(const campion::graph::capi::Digraph* graph);
@@ -124,6 +143,23 @@ namespace capi {
 
 namespace campion::graph {
 
+inline campion::diplomat::result<std::unique_ptr<campion::graph::DominatorTree>, campion::graph::DominatorError> dominator_tree(const campion::graph::Digraph& graph, uint32_t root) {
+    auto result = campion::graph::capi::campion_graph_dominator_tree(graph.AsFFI(),
+        root);
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::DominatorTree>, campion::graph::DominatorError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::DominatorTree>>(std::unique_ptr<campion::graph::DominatorTree>(campion::graph::DominatorTree::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::DominatorTree>, campion::graph::DominatorError>(campion::diplomat::Err<campion::graph::DominatorError>(campion::graph::DominatorError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::EulerTrail>, campion::graph::EulerError> euler_trail(const campion::graph::Digraph& graph) {
+    auto result = campion::graph::capi::campion_graph_euler_trail_directed(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::EulerTrail>, campion::graph::EulerError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::EulerTrail>>(std::unique_ptr<campion::graph::EulerTrail>(campion::graph::EulerTrail::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::EulerTrail>, campion::graph::EulerError>(campion::diplomat::Err<campion::graph::EulerError>(campion::graph::EulerError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::EulerTrail>, campion::graph::EulerError> euler_trail(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_euler_trail_undirected(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::EulerTrail>, campion::graph::EulerError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::EulerTrail>>(std::unique_ptr<campion::graph::EulerTrail>(campion::graph::EulerTrail::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::EulerTrail>, campion::graph::EulerError>(campion::diplomat::Err<campion::graph::EulerError>(campion::graph::EulerError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::TwoSatOutcome>, campion::graph::FormulaError> two_sat(const campion::graph::TwoSatFormula& formula) {
+    auto result = campion::graph::capi::campion_graph_two_sat(formula.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::TwoSatOutcome>, campion::graph::FormulaError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::TwoSatOutcome>>(std::unique_ptr<campion::graph::TwoSatOutcome>(campion::graph::TwoSatOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::TwoSatOutcome>, campion::graph::FormulaError>(campion::diplomat::Err<campion::graph::FormulaError>(campion::graph::FormulaError::FromFFI(result.err)));
+}
 inline campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError> condensation(const campion::graph::Digraph& graph) {
     auto result = campion::graph::capi::campion_graph_condensation(graph.AsFFI());
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Condensation>>(std::unique_ptr<campion::graph::Condensation>(campion::graph::Condensation::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Condensation>, campion::graph::SccError>(campion::diplomat::Err<campion::graph::SccError>(campion::graph::SccError::FromFFI(result.err)));

@@ -20,7 +20,7 @@ panic-injection = []
 campion-clique = { path = "../../crates/campion-clique" }
 campion-core = { path = "../../crates/campion-core" }
 campion-flow = { path = "../../crates/campion-flow", default-features = false }
-campion-graph = { path = "../../crates/campion-graph", default-features = false }
+campion-graph = { path = "../../crates/campion-graph", default-features = false, features = ["formats"] }
 campion-path-search = { path = "../../crates/campion-path-search" }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false, features = ["proof"] }
 campion-stable-matching = { path = "../../crates/campion-stable-matching" }

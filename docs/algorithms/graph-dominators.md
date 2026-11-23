@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::dominators`, reached through the
 facade as `campion::graph::dominators`, and its id in run records is `graph.dominators`.
-Python reaches it as `campion.graph.dominator_tree`. It has no C++ binding yet.
+Python reaches it as `campion.graph.dominator_tree`, and C++ as
+`campion::graph::dominator_tree`.
 
 ## What it does
 
@@ -157,6 +158,38 @@ Rust's `check_low_high`.
 
 A root the graph lacks, a negative root and one outside 32 bits raise `ValueError`, and a
 `Graph` raises `TypeError`. The solve releases the GIL and runs to completion.
+
+## C++
+
+`campion::graph::dominator_tree` takes a `Digraph` and a root. This is the instance of
+the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/DominatorTree.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// Two ways lead from node 0 to node 3, so only the root dominates it. Node 4 is entered
+// only from node 3, and node 5 cannot be reached.
+const std::array<uint32_t, 6> sources{0, 0, 1, 2, 3, 5};
+const std::array<uint32_t, 6> targets{1, 2, 3, 3, 4, 4};
+auto digraph = graph::Digraph::create(6, sources, targets).ok().value();
+
+auto tree = graph::dominator_tree(*digraph, 0).ok().value();
+// tree->immediate_dominators() holds -1, 0, 0, 0, 3 and -1, tree->low_high_order()
+// holds 0, 1, 3, 4 and 2, and tree->depth_sum() is 5.
+```
+
+The root is a node id counting from zero, so it is one less than the command line's
+`--root`. A `DominatorTree` holds `immediate_dominators()`, a span of `int64_t` with -1
+where Rust has `None`, and `low_high_order()`, a span of `uint32_t`. The spans live as
+long as the result does. `depth_sum()` is a `uint64_t`. The results match Rust's exactly.
+C++ has no checker, so to check a result, use Rust's `check_low_high`.
+
+A root the graph lacks returns `DominatorError::UnknownRoot`, and a panic in Campion,
+which is a bug, returns `DominatorError::Panic`. The solve runs to completion.
 
 ## Measured results
 
