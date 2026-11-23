@@ -28,7 +28,7 @@ use campion_clustering::kmedoids::Initialisation;
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::runner::EMeans;
 use campion_clustering::runner::{
-    BruteForce as KMeansBruteForce, FasterPamPmed, GonzalezPmed, Hamerly, KMeans1d, Lloyd, MiniBatch,
+    BruteForce as KMeansBruteForce, Dbscan, FasterPamPmed, GonzalezPmed, Hamerly, KMeans1d, Lloyd, MiniBatch,
 };
 use campion_clustering::{fasterpam, gonzalez, lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
@@ -242,6 +242,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
         "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, out),
         "clustering.gonzalez" => run_entries(gonzalez_adapter, &manifest, &cache, out),
+        "clustering.dbscan" => run_entries(dbscan_adapter, &manifest, &cache, out),
         #[cfg(feature = "clustering-experimental")]
         "clustering.e_means" => run_entries(e_means_adapter, &manifest, &cache, out),
         #[cfg(not(feature = "clustering-experimental"))]
@@ -631,6 +632,28 @@ fn gonzalez_adapter(options: &Options) -> Result<GonzalezPmed, String> {
     Ok(GonzalezPmed {
         clusters: parsed.k.map(NonZeroUsize::get),
         options: gonzalez::Options { start },
+    })
+}
+
+/// Builds the `clustering.dbscan` adapter of an entry, whose instance is a p-median or
+/// points file, from its options: `eps`, the radius of a neighbourhood, which must not be
+/// negative, and `min_points`, the least number of objects in a core object's
+/// neighbourhood, itself included.
+fn dbscan_adapter(options: &Options) -> Result<Dbscan, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct DbscanOptions {
+        eps: f64,
+        min_points: NonZeroUsize,
+    }
+
+    let parsed: DbscanOptions = options.parse()?;
+    if parsed.eps.is_nan() || parsed.eps < 0.0 {
+        return Err(format!("eps {} is negative or not a number", parsed.eps));
+    }
+    Ok(Dbscan {
+        eps: parsed.eps,
+        min_points: parsed.min_points.get(),
     })
 }
 
@@ -1286,6 +1309,13 @@ mod tests {
                 "start and seed are alternatives",
             ),
             ("clustering.gonzalez", "{ k = 0 }", "nonzero"),
+            ("clustering.dbscan", "{ eps = 1.0 }", "missing field `min_points`"),
+            (
+                "clustering.dbscan",
+                "{ eps = -1.0, min_points = 2 }",
+                "eps -1 is negative",
+            ),
+            ("clustering.dbscan", "{ eps = 1.0, min_points = 0 }", "nonzero"),
         ];
         for (solver, options, message) in cases {
             let manifest = clustering_manifest(solver, missing, digest, options);
@@ -1297,6 +1327,7 @@ mod tests {
                 "clustering.minibatch" => run_entries(minibatch_adapter, &manifest, &cache, &mut out),
                 "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, &mut out),
                 "clustering.gonzalez" => run_entries(gonzalez_adapter, &manifest, &cache, &mut out),
+                "clustering.dbscan" => run_entries(dbscan_adapter, &manifest, &cache, &mut out),
                 _ => run_entries(kmeans_brute_force_adapter, &manifest, &cache, &mut out),
             };
 

@@ -61,7 +61,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-shop-scheduling` | family | Flow, job and open shops (planned) | yes |
 | `campion-stable-matching` | family | Stable marriage, hospitals/residents and roommates | yes |
 | `campion-clique` | family | Maximum clique, independent set and vertex cover | yes |
-| `campion-clustering` | family | k-means, k-medoids and k-center clustering; DBSCAN and hierarchical linkage (planned) | yes |
+| `campion-clustering` | family | k-means, k-medoids and k-center clustering and DBSCAN; hierarchical linkage (planned) | yes |
 | `campion` | facade | Re-exports each family as `campion::<family>` behind a Cargo feature | yes |
 | `campion-runner` | tools | The uniform runner adapter and run record | yes |
 | `campion-cli` | tools | The `campion` binary | yes |

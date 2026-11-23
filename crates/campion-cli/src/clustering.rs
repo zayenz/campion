@@ -10,12 +10,12 @@ use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakSte
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::{self, Initialisation};
 use campion_clustering::runner::{
-    BruteForce, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d, KMeansCertificate,
-    Lloyd, MiniBatch, MiniBatchCertificate,
+    BruteForce, Dbscan, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d,
+    KMeansCertificate, Lloyd, MiniBatch, MiniBatchCertificate,
 };
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::runner::{EMeans, EMeansCertificate};
-use campion_clustering::{fasterpam, gonzalez, kcenter, lloyd, minibatch};
+use campion_clustering::{dbscan, fasterpam, gonzalez, kcenter, lloyd, minibatch};
 use campion_core::Limits;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
@@ -37,6 +37,9 @@ pub(crate) enum Command {
     /// twice the least on a metric
     #[command(after_help = EXIT_CODES)]
     Kcenter(KCenterArgs),
+    /// Label each object with a cluster of densely packed objects, or as noise, by DBSCAN
+    #[command(after_help = EXIT_CODES)]
+    Dbscan(DbscanArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -45,6 +48,14 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::Kmeans(args) => solve_kmeans(&args),
         Command::Kmedoids(args) => solve_kmedoids(&args),
         Command::Kcenter(args) => solve_kcenter(&args),
+        Command::Dbscan(args) => solve(
+            &Dbscan {
+                eps: args.eps,
+                min_points: args.min_points.get(),
+            },
+            &args.instance,
+            args.json,
+        ),
     }
 }
 
@@ -462,6 +473,47 @@ fn solve_kcenter(args: &KCenterArgs) -> ExitCode {
 impl Certificate for kcenter::Clustering {
     fn summary(&self) -> String {
         format!("centres: {}\nlabels: {}", spaced(&self.centres), spaced(&self.labels))
+    }
+}
+
+#[derive(Args)]
+pub(crate) struct DbscanArgs {
+    /// An OR-Library p-median file with the extension `.pmed`, whose p is ignored, or a
+    /// points or vector file, whose dissimilarities are the Euclidean distances between
+    /// the points
+    instance: PathBuf,
+
+    /// The radius of a neighbourhood: objects at most this dissimilarity apart are
+    /// neighbours. A p-median file's integer dissimilarities compare with its floor
+    #[arg(long, value_parser = parse_eps)]
+    eps: f64,
+
+    /// The least number of objects within eps of a core object, itself included
+    #[arg(long, value_name = "COUNT")]
+    min_points: NonZeroUsize,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+fn parse_eps(text: &str) -> Result<f64, String> {
+    let eps: f64 = text.parse().map_err(|_| format!("'{text}' is not a number"))?;
+    if eps.is_nan() || eps < 0.0 {
+        return Err(format!("eps '{text}' is negative or not a number"));
+    }
+    Ok(eps)
+}
+
+/// The labels on one line, with `noise` for a noise object.
+impl Certificate for dbscan::Clustering {
+    fn summary(&self) -> String {
+        let labels: Vec<String> = self
+            .labels
+            .iter()
+            .map(|label| label.map_or_else(|| "noise".to_owned(), |label| label.to_string()))
+            .collect();
+        format!("labels: {}", labels.join(" "))
     }
 }
 

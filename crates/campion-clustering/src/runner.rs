@@ -75,6 +75,18 @@
 //! so the record holds a lower bound with its [`kcenter::Separation`] as the witness,
 //! unless k is the number of objects. The traversal ignores the limits. More clusters
 //! than objects, or a start object out of range, is a failed solve.
+//!
+//! # DBSCAN
+//!
+//! [`Dbscan`] runs [`dbscan::solve`], as `clustering.dbscan`, on an OR-Library p-median
+//! file with the extension `.pmed`, read as an `i64` matrix whose p it ignores, or on a
+//! points or vector file, read as the matrix of `f64` Euclidean distances between its
+//! points. On an `i64` matrix, `eps` counts as its floor, which keeps the same
+//! neighbours. The configuration holds `eps` and `min_points`. The certificate is the
+//! [`dbscan::Clustering`]: each object's cluster, counted from zero, or `null` for noise.
+//! The cost is the number of noise objects, a summary of the result, which is optimal
+//! because the definitions fix it. DBSCAN ignores the limits. An `eps` that is NaN or
+//! negative, or a `min_points` of zero, is a failed solve.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -94,7 +106,7 @@ use crate::kcenter::HalfUp;
 use crate::kmeans::{Clustering, FinalPass, Instance};
 use crate::minibatch::Training;
 use crate::points::{Coordinate, Points, PointsView};
-use crate::{brute_force, fasterpam, gonzalez, hamerly, kcenter, kmeans_1d, kmedoids, lloyd, minibatch};
+use crate::{brute_force, dbscan, fasterpam, gonzalez, hamerly, kcenter, kmeans_1d, kmedoids, lloyd, minibatch};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -108,6 +120,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "clustering.brute_force",
     "clustering.fasterpam",
     "clustering.gonzalez",
+    "clustering.dbscan",
 ];
 
 /// The points that an adapter reads, with the coordinate type of their file's format.
@@ -914,5 +927,74 @@ fn gonzalez_solver(clusters: Option<usize>, options: gonzalez::Options) -> Solve
         id: "clustering.gonzalez".to_owned(),
         configuration: BTreeMap::from([("clusters".to_owned(), clusters), ("start".to_owned(), start)]),
         seed,
+    }
+}
+
+/// Runs [`dbscan::solve`] on a p-median, points or vector file, as the
+/// [module documentation](self#dbscan) describes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dbscan {
+    /// The radius of a neighbourhood. On an `i64` matrix its floor counts.
+    pub eps: f64,
+    /// The least number of objects, itself included, in a core object's neighbourhood.
+    pub min_points: usize,
+}
+
+/// The matrix that [`Dbscan`] reads, with the cost type of its file's format.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ObjectMatrix {
+    /// The shortest distances of a p-median file.
+    Integer(Dissimilarity<i64>),
+    /// The Euclidean distances between the points of a points or vector file.
+    Real(Dissimilarity<f64>),
+}
+
+impl Adapter for Dbscan {
+    type Instance = ObjectMatrix;
+    type Cost = i64;
+    type Assignment = dbscan::Clustering;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "clustering.dbscan".to_owned(),
+            configuration: BTreeMap::from([
+                ("eps".to_owned(), self.eps.to_string()),
+                ("min_points".to_owned(), self.min_points.to_string()),
+            ]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<ObjectMatrix, FamilyError> {
+        if format == "pmed" {
+            return Ok(ObjectMatrix::Integer(formats::read_pmed(bytes)?.dissimilarity));
+        }
+        Ok(ObjectMatrix::Real(read_euclidean_matrix(format, bytes)?))
+    }
+
+    fn digits(&self, _matrix: &ObjectMatrix) -> u32 {
+        0
+    }
+
+    fn solve(&self, matrix: &ObjectMatrix, _limits: Limits) -> Result<Report<i64, dbscan::Clustering>, FamilyError> {
+        let report = match matrix {
+            ObjectMatrix::Integer(matrix) => {
+                if self.eps.is_nan() {
+                    return Err(dbscan::InstanceError::InvalidEps.into());
+                }
+                // An integer is at most eps exactly when it is at most eps's floor. The
+                // conversion saturates, so a huge eps becomes `i64::MAX`, which is
+                // infinity.
+                let eps = self.eps.floor() as i64;
+                dbscan::solve(&dbscan::Instance::new(matrix, eps, self.min_points)?)
+            }
+            ObjectMatrix::Real(matrix) => dbscan::solve(&dbscan::Instance::new(matrix, self.eps, self.min_points)?),
+        };
+        Ok(report)
     }
 }

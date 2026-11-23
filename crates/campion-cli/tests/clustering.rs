@@ -1,5 +1,6 @@
-//! Runs `campion clustering kmeans` on points files, and `campion clustering kmedoids` and
-//! `campion clustering kcenter` on p-median and points files.
+//! Runs `campion clustering kmeans` on points files, and `campion clustering kmedoids`,
+//! `campion clustering kcenter` and `campion clustering dbscan` on p-median and points
+//! files.
 
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
@@ -7,7 +8,7 @@ use std::{env, fs};
 
 use campion_clustering::formats::{read_pmed, read_points};
 use campion_clustering::kmeans::{Clustering, Instance};
-use campion_clustering::{kcenter, kmedoids};
+use campion_clustering::{Dissimilarity, Distance, dbscan, kcenter, kmedoids};
 use campion_core::SolutionChecker;
 use serde_json::{Value, json};
 
@@ -392,6 +393,66 @@ fn kcenter_usage_errors_and_failed_solves() {
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     assert!(text(&output.stderr).contains("the start object 4 is not among the 4 objects"));
+}
+
+fn dbscan(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["clustering", "dbscan"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn dbscan_prints_the_labels_and_noise_count_of_a_pmed_file() {
+    let output = dbscan(&repeated_edge(), &["--eps", "1.5", "--min-points", "2"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 1\nlabels: noise 0 0 0\n");
+}
+
+#[test]
+fn the_dbscan_record_holds_labels_that_pass_the_checker() {
+    let output = dbscan(&two_pairs(), &["--eps", "1", "--min-points", "3", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "clustering.dbscan");
+    assert_eq!(
+        record["solver"]["configuration"],
+        json!({ "eps": "1", "min_points": "3" })
+    );
+    assert_eq!(
+        record["solution"]["certificate"]["labels"],
+        json!([null, null, null, null])
+    );
+
+    let points = read_points(&fs::read(two_pairs()).unwrap()).unwrap();
+    let matrix = Dissimilarity::from_points(points.view(), Distance::Euclidean).unwrap();
+    let instance = dbscan::Instance::new(&matrix, 1.0, 3).unwrap();
+    let clustering = dbscan::Clustering {
+        labels: serde_json::from_value(record["solution"]["certificate"]["labels"].clone()).unwrap(),
+    };
+    assert_eq!(
+        instance.recompute_cost(&clustering),
+        Ok(record["solution"]["cost"].as_i64().unwrap())
+    );
+}
+
+#[test]
+fn dbscan_usage_errors() {
+    let cases: [&[&str]; 3] = [
+        &["--min-points", "2"],
+        &["--eps", "1", "--min-points", "0"],
+        &["--eps", "NaN", "--min-points", "2"],
+    ];
+    for options in cases {
+        let output = dbscan(&two_pairs(), options);
+
+        assert_eq!(output.status.code(), Some(USAGE_EXIT), "{options:?}");
+        assert_eq!(text(&output.stdout), "");
+    }
 }
 
 /// `--algorithm e-means`, which needs the `clustering-experimental` feature.

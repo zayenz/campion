@@ -38,6 +38,8 @@
 //! - [`kcenter`] holds the k-center instance over a [`Dissimilarity`], its result, the
 //!   separation that certifies a lower bound in a metric and the checkers, and
 //!   [`gonzalez`] Gonzalez's farthest-first traversal for it.
+//! - [`dbscan`] holds DBSCAN over a [`Dissimilarity`], which labels each object with a
+//!   cluster or as noise, its instance, its result and the checker.
 //! - [`brute_force`] holds the oracles that tests compare the algorithms with: every
 //!   partition for k-means, every set of medoids for k-medoids and every set of centres
 //!   for k-center.
@@ -60,6 +62,7 @@
 //! gives the same result on every platform and in every release.
 
 pub mod brute_force;
+pub mod dbscan;
 pub mod dissimilarity;
 #[cfg(feature = "experimental")]
 pub mod experimental;

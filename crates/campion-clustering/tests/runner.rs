@@ -1,6 +1,6 @@
 //! The adapters through `campion-runner`, on `two-pairs.points` and its vector-file
 //! copies: two pairs of points, one around (0, 0.5) and one around (10, 10.5), whose best
-//! clustering into two has SSE 1; and the k-medoids and k-center adapters on
+//! clustering into two has SSE 1; and the k-medoids, k-center and DBSCAN adapters on
 //! `repeated-edge.pmed` and `two-pairs.points`.
 
 use std::num::NonZeroUsize;
@@ -10,10 +10,10 @@ use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::{self, Initialisation};
 use campion_clustering::lloyd;
 use campion_clustering::runner::{
-    BruteForce, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d, KMeansCertificate,
-    Lloyd, TooFewRows,
+    BruteForce, Dbscan, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d,
+    KMeansCertificate, Lloyd, TooFewRows,
 };
-use campion_clustering::{fasterpam, gonzalez, kcenter};
+use campion_clustering::{dbscan, fasterpam, gonzalez, kcenter};
 use campion_core::{Limits, Status};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -393,4 +393,68 @@ fn gonzalez_clusters_points_by_their_euclidean_distances() {
     assert_eq!(solution.certificate.labels, [0, 0, 1, 1]);
     // Euclidean distances are a metric, so the radius 1 certifies 0.5.
     assert_eq!(record.bound, Some(CostValue::Float(0.5)));
+}
+
+#[test]
+fn dbscan_records_its_labels_and_noise_count_on_a_pmed_file() {
+    let adapter = Dbscan {
+        eps: 1.5,
+        min_points: 2,
+    };
+
+    let record = run(&adapter, &repeated_edge(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "clustering.dbscan");
+    assert_eq!(record.solver.configuration["eps"], "1.5");
+    assert_eq!(record.solver.configuration["min_points"], "2");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.costs.cost_type, "i64");
+    // Nodes 2, 3 and 4 are 1 apart, within eps's floor, and node 1 is 5 from node 2.
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(1),
+            certificate: dbscan::Clustering {
+                labels: vec![None, Some(0), Some(0), Some(0)],
+            },
+        })
+    );
+}
+
+#[test]
+fn dbscan_clusters_points_by_their_euclidean_distances() {
+    let adapter = Dbscan {
+        eps: 1.0,
+        min_points: 2,
+    };
+
+    let record = run(&adapter, &two_pairs(), Limits::default()).unwrap();
+
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(0));
+    assert_eq!(solution.certificate.labels, [Some(0), Some(0), Some(1), Some(1)]);
+}
+
+#[test]
+fn dbscan_refuses_an_invalid_eps_or_min_points() {
+    let invalid = [
+        Dbscan {
+            eps: f64::NAN,
+            min_points: 2,
+        },
+        Dbscan {
+            eps: -1.0,
+            min_points: 2,
+        },
+        Dbscan {
+            eps: 1.0,
+            min_points: 0,
+        },
+    ];
+    for adapter in invalid {
+        for instance in [repeated_edge(), two_pairs()] {
+            let error = run(&adapter, &instance, Limits::default()).unwrap_err();
+            assert!(matches!(error, RunError::Solve { .. }), "{error}");
+        }
+    }
 }

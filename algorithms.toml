@@ -542,6 +542,13 @@ maturity = "experimental"
 source = "Gonzalez, Clustering to minimize the maximum intercluster distance, Theoretical Computer Science 38, 1985, farthest-first traversal with the (k+1)-th chosen object as the certificate of the metric lower bound"
 
 [[algorithm]]
+id = "clustering.dbscan"
+family = "clustering"
+module = "campion_clustering::dbscan"
+maturity = "experimental"
+source = "Ester, Kriegel, Sander and Xu, A density-based algorithm for discovering clusters in large spatial databases with noise, KDD 1996, with range queries by scanning a dissimilarity matrix row and scikit-learn's DBSCAN semantics: neighbours at most eps apart, each object counting itself towards min_samples, and its depth-first cluster expansion order"
+
+[[algorithm]]
 id = "machine.brute_force"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::brute_force"

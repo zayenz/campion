@@ -3,8 +3,8 @@
 
 use campion_clustering::PointsError;
 use campion_clustering::generators::{
-    GaussianMixture, GeneratorError, LineClusters, gaussian_mixture, line_clusters, random_dissimilarity,
-    uniform_points,
+    GaussianMixture, GeneratorError, LineClusters, gaussian_mixture, line_clusters, noisy_gaussian_mixture,
+    random_dissimilarity, uniform_points,
 };
 
 const MIXTURE: GaussianMixture = GaussianMixture {
@@ -54,6 +54,15 @@ fn generated_points_have_their_shape_and_bounds() {
             .iter()
             .all(|value| (-1.0..1.0).contains(value))
     );
+
+    // The noise follows the mixture's points and lies in the box of the centres.
+    let noisy = noisy_gaussian_mixture::<f64>(&MIXTURE, 20).unwrap();
+    assert_eq!(noisy.view().point_count(), 50);
+    let mixture_coordinates = gaussian_mixture::<f64>(&MIXTURE).unwrap().view().coordinates().to_vec();
+    let (clustered, noise) = noisy.view().coordinates().split_at(30 * 3);
+    assert_eq!(clustered, mixture_coordinates);
+    assert!(noise.iter().all(|value| (-50.0..50.0).contains(value)));
+    assert_eq!(noisy_gaussian_mixture::<f64>(&MIXTURE, 0), gaussian_mixture(&MIXTURE));
 
     let line = line_clusters::<f64>(&LINE).unwrap();
     for (point, &value) in line.view().coordinates().iter().enumerate() {

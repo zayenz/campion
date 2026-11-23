@@ -1,0 +1,94 @@
+# DBSCAN on generated Gaussian mixtures with uniform noise and on generated p-median
+# matrices.
+#
+# Every entry materialises into target/bench-cache from its seed, and campion-bench checks
+# its sha256 there. The points entries come from
+# campion_clustering::generators::noisy_gaussian_mixture: the points of a Gaussian
+# mixture followed by `noise` points drawn uniformly from the box of its centres. Their
+# dissimilarities are the f64 Euclidean distances between the points. The pmed entries
+# come from campion_clustering::generators::random_dissimilarity, written as p-median
+# files of the complete graph whose edge weights are its entries, so their i64
+# dissimilarities are its shortest distances; DBSCAN ignores their p. Each entry's
+# options give eps and min_points.
+#
+# The cost is the number of noise objects, which the definitions fix, so each known value
+# is an optimum: the noise count of DBSCAN's own run, whose labels the DBSCAN checker
+# accepted. The manifest test checks every entry's labels with the checker again.
+#
+# Each sha256 pins its generator and the points or p-median writer. A change to any of
+# them must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# The recorded run belongs to the task that promotes DBSCAN.
+
+solver = "clustering.dbscan"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gaussian-noise-600-2-3-1.points"
+sha256 = "4c273ef370e650288fbe1744d5562867f0d35706ccbbaf65c82fd01afdeaf1fd"
+known = { optimum = "59" }
+options = { eps = 3.0, min_points = 5 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 600
+dimension = 2
+clusters = 3
+centre_range = 100.0
+deviation = 2.0
+noise = 60
+
+[[instance]]
+name = "gaussian-noise-2000-2-5-2.points"
+sha256 = "af5211e190554febb44933cddec1bff6a580fc2bcf4bddb78d6302161a80cc50"
+known = { optimum = "199" }
+options = { eps = 3.0, min_points = 8 }
+
+[instance.source.gaussian_mixture]
+seed = 2
+points = 2000
+dimension = 2
+clusters = 5
+centre_range = 100.0
+deviation = 3.0
+noise = 200
+
+[[instance]]
+name = "gaussian-noise-1500-4-6-3.points"
+sha256 = "2a3a7cfd3cc4c26bed7a0483f0b14732afb4a52e150a48b605173d14f142054f"
+known = { optimum = "155" }
+options = { eps = 4.0, min_points = 6 }
+
+[instance.source.gaussian_mixture]
+seed = 3
+points = 1500
+dimension = 4
+clusters = 6
+centre_range = 100.0
+deviation = 2.0
+noise = 150
+
+[[instance]]
+name = "random-30-1-4.pmed"
+sha256 = "f6f662c53d6f5ecf13fe94c359df8705d3fba46df07af6b128c93740673ea753"
+known = { optimum = "4" }
+options = { eps = 10, min_points = 3 }
+
+[instance.source.random_dissimilarity]
+seed = 4
+objects = 30
+max_dissimilarity = 100
+medians = 1
+
+[[instance]]
+name = "random-60-1-5.pmed"
+sha256 = "04209103e53cde959c9aa54ddab2fe8ef9b24657c578e86bc3d056a6a1469a3b"
+known = { optimum = "1" }
+options = { eps = 6, min_points = 4 }
+
+[instance.source.random_dissimilarity]
+seed = 5
+objects = 60
+max_dissimilarity = 100
+medians = 1

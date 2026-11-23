@@ -3,9 +3,9 @@
 # Tasks: clustering
 
 - Total: 21
-- Ready: 4
+- Ready: 3
 - Blocked: 4
-- Done: 13
+- Done: 14
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -23,7 +23,7 @@
 | [clustering-012](tasks/012-add-dissimilarity-matrices-and-or-library-p-median-input.md) | Add dissimilarity matrices and OR-Library p-median input | done | clustering-003 |
 | [clustering-013](tasks/013-add-fasterpam-k-medoids.md) | Add FasterPAM k-medoids | done | clustering-012 |
 | [clustering-014](tasks/014-add-gonzalez-s-k-center-with-its-lower-bound.md) | Add Gonzalez's k-center with its lower bound | done | clustering-012 |
-| [clustering-015](tasks/015-add-dbscan.md) | Add DBSCAN | ready | clustering-012 |
+| [clustering-015](tasks/015-add-dbscan.md) | Add DBSCAN | done | clustering-012 |
 | [clustering-016](tasks/016-add-hierarchical-linkage.md) | Add hierarchical linkage | ready | clustering-012 |
 | [clustering-017](tasks/017-cross-check-clustering-with-scikit-learn-and-scipy.md) | Cross-check clustering with scikit-learn and SciPy | blocked | clustering-004, clustering-006, clustering-015, clustering-016 |
 | [clustering-018](tasks/018-promote-the-classic-clustering-algorithms-to-preview.md) | Promote the classic clustering algorithms to preview | blocked | clustering-017, clustering-005, clustering-013, clustering-014, clustering-010 |

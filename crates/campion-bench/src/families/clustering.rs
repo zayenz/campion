@@ -3,11 +3,13 @@
 use campion_clustering::Points;
 use campion_clustering::formats::{Pmed, write_pmed, write_points};
 use campion_clustering::generators::{
-    GaussianMixture, LineClusters, gaussian_mixture, line_clusters, random_dissimilarity,
+    GaussianMixture, LineClusters, line_clusters, noisy_gaussian_mixture, random_dissimilarity,
 };
 use serde::Deserialize;
 
-/// The seed and parameters of a [`gaussian_mixture`] point set.
+/// The seed and parameters of a
+/// [`gaussian_mixture`](campion_clustering::generators::gaussian_mixture) point set, optionally followed by
+/// `noise` uniform points, as [`noisy_gaussian_mixture`] draws them.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GeneratedGaussianMixture {
@@ -17,6 +19,8 @@ pub struct GeneratedGaussianMixture {
     clusters: usize,
     centre_range: f64,
     deviation: f64,
+    #[serde(default)]
+    noise: usize,
 }
 
 impl GeneratedGaussianMixture {
@@ -38,7 +42,7 @@ impl GeneratedGaussianMixture {
             deviation: self.deviation,
             seed: self.seed,
         };
-        gaussian_mixture(&mixture).map_err(|error| error.to_string())
+        noisy_gaussian_mixture(&mixture, self.noise).map_err(|error| error.to_string())
     }
 }
 
@@ -113,9 +117,10 @@ mod tests {
 
     use campion_clustering::brute_force::{MAX_POINTS, solve_kcenter};
     use campion_clustering::formats::read_pmed;
-    use campion_clustering::kcenter;
     use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
+    use campion_clustering::runner::ObjectMatrix;
     use campion_clustering::runner::{KMeansCertificate, PointSet};
+    use campion_clustering::{dbscan, kcenter};
     use campion_core::{Bound, Limits, Solution, SolutionChecker, Status};
     use campion_runner::{Adapter, CostValue, run};
 
@@ -248,6 +253,46 @@ mod tests {
             );
         }
         assert!(generated > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Runs every entry of the DBSCAN manifest, all generated. Asserts that no result
+    /// contradicts its known value, and that the DBSCAN checker accepts each recorded
+    /// labelling with its noise count.
+    #[test]
+    fn the_dbscan_manifest_holds_checked_results() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/clustering-dbscan.toml");
+        let manifest = Manifest::load(&path).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-clustering-dbscan-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let adapter = crate::dbscan_adapter(&entry.options).unwrap();
+            assert_eq!(manifest.solver, adapter.solver().id);
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let recorded = record.solution.unwrap();
+            let CostValue::Integer(noise) = recorded.cost else {
+                panic!("{} has no integer noise count", entry.name);
+            };
+            let solution = Solution::new(recorded.certificate, noise).unwrap();
+            let format = campion_runner::instance_format(&file).unwrap();
+            let checked = match adapter.read(&format, &fs::read(&file).unwrap()).unwrap() {
+                ObjectMatrix::Integer(matrix) => {
+                    let eps = adapter.eps.floor() as i64;
+                    dbscan::Instance::new(&matrix, eps, adapter.min_points)
+                        .unwrap()
+                        .check(&solution)
+                }
+                ObjectMatrix::Real(matrix) => dbscan::Instance::new(&matrix, adapter.eps, adapter.min_points)
+                    .unwrap()
+                    .check(&solution),
+            };
+            assert_eq!(checked, Ok(()), "{}", entry.name);
+        }
         fs::remove_dir_all(directory).unwrap();
     }
 

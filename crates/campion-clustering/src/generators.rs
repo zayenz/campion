@@ -61,6 +61,17 @@ pub struct GaussianMixture {
 /// i mod `clusters`, so every centre has points when there are enough, and each of its
 /// coordinates is the centre's plus `deviation` times a normal deviate.
 pub fn gaussian_mixture<T: Coordinate>(mixture: &GaussianMixture) -> Result<Points<T>, GeneratorError> {
+    noisy_gaussian_mixture(mixture, 0)
+}
+
+/// Generates the points of [`gaussian_mixture`] followed by `noise` points whose
+/// coordinates are drawn uniformly from [−`centre_range`, `centre_range`), the box of the
+/// centres, continuing the same random draws. With no noise, the points are those of
+/// [`gaussian_mixture`].
+pub fn noisy_gaussian_mixture<T: Coordinate>(
+    mixture: &GaussianMixture,
+    noise: usize,
+) -> Result<Points<T>, GeneratorError> {
     if mixture.clusters == 0 {
         return Err(GeneratorError::InvalidParameter { parameter: "clusters" });
     }
@@ -75,16 +86,20 @@ pub fn gaussian_mixture<T: Coordinate>(mixture: &GaussianMixture) -> Result<Poin
     let mut random = SplitMix64::new(mixture.seed);
     let dimension = mixture.dimension;
     let centres: Vec<f64> = (0..mixture.clusters * dimension)
-        .map(|_| (2.0 * unit_f64(&mut random) - 1.0) * mixture.centre_range)
+        .map(|_| symmetric_draw(&mut random, mixture.centre_range))
         .collect();
-    let mut coordinates = Vec::with_capacity(mixture.points * dimension);
+    let points = mixture.points + noise;
+    let mut coordinates = Vec::with_capacity(points * dimension);
     for point in 0..mixture.points {
         let centre = point % mixture.clusters;
         for &mean in &centres[centre * dimension..(centre + 1) * dimension] {
             coordinates.push(T::from_f64(mean + mixture.deviation * normal_deviate(&mut random)));
         }
     }
-    Ok(Points::new(coordinates, mixture.points, dimension)?)
+    for _ in 0..noise * dimension {
+        coordinates.push(T::from_f64(symmetric_draw(&mut random, mixture.centre_range)));
+    }
+    Ok(Points::new(coordinates, points, dimension)?)
 }
 
 /// Generates points whose coordinates are drawn uniformly from `bounds`, which must be
@@ -175,6 +190,11 @@ pub fn random_dissimilarity(
         .map(|_| random.below(choices) as i64)
         .collect();
     Ok(Dissimilarity::from_upper_triangle(objects, upper_triangle))
+}
+
+/// Returns a value drawn uniformly from [−`range`, `range`).
+fn symmetric_draw(random: &mut SplitMix64, range: f64) -> f64 {
+    (2.0 * unit_f64(random) - 1.0) * range
 }
 
 fn is_finite_and_not_negative(value: f64) -> bool {

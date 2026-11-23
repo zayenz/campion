@@ -91,6 +91,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 ## Clustering
 
 - [Brute force for k-means, k-medoids and k-center](clustering-brute-force.md)
+- [DBSCAN](clustering-dbscan.md)
 - [e-means (experimental)](clustering-e-means.md)
 - [FasterPAM for k-medoids](clustering-fasterpam.md)
 - [Gonzalez's k-center](clustering-gonzalez.md)
