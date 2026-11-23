@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-019"
 key = "stub-parity"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -25,9 +25,18 @@ AGENTS.md asks to keep the `.pyi` stubs in step with the extension, but nothing 
 
 ## Done when
 
-- [ ] A test compares the public names of each stub module with those of the compiled submodule in both directions and passes today.
-- [ ] Removing a function from a stub, or adding one only to the extension, makes it fail.
+- [x] A test compares the public names of each stub module with those of the compiled submodule in both directions and passes today.
+- [x] Removing a function from a stub, or adding one only to the extension, makes it fail.
 
 ## Validation
 
 - Run `just python`.
+
+## Result
+
+Added a pytest check that the public names in each campion._campion .pyi stub match the compiled extension module in both directions.
+
+Validation:
+
+- just python passed (maturin develop, ruff format and lint, ty, pytest 679 passed)
+- Independent verification confirmed the test fails when a stub hides a name or the extension has an extra name
