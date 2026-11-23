@@ -114,6 +114,22 @@ fn hamerly_prints_what_lloyd_prints() {
 }
 
 #[test]
+fn lloyd_and_hamerly_start_from_initial_centres() {
+    for algorithm in ["lloyd", "hamerly"] {
+        let output = kmeans(
+            &two_pairs(),
+            &["-k", "2", "--algorithm", algorithm, "--initial-centres", "3,0"],
+        );
+
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            text(&output.stdout),
+            "status: Feasible\ncost: 1\nlabels: 1 1 0 0\ncentroids: 10 10.5; 0 0.5\n"
+        );
+    }
+}
+
+#[test]
 fn brute_force_proves_the_clustering_optimal() {
     let output = kmeans(&two_pairs(), &["-k", "2", "--algorithm", "brute-force", "--json"]);
 
@@ -184,6 +200,11 @@ fn a_file_that_cannot_be_read_or_solved_is_an_error() {
             vec!["-k", "2", "--algorithm", "kmeans-1d"],
             "the points have 2 dimensions, but exact k-means takes one",
         ),
+        (
+            two_pairs(),
+            vec!["-k", "2", "--initial-centres", "0,1,2"],
+            "3 initial centres for 2 clusters",
+        ),
     ];
     for (instance, options, message) in cases {
         let output = kmeans(&instance, &options);
@@ -197,7 +218,7 @@ fn a_file_that_cannot_be_read_or_solved_is_an_error() {
 
 #[test]
 fn zero_clusters_or_an_option_the_algorithm_does_not_take_is_a_usage_error() {
-    let cases: [&[&str]; 7] = [
+    let cases: [&[&str]; 9] = [
         &["-k", "0"],
         &["-k", "2", "--algorithm", "brute-force", "--seed", "1"],
         &["-k", "2", "--algorithm", "brute-force", "--seeding", "uniform"],
@@ -205,6 +226,8 @@ fn zero_clusters_or_an_option_the_algorithm_does_not_take_is_a_usage_error() {
         &["-k", "2", "--algorithm", "kmeans-1d", "--seed", "1"],
         &["-k", "2", "--batch-size", "2"],
         &["-k", "2", "--algorithm", "minibatch", "--batch-size", "0"],
+        &["-k", "2", "--algorithm", "minibatch", "--initial-centres", "0,2"],
+        &["-k", "2", "--initial-centres", "0,2", "--seed", "1"],
     ];
     for options in cases {
         let output = kmeans(&two_pairs(), options);

@@ -23,7 +23,9 @@ computations.
 
 `lloyd::Options` holds the seeding, its seed and the iteration cap. The default is greedy
 k-means++ with seed 0 and at most 300 iterations, as in scikit-learn. A seed gives the
-same result on every platform and in every release.
+same result on every platform and in every release. `lloyd::solve_from` starts from
+initial centres that the caller chooses instead, as `kmeans::seeding::Centres`: k
+distinct points, the first giving the first centroid.
 
 ## The algorithm
 
@@ -89,13 +91,16 @@ points, and a manifest entry takes the same `rows` in its `options`.
 
 `-k` gives the number of clusters. `--seeding` takes `uniform`, `k-means++` or
 `greedy-k-means++`, `--seed` the seed and `--max-iterations` the cap, each with the
-default above. `--time-limit` stops the run after an iteration once that many seconds
+default above. `--initial-centres` takes k point indices, counted from zero and
+separated by commas, to start from instead of seeding. `--time-limit` stops the run after an iteration once that many seconds
 have passed. The `labels` line gives each point's cluster, counted from zero, and the
 `centroids` line the centroids, separated by semicolons.
 
 `--json` prints the run record instead of the summary, and `--help` lists the exit
 codes. The record's certificate holds the `labels` and the `centroids`, one array per
-cluster, and its solver configuration the clusters, the rows, the seeding and the cap. A
+cluster, and its solver configuration the clusters, the rows, the seeding and the cap.
+With initial centres, the configuration holds them as `initial_centres`, separated by
+spaces, in place of the seeding, and the record has no seed. A
 file that cannot be read, more clusters than points, and points too far apart for the
 arithmetic print an error and exit with code 1. Zero clusters exits with code 2.
 

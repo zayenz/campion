@@ -39,12 +39,14 @@
 
 use std::iter::zip;
 use std::marker::PhantomData;
+use std::num::NonZeroU32;
 
 use campion_core::{Limits, Report};
 
 use crate::kmeans::kernel::{self, CHUNK_POINTS, ClusterSums, Pass, squared_distance};
+use crate::kmeans::seeding::{Centres, initial_centres};
 use crate::kmeans::{Clustering, Instance, NumericRangeError};
-use crate::lloyd::{self, AssignmentStep};
+use crate::lloyd::{self, AssignmentStep, Budget};
 use crate::points::{Coordinate, PointsView};
 
 /// The configuration of [`solve`], which is Lloyd's.
@@ -60,8 +62,27 @@ pub fn solve<T: Coordinate>(
     options: Options,
     limits: Limits,
 ) -> Result<Report<f64, Clustering<T>>, NumericRangeError> {
+    let budget = Budget::starting_now(options.max_iterations, limits);
+    let centres = initial_centres(instance, options.seeding, options.seed)?;
+    lloyd::iterate(instance, &centres, budget, &mut BoundedScan::new(instance.points()))
+}
+
+/// Runs Hamerly's algorithm on `instance` from the caller's initial `centres` and reports
+/// the clustering that [`lloyd::solve_from`] reports with the same arguments.
+///
+/// # Panics
+///
+/// If `centres` were chosen for an instance with another number of points or clusters.
+pub fn solve_from<T: Coordinate>(
+    instance: &Instance<'_, T>,
+    centres: &Centres,
+    max_iterations: Option<NonZeroU32>,
+    limits: Limits,
+) -> Result<Report<f64, Clustering<T>>, NumericRangeError> {
+    assert!(centres.fits(instance), "the centres were chosen for another instance");
+    let budget = Budget::starting_now(max_iterations, limits);
     let mut step = BoundedScan::new(instance.points());
-    lloyd::iterate(instance, options, limits, &mut step)
+    lloyd::iterate(instance, centres.indices(), budget, &mut step)
 }
 
 /// Hamerly's assignment step: Lloyd's, skipping the points that the bounds show keep
@@ -352,11 +373,13 @@ mod tests {
         let points = gaussian_mixture::<f64>(&mixture).unwrap();
         let instance = Instance::new(points.view(), 16).unwrap();
         let options = Options::default();
+        let centres = initial_centres(&instance, options.seeding, options.seed).unwrap();
+        let budget = || Budget::starting_now(options.max_iterations, Limits::default());
 
         let mut full = FullScan::default();
-        let lloyd = lloyd::iterate(&instance, options, Limits::default(), &mut full).unwrap();
+        let lloyd = lloyd::iterate(&instance, &centres, budget(), &mut full).unwrap();
         let mut bounded = BoundedScan::new(points.view());
-        let hamerly = lloyd::iterate(&instance, options, Limits::default(), &mut bounded).unwrap();
+        let hamerly = lloyd::iterate(&instance, &centres, budget(), &mut bounded).unwrap();
 
         assert_eq!(hamerly.outcome, lloyd.outcome);
         assert!(lloyd.statistics.nodes > 2, "too few iterations to compare");

@@ -467,6 +467,7 @@ fn lloyd_adapter(options: &Options) -> Result<Lloyd, String> {
         clusters: parsed.clusters,
         rows: parsed.rows,
         options: parsed.options,
+        initial_centres: None,
     })
 }
 
@@ -478,6 +479,7 @@ fn hamerly_adapter(options: &Options) -> Result<Hamerly, String> {
         clusters: parsed.clusters,
         rows: parsed.rows,
         options: parsed.options,
+        initial_centres: None,
     })
 }
 

@@ -16,7 +16,8 @@ number of iterations: labels, centroids, cost and statistics are equal, bit for 
 is where Lloyd spends its time when k is large.
 
 `hamerly::Options` is `lloyd::Options`: the seeding, its seed and the iteration cap, with
-the same defaults. The result is reported as feasible, because it is Lloyd's local
+the same defaults, and `hamerly::solve_from` starts from the caller's initial centres as
+`lloyd::solve_from` does. The result is reported as feasible, because it is Lloyd's local
 optimum.
 
 ## The algorithm
@@ -76,7 +77,7 @@ centroids: 0 0.5; 10 10.5
 ```
 
 `--algorithm hamerly` takes the options of Lloyd: `-k`, `--seeding`, `--seed`,
-`--max-iterations`, `--time-limit` and `--json`, which
+`--initial-centres`, `--max-iterations`, `--time-limit` and `--json`, which
 [Lloyd's page](clustering-lloyd.md#command-line) describes. The record's solver id is
 `clustering.hamerly`, and its configuration and solution are those of Lloyd.
 

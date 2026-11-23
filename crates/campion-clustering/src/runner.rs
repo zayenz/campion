@@ -8,7 +8,7 @@
 //! use campion_core::Limits;
 //!
 //! let options = lloyd::Options { seed: 1, ..lloyd::Options::default() };
-//! let adapter = Lloyd { clusters: 15, options, rows: None };
+//! let adapter = Lloyd { clusters: 15, options, rows: None, initial_centres: None };
 //! let record = campion_runner::run(&adapter, Path::new("s1.points"), Limits::default())?;
 //! println!("{:?}", record.status);
 //! # Ok::<(), campion_runner::RunError>(())
@@ -28,7 +28,10 @@
 //! record's solver configuration shows it as `clusters`, and the rows as `rows`, or
 //! `all` without a limit. The configurations of Lloyd and Hamerly
 //! also hold their `seeding`, by its [name](crate::kmeans::seeding), and their
-//! `max_iterations`, or `none` for no cap, and the record's seed is their seed.
+//! `max_iterations`, or `none` for no cap, and the record's seed is their seed. With
+//! `initial_centres`, Lloyd and Hamerly start from those points instead of seeding: the
+//! configuration holds them as `initial_centres`, their indices separated by spaces, in
+//! place of the `seeding`, and the record has no seed.
 //! Mini-batch's configuration holds its `seeding`, `batch_size` and `max_iterations`,
 //! and the record's seed is its seed.
 //!
@@ -115,6 +118,7 @@ use crate::dissimilarity::{Dissimilarity, Distance};
 use crate::experimental::e_means;
 use crate::formats::{self, Pmed};
 use crate::kcenter::HalfUp;
+use crate::kmeans::seeding::Centres;
 use crate::kmeans::{Clustering, FinalPass, Instance};
 use crate::linkage::{Dendrogram, Method};
 use crate::minibatch::Training;
@@ -256,8 +260,9 @@ impl KMeansCertificate {
     }
 }
 
-/// Runs [`lloyd::solve`] on a points file.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Runs [`lloyd::solve`] on a points file, or [`lloyd::solve_from`] from initial
+/// centres.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Lloyd {
     /// The number of clusters, k.
     pub clusters: usize,
@@ -265,6 +270,9 @@ pub struct Lloyd {
     pub rows: Option<NonZeroUsize>,
     /// The seeding, seed and iteration cap.
     pub options: lloyd::Options,
+    /// The indices of the points to start from, which replace the options' seeding and
+    /// seed, or `None` to seed.
+    pub initial_centres: Option<Vec<usize>>,
 }
 
 impl Adapter for Lloyd {
@@ -278,7 +286,13 @@ impl Adapter for Lloyd {
     }
 
     fn solver(&self) -> SolverInfo {
-        iterative_solver("clustering.lloyd", self.clusters, self.rows, self.options)
+        iterative_solver(
+            "clustering.lloyd",
+            self.clusters,
+            self.rows,
+            self.options,
+            self.initial_centres.as_deref(),
+        )
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<PointSet, FamilyError> {
@@ -303,7 +317,13 @@ impl PointsSolver for Lloyd {
         limits: Limits,
     ) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
         let instance = Instance::new(points, self.clusters)?;
-        let report = lloyd::solve(&instance, self.options, limits)?;
+        let report = match &self.initial_centres {
+            Some(indices) => {
+                let centres = Centres::new(&instance, indices.clone())?;
+                lloyd::solve_from(&instance, &centres, self.options.max_iterations, limits)?
+            }
+            None => lloyd::solve(&instance, self.options, limits)?,
+        };
         let dimension = points.dimension();
         Ok(with_certificate(report, |clustering| {
             KMeansCertificate::new(clustering, dimension)
@@ -311,8 +331,9 @@ impl PointsSolver for Lloyd {
     }
 }
 
-/// Runs [`hamerly::solve`] on a points file.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Runs [`hamerly::solve`] on a points file, or [`hamerly::solve_from`] from initial
+/// centres.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Hamerly {
     /// The number of clusters, k.
     pub clusters: usize,
@@ -320,6 +341,9 @@ pub struct Hamerly {
     pub rows: Option<NonZeroUsize>,
     /// The seeding, seed and iteration cap.
     pub options: hamerly::Options,
+    /// The indices of the points to start from, which replace the options' seeding and
+    /// seed, or `None` to seed.
+    pub initial_centres: Option<Vec<usize>>,
 }
 
 impl Adapter for Hamerly {
@@ -333,7 +357,13 @@ impl Adapter for Hamerly {
     }
 
     fn solver(&self) -> SolverInfo {
-        iterative_solver("clustering.hamerly", self.clusters, self.rows, self.options)
+        iterative_solver(
+            "clustering.hamerly",
+            self.clusters,
+            self.rows,
+            self.options,
+            self.initial_centres.as_deref(),
+        )
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<PointSet, FamilyError> {
@@ -358,7 +388,13 @@ impl PointsSolver for Hamerly {
         limits: Limits,
     ) -> Result<Report<f64, KMeansCertificate>, FamilyError> {
         let instance = Instance::new(points, self.clusters)?;
-        let report = hamerly::solve(&instance, self.options, limits)?;
+        let report = match &self.initial_centres {
+            Some(indices) => {
+                let centres = Centres::new(&instance, indices.clone())?;
+                hamerly::solve_from(&instance, &centres, self.options.max_iterations, limits)?
+            }
+            None => hamerly::solve(&instance, self.options, limits)?,
+        };
         let dimension = points.dimension();
         Ok(with_certificate(report, |clustering| {
             KMeansCertificate::new(clustering, dimension)
@@ -561,21 +597,34 @@ impl PointsSolver for EMeans {
 }
 
 /// Describes the solver `id`, which iterates as Lloyd does, for `clusters` clusters,
-/// `rows` and `options`.
-fn iterative_solver(id: &str, clusters: usize, rows: Option<NonZeroUsize>, options: lloyd::Options) -> SolverInfo {
+/// `rows` and `options`, starting from `initial_centres` if given.
+fn iterative_solver(
+    id: &str,
+    clusters: usize,
+    rows: Option<NonZeroUsize>,
+    options: lloyd::Options,
+    initial_centres: Option<&[usize]>,
+) -> SolverInfo {
     let max_iterations = match options.max_iterations {
         Some(cap) => cap.to_string(),
         None => "none".to_owned(),
+    };
+    let (start, seed) = match initial_centres {
+        Some(indices) => {
+            let indices: Vec<String> = indices.iter().map(usize::to_string).collect();
+            (("initial_centres".to_owned(), indices.join(" ")), None)
+        }
+        None => (("seeding".to_owned(), options.seeding.to_string()), Some(options.seed)),
     };
     SolverInfo {
         id: id.to_owned(),
         configuration: BTreeMap::from([
             ("clusters".to_owned(), clusters.to_string()),
             rows_setting(rows),
-            ("seeding".to_owned(), options.seeding.to_string()),
+            start,
             ("max_iterations".to_owned(), max_iterations),
         ]),
-        seed: Some(options.seed),
+        seed,
     }
 }
 

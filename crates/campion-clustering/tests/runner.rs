@@ -69,6 +69,7 @@ fn lloyd_finds_the_best_clustering_and_records_its_options() {
             seed: 3,
             max_iterations: None,
         },
+        initial_centres: None,
     };
 
     let record = run(&adapter, &two_pairs(), Limits::default()).unwrap();
@@ -98,6 +99,7 @@ fn hamerly_records_its_id_and_lloyds_result() {
             clusters: 2,
             rows: None,
             options,
+            initial_centres: None,
         },
         &two_pairs(),
         Limits::default(),
@@ -107,6 +109,7 @@ fn hamerly_records_its_id_and_lloyds_result() {
         clusters: 2,
         rows: None,
         options,
+        initial_centres: None,
     };
 
     let record = run(&hamerly, &two_pairs(), Limits::default()).unwrap();
@@ -116,6 +119,48 @@ fn hamerly_records_its_id_and_lloyds_result() {
     assert_eq!(record.solver.seed, Some(1));
     assert_eq!(record.status, Status::Feasible);
     assert_eq!(record.solution, lloyd.solution);
+}
+
+#[test]
+fn lloyd_and_hamerly_start_from_initial_centres() {
+    let lloyd = Lloyd {
+        clusters: 2,
+        rows: None,
+        options: lloyd::Options::default(),
+        initial_centres: Some(vec![3, 0]),
+    };
+    let hamerly = Hamerly {
+        clusters: 2,
+        rows: None,
+        options: lloyd::Options::default(),
+        initial_centres: Some(vec![3, 0]),
+    };
+
+    for record in [
+        run(&lloyd, &two_pairs(), Limits::default()).unwrap(),
+        run(&hamerly, &two_pairs(), Limits::default()).unwrap(),
+    ] {
+        assert_eq!(record.solver.configuration["initial_centres"], "3 0");
+        assert!(!record.solver.configuration.contains_key("seeding"));
+        assert_eq!(record.solver.seed, None);
+        let certificate = record.solution.unwrap().certificate;
+        assert_eq!(certificate.labels, [1, 1, 0, 0]);
+        assert_eq!(certificate.centroids, [[10.0, 10.5], [0.0, 0.5]]);
+    }
+}
+
+#[test]
+fn initial_centres_must_be_k_distinct_points() {
+    for indices in [vec![0], vec![0, 4], vec![1, 1]] {
+        let adapter = Lloyd {
+            clusters: 2,
+            rows: None,
+            options: lloyd::Options::default(),
+            initial_centres: Some(indices),
+        };
+        let error = run(&adapter, &two_pairs(), Limits::default()).unwrap_err();
+        assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    }
 }
 
 #[test]
@@ -179,6 +224,7 @@ fn vector_files_give_the_result_of_the_points_file() {
         clusters: 2,
         rows: None,
         options,
+        initial_centres: None,
     };
     let text = run(&adapter, &two_pairs(), Limits::default()).unwrap();
 

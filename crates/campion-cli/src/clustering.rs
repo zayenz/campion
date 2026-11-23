@@ -118,6 +118,11 @@ pub(crate) struct KMeansArgs {
     #[arg(long, value_name = "NAME")]
     seeding: Option<Seeding>,
 
+    /// Start Lloyd or Hamerly from these points instead of seeding: one per cluster,
+    /// counted from zero and separated by commas, such as `0,17,42`
+    #[arg(long, value_name = "INDICES", value_delimiter = ',', conflicts_with_all = ["seed", "seeding"])]
+    initial_centres: Option<Vec<usize>>,
+
     /// The most iterations Lloyd or Hamerly runs, by default 300, or the most batches
     /// Minibatch trains on, by default 100
     #[arg(long, value_name = "COUNT")]
@@ -180,6 +185,15 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
             .error(ErrorKind::ArgumentConflict, BATCH_SIZE_CONFLICT)
             .exit();
     }
+    let takes_initial_centres = matches!(args.algorithm, KMeansAlgorithm::Lloyd | KMeansAlgorithm::Hamerly);
+    if args.initial_centres.is_some() && !takes_initial_centres {
+        Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--initial-centres applies only to lloyd and hamerly",
+            )
+            .exit();
+    }
     #[cfg(feature = "clustering-experimental")]
     refuse_e_means_options(args);
     let defaults = lloyd::Options::default();
@@ -194,6 +208,7 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
                 clusters,
                 rows,
                 options,
+                initial_centres: args.initial_centres.clone(),
             },
             &args.instance,
             limits,
@@ -204,6 +219,7 @@ fn solve_kmeans(args: &KMeansArgs) -> ExitCode {
                 clusters,
                 rows,
                 options,
+                initial_centres: args.initial_centres.clone(),
             },
             &args.instance,
             limits,

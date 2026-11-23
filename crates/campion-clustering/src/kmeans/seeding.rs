@@ -19,6 +19,9 @@
 //! Each method has a name, which the command line, benchmark options and run records
 //! use: `uniform`, `k-means++` and `greedy-k-means++`.
 //!
+//! A caller can also choose the initial centres itself, as [`Centres`], which Lloyd's and
+//! Hamerly's `solve_from` start from.
+//!
 //! ```
 //! use campion_clustering::kmeans::seeding::Seeding;
 //!
@@ -101,6 +104,79 @@ impl Display for ParseSeedingError {
 }
 
 impl Error for ParseSeedingError {}
+
+/// Initial centres that the caller chose: k distinct point indices of an instance, the
+/// first index giving the first centroid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Centres {
+    indices: Vec<usize>,
+    point_count: usize,
+}
+
+impl Centres {
+    /// Checks that `indices` are k distinct points of `instance`, for its k.
+    pub fn new<T: Coordinate>(instance: &Instance<'_, T>, indices: Vec<usize>) -> Result<Self, CentresError> {
+        if indices.len() != instance.clusters() {
+            return Err(CentresError::WrongCount {
+                given: indices.len(),
+                clusters: instance.clusters(),
+            });
+        }
+        let point_count = instance.points().point_count();
+        let mut is_centre = vec![false; point_count];
+        for &index in &indices {
+            if index >= point_count {
+                return Err(CentresError::OutOfRange {
+                    index,
+                    points: point_count,
+                });
+            }
+            if is_centre[index] {
+                return Err(CentresError::Repeated { index });
+            }
+            is_centre[index] = true;
+        }
+        Ok(Self { indices, point_count })
+    }
+
+    /// Returns the point indices, the first centroid's first.
+    pub fn indices(&self) -> &[usize] {
+        &self.indices
+    }
+
+    /// Returns whether these centres were chosen for an instance with the point count and
+    /// number of clusters of `instance`.
+    pub(crate) fn fits<T: Coordinate>(&self, instance: &Instance<'_, T>) -> bool {
+        self.point_count == instance.points().point_count() && self.indices.len() == instance.clusters()
+    }
+}
+
+/// The reason that point indices are not initial [`Centres`] of an instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CentresError {
+    /// The number of indices is not the number of clusters.
+    WrongCount { given: usize, clusters: usize },
+    /// An index is not that of a point.
+    OutOfRange { index: usize, points: usize },
+    /// An index appears twice.
+    Repeated { index: usize },
+}
+
+impl Display for CentresError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WrongCount { given, clusters } => {
+                write!(formatter, "{given} initial centres for {clusters} clusters")
+            }
+            Self::OutOfRange { index, points } => {
+                write!(formatter, "initial centre {index} is not one of the {points} points")
+            }
+            Self::Repeated { index } => write!(formatter, "initial centre {index} appears twice"),
+        }
+    }
+}
+
+impl Error for CentresError {}
 
 /// Returns k distinct point indices as initial centres, in the order chosen.
 ///

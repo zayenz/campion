@@ -1,9 +1,10 @@
 //! Lloyd's algorithm for k-means (solver `clustering.lloyd`).
 //!
-//! From initial centres chosen by a [`Seeding`], it alternates two steps: move each point
-//! to its nearest centroid, then move each centroid to the mean of its cluster. It stops
-//! when no point moves, at its iteration cap, or at the time limit, and reports a local
-//! optimum as [`Feasible`](campion_core::Outcome::Feasible):
+//! From initial centres chosen by a [`Seeding`], or by the caller through [`solve_from`],
+//! it alternates two steps: move each point to its nearest centroid, then move each
+//! centroid to the mean of its cluster. It stops when no point moves, at its iteration
+//! cap, or at the time limit, and reports a local optimum as
+//! [`Feasible`](campion_core::Outcome::Feasible):
 //!
 //! ```
 //! use campion_clustering::kmeans::Instance;
@@ -39,7 +40,7 @@ use std::time::Instant;
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 
 use crate::kmeans::kernel::{self, ClusterSums, Pass};
-use crate::kmeans::seeding::{Seeding, initial_centres};
+use crate::kmeans::seeding::{Centres, Seeding, initial_centres};
 use crate::kmeans::{Clustering, Instance, NumericRangeError, partition_sse};
 use crate::points::{Coordinate, PointsView};
 
@@ -83,7 +84,46 @@ pub fn solve<T: Coordinate>(
     options: Options,
     limits: Limits,
 ) -> Result<Report<f64, Clustering<T>>, NumericRangeError> {
-    iterate(instance, options, limits, &mut FullScan::default())
+    let budget = Budget::starting_now(options.max_iterations, limits);
+    let centres = initial_centres(instance, options.seeding, options.seed)?;
+    iterate(instance, &centres, budget, &mut FullScan::default())
+}
+
+/// Runs Lloyd's algorithm on `instance` from the caller's initial `centres`, with at most
+/// `max_iterations` iterations, or until no point moves for `None`, and reports as
+/// [`solve`] does.
+///
+/// # Panics
+///
+/// If `centres` were chosen for an instance with another number of points or clusters.
+pub fn solve_from<T: Coordinate>(
+    instance: &Instance<'_, T>,
+    centres: &Centres,
+    max_iterations: Option<NonZeroU32>,
+    limits: Limits,
+) -> Result<Report<f64, Clustering<T>>, NumericRangeError> {
+    assert!(centres.fits(instance), "the centres were chosen for another instance");
+    let budget = Budget::starting_now(max_iterations, limits);
+    iterate(instance, centres.indices(), budget, &mut FullScan::default())
+}
+
+/// What stops [`iterate`]: its iteration cap and its limits, timed from `started`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Budget {
+    max_iterations: Option<NonZeroU32>,
+    limits: Limits,
+    started: Instant,
+}
+
+impl Budget {
+    /// Returns a budget of `max_iterations` and `limits` whose time starts now.
+    pub(crate) fn starting_now(max_iterations: Option<NonZeroU32>, limits: Limits) -> Self {
+        Self {
+            max_iterations,
+            limits,
+            started: Instant::now(),
+        }
+    }
 }
 
 /// The assignment step of an iteration, which [`iterate`] runs.
@@ -134,17 +174,15 @@ impl<T: Coordinate> AssignmentStep<T> for FullScan {
     }
 }
 
-/// Runs Lloyd's iterations on `instance` with `step` as the assignment step, under the
-/// rules, options and limits of [`solve`].
+/// Runs Lloyd's iterations on `instance` from the points `centres`, with `step` as the
+/// assignment step, under the rules of [`solve`] and within `budget`.
 pub(crate) fn iterate<T: Coordinate>(
     instance: &Instance<'_, T>,
-    options: Options,
-    limits: Limits,
+    centres: &[usize],
+    budget: Budget,
     step: &mut impl AssignmentStep<T>,
 ) -> Result<Report<f64, Clustering<T>>, NumericRangeError> {
-    let start = Instant::now();
     let points = instance.points();
-    let centres = initial_centres(instance, options.seeding, options.seed)?;
     let mut centroids: Vec<T> = centres
         .iter()
         .flat_map(|&centre| points.point(centre))
@@ -169,18 +207,18 @@ pub(crate) fn iterate<T: Coordinate>(
         let previous = mem::replace(&mut centroids, sums.means()?);
         step.centroids_moved(&labels, &previous, &centroids, was_repaired);
         statistics.nodes += 1;
-        statistics.elapsed = start.elapsed();
-        let is_capped = options
+        statistics.elapsed = budget.started.elapsed();
+        let is_capped = budget
             .max_iterations
             .is_some_and(|cap| statistics.nodes >= u64::from(cap.get()));
-        let is_out_of_time = limits.time.is_some_and(|time| statistics.elapsed >= time);
+        let is_out_of_time = budget.limits.time.is_some_and(|time| statistics.elapsed >= time);
         if is_capped || is_out_of_time {
             break;
         }
     }
     let cost = partition_sse(points, &labels, instance.clusters())?;
     let solution = Solution::new(Clustering { labels, centroids }, cost).ok_or(NumericRangeError)?;
-    statistics.elapsed = start.elapsed();
+    statistics.elapsed = budget.started.elapsed();
     Ok(Report {
         outcome: Outcome::Feasible { solution, bound: None },
         statistics,

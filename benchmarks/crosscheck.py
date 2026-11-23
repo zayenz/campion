@@ -1,5 +1,5 @@
-"""Cross-checks Campion's graph, network, path-search and flow commands against NetworkX,
-SciPy and OR-tools.
+"""Cross-checks Campion's graph, network, path-search, flow and clustering commands against
+NetworkX, SciPy, OR-tools and scikit-learn.
 
 This is the opt-in Tier 2 check in docs/architecture.md. For every instance that a
 benchmarks/graph-*.toml, benchmarks/network-*.toml or benchmarks/path-search-*.toml
@@ -103,6 +103,9 @@ NetworkX's on the simple graph. Campion's ratios are exact and NetworkX's are fl
 those agree within a relative 1e-9. NetworkX's `average_clustering` refuses a graph
 with no nodes, so that comparison skips one.
 
+Last it compares Lloyd, Hamerly, mini-batch k-means and DBSCAN with scikit-learn, and the
+four linkages with SciPy, on generated instances, as clustering_crosscheck.py describes.
+
 Usage: python crosscheck.py CAMPION CAMPION_BENCH. `just crosscheck` runs it with the
 optional `crosscheck` dependency group. It exits with 1 on any mismatch. It reaches
 every instance, and NetworkX's general matching takes most of the time, about five
@@ -126,6 +129,7 @@ from itertools import combinations, islice, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
+import clustering_crosscheck
 import gecode_iris as iris
 import networkx as nx
 import numpy as np
@@ -1209,6 +1213,8 @@ def main(binary: str, bench: str) -> int:
                 edge_instances.setdefault(path, entry["name"])
     for path, name in edge_instances.items():
         mismatches += report("graph-statistics", name, statistics_checks(binary, path))
+    for section, name, results in clustering_crosscheck.comparisons(binary):
+        mismatches += report(section, name, results)
     print(f"{mismatches} mismatches")
     return 1 if mismatches else 0
 
