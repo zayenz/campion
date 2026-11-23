@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-080"
 key = "dee-proof"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -26,11 +26,19 @@ D14 in `brief.md` lists restricted DEE with its dominance proof step. [primal-an
 
 ## Done when
 
-- [ ] Proof mode accepts DEE and logs each dominance removal.
-- [ ] Tier-1 tests write proofs with DEE on brute-forceable instances where it fires, and a tier-2 check runs VeriPB with every proof accepted.
-- [ ] VeriPB accepts the proofs on the proof manifest's finishing instances, and the task result reports the overhead.
+- [x] Proof mode accepts DEE and logs each dominance removal.
+- [x] Tier-1 tests write proofs with DEE on brute-forceable instances where it fires, and a tier-2 check runs VeriPB with every proof accepted.
+- [x] VeriPB accepts the proofs on the proof manifest's finishing instances, and the task result reports the overhead.
 
 ## Validation
 
 - Run `just check`.
 - Run the proof-check recipe on the proof manifest from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+DFS with DEE now logs proofs: each dominated-value removal is a red step with a witness under strengthening_to_core, and proof mode refuses DEE with Luby, HBFS, RII or RM.
+
+Validation:
+
+- just check exit 0; just veripb exit 0; just proof-check 104/104 accepted (13 DEE instances optimal, matching node counts); independent codex verifier PASS.

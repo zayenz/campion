@@ -1,20 +1,26 @@
 //! A minimal VeriPB checker for tier-1 tests of proof logging. It replays only
-//! what the PBQP log writes: `soli`, `rup`, `pol`, `red` with a constant
-//! witness, `core id`, `del id` and a `BOUNDS` conclusion, over the model
-//! that `proof::write_opb` writes, whose objective may end in a constant.
+//! what the PBQP log writes: `strengthening_to_core on`, `soli`, `rup`,
+//! `pol`, `red` with a witness of constants and literals and an optional
+//! subproof of `proofgoal`s, `core id`, `del id` and a `BOUNDS` conclusion,
+//! over the model that `proof::write_opb` writes, whose objective may end in
+//! a constant.
 //!
 //! Constraints are kept as `Σ a·x >= d` over plain variables, with each
 //! negated literal `~x` rewritten as `1 - x`. RUP is unit propagation on the
 //! negated claim and the live constraints, or, as VeriPB does for a `rup`
 //! with hints `: id …`, only the hinted ones, which must be live. A `red`
-//! step must not map an objective variable, and the constraint and every
-//! live constraint that mentions a mapped variable must, under the witness,
-//! follow from the live constraints and the negated constraint: by RUP, or
-//! because the negated constraint implies it syntactically. VeriPB checks
-//! the same constraints but may also prove a goal by other means, so this
-//! check is the stricter of the two. A conclusion's hint must leave no
-//! negative reparametrised cost, objective minus hint, which is what VeriPB
-//! needs to read the bound off the hint, plus the objective's constant.
+//! step's goals are the constraint, every live constraint that mentions a
+//! mapped variable, only core ones after `strengthening_to_core on`, and,
+//! if the witness maps an objective variable, the objective goal `#2`, the
+//! objective minus its image ≥ 0. A goal that a subproof's `proofgoal`
+//! names must end in a contradiction, from its negation and the live
+//! constraints with the negated constraint; every other goal must, under the
+//! witness, follow from the live constraints and the negated constraint: by
+//! RUP, or because it holds trivially or the negated constraint or a live
+//! constraint implies it syntactically, as VeriPB also tries. A conclusion's
+//! hint must leave no negative reparametrised cost, objective minus hint,
+//! which is what VeriPB needs to read the bound off the hint, plus the
+//! objective's constant.
 //!
 //! A `soli` solution is propagated over the core constraints only, the model
 //! and those that `core id` moved, and must then satisfy every live
@@ -23,7 +29,6 @@
 //! depend on it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::iter;
 
 /// A constraint `Σ terms >= degree` over plain variables.
 #[derive(Debug, Clone, Default)]
@@ -99,15 +104,37 @@ impl Linear {
     }
 
     /// Returns the constraint with each variable of `witness` replaced by its
-    /// value.
-    fn substituted(&self, witness: &HashMap<String, bool>) -> Self {
-        let mut substituted = self.clone();
-        for (name, &value) in witness {
-            if let Some(a) = substituted.terms.remove(name) {
-                substituted.degree -= a * i128::from(value);
+    /// image, all at once.
+    fn substituted(&self, witness: &HashMap<String, Image>) -> Self {
+        let mut substituted = Self {
+            terms: BTreeMap::new(),
+            degree: self.degree,
+        };
+        for (name, &a) in &self.terms {
+            match witness.get(name) {
+                None => substituted.add_term(name, a),
+                Some(Image::Constant(value)) => substituted.degree -= a * i128::from(*value),
+                Some(Image::Literal {
+                    name,
+                    is_negated: false,
+                }) => substituted.add_term(name, a),
+                Some(Image::Literal { name, is_negated: true }) => {
+                    substituted.add_term(name, -a);
+                    substituted.degree -= a;
+                }
             }
         }
         substituted
+    }
+
+    /// Returns whether no assignment falsifies the constraint.
+    fn is_trivial(&self) -> bool {
+        self.smallest(&HashMap::new()) >= self.degree
+    }
+
+    /// Returns whether no assignment satisfies the constraint.
+    fn is_contradiction(&self) -> bool {
+        self.largest(&HashMap::new()) < self.degree
     }
 
     /// Returns `Σ terms <= degree - 1`, the negation, as a `>=` constraint.
@@ -144,6 +171,13 @@ impl Linear {
             .sum();
         self.degree - excess >= other.degree
     }
+}
+
+/// What a witness maps a variable to.
+#[derive(Debug, Clone)]
+enum Image {
+    Constant(bool),
+    Literal { name: String, is_negated: bool },
 }
 
 /// Unit propagation from `values` over `constraints`. Returns `None` on a
@@ -210,177 +244,326 @@ pub fn check(opb: &str, proof: &str) -> Result<(Bound, Bound), String> {
             _ => return Err(format!("unexpected model line {line:?}")),
         }
     }
-    let mut live: BTreeMap<u64, Linear> = (1..).zip(model.iter().cloned()).collect();
-    let mut core: BTreeSet<u64> = live.keys().copied().collect();
-    let mut next = model.len() as u64 + 1;
-    let mut best: Bound = None;
+    let model_len = model.len() as u64;
+    let mut checker = Checker {
+        live: (1..).zip(model).collect(),
+        core: (1..=model_len).collect(),
+        next: model_len + 1,
+        model_len,
+        objective,
+        constant,
+        best: None,
+        is_strengthening_to_core: false,
+    };
     let mut lines = proof.lines();
     if lines.next() != Some("pseudo-Boolean proof version 3.0") {
         return Err("missing header".to_owned());
     }
-    for line in lines {
-        let tokens: Vec<&str> = line.split_whitespace().collect();
-        let derived = match tokens.as_slice() {
-            ["soli", literals @ .., ":", value, ";"] => {
-                let value: i128 = value.parse().map_err(|_| format!("bad value in {line}"))?;
-                let values = literals
-                    .iter()
-                    .map(|literal| match literal.strip_prefix('~') {
-                        Some(name) => (name.to_owned(), false),
-                        None => ((*literal).to_owned(), true),
-                    })
-                    .collect();
-                let core_constraints = live.iter().filter(|(id, _)| core.contains(id)).map(|(_, c)| c);
-                let values = propagate(core_constraints, values).ok_or(format!("{line}: conflict"))?;
-                if let Some(id) = live
-                    .iter()
-                    .find_map(|(id, c)| (c.smallest(&values) < c.degree).then_some(id))
-                {
-                    return Err(format!("{line}: constraint {id} is not satisfied"));
-                }
-                let all_set = objective.terms.keys().all(|name| values.contains_key(name));
-                if !all_set || objective.largest(&values) + constant != value {
-                    return Err(format!("{line}: not a solution of that value"));
-                }
-                if best.is_some_and(|best| value >= best) {
-                    return Err(format!("{line}: does not improve"));
-                }
-                best = Some(value);
-                // objective terms <= value - 1 - constant
-                Linear {
-                    degree: value - constant,
-                    ..objective.clone()
-                }
-                .negated()
-            }
-            ["rup", step @ .., ";"] => {
-                let (constraint, hints) = match step.iter().position(|&token| token == ":") {
-                    Some(colon) => (&step[..colon], Some(&step[colon + 1..])),
-                    None => (step, None),
-                };
-                let [terms @ .., ">=", degree] = constraint else {
-                    return Err(format!("unexpected proof line {line:?}"));
-                };
-                let mut claim = Linear::parse_terms(terms)?;
-                claim.degree += degree.parse::<i128>().map_err(|_| format!("bad degree in {line}"))?;
-                let negation = claim.negated();
-                let premises: Vec<&Linear> = match hints {
-                    None => live.values().collect(),
-                    Some(hints) => hints
-                        .iter()
-                        .map(|hint| hint.parse().ok().and_then(|id: u64| live.get(&id)))
-                        .collect::<Option<_>>()
-                        .ok_or(format!("{line}: a hint is not a live constraint"))?,
-                };
-                if propagate(premises.into_iter().chain([&negation]), HashMap::new()).is_some() {
-                    return Err(format!("{line}: unit propagation finds no conflict"));
-                }
-                claim
-            }
-            ["pol", steps @ .., ";"] => polynomial(&live, steps).map_err(|error| format!("{line}: {error}"))?,
-            ["red", step @ .., ";"] => {
-                redundant(&live, &objective, step).map_err(|error| format!("{line}: {error}"))?
-            }
-            ["core", "id", ids @ .., ";"] => {
-                for id in ids {
-                    let id: u64 = id.parse().map_err(|_| format!("bad id in {line}"))?;
-                    if !live.contains_key(&id) {
-                        return Err(format!("{line}: cannot move {id}"));
-                    }
-                    core.insert(id);
-                }
-                continue;
-            }
-            ["del", "id", ids @ .., ";"] => {
-                for id in ids {
-                    let id: u64 = id.parse().map_err(|_| format!("bad id in {line}"))?;
-                    if id <= model.len() as u64 || live.remove(&id).is_none() {
-                        return Err(format!("{line}: cannot delete {id}"));
-                    }
-                }
-                continue;
-            }
-            ["output", "NONE", ";"] | ["end", "pseudo-Boolean", "proof", ";"] => continue,
-            ["conclusion", "BOUNDS", lower, ":", hint, upper, ";"] => {
-                let (lower, upper) = (parse_bound(lower)?, parse_bound(upper)?);
-                if upper != best {
-                    return Err(format!("{line}: the last solution costs {best:?}"));
-                }
-                if let (Some(lower), Some(upper)) = (lower, upper)
-                    && lower > upper
-                {
-                    return Err(format!("{line}: the lower bound exceeds the upper bound"));
-                }
-                let hint = hint
-                    .parse()
-                    .ok()
-                    .and_then(|id| live.get(&id))
-                    .ok_or(format!("{line}: no hint"))?;
-                if hint.largest(&HashMap::new()) < hint.degree {
-                    // A contradiction: no solution beats the last one.
-                    return if lower == upper {
-                        Ok((lower, upper))
-                    } else {
-                        Err(format!("{line}: lower is not upper"))
-                    };
-                }
-                let reparametrised = objective.plus(&hint.scaled(-1));
-                if reparametrised.terms.values().any(|&a| a < 0) {
-                    return Err(format!("{line}: the hint leaves a negative cost"));
-                }
-                return match lower {
-                    Some(lower) if lower <= hint.degree + constant => Ok((Some(lower), upper)),
-                    _ => Err(format!("{line}: the hint does not prove the lower bound")),
-                };
-            }
-            _ => return Err(format!("unexpected proof line {line:?}")),
-        };
-        live.insert(next, derived);
-        next += 1;
+    while let Some(line) = lines.next() {
+        if let Some(bounds) = checker.step(line, &mut lines)? {
+            return Ok(bounds);
+        }
     }
     Err("no conclusion".to_owned())
 }
 
-/// Checks the `red` step `terms >= degree : v -> 0|1 …` and returns its
-/// constraint.
-fn redundant(live: &BTreeMap<u64, Linear>, objective: &Linear, step: &[&str]) -> Result<Linear, String> {
-    let colon = step.iter().position(|&token| token == ":").ok_or("no witness")?;
-    let [terms @ .., ">=", degree] = &step[..colon] else {
-        return Err("bad constraint".to_owned());
+/// The state of a check: the live constraints by id, which of them are in
+/// the core set, and the last solution's value.
+struct Checker {
+    live: BTreeMap<u64, Linear>,
+    core: BTreeSet<u64>,
+    next: u64,
+    model_len: u64,
+    objective: Linear,
+    constant: i128,
+    best: Bound,
+    is_strengthening_to_core: bool,
+}
+
+/// A goal of a `red` step: `#n` or a constraint id.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Goal {
+    Internal(u64),
+    Constraint(u64),
+}
+
+impl Checker {
+    /// Adds `constraint` as the next id and returns it.
+    fn derive(&mut self, constraint: Linear) -> u64 {
+        let id = self.next;
+        self.live.insert(id, constraint);
+        self.next += 1;
+        id
+    }
+
+    /// Checks one line, reading a `red` step's subproof from `lines`, and
+    /// returns the bounds of a conclusion.
+    fn step<'l>(
+        &mut self,
+        line: &str,
+        lines: &mut impl Iterator<Item = &'l str>,
+    ) -> Result<Option<(Bound, Bound)>, String> {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        match tokens.as_slice() {
+            ["strengthening_to_core", "on", ";"] => self.is_strengthening_to_core = true,
+            ["soli", literals @ .., ":", value, ";"] => {
+                let value: i128 = value.parse().map_err(|_| format!("bad value in {line}"))?;
+                let constraint = self
+                    .solution(literals, value)
+                    .map_err(|error| format!("{line}: {error}"))?;
+                self.best = Some(value);
+                let id = self.derive(constraint);
+                self.core.insert(id);
+            }
+            ["rup", step @ .., ";"] => {
+                let claim = self.rup(step).map_err(|error| format!("{line}: {error}"))?;
+                self.derive(claim);
+            }
+            ["pol", steps @ .., ";"] => {
+                let sum = polynomial(&self.live, steps).map_err(|error| format!("{line}: {error}"))?;
+                self.derive(sum);
+            }
+            ["red", step @ ..] => {
+                let claim = self
+                    .redundant(step, lines)
+                    .map_err(|error| format!("{line}: {error}"))?;
+                let id = self.derive(claim);
+                if self.is_strengthening_to_core {
+                    self.core.insert(id);
+                }
+            }
+            ["core", "id", ids @ .., ";"] => {
+                for id in ids {
+                    let id: u64 = id.parse().map_err(|_| format!("bad id in {line}"))?;
+                    if !self.live.contains_key(&id) {
+                        return Err(format!("{line}: cannot move {id}"));
+                    }
+                    self.core.insert(id);
+                }
+            }
+            ["del", "id", ids @ .., ";"] => {
+                for id in ids {
+                    let id: u64 = id.parse().map_err(|_| format!("bad id in {line}"))?;
+                    if id <= self.model_len || self.live.remove(&id).is_none() {
+                        return Err(format!("{line}: cannot delete {id}"));
+                    }
+                    self.core.remove(&id);
+                }
+            }
+            ["output", "NONE", ";"] | ["end", "pseudo-Boolean", "proof", ";"] => {}
+            ["conclusion", "BOUNDS", lower, ":", hint, upper, ";"] => {
+                return self
+                    .conclusion(lower, hint, upper)
+                    .map(Some)
+                    .map_err(|error| format!("{line}: {error}"));
+            }
+            _ => return Err(format!("unexpected proof line {line:?}")),
+        }
+        Ok(None)
+    }
+
+    /// Checks `soli literals : value` and returns objective ≤ value − 1.
+    fn solution(&self, literals: &[&str], value: i128) -> Result<Linear, String> {
+        let values = literals
+            .iter()
+            .map(|literal| match literal.strip_prefix('~') {
+                Some(name) => (name.to_owned(), false),
+                None => ((*literal).to_owned(), true),
+            })
+            .collect();
+        let core_constraints = self
+            .live
+            .iter()
+            .filter(|(id, _)| self.core.contains(id))
+            .map(|(_, c)| c);
+        let values = propagate(core_constraints, values).ok_or("conflict")?;
+        if let Some(id) = self
+            .live
+            .iter()
+            .find_map(|(id, c)| (c.smallest(&values) < c.degree).then_some(id))
+        {
+            return Err(format!("constraint {id} is not satisfied"));
+        }
+        let all_set = self.objective.terms.keys().all(|name| values.contains_key(name));
+        if !all_set || self.objective.largest(&values) + self.constant != value {
+            return Err("not a solution of that value".to_owned());
+        }
+        if self.best.is_some_and(|best| value >= best) {
+            return Err("does not improve".to_owned());
+        }
+        Ok(Linear {
+            degree: value - self.constant,
+            ..self.objective.clone()
+        }
+        .negated())
+    }
+
+    /// Checks the `rup` step `terms >= degree [: hints]` and returns its
+    /// constraint.
+    fn rup(&self, step: &[&str]) -> Result<Linear, String> {
+        let (constraint, hints) = match step.iter().position(|&token| token == ":") {
+            Some(colon) => (&step[..colon], Some(&step[colon + 1..])),
+            None => (step, None),
+        };
+        let claim = parse_constraint(constraint)?;
+        let negation = claim.negated();
+        let premises: Vec<&Linear> = match hints {
+            None => self.live.values().collect(),
+            Some(hints) => hints
+                .iter()
+                .map(|hint| hint.parse().ok().and_then(|id: u64| self.live.get(&id)))
+                .collect::<Option<_>>()
+                .ok_or("a hint is not a live constraint")?,
+        };
+        if propagate(premises.into_iter().chain([&negation]), HashMap::new()).is_some() {
+            return Err("unit propagation finds no conflict".to_owned());
+        }
+        Ok(claim)
+    }
+
+    /// Checks the `red` step `terms >= degree : v -> image … [: subproof]`,
+    /// reading its subproof from `lines`, and returns its constraint.
+    fn redundant<'l>(&mut self, step: &[&str], lines: &mut impl Iterator<Item = &'l str>) -> Result<Linear, String> {
+        let (step, has_subproof) = match step {
+            [rest @ .., ":", "subproof"] => (rest, true),
+            [rest @ .., ";"] => (rest, false),
+            _ => return Err("bad red step".to_owned()),
+        };
+        let colon = step.iter().position(|&token| token == ":").ok_or("no witness")?;
+        let claim = parse_constraint(&step[..colon])?;
+        let mut witness = HashMap::new();
+        for mapping in step[colon + 1..].chunks(3) {
+            let [variable, "->", image] = mapping else {
+                return Err(format!("bad witness {mapping:?}"));
+            };
+            let image = match *image {
+                "0" => Image::Constant(false),
+                "1" => Image::Constant(true),
+                literal => match literal.strip_prefix('~') {
+                    Some(name) => Image::Literal {
+                        name: name.to_owned(),
+                        is_negated: true,
+                    },
+                    None => Image::Literal {
+                        name: literal.to_owned(),
+                        is_negated: false,
+                    },
+                },
+            };
+            witness.insert((*variable).to_owned(), image);
+        }
+        let negation = claim.negated();
+        let mut goals = vec![(Goal::Internal(1), claim.substituted(&witness))];
+        if self.objective.terms.keys().any(|name| witness.contains_key(name)) {
+            let image = self.objective.substituted(&witness);
+            goals.push((Goal::Internal(2), self.objective.plus(&image.scaled(-1))));
+        }
+        for (&id, constraint) in &self.live {
+            let is_candidate = !self.is_strengthening_to_core || self.core.contains(&id);
+            if is_candidate && constraint.terms.keys().any(|name| witness.contains_key(name)) {
+                goals.push((Goal::Constraint(id), constraint.substituted(&witness)));
+            }
+        }
+        let mut proven = BTreeSet::new();
+        if has_subproof {
+            let negated = self.derive(negation.clone());
+            loop {
+                let line = lines.next().ok_or("an unfinished subproof")?;
+                let tokens: Vec<&str> = line.split_whitespace().collect();
+                let goal = match tokens.as_slice() {
+                    ["qed", ";"] => break,
+                    ["proofgoal", goal] => match goal.strip_prefix('#') {
+                        Some(number) => Goal::Internal(number.parse().map_err(|_| format!("bad goal {goal}"))?),
+                        None => Goal::Constraint(goal.parse().map_err(|_| format!("bad goal {goal}"))?),
+                    },
+                    _ => return Err(format!("unexpected subproof line {line:?}")),
+                };
+                let (_, constraint) = goals
+                    .iter()
+                    .find(|(key, _)| *key == goal)
+                    .ok_or(format!("{goal:?} is not a goal"))?;
+                let first = self.derive(constraint.negated());
+                loop {
+                    let line = lines.next().ok_or("an unfinished proof goal")?;
+                    let tokens: Vec<&str> = line.split_whitespace().collect();
+                    match tokens.as_slice() {
+                        ["qed", ":", id, ";"] => {
+                            let id: u64 = id.parse().map_err(|_| format!("bad id in {line}"))?;
+                            let is_local = id >= first;
+                            if !is_local || !self.live.get(&id).is_some_and(Linear::is_contradiction) {
+                                return Err(format!("{line}: {goal:?} ends without a contradiction"));
+                            }
+                            break;
+                        }
+                        ["rup", step @ .., ";"] => {
+                            let claim = self.rup(step).map_err(|error| format!("{line}: {error}"))?;
+                            self.derive(claim);
+                        }
+                        ["pol", steps @ .., ";"] => {
+                            let sum = polynomial(&self.live, steps).map_err(|error| format!("{line}: {error}"))?;
+                            self.derive(sum);
+                        }
+                        _ => return Err(format!("unexpected proof goal line {line:?}")),
+                    }
+                }
+                self.live.retain(|&id, _| id < first);
+                proven.insert(goal);
+            }
+            self.live.retain(|&id, _| id < negated);
+        }
+        for (goal, constraint) in &goals {
+            let is_implied = || negation.implies(constraint) || self.live.values().any(|live| live.implies(constraint));
+            if proven.contains(goal) || constraint.is_trivial() || is_implied() {
+                continue;
+            }
+            let negated_goal = constraint.negated();
+            let premises = self.live.values().chain([&negation, &negated_goal]);
+            if propagate(premises, HashMap::new()).is_some() {
+                return Err(format!("{goal:?} {constraint:?} does not follow under the witness"));
+            }
+        }
+        Ok(claim)
+    }
+
+    /// Checks `conclusion BOUNDS lower : hint upper` and returns its bounds.
+    fn conclusion(&self, lower: &str, hint: &str, upper: &str) -> Result<(Bound, Bound), String> {
+        let (lower, upper) = (parse_bound(lower)?, parse_bound(upper)?);
+        if upper != self.best {
+            return Err(format!("the last solution costs {:?}", self.best));
+        }
+        if let (Some(lower), Some(upper)) = (lower, upper)
+            && lower > upper
+        {
+            return Err("the lower bound exceeds the upper bound".to_owned());
+        }
+        let hint = hint.parse().ok().and_then(|id| self.live.get(&id)).ok_or("no hint")?;
+        if hint.is_contradiction() {
+            // A contradiction: no solution beats the last one.
+            return if lower == upper {
+                Ok((lower, upper))
+            } else {
+                Err("lower is not upper".to_owned())
+            };
+        }
+        let reparametrised = self.objective.plus(&hint.scaled(-1));
+        if reparametrised.terms.values().any(|&a| a < 0) {
+            return Err("the hint leaves a negative cost".to_owned());
+        }
+        match lower {
+            Some(lower) if lower <= hint.degree + self.constant => Ok((Some(lower), upper)),
+            _ => Err("the hint does not prove the lower bound".to_owned()),
+        }
+    }
+}
+
+/// Parses `terms >= degree`.
+fn parse_constraint(tokens: &[&str]) -> Result<Linear, String> {
+    let [terms @ .., ">=", degree] = tokens else {
+        return Err(format!("bad constraint {tokens:?}"));
     };
-    let mut claim = Linear::parse_terms(terms)?;
-    claim.degree += degree.parse::<i128>().map_err(|_| format!("bad degree {degree}"))?;
-    let mut witness = HashMap::new();
-    for mapping in step[colon + 1..].chunks(3) {
-        let [variable, "->", value] = mapping else {
-            return Err(format!("bad witness {mapping:?}"));
-        };
-        let value = match *value {
-            "0" => false,
-            "1" => true,
-            _ => return Err(format!("not a constant witness {value}")),
-        };
-        if objective.terms.contains_key(*variable) {
-            return Err(format!("the witness maps the objective variable {variable}"));
-        }
-        witness.insert((*variable).to_owned(), value);
-    }
-    let negation = claim.negated();
-    let affected = live
-        .values()
-        .filter(|constraint| constraint.terms.keys().any(|name| witness.contains_key(name)));
-    for constraint in iter::once(&claim).chain(affected) {
-        let goal = constraint.substituted(&witness);
-        if negation.implies(&goal) {
-            continue;
-        }
-        let negated_goal = goal.negated();
-        let premises = live.values().chain([&negation, &negated_goal]);
-        if propagate(premises, HashMap::new()).is_some() {
-            return Err(format!("{constraint:?} does not follow under the witness"));
-        }
-    }
-    Ok(claim)
+    let mut constraint = Linear::parse_terms(terms)?;
+    constraint.degree += degree.parse::<i128>().map_err(|_| format!("bad degree {degree}"))?;
+    Ok(constraint)
 }
 
 /// Evaluates the reverse-Polish `pol` steps: ids, literal axioms `x` and

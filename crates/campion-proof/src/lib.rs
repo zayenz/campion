@@ -395,6 +395,14 @@ impl<W: Write> ProofWriter<W> {
         })
     }
 
+    /// Writes `strengthening_to_core on ;`, after which only core constraints
+    /// become proof goals of a `red` step, and the constraints that `red`
+    /// derives go to the core set. Write it before any step that it should
+    /// govern, once.
+    pub fn strengthening_to_core(&mut self) -> io::Result<()> {
+        writeln!(self.out, "strengthening_to_core on ;")
+    }
+
     /// Writes `soli l₁ l₂ … : value ;`. VeriPB checks that the literals, after
     /// unit propagation, give a solution whose objective value is exactly
     /// `value`, and then derives objective ≤ `value` − 1, whose id it
@@ -974,6 +982,20 @@ mod tests {
             Conclusion::None,
         );
         assert_eq!(steps(&text), ["core id 5 7 ;"]);
+    }
+
+    #[test]
+    fn strengthening_to_core_is_one_line_and_derives_nothing() {
+        let text = proof(
+            |writer| {
+                writer.strengthening_to_core()?;
+                let id = writer.rup([(1, Literal::positive("xa"))], 1)?;
+                assert_eq!(id, ConstraintId::new(5));
+                Ok(())
+            },
+            Conclusion::None,
+        );
+        assert_eq!(steps(&text), ["strengthening_to_core on ;", "rup 1 xa >= 1 ;"]);
     }
 
     #[test]

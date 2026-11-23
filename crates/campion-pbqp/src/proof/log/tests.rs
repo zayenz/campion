@@ -99,7 +99,7 @@ fn ancestor_floor_proof(base: Decision) -> (String, String, (Option<i128>, Optio
     let encoding = Encoding::new(&instance, &[]);
     let mut opb = Vec::new();
     encoding.write(&mut opb).unwrap();
-    let log = ProofLog::start(&encoding, Vec::new(), Strategy::Hbfs).unwrap();
+    let log = ProofLog::start(&encoding, Vec::new(), Strategy::Hbfs, false).unwrap();
 
     let solution = [1, 0, 1, 0];
     search(

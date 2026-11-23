@@ -379,7 +379,8 @@ impl<W: Write> State<'_, W> {
     /// Returns the log to the state of a node when it opened, as DFS returned
     /// the kernel to its checkpoint.
     pub(super) fn undo_to(&mut self, mark: Mark) {
-        self.trail.undo_to(mark, &mut self.residuals, &mut self.deaths);
+        self.trail
+            .undo_to(mark, &mut self.residuals, &mut self.deaths, &mut self.folds);
         self.moves.clear();
     }
 

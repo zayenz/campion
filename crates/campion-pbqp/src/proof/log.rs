@@ -65,6 +65,14 @@
 //! of j one option of i, so the created edge's costs are the least cost
 //! through i, and the triangle's facts prove them.
 //!
+//! DEE removes an option b of node i for a witness a. [`dominance`] logs
+//! ¬P ∨ ¬x_ib by `red` under `strengthening_to_core`, which the header
+//! turns on for a solve with DEE, with a certificate that moves i and the
+//! nodes RI folded into it, which [`residuals`] records by their parents. The
+//! clause stays in the core for the rest of the proof, so it is not among
+//! the node's clauses. Openness below the top is read against the kernel's
+//! c₀, without the sibling cancellations that D moved out of it.
+//!
 //! The root's own ¬P is the empty clause, which ends the proof. Removals for
 //! other reasons need no step below the root, since a decision's literal or
 //! exactly-one, or an ∞ unary's model unit, sets them false. Each node's
@@ -126,10 +134,11 @@ use crate::working::{
 use frontier::Frontier;
 use introduction::Introduced;
 use literals::{LiteralSets, Oriented};
-use residuals::{Death, Deaths, Residuals, Trail};
+use residuals::{Death, Deaths, Fold, Folds, Residuals, Trail};
 use search::{Frame, Held, Scope, refutation};
 use triangle::{Roles, Triangle};
 
+mod dominance;
 mod frontier;
 mod introduction;
 mod literals;
@@ -151,10 +160,11 @@ pub(crate) struct ProofLog<'a, W: Write> {
 
 impl<'a, W: Write> ProofLog<'a, W> {
     /// Writes the proof's header and its first step, which normalises the
-    /// objective, to `out`, for a search by `strategy`.
-    pub(crate) fn start(encoding: &'a Encoding<'a>, out: W, strategy: Strategy) -> io::Result<Self> {
+    /// objective, to `out`, for a search by `strategy`, with dead-end
+    /// elimination if `is_dee`.
+    pub(crate) fn start(encoding: &'a Encoding<'a>, out: W, strategy: Strategy, is_dee: bool) -> io::Result<Self> {
         Ok(Self {
-            state: RefCell::new(State::start(encoding, out, strategy)?),
+            state: RefCell::new(State::start(encoding, out, strategy, is_dee)?),
         })
     }
 
@@ -242,13 +252,20 @@ struct State<'a, W: Write> {
     /// nodes i, j and k.
     triangles: BTreeMap<[NodeId; 3], Triangle>,
     solution: Option<LoggedSolution>,
+    /// The objective ≤ cost − 1 of every logged solution, in the core set,
+    /// which a dominance step proves under its witness.
+    solutions: Vec<ConstraintId>,
     /// The moves since the propagating node's D was derived.
     moves: Moves,
     /// The residuals of the propagating node's D with its pending moves.
     residuals: Residuals,
     /// Why each removed option is false under the propagating node's path.
     deaths: Deaths,
-    /// The undo journal of `residuals` and `deaths`.
+    /// The nodes that RI folded under the propagating node's path.
+    folds: Folds,
+    /// The literal sets of each node's pairs, by node.
+    pairs_of: Vec<Vec<usize>>,
+    /// The undo journal of `residuals`, `deaths` and `folds`.
     trail: Trail,
     phase: Phase,
     /// The search node that propagates: the root until it opens, then each
@@ -267,9 +284,12 @@ struct State<'a, W: Write> {
 const PROPAGATING: &str = "kernel events and node ends come while a search node propagates";
 
 impl<'a, W: Write> State<'a, W> {
-    fn start(encoding: &'a Encoding<'a>, out: W, strategy: Strategy) -> io::Result<Self> {
+    fn start(encoding: &'a Encoding<'a>, out: W, strategy: Strategy, is_dee: bool) -> io::Result<Self> {
         let instance = encoding.instance;
         let mut proof = ProofWriter::new(out, encoding.layout.constraint_count())?;
+        if is_dee {
+            proof.strengthening_to_core()?;
+        }
         let node_shifts: Vec<i128> = instance
             .nodes()
             .iter()
@@ -284,6 +304,11 @@ impl<'a, W: Write> State<'a, W> {
             deaths.record(node, option, Death::Clause(unit), &mut trail);
         }
         let is_hbfs = strategy == Strategy::Hbfs;
+        let mut pairs_of = vec![Vec::new(); instance.node_count()];
+        for (set, pair) in encoding.pairs.iter().enumerate() {
+            pairs_of[pair.first.index()].push(set);
+            pairs_of[pair.second.index()].push(set);
+        }
         Ok(Self {
             encoding,
             proof,
@@ -293,9 +318,12 @@ impl<'a, W: Write> State<'a, W> {
             introduced,
             triangles: BTreeMap::new(),
             solution: None,
+            solutions: Vec::new(),
             moves: Moves::default(),
             residuals: Residuals::new(encoding, &node_shifts),
             deaths,
+            folds: Folds::new(instance.node_count()),
+            pairs_of,
             trail,
             phase: Phase::Root { constant: 0 },
             node: Some(Scope::new(Held::shared(normalisation), is_hbfs)),
@@ -340,12 +368,19 @@ impl<'a, W: Write> State<'a, W> {
                 if let Phase::Root { constant: root } = self.phase {
                     debug_assert_eq!(i128::from(constant), root, "the log follows c₀");
                 }
-                self.log_removal(node, option, &explanation, constant.plus(unary))?;
+                self.log_removal(node, option, &explanation, constant, unary)?;
             }
             EventKind::NodeEliminated {
                 elimination, produced, ..
             } => match elimination.rule {
-                EliminationRule::DegreeZero | EliminationRule::DegreeOne { .. } => {}
+                EliminationRule::DegreeZero => {}
+                EliminationRule::DegreeOne { used } => {
+                    let fold = Fold {
+                        parent: used.neighbour,
+                        set: self.sets.of_edge(used.edge),
+                    };
+                    self.folds.record(elimination.node, fold, &mut self.trail);
+                }
                 EliminationRule::DegreeTwo {
                     used, produced: edge, ..
                 } => {
@@ -673,18 +708,21 @@ impl<'a, W: Write> State<'a, W> {
         }
     }
 
-    /// Records the removal of `option` of `node`, whose c₀ plus
-    /// reparametrised unary cost was `bound` then, with the step that a later
-    /// hint or cancellation needs: the clause ¬P ∨ ¬x for a removal by the
-    /// bound, with C as its hint, or by an ∞ support, and a unit for an
-    /// assumption. A decision's removal needs none.
+    /// Records the removal of `option` of `node`, under c₀ `constant` and
+    /// with reparametrised unary cost `unary` then, with the step that a
+    /// later hint or cancellation needs: the clause ¬P ∨ ¬x for a removal by
+    /// the bound, with C as its hint, or by an ∞ support, a unit for an
+    /// assumption, and the `red` clause ¬P ∨ ¬x of a dominance. A decision's
+    /// removal needs none.
     fn log_removal(
         &mut self,
         node: NodeId,
         option: usize,
         explanation: &Explanation<'_, i64>,
-        bound: i64,
+        constant: i64,
+        unary: i64,
     ) -> io::Result<()> {
+        let bound = constant.plus(unary);
         // The model's unit removes a forbidden option, for whatever reason
         // the kernel removes it.
         if self.deaths.get(node, option).is_some() {
@@ -709,7 +747,9 @@ impl<'a, W: Write> State<'a, W> {
             }
             Explanation::Decision { .. } => self.decision_death(node, option),
             Explanation::InfiniteUnary => unreachable!("only the model makes a unary cost ∞, and forbids the option"),
-            Explanation::Dominance { .. } => unreachable!("proof mode refuses dead-end elimination"),
+            Explanation::Dominance { witness, top } => {
+                Death::Clause(self.log_dominance(node, option, *witness, i128::from(constant), *top)?)
+            }
         };
         self.deaths.record(node, option, death, &mut self.trail);
         Ok(())
@@ -904,6 +944,7 @@ impl<'a, W: Write> State<'a, W> {
         });
         let id = self.proof.log_improving_solution(literals, cost)?;
         self.solution = Some(LoggedSolution { cost, id });
+        self.solutions.push(id);
         let scopes = self
             .node
             .iter_mut()

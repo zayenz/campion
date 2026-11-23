@@ -51,7 +51,7 @@ pub(crate) struct SolveArgs {
     /// the reverse DAC order, the `-rii` ones also run RII during search,
     /// `dfs-bab-wdeg-edac-dee` adds restricted dead-end elimination and
     /// `dfs-bab-wdeg-edac-dee-sns` soft neighbourhood substitutability at
-    /// the root, neither of which writes proofs,
+    /// the root,
     /// `hbfs-wdeg-edac` searches hybrid best-first and
     /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule, and brute force
     /// prove optimality, and the RN heuristics find a solution fast without
@@ -125,7 +125,6 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             PbqpAlgorithm::HbfsWdegEdac => Exact::<i64>::HBFS_WDEG_EDAC,
             PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY,
             PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT,
-            // The solve refuses these with its typed error.
             PbqpAlgorithm::DfsBabWdegEdacDee => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE,
             PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS,
             _ => Cli::command()

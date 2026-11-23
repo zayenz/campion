@@ -528,8 +528,11 @@ still complete: each region of the search keeps its own minimum. On `f64`
 costs a removal can lose at most the rounding error of the reparametrised
 costs. toulbar2 takes its EAC support value as the witness; Campion keeps none
 per node and takes the option of least unary cost, so node counts can differ
-from toulbar2's. Proof mode refuses both ids with
-`ProofError::DeadEndElimination`, because a dominance has no proof step yet.
+from toulbar2's. Proof mode logs each removal as a dominance step, a `red`
+step under `strengthening_to_core` whose witness moves the node to the
+witness option and each node that RI folded into it to its best response.
+It refuses DEE with restarts, under HBFS, or with RII or RM, with
+`ProofError::DeadEndElimination`.
 
 Measured on 15 November 2026 at the uncommitted change on c96043e, on the M1
 Max with the one-minute load between 600 and 700, so the times and PAR2 are

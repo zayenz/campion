@@ -6,7 +6,8 @@
 //! accept every proof that `proof::solve_exact` writes for the fixtures, for
 //! seeded generated instances, with and without assumptions, under both
 //! branching modes and both strategies, with RII and under node limits, for
-//! RII over the edges it created, with RM, for an instance that search proves
+//! RII over the edges it created, with RM, with dead-end elimination,
+//! beside an RI leaf among others, for an instance that search proves
 //! infeasible, for an HBFS solve that discards open nodes, finished and
 //! stopped, for solves that restart, for solves under a discrepancy limit,
 //! and for clause pairs that a proof introduces before its
@@ -31,7 +32,7 @@ use std::process::{Command, Output};
 mod mutation;
 
 use campion_core::{Limits, Outcome, SolutionChecker};
-use campion_pbqp::exact::{Branching, Config, Decision, Inputs, Solved, Strategy};
+use campion_pbqp::exact::{Branching, Config, Decision, Dee, Inputs, Solved, Strategy};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::proof::{Variable, solve_exact, solve_lns, write_opb};
 use campion_pbqp::runner::BruteForce;
@@ -209,7 +210,7 @@ fn veripb_accepts_the_optimum_and_rejects_an_infeasible_assignment() {
 }
 
 /// Every exact configuration.
-const CONFIGS: [Config; 13] = [
+const CONFIGS: [Config; 15] = [
     Config::DFS_BAB,
     Config::DFS_BAB_WDEG,
     Config::DFS_BAB_FDAC,
@@ -223,6 +224,8 @@ const CONFIGS: [Config; 13] = [
     Config::DFS_BAB_WDEG_EDAC_RII,
     Config::HBFS_WDEG_EDAC,
     hbfs(Config::DFS_BAB_WDEG_EDAC_RII),
+    Config::DFS_BAB_WDEG_EDAC_DEE,
+    Config::DFS_BAB_WDEG_EDAC_DEE_SNS,
 ];
 
 /// The bounds that VeriPB verified, as it prints them, `INF` included.
@@ -321,6 +324,8 @@ fn veripb_accepts_the_proofs_of_exact_solves_of_the_fixtures() {
             ("hbfs-wdeg-edac", Config::HBFS_WDEG_EDAC),
             ("dfs-bab-wdeg-edac-luby", Config::DFS_BAB_WDEG_EDAC_LUBY),
             ("dfs-bab-wdeg-edac-alt", Config::DFS_BAB_WDEG_EDAC_ALT),
+            ("dfs-bab-wdeg-edac-dee", Config::DFS_BAB_WDEG_EDAC_DEE),
+            ("dfs-bab-wdeg-edac-dee-sns", Config::DFS_BAB_WDEG_EDAC_DEE_SNS),
         ] {
             let free = Inputs::default();
             assert_proof_accepted(
@@ -511,6 +516,103 @@ fn veripb_accepts_a_proof_of_rii_over_created_edges() {
     };
     let directory = directory("veripb-chained-rii");
     assert_proof_accepted(&veripb(), &directory, "chained", &instance, config, &inputs);
+}
+
+/// An instance of 6 nodes with 2 to 4 options and 8 edges drawn from
+/// `seed`, whose unary costs spread wider than its edge costs, so that
+/// dead-end elimination finds dominated options.
+fn dominance_instance(seed: u64) -> Instance<i64> {
+    let mut state = seed;
+    let mut draw = |bound: u64| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) % bound
+    };
+    let mut builder = Instance::builder();
+    let domains: Vec<usize> = (0..6).map(|_| 2 + draw(3) as usize).collect();
+    let nodes: Vec<NodeId> = domains
+        .iter()
+        .map(|&options| {
+            let costs = (0..options).map(|_| draw(41) as i64 - 20).collect();
+            builder.add_node(costs).unwrap()
+        })
+        .collect();
+    for _ in 0..8 {
+        let (first, second) = (draw(6) as usize, draw(6) as usize);
+        if first == second {
+            continue;
+        }
+        let entries = domains[first] * domains[second];
+        let costs = (0..entries)
+            .map(|_| if draw(9) == 0 { FORBIDDEN } else { draw(3) as i64 - 1 })
+            .collect();
+        let matrix = builder.add_matrix(domains[first], domains[second], costs).unwrap();
+        builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
+    }
+    builder.build().unwrap()
+}
+
+/// Four nodes where, below the root, node 0 is an RI leaf of node 2 and DEE
+/// removes option 0 of node 2 for option 1, which moves the leaf.
+fn dominance_beside_a_leaf() -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let costs = [vec![-2, -1, 5], vec![-3, -6, 1], vec![0, -4], vec![-6, 2]];
+    let nodes: Vec<NodeId> = costs
+        .into_iter()
+        .map(|costs| builder.add_node(costs).unwrap())
+        .collect();
+    let edges = [
+        (2, 0, 2, 3, vec![FORBIDDEN, 0, 2, FORBIDDEN, -1, -3]),
+        (2, 3, 2, 2, vec![-2, 2, 3, -3]),
+        (1, 2, 3, 2, vec![0, FORBIDDEN, 3, 3, FORBIDDEN, -3]),
+        (3, 1, 2, 3, vec![FORBIDDEN, 1, FORBIDDEN, -3, 2, -1]),
+    ];
+    for (first, second, rows, cols, costs) in edges {
+        let matrix = builder.add_matrix(rows, cols, costs).unwrap();
+        builder.add_edge(nodes[first], nodes[second], matrix).unwrap();
+    }
+    builder.build().unwrap()
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_dead_end_elimination() {
+    // Without the seed, more of DEE fires below the root, over each soft
+    // consistency, binary and d-way.
+    let veripb = veripb();
+    let directory = directory("veripb-dee");
+    let dee = |config: Config| Config {
+        dee: Dee::Restricted,
+        seed: None,
+        ..config
+    };
+    let configs = [
+        Config::DFS_BAB_WDEG_EDAC_DEE,
+        Config::DFS_BAB_WDEG_EDAC_DEE_SNS,
+        dee(Config::DFS_BAB),
+        dee(Config::DFS_BAB_WDEG_FDAC),
+        d_way(dee(Config::DFS_BAB_WDEG_EDAC)),
+    ];
+    let leaf = dominance_beside_a_leaf();
+    assert_proof_accepted(
+        &veripb,
+        &directory,
+        "leaf",
+        &leaf,
+        dee(Config::DFS_BAB),
+        &Inputs::default(),
+    );
+    let mut subproofs = 0;
+    for seed in 0..100_u64 {
+        let instance = dominance_instance(seed);
+        let config = configs[seed as usize % configs.len()];
+        let name = format!("dee-{seed}");
+        assert_proof_accepted(&veripb, &directory, &name, &instance, config, &Inputs::default());
+        let proof = fs::read_to_string(directory.join(name).with_extension("pbp")).unwrap();
+        subproofs += proof.matches(": subproof").count();
+    }
+    assert!(subproofs > 0, "no dominance step moved the objective");
 }
 
 #[test]

@@ -139,7 +139,8 @@
 //! under [`Strategy::ParallelHbfs`] or [`Strategy::DeterministicHbfs`].
 //!
 //! Proof mode logs one worker: [`proof::solve_exact`](crate::proof::solve_exact)
-//! refuses more than one thread, parallel search, and dead-end elimination.
+//! refuses more than one thread, parallel search, and dead-end elimination
+//! with restarts, under HBFS, or with RII or RM.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -419,8 +420,9 @@ pub enum RootDac {
 /// - **f64.** The comparisons are exact, with no tolerance. On f64 a removal
 ///   can lose at most the rounding error of the reparametrised costs, within
 ///   what an f64 result means (D2).
-/// - **Proofs.** [`proof::solve_exact`](crate::proof::solve_exact) refuses
-///   any configuration with DEE.
+/// - **Proofs.** [`proof::solve_exact`](crate::proof::solve_exact) logs each
+///   removal as a dominance step in depth-first search without restarts,
+///   RII or RM, and refuses DEE otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dee {
     /// No dead-end elimination, toulbar2's DEE=0.

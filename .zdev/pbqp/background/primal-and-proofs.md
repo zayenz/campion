@@ -180,6 +180,54 @@ under both solvers, and each checks in at most 0.05 s.
   floor prune justified through parked ancestors, which no generated solve
   reached. Tier-2 VeriPB tests accept all of them.
 
+## Measured DEE proof overhead (pbqp-080)
+
+*(Measured under load, pbqp-080)*: one `just proof-check` run over
+`benchmarks/pbqp-proof.toml` in a snapshot worktree of the pbqp-080 working
+tree, based on c85fd05. The run used the M1 Max, rustc 1.98.1, VeriPB 3.0.2
+and a 600 s VeriPB timeout. The one-minute load was 193 at the start and 60
+at the end, so every time below was measured under load. The run accepted
+all 104 proofs, eight solvers on 13 instances, and rejected none, with no
+timeouts and no errors. "DEE" is `pbqp.dfs_bab_wdeg_edac_dee`, and "EDAC"
+is `pbqp.dfs_bab_wdeg_edac` from the same run. Every DEE row is optimal, and
+node counts with and without proofs match.
+
+| Instance | Solver | Nodes | Solve s | Logged s | Proof MB | VeriPB s | Dominance steps |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| example.wcsp | EDAC | 915 | 0.03 | 0.17 | 3.4 | 0.22 | |
+| example.wcsp | DEE | 567 | 0.03 | 0.11 | 3.1 | 0.79 | 586 |
+| CELAR6-SUB0.wcsp | EDAC | 116 | 0.25 | 0.36 | 2.1 | 57.59 | |
+| CELAR6-SUB0.wcsp | DEE | 111 | 0.24 | 0.97 | 31.7 | 153.98 | 67 |
+| warehouse.wcsp | DEE | 2 | 0.01 | 0.01 | 0.0 | 0.01 | 6 |
+| regalloc-10-1.pbqp | DEE | 23 | 0.01 | 0.01 | 0.0 | 0.01 | |
+| uniform-16-1.pbqp | DEE | 5 | 0.01 | 0.01 | 0.0 | 0.01 | |
+
+"Dominance steps" counts the proof's `red` steps with a subproof: the
+removals that move the objective. Removals that leave the objective alone
+use a plain `red`, and removals that find no partner below the top use a
+plain RUP. The other eight instances take one node and write the same proof
+as EDAC.
+
+- **Logging.** On example.wcsp, DEE's logged solve is faster than EDAC's:
+  0.03 → 0.11 s against 0.03 → 0.17 s, over 38% fewer nodes. On CELAR6-SUB0,
+  logging takes DEE from 0.24 to 0.97 s (4×), against 1.4× for EDAC.
+- **Proof size.** Each dominance step writes a `pol` over the marginals of
+  every pair of the node and its RI region, and a hinted RUP, once for the
+  objective goal and once per logged solution. On CELAR6-SUB0, a dense
+  instance, 67 steps make the proof 31.7 MB against EDAC's 2.1 MB. On
+  example.wcsp, 586 steps cost less than the 348 nodes that DEE saves.
+- **Checking.** VeriPB takes 154 s on CELAR6-SUB0 against 58 s for EDAC, well
+  inside the timeout but under load. On example.wcsp it takes 0.79 s against
+  0.22 s, since each `red` checks its goals against the core.
+- **Coverage.** Tier-1 tests check DEE proofs over every soft consistency,
+  binary and d-way, with and without the seed, on brute-forceable generated
+  instances. One generator spreads unary costs wider than edge costs so that
+  DEE fires often. A fixed instance has a removal below the root whose
+  witness moves an RI leaf. The tier-2 VeriPB tests accept all of these
+  configurations, the fixture solves under both DEE ids and the generated
+  solves. Proof mode still refuses DEE with Luby restarts, under HBFS, and
+  with RII or RM.
+
 ## Q1. Encoding PBQP in pseudo-Boolean form
 
 **(a) Local-polytope encoding.** This is the tuple encoding with which CPLEX
@@ -476,7 +524,10 @@ for the PBQP form.
 - **Dominance (DEE, neighbourhood substitution, S5) is not implied** and
   needs `red`/`dom`: witness x_{i,a} → 0, x_{i,b} → 1 with y literals
   remapped, plus a proof that the objective does not worsen *(KB:
-  2023-bogaerts-…)*. S5/S6 research. *Inference.*
+  2023-bogaerts-…)*. *Inference.* pbqp-080 logs DEE this way under
+  `strengthening_to_core` in DFS without restarts, RII or RM. Its witness
+  also moves the nodes that RI folded into i to their best responses. See
+  the measured overhead above.
 
 ### HBFS, CABS and parallel search
 

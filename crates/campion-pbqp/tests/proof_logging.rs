@@ -110,6 +110,25 @@ const LUBY_CONFIGS: [Config; 5] = [
     luby(with_rm(Config::DFS_BAB_WDEG_EDAC_RII)),
 ];
 
+const fn dee(config: Config) -> Config {
+    Config {
+        dee: exact::Dee::Restricted,
+        ..config
+    }
+}
+
+/// Configurations with dead-end elimination: the named ones, and, without
+/// the seed so that more of it fires below the root, d-way and over each
+/// soft consistency.
+const DEE_CONFIGS: [Config; 6] = [
+    Config::DFS_BAB_WDEG_EDAC_DEE,
+    Config::DFS_BAB_WDEG_EDAC_DEE_SNS,
+    unseeded(Config::DFS_BAB_WDEG_EDAC_DEE),
+    d_way(unseeded(Config::DFS_BAB_WDEG_EDAC_DEE)),
+    dee(unseeded(Config::DFS_BAB)),
+    dee(unseeded(Config::DFS_BAB_WDEG_FDAC)),
+];
+
 /// Solves with proof logging and returns the result, the model and the proof.
 fn solve_logged(instance: &Instance<i64>, config: Config, inputs: &Inputs) -> (Solved<i64>, String, String) {
     let (mut opb, mut proof) = (Vec::new(), Vec::new());
@@ -180,6 +199,27 @@ fn instances() -> impl Strategy<Value = (Instance<i64>, Vec<Decision>)> {
             let edges = prop::collection::vec(edge, 0..=7);
             let assumption = (0..nodes, 0..3_usize, any::<bool>());
             let assumptions = prop::collection::vec(assumption, 0..=2);
+            (Just(domains), node_costs, edges, assumptions)
+        })
+        .prop_map(|(domains, node_costs, edges, assumptions)| build(&domains, node_costs, edges, assumptions))
+}
+
+/// Instances of up to 6 nodes with up to 3 options and up to 8 edges, whose
+/// unary costs spread wider than the edge costs, so that dead-end
+/// elimination finds dominated options, also next to leaves that RI folds,
+/// with up to 2 assumptions.
+fn dee_instances() -> impl Strategy<Value = (Instance<i64>, Vec<Decision>)> {
+    let unary = || prop_oneof![1 => Just(FORBIDDEN), 8 => -20..=20_i64];
+    let pairwise = prop::collection::vec(prop_oneof![1 => Just(FORBIDDEN), 8 => -1..=1_i64], 16);
+    prop::collection::vec(2..=4_usize, 2..=6)
+        .prop_flat_map(move |domains| {
+            let nodes = domains.len();
+            let node_costs: Vec<_> = domains
+                .iter()
+                .map(|&options| prop::collection::vec(unary(), options))
+                .collect();
+            let edges = prop::collection::vec((0..nodes, 0..nodes, pairwise.clone()), 1..=8);
+            let assumptions = prop::collection::vec((0..nodes, 0..3_usize, any::<bool>()), 0..=2);
             (Just(domains), node_costs, edges, assumptions)
         })
         .prop_map(|(domains, node_costs, edges, assumptions)| build(&domains, node_costs, edges, assumptions))
@@ -361,22 +401,29 @@ proptest! {
     }
 
     #[test]
+    fn every_dee_proof_checks_and_bounds_the_optimum(
+        (instance, assumptions) in prop_oneof![dee_instances(), rii_instances()],
+    ) {
+        check_finished(&instance, &assumptions, &DEE_CONFIGS)?;
+    }
+
+    #[test]
     fn every_hbfs_proof_checks_and_bounds_the_optimum(
-        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+        (instance, assumptions) in prop_oneof![dee_instances(), rii_instances()],
     ) {
         check_finished(&instance, &assumptions, &HBFS_CONFIGS)?;
     }
 
     #[test]
     fn every_restarting_proof_checks_and_bounds_the_optimum(
-        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+        (instance, assumptions) in prop_oneof![dee_instances(), rii_instances()],
     ) {
         check_finished(&instance, &assumptions, &LUBY_CONFIGS)?;
     }
 
     #[test]
     fn a_stopped_hbfs_solve_proves_what_it_reports(
-        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+        (instance, assumptions) in prop_oneof![dee_instances(), rii_instances()],
         nodes in 0..12_u64,
     ) {
         let inputs = Inputs {
@@ -406,7 +453,7 @@ proptest! {
 
     #[test]
     fn a_stopped_solve_proves_no_more_than_it_reports(
-        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+        (instance, assumptions) in prop_oneof![dee_instances(), rii_instances()],
         nodes in 0..4_u64,
     ) {
         let inputs = Inputs {
@@ -419,7 +466,7 @@ proptest! {
 
     #[test]
     fn a_solve_under_a_discrepancy_limit_proves_no_more_than_it_reports(
-        (instance, assumptions) in prop_oneof![instances(), rii_instances()],
+        (instance, assumptions) in prop_oneof![dee_instances(), rii_instances()],
         limit in 0..3_u64,
     ) {
         let inputs = Inputs {
@@ -785,12 +832,32 @@ fn the_checker_checks_red_steps_under_their_witness() {
     let unfounded = check("red 1 x0_0 >= 1 : y0 -> 0 ;\n").unwrap_err();
     // Mapping y0 to 1 breaks the definition, which then needs x0_0.
     let breaking = check(&format!("{defined}red 1 y0 >= 1 : y0 -> 1 ;\n")).unwrap_err();
-    let objective = check("red 1 ~x0_0 >= 1 : x0_0 -> 0 ;\n").unwrap_err();
+    // Moving x0 from 1 to 0 raises the objective.
+    let raising = check("red 1 ~x0_1 >= 1 : x0_1 -> 0 x0_0 -> 1 ;\n").unwrap_err();
 
     assert_eq!(accepted, Ok((Some(0), None)));
     assert!(unfounded.contains("does not follow under the witness"), "{unfounded}");
     assert!(breaking.contains("does not follow under the witness"), "{breaking}");
-    assert!(objective.contains("maps the objective variable"), "{objective}");
+    assert!(raising.contains("Internal(2)"), "{raising}");
+}
+
+#[test]
+fn the_checker_checks_a_dominance_step_and_its_subproof() {
+    let opb = "* #variable= 2 #constraint= 2\nmin: 2 x0_0 1 x0_1 ;\n1 x0_0 1 x0_1 >= 1 ;\n-1 x0_0 -1 x0_1 >= -1 ;\n";
+    let check = |steps: &str| proof_check::check(opb, &proof_of(steps, "0 : 1 INF"));
+    let witness = "red 1 ~x0_0 >= 1 : x0_0 -> 0 x0_1 -> 1";
+    // ¬C is 3 and the negated objective goal 4.
+    let subproof = |contradiction: &str| {
+        format!("strengthening_to_core on ;\n{witness} : subproof\nproofgoal #2\n{contradiction}qed : 5 ;\nqed ;\n")
+    };
+
+    let automatic = check(&format!("strengthening_to_core on ;\n{witness} ;\n"));
+    let proven = check(&subproof("rup >= 1 : 3 4 ;\n"));
+    let unproven = check(&subproof("rup 1 x0_1 >= 0 ;\n")).unwrap_err();
+
+    assert_eq!(automatic, Ok((Some(0), None)));
+    assert_eq!(proven, Ok((Some(0), None)));
+    assert!(unproven.contains("without a contradiction"), "{unproven}");
 }
 
 #[test]
@@ -880,9 +947,52 @@ fn parallel_search_is_refused_before_writing_even_on_one_thread() {
     }
 }
 
+/// Four nodes where, below the root, node 0 is an RI leaf of node 2 and DEE
+/// removes option 0 of node 2 for option 1, which moves the leaf to its best
+/// response.
+fn dominance_beside_a_leaf() -> Instance<i64> {
+    let domains = [3, 3, 2, 2];
+    let node_costs = vec![vec![-2, -1, 5], vec![-3, -6, 1], vec![0, -4], vec![-6, 2]];
+    let edges = [
+        (2, 0, vec![FORBIDDEN, 0, 2, FORBIDDEN, -1, -3]),
+        (2, 3, vec![-2, 2, 3, -3]),
+        (1, 2, vec![0, FORBIDDEN, 3, 3, FORBIDDEN, -3]),
+        (3, 1, vec![FORBIDDEN, 1, FORBIDDEN, -3, 2, -1]),
+    ];
+    build(&domains, node_costs, edges, Vec::new()).0
+}
+
 #[test]
-fn dead_end_elimination_is_refused_before_writing() {
-    for config in [Config::DFS_BAB_WDEG_EDAC_DEE, Config::DFS_BAB_WDEG_EDAC_DEE_SNS] {
+fn a_dominance_below_the_root_beside_a_leaf_logs_a_red_step_that_checks() {
+    let instance = dominance_beside_a_leaf();
+    let config = dee(unseeded(Config::DFS_BAB));
+
+    let (solved, opb, proof) = solve_logged(&instance, config, &Inputs::default());
+
+    let lines: Vec<&str> = proof.lines().collect();
+    assert_eq!(lines[1], "strengthening_to_core on ;");
+    let red = lines
+        .iter()
+        .position(|line| line.starts_with("red 1 x1_0 1 ~x2_0 >= 1 :"))
+        .expect("DEE removes option 0 of node 2 below the root");
+    assert!(lines[red].ends_with(": subproof"), "{}", lines[red]);
+    assert!(lines[red].contains(" x0_1 -> 1 "), "the leaf moves: {}", lines[red]);
+    assert_eq!(lines[red + 1], "proofgoal #2");
+    let optimum = optimum(&instance, &[]).map(i128::from);
+    assert_eq!(proof_check::check(&opb, &proof), Ok((optimum, optimum)));
+    let plain = exact::solve(&instance, config, &Inputs::default()).unwrap();
+    assert_eq!(solved.report.statistics.nodes, plain.report.statistics.nodes);
+}
+
+#[test]
+fn dead_end_elimination_with_restarts_hbfs_rii_or_rm_is_refused_before_writing() {
+    let refused = [
+        luby(Config::DFS_BAB_WDEG_EDAC_DEE),
+        hbfs(Config::DFS_BAB_WDEG_EDAC_DEE),
+        dee(Config::DFS_BAB_WDEG_EDAC_RII),
+        dee(with_rm(Config::DFS_BAB_WDEG_EDAC_RII)),
+    ];
+    for config in refused {
         let (mut opb, mut proof) = (Vec::new(), Vec::new());
 
         let result = solve_exact(&two_nodes(), config, &Inputs::default(), &mut opb, &mut proof);

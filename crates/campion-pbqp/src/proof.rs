@@ -133,6 +133,18 @@
 //! so the created edge's costs are the least cost through i. Bounds and
 //! costs are in the caller's scale: the objective's.
 //!
+//! Proofs also cover dead-end elimination ([`Config::dee`]) in depth-first
+//! search without restarts, RII or RM. The proof turns on
+//! `strengthening_to_core` after its header, and logs each dominance
+//! removal of option b of node i, with witness a, as the clause ¬P ∨ ¬x_ib
+//! by redundance-based strengthening: the witness moves i to a and every
+//! node that RI folded into i to its best response, and swaps i's rows on
+//! its other pairs. When it changes the objective, a subproof refutes the
+//! objective goal and each solution's goal with one `pol` of marginals and
+//! exactly-ones and a RUP. If b has no partner below the top on some pair,
+//! a RUP derives the clause without `red`. The clauses stay in the core for
+//! the whole proof.
+//!
 //! Proofs also cover hybrid best-first search
 //! ([`Strategy::Hbfs`](exact::Strategy::Hbfs)). A node that a suspended dive
 //! leaves open keeps its clauses, and its ¬P follows once every branch below
@@ -227,7 +239,7 @@ use encoding::Encoding;
 use log::ProofLog;
 
 /// A variable of the encoding, named by original ids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Variable {
     /// True when the node takes the option. Displayed as `x{node}_{option}`.
     Node { node: NodeId, option: usize },
@@ -474,7 +486,8 @@ pub enum ProofError {
     /// was written.
     ParallelSearch,
     /// The configuration removes options by dead-end elimination
-    /// ([`Config::dee`]), whose removals have no proof step yet. Nothing was
+    /// ([`Config::dee`]) in a search that the proof of a removal does not
+    /// cover: with restarts, under HBFS, or with RII or RM. Nothing was
     /// written.
     DeadEndElimination,
     /// [`exact::solve`] refused the inputs. Nothing was written.
@@ -489,7 +502,10 @@ impl Display for ProofError {
             Self::InexactCosts => write!(formatter, "{INEXACT_COSTS}"),
             Self::Parallel { threads } => write!(formatter, "a proof logs one thread, not {threads}"),
             Self::ParallelSearch => write!(formatter, "a proof logs a sequential search, not a parallel one"),
-            Self::DeadEndElimination => write!(formatter, "proofs do not yet cover dead-end elimination"),
+            Self::DeadEndElimination => write!(
+                formatter,
+                "proofs cover dead-end elimination only in depth-first search without restarts, RII or RM"
+            ),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -525,7 +541,7 @@ impl From<io::Error> for ProofError {
 /// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one,
 /// [`ProofError::ParallelSearch`] for a configuration that searches in
 /// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
-/// elimination, and [`ProofError::Solve`] for inputs that [`exact::solve`]
+/// elimination but restarts, HBFS, RII or RM, and [`ProofError::Solve`] for inputs that [`exact::solve`]
 /// refuses, all before writing anything, in that order. Returns [`ProofError::Io`] if
 /// writing fails.
 /// After an error, discard what the writers hold.
@@ -575,13 +591,14 @@ fn solve_with_proof(
     if config.strategy.is_parallel() {
         return Err(ProofError::ParallelSearch);
     }
-    if config.dee != exact::Dee::Off {
+    let is_dee = config.dee != exact::Dee::Off;
+    if is_dee && (config.strategy != exact::Strategy::Dfs || config.rii || config.rm) {
         return Err(ProofError::DeadEndElimination);
     }
     exact::validate(instance, inputs, [config.strategy]).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);
     encoding.write(opb)?;
-    let log = ProofLog::start(&encoding, proof, config.strategy)?;
+    let log = ProofLog::start(&encoding, proof, config.strategy, is_dee)?;
     // The incumbent takes a warm start without a solution event.
     if let Some(warm_start) = &inputs.warm_start {
         let cost = instance
@@ -635,7 +652,7 @@ fn solve_lns_with_proof(
 ) -> Result<lns::Solved<i64>, ProofError> {
     let encoding = Encoding::new(instance, &[]);
     encoding.write(opb)?;
-    let log = ProofLog::start(&encoding, proof, exact::Strategy::Dfs)?;
+    let log = ProofLog::start(&encoding, proof, exact::Strategy::Dfs, false)?;
     let solved = lns::solve_observed(instance, config, limits, &mut LoggedSolutions(&log));
     log.finish(&solved.report.outcome)?;
     Ok(solved)

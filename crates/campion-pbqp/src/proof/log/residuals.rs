@@ -132,6 +132,50 @@ impl Deaths {
     }
 }
 
+/// A node that RI folded into its only neighbour, `parent`, over the
+/// literal set `set`.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Fold {
+    pub(super) parent: NodeId,
+    pub(super) set: usize,
+}
+
+/// The nodes that RI folded into a neighbour under the propagating node's
+/// path, which a dominance step's witness moves with the node they hang
+/// from.
+pub(super) struct Folds {
+    parents: Vec<Option<Fold>>,
+    /// The nodes folded into each node, in the order of their folds.
+    children: Vec<Vec<NodeId>>,
+}
+
+impl Folds {
+    pub(super) fn new(node_count: usize) -> Self {
+        Self {
+            parents: vec![None; node_count],
+            children: vec![Vec::new(); node_count],
+        }
+    }
+
+    /// Returns the fold of `node`, if RI folded it.
+    pub(super) fn parent(&self, node: NodeId) -> Option<Fold> {
+        self.parents[node.index()]
+    }
+
+    /// Returns the nodes folded into `node`.
+    pub(super) fn children(&self, node: NodeId) -> &[NodeId] {
+        &self.children[node.index()]
+    }
+
+    /// Records that RI folded `node` by `fold`, which `trail` undoes.
+    pub(super) fn record(&mut self, node: NodeId, fold: Fold, trail: &mut Trail) {
+        debug_assert!(self.parents[node.index()].is_none(), "a node is folded once");
+        self.parents[node.index()] = Some(fold);
+        self.children[fold.parent.index()].push(node);
+        trail.0.push(Undo::Fold { node });
+    }
+}
+
 /// The residual of every variable in D but RII's triple literals, kept in
 /// i128 like D itself.
 pub(super) struct Residuals {
@@ -144,6 +188,9 @@ pub(super) struct Residuals {
     /// The net amount moved from each node into c₀, its exactly-one's net
     /// multiplier, which every option's residual subtracts.
     projected: Vec<i128>,
+    /// What the cancellations of decision siblings moved from c₀ into each
+    /// node, which the kernel's c₀ still holds.
+    cancelled: Vec<i128>,
 }
 
 impl Residuals {
@@ -166,6 +213,7 @@ impl Residuals {
                 .collect(),
             options,
             projected: vec![0; instance.node_count()],
+            cancelled: vec![0; instance.node_count()],
         }
     }
 
@@ -282,6 +330,11 @@ impl Residuals {
             }
         }
         for (node, deficit) in siblings {
+            trail.0.push(Undo::Cancelled {
+                node,
+                old: self.cancelled[node.index()],
+            });
+            self.cancelled[node.index()] += deficit;
             let multiplied = Multiplied::ExactlyOne { node: node.index() };
             self.record(multiplied, -deficit, trail);
             terms.push((multiplied, -deficit));
@@ -335,6 +388,12 @@ impl Residuals {
     /// Returns the residual of `option` of `node`.
     pub(super) fn option(&self, node: NodeId, option: usize) -> i128 {
         self.options[node.index()][option] - self.projected[node.index()]
+    }
+
+    /// Returns the residual of `option` of `node` against the kernel's c₀:
+    /// without what the cancellations of decision siblings moved into it.
+    pub(super) fn kernel_option(&self, node: NodeId, option: usize) -> i128 {
+        self.option(node, option) - self.cancelled[node.index()]
     }
 
     /// Raises the residual of `option` of `node` by `amount`, which `trail`
@@ -427,7 +486,7 @@ impl SetResiduals {
     }
 }
 
-/// The undo journal of [`Residuals`] and [`Deaths`], which DFS's undo to a
+/// The undo journal of [`Residuals`], [`Deaths`] and [`Folds`], which DFS's undo to a
 /// frame's checkpoint mirrors: the kernel undoes without events.
 #[derive(Default)]
 pub(super) struct Trail(Vec<Undo>);
@@ -453,6 +512,10 @@ enum Undo {
         node: usize,
         old: i128,
     },
+    Cancelled {
+        node: NodeId,
+        old: i128,
+    },
     Entry {
         set: usize,
         index: usize,
@@ -467,6 +530,9 @@ enum Undo {
         row: usize,
         col: usize,
     },
+    Fold {
+        node: NodeId,
+    },
 }
 
 impl Trail {
@@ -475,16 +541,22 @@ impl Trail {
     }
 
     /// Undoes every change since `mark`, latest first.
-    pub(super) fn undo_to(&mut self, mark: Mark, residuals: &mut Residuals, deaths: &mut Deaths) {
+    pub(super) fn undo_to(&mut self, mark: Mark, residuals: &mut Residuals, deaths: &mut Deaths, folds: &mut Folds) {
         for undo in self.0.drain(mark.0..).rev() {
             match undo {
                 Undo::Delta { set, side, option, old } => residuals.sets[set].deltas[side][option] = old,
                 Undo::Option { node, option, old } => residuals.options[node.index()][option] = old,
                 Undo::Projected { node, old } => residuals.projected[node] = old,
+                Undo::Cancelled { node, old } => residuals.cancelled[node.index()] = old,
                 Undo::Entry { set, index, old } => residuals.sets[set].entries[index] = Some(old),
                 Undo::Death { node, option } => deaths.options[node.index()][option] = None,
                 Undo::EntryDeath { set, row, col } => {
                     deaths.entries.remove(&(set, row, col));
+                }
+                Undo::Fold { node } => {
+                    let fold = folds.parents[node.index()].take().expect("an undone fold was recorded");
+                    let folded = folds.children[fold.parent.index()].pop();
+                    debug_assert_eq!(folded, Some(node), "folds are undone latest first");
                 }
             }
         }
