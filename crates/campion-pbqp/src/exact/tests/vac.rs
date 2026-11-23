@@ -1,34 +1,56 @@
-//! Tests of VACε at the root: the oracle and the caller's scale on every
-//! generator, the root bound and its certificate against the root without
-//! VAC, warm starts at and above the optimum, a frustrated cycle that VAC
-//! closes, and the refusals.
+//! Tests of VACε at the root and down to a depth: the oracle, repeatable
+//! node counts and the caller's scale on every generator, the root bound
+//! and its certificate against the root without VAC, warm starts at and
+//! above the optimum, a frustrated cycle that VAC closes, and the refusals.
 
 use std::num::NonZeroU32;
 
 use super::*;
 
-const fn with_vac(config: Config, scale: u32) -> Config {
+const fn with_vac(config: Config, scale: u32, depth: u32) -> Config {
     Config {
-        root_vac: Some(RootVac {
+        vac: Some(Vac {
             scale: NonZeroU32::new(scale).expect("a test scale is not zero"),
+            depth,
         }),
         ..config
     }
 }
 
-/// Root VAC under DFS and Luby restarts, in both branching modes, over AC*,
-/// FDAC and EDAC, seeded and unseeded, and at K = 1, where ε is a whole
-/// cost unit.
-const VAC: [Config; 6] = [
+/// VAC at the root only, to depth 3 and at every search node, under DFS and
+/// Luby restarts, in both branching modes, over AC*, FDAC and EDAC, seeded
+/// and unseeded, and at K = 1, where ε is a whole cost unit.
+const VAC: [Config; 10] = [
     Config::DFS_BAB_WDEG_VAC_ROOT,
-    with_vac(UNSEEDED[0], 1000),
-    with_vac(UNSEEDED[1], 1000),
-    with_vac(with_fdac(unseeded(Branching::DWay, Order::WeightedDegree)), 1000),
+    Config::DFS_BAB_WDEG_VAC,
+    with_vac(UNSEEDED[0], 1000, 0),
+    with_vac(UNSEEDED[1], 1000, 0),
+    with_vac(with_fdac(unseeded(Branching::DWay, Order::WeightedDegree)), 1000, 0),
+    with_vac(
+        with_edac(unseeded(Branching::DWay, Order::WeightedDegree), 10_000),
+        1000,
+        u32::MAX,
+    ),
     with_vac(
         with_luby(with_edac(unseeded(Branching::Binary, Order::WeightedDegree), 10_000)),
         1000,
+        0,
     ),
-    with_vac(with_edac(unseeded(Branching::Binary, Order::WeightedDegree), 10_000), 1),
+    with_vac(
+        with_luby(with_edac(unseeded(Branching::Binary, Order::WeightedDegree), 10_000)),
+        1000,
+        3,
+    ),
+    with_vac(
+        with_edac(unseeded(Branching::Binary, Order::WeightedDegree), 10_000),
+        1,
+        0,
+    ),
+    with_vac(
+        with_edac(unseeded(Branching::Binary, Order::WeightedDegree), 10_000),
+        1,
+        u32::MAX,
+    ),
 ];
 
 /// The lower bound that an unseeded solve stopped after the root reports,
@@ -49,7 +71,7 @@ proptest! {
     #![proptest_config(property_config())]
 
     #[test]
-    fn root_vac_finds_the_optimum_and_reports_in_the_callers_scale(instance in instances(|draw| draw)) {
+    fn vac_finds_the_optimum_repeatably_and_reports_in_the_callers_scale(instance in instances(|draw| draw)) {
         let optimum = optimum(&instance);
         for config in VAC {
             let solved = solve_default(&instance, config);
@@ -61,16 +83,16 @@ proptest! {
     }
 
     #[test]
-    fn root_vac_never_lowers_the_root_and_its_certificate_checks(instance in instances(|draw| draw)) {
+    fn vac_never_lowers_the_root_and_its_certificate_checks(instance in instances(|draw| draw)) {
         let optimum = optimum(&instance);
         for config in VAC {
-            let without = Config { root_vac: None, ..config };
+            let without = Config { vac: None, ..config };
             if let (Some(with), Some(without)) = (root_bound(&instance, config), root_bound(&instance, without)) {
                 prop_assert!(with >= without, "{with} < {without}");
             }
             let solved = solve_default(&instance, Config { seed: None, ..config });
             let certificate = solved.certificate.expect("an i64 solve without RII or RM has a certificate");
-            prop_assert_eq!(Some(certificate.scale()), config.root_vac.map(|root_vac| root_vac.scale));
+            prop_assert_eq!(Some(certificate.scale()), config.vac.map(|vac| vac.scale));
             prop_assert_eq!(certificate.check(&instance), Ok(()));
             if let Some(optimum) = optimum {
                 prop_assert!(certificate.bound() + instance.offset() <= optimum);
@@ -145,10 +167,15 @@ fn root_vac_closes_the_gap_on_a_frustrated_cycle() {
 }
 
 #[test]
-fn root_vac_refuses_overflow_f64_and_frontier_strategies() {
-    let config = Config::DFS_BAB_WDEG_VAC_ROOT;
+fn vac_refuses_overflow_f64_and_frontier_strategies() {
+    for config in [Config::DFS_BAB_WDEG_VAC_ROOT, Config::DFS_BAB_WDEG_VAC] {
+        refuses_overflow_f64_and_frontier_strategies(config);
+    }
+}
+
+fn refuses_overflow_f64_and_frontier_strategies(config: Config) {
     let scaled_range = Some(SolveError::ScaledCostRange {
-        scale: RootVac::DEFAULT.scale,
+        scale: NonZeroU32::new(1000).unwrap(),
     });
     // One cost whose product overflows, and two whose products fit but
     // whose sum leaves the range.
@@ -175,7 +202,7 @@ fn root_vac_refuses_overflow_f64_and_frontier_strategies() {
     let instance = builder.build().unwrap();
     assert_eq!(
         solve(&instance, config, &Inputs::default()).err(),
-        Some(SolveError::RootVacNeedsIntegerCosts)
+        Some(SolveError::VacNeedsIntegerCosts)
     );
 
     let instance = soft_k4();
@@ -187,7 +214,7 @@ fn root_vac_refuses_overflow_f64_and_frontier_strategies() {
         let config = Config { strategy, ..config };
         assert_eq!(
             solve(&instance, config, &Inputs::default()).err(),
-            Some(SolveError::UnsupportedRootVac(strategy))
+            Some(SolveError::UnsupportedVac(strategy))
         );
     }
 }

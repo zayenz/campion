@@ -1734,3 +1734,112 @@ fn a_bound_failure_blames_the_latest_edge_step() {
     let blamed = Some(GraphEdge::new(0));
     assert_eq!(state.propagate(5, Stop::AtFixpoint), Ok(Outcome::Failed { blamed }));
 }
+
+/// Walks `steps` from the root of `instance` propagated with `classes` under
+/// the first of `bounds`, ignoring refused steps, and propagates the node it
+/// reaches under the first bound that the state accepts. If that node is
+/// stable, checks that a checkpoint, a VAC pass and undo restore the graph
+/// and the path exactly, and that the pass then ends and leaves the graph as
+/// the first did.
+fn check_vac_undoes_exactly_and_repeats(
+    instance: &Instance<i64>,
+    classes: Classes,
+    bounds: &[i64],
+    steps: &[Step],
+) -> Result<(), TestCaseError> {
+    let mut state = SearchState::new(instance, Settings::new(classes), &[]);
+    if state.propagate(bounds[0], Stop::AtFixpoint) != Ok(Outcome::Stable) {
+        return Ok(());
+    }
+    let mut checkpoints = vec![state.checkpoint().unwrap()];
+    for step in steps {
+        let _ = take_step(&mut state, step, bounds, &mut checkpoints);
+    }
+    let accepted = bounds.iter().find_map(|&upper_bound| {
+        let outcome = state.propagate(upper_bound, Stop::AtFixpoint).ok()?;
+        Some((upper_bound, outcome))
+    });
+    let Some((upper_bound, Outcome::Stable)) = accepted else {
+        return Ok(());
+    };
+    let checkpoint = state.checkpoint().unwrap();
+    let before = state.graph().clone();
+    let path = state.path().to_vec();
+
+    let outcome = state.enforce_virtual_arc_consistency(upper_bound, Stop::AtFixpoint);
+    let after = state.graph().clone();
+    prop_assert_eq!(state.undo_to(&checkpoint), Ok(()));
+
+    prop_assert!(state.graph() == &before);
+    prop_assert_eq!(state.path(), &path[..]);
+    prop_assert_eq!(
+        state.enforce_virtual_arc_consistency(upper_bound, Stop::AtFixpoint),
+        outcome
+    );
+    prop_assert!(state.graph() == &after);
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn a_vac_pass_undoes_exactly_and_repeats(
+        // Costs in thousands leave VAC room for steps below one unit.
+        instance in instances(|draw| draw * 1000),
+        steps in steps(),
+    ) {
+        let bounds = upper_bounds(&finite_assignments(&instance));
+        for classes in CONFIGURATIONS {
+            check_vac_undoes_exactly_and_repeats(&instance, classes, &bounds, &steps)?;
+        }
+    }
+}
+
+/// Three Boolean nodes on a cycle that two edges want equal and one
+/// different, with a bias on the first node, in thousands, and a fourth node
+/// joined to the first by a free edge. Every assignment breaks one edge of
+/// the cycle, which EDAC does not see and VAC does.
+fn frustrated_cycle() -> Instance<i64> {
+    let equal = vec![-1000, 0, 0, -1000];
+    let different = vec![0, -1000, -1000, 0];
+    build(
+        &[vec![0, 1000], vec![0, 0], vec![0, 0], vec![0, 0]],
+        &[
+            (0, 1, 2, 2, equal.clone()),
+            (1, 2, 2, 2, equal),
+            (2, 0, 2, 2, different),
+            (3, 0, 2, 2, vec![0; 4]),
+        ],
+    )
+}
+
+#[test]
+fn undo_takes_back_the_bound_that_a_vac_pass_raised_below_the_root() {
+    let instance = frustrated_cycle();
+    // Without reductions, so that the fourth node stays to be decided.
+    let mut state = SearchState::new(&instance, Settings::new(edac(NO_REDUCTIONS, 10_000)), &[]);
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    state.checkpoint().unwrap();
+    state
+        .apply(Decision::Assign {
+            node: NodeId::new(3),
+            option: 0,
+        })
+        .unwrap();
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    let checkpoint = state.checkpoint().unwrap();
+    let before = state.graph().clone();
+    assert_eq!(before.constant(), 0);
+
+    assert_eq!(
+        state.enforce_virtual_arc_consistency(INF, Stop::AtFixpoint),
+        Ok(Outcome::Stable)
+    );
+    // The local polytope's bound is half an edge's cost.
+    assert_eq!(state.graph().constant(), 500);
+
+    state.undo_to(&checkpoint).unwrap();
+    assert!(state.graph() == &before);
+    assert_eq!(state.path().len(), 1);
+}

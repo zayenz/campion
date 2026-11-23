@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-082"
 key = "vac-depth"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -27,11 +27,19 @@ D14's S5b row asks for VACε at the root and to a depth limit. The vac-root task
 
 ## Done when
 
-- [ ] The configuration takes a documented depth limit, and `pbqp.dfs_bab_wdeg_vac` uses it.
-- [ ] A property test shows mark, a VAC pass and undo restore the working state exactly, and repeated runs give identical node counts.
-- [ ] The exact-search oracle checks cover it, certificates check, and manifests run it on the gap, mid-sized and compiler manifests with proven optima agreeing with toulbar2 and the task result comparing it with `pbqp.dfs_bab_wdeg_vac_root` and the default.
+- [x] The configuration takes a documented depth limit, and `pbqp.dfs_bab_wdeg_vac` uses it.
+- [x] A property test shows mark, a VAC pass and undo restore the working state exactly, and repeated runs give identical node counts.
+- [x] The exact-search oracle checks cover it, certificates check, and manifests run it on the gap, mid-sized and compiler manifests with proven optima agreeing with toulbar2 and the task result comparing it with `pbqp.dfs_bab_wdeg_vac_root` and the default.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` and `just crosscheck-toulbar2` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+VACε now also runs at search nodes down to a depth limit as pbqp.dfs_bab_wdeg_vac (K = 1000, depth 2 chosen by a gap+mid pilot); RootVac became Vac { scale, depth } with vac_root unchanged at depth 0; VAC writes only through trailed EPTs, so undo restores it exactly. Same proofs as EDAC and vac_root on gap/mid/compiler, toulbar2 agrees on all 49 proved; gap nodes 172,466 → 143,799, mostly CELAR6-SUB1.
+
+Validation:
+
+- just check exit 0; crosscheck-toulbar2 on the three vac manifests: 49 ok, 5 unproven by both; repeat runs identical; timings measured under load; independent codex verifier PASS after two prose-number corrections.

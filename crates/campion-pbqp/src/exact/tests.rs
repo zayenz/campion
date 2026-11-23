@@ -31,7 +31,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         rm: false,
         consistency: Consistency::AcStar,
         dee: Dee::Off,
-        root_vac: None,
+        vac: None,
         strategy: super::Strategy::Dfs,
     }
 }
@@ -1103,6 +1103,7 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::HBFS_EDAC.id(), Some("pbqp.hbfs_edac"));
     assert_eq!(Config::HBFS_MAX_DEGREE_EDAC.id(), Some("pbqp.hbfs_max_degree_edac"));
     assert_eq!(Config::DFS_BAB_WDEG_VAC_ROOT.id(), Some("pbqp.dfs_bab_wdeg_vac_root"));
+    assert_eq!(Config::DFS_BAB_WDEG_VAC.id(), Some("pbqp.dfs_bab_wdeg_vac"));
     assert_eq!(CONFIGS[34].id(), None);
     for (config, id) in Config::NAMED {
         assert_eq!(Config::from_id(id), Some(config));
@@ -1200,7 +1201,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         settings: Settings::new(search_classes(config)),
         root_dac: root_dac(config.consistency),
         root_checks_every_pair: false,
-        root_vac: None,
+        vac: None,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     };
@@ -1268,4 +1269,4 @@ mod deterministic_hbfs;
 mod discrepancies;
 mod parallel_hbfs;
 mod portfolios;
-mod root_vac;
+mod vac;

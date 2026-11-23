@@ -390,25 +390,35 @@ fn the_dee_setting_reaches_dead_end_elimination_on_any_configuration() {
 }
 
 #[test]
-fn the_vac_setting_reaches_root_vac_at_any_scale() {
+fn the_vac_setting_reaches_vac_at_any_scale_and_depth() {
     let text = "pbqp.dfs_bab_wdeg_edac(vac=root:1000), pbqp.dfs_bab_wdeg_vac_root(vac=root:16), \
-                pbqp.dfs_bab_wdeg_vac_root(vac=off)";
+                pbqp.dfs_bab_wdeg_vac_root(vac=off), pbqp.dfs_bab_wdeg_vac_root(vac=depth:4:16), \
+                pbqp.dfs_bab_wdeg_edac(vac=depth:2:1000), pbqp.dfs_bab_wdeg_vac(vac=root:1000)";
     let portfolio: Portfolio = text.parse().unwrap();
 
     let configs: Vec<Config> = portfolio.workers().iter().map(|worker| worker.config).collect();
-    let scale_16 = Config {
-        root_vac: Some(RootVac {
+    let scale_16 = |depth| Config {
+        vac: Some(Vac {
             scale: NonZeroU32::new(16).unwrap(),
+            depth,
         }),
         ..Config::DFS_BAB_WDEG_EDAC
     };
     assert_eq!(
         configs,
-        [Config::DFS_BAB_WDEG_VAC_ROOT, scale_16, Config::DFS_BAB_WDEG_EDAC]
+        [
+            Config::DFS_BAB_WDEG_VAC_ROOT,
+            scale_16(0),
+            Config::DFS_BAB_WDEG_EDAC,
+            scale_16(4),
+            Config::DFS_BAB_WDEG_VAC,
+            Config::DFS_BAB_WDEG_VAC_ROOT
+        ]
     );
     assert_eq!(
         portfolio.to_string(),
-        "pbqp.dfs_bab_wdeg_vac_root, pbqp.dfs_bab_wdeg_edac(vac=root:16), pbqp.dfs_bab_wdeg_edac"
+        "pbqp.dfs_bab_wdeg_vac_root, pbqp.dfs_bab_wdeg_edac(vac=root:16), pbqp.dfs_bab_wdeg_edac, \
+         pbqp.dfs_bab_wdeg_edac(vac=depth:4:16), pbqp.dfs_bab_wdeg_vac, pbqp.dfs_bab_wdeg_vac_root"
     );
 }
 
@@ -476,6 +486,30 @@ fn invalid_portfolios_are_refused() {
                 index: 0,
                 key: "vac",
                 value: "root:0".to_owned(),
+            },
+        ),
+        (
+            "pbqp.dfs_bab(vac=depth:0:1000)",
+            ParsePortfolioError::InvalidValue {
+                index: 0,
+                key: "vac",
+                value: "depth:0:1000".to_owned(),
+            },
+        ),
+        (
+            "pbqp.dfs_bab(vac=depth:4:0)",
+            ParsePortfolioError::InvalidValue {
+                index: 0,
+                key: "vac",
+                value: "depth:4:0".to_owned(),
+            },
+        ),
+        (
+            "pbqp.dfs_bab(vac=depth:4)",
+            ParsePortfolioError::InvalidValue {
+                index: 0,
+                key: "vac",
+                value: "depth:4".to_owned(),
             },
         ),
         (
@@ -573,16 +607,16 @@ fn workers() -> impl Strategy<Value = Worker> {
     ];
     let branchings = prop_oneof![Just(Branching::Binary), Just(Branching::DWay)];
     let dees = prop_oneof![Just(Dee::Off), Just(Dee::Restricted), Just(Dee::RootSubstitutability)];
-    let root_vacs = prop_oneof![
+    let vacs = prop_oneof![
         Just(None),
-        any::<NonZeroU32>().prop_map(|scale| Some(RootVac { scale })),
+        (any::<NonZeroU32>(), any::<u32>()).prop_map(|(scale, depth)| Some(Vac { scale, depth })),
     ];
     (
         (seeds, strategies, orders, consistencies),
-        (branchings, any::<bool>(), any::<bool>(), dees, root_vacs, 1..=8_usize),
+        (branchings, any::<bool>(), any::<bool>(), dees, vacs, 1..=8_usize),
     )
         .prop_map(
-            |((seed, strategy, order, consistency), (branching, rii, rm, dee, root_vac, count))| Worker {
+            |((seed, strategy, order, consistency), (branching, rii, rm, dee, vac, count))| Worker {
                 config: Config {
                     branching,
                     order,
@@ -591,7 +625,7 @@ fn workers() -> impl Strategy<Value = Worker> {
                     rm,
                     consistency,
                     dee,
-                    root_vac,
+                    vac,
                     strategy,
                 },
                 threads: threads(count),

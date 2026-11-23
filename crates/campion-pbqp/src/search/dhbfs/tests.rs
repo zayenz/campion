@@ -33,7 +33,7 @@ fn setup() -> Setup {
         settings: Settings::new(Classes::SEARCH),
         root_dac: RootDac::Once,
         root_checks_every_pair: false,
-        root_vac: None,
+        vac: None,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     }

@@ -1003,19 +1003,15 @@ fn dead_end_elimination_with_restarts_hbfs_rii_or_rm_is_refused_before_writing()
 }
 
 #[test]
-fn root_vac_is_refused_before_writing() {
-    let (mut opb, mut proof) = (Vec::new(), Vec::new());
+fn vac_is_refused_before_writing() {
+    for config in [Config::DFS_BAB_WDEG_VAC_ROOT, Config::DFS_BAB_WDEG_VAC] {
+        let (mut opb, mut proof) = (Vec::new(), Vec::new());
 
-    let result = solve_exact(
-        &two_nodes(),
-        Config::DFS_BAB_WDEG_VAC_ROOT,
-        &Inputs::default(),
-        &mut opb,
-        &mut proof,
-    );
+        let result = solve_exact(&two_nodes(), config, &Inputs::default(), &mut opb, &mut proof);
 
-    assert!(matches!(result, Err(ProofError::VirtualArcConsistency)), "{result:?}");
-    assert!(opb.is_empty() && proof.is_empty());
+        assert!(matches!(result, Err(ProofError::VirtualArcConsistency)), "{result:?}");
+        assert!(opb.is_empty() && proof.is_empty());
+    }
 }
 
 #[test]

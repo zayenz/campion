@@ -67,16 +67,16 @@
 //! **Scales.** Costs and lower bounds in the result are in the caller's
 //! original scale. Pruning, c₀ and [`Certificate::bound`] use the normalised
 //! scale, which [`Instance::offset`] takes back to the caller's. With
-//! [`Config::root_vac`] the search runs on the instance with every cost
+//! [`Config::vac`] the search runs on the instance with every cost
 //! multiplied by K, and pruning and c₀ use K times the normalised scale;
-//! [`RootVac`] describes how bounds come back.
+//! [`Vac`] describes how bounds come back.
 //!
 //! **Certificates.** Only i64 solves carry one (D2). It is `None` for f64,
 //! when a limit stops the search before the root propagates, and when RII or
 //! RM created an edge during the root's propagation. The certificate is
 //! taken at the root, so reductions below it leave it valid. Only
 //! [`Config::rii`] runs RII during search, and only [`Config::rm`] runs RM.
-//! It covers the live options under the assumptions. After root VAC it
+//! It covers the live options under the assumptions. After VAC it
 //! reparametrises K times the normalised tables and records K as its
 //! [`scale`](Certificate::scale).
 //!
@@ -114,8 +114,9 @@
 //!   or `edac_alt:BUDGET` for the same with the alternating root passes of
 //!   [`RootDac::Alternating`], `branching` is `binary` or `dway`, `rii` and
 //!   `rm` are `on` or `off`, `dee` is `off`, `restricted` or `sns` for
-//!   [`Dee::RootSubstitutability`], `vac` is `off` or `root:K` for
-//!   [`RootVac`] with scale K, and `threads` is the smallest thread
+//!   [`Dee::RootSubstitutability`], `vac` is `off`, `root:K` for [`Vac`]
+//!   with scale K at the root only, or `depth:D:K` for scale K down to
+//!   depth D ≥ 1, and `threads` is the smallest thread
 //!   count, 1 if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
 //! - **Proofs.** Each worker prunes only with bounds read from the
@@ -202,7 +203,7 @@ mod sealed {
     use crate::certificate::Certificate;
     use crate::local_search::GainCost;
     use crate::model::Instance;
-    use crate::propagation::PruningTop;
+    use crate::propagation::{PruningTop, Stop};
     use crate::search::{AtomicCost, Outcome, SearchState};
     use crate::working::{Observer, WorkingGraph};
 
@@ -218,13 +219,18 @@ mod sealed {
         fn to_f64(self) -> f64;
 
         /// Returns `instance` with every finite cost multiplied by `scale`,
-        /// for root VAC (D15), or why it cannot.
+        /// for VAC (D15), or why it cannot.
         fn scaled(instance: &Instance<Self>, scale: NonZeroU32) -> Result<Instance<Self>, SolveError>;
 
-        /// Runs root VAC on the stable `state` with `upper_bound`, in the
-        /// state's scale, and returns how its last propagation ended. Only a
-        /// search on a [`scaled`](Self::scaled) instance calls it.
-        fn enforce_root_vac<Obs: Observer<Self>>(state: &mut SearchState<'_, Self, Obs>, upper_bound: Self) -> Outcome;
+        /// Runs VAC on the stable `state` with `upper_bound`, in the state's
+        /// scale, each propagation after a stage stopping under `stop`, and
+        /// returns how the last propagation ended. Only a search on a
+        /// [`scaled`](Self::scaled) instance calls it.
+        fn enforce_vac<Obs: Observer<Self>>(
+            state: &mut SearchState<'_, Self, Obs>,
+            upper_bound: Self,
+            stop: Stop,
+        ) -> Outcome;
 
         /// Returns the cutoff on an instance scaled by `scale` for a
         /// normalised upper bound U: K·(U − 1) + 1 when U ≥ 1, so that a
@@ -284,10 +290,14 @@ mod sealed {
             })
         }
 
-        fn enforce_root_vac<Obs: Observer<Self>>(state: &mut SearchState<'_, Self, Obs>, upper_bound: Self) -> Outcome {
+        fn enforce_vac<Obs: Observer<Self>>(
+            state: &mut SearchState<'_, Self, Obs>,
+            upper_bound: Self,
+            stop: Stop,
+        ) -> Outcome {
             state
-                .enforce_virtual_arc_consistency(upper_bound)
-                .expect("root VAC runs on a stable root under its own cutoff")
+                .enforce_virtual_arc_consistency(upper_bound, stop)
+                .expect("VAC runs on a stable search node under its own cutoff")
         }
 
         fn scale_cutoff(upper_bound: Self, scale: NonZeroU32) -> Self {
@@ -320,22 +330,23 @@ mod sealed {
         }
 
         fn scaled(_instance: &Instance<Self>, _scale: NonZeroU32) -> Result<Instance<Self>, SolveError> {
-            Err(SolveError::RootVacNeedsIntegerCosts)
+            Err(SolveError::VacNeedsIntegerCosts)
         }
 
-        fn enforce_root_vac<Obs: Observer<Self>>(
+        fn enforce_vac<Obs: Observer<Self>>(
             _state: &mut SearchState<'_, Self, Obs>,
             _upper_bound: Self,
+            _stop: Stop,
         ) -> Outcome {
-            unreachable!("f64 instances are never scaled for root VAC")
+            unreachable!("f64 instances are never scaled for VAC")
         }
 
         fn scale_cutoff(_upper_bound: Self, _scale: NonZeroU32) -> Self {
-            unreachable!("f64 instances are never scaled for root VAC")
+            unreachable!("f64 instances are never scaled for VAC")
         }
 
         fn unscale_bound(_bound: Self, _scale: NonZeroU32) -> Self {
-            unreachable!("f64 instances are never scaled for root VAC")
+            unreachable!("f64 instances are never scaled for VAC")
         }
     }
 }
@@ -558,8 +569,9 @@ pub enum Dee {
     RootSubstitutability,
 }
 
-/// Virtual arc consistency at the root, VACε (Cooper et al. 2010), on an
-/// instance whose costs are multiplied by [`scale`](Self::scale), K.
+/// Virtual arc consistency, VACε (Cooper et al. 2010), at the root and at
+/// search nodes down to [`depth`](Self::depth), on an instance whose costs
+/// are multiplied by [`scale`](Self::scale), K.
 ///
 /// - **The scaled instance.** The solve builds it once per worker, before
 ///   any search, from the original tables times K, and refuses with
@@ -573,6 +585,14 @@ pub enum Dee {
 ///   tries up to 20 power-of-two thresholds from the highest down, then 1.
 ///   At each it stops after 5 consecutive gains each smaller than θ, or
 ///   after 1,000 gains.
+/// - **Depth.** The depth of a search node is the number of decisions on
+///   its path after the assumptions; the root is at depth 0. Each search
+///   node within the depth runs the same stages once its propagation ends
+///   stable, each followed by propagation under the node's own stopping
+///   rule. Its cost moves are trailed EPTs, so backtracking undoes them
+///   exactly. Deeper nodes run the configuration's consistency alone, on
+///   the scaled instance. Depth D matches toulbar2's `vac` option
+///   at D + 1.
 /// - **The caller's scale.** Solution costs are priced on the original
 ///   instance. A scaled bound b becomes ⌈b/K⌉ plus the offset, which is
 ///   sound because every scaled assignment cost is a multiple of K. With an
@@ -580,21 +600,32 @@ pub enum Dee {
 ///   of K·(U − 1) + 1, which loses no cheaper solution. The certificate
 ///   records K; [`Certificate::bound`] is in the instance's normalised
 ///   scale and [`Certificate::check`] reads the original instance.
-/// - **Refusals.** f64 solves refuse root VAC with
-///   [`SolveError::RootVacNeedsIntegerCosts`], HBFS and its parallel forms
-///   with [`SolveError::UnsupportedRootVac`], and proof mode with
+/// - **Refusals.** f64 solves refuse VAC with
+///   [`SolveError::VacNeedsIntegerCosts`], HBFS and its parallel forms
+///   with [`SolveError::UnsupportedVac`], and proof mode with
 ///   [`ProofError::VirtualArcConsistency`](crate::proof::ProofError::VirtualArcConsistency).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RootVac {
+pub struct Vac {
     /// K, the factor that every cost is multiplied by.
     pub scale: NonZeroU32,
+    /// The deepest search node that enforces VAC; 0 enforces it at the root
+    /// only.
+    pub depth: u32,
 }
 
-impl RootVac {
-    /// K = 1000, so ε is a thousandth of a cost unit.
-    pub const DEFAULT: Self = Self {
+impl Vac {
+    /// K = 1000, so ε is a thousandth of a cost unit, at the root only:
+    /// the VAC of `pbqp.dfs_bab_wdeg_vac_root`.
+    pub const ROOT: Self = Self {
         scale: NonZeroU32::new(1000).expect("1000 is not zero"),
+        depth: 0,
     };
+
+    /// K = 1000 down to depth 2, at most 7 search nodes per run under
+    /// binary branching: the VAC of `pbqp.dfs_bab_wdeg_vac`. Depth 2 proved
+    /// as many pairwise instances as depths 4 and 8 in the least time, and
+    /// depth 16 proved one fewer.
+    pub const DEFAULT: Self = Self { depth: 2, ..Self::ROOT };
 }
 
 /// How the search explores the tree of search nodes.
@@ -783,9 +814,9 @@ pub struct Config {
     pub consistency: Consistency,
     /// Whether and how each search node removes dominated options.
     pub dee: Dee,
-    /// Whether the root enforces VACε on a scaled instance, under DFS or
-    /// Luby restarts on i64 only.
-    pub root_vac: Option<RootVac>,
+    /// Whether the root and the search nodes down to a depth enforce VACε
+    /// on a scaled instance, under DFS or Luby restarts on i64 only.
+    pub vac: Option<Vac>,
     /// How the search explores the tree.
     pub strategy: Strategy,
 }
@@ -801,7 +832,7 @@ impl Config {
         rm: false,
         consistency: Consistency::AcStar,
         dee: Dee::Off,
-        root_vac: None,
+        vac: None,
         strategy: Strategy::Dfs,
     };
 
@@ -1016,21 +1047,33 @@ impl Config {
     };
 
     /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with VACε at the root
-    /// on an instance scaled by K = 1000 ([`RootVac::DEFAULT`]):
+    /// on an instance scaled by K = 1000 ([`Vac::ROOT`]):
     /// `pbqp.dfs_bab_wdeg_vac_root`. It is registered at experimental.
     pub const DFS_BAB_WDEG_VAC_ROOT: Self = Self {
-        root_vac: Some(RootVac::DEFAULT),
+        vac: Some(Vac::ROOT),
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with VACε at the root
+    /// and down to depth 2 on an instance scaled by K = 1000
+    /// ([`Vac::DEFAULT`]): `pbqp.dfs_bab_wdeg_vac`. It is registered at
+    /// experimental.
+    pub const DFS_BAB_WDEG_VAC: Self = Self {
+        vac: Some(Vac::DEFAULT),
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
-    /// `pbqp.dfs_bab_wdeg_edac_alt`, `pbqp.dhbfs_wdeg_edac` and
-    /// `pbqp.dfs_bab_wdeg_vac_root`; the others are benchmark ids.
+    /// `pbqp.dfs_bab_wdeg_edac_alt`, `pbqp.dhbfs_wdeg_edac`,
+    /// `pbqp.dfs_bab_wdeg_vac_root` and `pbqp.dfs_bab_wdeg_vac`; the others
+    /// are benchmark ids.
     ///
     /// `pbqp.dfs_bab_wdeg_vac_root` is `pbqp.dfs_bab_wdeg_edac` with
-    /// [`RootVac::DEFAULT`]; its `vac_root` part stands in for `edac`. The
+    /// [`Vac::ROOT`]; its `vac_root` part stands in for `edac`.
+    /// `pbqp.dfs_bab_wdeg_vac` is `pbqp.dfs_bab_wdeg_edac` with
+    /// [`Vac::DEFAULT`]; its `vac` part stands in for `edac`. The
     /// benchmark ids follow
     /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
@@ -1063,7 +1106,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 25] = [
+    pub(crate) const NAMED: [(Self, &'static str); 26] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -1089,6 +1132,7 @@ impl Config {
         (Self::HBFS_EDAC, "pbqp.hbfs_edac"),
         (Self::HBFS_MAX_DEGREE_EDAC, "pbqp.hbfs_max_degree_edac"),
         (Self::DFS_BAB_WDEG_VAC_ROOT, "pbqp.dfs_bab_wdeg_vac_root"),
+        (Self::DFS_BAB_WDEG_VAC, "pbqp.dfs_bab_wdeg_vac"),
     ];
 }
 
@@ -1186,14 +1230,14 @@ pub enum SolveError {
     /// The inputs set a discrepancy limit, which this strategy refuses; see
     /// [`Inputs::discrepancy_limit`].
     UnsupportedDiscrepancyLimit(Strategy),
-    /// Some finite cost times the [`RootVac`] scale, or a sum of such costs,
+    /// Some finite cost times the [`Vac`] scale, or a sum of such costs,
     /// leaves the range of finite costs.
     ScaledCostRange { scale: NonZeroU32 },
-    /// The configuration asks for [`RootVac`] on f64 costs.
-    RootVacNeedsIntegerCosts,
-    /// The configuration asks for [`RootVac`] under this strategy, which
-    /// does not run it.
-    UnsupportedRootVac(Strategy),
+    /// The configuration asks for [`Vac`] on f64 costs.
+    VacNeedsIntegerCosts,
+    /// The configuration asks for [`Vac`] under this strategy, which does
+    /// not run it.
+    UnsupportedVac(Strategy),
 }
 
 impl Display for SolveError {
@@ -1212,9 +1256,9 @@ impl Display for SolveError {
             Self::ScaledCostRange { scale } => {
                 write!(formatter, "the costs times {scale} leave the range of finite costs")
             }
-            Self::RootVacNeedsIntegerCosts => write!(formatter, "root VAC needs i64 costs"),
-            Self::UnsupportedRootVac(strategy) => {
-                write!(formatter, "the strategy {strategy:?} does not run root VAC")
+            Self::VacNeedsIntegerCosts => write!(formatter, "VAC needs i64 costs"),
+            Self::UnsupportedVac(strategy) => {
+                write!(formatter, "the strategy {strategy:?} does not run VAC")
             }
         }
     }
@@ -1391,13 +1435,8 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     observer: &mut O,
     kernel: K,
 ) -> Solved<C> {
-    let root_vac = config.root_vac.map(|root_vac| root_vac.scale);
-    debug_assert_eq!(
-        scaled.is_some(),
-        root_vac.is_some(),
-        "only root VAC scales the instance"
-    );
-    let mut view = IncumbentView::new(instance, incumbent).scaled_by(root_vac);
+    debug_assert_eq!(scaled.is_some(), config.vac.is_some(), "only VAC scales the instance");
+    let mut view = IncumbentView::new(instance, incumbent).scaled_by(config.vac.map(|vac| vac.scale));
     if inputs.warm_start.is_none() {
         seed_upper_bound(instance, config, &inputs.assumptions, worker, &mut view, observer);
     }
@@ -1406,7 +1445,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         settings: Settings::new(search_classes(config)),
         root_dac: root_dac(config.consistency),
         root_checks_every_pair: config.dee == Dee::RootSubstitutability,
-        root_vac,
+        vac: config.vac,
         stop,
         worker,
     };
@@ -1537,20 +1576,20 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
 }
 
 /// Returns the instance that the search of `config` runs on in place of
-/// `instance`, scaled for [`RootVac`], or `None` if it runs on `instance`.
-/// Refuses root VAC under a strategy that does not run it, on f64 and when
+/// `instance`, scaled for [`Vac`], or `None` if it runs on `instance`.
+/// Refuses VAC under a strategy that does not run it, on f64 and when
 /// the scaled costs leave the range.
 pub(crate) fn scaled_instance<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
 ) -> Result<Option<Instance<C>>, SolveError> {
-    let Some(root_vac) = config.root_vac else {
+    let Some(vac) = config.vac else {
         return Ok(None);
     };
     if config.strategy.is_frontier() {
-        return Err(SolveError::UnsupportedRootVac(config.strategy));
+        return Err(SolveError::UnsupportedVac(config.strategy));
     }
-    C::scaled(instance, root_vac.scale).map(Some)
+    C::scaled(instance, vac.scale).map(Some)
 }
 
 /// Returns the propagator classes of a search under `config`.

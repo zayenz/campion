@@ -731,14 +731,19 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
 impl<Obs: Observer<i64>> SearchState<'_, i64, Obs> {
     /// Runs up to [`STAGES`](virtual_arc_consistency::STAGES) stages of
     /// virtual arc consistency on the stable state, each followed by a run
-    /// of the classes to their fixpoint, pruning with `upper_bound` as
+    /// of the classes under `stop`, pruning with `upper_bound` as
     /// [`propagate`](Self::propagate) does. Stops early when a stage moves
     /// no cost or a run does not end stable, and returns how the last run
-    /// ended, [`Outcome::Stable`] if none ran.
+    /// ended, [`Outcome::Stable`] if none ran. Every stage moves costs
+    /// through the kernel, so [`undo_to`](Self::undo_to) undoes it.
     ///
     /// Refuses unless the state is stable, and an upper bound above the
     /// cutoff, leaving the state unchanged.
-    pub(crate) fn enforce_virtual_arc_consistency(&mut self, upper_bound: i64) -> Result<Outcome, StateError<i64>> {
+    pub(crate) fn enforce_virtual_arc_consistency(
+        &mut self,
+        upper_bound: i64,
+        stop: Stop,
+    ) -> Result<Outcome, StateError<i64>> {
         match self.status {
             Status::Stable => {}
             Status::Failed => return Err(StateError::Failed),
@@ -753,7 +758,7 @@ impl<Obs: Observer<i64>> SearchState<'_, i64, Obs> {
             if !virtual_arc_consistency::enforce(&mut self.graph, top) {
                 break;
             }
-            let outcome = self.run(upper_bound, Stop::AtFixpoint);
+            let outcome = self.run(upper_bound, stop);
             if outcome != Outcome::Stable {
                 return Ok(outcome);
             }

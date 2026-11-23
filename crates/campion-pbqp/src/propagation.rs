@@ -35,8 +35,8 @@
 //! Virtual arc consistency, in [`virtual_arc_consistency`], is not a class.
 //! It needs floor division and integer thresholds, which the [`Cost`] trait
 //! that the classes are generic over does not give, so search runs its
-//! stages on i64 at the engine's fixpoint and the engine then takes in its
-//! moves from the change feed like any caller's writes.
+//! stages on i64 once the engine stops stable, and the engine then takes in
+//! its moves from the change feed like any caller's writes.
 //!
 //! Like Gecode's propagators, these only remove options or move costs by
 //! EPTs, so the order they run in can change the result but not its

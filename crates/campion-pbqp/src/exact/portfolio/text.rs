@@ -11,7 +11,7 @@ use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::str::FromStr;
 
 use super::{Portfolio, PortfolioError, Worker};
-use crate::exact::{Branching, Config, Consistency, Dee, Order, RootDac, RootVac, Strategy};
+use crate::exact::{Branching, Config, Consistency, Dee, Order, RootDac, Strategy, Vac};
 use crate::heuristic::{self, Selection};
 
 /// Why a text is not a [`Portfolio`]. A worker's `index` is its position in
@@ -220,9 +220,11 @@ impl Setting {
                 Dee::RootSubstitutability => "sns",
             }
             .to_owned(),
-            Self::Vac => config
-                .root_vac
-                .map_or("off".to_owned(), |root_vac| format!("root:{}", root_vac.scale)),
+            Self::Vac => match config.vac {
+                None => "off".to_owned(),
+                Some(Vac { scale, depth: 0 }) => format!("root:{scale}"),
+                Some(Vac { scale, depth }) => format!("depth:{depth}:{scale}"),
+            },
         }
     }
 
@@ -312,11 +314,20 @@ impl Setting {
                 ..config
             },
             Self::Vac => Config {
-                root_vac: match value.split_once(':') {
+                vac: match value.split_once(':') {
                     None if value == "off" => None,
-                    Some(("root", scale)) => Some(RootVac {
+                    Some(("root", scale)) => Some(Vac {
                         scale: scale.parse::<NonZeroU32>().ok()?,
+                        depth: 0,
                     }),
+                    Some(("depth", depth_and_scale)) => {
+                        let (depth, scale) = depth_and_scale.split_once(':')?;
+                        Some(Vac {
+                            scale: scale.parse::<NonZeroU32>().ok()?,
+                            // Depth 0 is written `root:K`, so each setting has one text.
+                            depth: depth.parse::<NonZeroU32>().ok()?.get(),
+                        })
+                    }
                     _ => return None,
                 },
                 ..config

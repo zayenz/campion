@@ -569,11 +569,11 @@ just pbqp-study run target/release/campion-bench target/pbqp-dee pbqp.dfs_bab_wd
 just crosscheck-toulbar2 benchmarks/pbqp-gap-dee.toml benchmarks/pbqp-mid-dee.toml benchmarks/pbqp-compiler-dee.toml
 ```
 
-## Virtual arc consistency at the root
+## Virtual arc consistency
 
 `exact::Config::DFS_BAB_WDEG_VAC_ROOT`, with the id `pbqp.dfs_bab_wdeg_vac_root`
 in run records, is `pbqp.dfs_bab_wdeg_edac` with VACε at the root
-(`exact::RootVac`; Cooper, de Givry, Sanchez, Schiex, Zytnicki & Werner 2010).
+(`exact::Vac::ROOT`; Cooper, de Givry, Sanchez, Schiex, Zytnicki & Werner 2010).
 After the root reaches its EDAC fixpoint, VAC looks at the hard instance Bool_θ
 that forbids every cost of at least θ. If arc consistency wipes out a node
 there, it traces the wipe-out back to the costs that caused it and moves a
@@ -593,13 +593,13 @@ assignment of the scaled instance costs a multiple of K. The certificate
 records K, and `Certificate::check` reads the original instance. EDAC is
 unchanged by the scale, so the root bound is never below that of
 `pbqp.dfs_bab_wdeg_edac`. The text form reaches the setting on any depth-first
-configuration as `vac=off` or `vac=root:K`, for example
-`pbqp.dfs_bab_wdeg_edac(vac=root:16)`.
+configuration as `vac=off`, `vac=root:K`, or `vac=depth:D:K` for the depth
+limit below, for example `pbqp.dfs_bab_wdeg_edac(vac=root:16)`.
 
-The solve refuses root VAC with `SolveError::ScaledCostRange` when a scaled
-cost, or a sum of them, leaves the range the instance builder accepts, with
-`SolveError::RootVacNeedsIntegerCosts` on `f64` costs, and with
-`SolveError::UnsupportedRootVac` under HBFS and its parallel forms. Proof mode
+The solve refuses VAC with `SolveError::ScaledCostRange` when a scaled cost,
+or a sum of them, leaves the range the instance builder accepts, with
+`SolveError::VacNeedsIntegerCosts` on `f64` costs, and with
+`SolveError::UnsupportedVac` under HBFS and its parallel forms. Proof mode
 refuses it with `ProofError::VirtualArcConsistency`, since the proof log has
 no step for a move of fractional costs. Restarts keep it.
 
@@ -624,4 +624,45 @@ just bench benchmarks/pbqp-mid-vac-root.toml > target/pbqp-mid-vac-root.jsonl
 just bench benchmarks/pbqp-compiler-vac-root.toml > target/pbqp-compiler-vac-root.jsonl
 just crosscheck-toulbar2 benchmarks/pbqp-gap-vac-root.toml benchmarks/pbqp-mid-vac-root.toml benchmarks/pbqp-compiler-vac-root.toml
 just toulbar2-reference benchmarks/pbqp-gap-vac-root.toml --configuration vac
+```
+
+### To a depth limit
+
+`exact::Config::DFS_BAB_WDEG_VAC`, with the id `pbqp.dfs_bab_wdeg_vac`, also
+runs VAC at the search nodes down to a depth limit (`exact::Vac::DEFAULT`,
+depth 2 with K = 1000). The depth of a search node is the number of
+decisions on its path after the assumptions, so the root is at depth 0 and
+depth 0 is `pbqp.dfs_bab_wdeg_vac_root`. Under binary branching each
+assignment and each removal counts, so depth 2 runs VAC at no more than 7
+search nodes per run. A search node within the limit, once EDAC leaves it
+stable, runs the same stages as the root. VAC moves costs only through the
+kernel's trailed operations, so backtracking undoes them exactly, and the
+search prunes when ⌈c₀/K⌉ reaches the incumbent, as at the root. Search nodes
+below the limit run EDAC alone on the scaled instance. toulbar2's `vac`
+option counts from 1, so depth D matches toulbar2's `vac` at D + 1. The text
+form writes the limit as `vac=depth:D:K` with D at least 1, for example
+`pbqp.dfs_bab_wdeg_edac(vac=depth:4:1000)`.
+
+Measured on 23 November 2026 at the uncommitted change on df14ca9, on the M1
+Max with the one-minute load between 10 and 160, so the times were measured
+under load. Depths 2, 4 and 8 prove all 24 gap and mid-sized instances and
+depth 16 one fewer; depth 2 has the lowest PAR2 score, about 14% below depth 4,
+so it is the default. Deeper limits shrink some trees but cost more per
+node. At depth 2 it proves the same 8 gap, 16 mid-sized and 25 compiler
+instances as `pbqp.dfs_bab_wdeg_edac` and `pbqp.dfs_bab_wdeg_vac_root`, with
+the same results and toulbar2 agreeing, and the same root bounds as
+`pbqp.dfs_bab_wdeg_vac_root`. It cuts the gap set's nodes from 172,466
+under root VAC to 143,799, almost all on CELAR6-SUB1, where root VAC changed
+nothing, and shrinks the grid and example trees further (grid-9x9-1 183 to
+95 nodes, example 110 to 71). Some register allocation instances grow, and
+the times of all three configurations are equal within the load noise.
+`.zdev/pbqp/background/propagation-and-bounds.md` §6 has the figures.
+
+Its manifests list the same instances again:
+
+```sh
+just bench benchmarks/pbqp-gap-vac.toml > target/pbqp-gap-vac.jsonl
+just bench benchmarks/pbqp-mid-vac.toml > target/pbqp-mid-vac.jsonl
+just bench benchmarks/pbqp-compiler-vac.toml > target/pbqp-compiler-vac.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-vac.toml benchmarks/pbqp-mid-vac.toml benchmarks/pbqp-compiler-vac.toml
 ```

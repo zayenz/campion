@@ -91,7 +91,7 @@ impl Certificate {
     }
 
     /// Returns K, the factor of the normalised tables that the certificate
-    /// reparametrises: 1, or the [`RootVac`](crate::exact::RootVac) scale.
+    /// reparametrises: 1, or the [`Vac`](crate::exact::Vac) scale.
     pub fn scale(&self) -> NonZeroU32 {
         self.scale
     }

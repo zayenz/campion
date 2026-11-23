@@ -52,9 +52,9 @@ impl From<exact::SolveError> for ffi::SolveError {
                 unreachable!("the C++ bridge sets no discrepancy limit")
             }
             exact::SolveError::ScaledCostRange { .. }
-            | exact::SolveError::RootVacNeedsIntegerCosts
-            | exact::SolveError::UnsupportedRootVac(_) => {
-                unreachable!("the C++ bridge offers no configuration with root VAC")
+            | exact::SolveError::VacNeedsIntegerCosts
+            | exact::SolveError::UnsupportedVac(_) => {
+                unreachable!("the C++ bridge offers no configuration with VAC")
             }
         }
     }
@@ -70,7 +70,7 @@ impl From<ProofError> for ffi::SolveError {
                 unreachable!("the C++ bridge offers no configuration with dead-end elimination")
             }
             ProofError::VirtualArcConsistency => {
-                unreachable!("the C++ bridge offers no configuration with root VAC")
+                unreachable!("the C++ bridge offers no configuration with VAC")
             }
             ProofError::Solve(error) => error.into(),
             ProofError::Io(_) => Self::Io,

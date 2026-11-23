@@ -62,7 +62,7 @@ use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
 use super::{Checkpoint, Control, Decision, Outcome, SearchState, Settings};
 use crate::certificate::Certificate;
-use crate::exact::{Branching, ExactCost, RootDac, Solved};
+use crate::exact::{Branching, ExactCost, RootDac, Solved, Vac};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{DacOrder, Stop};
 use crate::working::{GraphEdge, Observer, WorkerId};
@@ -80,9 +80,10 @@ pub(crate) struct Setup {
     /// ([`Dee::RootSubstitutability`](crate::exact::Dee::RootSubstitutability)),
     /// which `settings` must run.
     pub(crate) root_checks_every_pair: bool,
-    /// The scale K of the instance, if the root, once stable, enforces VACε
-    /// ([`RootVac`](crate::exact::RootVac)). The certificate records it.
-    pub(crate) root_vac: Option<NonZeroU32>,
+    /// VACε, if the root and the search nodes down to its depth, once
+    /// stable, enforce it on an instance scaled by its K
+    /// ([`Vac`](crate::exact::Vac)). The certificate records K.
+    pub(crate) vac: Option<Vac>,
     /// When propagation at a search node below the root stops. The root
     /// always propagates to its fixpoint.
     pub(crate) stop: Stop,
@@ -544,8 +545,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 .propagate(upper_bound, Stop::AtFixpoint)
                 .expect("the root's cutoff is `upper_bound`");
         }
-        if outcome == Outcome::Stable && self.setup.root_vac.is_some() {
-            outcome = C::enforce_root_vac(&mut self.state, upper_bound);
+        if outcome == Outcome::Stable && self.setup.vac.is_some() {
+            outcome = C::enforce_vac(&mut self.state, upper_bound, Stop::AtFixpoint);
         }
         let outcome = match outcome {
             Outcome::Stable => RootOutcome::Stable,
@@ -553,8 +554,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
         };
         self.observer.observe_root(outcome);
-        let certificate =
-            C::root_certificate(self.state.graph()).map(|certificate| certificate.scaled_by(self.setup.root_vac));
+        let scale = self.setup.vac.map(|vac| vac.scale);
+        let certificate = C::root_certificate(self.state.graph()).map(|certificate| certificate.scaled_by(scale));
         if outcome == RootOutcome::Stable {
             // The certificate holds the root baseline, and search never
             // undoes past the root, so its history goes before the root
@@ -918,13 +919,28 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Counts a search node and propagates it under `stop`, pruning with the
-    /// incumbent's bound adopted just before.
+    /// incumbent's bound adopted just before, then enforces VAC if the node
+    /// ends stable within the setup's VAC depth.
     fn propagate(&mut self, stop: Stop) -> Outcome {
         self.count_node();
         self.view.refresh();
-        self.state
-            .propagate(self.view.upper_bound(), stop)
-            .expect("the incumbent's bound never rises above the cutoff")
+        let upper_bound = self.view.upper_bound();
+        let outcome = self
+            .state
+            .propagate(upper_bound, stop)
+            .expect("the incumbent's bound never rises above the cutoff");
+        if outcome == Outcome::Stable && self.is_within_vac_depth() {
+            return C::enforce_vac(&mut self.state, upper_bound, stop);
+        }
+        outcome
+    }
+
+    /// Whether the search node in the state lies within the setup's VAC
+    /// depth, counted in decisions after the assumptions.
+    fn is_within_vac_depth(&self) -> bool {
+        self.setup
+            .vac
+            .is_some_and(|vac| u32::try_from(self.state.path().len()).is_ok_and(|depth| depth <= vac.depth))
     }
 
     /// Branches on the node that the ordering picks in the stable state, or

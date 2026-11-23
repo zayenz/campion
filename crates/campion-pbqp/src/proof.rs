@@ -490,8 +490,8 @@ pub enum ProofError {
     /// cover: with restarts, under HBFS, or with RII or RM. Nothing was
     /// written.
     DeadEndElimination,
-    /// The configuration enforces VAC at the root
-    /// ([`Config::root_vac`]), whose moves no proof logs yet. Nothing was
+    /// The configuration enforces VAC at the root or down to a depth
+    /// ([`Config::vac`]), whose moves no proof logs yet. Nothing was
     /// written.
     VirtualArcConsistency,
     /// [`exact::solve`] refused the inputs. Nothing was written.
@@ -605,7 +605,7 @@ fn solve_with_proof(
     if is_dee && (config.strategy != exact::Strategy::Dfs || config.rii || config.rm) {
         return Err(ProofError::DeadEndElimination);
     }
-    if config.root_vac.is_some() {
+    if config.vac.is_some() {
         return Err(ProofError::VirtualArcConsistency);
     }
     exact::validate(instance, inputs, [config.strategy]).map_err(ProofError::Solve)?;

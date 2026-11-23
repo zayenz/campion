@@ -348,7 +348,7 @@ on that basis.
   & Tack 2009, §4), but deterministic mode must make UB updates and queue order
   reproducible, or replay will yield different bounds. *(Inference.)*
 
-## 6. VACε at the root, measured (pbqp-081)
+## 6. VACε at the root and to a depth limit, measured (pbqp-081, pbqp-082)
 
 **Provenance.** Measured on 23 November 2026 on the M1 Max at snapshot
 commit `5d2e377` over campion `e92656a`, holding the uncommitted pbqp-081
@@ -444,3 +444,106 @@ just toulbar2-reference benchmarks/pbqp-gap-vac-root.toml --configuration defaul
 
 The `pbqp.dfs_bab_wdeg_edac` side uses copies of the same manifests with that
 solver.
+
+**To a depth limit (pbqp-082).** `pbqp.dfs_bab_wdeg_vac` runs the root's VAC
+stages again at every search node within depth D, counted as decisions after
+the assumptions (root 0, so toulbar2's `vac` = D + 1), once EDAC leaves the
+node stable; deeper nodes run EDAC alone on the scaled instance. VAC already
+moved costs only through trailed kernel EPTs, so no trail work was needed.
+K stays 1000 and the stage cap 32.
+
+*Provenance.* Measured on 23 November 2026 on the M1 Max, one run at a time
+in a fresh process with the manifests' 60-second limit (wall-clock for
+campion, CPU time for toulbar2, pytoulbar2 1.4.0.1), at detached snapshot
+commits over campion `df14ca9` holding the uncommitted pbqp-082 change:
+`9e61976` (D = 8) for the depth pilot and `81a3c59` (D = 2) for everything
+else; the two differ only in `Vac::DEFAULT` and its documentation, and the
+pilot sets D explicitly. The one-minute load was 160 → 17 during the pilot,
+51 → 18 (46 after `compiler-vac-root`) during the comparison, 17.6 → 9.9
+during the cross-check and 13–14 during the repeat runs, so **every time below
+was measured under load**; root bounds, proofs and node counts of proved runs
+do not depend on load. Raw run records, loads and the cross-check output are
+in `target/pbqp-082/runs/` of the task checkout.
+
+*Choosing D.* One-worker portfolios
+`pbqp.dfs_bab_wdeg_edac(vac=depth:D:1000)` on the gap and mid manifests:
+
+| D | Proved (gap + mid) | PAR2 gap | PAR2 mid | PAR2 over 24 | Nodes gap | Nodes mid |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 24 | 2.22 | 0.33 | 0.96 | 143,799 | 185,093 |
+| 4 | 24 | 2.68 | 0.33 | 1.11 | 168,327 | 175,215 |
+| 8 | 24 | 3.77 | 0.35 | 1.49 | 156,614 | 153,194 |
+| 16 | 23 | 15.48 | 1.21 | 5.97 | 113,051* | 158,865 |
+
+\* D = 16 does not prove CELAR6-SUB1 within 60 s. CELAR6-SUB1 decides the
+gap column: deeper VAC cuts its nodes only modestly (142,751 at D = 2,
+155,668 at D = 8) while each node costs more (8.6 k nodes/s at D = 2 against
+5.8 k at D = 8, the D = 2 run at the higher load). Deeper limits shrink the
+mid set's tree (regalloc-30-2 136,008 → 108,806 from D = 2 to 8) but not its
+time. By proved count, then PAR2 with ties to the smaller D, **D = 2** wins,
+its PAR2 about 14% below D = 4's, and `Vac::DEFAULT` uses it.
+
+*Root bounds.* Identical for `pbqp.dfs_bab_wdeg_vac` and
+`pbqp.dfs_bab_wdeg_vac_root` on all 54 instances, as they must be, and equal
+to the root table above.
+
+*Search.* `pbqp.dfs_bab_wdeg_edac`, `pbqp.dfs_bab_wdeg_vac_root` and
+`pbqp.dfs_bab_wdeg_vac`, run back to back per set, prove the same 8 gap,
+16 mid-sized and 25 compiler instances with the same optima. On those:
+
+| Set | Nodes EDAC | Nodes VAC root | Nodes VAC D=2 | s EDAC | s VAC root | s VAC D=2 | PAR2 EDAC | PAR2 VAC root | PAR2 VAC D=2 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| gap | 173,107 | 172,466 | 143,799 | 17.52 | 17.70 | 17.48 | 2.19 | 2.21 | 2.18 |
+| mid | 183,965 | 182,706 | 185,093 | 5.23 | 5.12 | 5.31 | 0.33 | 0.32 | 0.33 |
+| compiler | 25 | 25 | 25 | 2.19 | 2.03 | 1.91 | 20.07 | 20.07 | 20.06 |
+
+The EDAC and VAC-root node counts equal those of pbqp-081 at its snapshot,
+and a second run of the gap and mid VAC manifests gave identical node counts
+and costs. Instance by instance (nodes EDAC / VAC root / VAC D=2):
+
+- where the root rises: example 915 / 110 / 71, grid-9x9-1 1,053 / 183 / 95,
+  grid-9x9-2 533 / 342 / 183, grid-8x8-1 153 / 60 / 66, grid-8x8-2
+  131 / 57 / 57, cap131 580 / 548 / 548, uniform-32-1 26 / 23 / 22,
+  uniform-40-1 67 / 56 / 53, uniform-40-2 78 / 68 / 55, isel-48-2
+  23 / 20 / 21, isel-64-1 3 / 2 / 2, isel-64-2 12 / 9 / 9;
+- CELAR7-SUB0 320 / 516 / 323 nodes and 0.03 / 0.38 / 0.87 s: VAC below the
+  root takes the tree back to EDAC's size, but its at most six passes below
+  the root add about 0.5 s;
+- where the root does not rise, VAC below it still changes the
+  reparametrisation: CELAR6-SUB1 171,171 / 171,171 / 142,751 (−17%),
+  CELAR6-SUB0 116 / 116 / 101, regalloc-30-2 137,217 / 137,217 / 136,008,
+  but regalloc-20-1 2,366 / 2,366 / 3,065, regalloc-20-2 167 / 167 / 291 and
+  regalloc-30-1 42,134 / 42,134 / 45,164 grow.
+
+On the five unproven compiler instances (ecjpake_zkp_write,
+mpi_miller_rabin, convertToWithoutRowidTable,
+sqlite3GenerateConstraintChecks, BZ2_compressBlock) all three end at the root
+bound with the same incumbent; only their node counts differ.
+
+*Cross-check.* `just crosscheck-toulbar2` on the three `-vac` manifests
+agrees on all 49 proved instances. The five compiler instances above are
+UNPROVEN for both solvers, as in pbqp-081, which is why the recipe exits
+non-zero.
+
+*Conclusion.* VAC to depth 2 keeps the root bound of root VAC, proves the same
+instances, and cuts the gap set's nodes by 17%, all on CELAR6-SUB1, where
+root VAC changed nothing. Within the load noise its times match the default
+and root VAC on every set, and deeper limits cost more per node than they
+save. It stays experimental. The per-node cost of a VAC pass, a full Bool_θ
+pass per threshold without residues, is what limits the depth; reusing the
+pass buffers or residual supports, then VAC-integrality branching, are the
+next steps.
+
+Reproducing, from a snapshot checkout with the toulbar2 group installed:
+
+```sh
+just bench benchmarks/pbqp-gap-vac.toml > target/pbqp-gap-vac.jsonl
+just bench benchmarks/pbqp-mid-vac.toml > target/pbqp-mid-vac.jsonl
+just bench benchmarks/pbqp-compiler-vac.toml > target/pbqp-compiler-vac.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-vac.toml benchmarks/pbqp-mid-vac.toml benchmarks/pbqp-compiler-vac.toml
+```
+
+The `pbqp.dfs_bab_wdeg_edac` side uses copies of the same manifests with that
+solver, and the pilot copies with `solver = "pbqp.portfolio"` and
+`options = { threads = 1, workers = "pbqp.dfs_bab_wdeg_edac(vac=depth:D:1000)" }`
+on each instance.

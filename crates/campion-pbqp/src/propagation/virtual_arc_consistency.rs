@@ -60,10 +60,10 @@ const THRESHOLDS: usize = 20;
 const CYCLES: u32 = 5;
 /// The most gains at one threshold.
 const ITERATIONS_PER_THRESHOLD: u32 = 1000;
-/// The most stages that exact search runs at the root, each followed by the
-/// other classes' fixpoint. Each stage stops each threshold early, so the
-/// root needs several; the gap and mid-sized sets need at most 11, and the
-/// cap bounds the rest.
+/// The most stages that exact search runs at a search node, each followed
+/// by the other classes' propagation. Each stage stops each threshold
+/// early, so the root needs several; the gap and mid-sized sets need at most
+/// 11 there, and the cap bounds the rest.
 pub(crate) const STAGES: u32 = 32;
 
 /// What removed an option from Bool_θ(P).

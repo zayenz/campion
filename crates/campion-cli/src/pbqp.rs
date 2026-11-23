@@ -51,8 +51,9 @@ pub(crate) struct SolveArgs {
     /// the reverse DAC order, the `-rii` ones also run RII during search,
     /// `dfs-bab-wdeg-edac-dee` adds restricted dead-end elimination and
     /// `dfs-bab-wdeg-edac-dee-sns` soft neighbourhood substitutability at
-    /// the root, `dfs-bab-wdeg-vac-root` VACε at the root on costs scaled by
-    /// 1000, which writes no proof,
+    /// the root, `dfs-bab-wdeg-vac-root` VACε at the root and
+    /// `dfs-bab-wdeg-vac` VACε at the root and down to depth 2, both on costs
+    /// scaled by 1000 and writing no proof,
     /// `hbfs-wdeg-edac` searches hybrid best-first and
     /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule, and brute force
     /// prove optimality, and the RN heuristics find a solution fast without
@@ -110,6 +111,7 @@ enum PbqpAlgorithm {
     DfsBabWdegEdacDee,
     DfsBabWdegEdacDeeSns,
     DfsBabWdegVacRoot,
+    DfsBabWdegVac,
 }
 
 fn solve_pbqp(args: &SolveArgs) -> ExitCode {
@@ -129,8 +131,9 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT,
             PbqpAlgorithm::DfsBabWdegEdacDee => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE,
             PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS,
-            // The solve refuses it with its typed error.
+            // The solve refuses these with its typed error.
             PbqpAlgorithm::DfsBabWdegVacRoot => Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT,
+            PbqpAlgorithm::DfsBabWdegVac => Exact::<i64>::DFS_BAB_WDEG_VAC,
             _ => Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -167,6 +170,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         PbqpAlgorithm::DfsBabWdegVacRoot => {
             solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT, instance, limits, json)
         }
+        PbqpAlgorithm::DfsBabWdegVac => solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_VAC, instance, limits, json),
     }
 }
 
