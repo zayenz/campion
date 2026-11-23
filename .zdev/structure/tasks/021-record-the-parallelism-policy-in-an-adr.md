@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-021"
 key = "parallelism-adr"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "low"
@@ -25,9 +25,18 @@ Two areas made their own rules and no ADR covers the subject. "Parallelism" in `
 
 ## Done when
 
-- [ ] The ADR records the rules both briefs share, and lists each point where they differ as an open point with both positions.
-- [ ] `docs/adr/README.md` lists it.
+- [x] The ADR records the rules both briefs share, and lists each point where they differ as an open point with both positions.
+- [x] `docs/adr/README.md` lists it.
 
 ## Validation
 
 - Run `git diff --check`.
+
+## Result
+
+Added ADR 0015 recording the parallelism rules the clustering and PBQP briefs share, PBQP-only rules, and the points where they differ as open points; listed it in docs/adr/README.md.
+
+Validation:
+
+- git diff --check passed
+- Independent verification passed against snapshot W0a065b30f23db919
