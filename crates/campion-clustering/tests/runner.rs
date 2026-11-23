@@ -1,17 +1,19 @@
 //! The adapters through `campion-runner`, on `two-pairs.points` and its vector-file
 //! copies: two pairs of points, one around (0, 0.5) and one around (10, 10.5), whose best
-//! clustering into two has SSE 1; and the k-medoids, k-center and DBSCAN adapters on
-//! `repeated-edge.pmed` and `two-pairs.points`.
+//! clustering into two has SSE 1; the k-medoids, k-center and DBSCAN adapters on
+//! `repeated-edge.pmed` and `two-pairs.points`; and the linkage adapter on
+//! `two-pairs.points`.
 
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::{self, Initialisation};
+use campion_clustering::linkage::{Merge, Method};
 use campion_clustering::lloyd;
 use campion_clustering::runner::{
     BruteForce, Dbscan, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d,
-    KMeansCertificate, Lloyd, TooFewRows,
+    KMeansCertificate, Linkage, Lloyd, TooFewRows,
 };
 use campion_clustering::{dbscan, fasterpam, gonzalez, kcenter};
 use campion_core::{Limits, Status};
@@ -456,5 +458,77 @@ fn dbscan_refuses_an_invalid_eps_or_min_points() {
             let error = run(&adapter, &instance, Limits::default()).unwrap_err();
             assert!(matches!(error, RunError::Solve { .. }), "{error}");
         }
+    }
+}
+
+#[test]
+fn linkage_records_its_dendrogram_and_cut_on_a_points_file() {
+    let adapter = Linkage {
+        method: Method::Ward,
+        clusters: NonZeroUsize::new(2),
+    };
+
+    let record = run(&adapter, &two_pairs(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "clustering.linkage");
+    assert_eq!(record.solver.configuration["method"], "ward");
+    assert_eq!(record.solver.configuration["clusters"], "2");
+    assert_eq!(record.solver.seed, None);
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.costs.cost_type, "f64");
+    let solution = record.solution.unwrap();
+    let merges = &solution.certificate.dendrogram.merges;
+    // Each pair is 1 apart. The pairs' means are 200 apart squared, so 2·ΔSSE is
+    // 2 · (2·2/4) · 200 = 400, and Ward joins the pairs at 20.
+    assert_eq!(merges[..2], [merge(0, 1, 1.0, 2), merge(2, 3, 1.0, 2)]);
+    assert_eq!((merges[2].first, merges[2].second, merges[2].size), (4, 5, 4));
+    assert!((merges[2].height - 20.0).abs() < 1e-12);
+    let CostValue::Float(cost) = solution.cost else {
+        panic!("the cost is not a float");
+    };
+    assert!((cost - 22.0).abs() < 1e-12);
+    assert_eq!(solution.certificate.labels, Some(vec![0, 0, 1, 1]));
+}
+
+#[test]
+fn single_linkage_without_a_cut_is_optimal() {
+    let adapter = Linkage {
+        method: Method::Single,
+        clusters: None,
+    };
+
+    let record = run(&adapter, &two_pairs(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["clusters"], "none");
+    assert_eq!(record.status, Status::Optimal);
+    let certificate = record.solution.unwrap().certificate;
+    // The nearest points of the two pairs, (0, 1) and (10, 10), are sqrt(181) apart.
+    assert_eq!(certificate.dendrogram.merges[2].height, 181.0_f64.sqrt());
+    assert_eq!(certificate.labels, None);
+}
+
+#[test]
+fn linkage_refuses_a_pmed_file_and_more_clusters_than_points() {
+    let adapter = Linkage {
+        method: Method::Single,
+        clusters: None,
+    };
+    let error = run(&adapter, &repeated_edge(), Limits::default()).unwrap_err();
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+
+    let adapter = Linkage {
+        method: Method::Complete,
+        clusters: NonZeroUsize::new(5),
+    };
+    let error = run(&adapter, &two_pairs(), Limits::default()).unwrap_err();
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+}
+
+fn merge(first: usize, second: usize, height: f64, size: usize) -> Merge<f64> {
+    Merge {
+        first,
+        second,
+        height,
+        size,
     }
 }

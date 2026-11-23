@@ -31,6 +31,24 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! An `f64` matrix also records whether its entries are known to be squared Euclidean
+//! distances between points, which Ward linkage needs. A matrix built from points with
+//! [`Distance::SquaredEuclidean`] is; any other matrix is not, unless the caller declares
+//! it so:
+//!
+//! ```
+//! use campion_clustering::{Dissimilarity, Distance, Points};
+//!
+//! let points = Points::new(vec![0.0, 2.0], 2, 1)?;
+//! let squared = Dissimilarity::from_points(points.view(), Distance::SquaredEuclidean)?;
+//! assert!(squared.is_squared_euclidean());
+//!
+//! let caller = Dissimilarity::from_square(&[0.0, 4.0, 4.0, 0.0], 2)?;
+//! assert!(!caller.is_squared_euclidean());
+//! assert!(caller.declare_squared_euclidean().is_squared_euclidean());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! With the `parallel` feature, building from points runs on rayon's current thread pool,
 //! a row of the triangle at a time. Each entry depends on its pair of points only, so the
 //! result is bit for bit that of the serial build.
@@ -52,6 +70,7 @@ pub struct Dissimilarity<C> {
     /// so on, n(n − 1)/2 in all.
     upper_triangle: Vec<C>,
     is_metric: bool,
+    is_squared_euclidean: bool,
 }
 
 /// The distance between points that a matrix built from them holds.
@@ -108,15 +127,22 @@ impl<C: Cost> Dissimilarity<C> {
     }
 
     /// Takes the entries above the diagonal, row by row, which must be n(n − 1)/2 valid
-    /// dissimilarities for n = `objects` of at least one. The matrix is not declared
-    /// metric.
+    /// dissimilarities for n = `objects` of at least one. The matrix is declared neither
+    /// metric nor squared Euclidean.
     pub(crate) fn from_upper_triangle(objects: usize, upper_triangle: Vec<C>) -> Self {
         debug_assert!(objects > 0 && upper_triangle.len() == objects * (objects - 1) / 2);
         Self {
             objects,
             upper_triangle,
             is_metric: false,
+            is_squared_euclidean: false,
         }
+    }
+
+    /// Returns the entries above the diagonal, row by row, n(n − 1)/2 in all. The entry
+    /// of two different objects is at their [`triangle_position`].
+    pub(crate) fn upper_triangle(&self) -> &[C] {
+        &self.upper_triangle
     }
 
     /// Returns the number of objects, n, which is at least one.
@@ -136,11 +162,10 @@ impl<C: Cost> Dissimilarity<C> {
             "objects {first} and {second} are not both below {}",
             self.objects
         );
-        let (row, column) = (first.min(second), first.max(second));
-        if row == column {
+        if first == second {
             return C::ZERO;
         }
-        self.upper_triangle[row_start(row, self.objects) + column - row - 1]
+        self.upper_triangle[triangle_position(first, second, self.objects)]
     }
 
     /// Returns whether the matrix is known to satisfy the triangle inequality, as the
@@ -162,7 +187,7 @@ impl<C: Cost> Dissimilarity<C> {
 
 impl Dissimilarity<f64> {
     /// Builds the matrix of `distance` between `points`, which is metric for
-    /// [`Distance::Euclidean`] only.
+    /// [`Distance::Euclidean`] and squared Euclidean for [`Distance::SquaredEuclidean`].
     ///
     /// Each entry sums the squared differences of the two points' coordinates in `f64`,
     /// axis by axis, and the Euclidean distance takes the square root of the sum.
@@ -179,8 +204,24 @@ impl Dissimilarity<f64> {
         let matrix = Self::build_from_points(points, distance, |value| value.is_finite().then_some(value))?;
         Ok(match distance {
             Distance::Euclidean => matrix.declare_metric(),
-            Distance::SquaredEuclidean => matrix,
+            Distance::SquaredEuclidean => matrix.declare_squared_euclidean(),
         })
+    }
+
+    /// Returns whether the entries are known to be squared Euclidean distances between
+    /// points, as the [module documentation](self) describes.
+    pub fn is_squared_euclidean(&self) -> bool {
+        self.is_squared_euclidean
+    }
+
+    /// Declares that the entries are squared Euclidean distances between points, which
+    /// is not checked. Ward linkage then relies on it.
+    #[must_use]
+    pub fn declare_squared_euclidean(self) -> Self {
+        Self {
+            is_squared_euclidean: true,
+            ..self
+        }
     }
 }
 
@@ -239,6 +280,14 @@ impl<C: Cost + Send> Dissimilarity<C> {
         map_chunks(rows_mut(&mut upper_triangle, objects), fill_row, |filled| filled)?;
         Ok(Self::from_upper_triangle(objects, upper_triangle))
     }
+}
+
+/// Returns the position in the triangle of a matrix of `objects` objects of the entry of
+/// two different objects, in either order.
+pub(crate) fn triangle_position(first: usize, second: usize, objects: usize) -> usize {
+    debug_assert!(first != second);
+    let (row, column) = (first.min(second), first.max(second));
+    row_start(row, objects) + column - row - 1
 }
 
 /// Returns the position in the triangle of the first entry of `row`, the one at

@@ -98,6 +98,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Gonzalez's k-center](clustering-gonzalez.md)
 - [Hamerly's accelerated k-means](clustering-hamerly.md)
 - [Exact one-dimensional k-means](clustering-kmeans-1d.md)
+- [Hierarchical linkage](clustering-linkage.md)
 - [Lloyd's algorithm for k-means](clustering-lloyd.md)
 - [Mini-batch k-means](clustering-minibatch.md)
 

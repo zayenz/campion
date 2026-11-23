@@ -87,6 +87,18 @@
 //! The cost is the number of noise objects, a summary of the result, which is optimal
 //! because the definitions fix it. DBSCAN ignores the limits. An `eps` that is NaN or
 //! negative, or a `min_points` of zero, is a failed solve.
+//!
+//! # Linkage
+//!
+//! [`Linkage`] runs [`linkage::solve`], as `clustering.linkage`, on a points or vector
+//! file, read as the matrix of `f64` squared Euclidean distances between its points for
+//! Ward linkage and of Euclidean distances for the other methods. It refuses p-median
+//! files. The configuration holds the `method`, by its [name](crate::linkage::Method),
+//! and `clusters`, the number of flat clusters to cut the dendrogram into, or `none`.
+//! The certificate is a [`LinkageCertificate`]: the dendrogram's merges in SciPy's
+//! linkage-matrix convention and, with a number of clusters, each object's cluster in
+//! the cut. The cost is the sum of the merge heights, optimal for single linkage. Linkage
+//! ignores the limits. More clusters than points is a failed solve.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -104,9 +116,12 @@ use crate::experimental::e_means;
 use crate::formats::{self, Pmed};
 use crate::kcenter::HalfUp;
 use crate::kmeans::{Clustering, FinalPass, Instance};
+use crate::linkage::{Dendrogram, Method};
 use crate::minibatch::Training;
 use crate::points::{Coordinate, Points, PointsView};
-use crate::{brute_force, dbscan, fasterpam, gonzalez, hamerly, kcenter, kmeans_1d, kmedoids, lloyd, minibatch};
+use crate::{
+    brute_force, dbscan, fasterpam, gonzalez, hamerly, kcenter, kmeans_1d, kmedoids, linkage, lloyd, minibatch,
+};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -121,6 +136,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "clustering.fasterpam",
     "clustering.gonzalez",
     "clustering.dbscan",
+    "clustering.linkage",
 ];
 
 /// The points that an adapter reads, with the coordinate type of their file's format.
@@ -756,7 +772,7 @@ impl Adapter for FasterPamPoints {
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<Dissimilarity<f64>, FamilyError> {
-        read_euclidean_matrix(format, bytes)
+        read_point_matrix(format, bytes, Distance::Euclidean)
     }
 
     fn digits(&self, _matrix: &Dissimilarity<f64>) -> u32 {
@@ -816,12 +832,11 @@ fn read_pmed_file(algorithm: &str, format: &str, bytes: &[u8]) -> Result<Pmed, F
     Ok(formats::read_pmed(bytes)?)
 }
 
-/// Reads a points or vector file as the matrix of `f64` Euclidean distances between its
-/// points.
-fn read_euclidean_matrix(format: &str, bytes: &[u8]) -> Result<Dissimilarity<f64>, FamilyError> {
+/// Reads a points or vector file as the matrix of `f64` `distance` between its points.
+fn read_point_matrix(format: &str, bytes: &[u8], distance: Distance) -> Result<Dissimilarity<f64>, FamilyError> {
     let matrix = match read_point_set(format, bytes, None)? {
-        PointSet::F64(points) => Dissimilarity::from_points(points.view(), Distance::Euclidean)?,
-        PointSet::F32(points) => Dissimilarity::from_points(points.view(), Distance::Euclidean)?,
+        PointSet::F64(points) => Dissimilarity::from_points(points.view(), distance)?,
+        PointSet::F32(points) => Dissimilarity::from_points(points.view(), distance)?,
     };
     Ok(matrix)
 }
@@ -889,7 +904,7 @@ impl Adapter for GonzalezPoints {
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<Dissimilarity<f64>, FamilyError> {
-        read_euclidean_matrix(format, bytes)
+        read_point_matrix(format, bytes, Distance::Euclidean)
     }
 
     fn digits(&self, _matrix: &Dissimilarity<f64>) -> u32 {
@@ -974,7 +989,11 @@ impl Adapter for Dbscan {
         if format == "pmed" {
             return Ok(ObjectMatrix::Integer(formats::read_pmed(bytes)?.dissimilarity));
         }
-        Ok(ObjectMatrix::Real(read_euclidean_matrix(format, bytes)?))
+        Ok(ObjectMatrix::Real(read_point_matrix(
+            format,
+            bytes,
+            Distance::Euclidean,
+        )?))
     }
 
     fn digits(&self, _matrix: &ObjectMatrix) -> u32 {
@@ -996,5 +1015,89 @@ impl Adapter for Dbscan {
             ObjectMatrix::Real(matrix) => dbscan::solve(&dbscan::Instance::new(matrix, self.eps, self.min_points)?),
         };
         Ok(report)
+    }
+}
+
+/// Runs [`linkage::solve`] on a points or vector file, as the
+/// [module documentation](self#linkage) describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Linkage {
+    /// The linkage.
+    pub method: Method,
+    /// The number of flat clusters to cut the dendrogram into, if any.
+    pub clusters: Option<NonZeroUsize>,
+}
+
+/// A linkage result as a run record holds it: the dendrogram and, if asked for, its cut
+/// into flat clusters.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LinkageCertificate {
+    /// The merges, in SciPy's linkage-matrix convention.
+    pub dendrogram: Dendrogram<f64>,
+    /// Each object's cluster in the cut, numbered from zero in the order of each
+    /// cluster's first object, or `None` without a number of clusters.
+    pub labels: Option<Vec<usize>>,
+}
+
+impl Adapter for Linkage {
+    type Instance = Dissimilarity<f64>;
+    type Cost = f64;
+    type Assignment = LinkageCertificate;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        let clusters = self
+            .clusters
+            .map_or_else(|| "none".to_owned(), |clusters| clusters.to_string());
+        SolverInfo {
+            id: "clustering.linkage".to_owned(),
+            configuration: BTreeMap::from([
+                ("method".to_owned(), self.method.to_string()),
+                ("clusters".to_owned(), clusters),
+            ]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Dissimilarity<f64>, FamilyError> {
+        if format == "pmed" {
+            return Err("linkage reads points or vector files, not p-median files".into());
+        }
+        let distance = match self.method {
+            Method::Ward => Distance::SquaredEuclidean,
+            Method::Single | Method::Complete | Method::Average => Distance::Euclidean,
+        };
+        read_point_matrix(format, bytes, distance)
+    }
+
+    fn digits(&self, _matrix: &Dissimilarity<f64>) -> u32 {
+        0
+    }
+
+    fn solve(
+        &self,
+        matrix: &Dissimilarity<f64>,
+        _limits: Limits,
+    ) -> Result<Report<f64, LinkageCertificate>, FamilyError> {
+        let report = linkage::solve(&linkage::Instance::new(matrix, self.method)?);
+        let dendrogram = report
+            .outcome
+            .solution()
+            .expect("linkage always builds a dendrogram")
+            .assignment();
+        let labels = match self.clusters {
+            Some(clusters) => Some(dendrogram.cut(clusters.get())?),
+            None => None,
+        };
+        Ok(Report {
+            outcome: report
+                .outcome
+                .map_assignment(|dendrogram| LinkageCertificate { dendrogram, labels }),
+            statistics: report.statistics,
+        })
     }
 }

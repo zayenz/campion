@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-016"
 key = "linkage"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 blocked_by = ["clustering-012"]
@@ -20,12 +20,21 @@ Read the "Linkage", "Clusterings" and "Checkers" items in the [brief](../brief.m
 
 ## Done when
 
-- [ ] The checker confirms each merge joins a closest pair under the method, recomputed from the definition, on small generated inputs for all four methods, and rejects a merge of a non-closest pair, a wrong height, an invalid or reused child and a wrong size.
-- [ ] Single-linkage heights equal the sorted weights of `campion_graph`'s minimum spanning forest on the complete graph.
-- [ ] Ward on the points [0] and [2] and on their declared squared-distance matrix gives height 2; multi-merge fixtures check heights, child renumbering and sizes after stable sorting.
-- [ ] Cutting into k clusters applies the first n − k merges and returns their k components, including k = n and k = 1.
-- [ ] `benchmarks/clustering-linkage.toml` runs with no contradiction, the page exists and the registry test passes.
+- [x] The checker confirms each merge joins a closest pair under the method, recomputed from the definition, on small generated inputs for all four methods, and rejects a merge of a non-closest pair, a wrong height, an invalid or reused child and a wrong size.
+- [x] Single-linkage heights equal the sorted weights of `campion_graph`'s minimum spanning forest on the complete graph.
+- [x] Ward on the points [0] and [2] and on their declared squared-distance matrix gives height 2; multi-merge fixtures check heights, child renumbering and sizes after stable sorting.
+- [x] Cutting into k clusters applies the first n − k merges and returns their k components, including k = n and k = 1.
+- [x] `benchmarks/clustering-linkage.toml` runs with no contradiction, the page exists and the registry test passes.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add hierarchical agglomerative clustering (single, complete, average, Ward) with dense Prim and NN-chain, an independent replay checker, dendrogram cut, runner/CLI/bench integration, benchmark manifest, docs and an experimental algorithms.toml entry
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings incl. clustering-experimental features, workspace tests, doc build)
+- Independent verification against snapshot W57445598c5264deb passed with no findings

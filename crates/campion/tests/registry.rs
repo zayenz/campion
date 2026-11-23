@@ -145,6 +145,7 @@ checked_modules!(
     campion_clustering::gonzalez,
     campion_clustering::hamerly,
     campion_clustering::kmeans_1d,
+    campion_clustering::linkage,
     campion_clustering::lloyd,
     campion_clustering::minibatch,
     campion_machine_scheduling::brute_force,

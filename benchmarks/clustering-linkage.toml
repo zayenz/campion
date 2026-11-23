@@ -1,0 +1,95 @@
+# Hierarchical linkage, one or more entries per method, on generated Gaussian mixtures.
+#
+# Every entry materialises into target/bench-cache from its seed, and campion-bench checks
+# its sha256 there. The points come from campion_clustering::generators::gaussian_mixture.
+# Ward entries read them as the f64 squared Euclidean distances between the points, the
+# others as the Euclidean distances. Each entry's options give the method and, for some,
+# k, the number of flat clusters the dendrogram is cut into. The instances stay at or
+# below 500 points, because the checker takes cubic time.
+#
+# The cost is the sum of the merge heights. Every single-linkage dendrogram has the
+# weights of a minimum spanning tree as its heights, so a single entry's known value is
+# an optimum. For the other methods a tie between closest pairs can change later
+# heights, so their known values are best bounds. Each value is the height sum of the
+# solver's own run, whose dendrogram the checker accepted, and agrees within 1e-15
+# relative with that of scipy.cluster.hierarchy.linkage on the same points. The manifest
+# test checks every entry's dendrogram with the checker again, and its labels against
+# the cut.
+#
+# Each sha256 pins its generator and the points writer. A change to either must update
+# this file in the same commit, and earlier results are then not comparable.
+#
+# The recorded run belongs to the task that promotes linkage.
+
+solver = "clustering.linkage"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gaussian-300-2-4-1.points"
+sha256 = "f5eb806e884838a0d31d629021c4b3f16f413dfebb132616805bcae89215ea6f"
+known = { optimum = "374.9346232176" }
+options = { method = "single", k = 4 }
+
+[instance.source.gaussian_mixture]
+seed = 1
+points = 300
+dimension = 2
+clusters = 4
+centre_range = 100.0
+deviation = 3.0
+
+[[instance]]
+name = "gaussian-400-3-5-2.points"
+sha256 = "4577578d127f2a5ad031eac0f94724f3b20b321ae265ed0c9e03ad237b3c2375"
+known = { best_bound = "2368.171221041" }
+options = { method = "complete" }
+
+[instance.source.gaussian_mixture]
+seed = 2
+points = 400
+dimension = 3
+clusters = 5
+centre_range = 100.0
+deviation = 4.0
+
+[[instance]]
+name = "gaussian-500-2-6-3.points"
+sha256 = "9b5bf9cc77f534b812696fd8da9ba3004a3a400f8974af08a77ba1f039b4a451"
+known = { best_bound = "1208.205915919" }
+options = { method = "average", k = 6 }
+
+[instance.source.gaussian_mixture]
+seed = 3
+points = 500
+dimension = 2
+clusters = 6
+centre_range = 100.0
+deviation = 3.0
+
+[[instance]]
+name = "gaussian-500-4-5-4.points"
+sha256 = "dd98ea416667f4020b061d99702ee128c106be5d60cde934e2d519b6b80cb49a"
+known = { best_bound = "9067.251896925" }
+options = { method = "ward", k = 5 }
+
+[instance.source.gaussian_mixture]
+seed = 4
+points = 500
+dimension = 4
+clusters = 5
+centre_range = 100.0
+deviation = 5.0
+
+[[instance]]
+name = "gaussian-200-2-3-5.points"
+sha256 = "3f48fc7053d84af1f0e387c496678d1745d29e1552a7d8030e71e51c50d67a6c"
+known = { best_bound = "1158.296509717" }
+options = { method = "ward" }
+
+[instance.source.gaussian_mixture]
+seed = 5
+points = 200
+dimension = 2
+clusters = 3
+centre_range = 50.0
+deviation = 2.0

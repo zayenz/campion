@@ -25,10 +25,11 @@ use campion_clique::runner::{MaxClique, MaxIndependentSet, MinVertexCover};
 use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::Initialisation;
+use campion_clustering::linkage::ParseMethodError;
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::runner::EMeans;
 use campion_clustering::runner::{
-    BruteForce as KMeansBruteForce, Dbscan, FasterPamPmed, GonzalezPmed, Hamerly, KMeans1d, Lloyd, MiniBatch,
+    BruteForce as KMeansBruteForce, Dbscan, FasterPamPmed, GonzalezPmed, Hamerly, KMeans1d, Linkage, Lloyd, MiniBatch,
 };
 use campion_clustering::{fasterpam, gonzalez, lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
@@ -245,6 +246,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, out),
         "clustering.gonzalez" => run_entries(gonzalez_adapter, &manifest, &cache, out),
         "clustering.dbscan" => run_entries(dbscan_adapter, &manifest, &cache, out),
+        "clustering.linkage" => run_entries(linkage_adapter, &manifest, &cache, out),
         #[cfg(feature = "clustering-experimental")]
         "clustering.e_means" => run_entries(e_means_adapter, &manifest, &cache, out),
         #[cfg(not(feature = "clustering-experimental"))]
@@ -676,6 +678,27 @@ fn dbscan_adapter(options: &Options) -> Result<Dbscan, String> {
     Ok(Dbscan {
         eps: parsed.eps,
         min_points: parsed.min_points.get(),
+    })
+}
+
+/// Builds the `clustering.linkage` adapter of an entry, whose instance is a points file,
+/// from its options: `method`, the linkage by its name, and optionally `k`, the number of
+/// flat clusters to cut the dendrogram into.
+fn linkage_adapter(options: &Options) -> Result<Linkage, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct LinkageOptions {
+        method: String,
+        k: Option<NonZeroUsize>,
+    }
+
+    let parsed: LinkageOptions = options.parse()?;
+    Ok(Linkage {
+        method: parsed
+            .method
+            .parse()
+            .map_err(|error: ParseMethodError| error.to_string())?,
+        clusters: parsed.k,
     })
 }
 
@@ -1338,6 +1361,13 @@ mod tests {
                 "eps -1 is negative",
             ),
             ("clustering.dbscan", "{ eps = 1.0, min_points = 0 }", "nonzero"),
+            ("clustering.linkage", "{ k = 2 }", "missing field `method`"),
+            (
+                "clustering.linkage",
+                "{ method = \"median\" }",
+                "'median' is not a linkage method",
+            ),
+            ("clustering.linkage", "{ method = \"ward\", k = 0 }", "nonzero"),
         ];
         for (solver, options, message) in cases {
             let manifest = clustering_manifest(solver, missing, digest, options);
@@ -1350,6 +1380,7 @@ mod tests {
                 "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, &mut out),
                 "clustering.gonzalez" => run_entries(gonzalez_adapter, &manifest, &cache, &mut out),
                 "clustering.dbscan" => run_entries(dbscan_adapter, &manifest, &cache, &mut out),
+                "clustering.linkage" => run_entries(linkage_adapter, &manifest, &cache, &mut out),
                 _ => run_entries(kmeans_brute_force_adapter, &manifest, &cache, &mut out),
             };
 

@@ -9,9 +9,10 @@ use std::time::Duration;
 use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::{self, Initialisation};
+use campion_clustering::linkage::Method;
 use campion_clustering::runner::{
     BruteForce, Dbscan, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d,
-    KMeansCertificate, Lloyd, MiniBatch, MiniBatchCertificate,
+    KMeansCertificate, Linkage, LinkageCertificate, Lloyd, MiniBatch, MiniBatchCertificate,
 };
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::runner::{EMeans, EMeansCertificate};
@@ -40,6 +41,10 @@ pub(crate) enum Command {
     /// Label each object with a cluster of densely packed objects, or as noise, by DBSCAN
     #[command(after_help = EXIT_CODES)]
     Dbscan(DbscanArgs),
+    /// Merge points into a hierarchy of clusters by single, complete, average or Ward
+    /// linkage, and optionally cut it into k flat clusters
+    #[command(after_help = EXIT_CODES)]
+    Linkage(LinkageArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -52,6 +57,14 @@ pub(crate) fn run(command: Command) -> ExitCode {
             &Dbscan {
                 eps: args.eps,
                 min_points: args.min_points.get(),
+            },
+            &args.instance,
+            args.json,
+        ),
+        Command::Linkage(args) => solve(
+            &Linkage {
+                method: args.method,
+                clusters: args.clusters,
             },
             &args.instance,
             args.json,
@@ -514,6 +527,43 @@ impl Certificate for dbscan::Clustering {
             .map(|label| label.map_or_else(|| "noise".to_owned(), |label| label.to_string()))
             .collect();
         format!("labels: {}", labels.join(" "))
+    }
+}
+
+#[derive(Args)]
+pub(crate) struct LinkageArgs {
+    /// A points or vector file, whose dissimilarities are the Euclidean distances between
+    /// the points, squared for Ward linkage
+    instance: PathBuf,
+
+    /// The linkage: `single`, `complete`, `average` or `ward`
+    #[arg(long, value_name = "NAME")]
+    method: Method,
+
+    /// Cut the hierarchy into this many flat clusters and print each point's cluster
+    #[arg(short = 'k', long)]
+    clusters: Option<NonZeroUsize>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+/// The merges on one line, each as its two children, height and size, separated by
+/// semicolons, then the labels of the cut, if any, on another.
+impl Certificate for LinkageCertificate {
+    fn summary(&self) -> String {
+        let merges: Vec<String> = self
+            .dendrogram
+            .merges
+            .iter()
+            .map(|merge| format!("{} {} {} {}", merge.first, merge.second, merge.height, merge.size))
+            .collect();
+        let merges = format!("merges: {}", merges.join("; "));
+        match &self.labels {
+            Some(labels) => format!("{merges}\nlabels: {}", spaced(labels)),
+            None => merges,
+        }
     }
 }
 

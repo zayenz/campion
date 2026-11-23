@@ -549,6 +549,13 @@ maturity = "experimental"
 source = "Ester, Kriegel, Sander and Xu, A density-based algorithm for discovering clusters in large spatial databases with noise, KDD 1996, with range queries by scanning a dissimilarity matrix row and scikit-learn's DBSCAN semantics: neighbours at most eps apart, each object counting itself towards min_samples, and its depth-first cluster expansion order"
 
 [[algorithm]]
+id = "clustering.linkage"
+family = "clustering"
+module = "campion_clustering::linkage"
+maturity = "experimental"
+source = "Müllner, Modern hierarchical, agglomerative clustering algorithms, arXiv:1109.2378, 2011, the nearest-neighbour chain algorithm with the Lance-Williams updates for complete, average and Ward linkage, and Prim's algorithm on the dense matrix for single linkage, with merges sorted stably by height and renumbered in SciPy's linkage-matrix convention"
+
+[[algorithm]]
 id = "machine.brute_force"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::brute_force"

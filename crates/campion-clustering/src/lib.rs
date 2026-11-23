@@ -40,6 +40,9 @@
 //!   [`gonzalez`] Gonzalez's farthest-first traversal for it.
 //! - [`dbscan`] holds DBSCAN over a [`Dissimilarity`], which labels each object with a
 //!   cluster or as noise, its instance, its result and the checker.
+//! - [`linkage`] holds single, complete, average and Ward linkage over a
+//!   [`Dissimilarity`], which build dendrograms that cut into flat clusters, its
+//!   instance, its result and the checker.
 //! - [`brute_force`] holds the oracles that tests compare the algorithms with: every
 //!   partition for k-means, every set of medoids for k-medoids and every set of centres
 //!   for k-center.
@@ -77,6 +80,7 @@ pub mod kcenter;
 pub mod kmeans;
 pub mod kmeans_1d;
 pub mod kmedoids;
+pub mod linkage;
 pub mod lloyd;
 pub mod minibatch;
 pub mod points;

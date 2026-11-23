@@ -4,8 +4,8 @@
 
 - Total: 21
 - Ready: 3
-- Blocked: 4
-- Done: 14
+- Blocked: 3
+- Done: 15
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -24,8 +24,8 @@
 | [clustering-013](tasks/013-add-fasterpam-k-medoids.md) | Add FasterPAM k-medoids | done | clustering-012 |
 | [clustering-014](tasks/014-add-gonzalez-s-k-center-with-its-lower-bound.md) | Add Gonzalez's k-center with its lower bound | done | clustering-012 |
 | [clustering-015](tasks/015-add-dbscan.md) | Add DBSCAN | done | clustering-012 |
-| [clustering-016](tasks/016-add-hierarchical-linkage.md) | Add hierarchical linkage | ready | clustering-012 |
-| [clustering-017](tasks/017-cross-check-clustering-with-scikit-learn-and-scipy.md) | Cross-check clustering with scikit-learn and SciPy | blocked | clustering-004, clustering-006, clustering-015, clustering-016 |
+| [clustering-016](tasks/016-add-hierarchical-linkage.md) | Add hierarchical linkage | done | clustering-012 |
+| [clustering-017](tasks/017-cross-check-clustering-with-scikit-learn-and-scipy.md) | Cross-check clustering with scikit-learn and SciPy | ready | clustering-004, clustering-006, clustering-015, clustering-016 |
 | [clustering-018](tasks/018-promote-the-classic-clustering-algorithms-to-preview.md) | Promote the classic clustering algorithms to preview | blocked | clustering-017, clustering-005, clustering-013, clustering-014, clustering-010 |
 | [clustering-019](tasks/019-reach-clustering-from-python.md) | Reach clustering from Python | blocked | clustering-018 |
 | [clustering-020](tasks/020-reach-clustering-from-c.md) | Reach clustering from C++ | blocked | clustering-018 |

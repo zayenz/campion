@@ -73,6 +73,23 @@ fn only_unrounded_euclidean_distances_are_metric() {
 }
 
 #[test]
+fn only_squared_euclidean_distances_from_points_or_declared_are_squared_euclidean() {
+    let points = uniform_points::<f64>(5, 2, 0.0..10.0, 1).unwrap();
+    let squared = Dissimilarity::from_points(points.view(), Distance::SquaredEuclidean).unwrap();
+    assert!(squared.is_squared_euclidean());
+    let euclidean = Dissimilarity::from_points(points.view(), Distance::Euclidean).unwrap();
+    assert!(!euclidean.is_squared_euclidean());
+    // Declaring a matrix metric leaves it squared Euclidean, and the other way round.
+    assert!(squared.declare_metric().is_squared_euclidean());
+    let declared = euclidean.declare_squared_euclidean();
+    assert!(declared.is_squared_euclidean() && declared.is_metric());
+
+    let caller = Dissimilarity::from_square(&[0.0, 4.0, 4.0, 0.0], 2).unwrap();
+    assert!(!caller.is_squared_euclidean());
+    assert!(caller.declare_squared_euclidean().is_squared_euclidean());
+}
+
+#[test]
 fn rounding_that_breaks_the_triangle_inequality_is_not_flagged() {
     let points = Points::new(vec![0.0, 1.4, 2.8], 3, 1).unwrap();
     let rounded = Dissimilarity::from_points_rounded(points.view(), Distance::Euclidean).unwrap();

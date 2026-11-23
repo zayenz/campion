@@ -1,6 +1,6 @@
-//! Runs `campion clustering kmeans` on points files, and `campion clustering kmedoids`,
-//! `campion clustering kcenter` and `campion clustering dbscan` on p-median and points
-//! files.
+//! Runs `campion clustering kmeans` and `campion clustering linkage` on points files, and
+//! `campion clustering kmedoids`, `campion clustering kcenter` and
+//! `campion clustering dbscan` on p-median and points files.
 
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
@@ -8,6 +8,7 @@ use std::{env, fs};
 
 use campion_clustering::formats::{read_pmed, read_points};
 use campion_clustering::kmeans::{Clustering, Instance};
+use campion_clustering::linkage::{self, Dendrogram, Merge};
 use campion_clustering::{Dissimilarity, Distance, dbscan, kcenter, kmedoids};
 use campion_core::SolutionChecker;
 use serde_json::{Value, json};
@@ -453,6 +454,81 @@ fn dbscan_usage_errors() {
         assert_eq!(output.status.code(), Some(USAGE_EXIT), "{options:?}");
         assert_eq!(text(&output.stdout), "");
     }
+}
+
+fn linkage(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["clustering", "linkage"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn linkage_prints_the_merges_and_the_cut() {
+    let output = linkage(&two_pairs(), &["--method", "ward", "-k", "2"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 22\nmerges: 0 1 1 2; 2 3 1 2; 4 5 20 4\nlabels: 0 0 1 1\n"
+    );
+}
+
+#[test]
+fn the_linkage_record_holds_a_dendrogram_that_passes_the_checker() {
+    let output = linkage(&two_pairs(), &["--method", "complete", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "clustering.linkage");
+    assert_eq!(
+        record["solver"]["configuration"],
+        json!({ "method": "complete", "clusters": "none" })
+    );
+    assert_eq!(record["solution"]["certificate"]["labels"], Value::Null);
+
+    let merges = record["solution"]["certificate"]["dendrogram"]["merges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|merge| Merge {
+            first: merge["first"].as_u64().unwrap() as usize,
+            second: merge["second"].as_u64().unwrap() as usize,
+            height: merge["height"].as_f64().unwrap(),
+            size: merge["size"].as_u64().unwrap() as usize,
+        })
+        .collect();
+    let points = read_points(&fs::read(two_pairs()).unwrap()).unwrap();
+    let matrix = Dissimilarity::from_points(points.view(), Distance::Euclidean).unwrap();
+    let instance = linkage::Instance::complete(&matrix).unwrap();
+    assert_eq!(
+        instance.recompute_cost(&Dendrogram { merges }),
+        Ok(record["solution"]["cost"].as_f64().unwrap())
+    );
+}
+
+#[test]
+fn linkage_usage_errors_and_failed_solves() {
+    let cases: [&[&str]; 3] = [
+        &["-k", "2"],
+        &["--method", "median"],
+        &["--method", "single", "-k", "0"],
+    ];
+    for options in cases {
+        let output = linkage(&two_pairs(), options);
+
+        assert_eq!(output.status.code(), Some(USAGE_EXIT), "{options:?}");
+        assert_eq!(text(&output.stdout), "");
+    }
+
+    let output = linkage(&two_pairs(), &["--method", "single", "-k", "5"]);
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert!(text(&output.stderr).contains("5 clusters are more than the 4 objects"));
+    let output = linkage(&repeated_edge(), &["--method", "single"]);
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert!(text(&output.stderr).contains("not p-median files"));
 }
 
 /// `--algorithm e-means`, which needs the `clustering-experimental` feature.

@@ -118,9 +118,10 @@ mod tests {
     use campion_clustering::brute_force::{MAX_POINTS, solve_kcenter};
     use campion_clustering::formats::read_pmed;
     use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
+    use campion_clustering::linkage::Method;
     use campion_clustering::runner::ObjectMatrix;
     use campion_clustering::runner::{KMeansCertificate, PointSet};
-    use campion_clustering::{dbscan, kcenter};
+    use campion_clustering::{dbscan, kcenter, linkage};
     use campion_core::{Bound, Limits, Solution, SolutionChecker, Status};
     use campion_runner::{Adapter, CostValue, run};
 
@@ -292,6 +293,47 @@ mod tests {
                     .check(&solution),
             };
             assert_eq!(checked, Ok(()), "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Runs every entry of the linkage manifest, all generated. Asserts that no result
+    /// contradicts its known value, that a known value is an optimum exactly for single
+    /// linkage, that the linkage checker accepts each recorded dendrogram with its height
+    /// sum, and that recorded labels are the dendrogram's cut.
+    #[test]
+    fn the_linkage_manifest_holds_checked_results() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/clustering-linkage.toml");
+        let manifest = Manifest::load(&path).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-clustering-linkage-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let adapter = crate::linkage_adapter(&entry.options).unwrap();
+            assert_eq!(manifest.solver, adapter.solver().id);
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+            assert_eq!(
+                matches!(known, Known::Optimum(_)),
+                adapter.method == Method::Single,
+                "{}",
+                entry.name
+            );
+
+            let recorded = record.solution.unwrap();
+            let CostValue::Float(cost) = recorded.cost else {
+                panic!("{} has no float height sum", entry.name);
+            };
+            let format = campion_runner::instance_format(&file).unwrap();
+            let matrix = adapter.read(&format, &fs::read(&file).unwrap()).unwrap();
+            let instance = linkage::Instance::new(&matrix, adapter.method).unwrap();
+            let dendrogram = recorded.certificate.dendrogram;
+            let expected_labels = adapter.clusters.map(|clusters| dendrogram.cut(clusters.get()).unwrap());
+            assert_eq!(recorded.certificate.labels, expected_labels, "{}", entry.name);
+            let solution = Solution::new(dendrogram, cost).unwrap();
+            assert_eq!(instance.check(&solution), Ok(()), "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
     }
