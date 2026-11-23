@@ -32,6 +32,7 @@ mod matchings;
 mod measures;
 mod parameters;
 mod satisfiability;
+mod trails;
 
 pub use assignments::*;
 pub use connectivity::*;
@@ -41,6 +42,7 @@ pub use matchings::*;
 pub use measures::*;
 pub use parameters::*;
 pub use satisfiability::*;
+pub use trails::*;
 
 /// The most candidate edges an oracle agrees to enumerate. For
 /// [`minimum_spanning_forest`], [`minimum_one_tree_weight`], [`maximum_weight_matching`]
@@ -152,6 +154,8 @@ pub enum BruteForceError {
     TooManyTreewidthNodes { nodes: u32 },
     /// A formula has more than [`MAX_SATISFIABILITY_VARIABLES`] variables.
     TooManyVariables { variables: u32 },
+    /// A graph has more than [`MAX_EULER_EDGES`] edges.
+    TooManyEulerEdges { edges: usize },
 }
 
 impl From<ForestError> for BruteForceError {
@@ -210,6 +214,9 @@ impl Display for BruteForceError {
                     "{variables} variables exceed the limit of {MAX_SATISFIABILITY_VARIABLES}"
                 )
             }
+            Self::TooManyEulerEdges { edges } => {
+                write!(formatter, "{edges} edges exceed the limit of {MAX_EULER_EDGES}")
+            }
         }
     }
 }
@@ -228,7 +235,8 @@ impl Error for BruteForceError {
             | Self::TooManyChromaticNodes { .. }
             | Self::TooManyInducedNodes { .. }
             | Self::TooManyTreewidthNodes { .. }
-            | Self::TooManyVariables { .. } => None,
+            | Self::TooManyVariables { .. }
+            | Self::TooManyEulerEdges { .. } => None,
         }
     }
 }

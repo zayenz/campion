@@ -32,8 +32,8 @@ use campion_clustering::{fasterpam, lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
-    GreedyElimination, Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence,
-    Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
+    MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_machine_scheduling::runner::{
     ActivitySelection, Assignment, Edd, IntervalPartitioning, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson,
@@ -185,6 +185,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.arborescence" => run_fixed(MinimumArborescence::default(), &manifest, &cache, out),
         "graph.dominators" => run_fixed(LengauerTarjan::default(), &manifest, &cache, out),
         "graph.two_sat" => run_fixed(AspvallPlassTarjan, &manifest, &cache, out),
+        "graph.euler" => run_fixed(Hierholzer, &manifest, &cache, out),
         "graph.degeneracy" => run_fixed(BatageljZaversnik, &manifest, &cache, out),
         "graph.dsatur" => run_fixed(GreedyColouring::Dsatur, &manifest, &cache, out),
         "graph.triangles" => run_fixed(EdgeIterator, &manifest, &cache, out),

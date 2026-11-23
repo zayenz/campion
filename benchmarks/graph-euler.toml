@@ -1,0 +1,72 @@
+# Generated graphs and digraphs for Hierholzer's Euler trail algorithm.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format. Each instance is the walk of
+# random_walk, in a `p edge` file, or of directed_random_walk, in a `p sp` file, with every
+# weight zero: a walk of uniformly drawn steps from node 0, so its edges in input order are
+# an Euler trail, with self-loops and parallel edges, and a closed walk returns to node 0
+# for an Euler circuit. The command and the adapter read both forms through
+# campion_graph::formats::read, which tells them apart by their `p` line.
+#
+# The recorded cost is the number of edges in the trail, which every trail uses, so every
+# optimum is the edge count. The first graph is small enough for the oracle over edge
+# orders, campion_graph::brute_force::has_euler_trail, to confirm that a trail exists, and
+# the walk shows it for the others. The manifest test checks the solver's trail with
+# campion_graph::euler::Instance::check_trail on each.
+#
+# A graph without a trail records infeasible, which `known` treats as a contradiction, so
+# the manifest holds walks only. Each sha256 pins random_walk, directed_random_walk and the
+# output of the `p edge` and `p sp` writers. A change to any of them must update this file
+# in the same commit, and earlier results are then not comparable. The recorded run belongs
+# to the task that promotes the directed algorithms.
+
+solver = "graph.euler"
+time_limit_seconds = 60
+
+[[instance]]
+name = "walk-6-12-open-1.dimacs"
+sha256 = "47429040d3732626e0c55f7da8ed060e244ed3f0b258c3d743d33f9c0cfdab17"
+known = { optimum = "12" }
+
+[instance.source.random_walk]
+seed = 1
+nodes = 6
+edges = 12
+closed = false
+directed = false
+
+[[instance]]
+name = "directed-walk-1000-10000-closed-1.dimacs"
+sha256 = "b06fb15303798ceac0058e35c9fbb40cf75bf39a725b2f897f8b3d689bb0fe61"
+known = { optimum = "10000" }
+
+[instance.source.random_walk]
+seed = 1
+nodes = 1000
+edges = 10000
+closed = true
+directed = true
+
+[[instance]]
+name = "walk-50000-200000-closed-1.dimacs"
+sha256 = "e6230fbf9817851e738f7bb81c57864e5184cac85aa2c074714aca8f3dc38295"
+known = { optimum = "200000" }
+
+[instance.source.random_walk]
+seed = 1
+nodes = 50000
+edges = 200000
+closed = true
+directed = false
+
+[[instance]]
+name = "directed-walk-100000-400000-open-1.dimacs"
+sha256 = "6754eb79dee876dcd8eefddde019c09ec11da383a74e1a27827b8ba5d171b459"
+known = { optimum = "400000" }
+
+[instance.source.random_walk]
+seed = 1
+nodes = 100000
+edges = 400000
+closed = false
+directed = true

@@ -8,8 +8,8 @@ use campion_graph::degree::{self, AssortativityError};
 use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
-    GreedyElimination, Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence,
-    Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
+    MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_runner::read;
@@ -55,6 +55,10 @@ pub(crate) enum Command {
     /// satisfies it if it is
     #[command(after_help = EXIT_CODES)]
     TwoSat(TwoSatArgs),
+    /// Find an Euler circuit or trail, a walk that uses every edge of a graph or digraph
+    /// once, or report that none exists
+    #[command(after_help = EXIT_CODES)]
+    Euler(EulerArgs),
     /// Compute the degree statistics, degree assortativity, clustering and transitivity
     /// of the simple graph underneath a graph, which ignores self-loops and counts
     /// parallel edges once
@@ -115,6 +119,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             solve(&adapter, &args.instance, args.json)
         }
         Command::TwoSat(args) => solve(&AspvallPlassTarjan, &args.instance, args.json),
+        Command::Euler(args) => solve(&Hierholzer, &args.instance, args.json),
         Command::Statistics(args) => match graph_statistics(&args.instance) {
             Ok(statistics) => {
                 print_statistics(&statistics, args.json);
@@ -338,6 +343,17 @@ pub(crate) struct DominatorsArgs {
 pub(crate) struct TwoSatArgs {
     /// The DIMACS `p cnf` file, which may be compressed as `.gz`, `.xz` or `.zst`. Each
     /// clause has one or two literals
+    instance: PathBuf,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct EulerArgs {
+    /// A DIMACS `p edge` file for a graph or `p sp` file for a digraph, which may be
+    /// compressed as `.gz`, `.xz` or `.zst`. Its weights are ignored
     instance: PathBuf,
 
     /// Print the JSON run record instead of a summary

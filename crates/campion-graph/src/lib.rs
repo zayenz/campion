@@ -350,6 +350,26 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`euler::solve`] finds an Euler circuit or trail of a [`Graph`] or a [`Digraph`] by
+//! Hierholzer's algorithm, with no recursion, or an obstruction that proves that none
+//! exists. [`euler::Instance`] checks either:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_graph::euler::{EulerOutcome, Instance, solve};
+//!
+//! // Two triangles that share node 0, with a self-loop on node 1, which a trail uses too.
+//! let graph = Graph::from_edges(5, &[0, 1, 2, 0, 3, 4, 1], &[1, 2, 0, 3, 4, 0, 1])?;
+//! let instance = Instance::Undirected(graph);
+//!
+//! let EulerOutcome::Circuit(circuit) = solve(&instance) else {
+//!     panic!("every node has even degree");
+//! };
+//! assert_eq!(circuit.len(), 7);
+//! assert_eq!(instance.check_circuit(&circuit), Ok(()));
+//! # Ok::<(), campion_graph::GraphError>(())
+//! ```
+//!
 //! [`vertex_cover::matching_cover`] and [`vertex_cover::local_ratio_cover`] find vertex
 //! covers within twice the smallest size and the least weight, each with a lower bound
 //! that proves it.
@@ -471,6 +491,7 @@ mod digraph;
 pub mod dominators;
 pub mod dulmage_mendelsohn;
 mod elimination_graph;
+pub mod euler;
 pub mod feedback_arc_set;
 pub mod flow;
 #[cfg(feature = "formats")]

@@ -2,7 +2,7 @@
 //! `campion graph matching`, `campion graph assignment`, `campion graph max-flow`,
 //! `campion graph global-min-cut`, `campion graph cut-tree`, `campion graph scc`,
 //! `campion graph arborescence`, `campion graph dominators`, `campion graph two-sat`,
-//! `campion graph statistics`,
+//! `campion graph euler`, `campion graph statistics`,
 //! `campion graph degeneracy`,
 //! `campion graph colouring`, `campion graph triangles`, `campion graph k-truss`,
 //! `campion graph chordal` and `campion graph tree-decomposition` on instance files.
@@ -1165,4 +1165,55 @@ fn two_sat_refuses_a_clause_of_three_literals() {
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot read"), "{error}");
     assert!(error.contains("clause 2, `1 2 3 0`, has 3 literals"), "{error}");
+}
+
+fn euler(instance: &str, options: &[&str]) -> Output {
+    graph_command(
+        "euler",
+        &fixture(&format!("../campion-graph/tests/fixtures/{instance}")),
+        options,
+    )
+}
+
+/// Nodes 3 and 4 of `two-triangles.dimacs` are odd, so the trail runs from node 3 round
+/// both triangles to node 4. Arc `2e` traverses edge `e` forward and `2e + 1` back.
+#[test]
+fn euler_prints_a_trail_of_a_p_edge_graph() {
+    let output = euler("two-triangles.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 7\nassignment: 4 0 2 12 6 8 10\n"
+    );
+}
+
+#[test]
+fn euler_prints_a_trail_of_a_p_sp_digraph_as_its_json_run_record() {
+    let output = euler("tiny-euler-sp.dimacs", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.euler");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 5);
+    assert_eq!(record["solution"]["certificate"], json!([0, 8, 2, 4, 6]));
+}
+
+/// The self-loop on node 3 of `tiny-edge.dimacs` lies apart from the other edges.
+#[test]
+fn a_graph_without_an_euler_trail_is_infeasible() {
+    let output = euler("tiny-edge.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert!(text(&output.stdout).starts_with("status: Infeasible\n"));
+}
+
+#[test]
+fn euler_refuses_a_file_of_another_form() {
+    let output = euler("tiny-max.dimacs", &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.starts_with("error: cannot read"), "{error}");
 }

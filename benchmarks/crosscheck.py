@@ -60,6 +60,14 @@ the `dimacs-cnf` spec, and compares whether the formula is satisfiable with Netw
 exactly when a component holds a literal and its negation. It also counts the clauses
 that Campion's assignment breaks, which must be none.
 
+For `graph.euler` it runs `campion graph euler`, reads the `p edge` or `p sp` file with Iris
+as a multigraph or multi-digraph, keeping parallel edges and self-loops, and compares
+whether a trail exists and whether it is closed with NetworkX's `has_eulerian_path` and
+`eulerian_path`, and the recorded cost with the length of NetworkX's trail. NetworkX asks
+the whole graph to be connected, so nodes without edges are dropped first. It also walks
+Campion's trail, which must take each edge once, forward on a digraph, each arc starting
+where the one before ends.
+
 For `network.hits` it runs `campion network hits` and compares the hubs and the
 authorities with NetworkX's `hits` on the same simple graph or digraph weighted by
 multiplicity. Both normalise each vector to sum 1. NetworkX stops when a step moves its
@@ -103,7 +111,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
-from itertools import combinations, islice
+from itertools import combinations, islice, pairwise
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -537,19 +545,55 @@ def unweighted_simple_graph(path: Path) -> Any:
     return graph
 
 
-def link_graph(path: Path) -> Any:
-    """Reads a `p sp` file as a NetworkX multi-digraph, and a `p edge` file as a multigraph,
-    with Iris, keeping every parallel edge and self-loop and ignoring weights. Nodes count
-    from one."""
+@cache
+def multigraph_ends(path: Path) -> tuple[bool, int, list[tuple[int, int]]]:
+    """Reads a `p sp` file as arcs and a `p edge` file as edges, with Iris, and returns
+    whether they are directed, the node count and the ends of each in file order, keeping
+    every parallel edge and self-loop and ignoring weights. Nodes count from one."""
     text = read_text(path)
     directed = problem_of(text) == "sp"
     spec, ends = (SHORTEST_PATH_SPEC, ("tail", "head")) if directed else (EDGE_SPEC, ("first", "second"))
     data = iris.Spec.load(spec).read(text.encode(), origin=str(path))
-    graph = nx.MultiDiGraph() if directed else nx.MultiGraph()
     # The spec declares node_count an integer.
-    graph.add_nodes_from(range(1, cast(int, data["node_count"]) + 1))
-    graph.add_edges_from(zip(*(data.ints(name) for name in ends), strict=True))
+    return directed, cast(int, data["node_count"]), list(zip(*(data.ints(name) for name in ends), strict=True))
+
+
+def link_graph(path: Path) -> Any:
+    """Reads a `p sp` file as a NetworkX multi-digraph, and a `p edge` file as a multigraph,
+    with Iris, keeping every parallel edge and self-loop and ignoring weights. Nodes count
+    from one."""
+    directed, nodes, ends = multigraph_ends(path)
+    graph = nx.MultiDiGraph() if directed else nx.MultiGraph()
+    graph.add_nodes_from(range(1, nodes + 1))
+    graph.add_edges_from(ends)
     return graph
+
+
+@cache
+def euler_trail(path: Path) -> tuple[bool, bool | None, int | None]:
+    """Returns whether NetworkX finds an Euler trail of the file's multigraph or
+    multi-digraph, and if so whether its `eulerian_path` is closed and how many edges it
+    takes. NetworkX asks the whole graph to be connected, so nodes without edges are
+    dropped first."""
+    graph = link_graph(path)
+    graph.remove_nodes_from(list(nx.isolates(graph)))
+    if not nx.has_eulerian_path(graph):
+        return False, None, None
+    trail = list(nx.eulerian_path(graph))
+    return True, trail[0][0] == trail[-1][1], len(trail)
+
+
+def walked_nodes(path: Path, arcs: list[int]) -> list[int] | None:
+    """Returns the nodes that a run record's trail passes through, or None unless it takes
+    each edge of the file once, forward on a digraph, each arc starting where the one
+    before ends. Arc 2e runs along edge e and arc 2e + 1 back."""
+    directed, _, ends = multigraph_ends(path)
+    if sorted(arc // 2 for arc in arcs) != list(range(len(ends))) or (directed and any(arc % 2 for arc in arcs)):
+        return None
+    steps = [ends[arc // 2] if arc % 2 == 0 else ends[arc // 2][::-1] for arc in arcs]
+    if any(tail != previous_head for (_, previous_head), (tail, _) in pairwise(steps)):
+        return None
+    return [steps[0][0], *(head for _, head in steps)] if steps else []
 
 
 @dataclass(frozen=True)
@@ -1007,6 +1051,15 @@ def checks(binary: str, solver: str, path: Path) -> Iterator[tuple[str, Any, Any
             yield "satisfiable", record["status"] == "optimal", satisfiable(clauses)
             if record["solution"]:
                 yield "broken clauses", broken_clauses(certificate(record), clauses), 0
+        case "graph.euler":
+            record = campion(binary, "euler", path)
+            has_trail, closed, length = euler_trail(path)
+            yield "has trail", record["status"] == "optimal", has_trail
+            if record["solution"]:
+                nodes = walked_nodes(path, certificate(record))
+                yield "valid trail", nodes is not None, True
+                yield "closed", bool(nodes) and nodes[0] == nodes[-1], closed
+                yield "edges", cost(record), length
         case "network.diameter":
             yield "diameter", cost(campion(binary, "diameter", path, family="network")), diameter(path)
         case "network.pagerank":

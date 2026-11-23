@@ -52,13 +52,13 @@ use campion_core::{Bound, Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BruteForce, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
-    GreedyElimination, Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence,
-    Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
+    MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
-    EdgeId, NodeId, SimpleGraph, arborescence, assignment, chordal, colouring, cut, cut_tree, degeneracy, dominators,
-    flow, generators, matching, scc, truss,
+    ArcId, EdgeId, NodeId, SimpleGraph, arborescence, assignment, chordal, colouring, cut, cut_tree, degeneracy,
+    dominators, flow, generators, matching, scc, truss,
 };
 use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, RunRecord, run};
 
@@ -694,13 +694,18 @@ fn lengauer_tarjan_refuses_another_form_of_file() {
     assert!(matches!(error, RunError::Read { .. }), "{error}");
 }
 
-fn cnf_fixture(name: &str) -> PathBuf {
+fn named_fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
 
 #[test]
 fn aspvall_plass_tarjan_records_a_satisfying_assignment_at_cost_zero() {
-    let record = run(&AspvallPlassTarjan, &cnf_fixture("tiny-cnf.dimacs"), Limits::default()).unwrap();
+    let record = run(
+        &AspvallPlassTarjan,
+        &named_fixture("tiny-cnf.dimacs"),
+        Limits::default(),
+    )
+    .unwrap();
 
     assert_eq!(record.solver.id, "graph.two_sat");
     assert_eq!(record.status, Status::Optimal);
@@ -714,7 +719,7 @@ fn aspvall_plass_tarjan_records_a_satisfying_assignment_at_cost_zero() {
 fn aspvall_plass_tarjan_records_an_unsatisfiable_formula_as_infeasible() {
     let record = run(
         &AspvallPlassTarjan,
-        &cnf_fixture("unsatisfiable-cnf.dimacs"),
+        &named_fixture("unsatisfiable-cnf.dimacs"),
         Limits::default(),
     )
     .unwrap();
@@ -726,6 +731,50 @@ fn aspvall_plass_tarjan_records_an_unsatisfiable_formula_as_infeasible() {
 #[test]
 fn aspvall_plass_tarjan_refuses_another_form_of_file() {
     let error = run(&AspvallPlassTarjan, &fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+/// `two-triangles.dimacs` has odd nodes 3 and 4, so its trail runs from node 3 by way of
+/// both triangles to node 4. `tiny-euler-sp.dimacs` has a surplus at node 1 and a deficit
+/// at node 2, so its trail runs from node 1, taking the self-loop at node 2 on the way.
+#[test]
+fn hierholzer_records_a_trail_of_every_edge_of_a_graph_or_a_digraph() {
+    let trails: [(&str, &[u32]); 2] = [
+        ("two-triangles.dimacs", &[4, 0, 2, 12, 6, 8, 10]),
+        ("tiny-euler-sp.dimacs", &[0, 8, 2, 4, 6]),
+    ];
+    for (name, arcs) in trails {
+        let path = named_fixture(name);
+        let record = run(&Hierholzer, &path, Limits::default()).unwrap();
+
+        assert_eq!(record.solver.id, "graph.euler");
+        assert_eq!(record.status, Status::Optimal);
+        assert_eq!(record.statistics.nodes, 0);
+        let solution = record.solution.unwrap();
+        assert_eq!(solution.cost, CostValue::Integer(arcs.len() as i64));
+        assert_eq!(solution.certificate, arcs, "{name}");
+        let instance = Hierholzer.read("dimacs", &std::fs::read(&path).unwrap()).unwrap();
+        let trail: Vec<ArcId> = arcs.iter().copied().map(ArcId::new).collect();
+        assert_eq!(instance.check_trail(&trail), Ok(()), "{name}");
+    }
+}
+
+/// The self-loop of `tiny-edge.dimacs` and of `tiny-sp.dimacs` lies apart from their other
+/// edges, and the nodes of `tiny-arborescence.dimacs` are out of balance by more than two.
+#[test]
+fn hierholzer_records_a_graph_without_a_trail_as_infeasible() {
+    for name in ["tiny-edge.dimacs", "tiny-sp.dimacs", "tiny-arborescence.dimacs"] {
+        let record = run(&Hierholzer, &named_fixture(name), Limits::default()).unwrap();
+
+        assert_eq!(record.status, Status::Infeasible, "{name}");
+        assert_eq!(record.solution, None, "{name}");
+    }
+}
+
+#[test]
+fn hierholzer_refuses_another_form_of_file() {
+    let error = run(&Hierholzer, &flow_fixture(), Limits::default()).unwrap_err();
 
     assert!(matches!(error, RunError::Read { .. }), "{error}");
 }

@@ -6,7 +6,8 @@
 //! compute in fixed-width integers and use no hashing.
 //!
 //! Every graph here is simple, with no self-loops and no parallel edges, except
-//! [`cycle`] of one or two nodes and [`rooted_gnm`], which can have parallel edges.
+//! [`cycle`] of one or two nodes, [`rooted_gnm`], which can have parallel edges, and
+//! [`random_walk`] and [`directed_random_walk`], which can have both.
 //! [`grid_network`] and [`grid_digraph`] have antiparallel arcs, an arc each way between
 //! two nodes, but no parallel ones. A
 //! request that no graph can satisfy is a
@@ -15,7 +16,8 @@
 //!
 //! [`k_tree`], [`partial_k_tree`], [`random_chordal`] and [`series_parallel`] give
 //! graphs of known treewidth, as oracles for elimination orders and tree
-//! decompositions. [`planted_two_sat`] gives satisfiable 2-SAT formulas with an
+//! decompositions. [`random_walk`] and [`directed_random_walk`] give graphs with a known
+//! Euler trail. [`planted_two_sat`] gives satisfiable 2-SAT formulas with an
 //! assignment that satisfies them.
 //!
 //! ```
@@ -388,6 +390,43 @@ pub fn rooted_gnm(nodes: u32, extra_edges: u32, seed: u64) -> Result<Digraph, Ge
     let extra = directed_gnm(nodes, extra_edges, seed.wrapping_add(1))?;
     let ends = tree.edges().iter().chain(extra.edges()).copied().collect();
     Ok(Digraph::from_ends(nodes, ends))
+}
+
+/// Generates the edges of a random walk of `edges` steps from node 0, each to a node
+/// drawn uniformly, so that the edges in id order form an Euler trail.
+///
+/// Edge `e` runs from the walk's node before step `e` to its node after it. A step can
+/// stay put, which gives a self-loop, and can repeat an earlier step, which gives a
+/// parallel edge. If `closed`, the last step returns to node 0, so the trail is an Euler
+/// circuit. Nodes the walk never visits have no edges. Returns
+/// [`GeneratorError::TooFewNodes`] for steps without nodes and
+/// [`GeneratorError::TooManyEdges`] beyond the edge limit.
+pub fn random_walk(nodes: u32, edges: u32, closed: bool, seed: u64) -> Result<Graph, GeneratorError> {
+    Ok(Graph::from_ends(nodes, random_walk_ends(nodes, edges, closed, seed)?))
+}
+
+/// Generates the [`random_walk`] with the same parameters as a digraph, each edge
+/// directed along the walk's step.
+pub fn directed_random_walk(nodes: u32, edges: u32, closed: bool, seed: u64) -> Result<Digraph, GeneratorError> {
+    Ok(Digraph::from_ends(nodes, random_walk_ends(nodes, edges, closed, seed)?))
+}
+
+fn random_walk_ends(nodes: u32, edges: u32, closed: bool, seed: u64) -> Result<Vec<[NodeId; 2]>, GeneratorError> {
+    check_edge_count(u64::from(edges), EDGE_LIMIT)?;
+    if edges > 0 {
+        check_node_count(nodes, 1)?;
+    }
+    let mut random = SplitMix64::new(seed);
+    let mut node = 0;
+    let steps = (0..edges).map(|step| {
+        let next = if closed && step + 1 == edges {
+            0
+        } else {
+            random.below(u64::from(nodes)) as u32
+        };
+        edge(std::mem::replace(&mut node, next), next)
+    });
+    Ok(steps.collect())
 }
 
 /// A bipartite graph with its sides, from [`random_bipartite`].

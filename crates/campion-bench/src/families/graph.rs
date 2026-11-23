@@ -1,11 +1,13 @@
 //! The generator sources of the graph family and the tests of its manifests.
 
+use campion_graph::euler;
 use campion_graph::formats::edge::{self, WeightedGraph};
 use campion_graph::formats::max::{self, FlowNetwork};
 use campion_graph::formats::{asn, cnf, sp};
 use campion_graph::generators::{
-    GeneratorError, PlantedTwoSat, RandomBipartite, directed_gnm, fill_weights, gnm, grid_network, k_tree,
-    partial_k_tree, planted_two_sat, random_bipartite, random_chordal, ring_of_cliques, series_parallel,
+    GeneratorError, PlantedTwoSat, RandomBipartite, directed_gnm, directed_random_walk, fill_weights, gnm,
+    grid_network, k_tree, partial_k_tree, planted_two_sat, random_bipartite, random_chordal, random_walk,
+    ring_of_cliques, series_parallel,
 };
 use campion_graph::{Digraph, Graph, NodeId};
 use serde::Deserialize;
@@ -64,6 +66,48 @@ impl GeneratedDirectedGnm {
 
     pub(super) fn digraph(&self) -> Result<Digraph, String> {
         directed_gnm(self.nodes, self.edges, self.seed).map_err(|error| error.to_string())
+    }
+}
+
+/// The seed and parameters of a [`random_walk`] graph, or a [`directed_random_walk`]
+/// digraph if `directed`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedRandomWalk {
+    seed: u64,
+    nodes: u32,
+    edges: u32,
+    closed: bool,
+    directed: bool,
+}
+
+impl GeneratedRandomWalk {
+    /// Generates the walk and returns a `p sp` file of the digraph or a `p edge` file of the
+    /// graph, with every weight zero, or the reason the parameters give no walk.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let mut file = Vec::new();
+        let written = match self.instance()? {
+            euler::Instance::Directed(graph) => sp::write(&graph, &vec![0; graph.edge_count() as usize], &mut file),
+            euler::Instance::Undirected(graph) => edge::write(&graph, &vec![0; graph.edge_count() as usize], &mut file),
+        };
+        written.expect("there is a weight per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    pub(super) fn instance(&self) -> Result<euler::Instance, String> {
+        let Self {
+            seed,
+            nodes,
+            edges,
+            closed,
+            directed,
+        } = *self;
+        let instance = if directed {
+            directed_random_walk(nodes, edges, closed, seed).map(euler::Instance::Directed)
+        } else {
+            random_walk(nodes, edges, closed, seed).map(euler::Instance::Undirected)
+        };
+        instance.map_err(|error| error.to_string())
     }
 }
 
@@ -352,7 +396,7 @@ mod tests {
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
         AspvallPlassTarjan, BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
-        GreedyElimination, Gusfield, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
+        GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
         MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
@@ -1047,6 +1091,46 @@ mod tests {
                     oracle_checks += 1;
                 }
                 Err(BruteForceError::TooManyVariables { .. }) => {}
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_euler_manifest_holds_checked_results() {
+        let name = "graph-euler";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Hierholzer.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Hierholzer, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            // The checksum ties this graph to the file, and it saves reading a large
+            // file a second time.
+            let Source::RandomWalk(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let solution = record.solution.unwrap();
+            let trail: Vec<ArcId> = solution.certificate.iter().copied().map(ArcId::new).collect();
+            assert_eq!(instance.check_trail(&trail), Ok(()), "{}", entry.name);
+            assert_eq!(solution.cost, CostValue::Integer(trail.len() as i64), "{}", entry.name);
+
+            match brute_force::has_euler_trail(&instance) {
+                Ok(exists) => {
+                    assert!(exists, "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyEulerEdges { .. }) => {}
                 Err(error) => panic!("{}: {error}", entry.name),
             }
         }

@@ -1,0 +1,9 @@
+c Three nodes with a parallel arc and a self-loop. Node 1 has one more arc out than in
+c and node 2 one more in than out, so every Euler trail runs from node 1 to node 2.
+
+p sp 3 5
+a 1 2 4
+a 2 3 1
+a 3 1 1
+a 1 2 2
+a 2 2 0

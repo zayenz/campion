@@ -22,6 +22,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Dominator trees](graph-dominators.md)
 - [Greedy colouring](graph-dsatur.md)
 - [Edmonds' maximum matching on general graphs](graph-edmonds.md)
+- [Euler trails and circuits](graph-euler.md)
 - [Filter-Kruskal's minimum spanning forest](graph-filter-kruskal.md)
 - [Hopcroft-Karp maximum bipartite matching](graph-hopcroft-karp.md)
 - [k-truss decomposition](graph-k-truss.md)
