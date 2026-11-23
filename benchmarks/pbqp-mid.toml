@@ -33,10 +33,11 @@
 # generated manifests in the same commit.
 #
 # pbqp-mid-hbfs.toml, pbqp-mid-luby.toml, pbqp-mid-dee.toml,
-# pbqp-mid-ls-descent.toml, pbqp-mid-ls-tabu.toml, pbqp-mid-lns.toml and
-# pbqp-mid-rn-beam.toml list the same instances for pbqp.hbfs_wdeg_edac,
-# pbqp.dfs_bab_wdeg_edac_luby, pbqp.dfs_bab_wdeg_edac_dee, pbqp.ls_descent,
-# pbqp.ls_tabu, pbqp.lns and pbqp.rn_beam, so keep the eight in step.
+# pbqp-mid-ls-descent.toml, pbqp-mid-ls-tabu.toml, pbqp-mid-lns.toml,
+# pbqp-mid-fusion.toml and pbqp-mid-rn-beam.toml list the same instances for
+# pbqp.hbfs_wdeg_edac, pbqp.dfs_bab_wdeg_edac_luby, pbqp.dfs_bab_wdeg_edac_dee,
+# pbqp.ls_descent, pbqp.ls_tabu, pbqp.lns, pbqp.fusion and pbqp.rn_beam, so keep
+# the nine in step.
 #
 #   just bench benchmarks/pbqp-mid.toml
 #   just crosscheck-toulbar2 benchmarks/pbqp-mid.toml

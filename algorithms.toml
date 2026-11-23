@@ -115,6 +115,13 @@ maturity = "experimental"
 source = "Unified decomposition-guided variable neighbourhood search (UDGVNS): Ouali, Allouche, de Givry, Loudni, Lebbah, Loukil and Boizumault, Variable neighborhood search for graphical model energy minimization, 2020, with the defaults of toulbar2 -vns (k_min 4, Add1/Jump growth, Mult2 discrepancy growth); clusters from the min-fill tree decomposition, nodes outside the neighbourhood fixed by assumptions and repairs by pbqp.dfs_bab_wdeg_edac under a discrepancy limit, started from pbqp.ls_descent, written for Campion"
 
 [[algorithm]]
+id = "pbqp.fusion"
+family = "pbqp"
+module = "campion_pbqp::fusion"
+maturity = "experimental"
+source = "Fusion moves: Lempitsky, Rother, Roth and Blake, Fusion moves for Markov random field optimization, 2010; done as large neighbourhood search without QPBO, restricting each node to the options of two pool solutions by assumptions and repairing by pbqp.dfs_bab_wdeg_edac under a node cap, over a pool fed by pbqp.rn_llvm, pbqp.ls_descent, pbqp.ls_tabu, pbqp.rn_beam and random-start local search, written for Campion"
+
+[[algorithm]]
 id = "graph.kruskal"
 family = "graph"
 module = "campion_graph::spanning"

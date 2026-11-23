@@ -86,6 +86,7 @@ macro_rules! checked_modules {
 checked_modules!(
     campion_pbqp::brute_force,
     campion_pbqp::exact,
+    campion_pbqp::fusion,
     campion_pbqp::heuristic,
     campion_pbqp::heuristic::beam,
     campion_pbqp::lns,

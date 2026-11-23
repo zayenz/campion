@@ -51,7 +51,7 @@ use campion_path_search::runner::{
 };
 use campion_pbqp::exact;
 use campion_pbqp::heuristic::beam;
-use campion_pbqp::runner::{Beam, BruteForce, Exact, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
+use campion_pbqp::runner::{Beam, BruteForce, Exact, Fusion, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
 use campion_project_scheduling::runner::{Cpm, SerialSgs, Stn};
 use campion_project_scheduling::serial_sgs::Rule;
 use campion_runner::{Adapter, RunError, run};
@@ -173,6 +173,12 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         ),
         "pbqp.lns" => run_entries(
             |options| seeded_adapter(options, Lns::<i64>::new),
+            &manifest,
+            &cache,
+            out,
+        ),
+        "pbqp.fusion" => run_entries(
+            |options| seeded_adapter(options, Fusion::<i64>::new),
             &manifest,
             &cache,
             out,
@@ -410,10 +416,11 @@ fn portfolio_adapter(options: &Options) -> Result<Portfolio<i64>, String> {
 }
 
 /// Builds the adapter of an entry for a seeded solver, `pbqp.ls_descent`,
-/// `pbqp.ls_tabu` or `pbqp.lns`, as `adapter` makes it from a seed, from the
-/// entry's options: an optional `seed`, by default 0, the seed of
-/// [`campion_pbqp::local_search::Config::default`] and
-/// [`campion_pbqp::lns::Config::default`].
+/// `pbqp.ls_tabu`, `pbqp.lns` or `pbqp.fusion`, as `adapter` makes it from a
+/// seed, from the entry's options: an optional `seed`, by default 0, the seed
+/// of [`campion_pbqp::local_search::Config::default`],
+/// [`campion_pbqp::lns::Config::default`] and
+/// [`campion_pbqp::fusion::Config::default`].
 fn seeded_adapter<A>(options: &Options, adapter: fn(u64) -> A) -> Result<A, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]

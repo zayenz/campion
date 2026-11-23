@@ -41,7 +41,9 @@
 //! seeded restarts or by tabu search, until a move or time limit. [`lns::solve`]
 //! improves the descent solution by large neighbourhood search, which repairs
 //! neighbourhoods of a tree decomposition with the exact solver under
-//! assumptions. The `generators` feature adds seeded instance generators.
+//! assumptions, and [`fusion::solve`] fuses pairs from a pool of such
+//! solutions with the same exact repair. The `generators` feature adds seeded
+//! instance generators.
 //!
 //! The default `formats` feature adds [`formats::pbqp`], which reads and writes
 //! the native `.pbqp` text format, readers for the compiler instances of
@@ -71,6 +73,7 @@ mod check;
 pub mod exact;
 #[cfg(feature = "formats")]
 pub mod formats;
+pub mod fusion;
 #[cfg(feature = "generators")]
 pub mod generators;
 pub mod heuristic;

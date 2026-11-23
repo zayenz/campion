@@ -13,7 +13,8 @@
 //! stopped, for solves that restart, for solves under a discrepancy limit,
 //! and for clause pairs that a proof introduces before its
 //! normalisation step and at a cost move. It must accept every proof that
-//! `proof::solve_lns` writes, finished or stopped, and such a proof must
+//! `proof::solve_lns` or `proof::solve_fusion` writes, finished or stopped,
+//! and such a proof must
 //! prove the offset as the lower bound and the reported cost, or none, as the
 //! upper. A finished exact solve's proof must prove
 //! its result, a stopped HBFS solve's proof the lower bound it reports, a
@@ -36,9 +37,9 @@ mod mutation;
 use campion_core::{Limits, Outcome, SolutionChecker};
 use campion_pbqp::exact::{Branching, Config, Decision, Dee, Inputs, Solved, Strategy, Vac};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
-use campion_pbqp::proof::{Variable, solve_exact, solve_lns, write_opb};
+use campion_pbqp::proof::{Variable, solve_exact, solve_fusion, solve_lns, write_opb};
 use campion_pbqp::runner::BruteForce;
-use campion_pbqp::{Assignment, Instance, NodeId, brute_force, lns};
+use campion_pbqp::{Assignment, Instance, NodeId, brute_force, fusion, lns};
 use campion_proof::{Conclusion, Literal, ProofWriter};
 
 const FORBIDDEN: i64 = i64::MAX;
@@ -795,8 +796,31 @@ fn veripb_accepts_the_proofs_of_an_hbfs_solve_that_discards_open_nodes() {
 #[test]
 #[ignore = "tier 2: needs VeriPB; run `just veripb`"]
 fn veripb_accepts_the_proofs_of_lns() {
+    assert_solution_proofs_accepted("veripb-lns", |instance, limits, opb, log| {
+        let solved = solve_lns(instance, lns::Config::default(), limits, opb, log).unwrap();
+        solved.report.outcome
+    });
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_fusion() {
+    assert_solution_proofs_accepted("veripb-fusion", |instance, limits, opb, log| {
+        let solved = solve_fusion(instance, fusion::Config::default(), limits, opb, log).unwrap();
+        solved.report.outcome
+    });
+}
+
+/// Checks that VeriPB accepts the proofs that `solve` writes, on the fixtures
+/// and seeded generated instances, finished and under node limits, and that
+/// each proves the offset as the lower bound and the reported cost, or none,
+/// as the upper.
+fn assert_solution_proofs_accepted(
+    name: &str,
+    solve: impl Fn(&Instance<i64>, Limits, BufWriter<File>, BufWriter<File>) -> Outcome<i64, Assignment>,
+) {
     let veripb = veripb();
-    let directory = directory("veripb-lns");
+    let directory = directory(name);
     let parameters = Uniform {
         nodes: 10,
         max_options: 4,
@@ -822,13 +846,11 @@ fn veripb_accepts_the_proofs_of_lns() {
                 nodes,
                 ..Limits::default()
             };
-            let solved = solve_lns(&instance, lns::Config::default(), limits, opb, log).unwrap();
+            let outcome = solve(&instance, limits, opb, log);
             let output = Command::new(&veripb).arg(&model).arg(&proof).output().unwrap();
             assert!(output.status.success(), "{name}: {}", describe(&output));
             let verified = verified_bounds(&output).unwrap_or_else(|| panic!("{name}: {}", describe(&output)));
-            let upper = solved
-                .report
-                .outcome
+            let upper = outcome
                 .solution()
                 .map_or("INF".to_owned(), |solution| solution.cost().to_string());
             let expected = Verified {

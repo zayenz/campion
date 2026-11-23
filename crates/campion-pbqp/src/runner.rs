@@ -17,8 +17,9 @@
 //! rise of its lower bound as it happens, through an [`exact::Observer`]; a
 //! proof-logging solve reports those of the search that its proof logs. The
 //! heuristic and beam RN find one solution, which the trace records at the end
-//! of the solve, with the lower bound of an optimal result. Local search and LNS
-//! report each improving solution as it happens, through the same observer.
+//! of the solve, with the lower bound of an optimal result. Local search, LNS
+//! and fusion report each improving solution as it happens, through the same
+//! observer.
 
 use std::collections::BTreeMap;
 #[cfg(feature = "proof")]
@@ -37,7 +38,7 @@ use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, TracedRepor
 use crate::exact::{self, ExactCost, Inputs};
 use crate::formats::{self, FileCost};
 use crate::heuristic::{self, Config, beam};
-use crate::{Assignment, Instance, brute_force, lns, local_search};
+use crate::{Assignment, Instance, brute_force, fusion, lns, local_search};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -77,6 +78,7 @@ pub const SOLVER_IDS: &[&str] = &[
     local_search::Method::Descent.id(),
     local_search::Method::Tabu.id(),
     lns::ID,
+    fusion::ID,
 ];
 
 /// Runs [`brute_force::solve`] with cost type `C` on every format the crate
@@ -487,6 +489,62 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Lns<C> {
     fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
         let mut tracer = Tracer::start();
         let solved = lns::solve_observed(instance, self.config, limits, &mut tracer);
+        Ok((solved.report, Some(tracer.finish())))
+    }
+}
+
+/// Runs [`fusion::solve`] with cost type `C` and one seed, as `pbqp.fusion`,
+/// on the formats that [`BruteForce`] reads. A run passes its limits to the
+/// search, and the record names the seed.
+#[derive(Debug, Clone, Copy)]
+pub struct Fusion<C> {
+    config: fusion::Config,
+    cost: PhantomData<C>,
+}
+
+impl<C> Fusion<C> {
+    /// Fusion seeded by `seed`.
+    pub fn new(seed: u64) -> Self {
+        Self {
+            config: fusion::Config { seed },
+            cost: PhantomData,
+        }
+    }
+}
+
+impl<C: FileCost + RecordedCost + ExactCost> Adapter for Fusion<C> {
+    type Instance = Instance<C>;
+    type Cost = C;
+    type Assignment = Assignment;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: fusion::ID.to_owned(),
+            configuration: BTreeMap::new(),
+            seed: Some(self.config.seed),
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Instance<C>, FamilyError> {
+        read(format, bytes)
+    }
+
+    fn digits(&self, instance: &Instance<C>) -> u32 {
+        instance.digits()
+    }
+
+    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+        Ok(self.solve_traced(instance, limits)?.0)
+    }
+
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
+        let mut tracer = Tracer::start();
+        let solved = fusion::solve_observed(instance, self.config, limits, &mut tracer);
         Ok((solved.report, Some(tracer.finish())))
     }
 }

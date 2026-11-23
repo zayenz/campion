@@ -217,15 +217,45 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     let graph = WorkingGraph::new(instance);
     let mut random = SplitMix64::new(config.seed);
     let initial = rn.assignment.unwrap_or_else(|_| random_assignment(&graph, &mut random));
+    search_from(&graph, initial, random, config.method, limits, start, observer)
+}
+
+/// [`solve`] from a random start in place of RN's assignment: at every node
+/// an option drawn uniformly among those of finite unary cost, or option 0
+/// if there is none, from the generator that [`Config::seed`] seeds. Its
+/// outcome is never RN's proof, and is otherwise the one [`solve`] reports.
+pub(crate) fn solve_from_random<C: ExactCost>(
+    instance: &Instance<C>,
+    config: Config,
+    limits: Limits,
+) -> Report<C, Assignment> {
+    let start = Instant::now();
+    let graph = WorkingGraph::new(instance);
+    let mut random = SplitMix64::new(config.seed);
+    let initial = random_assignment(&graph, &mut random);
+    search_from(&graph, initial, random, config.method, limits, start, &mut Unobserved)
+}
+
+/// Runs `method` from `initial` on `graph` within `limits`, counted from
+/// `start`, and reports as [`solve_observed`] does.
+fn search_from<C: ExactCost, O: Observer<C> + ?Sized>(
+    graph: &WorkingGraph<'_, C>,
+    initial: Assignment,
+    random: SplitMix64,
+    method: Method,
+    limits: Limits,
+    start: Instant,
+    observer: &mut O,
+) -> Report<C, Assignment> {
     let budget = Budget {
         limits,
         start,
         moves: 0,
         pops: 0,
     };
-    let (outcome, moves) = match config.method {
-        Method::Descent => Descent::new(&graph, initial, random, budget, observer).run(),
-        Method::Tabu => tabu::Tabu::new(&graph, initial, random, budget, observer).run(),
+    let (outcome, moves) = match method {
+        Method::Descent => Descent::new(graph, initial, random, budget, observer).run(),
+        Method::Tabu => tabu::Tabu::new(graph, initial, random, budget, observer).run(),
     };
     let statistics = Statistics {
         nodes: moves,

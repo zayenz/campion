@@ -31,16 +31,17 @@
 //!
 //! **Repairs.** A repair assumes the incumbent's option at every movable node
 //! outside the neighbourhood (D7) and solves the rest by
-//! [`exact::Config::DFS_BAB_WDEG_EDAC`] without an RN seed, with the
+//! [`crate::exact::Config::DFS_BAB_WDEG_EDAC`] without an RN seed, with the
 //! incumbent as its warm start, so that it prunes against the incumbent's
 //! cost, and with the discrepancy limit L
-//! ([`Inputs::discrepancy_limit`]), within the nodes and time left. RII is on
-//! when the decomposition restricted to the neighbourhood has width at most
-//! 2, so that the reductions solve a forest or series-parallel neighbourhood
-//! without branching. A repair improves when it ends with a solution cheaper
-//! than the incumbent, which then replaces the incumbent. A solution of equal
-//! cost with a lexicographically smaller assignment also replaces it (D18),
-//! but is not an improvement and is not reported to the observer.
+//! ([`crate::exact::Inputs::discrepancy_limit`]), within the nodes and time
+//! left. RII is on when the decomposition restricted to the neighbourhood has
+//! width at most 2, so that the reductions solve a forest or series-parallel
+//! neighbourhood without branching. A repair improves when it ends with a
+//! solution cheaper than the incumbent, which then replaces the incumbent. A
+//! solution of equal cost with a lexicographically smaller assignment also
+//! replaces it (D18), but is not an improvement and is not reported to the
+//! observer.
 //!
 //! **Growth.** These are toulbar2's defaults. k starts at k_min = 4 and L at
 //! 1, each at most its largest value: k_max, and L_max, the summed domain
@@ -120,24 +121,21 @@
 //! # Ok::<(), campion_pbqp::BuildError>(())
 //! ```
 
-use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
 use campion_core::{Limits, Outcome, Report, Solution, Statistics};
 use campion_random::SplitMix64;
 
-use crate::exact::{self, Decision, ExactCost, Inputs, Observer, Unobserved};
+use crate::exact::{Decision, ExactCost, Observer, Unobserved};
 use crate::local_search::{self, is_movable};
 use crate::model::{Assignment, Instance, NodeId};
-use crate::propagation::Stop;
-use crate::search::Incumbent;
-use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
 use crate::tree_decomposition::{self, TreeDecomposition};
-use crate::working::NoObserver;
 
 mod neighbourhood;
+pub(crate) mod repair;
 
 use neighbourhood::{Clusters, neighbourhood};
+use repair::{Repair, has_width_at_most_two, precedes};
 
 /// The registry id of LNS.
 pub const ID: &str = "pbqp.lns";
@@ -310,7 +308,6 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
         discrepancy_limit: u64,
         limits: Limits,
     ) -> Repaired {
-        let started = Instant::now();
         let mut is_freed = vec![false; self.instance.node_count()];
         for node in freed {
             is_freed[node.index()] = true;
@@ -324,59 +321,43 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
                 })
                 .collect()
         });
-        let inputs = Inputs {
-            assumptions,
-            warm_start: self.incumbent.as_ref().map(|incumbent| incumbent.assignment().clone()),
-            limits,
-            discrepancy_limit: Some(discrepancy_limit),
-            ..Inputs::default()
-        };
-        let config = exact::Config {
-            seed: None,
-            rii: has_width_at_most_two(decomposition, &is_freed),
-            ..exact::Config::DFS_BAB_WDEG_EDAC
-        };
-        let mut clock = RootClock(None);
-        let mut forward = Forward {
-            observer: &mut *self.observer,
-            best: self.incumbent.as_ref().map(Solution::cost),
-            is_stopped: false,
-        };
-        let solved = exact::solve_shared(
+        let repaired = repair::repair(
             self.instance,
-            config,
-            Stop::AtFixpoint,
-            &inputs,
-            &Incumbent::new(),
-            &mut clock,
-            &mut forward,
-            NoObserver,
-        )
-        .expect("the assumptions name movable nodes and the incumbent's options, the incumbent satisfies them, and DFS takes a discrepancy limit");
-        self.is_stopped |= forward.is_stopped;
-        self.setup += clock.0.unwrap_or_else(Instant::now) - started;
-        self.nodes += solved.report.statistics.nodes;
+            Repair {
+                assumptions,
+                warm_start: self.incumbent.as_ref(),
+                rii: has_width_at_most_two(decomposition, &is_freed),
+                discrepancy_limit: Some(discrepancy_limit),
+                limits,
+            },
+            self.incumbent.as_ref().map(Solution::cost),
+            &mut *self.observer,
+        );
+        self.is_stopped |= repaired.is_stopped;
+        self.setup += repaired.setup;
+        self.nodes += repaired.nodes;
         self.repairs += 1;
 
-        let outcome = solved.report.outcome;
-        let exhausted = matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible);
-        let found = outcome.solution();
-        let improved = found.is_some_and(|solution| {
+        let found = repaired.solution;
+        let improved = found.as_ref().is_some_and(|solution| {
             self.incumbent
                 .as_ref()
                 .is_none_or(|incumbent| solution.cost() < incumbent.cost())
         });
         // D18: an equal-cost, lexicographically smaller solution replaces the
         // incumbent silently; it is not an improvement and was not reported.
-        let is_smaller_tie = found.is_some_and(|solution| {
-            self.incumbent.as_ref().is_some_and(|incumbent| {
-                solution.cost() == incumbent.cost() && solution.assignment() < incumbent.assignment()
-            })
+        let replaces = found.as_ref().is_some_and(|solution| {
+            self.incumbent
+                .as_ref()
+                .is_none_or(|incumbent| precedes(solution, incumbent))
         });
-        if improved || is_smaller_tie {
-            self.incumbent = found.cloned();
+        if replaces {
+            self.incumbent = found;
         }
-        Repaired { improved, exhausted }
+        Repaired {
+            improved,
+            exhausted: repaired.exhausted,
+        }
     }
 
     /// Makes the start `solution` the incumbent and reports it.
@@ -418,50 +399,6 @@ impl<C: ExactCost, O: Observer<C> + ?Sized> Search<'_, '_, C, O> {
             repairs: self.repairs,
             setup: self.setup,
         }
-    }
-}
-
-/// Returns whether `decomposition`, restricted to the nodes that `is_freed`
-/// marks, has width at most 2.
-fn has_width_at_most_two(decomposition: &TreeDecomposition, is_freed: &[bool]) -> bool {
-    decomposition
-        .bags
-        .iter()
-        .all(|bag| bag.iter().filter(|node| is_freed[node.index()]).count() <= 3)
-}
-
-/// Records when a repair's root finished propagating, and never stops it.
-struct RootClock(Option<Instant>);
-
-impl<C> SearchObserver<C> for RootClock {
-    fn observe(&mut self, _event: SearchEvent<'_, C>) {}
-
-    fn observe_root(&mut self, _outcome: RootOutcome) {
-        self.0 = Some(Instant::now());
-    }
-}
-
-/// Passes a repair's solutions that are cheaper than any before to the
-/// observer of the LNS solve, and drops its bounds, which hold only under the
-/// repair's assumptions. A repair reports a solution of the incumbent's cost
-/// whose assignment is lexicographically smaller, which is no improvement.
-struct Forward<'o, O: ?Sized, C> {
-    observer: &'o mut O,
-    /// The cost of the cheapest solution so far, if any.
-    best: Option<C>,
-    /// Whether the observer asked to stop.
-    is_stopped: bool,
-}
-
-impl<C: ExactCost, O: Observer<C> + ?Sized> Observer<C> for Forward<'_, O, C> {
-    fn on_solution(&mut self, cost: C, assignment: &[usize]) -> ControlFlow<()> {
-        if self.best.is_some_and(|best| cost >= best) {
-            return ControlFlow::Continue(());
-        }
-        self.best = Some(cost);
-        let flow = self.observer.on_solution(cost, assignment);
-        self.is_stopped |= flow.is_break();
-        flow
     }
 }
 

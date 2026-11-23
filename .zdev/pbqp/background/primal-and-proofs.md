@@ -968,6 +968,190 @@ width 16 gave identical statuses, solutions and RN step counts.
   on small and mid-sized instances. On the large compiler graphs it is
   dominated by `pbqp.rn_llvm`, both in cost and in time.
 
+## Measured fusion against LNS and tabu search (pbqp-098)
+
+`pbqp.fusion` (`campion_pbqp::fusion`) is LNS over a pool of solutions,
+with fusion moves (Lempitsky, Rother, Roth and Blake, TPAMI 2010) as the
+neighbourhood. A fusion of solutions a and b fixes every movable node where
+they agree and restricts every other movable node to its options in a and b,
+by D7 assumptions. It then runs the LNS repair (`pbqp.dfs_bab_wdeg_edac`,
+warm start the better input) under a cap of 1,000 nodes, so the restricted
+instance needs no QPBO step. The pool holds at most 8 distinct solutions,
+ordered by D18. It starts from RN, descent and tabu search (10,000 moves
+each) and beam RN at width 4. When every pair is fused, a refill runs
+descent or tabu search from a random start. The search stops after 32
+refills in a row that leave the incumbent unimproved. The module
+documentation gives the replacement rule and pair draws.
+
+Method: a snapshot of the pbqp-098 working tree on the local branch
+`pbqp-098-measure`, in a detached worktree, built with the default release
+profile. The branch has three commits over 5705f0d:
+
+- fd71a06, the task;
+- 1ae7ee2, scratch counters that print only when `PBQP098_COUNTERS` is set;
+- 5819803, a fix to the LNS doc links.
+
+Every run is from 5819803 and has `dirty: false`. `just bench` ran
+`benchmarks/pbqp-{gap,mid,compiler}-fusion.toml` and the matching `-lns` and
+`-ls-tabu` manifests, one run at a time, with the three solvers back to back
+on each track. A last run repeated the compiler fusion manifest with the
+counters on. Seed 0, 60 s limit, Apple M1 Max, wall time only. The figures
+come from `benchmarks/pbqp_primal.py`, as in pbqp-074. A run that never
+reaches the best-known counts as 120 s.
+
+The one-minute load before and after each run follows. A run is
+**measured under load** when either reading is above 10.
+
+| Run | Load before | Load after | Under load |
+|---|---:|---:|---|
+| determinism 1 (gap, 200,000 nodes) | 76.96 | 67.16 | yes |
+| determinism 2 (gap, 200,000 nodes) | 67.16 | 62.18 | yes |
+| gap `pbqp.fusion` | 62.18 | 54.98 | yes |
+| gap `pbqp.lns` | 54.98 | 28.44 | yes |
+| gap `pbqp.ls_tabu` | 28.44 | 116.99 | yes |
+| mid `pbqp.fusion` | 116.99 | 108.02 | yes |
+| mid `pbqp.lns` | 108.02 | 67.78 | yes |
+| mid `pbqp.ls_tabu` | 67.78 | 10.28 | yes |
+| compiler `pbqp.fusion` | 10.28 | 9.82 | yes |
+| compiler `pbqp.lns` | 9.82 | 8.85 | no |
+| compiler `pbqp.ls_tabu` | 8.85 | 27.21 | yes |
+| compiler `pbqp.fusion`, counters | 27.21 | 6.93 | yes |
+
+The first readings follow a `just check` that had just finished. The cause
+of the later peaks was not recorded.
+
+A scratch checker accepted all 205 final solutions. Only uniform-32-2 (mid)
+has none: fusion and LNS end Unknown there, and tabu search proves it
+infeasible. Two runs of the gap fusion manifest under a 200,000-node limit
+gave identical statuses, solutions, node counts and trace costs. The limit
+bound on 6 of the 8 instances; RN settles the other 2 at once.
+
+| Track | Configuration | Primal integral | Time to best-known (s) | Best-known reached | Wall time, total (s) |
+|---|---|---:|---:|---:|---:|
+| gap (8) | `pbqp.fusion` | 0.0271 | 15.01 | 7/8 | 8.3 |
+| gap (8) | `pbqp.lns` | 0.0314 | 0.44 | 8/8 | 56.0 |
+| gap (8) | `pbqp.ls_tabu` | 4.066 | 30.03 | 6/8 | 360.0 |
+| mid (15 with a reference) | `pbqp.fusion` | 0.0015 | 0.02 | 15/15 | 3.3 |
+| mid (15 with a reference) | `pbqp.lns` | 0.0018 | 0.03 | 15/15 | 28.0 |
+| mid (15 with a reference) | `pbqp.ls_tabu` | 0.0528 | 10.43 | 14/15 | 900.0 |
+| compiler (30) | `pbqp.fusion` | 0.0997 | 0.49 | 30/30 | 133.3 |
+| compiler (30) | `pbqp.lns` | 0.0916 | 0.12 | 30/30 | 360.5 |
+| compiler (30) | `pbqp.ls_tabu` | 0.168 | 4.08 | 29/30 | 1200.0 |
+
+- **Against LNS.** The primal integrals are close. Fusion is slightly lower
+  on gap and mid and higher on compiler. It is first to the best-known on 5
+  gap, 6 mid and 24 compiler instances; LNS is first on 2, 3 and 4, with ties
+  counted for each. Most of fusion's early leads are its start sources
+  reporting at once. Fusion is behind in two places:
+  - **cap131.** Fusion stops by the refill rule after 4.3 s at 7948427,
+    0.18% above the optimum 7934385. LNS reaches the optimum at 3.2 s. This
+    one miss gives fusion's gap time to best-known of 15.01 s. Its primal
+    integral there is still lower than LNS's (0.141 against 0.199), because
+    it gets close sooner.
+  - **BZ2_compressBlock.2.** Fusion stays at 27 until 12.4 s and then
+    reaches 26. LNS reaches 26 at 1.2 s. The integral on this instance is
+    0.701 against 0.295, and it accounts for fusion's higher compiler
+    figures.
+
+  On sqlite3GenerateConstraintChecks both beat the manifest's best_bound of
+  1060.469030: fusion ends at 1009.076000 and LNS at 1009.064720. Fusion
+  stops early on every instance, by the refill rule or because a source
+  proves its start optimal. Its longest runs are 55.1 s
+  (sqlite3VdbeExec.1), 45.5 s (sqlite3GenerateConstraintChecks) and 20.6 s
+  (BZ2_compressBlock.2), so its wall time is a third of LNS's on compiler.
+- **Against tabu search.** As LNS did in pbqp-074, fusion is ahead on every
+  track's figures. It ends below tabu search on CELAR7-SUB0, cap131,
+  regalloc-30-1, BZ2_compressBlock.2 and sqlite3GenerateConstraintChecks.
+  It never ends above.
+
+**Fusion counters (compiler).** In the counters run, 20 of the 30 compiler
+instances reached the fusion loop; on the other 10 a source proved the start
+optimal. Final costs matched the timed run on all 30. That run made 4,967
+fusions and 680 refills. A fusion *improves on both* when its result is
+cheaper than each input. Every fusion exhausted its restricted instance, in
+1.2 nodes on average (4,773 used at most one), so the root propagation
+nearly always settles it.
+
+| Agreement share of the movable nodes | Fusions | Improve on both | Exact renaming |
+|---|---:|---:|---:|
+| [0, 0.5) | 4,250 | 49 (1.2%) | 363 (8.5%) |
+| [0.5, 0.75) | 411 | 2 (0.5%) | 111 (27.0%) |
+| [0.75, 0.9) | 199 | 22 (11.1%) | 48 (24.1%) |
+| [0.9, 1] | 107 | 5 (4.7%) | 5 (4.7%) |
+| all | 4,967 | 78 (1.6%) | 527 (10.6%) |
+
+The raw count of agreeing movable nodes mostly tracks instance size. Only
+the largest instances have hundreds of agreeing nodes, and nearly all
+improvements come from them:
+
+| Agreeing movable nodes | Fusions | Improve on both | Exact renaming |
+|---|---:|---:|---:|
+| 0–4 | 910 | 0 (0%) | 114 (12.5%) |
+| 5–19 | 2,348 | 1 (0.04%) | 392 (16.7%) |
+| 20–99 | 554 | 10 (1.8%) | 21 (3.8%) |
+| 100–999 | 986 | 56 (5.7%) | 0 |
+| 1,000 or more | 169 | 11 (6.5%) | 0 |
+
+By the number of disagreeing nodes, no fusion with 10 or fewer
+disagreements improved on both inputs (0 of 908). Fusions with 11 to 20
+disagreements improved in 1 of 918 cases, and those with more than 20 in 77
+of 3,141. Fusion set a new incumbent 11 times: 10 times on
+sqlite3GenerateConstraintChecks and once on BZ2_compressBlock.2. A refill
+did so once. Every other final cost came from the start sources.
+
+**Renaming test.** The register classes are those of pbqp-085: fragments
+of options joined by one-to-one ∞ entries, grouped into classes whose swaps
+are exact automorphisms. The pbqp-085 finder, copied into the snapshot,
+computes them for the whole instance. Inputs a and b are an *exact
+renaming* when a permutation σ of fragments within classes maps a to b. Let
+D be the set of nodes where a and b differ. The test holds when:
+
+- at every node i in D, the options aᵢ and bᵢ lie in fragments of the same
+  class;
+- the map from the fragment of aᵢ to the fragment of bᵢ is a well-defined
+  injection;
+- no fragment used at an agreeing node is in its domain or range.
+
+σ then extends to a permutation of each class that fixes the agreeing
+nodes.
+
+The test held for 527 of the 4,967 fusions (10.6%), and for 14.5% of the
+3,632 pairs of equal cost. Exact renamings are concentrated where few nodes
+disagree: 57.5% of fusions with one or two disagreements, against 5.3% of
+those with more than 20. The sharper figure is per node. Of all 1,800,577
+disagreeing nodes, 91.5% are *same-class label differences*: aᵢ and bᵢ are
+two registers of the same class. The per-instance share ranges from 0.83
+(BZ2_compressBlock.2) to 1.00. The inputs disagree on 49–88% of the movable
+nodes on average, per instance. *Inference:* two pool solutions mostly
+place the same values in different but interchangeable registers. A fusion
+that mixes them meets an interference conflict at the first mixed node, so
+propagation drives it back to one input. That explains the single-node,
+exhausted fusions and the rare improvements. Aligning b's register labels
+to a's before fusing would turn label differences into agreements and
+leave the real differences free. The renaming risk is material.
+
+**Reproduction.** Every figure is backed by a retained file under
+`target/pbqp-098/`. `driver.sh` ran the segments from the snapshot
+worktree. To recreate the worktree, run
+`git worktree add --detach target/pbqp-098/tree 5705f0d` and then
+`git switch pbqp-098-measure` in it. Link `tree/target/bench-cache` to the
+main `target/bench-cache`, since the run records name cached instances
+relative to the snapshot. `figures.py` imports `pbqp_primal.py` from that
+worktree. The driver writes:
+
+- `<segment>.jsonl` and `<segment>.err` for each segment;
+- the load log `loads.csv`, the exit codes `exits.txt` and the snapshot
+  commit `snapshot.commit`.
+
+`manifests/pbqp-gap-fusion-nodes.toml` is the determinism manifest.
+`python3 figures.py > summary.txt` gives the tables, per-instance costs and
+times, the determinism comparison and the counters; `labels.py` gives the
+per-instance label shares (`labels.txt`). `solutions.py` lists the final
+solutions (`solutions.tsv`), and `scratch/check_records.rs`, built as an
+example of the snapshot and run from it, checked them (`checker.txt`).
+`check.log` and `check.status` hold `just check`, and `veripb.log` and
+`veripb.status` the VeriPB acceptance tests of LNS and fusion.
+
 ## Min-fill widths of the gap and compiler manifests (pbqp-070)
 
 `campion_pbqp::tree_decomposition::min_fill` gives campion-graph's min-fill

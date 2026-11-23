@@ -6,7 +6,8 @@
 //! solve's assumptions, and a VeriPB proof of the result's bounds, and
 //! [`solve_exact_observed`] also reports the solve's progress as
 //! [`exact::solve_observed`] does. [`solve_lns`] runs [`lns::solve`] and
-//! writes the model and a proof of the bounds its solutions give. The
+//! writes the model and a proof of the bounds its solutions give, and
+//! [`solve_fusion`] does the same for [`fusion::solve`]. The
 //! encoding shares nothing with the solvers, like the solution checker, so
 //! that a mistake in one cannot hide behind a mistake in the other. `f64`
 //! costs are not exact and are refused.
@@ -242,13 +243,13 @@ use std::io::{self, Write};
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::ControlFlow;
 
-use campion_core::{Limits, SolutionChecker};
+use campion_core::{Limits, Outcome, SolutionChecker};
 
 use crate::exact::{self, Config, Inputs, SolveError, Solved};
-use crate::lns;
-use crate::model::{EdgeId, Instance, NodeId};
+use crate::model::{Assignment, EdgeId, Instance, NodeId};
 use crate::propagation::Stop;
 use crate::search::Incumbent;
+use crate::{fusion, lns};
 use encoding::Encoding;
 use log::ProofLog;
 
@@ -347,8 +348,8 @@ mod sealed {
 
     use super::ProofError;
     use crate::exact::{Config, Inputs, Observer, Solved};
-    use crate::lns;
     use crate::model::Instance;
+    use crate::{fusion, lns};
 
     pub trait Sealed: Sized {
         /// Returns the instance with exact costs, or `None` if its costs are
@@ -375,6 +376,16 @@ mod sealed {
             opb: impl Write,
             proof: impl Write,
         ) -> Result<lns::Solved<Self>, ProofError>;
+
+        /// Runs [`super::solve_fusion`] on exact costs, or refuses inexact
+        /// ones before writing anything.
+        fn solve_fusion(
+            instance: &Instance<Self>,
+            config: fusion::Config,
+            limits: Limits,
+            opb: impl Write,
+            proof: impl Write,
+        ) -> Result<fusion::Solved<Self>, ProofError>;
     }
 
     impl Sealed for i64 {
@@ -400,7 +411,23 @@ mod sealed {
             opb: impl Write,
             proof: impl Write,
         ) -> Result<lns::Solved<Self>, ProofError> {
-            super::solve_lns_with_proof(instance, config, limits, opb, proof)
+            super::log_solutions(instance, opb, proof, |observer| {
+                let solved = lns::solve_observed(instance, config, limits, observer);
+                (solved.report.outcome.clone(), solved)
+            })
+        }
+
+        fn solve_fusion(
+            instance: &Instance<Self>,
+            config: fusion::Config,
+            limits: Limits,
+            opb: impl Write,
+            proof: impl Write,
+        ) -> Result<fusion::Solved<Self>, ProofError> {
+            super::log_solutions(instance, opb, proof, |observer| {
+                let solved = fusion::solve_observed(instance, config, limits, observer);
+                (solved.report.outcome.clone(), solved)
+            })
         }
     }
 
@@ -427,6 +454,16 @@ mod sealed {
             _opb: impl Write,
             _proof: impl Write,
         ) -> Result<lns::Solved<Self>, ProofError> {
+            Err(ProofError::InexactCosts)
+        }
+
+        fn solve_fusion(
+            _instance: &Instance<Self>,
+            _config: fusion::Config,
+            _limits: Limits,
+            _opb: impl Write,
+            _proof: impl Write,
+        ) -> Result<fusion::Solved<Self>, ProofError> {
             Err(ProofError::InexactCosts)
         }
     }
@@ -677,22 +714,45 @@ pub fn solve_lns<C: ProofCost>(
     C::solve_lns(instance, config, limits, opb, proof)
 }
 
-fn solve_lns_with_proof(
-    instance: &Instance<i64>,
-    config: lns::Config,
+/// [`fusion::solve`] that also writes the OPB model of `instance`, without
+/// assumptions, to `opb`, and to `proof` a VeriPB proof that logs each
+/// solution the search reports and concludes the bounds they give, as
+/// [`solve_lns`] does for LNS. The search itself is the one
+/// [`fusion::solve`] runs.
+///
+/// # Errors
+///
+/// Returns [`ProofError::InexactCosts`] for `f64` costs, before writing
+/// anything, and [`ProofError::Io`] if writing fails. After an error, discard
+/// what the writers hold.
+pub fn solve_fusion<C: ProofCost>(
+    instance: &Instance<C>,
+    config: fusion::Config,
     limits: Limits,
     opb: impl Write,
     proof: impl Write,
-) -> Result<lns::Solved<i64>, ProofError> {
+) -> Result<fusion::Solved<C>, ProofError> {
+    C::solve_fusion(instance, config, limits, opb, proof)
+}
+
+/// Writes the OPB model of `instance` to `opb`, runs `search` with an
+/// observer that logs to `proof` each solution it reports, and concludes the
+/// bounds of the outcome that `search` returns beside its result.
+fn log_solutions<R>(
+    instance: &Instance<i64>,
+    opb: impl Write,
+    proof: impl Write,
+    search: impl FnOnce(&mut dyn exact::Observer<i64>) -> (Outcome<i64, Assignment>, R),
+) -> Result<R, ProofError> {
     let encoding = Encoding::new(instance, &[]);
     encoding.write(opb)?;
     let log = ProofLog::start(&encoding, proof, exact::Strategy::Dfs, false, NonZeroU32::MIN)?;
-    let solved = lns::solve_observed(instance, config, limits, &mut LoggedSolutions(&log));
-    log.finish(&solved.report.outcome)?;
-    Ok(solved)
+    let (outcome, result) = search(&mut LoggedSolutions(&log));
+    log.finish(&outcome)?;
+    Ok(result)
 }
 
-/// Logs each solution that an LNS solve reports.
+/// Logs each solution that an LNS or fusion solve reports.
 struct LoggedSolutions<'l, 'a, W: Write>(&'l ProofLog<'a, W>);
 
 impl<W: Write> exact::Observer<i64> for LoggedSolutions<'_, '_, W> {

@@ -1,3 +1,5 @@
+use std::ops::ControlFlow;
+
 use campion_core::{Cost, SolutionChecker, Status};
 use campion_testkit::{property_config, proven_optimum};
 use proptest::prelude::*;
