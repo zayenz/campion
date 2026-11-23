@@ -32,6 +32,17 @@ vertex cover, with the same `DoubleCliqueCover` as its witness. The solve is det
 same point on every run, and a graph that the kernel decides completely is optimal under
 any limit.
 
+## The bound without a search
+
+`vertex_cover::bound` takes a `Graph` and returns the same lower bound and
+`DoubleCliqueCover` without the kernel or a search, as a `campion_core::Bound`: the number
+of nodes less the bound of
+[`independent_set::bound`](clique-max-independent-set.md#the-bound-without-a-search). It
+suits a caller that prunes an outer search by the smallest cover a graph could need, or
+screens instances before solving them. It costs what that bound costs, O(n + m√n) time
+for n nodes and m edges, dominated by one Hopcroft-Karp matching. It takes graphs of any
+size and bounds the vertex cover number from below.
+
 ## Proof logging
 
 This solver writes no proofs. `campion_clique::proof::solve` returns

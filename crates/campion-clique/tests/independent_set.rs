@@ -1,7 +1,7 @@
 //! The solvers `campion_clique::independent_set` and `campion_clique::vertex_cover` against
 //! the oracle on generated graphs, under renamed nodes, under node and time limits that
-//! span several components, with the bounds and witnesses of stopped solves, and on
-//! components above the vertex limit.
+//! span several components, with the bounds and witnesses of stopped solves and of the
+//! bounds without a search, and on components above the vertex limit.
 
 use std::time::{Duration, Instant};
 
@@ -249,6 +249,34 @@ fn a_stopped_solve_bounds_the_oracle_optimum_with_a_witness() {
         }
     }
     assert!(stopped > 50, "{stopped}");
+}
+
+#[test]
+fn the_bounds_without_a_search_bound_the_oracle_optimum_with_a_witness() {
+    for nodes in 0..=16 {
+        for edge_percent in [0, 10, 20, 30, 50, 70, 90, 100] {
+            for seed in 0..3 {
+                let graph = gnp(nodes, edge_percent, u64::from(nodes * 1000 + edge_percent) + seed).unwrap();
+                let context = format!("{nodes} {edge_percent} {seed}");
+
+                let independence = independent_set::bound(&graph);
+                let cover = vertex_cover::bound(&graph);
+
+                let proven_independence = i64::from(independence.witness.check(&graph).unwrap());
+                assert_eq!(independence.value, proven_independence, "{context}");
+                assert!(
+                    independence.value >= oracle_optimum(Problem::MaxIndependentSet, &graph),
+                    "{context}"
+                );
+                let proven_cover = i64::from(nodes) - i64::from(cover.witness.check(&graph).unwrap());
+                assert_eq!(cover.value, proven_cover, "{context}");
+                assert!(
+                    cover.value <= oracle_optimum(Problem::MinVertexCover, &graph),
+                    "{context}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

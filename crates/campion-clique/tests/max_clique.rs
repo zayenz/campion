@@ -1,11 +1,11 @@
 //! The solver `campion_clique::max_clique` against the oracle on generated graphs, under
 //! renamed nodes, and under node and time limits, with the bounds and colouring witnesses
-//! of stopped solves.
+//! of stopped solves and of the bound without a search.
 
 use std::time::Duration;
 
 use campion_clique::generators::gnp;
-use campion_clique::max_clique::{CliqueReport, solve};
+use campion_clique::max_clique::{CliqueReport, bound, solve};
 use campion_clique::{Instance, Problem, brute_force};
 use campion_core::{Limits, Outcome, SolutionChecker, Status};
 use campion_graph::Graph;
@@ -148,6 +148,26 @@ fn a_stopped_solve_bounds_the_oracle_optimum_on_generated_graphs() {
                         );
                     }
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bound_without_a_search_bounds_the_oracle_optimum_with_a_colouring() {
+    for nodes in 0..=12 {
+        for edge_percent in [0, 10, 30, 50, 70, 90, 100] {
+            for seed in 0..3 {
+                let graph = gnp(nodes, edge_percent, u64::from(nodes * 1000 + edge_percent) + seed).unwrap();
+
+                let bound = bound(&graph);
+
+                let colouring = &bound.witness;
+                let check =
+                    colouring::Instance::new(&graph).check_colouring(&colouring.colours, colouring.colour_count);
+                assert_eq!(check, Ok(()), "{nodes} {edge_percent} {seed}");
+                assert_eq!(bound.value, i64::from(colouring.colour_count));
+                assert!(bound.value >= oracle_optimum(&graph), "{nodes} {edge_percent} {seed}");
             }
         }
     }

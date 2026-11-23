@@ -52,6 +52,9 @@
 //! past a time limit. A finished solve has no witness. Like the clique solver, the solve
 //! is deterministic, so a node limit stops it at the same point on every run, and a graph
 //! that the kernel decides completely is optimal under any limit.
+//!
+//! [`bound`] returns the same bound and witness without a search, for a caller that prunes
+//! an outer search or screens instances by it.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -85,6 +88,17 @@ pub const MAX_COMPONENT_NODES: u32 = 2048;
 pub fn solve(graph: &Graph, limits: Limits) -> Result<SetReport, ComponentTooLarge> {
     let found = find(graph, limits)?;
     Ok(report(found.set, found.bound, found.statistics))
+}
+
+/// Returns an upper bound on the size of an independent set of `graph` without searching,
+/// with the [`DoubleCliqueCover`] that proves it, as
+/// [`clique_cover`](crate::clique_cover#the-bound-of-the-solvers) describes. Its cost is
+/// dominated by one maximum matching of the bipartite double cover of `graph` by
+/// Hopcroft-Karp; the greedy clique partition and the rest take O(n + m log n), so it runs
+/// in O(n + m√n) time for n nodes and m edges. Unlike [`solve`], it takes graphs of any
+/// size.
+pub fn bound(graph: &Graph) -> Bound<i64, DoubleCliqueCover> {
+    clique_cover::independence_bound(graph)
 }
 
 /// An independent set from [`find`].
@@ -141,7 +155,7 @@ pub(crate) fn find(graph: &Graph, limits: Limits) -> Result<Found, ComponentTooL
         );
     }
     let set = kernel.lift(&kernel_set);
-    let bound = (!is_maximum).then(|| clique_cover::independence_bound(graph));
+    let bound = (!is_maximum).then(|| bound(graph));
     Ok(Found {
         set,
         bound,

@@ -47,6 +47,15 @@ computed it before the search, so the bound costs nothing extra. An optimal solv
 colouring settles has the colouring as its witness too, and one that the search finishes
 has none. The run record keeps the witness as each node's colour.
 
+## The bound without a search
+
+`max_clique::bound` takes a `Graph` and returns the same bound and colouring without
+searching, as a `campion_core::Bound` whose witness is the `Colouring`. It suits a caller
+that prunes an outer search by the largest clique a graph could hold, or screens instances
+before solving them. It costs one DSATUR colouring, O(n log n + m) time for n nodes and m
+edges, and it bounds the clique number from above: no clique has more nodes than the
+colouring has colours.
+
 ## Proof logging
 
 With the `proof` feature of `campion-clique`, `campion_clique::proof::solve` runs the same

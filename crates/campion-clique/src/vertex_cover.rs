@@ -17,10 +17,14 @@
 //! assert_eq!(Instance::new(&graph, Problem::MinVertexCover).check(&cover), Ok(()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`bound`] returns a lower bound on the size of a vertex cover without a search, the
+//! bound that a stopped solve reports.
 
 use campion_core::{Bound, Limits};
 use campion_graph::{Graph, NodeId};
 
+use crate::clique_cover::DoubleCliqueCover;
 use crate::independent_set::{self, ComponentTooLarge, SetReport};
 
 /// Finds a minimum vertex cover of `graph`, whose self-loops and parallel edges are
@@ -42,9 +46,22 @@ pub fn solve(graph: &Graph, limits: Limits) -> Result<SetReport, ComponentTooLar
         .map(NodeId::new)
         .filter(|node| !is_independent[node.index()])
         .collect();
-    let bound = found.bound.map(|Bound { value, witness }| Bound {
-        value: i64::from(graph.node_count()) - value,
-        witness,
-    });
+    let bound = found.bound.map(|bound| cover_bound(graph, bound));
     Ok(independent_set::report(cover, bound, found.statistics))
+}
+
+/// Returns a lower bound on the size of a vertex cover of `graph` without searching: the
+/// number of nodes less the upper bound of [`independent_set::bound`] on an independent
+/// set, with the same [`DoubleCliqueCover`] as the witness. It costs what that bound costs.
+pub fn bound(graph: &Graph) -> Bound<i64, DoubleCliqueCover> {
+    cover_bound(graph, independent_set::bound(graph))
+}
+
+/// Turns an upper bound on the size of an independent set of `graph` into the lower bound
+/// on the size of a vertex cover that the same witness proves.
+fn cover_bound(graph: &Graph, independence: Bound<i64, DoubleCliqueCover>) -> Bound<i64, DoubleCliqueCover> {
+    Bound {
+        value: i64::from(graph.node_count()) - independence.value,
+        witness: independence.witness,
+    }
 }

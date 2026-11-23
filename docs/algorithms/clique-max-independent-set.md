@@ -61,6 +61,17 @@ maximum matching, so a stopped solve can run that long past a time limit. The ke
 reductions can prove tighter bounds, but on the reduced graph, which a reader of the input
 cannot check.
 
+## The bound without a search
+
+`independent_set::bound` takes a `Graph` and returns the same upper bound and
+`DoubleCliqueCover` without the kernel or a search, as a `campion_core::Bound`. It suits a
+caller that prunes an outer search by the largest independent set a graph could hold, or
+screens instances before solving them. Its cost is dominated by one Hopcroft-Karp maximum
+matching of the bipartite double cover; the greedy clique partition and the rest take
+O(n + m log n), so it runs in O(n + m√n) time for n nodes and m edges. It takes graphs of
+any size, since it builds no complement. It bounds the independence number from
+above.
+
 ## Proof logging
 
 This solver writes no proofs. `campion_clique::proof::solve` returns

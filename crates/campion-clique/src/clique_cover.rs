@@ -206,21 +206,32 @@ fn component_bounds_of_matched(components: &Components, matched: &[Vec<NodeId>])
 /// Returns a partition of the nodes of `graph` into cliques. Each node, in ascending
 /// order, joins the first clique of its earlier neighbours whose members are all its
 /// neighbours, or starts a clique of its own.
+///
+/// A node tries each clique at most once, and a try stops at the first member that is not
+/// a neighbour, so the node does O(deg) binary searches and the partition takes
+/// O(n + m log n) time.
 fn clique_partition(graph: &SimpleGraph) -> Vec<Vec<NodeId>> {
     let mut cliques: Vec<Vec<NodeId>> = Vec::new();
     let mut clique_of: Vec<Option<usize>> = vec![None; graph.node_count() as usize];
+    // The last node that tried each clique, so that a node skips a clique it rejected.
+    let mut last_tried_by: Vec<Option<NodeId>> = Vec::new();
     for node in (0..graph.node_count()).map(NodeId::new) {
         let neighbours = graph.neighbours(node);
         let joined = neighbours
             .iter()
             .filter_map(|neighbour| clique_of[neighbour.index()])
             .find(|&clique| {
+                if last_tried_by[clique] == Some(node) {
+                    return false;
+                }
+                last_tried_by[clique] = Some(node);
                 cliques[clique]
                     .iter()
                     .all(|member| neighbours.binary_search(member).is_ok())
             });
         let clique = joined.unwrap_or_else(|| {
             cliques.push(Vec::new());
+            last_tried_by.push(None);
             cliques.len() - 1
         });
         cliques[clique].push(node);

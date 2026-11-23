@@ -82,6 +82,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`bound`] returns the same bound and colouring without a search, for a caller that
+//! prunes an outer search or screens instances by it.
+//!
 //! With the `proof` feature, `proof::solve` runs this solver and logs a VeriPB proof of
 //! each of the steps above.
 //!
@@ -116,6 +119,18 @@ pub type CliqueReport = Report<i64, Vec<NodeId>, Option<Colouring>>;
 /// and the colouring bound, as the [module](self#the-bound-and-its-witness) describes.
 pub fn solve(graph: &Graph, limits: Limits) -> CliqueReport {
     solve_observed(graph, limits, &mut ())
+}
+
+/// Returns an upper bound on the size of a clique of `graph` without searching: the number
+/// of colours of its DSATUR colouring, with that colouring as the witness, as the
+/// [module](self#the-bound-and-its-witness) describes. It takes O(n log n + m) time for n
+/// nodes and m edges, the cost of [`colouring::dsatur`].
+pub fn bound(graph: &Graph) -> Bound<i64, Colouring> {
+    let colouring = colouring::dsatur(graph);
+    Bound {
+        value: i64::from(colouring.colour_count),
+        witness: colouring,
+    }
 }
 
 /// [`solve`], which also tells `observer` each step that a proof must log.
