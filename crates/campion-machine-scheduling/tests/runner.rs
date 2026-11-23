@@ -1,6 +1,7 @@
 //! Runs the brute-force, Smith, EDD, McNaughton, list scheduling, SPT and
 //! assignment adapters on native machine-scheduling files, and the activity
-//! selection and weighted interval adapters on native fixed-interval files.
+//! selection, weighted interval and interval partitioning adapters on native
+//! fixed-interval files.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,8 @@ use campion_machine_scheduling::activity_selection::NonUnitWeight;
 use campion_machine_scheduling::brute_force::BruteForceError;
 use campion_machine_scheduling::intervals::IntervalId;
 use campion_machine_scheduling::runner::{
-    ActivitySelection, Assignment, BruteForce, Edd, List, McNaughton, Placement, Smith, Spt, Stretch, WeightedIntervals,
+    ActivitySelection, Assignment, BruteForce, Edd, IntervalPartitioning, List, McNaughton, Placement, Smith, Spt,
+    Stretch, WeightedIntervals,
 };
 use campion_machine_scheduling::{ClassError, Objective};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
@@ -218,6 +220,28 @@ fn activity_selection_reports_a_weighted_instance_as_an_error() {
         weight: 2,
     };
     assert_eq!(source.downcast_ref::<NonUnitWeight>(), Some(&expected));
+}
+
+#[test]
+fn interval_partitioning_records_the_machines_and_the_point_as_the_witness() {
+    let record = run(
+        &IntervalPartitioning,
+        &fixture("activities.intervals"),
+        Limits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(record.solver.id, "machine.interval_partitioning");
+    assert_eq!(record.direction, Direction::Minimise);
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(4),
+            certificate: vec![1, 2, 0, 1, 3, 2, 0, 1],
+        })
+    );
+    assert_eq!(record.witness, Some(Some(3)));
 }
 
 #[test]

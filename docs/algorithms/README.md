@@ -71,6 +71,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [The assignment reduction for R‖ΣCj](machine-assignment.md)
 - [Graham's list scheduling](machine-list.md)
 - [Jackson's EDD rule](machine-edd.md)
+- [Interval partitioning](machine-interval-partitioning.md)
 - [Lawler's algorithm](machine-lawler.md)
 - [Lawler and Moore's dynamic program](machine-lawler-moore.md)
 - [The longest processing time rule](machine-lpt.md)

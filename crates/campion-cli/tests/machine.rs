@@ -223,3 +223,17 @@ fn activity_selection_refuses_a_weighted_instance() {
     let error = text(&output.stderr);
     assert!(error.contains("interval 0 has the weight 2"), "{error}");
 }
+
+#[test]
+fn interval_partitioning_records_the_point_of_maximum_depth_as_the_witness() {
+    let output = select(&fixture("activities.intervals"), "interval-partitioning", &["--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "machine.interval_partitioning");
+    assert_eq!(record["direction"], "minimise");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 4);
+    assert_eq!(record["solution"]["certificate"], json!([1, 2, 0, 1, 3, 2, 0, 1]));
+    assert_eq!(record["witness"], 3);
+}

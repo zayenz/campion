@@ -225,12 +225,12 @@ mod tests {
     use campion_graph::assignment::DenseInstance;
     use campion_machine_scheduling::intervals::IntervalId;
     use campion_machine_scheduling::runner::{
-        ActivitySelection, Assignment, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Placement, Smith,
-        Spt, Stretch, WeightedIntervals,
+        ActivitySelection, Assignment, Edd, IntervalPartitioning, Lawler, LawlerMoore, List, Lpt, McNaughton,
+        MooreHodgson, Placement, Smith, Spt, Stretch, WeightedIntervals,
     };
     use campion_machine_scheduling::{
-        Piece, Schedule, Sequence, activity_selection, assignment, edd, lawler, lawler_moore, list, lpt, mcnaughton,
-        moore_hodgson, smith, spt, weighted_intervals,
+        Piece, Schedule, Sequence, activity_selection, assignment, edd, interval_partitioning, lawler, lawler_moore,
+        list, lpt, mcnaughton, moore_hodgson, smith, spt, weighted_intervals,
     };
     use campion_runner::{Adapter, CostValue, RunRecord, run};
 
@@ -371,6 +371,26 @@ mod tests {
             assert_eq!(solution.cost, CostValue::Integer(selection.value));
             assert_eq!(solution.certificate, indices(&selection.intervals));
         });
+    }
+
+    /// Runs interval partitioning on each entry of its manifest, solves each instance
+    /// again, checks the partition with its point and compares them with the run record.
+    #[test]
+    fn the_interval_partitioning_manifest_holds_checked_results() {
+        for_each_interval_entry(
+            "machine-interval-partitioning",
+            IntervalPartitioning,
+            |instance, record| {
+                let partition = interval_partitioning::solve(instance);
+                let proof = instance.check_minimum_partition(&partition.machines, partition.point);
+                assert_eq!(proof, Ok(partition.machine_count));
+                let solution = record.solution.as_ref().unwrap();
+                assert_eq!(solution.cost, CostValue::Integer(partition.machine_count as i64));
+                let machines: Vec<usize> = partition.machines.iter().map(|machine| machine.index()).collect();
+                assert_eq!(solution.certificate, machines);
+                assert_eq!(record.witness.as_ref(), Some(&partition.point));
+            },
+        );
     }
 
     /// Runs `adapter` on each entry of the fixed-interval manifest `name`, checks the

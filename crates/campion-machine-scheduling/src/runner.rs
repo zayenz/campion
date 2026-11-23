@@ -53,6 +53,12 @@
 //! reports an instance with a weight other than 1 as a
 //! [`NonUnitWeight`](activity_selection::NonUnitWeight), which the runner
 //! reports as a failed solve.
+//!
+//! [`IntervalPartitioning`] reads the same format, minimises, ignores
+//! [`Limits`], visits no nodes and always proves its partition optimal. It
+//! records the number of machines as its cost, as its certificate the machine
+//! of each interval in interval id order, and as its witness a time that lies
+//! in as many intervals as there are machines, or `null` without intervals.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -65,8 +71,8 @@ use serde::Serialize;
 use crate::formats::{intervals, machine};
 use crate::intervals::{IntervalId, IntervalInstance};
 use crate::{
-    Approximation, ClassError, Instance, Schedule, Sequence, activity_selection, assignment, brute_force, edd, lawler,
-    lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt, weighted_intervals,
+    Approximation, ClassError, Instance, Schedule, Sequence, activity_selection, assignment, brute_force, edd,
+    interval_partitioning, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt, weighted_intervals,
 };
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -85,6 +91,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "machine.assignment",
     "machine.activity_selection",
     "machine.weighted_intervals",
+    "machine.interval_partitioning",
 ];
 
 /// Runs [`brute_force::solve`] on native machine-scheduling files.
@@ -518,6 +525,49 @@ impl Adapter for WeightedIntervals {
         let infallible = |instance: &IntervalInstance| Ok::<_, FamilyError>(weighted_intervals::solve(instance));
         timed_report(infallible, instance, |selection| {
             optimal(indices(&selection.intervals), selection.value)
+        })
+    }
+}
+
+/// Runs [`interval_partitioning::solve`] on native fixed-interval files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct IntervalPartitioning;
+
+impl Adapter for IntervalPartitioning {
+    type Instance = IntervalInstance;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+    type Witness = Option<i64>;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.interval_partitioning")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<IntervalInstance, FamilyError> {
+        Ok(intervals::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &IntervalInstance) -> u32 {
+        0
+    }
+
+    fn solve(
+        &self,
+        instance: &IntervalInstance,
+        _limits: Limits,
+    ) -> Result<Report<i64, Vec<usize>, Option<i64>>, FamilyError> {
+        let infallible = |instance: &IntervalInstance| Ok::<_, FamilyError>(interval_partitioning::solve(instance));
+        timed_report(infallible, instance, |partition| {
+            let count = i64::try_from(partition.machine_count).expect("a count of machines fits in an i64");
+            let machines = partition.machines.iter().map(|machine| machine.index()).collect();
+            Outcome::Optimal {
+                solution: Solution::new(machines, count).expect("the cost is finite"),
+                witness: partition.point,
+            }
         })
     }
 }

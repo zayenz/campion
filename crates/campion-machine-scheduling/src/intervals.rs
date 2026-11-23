@@ -1,5 +1,5 @@
 //! The fixed-interval model: intervals with fixed starts and ends, of which a
-//! solver selects pairwise disjoint ones.
+//! solver selects pairwise disjoint ones or which it partitions over machines.
 //!
 //! An interval is the half-open [start, end) of integer times, so two
 //! intervals that only share an endpoint, such as [1, 3) and [3, 5), are
@@ -11,10 +11,14 @@
 //! [`SolutionChecker`](campion_core::SolutionChecker), which recomputes the
 //! value of a selection from the instance alone, and
 //! [`IntervalInstance::check_maximum_selection`] confirms that a selection has
-//! the most intervals with a set of stabbing points:
+//! the most intervals with a set of stabbing points.
+//! [`IntervalInstance::check_minimum_partition`] confirms that an assignment
+//! of the intervals to machines keeps each machine's intervals disjoint and
+//! uses the fewest machines, with a point that lies in that many intervals:
 //!
 //! ```
 //! use campion_core::{Solution, SolutionChecker};
+//! use campion_machine_scheduling::MachineId;
 //! use campion_machine_scheduling::intervals::{Interval, IntervalId, IntervalInstance};
 //!
 //! let instance = IntervalInstance::new(vec![
@@ -26,6 +30,9 @@
 //! assert_eq!(instance.check(&Solution::new(selection.clone(), 2).unwrap()), Ok(()));
 //! // The points 2 and 5 stab every interval, so no three are disjoint.
 //! assert_eq!(instance.check_maximum_selection(&selection, &[2, 5]), Ok(()));
+//! // Two machines suffice, and two intervals hold the time 2.
+//! let machines = [0, 1, 0].map(MachineId::new);
+//! assert_eq!(instance.check_minimum_partition(&machines, Some(2)), Ok(2));
 //! # Ok::<(), campion_machine_scheduling::intervals::IntervalError>(())
 //! ```
 
@@ -33,8 +40,10 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 mod check;
+mod partition;
 
 pub use check::SelectionViolation;
+pub use partition::PartitionViolation;
 
 /// Identifies an interval. Interval ids count up from zero in the order of the
 /// intervals in the instance.

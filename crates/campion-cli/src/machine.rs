@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_machine_scheduling::runner::{
-    ActivitySelection, Assignment, BruteForce, Edd, Lawler, LawlerMoore, List, Lpt, McNaughton, MooreHodgson, Smith,
-    Spt, WeightedIntervals,
+    ActivitySelection, Assignment, BruteForce, Edd, IntervalPartitioning, Lawler, LawlerMoore, List, Lpt, McNaughton,
+    MooreHodgson, Smith, Spt, WeightedIntervals,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -17,8 +17,8 @@ pub(crate) enum Command {
     /// instance outside the α|β|γ class it solves
     #[command(after_help = EXIT_CODES)]
     Solve(MachineSolveArgs),
-    /// Select pairwise disjoint intervals of a fixed-interval instance with the chosen
-    /// algorithm, printing the selected interval ids
+    /// Select pairwise disjoint intervals of a fixed-interval instance, or partition its
+    /// intervals over the fewest machines, with the chosen algorithm
     #[command(after_help = EXIT_CODES)]
     Intervals(IntervalsArgs),
 }
@@ -42,6 +42,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::Intervals(args) => match args.algorithm {
             IntervalAlgorithm::ActivitySelection => solve(&ActivitySelection, &args.instance, args.json),
             IntervalAlgorithm::WeightedIntervals => solve(&WeightedIntervals, &args.instance, args.json),
+            IntervalAlgorithm::IntervalPartitioning => solve(&IntervalPartitioning, &args.instance, args.json),
         },
     }
 }
@@ -91,8 +92,9 @@ pub(crate) struct IntervalsArgs {
 
     /// The algorithm to run. Activity selection selects the most disjoint intervals of an
     /// instance whose weights are all 1, recording one stabbing point per selected interval
-    /// as the witness, and weighted interval scheduling the disjoint intervals of the
-    /// largest total weight
+    /// as the witness, weighted interval scheduling the disjoint intervals of the largest
+    /// total weight, and interval partitioning puts every interval on one of the fewest
+    /// machines, recording a time that lies in that many intervals as the witness
     #[arg(long, value_enum)]
     algorithm: IntervalAlgorithm,
 
@@ -105,4 +107,5 @@ pub(crate) struct IntervalsArgs {
 enum IntervalAlgorithm {
     ActivitySelection,
     WeightedIntervals,
+    IntervalPartitioning,
 }

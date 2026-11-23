@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 48
-- Ready: 8
+- Ready: 7
 - Blocked: 26
-- Done: 14
+- Done: 15
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@
 | [scheduling-021](tasks/021-add-mcnaughton-list-scheduling-lpt-and-spt-for-identical-mac.md) | Add McNaughton, list scheduling, LPT and SPT for identical machines | done | scheduling-018 |
 | [scheduling-022](tasks/022-solve-r-cj-as-an-assignment.md) | Solve R‖ΣCj as an assignment | done | scheduling-018 |
 | [scheduling-023](tasks/023-add-fixed-intervals-with-activity-selection-and-weighted-int.md) | Add fixed intervals with activity selection and weighted interval scheduling | done | scheduling-018 |
-| [scheduling-024](tasks/024-add-interval-partitioning-with-a-maximum-depth-witness.md) | Add interval partitioning with a maximum-depth witness | ready | scheduling-023 |
+| [scheduling-024](tasks/024-add-interval-partitioning-with-a-maximum-depth-witness.md) | Add interval partitioning with a maximum-depth witness | done | scheduling-023 |
 | [scheduling-025](tasks/025-add-jackson-s-preemptive-schedule-as-an-embeddable-workspace.md) | Add Jackson's preemptive schedule as an embeddable workspace | ready | scheduling-018 |
 | [scheduling-026](tasks/026-add-carlier-s-branch-and-bound-for-1-rj-lmax.md) | Add Carlier's branch and bound for 1\|rj\|Lmax | blocked | scheduling-025 |
 | [scheduling-027](tasks/027-add-the-subset-dynamic-program-for-1-wjtj.md) | Add the subset dynamic program for 1‖ΣwjTj | ready | scheduling-018 |

@@ -85,13 +85,17 @@
 //!
 //! The [`intervals`] module holds the fixed-interval model, an
 //! [`IntervalInstance`](intervals::IntervalInstance) of half-open intervals
-//! with weights, of which a solver selects pairwise disjoint ones:
+//! with weights, of which a solver selects pairwise disjoint ones or which it
+//! partitions over machines:
 //!
 //! - [`activity_selection`], the greedy algorithm for the most disjoint
 //!   intervals, which proves its selection optimal with as many stabbing
 //!   points;
 //! - [`weighted_intervals`], the dynamic program for disjoint intervals of the
-//!   largest total weight.
+//!   largest total weight;
+//! - [`interval_partitioning`], the greedy algorithm that puts every interval
+//!   on one of the fewest machines, which proves the number optimal with a
+//!   point that lies in that many intervals.
 //!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native machine-scheduling and fixed-interval formats. The `generators` feature
@@ -109,6 +113,7 @@ pub mod edd;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod interval_partitioning;
 pub mod intervals;
 pub mod lawler;
 pub mod lawler_moore;

@@ -617,6 +617,13 @@ maturity = "experimental"
 source = "Kleinberg and Tardos, Algorithm Design, Addison-Wesley, 2006, section 6.1: the dynamic program for weighted interval scheduling over intervals sorted by end"
 
 [[algorithm]]
+id = "machine.interval_partitioning"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::interval_partitioning"
+maturity = "experimental"
+source = "Kleinberg and Tardos, Algorithm Design, Addison-Wesley, 2006, section 4.1: interval partitioning by earliest start, with a point of maximum depth as the optimality certificate"
+
+[[algorithm]]
 id = "project.cpm"
 family = "project-scheduling"
 module = "campion_project_scheduling::cpm"

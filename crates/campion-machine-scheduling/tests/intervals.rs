@@ -1,13 +1,14 @@
-//! The fixed-interval model and its checker, activity selection and weighted
-//! interval scheduling against subset enumeration and each other.
+//! The fixed-interval model and its checkers, activity selection and weighted
+//! interval scheduling against subset enumeration and each other, and interval
+//! partitioning against its depth witness.
 
 use campion_core::{CheckError, Solution, SolutionChecker};
 use campion_machine_scheduling::activity_selection::{self, NonUnitWeight};
 use campion_machine_scheduling::generators::{IntervalParameters, generate_intervals};
 use campion_machine_scheduling::intervals::{
-    Interval, IntervalError, IntervalId, IntervalInstance, SelectionViolation,
+    Interval, IntervalError, IntervalId, IntervalInstance, PartitionViolation, SelectionViolation,
 };
-use campion_machine_scheduling::weighted_intervals;
+use campion_machine_scheduling::{MachineId, interval_partitioning, weighted_intervals};
 use proptest::prelude::*;
 
 fn unit(start: i64, end: i64) -> Interval {
@@ -16,6 +17,10 @@ fn unit(start: i64, end: i64) -> Interval {
 
 fn ids(indices: &[usize]) -> Vec<IntervalId> {
     indices.iter().copied().map(IntervalId::new).collect()
+}
+
+fn machines(indices: &[usize]) -> Vec<MachineId> {
+    indices.iter().copied().map(MachineId::new).collect()
 }
 
 /// Three disjoint intervals at most, stabbed by 3, 6 and 10.
@@ -224,7 +229,88 @@ fn an_instance_refuses_bad_intervals() {
     assert_eq!(refusal(vec![unit(0, 1), heavy]), IntervalError::WeightRange);
 }
 
+#[test]
+fn interval_partitioning_proves_its_machine_count_with_a_point() {
+    let instance = activities();
+    let partition = interval_partitioning::solve(&instance);
+
+    assert_eq!(partition.machines, machines(&[1, 2, 0, 1, 3, 2, 0, 1]));
+    assert_eq!(partition.machine_count, 4);
+    // [1, 4), [3, 5), [0, 6) and [3, 9) all hold the time 3.
+    assert_eq!(partition.point, Some(3));
+    assert_eq!(
+        instance.check_minimum_partition(&partition.machines, partition.point),
+        Ok(4)
+    );
+}
+
+#[test]
+fn an_instance_without_intervals_needs_no_machine() {
+    let instance = IntervalInstance::new(Vec::new()).unwrap();
+    let partition = interval_partitioning::solve(&instance);
+
+    assert_eq!(partition.machine_count, 0);
+    assert_eq!(partition.point, None);
+    assert_eq!(instance.check_minimum_partition(&[], None), Ok(0));
+}
+
+#[test]
+fn the_checker_rejects_tampered_partitions() {
+    let instance = activities();
+    let partition = [1, 2, 0, 1, 3, 2, 0, 1];
+    let check = |assignment: &[usize], point| instance.check_minimum_partition(&machines(assignment), point);
+
+    assert_eq!(
+        check(&partition[..7], Some(3)),
+        Err(PartitionViolation::AssignmentLength {
+            intervals: 8,
+            assigned: 7
+        })
+    );
+    // Interval 4, [3, 9), moved to machine 0, overlaps interval 2, [0, 6).
+    assert_eq!(
+        check(&[1, 2, 0, 1, 0, 2, 0, 1], Some(3)),
+        Err(PartitionViolation::Overlap {
+            machine: MachineId::new(0),
+            earlier: IntervalId::new(2),
+            later: IntervalId::new(4),
+        })
+    );
+    // The time 9 lies only in [6, 10) and [8, 11).
+    assert_eq!(
+        check(&partition, Some(9)),
+        Err(PartitionViolation::ShallowPoint {
+            depth: 2,
+            machine_count: 4
+        })
+    );
+    assert_eq!(
+        check(&partition, None),
+        Err(PartitionViolation::ShallowPoint {
+            depth: 0,
+            machine_count: 4
+        })
+    );
+    // A fifth machine is never needed, so no point proves it.
+    assert_eq!(
+        check(&[1, 2, 0, 1, 4, 2, 0, 1], Some(3)),
+        Err(PartitionViolation::ShallowPoint {
+            depth: 4,
+            machine_count: 5
+        })
+    );
+}
+
 proptest! {
+    #[test]
+    fn interval_partitioning_passes_its_checker(intervals in 0..=200_usize, seed in any::<u64>()) {
+        let instance = generated(intervals, Some(9), seed);
+        let partition = interval_partitioning::solve(&instance);
+
+        let checked = instance.check_minimum_partition(&partition.machines, partition.point);
+        prop_assert_eq!(checked, Ok(partition.machine_count));
+    }
+
     #[test]
     fn activity_selection_agrees_with_subset_enumeration(intervals in 0..=10_usize, seed in any::<u64>()) {
         let instance = generated(intervals, None, seed);
