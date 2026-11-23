@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-077"
 key = "primal-study"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,11 +27,19 @@ The S4 exit criterion in D14 of `brief.md` is that primal integral and time to b
 
 ## Done when
 
-- [ ] `pbqp_study.py` summarises the heuristic, local-search, LNS, seeded and portfolio ids by primal integral and time to best-known, with their option values recorded, and its ranking-key test covers them.
-- [ ] A background section records the comparison per track, with commit, machine and settings.
-- [ ] `brief.md` records the S4 result and the configurations chosen for promotion.
+- [x] `pbqp_study.py` summarises the heuristic, local-search, LNS, seeded and portfolio ids by primal integral and time to best-known, with their option values recorded, and its ranking-key test covers them.
+- [x] A background section records the comparison per track, with commit, machine and settings.
+- [x] `brief.md` records the S4 result and the configurations chosen for promotion.
 
 ## Validation
 
 - Run `just check` and the ranking-key test, then `zdev check pbqp --format json`.
 - Measure from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Measured the ten S4 candidates on the pairwise and compiler tracks from clean 6bc2f24 (730 records, all measured under load); pbqp_study.py ranks heuristic and primal ids by primal integral and time to best-known with a primal tie-break component; brief D14 records S4 met and chooses pbqp.fusion and pbqp.dfs_bab_wdeg_edac_ls for promotion in pbqp-078, flagged as load-sensitive.
+
+Validation:
+
+- just check exit 0; uv run pytest benchmarks/test_pbqp_study.py 16 passed; ruff clean; git diff --check; zdev check pbqp ok; independent verifier PASS

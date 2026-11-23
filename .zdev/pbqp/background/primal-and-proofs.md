@@ -1291,6 +1291,247 @@ from a snapshot worktree made with
 run `python3 target/pbqp-076/analyse.py` and
 `python3 target/pbqp-076/integrals.py` from the repository root.
 
+## Measured primal side on both tracks (pbqp-077)
+
+pbqp-077 compares the S4 configurations by primal integral and time to
+best-known on the two tracks of D17. The pairwise track is
+`benchmarks/pbqp-{gap,dfs-bab,mid}.toml`, with 42 of its 43 entries holding a
+reference (uniform-32-2 is infeasible). The compiler track is
+`benchmarks/pbqp-compiler.toml`, with 30 entries. The generated layout track
+of D17 (pbqp-123) has no manifest yet, so this study uses the two existing
+tracks.
+
+The candidates and their settings were listed before the runs. They are the
+defaults of a campion-bench entry without options, and
+`benchmarks/pbqp_study.py` records them in `CONFIGURATIONS`:
+
+| Id | Kind | Seed | Width | Budget | Workers |
+|---|---|---:|---:|---|---|
+| `pbqp.rn_llvm` | heuristic, baseline | – | – | one pass | – |
+| `pbqp.rn_beam` | heuristic | – | 16 | one pass | – |
+| `pbqp.ls_descent` | heuristic | 0 | – | no move cap; restarts until the limit | – |
+| `pbqp.ls_tabu` | heuristic | 0 | – | no move cap; TabuCol tenure | – |
+| `pbqp.lns` | heuristic | 0 | – | no node cap; k from 4 (Add1, Jump), discrepancy limit from 1 (Mult2) | – |
+| `pbqp.fusion` | heuristic | 0 | – | pool of 8; 1,000 nodes per fusion; RN, descent and tabu (10,000 moves each) and beam RN (width 4) as sources; stops after 32 unimproved refills | – |
+| `pbqp.dfs_bab_wdeg_edac` | exact, the default | – | – | EDAC budget of 10,000 repairs | – |
+| `pbqp.dfs_bab_wdeg_edac_ls` | exact, seeded | 0 (descent) | – | descent improves the RN seed within 10,000 moves | – |
+| `pbqp.portfolio@4` | exact, 4 threads | – | – | – | `pbqp.dfs_bab_wdeg_edac`, `pbqp.hbfs_wdeg_edac(seed=pbqp.rn_early_llvm)`, `pbqp.dfs_bab_wdeg_edac_luby(seed=pbqp.rn_early_ratio)`, `pbqp.dfs_bab_wdeg_fdac(seed=none)` |
+| `pbqp.portfolio_primal@4` | exact, 4 threads | 0 (primal workers) | – | – | `pbqp.dfs_bab_wdeg_edac`, `pbqp.lns`, `pbqp.ls_descent`, `pbqp.fusion` |
+
+`pbqp_study.py` now holds the heuristic and primal ids. Standalone heuristics
+are marked as such and kept out of the D17 ranking, since they prove nothing
+as a rule. The tie-break key gains a last component, the primal component:
+none before a local-search seed before primal workers. A second ranking orders
+every solver by its primal score, then its time score. Each score is the mean
+over the two tracks of `pbqp_primal.py`'s per-track mean, and the first
+standalone heuristic in that ranking is the chosen heuristic. The record check
+also compares each run's seed and beam width with the entry.
+
+Method: the runs come from a detached worktree at 6bc2f24, built with the
+default release profile. Every one of the 730 records has `dirty: false`. The
+solver code is unchanged by this task. The study script used for the summary
+is committed on the local branch `pbqp-077-measure` (fb5327a over 6bc2f24).
+`just bench` ran each derived manifest one at a time. On each track manifest
+the ten configurations ran back to back, in the order of the table above. All
+runs used a 60 s limit on the Apple M1 Max, wall time only. A run that never
+reaches the reference counts as 120 s, as in pbqp_primal.py. All 40 runs
+exited 0, so campion-bench found no contradiction.
+
+**Load.** Every run is **measured under load**: each reading is above 10, on
+10 cores. The one-minute load before and after each run follows.
+
+| Manifest | Configuration | Load before | Load after |
+|---|---|---:|---:|
+| gap | `pbqp.rn_llvm` | 43.21 | 39.99 |
+| gap | `pbqp.rn_beam` | 39.99 | 39.99 |
+| gap | `pbqp.ls_descent` | 23.76 | 11.61 |
+| gap | `pbqp.ls_tabu` | 11.61 | 11.45 |
+| gap | `pbqp.lns` | 11.45 | 13.34 |
+| gap | `pbqp.fusion` | 13.34 | 14.44 |
+| gap | `pbqp.dfs_bab_wdeg_edac` | 14.44 | 26.92 |
+| gap | `pbqp.dfs_bab_wdeg_edac_ls` | 26.92 | 34.00 |
+| gap | `pbqp.portfolio@4` | 34.00 | 45.37 |
+| gap | `pbqp.portfolio_primal@4` | 45.37 | 52.82 |
+| dfs-bab | `pbqp.rn_llvm` | 52.82 | 52.82 |
+| dfs-bab | `pbqp.rn_beam` | 52.82 | 52.82 |
+| dfs-bab | `pbqp.ls_descent` | 52.82 | 145.02 |
+| dfs-bab | `pbqp.ls_tabu` | 145.02 | 122.48 |
+| dfs-bab | `pbqp.lns` | 122.48 | 122.48 |
+| dfs-bab | `pbqp.fusion` | 122.48 | 126.77 |
+| dfs-bab | `pbqp.dfs_bab_wdeg_edac` | 126.77 | 126.77 |
+| dfs-bab | `pbqp.dfs_bab_wdeg_edac_ls` | 126.77 | 126.77 |
+| dfs-bab | `pbqp.portfolio@4` | 126.77 | 135.75 |
+| dfs-bab | `pbqp.portfolio_primal@4` | 135.75 | 135.75 |
+| mid | `pbqp.rn_llvm` | 135.75 | 135.75 |
+| mid | `pbqp.rn_beam` | 135.75 | 135.75 |
+| mid | `pbqp.ls_descent` | 135.75 | 179.33 |
+| mid | `pbqp.ls_tabu` | 179.33 | 31.03 |
+| mid | `pbqp.lns` | 31.03 | 129.96 |
+| mid | `pbqp.fusion` | 129.96 | 143.73 |
+| mid | `pbqp.dfs_bab_wdeg_edac` | 143.73 | 139.50 |
+| mid | `pbqp.dfs_bab_wdeg_edac_ls` | 139.50 | 129.53 |
+| mid | `pbqp.portfolio@4` | 129.53 | 134.02 |
+| mid | `pbqp.portfolio_primal@4` | 134.02 | 159.27 |
+| compiler | `pbqp.rn_llvm` | 159.27 | 164.55 |
+| compiler | `pbqp.rn_beam` | 164.55 | 177.32 |
+| compiler | `pbqp.ls_descent` | 177.32 | 41.61 |
+| compiler | `pbqp.ls_tabu` | 41.61 | 38.57 |
+| compiler | `pbqp.lns` | 38.57 | 183.97 |
+| compiler | `pbqp.fusion` | 183.97 | 24.84 |
+| compiler | `pbqp.dfs_bab_wdeg_edac` | 24.84 | 67.80 |
+| compiler | `pbqp.dfs_bab_wdeg_edac_ls` | 67.80 | 31.40 |
+| compiler | `pbqp.portfolio@4` | 31.40 | 169.60 |
+| compiler | `pbqp.portfolio_primal@4` | 169.60 | 61.28 |
+
+The cause of the load was not recorded. Proved counts, final costs and node
+counts do not depend on load, except in runs stopped by the limit.
+
+**Results.** The primal integral is in seconds, a mean over the track's
+instances with a reference.
+
+| Track | Configuration | Primal integral | Time to best-known (s) | Best-known reached |
+|---|---|---:|---:|---:|
+| pairwise (42) | `pbqp.rn_llvm` | 12.1442 | 85.71 | 12/42 |
+| pairwise (42) | `pbqp.rn_beam` | 3.9259 | 54.29 | 23/42 |
+| pairwise (42) | `pbqp.ls_descent` | 0.0295 | 3.14 | 41/42 |
+| pairwise (42) | `pbqp.ls_tabu` | 1.5108 | 14.40 | 37/42 |
+| pairwise (42) | `pbqp.lns` | 0.0066 | 0.095 | 42/42 |
+| pairwise (42) | `pbqp.fusion` | 0.0070 | 2.88 | 41/42 |
+| pairwise (42) | `pbqp.dfs_bab_wdeg_edac` | 0.0040 | 0.025 | 42/42 |
+| pairwise (42) | `pbqp.dfs_bab_wdeg_edac_ls` | 0.0028 | 0.076 | 42/42 |
+| pairwise (42) | `pbqp.portfolio@4` | 0.0012 | 0.008 | 42/42 |
+| pairwise (42) | `pbqp.portfolio_primal@4` | 0.0019 | 0.009 | 42/42 |
+| compiler (30) | `pbqp.rn_llvm` | 0.3399 | 4.25 | 29/30 |
+| compiler (30) | `pbqp.rn_beam` | 7.1198 | 28.02 | 23/30 |
+| compiler (30) | `pbqp.ls_descent` | 0.1017 | 0.41 | 30/30 |
+| compiler (30) | `pbqp.ls_tabu` | 0.1677 | 4.09 | 29/30 |
+| compiler (30) | `pbqp.lns` | 0.2572 | 0.29 | 30/30 |
+| compiler (30) | `pbqp.fusion` | 0.1062 | 0.56 | 30/30 |
+| compiler (30) | `pbqp.dfs_bab_wdeg_edac` | 0.3202 | 0.34 | 30/30 |
+| compiler (30) | `pbqp.dfs_bab_wdeg_edac_ls` | 0.1057 | 0.11 | 30/30 |
+| compiler (30) | `pbqp.portfolio@4` | 0.5369 | 0.54 | 30/30 |
+| compiler (30) | `pbqp.portfolio_primal@4` | 0.1584 | 0.16 | 30/30 |
+
+The primal ranking, with the scores averaged over the two tracks:
+
+| Rank | Configuration | Primal score | Time score (s) |
+|---:|---|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac_ls` | 0.0543 | 0.093 |
+| 2 | `pbqp.fusion` | 0.0566 | 1.72 |
+| 3 | `pbqp.ls_descent` | 0.0656 | 1.78 |
+| 4 | `pbqp.portfolio_primal@4` | 0.0802 | 0.085 |
+| 5 | `pbqp.lns` | 0.1319 | 0.19 |
+| 6 | `pbqp.dfs_bab_wdeg_edac` | 0.1621 | 0.18 |
+| 7 | `pbqp.portfolio@4` | 0.2691 | 0.27 |
+| 8 | `pbqp.ls_tabu` | 0.8393 | 9.24 |
+| 9 | `pbqp.rn_beam` | 5.5229 | 41.15 |
+| 10 | `pbqp.rn_llvm` | 6.2420 | 44.98 |
+
+The D17 ranking of the exact configurations:
+
+| Rank | Configuration | Proved, pairwise and compiler | PAR2, pairwise and compiler (s) | PAR2 score (s) | Above the best |
+|---:|---|---:|---:|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac_ls` | 43/43, 25/30 | 0.45, 20.11 | 10.28 | 0.0% |
+| 2 | `pbqp.portfolio_primal@4` | 43/43, 25/30 | 0.63, 20.16 | 10.40 | 1.1% |
+| 3 | `pbqp.dfs_bab_wdeg_edac` | 43/43, 25/30 | 0.74, 20.16 | 10.45 | 1.6% |
+| 4 | `pbqp.portfolio@4` | 43/43, 25/30 | 0.60, 20.46 | 10.53 | 2.4% |
+
+- **What load decides.** Three compiler instances carry nearly all of the
+  compiler figures: sqlite3VdbeExec.1, sqlite3GenerateConstraintChecks and
+  BZ2_compressBlock.2. On the first two, every configuration's first solution
+  is RN's, at the same cost (321 and 1060.469030). Its arrival still ranges
+  from 1.76 s (descent) to 5.05 s (RN alone) on sqlite3VdbeExec.1. It
+  arrives at 13.57 s under `pbqp.portfolio@4`, where the load rose from 31 to
+  170 during the run. pbqp-076 measured the same RN step at 1.92–2.03 s in
+  spot runs. So on the compiler track, differences of a few tenths of a second
+  in integral or time come from load, not from the method. Measured on
+  identical work, this noise is larger than most compiler margins below. The
+  pairwise figures are small, but they too are wall-clock figures under load.
+- **Standalone heuristics against RN.** Descent, tabu search, LNS and fusion
+  each improve both figures on both tracks against `pbqp.rn_llvm`. Beam RN
+  improves them on pairwise but not on compiler. There it reaches 23 of 30
+  references against RN's 29, and it ends at 162.5 on BZ2_compressBlock.2, as
+  in pbqp-075. Tabu search trails descent on every figure, as in pbqp-072.
+- **LNS, fusion and descent.** The rule ranks fusion first among the
+  heuristics, on a primal score of 0.0566 against 0.0656 for descent and
+  0.1319 for LNS. The margins that put fusion ahead of LNS are load-dependent:
+  - LNS leads on pairwise, both on integral (0.0066 against 0.0070) and on
+    time (0.095 s against 2.88 s). It also leads on compiler time (0.29 s
+    against 0.56 s).
+  - Fusion's lead comes from the compiler integral alone (0.1062 against
+    0.2572). Of that gap, 4.0 s against 1.8 s on sqlite3VdbeExec.1 and
+    3.37 s against 0.54 s on sqlite3GenerateConstraintChecks are the arrival
+    times of the same RN solution. LNS's compiler run saw the load rise from
+    39 to 184. At compiler load 10 to 9, pbqp-098 measured LNS ahead of
+    fusion (0.0916 against 0.0997).
+  - On counts that do not depend on load, LNS reaches the reference on all 72
+    instances. Fusion misses cap131, where its refill rule stops it at
+    7948427, 0.18% above the optimum, as in pbqp-098. Descent misses cap131 too
+    (8037454).
+  - The final costs on sqlite3GenerateConstraintChecks all beat the manifest's
+    best_bound of 1060.469030: LNS 1009.065200, fusion 1009.076000, descent
+    1009.197880, tabu search 1019.232200.
+
+  A load-free rerun of the compiler segments of fusion and LNS could reverse
+  their order. Measured under load, the choice between them is a tie.
+- **The seeded default.** `pbqp.dfs_bab_wdeg_edac_ls` ranks first by D17.
+  The primal portfolio's PAR2 score is 1.1% above it and the default's 1.6%,
+  both past the 1% tie margin. Those margins lie within the 7% load noise of
+  pbqp-067. Had load pushed the default under 1%, the tie would go to the
+  default, which has fewer features. The seed's load-independent gains:
+  - 311,170 nodes on pairwise against 357,222, with the same 43 proofs;
+  - sqlite3GenerateConstraintChecks ends at 1009.202750 against 1060.469030.
+
+  It lowers the primal integral on both tracks (0.0028 against 0.0040, and
+  0.1057 against 0.3202) and the time to best-known on compiler (0.11 s
+  against 0.34 s). On pairwise it reaches the best-known later on average
+  (0.076 s against 0.025 s). Most of that comes from regalloc-30-1 (1.21 s
+  against 0.18 s) and regalloc-30-2 (1.77 s against 0.09 s). There, search
+  from the descent incumbent finds the optimum later: 51,960 nodes against
+  42,134 on regalloc-30-1. It is earlier on 27 pairwise instances and later on
+  15.
+- **The primal portfolio.** Against the sequential default,
+  `pbqp.portfolio_primal@4` improves both figures on both tracks. Against
+  `pbqp.portfolio@4` it improves both on compiler (0.1584 against 0.5369),
+  where it finds the cheaper sqlite3GenerateConstraintChecks solution, and
+  trails slightly on pairwise (0.0019 against 0.0012). Its compiler lead
+  includes `pbqp.portfolio@4`'s 13.57 s on sqlite3VdbeExec.1 under rising
+  load. It uses four threads where the seeded default uses one.
+- **S4 exit criterion.** The criterion is that primal integral and time to
+  best-known improve on both tracks. It is met by the S4 standalone
+  heuristics against RN (descent, LNS and fusion improve both figures on both
+  tracks) and by the primal portfolio against the sequential default. The
+  chosen exact configuration meets it on three of four counts: its pairwise
+  time to best-known is later than the default's, as above. Every comparison
+  is measured under load.
+- **Chosen for promotion.** By the rules, `pbqp.fusion` as the standalone
+  heuristic and `pbqp.dfs_bab_wdeg_edac_ls` as the exact configuration. Both
+  choices rest on margins that load could flip. LNS is ahead of fusion on
+  every count that does not depend on load, so a load-free rerun of the
+  compiler segments may choose LNS instead. For the exact configuration, a
+  margin under 1% would give the tie to the default.
+
+**Reproduction.** Every figure is backed by a retained file under
+`target/pbqp-077/` of the pbqp-108 worktree. `driver.sh` ran the runs from the
+snapshot worktree, made with `git worktree add --detach target/pbqp-077/tree
+6bc2f24` and with `tree/target/bench-cache` linked to the main
+`target/bench-cache`. `derive.py` writes the manifests
+(`runs/manifests/SOLVER/STEM.toml`, each a track manifest with its `solver`
+line replaced and, for a portfolio, `threads = 4` in every entry). The driver
+writes `runs/SOLVER/STEM.jsonl` and `.err`, the load log `loads.csv` and
+`snapshot.commit`. From a checkout of `pbqp-077-measure`, run `python3
+target/pbqp-077/figures.py benchmarks > target/pbqp-077/figures.txt`. It
+writes `summary.md` and `summary.json`, through `pbqp_study.py summarize`,
+and prints the S4 comparisons, the load table and the per-instance costs,
+times and integrals. `check.log` and `check.status` hold `just check`. The
+same summary comes from
+
+```sh
+uv run --script benchmarks/pbqp_study.py summarize target/pbqp-077/runs \
+  pbqp.rn_llvm pbqp.rn_beam pbqp.ls_descent pbqp.ls_tabu pbqp.lns pbqp.fusion \
+  pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_edac_ls pbqp.portfolio@4 pbqp.portfolio_primal@4
+```
+
 ## Min-fill widths of the gap and compiler manifests (pbqp-070)
 
 `campion_pbqp::tree_decomposition::min_fill` gives campion-graph's min-fill

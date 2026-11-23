@@ -3,10 +3,12 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Runs exact PBQP configurations over both benchmark tracks and ranks them by the brief's rule.
+"""Runs PBQP configurations over both benchmark tracks and ranks them: exact configurations by the
+brief's rule, and standalone heuristics by their anytime figures.
 
-This is the measurement that picks the default exact configuration in S5a and the parallel
-configuration in S3 (D17, BAB integration, in the brief of .zdev/pbqp). The pairwise track is
+This is the measurement that picks the default exact configuration in S5a, the parallel
+configuration in S3 and the primal configurations in S4 (D14 and D17, BAB integration, in the
+brief of .zdev/pbqp). The pairwise track is
 benchmarks/pbqp-gap.toml, benchmarks/pbqp-dfs-bab.toml and benchmarks/pbqp-mid.toml; the
 compiler track is benchmarks/pbqp-compiler.toml.
 
@@ -29,7 +31,7 @@ contradicts a known value.
 `summarize` reads those records and computes, for each solver and track, the instances
 proved (optimal or infeasible), PAR2, the mean of each run's seconds when it proved its
 result and twice the time limit otherwise, the time to optimality, the seconds summed over the
-instances that every solver given proves, and the peak resident set size over the track's
+instances that every exact solver given proves, and the peak resident set size over the track's
 manifests. The solver's score averages the two tracks, so
 each weighs the same however many instances it holds. It ranks solvers by proved score,
 then by PAR2 score. Under an equal proved score, a PAR2 score less than 1% above the best
@@ -38,10 +40,12 @@ this order: consistency (AC* before FDAC before EDAC, each before its variant wi
 alternating DAC root, then EDAC with VAC at the root, then to a depth limit), dead-end elimination (off before restricted before restricted with the
 root's every-pair pass), RII (off before on), ordering (LLVM's rule before the others, which
 rank alike), search strategy (DFS before HBFS before the portfolio before parallel HBFS before
-deterministic parallel HBFS) and restart policy (none before Luby). A portfolio has every
-feature of the workers it runs. Among tied solvers with equal features, the lower PAR2 score
-wins. Each solver's features, thread count, worker list and deterministic k come from its entry
-in CONFIGURATIONS, which every solver the study ranks needs. Solvers whose entries
+deterministic parallel HBFS), restart policy (none before Luby) and primal component (none
+before a local-search seed before primal workers). A portfolio has every feature of the workers
+it runs. Among tied solvers with equal features, the lower PAR2 score wins. Each solver's
+features, thread count, worker list and deterministic k come from its entry in CONFIGURATIONS,
+which every solver the study summarises needs. Standalone heuristics, marked there as such,
+prove nothing as a rule, so this ranking leaves them out. Solvers whose entries
 differ only in their ordering form a group, and the summary reports each group's spread across
 its orderings. It prints Markdown tables and writes the figures as JSON, to OUT/summary.json
 unless given --save.
@@ -50,7 +54,10 @@ Beside the ranking, which they do not change, `summarize` reports for each solve
 mean primal integral and the mean time to the reference, with the number of runs that reached
 it, from each run's anytime trace and its entry's `known` value, as benchmarks/pbqp_primal.py
 defines them. It lists the instances excluded for lack of a reference and the runs that beat
-their reference.
+their reference. Each solver's primal score and time score average its two tracks' figures, and
+a second ranking orders every solver by primal score, then time score; its first standalone
+heuristic is the chosen heuristic. That table records each solver's seed, beam width, fixed
+budgets and workers beside its scores.
 
 `just pbqp-study ARGS` builds campion-bench in release and runs this script.
 """
@@ -62,7 +69,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -90,7 +97,11 @@ class Configuration:
 
     A parallel configuration runs on `threads` threads. `workers` lists what runs on them, one
     worker per thread in the text form of `exact::Portfolio`, and `k` is the number of tasks per
-    round of deterministic parallel HBFS."""
+    round of deterministic parallel HBFS.
+
+    A standalone heuristic has `heuristic` set and no tie-break settings of its own. `seed` and
+    `width` are the seed and beam width that its run records, and `budget` describes the fixed
+    budgets and settings inside a solver that its record does not show."""
 
     consistency: str = "ac"
     dee: str = "off"
@@ -98,9 +109,14 @@ class Configuration:
     ordering: str = "llvm"
     strategy: str = "dfs"
     restart: str = "none"
+    primal: str = "none"
     threads: int = 1
     workers: tuple[str, ...] = ()
     k: int | None = None
+    heuristic: bool = False
+    seed: int | None = None
+    width: int | None = None
+    budget: str | None = None
 
     @property
     def is_parallel(self) -> bool:
@@ -114,6 +130,7 @@ ORDERINGS = {"llvm": 0, "ratio": 1, "max_degree": 1, "wdeg": 1}
 STRATEGIES = ["dfs", "hbfs", "portfolio", "phbfs", "dhbfs"]
 PARALLEL_STRATEGIES = {"portfolio", "phbfs", "dhbfs"}
 RESTARTS = ["none", "luby"]
+PRIMAL_COMPONENTS = ["none", "seed", "workers"]
 
 WDEG_EDAC = Configuration(consistency="edac", ordering="wdeg")
 # The sequential exact configurations the study can rank, by id; see `exact::Config::NAMED`.
@@ -142,7 +159,29 @@ CONFIGURATIONS = {
     "pbqp.hbfs_edac": Configuration(consistency="edac", strategy="hbfs"),
     "pbqp.hbfs_max_degree_edac": Configuration(consistency="edac", ordering="max_degree", strategy="hbfs"),
     "pbqp.hbfs_wdeg_edac": replace(WDEG_EDAC, strategy="hbfs"),
+    "pbqp.dfs_bab_wdeg_edac_ls": replace(
+        WDEG_EDAC, primal="seed", budget="descent improves the RN seed within 10,000 moves, seed 0"
+    ),
 }
+
+# The standalone heuristics of S4, with the defaults of campion-bench's entries without options.
+LNS_BUDGET = "no node cap; k from 4 (Add1, Jump), discrepancy limit from 1 (Mult2)"
+HEURISTICS = {
+    "pbqp.rn_llvm": Configuration(heuristic=True, budget="one pass"),
+    "pbqp.rn_beam": Configuration(heuristic=True, width=16, budget="one pass"),
+    "pbqp.ls_descent": Configuration(heuristic=True, seed=0, budget="no move cap; restarts until the limit"),
+    "pbqp.ls_tabu": Configuration(heuristic=True, seed=0, budget="no move cap; TabuCol tenure"),
+    "pbqp.lns": Configuration(heuristic=True, seed=0, budget=LNS_BUDGET),
+    "pbqp.fusion": Configuration(
+        heuristic=True,
+        seed=0,
+        budget=(
+            "pool of 8; 1,000 nodes per fusion; sources: RN, descent and tabu (10,000 moves each), "
+            "beam RN (width 4); stops after 32 unimproved refills"
+        ),
+    ),
+}
+CONFIGURATIONS |= HEURISTICS
 
 THREAD_COUNTS = [1, 2, 4, 8]
 # The workers of `exact::Portfolio::default`, as campion-bench prints them; a thread count runs a prefix.
@@ -163,6 +202,11 @@ PORTFOLIO_FEATURES = {
     4: replace(WDEG_EDAC, restart="luby"),
     8: replace(WDEG_EDAC, restart="luby", rii=True),
 }
+# The workers of `exact::Portfolio::primal`, as campion-bench prints them: one exact worker and
+# three primal workers, each primal worker with seed 0.
+PRIMAL_PORTFOLIO_WORKERS = ("pbqp.dfs_bab_wdeg_edac", "pbqp.lns", "pbqp.ls_descent", "pbqp.fusion")
+# The whole worker list that a portfolio id's run records, whatever its thread count.
+PORTFOLIO_LISTS = {"pbqp.portfolio": PORTFOLIO_WORKERS, "pbqp.portfolio_primal": PRIMAL_PORTFOLIO_WORKERS}
 # Deterministic parallel HBFS runs `pbqp.dhbfs_wdeg_edac`'s fixed number of tasks per round.
 DHBFS_TASKS = 8
 
@@ -185,6 +229,9 @@ def parallel_configurations() -> dict[str, Configuration]:
 
 
 CONFIGURATIONS |= parallel_configurations()
+CONFIGURATIONS["pbqp.portfolio_primal@4"] = replace(
+    WDEG_EDAC, strategy="portfolio", primal="workers", threads=4, workers=PRIMAL_PORTFOLIO_WORKERS
+)
 
 
 def main() -> int:
@@ -260,7 +307,7 @@ class TrackResult:
     proved: int
     par2: float
     nodes: int
-    # Seconds summed over the instances that every summarised solver proves.
+    # Seconds summed over the instances that every summarised exact solver proves.
     common_seconds: float
     # The largest peak resident set size of the track's campion-bench runs; None for records without it.
     peak_rss_bytes: int | None
@@ -271,7 +318,8 @@ class TrackResult:
 
 
 def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
-    """Returns each solver's per-track results and scores, the ranking, the chosen solver and the commit."""
+    """Returns each solver's per-track results and scores, the ranking of the exact solvers and the
+    chosen one, the primal ranking of every solver and the chosen heuristic, and the commit."""
     commits = set()
     records: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
     for solver in solvers:
@@ -286,9 +334,14 @@ def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
             commits |= {(record["commit"] or {}).get("id") for record in records[solver][track].values()}
     if len(commits) != 1:
         raise SystemExit(f"the records come from more than one commit: {sorted(map(str, commits))}")
+    # Heuristics prove nothing as a rule, so the common instances are those of the exact solvers.
+    exact = [solver for solver in solvers if not configuration(solver).heuristic]
     common = {
         track: set.intersection(
-            *({key for key, record in records[solver][track].items() if is_proved(record)} for solver in solvers)
+            *(
+                {key for key, record in records[solver][track].items() if is_proved(record)}
+                for solver in exact or solvers
+            )
         )
         for track in TRACKS
     }
@@ -313,17 +366,26 @@ def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
         }
         for solver, tracks in results.items()
     }
-    ranking = sorted(solvers, key=lambda solver: (-scores[solver]["proved_score"], scores[solver]["par2_score"]))
-    tied = tied_with_leader(ranking, scores)
-    chosen = min(tied, key=lambda solver: (features(solver), scores[solver]["par2_score"]))
+    primal_scores = {
+        solver: {
+            "primal_score": mean_or_none(primal[solver][track]["primal_integral"] for track in TRACKS),
+            "time_score": mean_or_none(primal[solver][track]["time_to_reference"] for track in TRACKS),
+        }
+        for solver in solvers
+    }
+    ranking = sorted(exact, key=lambda solver: (-scores[solver]["proved_score"], scores[solver]["par2_score"]))
+    tied = tied_with_leader(ranking, scores) if ranking else []
+    chosen = min(tied, key=lambda solver: (features(solver), scores[solver]["par2_score"])) if tied else None
+    primal_ranking = sorted(solvers, key=lambda solver: primal_key(primal_scores[solver]))
     summary_solvers = {
         solver: {
             "configuration": asdict(configuration(solver)),
-            "features": features(solver),
+            "features": None if configuration(solver).heuristic else features(solver),
             "tracks": {track: asdict(result) for track, result in tracks.items()},
             "primal": primal[solver],
         }
         | scores[solver]
+        | primal_scores[solver]
         for solver, tracks in results.items()
     }
     return {
@@ -335,8 +397,17 @@ def summarize(out: Path, solvers: list[str]) -> dict[str, Any]:
         "ranking": ranking,
         "tied_with_leader": tied,
         "chosen": chosen,
+        "primal_ranking": primal_ranking,
+        "chosen_heuristic": next((solver for solver in primal_ranking if configuration(solver).heuristic), None),
         "ordering_spread": ordering_spread(solvers, summary_solvers),
     }
+
+
+def primal_key(scores: Mapping[str, float | None]) -> tuple[bool, float, float]:
+    """Returns the key that orders solvers by primal score, then time score, lower first; a solver
+    without a score, for want of a trace, sorts last."""
+    primal, time = scores["primal_score"], scores["time_score"]
+    return (primal is None, primal or 0.0, time or 0.0)
 
 
 def ordering_spread(solvers: list[str], summary_solvers: dict[str, Any]) -> list[dict[str, Any]]:
@@ -397,27 +468,31 @@ def load_records(out: Path, solver: str, manifest: Path) -> list[dict[str, Any]]
     records = [json.loads(line) for line in path.read_text().splitlines()]
     if [record["name"] for record in records] != names:
         raise SystemExit(f"{path} does not hold one record per entry of {manifest}")
-    expected = expected_run_configuration(configuration(solver))
+    config = configuration(solver)
+    expected = expected_run_configuration(solver)
     for record in records:
         run = record["run"]
         if (
             run["solver"]["id"] != solver_id(solver)
             or run["solver"]["configuration"] != expected
+            or run["solver"]["seed"] != config.seed
             or run["limits"]["time_seconds"] != TIME_LIMIT_SECONDS
         ):
             raise SystemExit(f"{path}: {record['name']} did not run {solver} at {TIME_LIMIT_SECONDS} s")
     return records
 
 
-def expected_run_configuration(config: Configuration) -> dict[str, str]:
-    """Returns the configuration that campion-bench records for a run of `config`: none for a sequential
-    configuration, the thread count for a parallel one, and the whole default worker list for a
-    portfolio or the tasks per round for deterministic parallel HBFS."""
+def expected_run_configuration(solver: str) -> dict[str, str]:
+    """Returns the configuration that campion-bench records for a run of `solver`: none for a sequential
+    configuration, the width for beam RN, the thread count for a parallel configuration, and the whole
+    worker list of its id for a portfolio or the tasks per round for deterministic parallel HBFS."""
+    config = configuration(solver)
+    expected = {} if config.width is None else {"width": str(config.width)}
     if not config.is_parallel:
-        return {}
-    expected = {"threads": str(config.threads)}
+        return expected
+    expected["threads"] = str(config.threads)
     if config.strategy == "portfolio":
-        expected["workers"] = ", ".join(PORTFOLIO_WORKERS)
+        expected["workers"] = ", ".join(PORTFOLIO_LISTS[solver_id(solver)])
     if config.k is not None:
         expected["tasks"] = str(config.k)
     return expected
@@ -460,11 +535,13 @@ def configuration(solver: str) -> Configuration:
     return CONFIGURATIONS[solver]
 
 
-def features(solver: str) -> tuple[int, int, int, int, int, int]:
-    """Returns the non-default features of `solver` as a key that sorts fewer features first: the
-    ranks of its consistency, dead-end elimination, RII, ordering, search strategy and restart
-    policy, in that order."""
+def features(solver: str) -> tuple[int, int, int, int, int, int, int]:
+    """Returns the non-default features of the exact configuration `solver` as a key that sorts fewer
+    features first: the ranks of its consistency, dead-end elimination, RII, ordering, search
+    strategy, restart policy and primal component, in that order."""
     config = configuration(solver)
+    if config.heuristic:
+        raise SystemExit(f"{solver} is a standalone heuristic; the tie-break ranks exact configurations")
     return (
         CONSISTENCIES.index(config.consistency),
         DEAD_END_ELIMINATIONS.index(config.dee),
@@ -472,6 +549,7 @@ def features(solver: str) -> tuple[int, int, int, int, int, int]:
         ORDERINGS[config.ordering],
         STRATEGIES.index(config.strategy),
         RESTARTS.index(config.restart),
+        PRIMAL_COMPONENTS.index(config.primal),
     )
 
 
@@ -480,19 +558,29 @@ def mean(values: Iterable[float]) -> float:
     return sum(items) / len(items)
 
 
+def mean_or_none(values: Iterable[float | None]) -> float | None:
+    """Returns the mean of `values`, or None when one of them is None."""
+    items = list(values)
+    present = [value for value in items if value is not None]
+    return mean(present) if len(present) == len(items) else None
+
+
 def render(summary: dict[str, Any]) -> str:
-    """Returns the summary as Markdown: one table per track, then the ranking."""
+    """Returns the summary as Markdown: one table per track, the ranking of the exact solvers, then the
+    anytime figures."""
     solvers = summary["solvers"]
+    # The exact solvers in ranking order, then the heuristics in primal order.
+    listed = summary["ranking"] + [solver for solver in summary["primal_ranking"] if solver not in summary["ranking"]]
     lines = [f"Commit `{summary['commit']}`, {summary['time_limit_seconds']} s per run.", ""]
     for track in summary["tracks"]:
         common = summary["common_instances"][track]
         lines += [
             f"**{track}**",
             "",
-            f"| Configuration | Threads | Proved | PAR2 (s) | Seconds on the {common} proved by all | Nodes | Peak RSS (MB) |",
+            f"| Configuration | Threads | Proved | PAR2 (s) | Seconds on the {common} proved by all exact | Nodes | Peak RSS (MB) |",
             "|---|---:|---:|---:|---:|---:|---:|",
         ]
-        for solver in summary["ranking"]:
+        for solver in listed:
             result = solvers[solver]["tracks"][track]
             rss = result["peak_rss_bytes"]
             lines.append(
@@ -501,20 +589,8 @@ def render(summary: dict[str, Any]) -> str:
                 f"| {result['nodes']:,} | {'–' if rss is None else f'{rss / 1e6:.0f}'} |"
             )
         lines.append("")
-    best = solvers[summary["ranking"][0]]["par2_score"]
-    lines += [
-        "**Aggregated**",
-        "",
-        "| Rank | Configuration | Proved score | PAR2 score (s) | PAR2 above the best |",
-        "|---:|---|---:|---:|---:|",
-    ]
-    for rank, solver in enumerate(summary["ranking"], start=1):
-        scores = solvers[solver]
-        margin = scores["par2_score"] / best - 1
-        lines.append(
-            f"| {rank} | `{solver}` | {scores['proved_score']:.4f} | {scores['par2_score']:.2f} | {margin:.1%} |"
-        )
-    lines += ["", f"Tied with the leader: {', '.join(summary['tied_with_leader'])}. Chosen: `{summary['chosen']}`."]
+    if summary["ranking"]:
+        lines += render_ranking(summary)
     lines += render_primal(summary)
     if summary["ordering_spread"]:
         header = "| Group | Orderings | " + " | ".join(
@@ -533,9 +609,30 @@ def render(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def render_ranking(summary: dict[str, Any]) -> list[str]:
+    """Returns the Markdown lines of the ranking of the exact solvers by the brief's rule."""
+    solvers = summary["solvers"]
+    best = solvers[summary["ranking"][0]]["par2_score"]
+    lines = [
+        "**Aggregated**",
+        "",
+        "| Rank | Configuration | Proved score | PAR2 score (s) | PAR2 above the best |",
+        "|---:|---|---:|---:|---:|",
+    ]
+    for rank, solver in enumerate(summary["ranking"], start=1):
+        scores = solvers[solver]
+        margin = scores["par2_score"] / best - 1
+        lines.append(
+            f"| {rank} | `{solver}` | {scores['proved_score']:.4f} | {scores['par2_score']:.2f} | {margin:.1%} |"
+        )
+    lines += ["", f"Tied with the leader: {', '.join(summary['tied_with_leader'])}. Chosen: `{summary['chosen']}`."]
+    return lines
+
+
 def render_primal(summary: dict[str, Any]) -> list[str]:
-    """Returns the Markdown lines of the anytime figures: per track, a table in ranking order, then
-    the excluded instances, the untraced runs and the runs that beat their reference."""
+    """Returns the Markdown lines of the anytime figures: per track, a table in primal order, then
+    the excluded instances, the untraced runs and the runs that beat their reference; last, the
+    primal ranking with each solver's settings."""
     solvers = summary["solvers"]
     limit = summary["time_limit_seconds"]
     lines = []
@@ -551,10 +648,10 @@ def render_primal(summary: dict[str, Any]) -> list[str]:
             "|---|---:|---:|---:|",
         ]
         notes = []
-        for solver in summary["ranking"]:
+        for solver in summary["primal_ranking"]:
             result = solvers[solver]["primal"][track]
             integral, time = result["primal_integral"], result["time_to_reference"]
-            cells = ["–" if value is None else f"{value:.2f}" for value in (integral, time)]
+            cells = ["–" if value is None else f"{value:.4f}" for value in (integral, time)]
             lines.append(f"| `{solver}` | {cells[0]} | {cells[1]} | {result['reached']}/{result['instances']} |")
             if result["untraced"]:
                 notes.append(f"`{solver}` has no trace for {', '.join(result['untraced'])}.")
@@ -562,11 +659,37 @@ def render_primal(summary: dict[str, Any]) -> list[str]:
                 f"`{solver}` found {beat['cost']} on {beat['name']}, below the reference {beat['reference']}."
                 for beat in result["beat_reference"]
             ]
-        excluded = solvers[summary["ranking"][0]]["primal"][track]["excluded"]
+        excluded = solvers[summary["primal_ranking"][0]]["primal"][track]["excluded"]
         if excluded:
             notes.insert(0, f"Excluded for lack of a reference: {', '.join(excluded)}.")
         if notes:
             lines += [""] + notes
+    return lines + render_primal_ranking(summary)
+
+
+def render_primal_ranking(summary: dict[str, Any]) -> list[str]:
+    """Returns the Markdown lines of the primal ranking, with each solver's seed, width, budget and workers."""
+    lines = [
+        "",
+        "**Primal ranking** (scores average the tracks)",
+        "",
+        "| Rank | Configuration | Primal score (s) | Time score (s) | Seed | Width | Budget | Workers |",
+        "|---:|---|---:|---:|---:|---:|---|---|",
+    ]
+    for rank, solver in enumerate(summary["primal_ranking"], start=1):
+        scores = summary["solvers"][solver]
+        config = scores["configuration"]
+        cells = [
+            str(rank),
+            f"`{solver}`",
+            *("–" if scores[name] is None else f"{scores[name]:.4f}" for name in ("primal_score", "time_score")),
+            *("–" if config[name] is None else str(config[name]) for name in ("seed", "width", "budget")),
+            ", ".join(config["workers"]) or "–",
+        ]
+        lines.append("| " + " | ".join(cells) + " |")
+    heuristic = summary["chosen_heuristic"]
+    if heuristic is not None:
+        lines += ["", f"Chosen heuristic: `{heuristic}`."]
     return lines
 
 

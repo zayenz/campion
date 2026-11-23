@@ -490,7 +490,7 @@ after it is promoted.
 | S5a: ordering and soft arc consistency *(done)* | Conflict-weighted variable ordering (dom/wdeg, last-conflict); a DAC order and FDAC; EDAC with an iteration budget; the default ordering chosen by measurement on both tracks (D17); a per-node profile after EDAC, since per-node cost is the remaining 1.3–4× factor | The gap study rerun after each step shows the gap closing on the pairwise track; optima and certificates still check; met, with `pbqp.dfs_bab_wdeg_edac` the default. Its profile led to the per-node speed-ups scheduled before S6 |
 | S6: proof logging *(first step done)* | Two steps, for sequential DFS (D19). First: the local-polytope OPB encoding and VeriPB logging of Δ certificates, UB pruning, backtracking and RI, with proof mode refusing RII and RM. Then: `red` proofs for RII and RM eliminations (question 11). From here on each new feature lands with its proof step (D9) | Proofs check with VeriPB on the benchmark subset after each step; overhead measured. VeriPB is the only checker needed; CakePB is out of scope (user, 2026-11-11). First step met: all 18 proofs of `benchmarks/pbqp-proof.toml` check, with overhead measured in primal-and-proofs.md (pbqp-054) |
 | S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; a DFS restart policy for ordering robustness; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check. Met: deterministic mode and HBFS proofs (pbqp-066, pbqp-060), and the curves on both tracks, measured under load, with `pbqp.phbfs_wdeg_edac` chosen for promotion (pbqp-067, [parallel-speedup.md](background/parallel-speedup.md)) |
-| S4: primal side | Anytime traces and primal-integral recording in the harness; descent and tabu on gain vectors; the D7 discrepancy limit; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks |
+| S4: primal side | Anytime traces and primal-integral recording in the harness; descent and tabu on gain vectors; the D7 discrepancy limit; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks. Measured under load (pbqp-077, two tracks, since the layout manifest does not exist yet): met by descent, LNS and fusion against RN, and by `pbqp.portfolio_primal` against the sequential default. `pbqp.dfs_bab_wdeg_edac_ls` meets it except for pairwise time to best-known. Chosen for promotion in pbqp-078: `pbqp.fusion` and `pbqp.dfs_bab_wdeg_edac_ls`. Both choices rest on margins that load could flip. LNS leads fusion on every load-independent count, so a load-free compiler rerun may choose it ([primal-and-proofs.md](background/primal-and-proofs.md)) |
 | S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; experimental CABS/DP search with boundary state keys (D17); decomposition during search (DDS), with the root component split as its depth-0 case (user, 2026-11-23; [decomposition-during-search.md](background/decomposition-during-search.md)); from question 15, dynamic interchangeable-register symmetry during DFS (pbqp-085) and a stronger lower bound on the colouring core of flat register-allocation instances | Measured gap closure against toulbar2 on the pairwise track |
 | S7: later | DFS work stealing by path replay (delayed from S3); listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
 
@@ -731,6 +731,22 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     optimality. Deterministic HBFS gave identical results at every thread
     count on all 68 instances proved at every count
     ([parallel-speedup.md](background/parallel-speedup.md)).
+  - **Primal configurations for S4 (measured 2026-11-23, pbqp-077):**
+    `pbqp.dfs_bab_wdeg_edac_ls` as the exact configuration and `pbqp.fusion`
+    as the standalone heuristic, both measured under load (11–184 on 10
+    cores) from one snapshot on the pairwise and compiler tracks. By the rule
+    below, the seeded default ranks first: the primal portfolio is 1.1% behind
+    and the default 1.6%, with the same 43 of 43 pairwise and 25 of 30
+    compiler proofs. Its load-independent gains are fewer pairwise nodes
+    (311 k against 357 k) and a cheaper sqlite3GenerateConstraintChecks
+    solution. Standalone heuristics prove nothing as a rule and are ranked by
+    primal score, the primal integral averaged over the tracks, then by time
+    to best-known. Fusion leads descent and LNS there. Its lead over LNS
+    comes from compiler figures that load decides, and LNS reaches the
+    reference on all 72 instances where fusion misses cap131. A load-free
+    rerun of the compiler segments of the two may therefore choose LNS
+    ([primal-and-proofs.md](background/primal-and-proofs.md)). Promotion is
+    pbqp-078.
   - The comparison ranks configurations by instances proved, then PAR2 at
     the 60 s limit, each computed per track and averaged with the pairwise
     and compiler tracks weighted equally. From 2026-11-23 the generated
@@ -739,7 +755,8 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     selections keep their two-track meaning. Ties go to the configuration with
     fewer non-default features (AC* before FDAC before EDAC, RII off before
     on, then LLVM's rule before other orderings, DFS before HBFS and no
-    restarts before Luby; `benchmarks/pbqp_study.py` holds each id's
+    restarts before Luby, then no primal component before a local-search
+    seed before primal workers; `benchmarks/pbqp_study.py` holds each id's
     features). It reports each track as well, and `pbqp.dfs_bab` may win. The
     promoted configuration becomes the default algorithm of the CLI and
     Python when none is named, replacing brute force, which stays available
@@ -1298,7 +1315,8 @@ Read only the file whose question you are working on.
 - [primal-and-proofs.md](background/primal-and-proofs.md): VeriPB encoding
   and step justification, what S1/S2 must record, local search and LNS
   for pairwise problems, and the min-fill widths of the gap and compiler
-  manifests. Read it for D10, D19, S4, S6 and bucket elimination.
+  manifests, and the S4 comparison of the primal configurations on both
+  tracks (pbqp-077). Read it for D10, D19, S4, S6 and bucket elimination.
 - [toulbar2-gap.md](background/toulbar2-gap.md): the measured gap between
   the S2 solver and toulbar2, split by toulbar2 feature and by campion's
   node ordering. Read it for S5a, variable ordering and roadmap order.
