@@ -524,7 +524,8 @@ fn check_events(
         };
         prop_assert_eq!(event, expected);
         if let DfsEvent::Tree(_) = event {
-            prop_assert_eq!(events.get(time + 1), Some(&DfsEvent::Discover(node(head))));
+            let discover_head = DfsEvent::Discover(node(head));
+            prop_assert_eq!(events.get(time + 1), Some(&discover_head));
         }
         reported.push(arc);
     }
