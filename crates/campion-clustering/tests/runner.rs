@@ -1,13 +1,17 @@
 //! The adapters through `campion-runner`, on `two-pairs.points` and its vector-file
 //! copies: two pairs of points, one around (0, 0.5) and one around (10, 10.5), whose best
-//! clustering into two has SSE 1.
+//! clustering into two has SSE 1; and the k-medoids adapters on `repeated-edge.pmed` and
+//! `two-pairs.points`.
 
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use campion_clustering::kmeans::seeding::Seeding;
-use campion_clustering::lloyd;
-use campion_clustering::runner::{BruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd, TooFewRows};
+use campion_clustering::kmedoids::{self, Initialisation};
+use campion_clustering::runner::{
+    BruteForce, FasterPamPmed, FasterPamPoints, Hamerly, KMeans1d, KMeansCertificate, Lloyd, TooFewRows,
+};
+use campion_clustering::{fasterpam, lloyd};
 use campion_core::{Limits, Status};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -215,4 +219,100 @@ fn more_rows_than_points_is_a_failed_read() {
         available: 4,
     };
     assert_eq!(source.downcast_ref::<TooFewRows>(), Some(&expected));
+}
+
+/// Four nodes whose shortest distances make medians 0 and 2 the best pair, at cost 2.
+/// BUILD starts from 1 and 0, at cost 3, so FasterPAM must swap once.
+fn repeated_edge() -> PathBuf {
+    fixture("repeated-edge.pmed")
+}
+
+#[test]
+fn fasterpam_takes_k_from_a_pmed_file_and_records_its_options() {
+    let adapter = FasterPamPmed {
+        clusters: None,
+        options: fasterpam::Options::default(),
+    };
+
+    let record = run(&adapter, &repeated_edge(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "clustering.fasterpam");
+    assert_eq!(record.solver.configuration["clusters"], "file");
+    assert_eq!(record.solver.configuration["initialisation"], "build");
+    assert_eq!(record.solver.configuration["max_iterations"], "100");
+    assert_eq!(record.solver.seed, None);
+    assert_eq!(record.costs.cost_type, "i64");
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(2),
+            certificate: kmedoids::Clustering {
+                medoids: vec![2, 0],
+                labels: vec![1, 0, 0, 0],
+            },
+        })
+    );
+}
+
+#[test]
+fn fasterpam_clusters_override_the_files_p_and_a_random_seed_is_recorded() {
+    let adapter = FasterPamPmed {
+        clusters: Some(3),
+        options: fasterpam::Options {
+            initialisation: Initialisation::Random,
+            seed: 6,
+            max_iterations: None,
+        },
+    };
+
+    let record = run(&adapter, &repeated_edge(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["clusters"], "3");
+    assert_eq!(record.solver.configuration["max_iterations"], "none");
+    assert_eq!(record.solver.seed, Some(6));
+    assert_eq!(record.solution.unwrap().certificate.medoids.len(), 3);
+}
+
+#[test]
+fn fasterpam_reads_only_pmed_files_as_p_median_problems() {
+    let adapter = FasterPamPmed {
+        clusters: None,
+        options: fasterpam::Options::default(),
+    };
+
+    let error = run(&adapter, &two_pairs(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+#[test]
+fn fasterpam_clusters_points_by_their_euclidean_distances() {
+    let adapter = FasterPamPoints {
+        clusters: 2,
+        options: fasterpam::Options::default(),
+    };
+
+    let record = run(&adapter, &two_pairs(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.configuration["clusters"], "2");
+    assert_eq!(record.costs.cost_type, "f64");
+    let solution = record.solution.unwrap();
+    // Each pair's medoid is at distance 1 from the other point.
+    assert_eq!(solution.cost, CostValue::Float(2.0));
+    let labels = solution.certificate.labels;
+    assert_eq!(labels[0], labels[1]);
+    assert_eq!(labels[2], labels[3]);
+    assert_ne!(labels[0], labels[2]);
+
+    let error = run(
+        &FasterPamPoints {
+            clusters: 5,
+            options: fasterpam::Options::default(),
+        },
+        &two_pairs(),
+        Limits::default(),
+    )
+    .unwrap_err();
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
 }

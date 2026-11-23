@@ -35,7 +35,7 @@ use campion_random::SplitMix64;
 use super::kernel::squared_distance;
 use super::{Instance, NumericRangeError};
 use crate::points::{Coordinate, PointsView};
-use crate::random::{index_below, unit_f64};
+use crate::random::{distinct_indices, index_below, unit_f64};
 
 /// A method of choosing initial centres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,25 +117,17 @@ pub fn initial_centres<T: Coordinate>(
 ) -> Result<Vec<usize>, NumericRangeError> {
     let mut random = SplitMix64::new(seed);
     match seeding {
-        Seeding::Uniform => Ok(uniform(instance, &mut random)),
+        Seeding::Uniform => Ok(distinct_indices(
+            &mut random,
+            instance.points().point_count(),
+            instance.clusters(),
+        )),
         Seeding::KMeansPlusPlus => k_means_plus_plus(instance, 1, &mut random),
         Seeding::GreedyKMeansPlusPlus => {
             let trials = 2 + (instance.clusters() as f64).ln().floor() as usize;
             k_means_plus_plus(instance, trials, &mut random)
         }
     }
-}
-
-/// Draws k indices by a partial Fisher-Yates shuffle of all point indices.
-fn uniform<T: Coordinate>(instance: &Instance<'_, T>, random: &mut SplitMix64) -> Vec<usize> {
-    let points = instance.points().point_count();
-    let mut indices: Vec<usize> = (0..points).collect();
-    for chosen in 0..instance.clusters() {
-        let pick = chosen + index_below(random, points - chosen);
-        indices.swap(chosen, pick);
-    }
-    indices.truncate(instance.clusters());
-    indices
 }
 
 /// Runs k-means++ with `trials` candidates per step after the first, which is plain

@@ -1,4 +1,4 @@
-# Brute force for k-means
+# Brute force for k-means and k-medoids
 
 Maturity: experimental. The module is `campion_clustering::brute_force`, and its id in
 run records and `algorithms.toml` is `clustering.brute_force`. It is the clustering
@@ -7,6 +7,10 @@ as `campion::clustering::brute_force` with the `clustering` feature, which is no
 default feature. It has no Python or C++ interface.
 
 ## What it does
+
+The module holds two exhaustive solvers: `brute_force::solve` for k-means and
+`brute_force::solve_kmedoids` for k-medoids, which [its own section](#k-medoids)
+describes.
 
 `brute_force::solve` takes a `campion_clustering::kmeans::Instance`, n points and a
 number of clusters k between 1 and n, and returns a clustering of least partition SSE,
@@ -101,8 +105,45 @@ run them:
 just bench benchmarks/clustering-brute-force.toml > target/clustering-brute-force.jsonl
 ```
 
+## k-medoids
+
+`brute_force::solve_kmedoids` takes a `campion_clustering::kmedoids::Instance`, a
+dissimilarity matrix over n objects with `i64` or `f64` costs and a number of clusters k
+between 1 and n. It returns a `kmedoids::Clustering` of least cost, the sum of each
+object's dissimilarity to its nearest medoid, and proves it optimal. It takes at most
+`brute_force::MAX_OBJECTS`, 20, objects; more is a `TooManyObjects` error.
+
+It enumerates every set of k medoids in lexicographic order of their increasing object
+indices, labels each object with its nearest medoid, the lowest position on ties, and
+keeps the first set of least cost. There are C(n, k) sets: at most 184,756 for 20
+objects. The statistics count the sets examined as search nodes. Before each one, the
+search stops if the time or node limit is reached, and reports the best clustering so
+far as feasible, or an unknown outcome if it has none.
+
+`kmedoids::Instance` implements `campion_core::SolutionChecker`, which confirms the
+medoids and labels and recomputes the cost from the labels and the matrix alone, by the
+same computation as the oracle. Tests check the oracle on a hand-checked instance, and a
+property test permutes the objects and shows that the optimum does not change.
+[FasterPAM](clustering-fasterpam.md) is never below its optimum on generated matrices.
+It has no command or runner adapter of its own; Rust callers use it directly:
+
+```rust
+use campion_clustering::kmedoids::Instance;
+use campion_clustering::{Dissimilarity, brute_force};
+use campion_core::{Limits, Outcome};
+
+// Objects at 0, 1, 10 and 12 on a line.
+let entries = [0, 1, 10, 12, 1, 0, 9, 11, 10, 9, 0, 2, 12, 11, 2, 0];
+let matrix = Dissimilarity::from_square(&entries, 4)?;
+let report = brute_force::solve_kmedoids(&Instance::new(&matrix, 2)?, Limits::default())?;
+
+let Outcome::Optimal { solution: clustering, .. } = report.outcome else { unreachable!() };
+assert_eq!(clustering.assignment().medoids, [0, 2]);
+assert_eq!(clustering.cost(), 3);
+```
+
 ## References
 
-- The exhaustive enumeration is written for Campion from the problem definition.
+- The exhaustive enumerations are written for Campion from the problem definitions.
 - D. E. Knuth, The Art of Computer Programming, Volume 4A, Section 7.2.1.5, for
   restricted growth strings, the labellings that enumerate set partitions.

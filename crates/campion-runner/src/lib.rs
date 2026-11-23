@@ -8,7 +8,8 @@
 //!
 //! The last suffix of the path chooses the compression: `.gz`, `.xz` or `.zst`,
 //! and anything else means a plain file. The extension before that names the
-//! format, so `tiny.pbqp.gz` is a gzip file in the `pbqp` format.
+//! format, so `tiny.pbqp.gz` is a gzip file in the `pbqp` format, as
+//! [`instance_format`] returns it.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -21,6 +22,7 @@ use serde::Serialize;
 mod input;
 mod record;
 
+pub use input::instance_format;
 pub use record::{
     CostScale, CostValue, InstanceIdentity, RecordedCost, RecordedSolution, RunRecord, SCHEMA_VERSION, SolverInfo,
     Trace, TracePoint, Tracer, sha256_hex,

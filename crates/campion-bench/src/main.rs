@@ -24,10 +24,11 @@ use campion_clique::runner::{MaxClique, MaxIndependentSet, MinVertexCover};
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::seeding::Seeding;
+use campion_clustering::kmedoids::Initialisation;
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::runner::EMeans;
-use campion_clustering::runner::{BruteForce as KMeansBruteForce, Hamerly, KMeans1d, Lloyd, MiniBatch};
-use campion_clustering::{lloyd, minibatch};
+use campion_clustering::runner::{BruteForce as KMeansBruteForce, FasterPamPmed, Hamerly, KMeans1d, Lloyd, MiniBatch};
+use campion_clustering::{fasterpam, lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
@@ -233,6 +234,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clustering.minibatch" => run_entries(minibatch_adapter, &manifest, &cache, out),
         "clustering.kmeans_1d" => run_entries(kmeans_1d_adapter, &manifest, &cache, out),
         "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
+        "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, out),
         #[cfg(feature = "clustering-experimental")]
         "clustering.e_means" => run_entries(e_means_adapter, &manifest, &cache, out),
         #[cfg(not(feature = "clustering-experimental"))]
@@ -547,6 +549,41 @@ struct ExactOptions {
     k: NonZeroUsize,
     /// The points to read from the start of the file, by default all.
     rows: Option<NonZeroUsize>,
+}
+
+/// Builds the `clustering.fasterpam` adapter of an entry, whose instance is a p-median
+/// file, from its options: optionally `k`, which overrides the file's p,
+/// `initialisation` by its name, `seed`, which only a random initialisation takes, and
+/// `max_iterations`, the pass cap. An option left out takes the value of
+/// [`fasterpam::Options::default`], or the file's p, as on the command line.
+fn fasterpam_adapter(options: &Options) -> Result<FasterPamPmed, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct FasterPamOptions {
+        k: Option<NonZeroUsize>,
+        initialisation: Option<String>,
+        seed: Option<u64>,
+        max_iterations: Option<NonZeroU32>,
+    }
+
+    let parsed: FasterPamOptions = options.parse()?;
+    let defaults = fasterpam::Options::default();
+    let initialisation = match parsed.initialisation {
+        Some(name) => name.parse::<Initialisation>().map_err(|error| error.to_string())?,
+        None => defaults.initialisation,
+    };
+    if parsed.seed.is_some() && initialisation != Initialisation::Random {
+        return Err("seed applies only to the random initialisation".to_owned());
+    }
+    let options = fasterpam::Options {
+        initialisation,
+        seed: parsed.seed.unwrap_or(defaults.seed),
+        max_iterations: parsed.max_iterations.or(defaults.max_iterations),
+    };
+    Ok(FasterPamPmed {
+        clusters: parsed.k.map(NonZeroUsize::get),
+        options,
+    })
 }
 
 /// Builds the adapter of every entry, in order, before any entry runs.
@@ -1125,6 +1162,53 @@ mod tests {
     }
 
     #[test]
+    fn fasterpam_entries_take_k_from_the_pmed_file_unless_given() {
+        // Four nodes whose best two medians, 0 and 2, cost 2.
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-clustering/tests/fixtures/repeated-edge.pmed");
+        let url = format!("file://{}", path.display());
+        let digest = "d632796f10591f41f945444282443184bd257419eb690f3f5e2aa6235db5e1fc";
+        let manifest: Manifest = toml::from_str(&format!(
+            "solver = \"clustering.fasterpam\"\ntime_limit_seconds = 60\n\
+             [[instance]]\nname = \"repeated-edge.pmed\"\nsha256 = \"{digest}\"\nsource = {{ url = \"{url}\" }}\n\
+             known = {{ optimum = \"2\" }}\n\
+             [[instance]]\nname = \"repeated-edge.pmed\"\nsha256 = \"{digest}\"\nsource = {{ url = \"{url}\" }}\n\
+             options = {{ k = 1, initialisation = \"random\", seed = 4 }}\n"
+        ))
+        .unwrap();
+        let directory = env::temp_dir().join(format!("campion-bench-fasterpam-{}", process::id()));
+        let mut out = Vec::new();
+
+        let result = run_entries(fasterpam_adapter, &manifest, &Cache::new(directory.clone()), &mut out);
+
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let lines: Vec<Value> = out
+            .split(|&byte| byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice(line).unwrap())
+            .collect();
+        let from_file = &lines[0]["run"];
+        assert_eq!(
+            from_file["solver"],
+            json!({
+                "id": "clustering.fasterpam",
+                "configuration": { "clusters": "file", "initialisation": "build", "max_iterations": "100" },
+                "seed": null
+            })
+        );
+        assert_eq!(
+            from_file["solution"],
+            json!({ "cost": 2, "certificate": { "medoids": [2, 0], "labels": [1, 0, 0, 0] } })
+        );
+        let overridden = &lines[1]["run"];
+        assert_eq!(overridden["solver"]["configuration"]["clusters"], "1");
+        assert_eq!(overridden["solver"]["seed"], 4);
+        // Node 1 or 2, each at total distance 8.
+        assert_eq!(overridden["solution"]["cost"], 8);
+    }
+
+    #[test]
     fn clustering_options_are_refused_before_any_fetch() {
         let missing = "file:///nonexistent/two-pairs.points";
         let (_, digest) = two_pairs_source();
@@ -1137,6 +1221,17 @@ mod tests {
             ),
             ("clustering.brute_force", "{ k = 2, seed = 1 }", "unknown field `seed`"),
             ("clustering.minibatch", "{ k = 2, batch_size = 0 }", "nonzero"),
+            (
+                "clustering.fasterpam",
+                "{ seed = 1 }",
+                "seed applies only to the random",
+            ),
+            (
+                "clustering.fasterpam",
+                "{ initialisation = \"pam\" }",
+                "'pam' is not an initialisation",
+            ),
+            ("clustering.fasterpam", "{ rows = 3 }", "unknown field `rows`"),
         ];
         for (solver, options, message) in cases {
             let manifest = clustering_manifest(solver, missing, digest, options);
@@ -1146,6 +1241,7 @@ mod tests {
             let result = match solver {
                 "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, &mut out),
                 "clustering.minibatch" => run_entries(minibatch_adapter, &manifest, &cache, &mut out),
+                "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, &mut out),
                 _ => run_entries(kmeans_brute_force_adapter, &manifest, &cache, &mut out),
             };
 

@@ -1,6 +1,6 @@
-//! The crate's draws from `campion-random`'s seeded generator: indices and
-//! floating-point values, which stay the same on every platform and in every
-//! release.
+//! The crate's draws from `campion-random`'s seeded generator: indices, sets of
+//! distinct indices and floating-point values, which stay the same on every platform
+//! and in every release.
 
 use campion_random::SplitMix64;
 
@@ -8,6 +8,18 @@ use campion_random::SplitMix64;
 pub(crate) fn index_below(random: &mut SplitMix64, bound: usize) -> usize {
     // Below `bound`, which came from a `usize`.
     random.below(bound as u64) as usize
+}
+
+/// Returns `count` distinct indices below `bound`, in the order drawn, by a partial
+/// Fisher-Yates shuffle of all the indices. `count` must be at most `bound`.
+pub(crate) fn distinct_indices(random: &mut SplitMix64, bound: usize, count: usize) -> Vec<usize> {
+    let mut indices: Vec<usize> = (0..bound).collect();
+    for chosen in 0..count {
+        let pick = chosen + index_below(random, bound - chosen);
+        indices.swap(chosen, pick);
+    }
+    indices.truncate(count);
+    indices
 }
 
 /// Returns a value in [0, 1) from the top 53 bits of a draw, which `f64` holds

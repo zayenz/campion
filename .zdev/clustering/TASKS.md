@@ -3,9 +3,9 @@
 # Tasks: clustering
 
 - Total: 21
-- Ready: 6
+- Ready: 5
 - Blocked: 4
-- Done: 11
+- Done: 12
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@
 | [clustering-010](tasks/010-add-fr-nti-benchmark-manifests-for-k-means.md) | Add Fränti benchmark manifests for k-means | done | clustering-004 |
 | [clustering-011](tasks/011-measure-e-means-against-lloyd-mini-batch-and-faiss.md) | Measure e-means against Lloyd, mini-batch and Faiss | ready | clustering-008, clustering-009 |
 | [clustering-012](tasks/012-add-dissimilarity-matrices-and-or-library-p-median-input.md) | Add dissimilarity matrices and OR-Library p-median input | done | clustering-003 |
-| [clustering-013](tasks/013-add-fasterpam-k-medoids.md) | Add FasterPAM k-medoids | ready | clustering-012 |
+| [clustering-013](tasks/013-add-fasterpam-k-medoids.md) | Add FasterPAM k-medoids | done | clustering-012 |
 | [clustering-014](tasks/014-add-gonzalez-s-k-center-with-its-lower-bound.md) | Add Gonzalez's k-center with its lower bound | ready | clustering-012 |
 | [clustering-015](tasks/015-add-dbscan.md) | Add DBSCAN | ready | clustering-012 |
 | [clustering-016](tasks/016-add-hierarchical-linkage.md) | Add hierarchical linkage | ready | clustering-012 |

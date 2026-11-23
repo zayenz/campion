@@ -46,6 +46,22 @@
 //! describe. More clusters than points, more points than brute force takes, points in
 //! more than one dimension for the exact one-dimensional solver, or arithmetic out of
 //! range is an error, which the runner reports as a failed solve.
+//!
+//! # k-medoids
+//!
+//! [`FasterPamPmed`] and [`FasterPamPoints`] both run [`fasterpam::solve`], as
+//! `clustering.fasterpam`. [`FasterPamPmed`] reads an OR-Library p-median file, which
+//! must have the extension `.pmed`, as an `i64` [dissimilarity](crate::formats) matrix,
+//! and takes k from the file's p unless it holds a k of its own. [`FasterPamPoints`]
+//! reads a points or vector file as the k-means adapters do and solves over the matrix
+//! of `f64` Euclidean distances between the points. Their configuration holds the
+//! `clusters`, or `file` for the file's p, the `initialisation` by its
+//! [name](crate::kmedoids::Initialisation), and `max_iterations`, the pass cap, or
+//! `none`. The record's seed is the seed of a random initialisation, and absent for
+//! BUILD. The certificate is the [`kmedoids::Clustering`]: the medoids as object indices
+//! and each object's label as a position among them, both counted from zero. More
+//! clusters than objects, or dissimilarities too large for the cost type, is a failed
+//! solve.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -53,17 +69,18 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::NonZeroUsize;
 
-use campion_core::{Direction, Limits, Report};
+use campion_core::{Cost, Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
+use crate::dissimilarity::{Dissimilarity, Distance};
 #[cfg(feature = "experimental")]
 use crate::experimental::e_means;
-use crate::formats;
+use crate::formats::{self, Pmed};
 use crate::kmeans::{Clustering, FinalPass, Instance};
 use crate::minibatch::Training;
 use crate::points::{Coordinate, Points, PointsView};
-use crate::{brute_force, hamerly, kmeans_1d, lloyd, minibatch};
+use crate::{brute_force, fasterpam, hamerly, kmeans_1d, kmedoids, lloyd, minibatch};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -75,6 +92,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "clustering.e_means",
     "clustering.kmeans_1d",
     "clustering.brute_force",
+    "clustering.fasterpam",
 ];
 
 /// The points that an adapter reads, with the coordinate type of their file's format.
@@ -644,5 +662,126 @@ fn with_certificate<T, C>(report: Report<f64, Clustering<T>>, certify: impl Fn(&
     Report {
         outcome,
         statistics: report.statistics,
+    }
+}
+
+/// Runs [`fasterpam::solve`] on an OR-Library p-median file, as the
+/// [module documentation](self#k-medoids) describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FasterPamPmed {
+    /// The number of clusters, k, or `None` for the file's p.
+    pub clusters: Option<usize>,
+    /// The initialisation, seed and pass cap.
+    pub options: fasterpam::Options,
+}
+
+impl Adapter for FasterPamPmed {
+    type Instance = Pmed;
+    type Cost = i64;
+    type Assignment = kmedoids::Clustering;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        fasterpam_solver(self.clusters, self.options)
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Pmed, FamilyError> {
+        if format != "pmed" {
+            return Err(format!("FasterPAM reads p-median files with the extension .pmed, not .{format}").into());
+        }
+        Ok(formats::read_pmed(bytes)?)
+    }
+
+    fn digits(&self, _pmed: &Pmed) -> u32 {
+        0
+    }
+
+    fn solve(&self, pmed: &Pmed, limits: Limits) -> Result<Report<i64, kmedoids::Clustering>, FamilyError> {
+        let clusters = self.clusters.unwrap_or(pmed.medians);
+        solve_fasterpam(&pmed.dissimilarity, clusters, self.options, limits)
+    }
+}
+
+/// Runs [`fasterpam::solve`] on the Euclidean distances between the points of a points
+/// or vector file, as the [module documentation](self#k-medoids) describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FasterPamPoints {
+    /// The number of clusters, k.
+    pub clusters: usize,
+    /// The initialisation, seed and pass cap.
+    pub options: fasterpam::Options,
+}
+
+impl Adapter for FasterPamPoints {
+    type Instance = Dissimilarity<f64>;
+    type Cost = f64;
+    type Assignment = kmedoids::Clustering;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        fasterpam_solver(Some(self.clusters), self.options)
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Dissimilarity<f64>, FamilyError> {
+        let matrix = match read_point_set(format, bytes, None)? {
+            PointSet::F64(points) => Dissimilarity::from_points(points.view(), Distance::Euclidean)?,
+            PointSet::F32(points) => Dissimilarity::from_points(points.view(), Distance::Euclidean)?,
+        };
+        Ok(matrix)
+    }
+
+    fn digits(&self, _matrix: &Dissimilarity<f64>) -> u32 {
+        0
+    }
+
+    fn solve(
+        &self,
+        matrix: &Dissimilarity<f64>,
+        limits: Limits,
+    ) -> Result<Report<f64, kmedoids::Clustering>, FamilyError> {
+        solve_fasterpam(matrix, self.clusters, self.options, limits)
+    }
+}
+
+/// Runs [`fasterpam::solve`] on `matrix` for `clusters` clusters, which is an error if
+/// the matrix does not make an instance.
+fn solve_fasterpam<C: Cost>(
+    matrix: &Dissimilarity<C>,
+    clusters: usize,
+    options: fasterpam::Options,
+    limits: Limits,
+) -> Result<Report<C, kmedoids::Clustering>, FamilyError> {
+    let instance = kmedoids::Instance::new(matrix, clusters)?;
+    Ok(fasterpam::solve(&instance, options, limits))
+}
+
+/// Describes `clustering.fasterpam` for `clusters` clusters, or the file's p for `None`,
+/// and `options`.
+fn fasterpam_solver(clusters: Option<usize>, options: fasterpam::Options) -> SolverInfo {
+    let clusters = clusters.map_or_else(|| "file".to_owned(), |clusters| clusters.to_string());
+    let max_iterations = match options.max_iterations {
+        Some(cap) => cap.to_string(),
+        None => "none".to_owned(),
+    };
+    let seed = match options.initialisation {
+        kmedoids::Initialisation::Build => None,
+        kmedoids::Initialisation::Random => Some(options.seed),
+    };
+    SolverInfo {
+        id: "clustering.fasterpam".to_owned(),
+        configuration: BTreeMap::from([
+            ("clusters".to_owned(), clusters),
+            ("initialisation".to_owned(), options.initialisation.to_string()),
+            ("max_iterations".to_owned(), max_iterations),
+        ]),
+        seed,
     }
 }

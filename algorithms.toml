@@ -467,7 +467,7 @@ id = "clustering.brute_force"
 family = "clustering"
 module = "campion_clustering::brute_force"
 maturity = "experimental"
-source = "Exhaustive enumeration of the partitions into exactly k non-empty clusters, written for Campion from the problem definition"
+source = "Exhaustive enumeration of the partitions into exactly k non-empty clusters for k-means, and of the sets of k medoids for k-medoids, written for Campion from the problem definitions"
 
 [[algorithm]]
 id = "clustering.lloyd"
@@ -503,6 +503,13 @@ family = "clustering"
 module = "campion_clustering::experimental::e_means"
 maturity = "experimental"
 source = "Bessa, Mazaré, Szilvasy, Touvron, Picard, Douze and Jégou, e-means: outperforming k-means (in one-tenth the epochs), arXiv 2611.09501, 2026; schedule, scaling laws, revival and last-pass finalisation as in Faiss's reference code, contrib/e_means, with labels from a final full assignment pass"
+
+[[algorithm]]
+id = "clustering.fasterpam"
+family = "clustering"
+module = "campion_clustering::fasterpam"
+maturity = "experimental"
+source = "Schubert and Rousseeuw, Fast and eager k-medoids clustering: O(k) runtime improvement of the PAM, CLARA, and CLARANS algorithms, Information Systems 101, 2021, eager swaps; BUILD initialisation from Kaufman and Rousseeuw, Finding Groups in Data, 1990"
 
 [[algorithm]]
 id = "machine.brute_force"

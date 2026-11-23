@@ -8,12 +8,14 @@ use std::time::Duration;
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakStep};
 use campion_clustering::kmeans::seeding::Seeding;
+use campion_clustering::kmedoids::{self, Initialisation};
 use campion_clustering::runner::{
-    BruteForce, Hamerly, KMeans1d, KMeansCertificate, Lloyd, MiniBatch, MiniBatchCertificate,
+    BruteForce, FasterPamPmed, FasterPamPoints, Hamerly, KMeans1d, KMeansCertificate, Lloyd, MiniBatch,
+    MiniBatchCertificate,
 };
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::runner::{EMeans, EMeansCertificate};
-use campion_clustering::{lloyd, minibatch};
+use campion_clustering::{fasterpam, lloyd, minibatch};
 use campion_core::Limits;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
@@ -26,12 +28,17 @@ pub(crate) enum Command {
     /// from each point to the mean of its cluster
     #[command(after_help = EXIT_CODES)]
     Kmeans(KMeansArgs),
+    /// Choose k objects as medoids so that the sum of each object's dissimilarity to its
+    /// nearest medoid is least, by FasterPAM
+    #[command(after_help = EXIT_CODES)]
+    Kmedoids(KMedoidsArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
 pub(crate) fn run(command: Command) -> ExitCode {
     match command {
         Command::Kmeans(args) => solve_kmeans(&args),
+        Command::Kmedoids(args) => solve_kmedoids(&args),
     }
 }
 
@@ -315,6 +322,91 @@ fn parse_peak_step(text: &str) -> Result<PeakStep, String> {
 #[cfg(feature = "clustering-experimental")]
 fn parse_number(text: &str) -> Result<f64, String> {
     text.parse().map_err(|_| format!("'{text}' is not a number"))
+}
+
+#[derive(Args)]
+pub(crate) struct KMedoidsArgs {
+    /// An OR-Library p-median file with the extension `.pmed`, whose dissimilarities are
+    /// the graph's shortest distances, or a points or vector file as for `kmeans`, whose
+    /// dissimilarities are the Euclidean distances between the points. It may be
+    /// compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The number of clusters, which a points file needs. A p-median file gives its p
+    /// unless this overrides it
+    #[arg(short = 'k', long)]
+    clusters: Option<NonZeroUsize>,
+
+    /// How to choose the initial medoids: `build`, the default, or `random`
+    #[arg(long, value_name = "NAME")]
+    initialisation: Option<Initialisation>,
+
+    /// The seed of a random initialisation, by default 0
+    #[arg(long)]
+    seed: Option<u64>,
+
+    /// The most passes over the objects, by default 100
+    #[arg(long, value_name = "COUNT")]
+    max_iterations: Option<NonZeroU32>,
+
+    /// Stop the solve after this many seconds, with the best solution found
+    #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
+    time_limit: Option<Duration>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+fn solve_kmedoids(args: &KMedoidsArgs) -> ExitCode {
+    let limits = Limits {
+        time: args.time_limit,
+        ..Limits::default()
+    };
+    let options = fasterpam_options(args);
+    let clusters = args.clusters.map(NonZeroUsize::get);
+    if campion_runner::instance_format(&args.instance).as_deref() == Some("pmed") {
+        return solve_with_limits(&FasterPamPmed { clusters, options }, &args.instance, limits, args.json);
+    }
+    let Some(clusters) = clusters else {
+        Cli::command()
+            .error(ErrorKind::MissingRequiredArgument, "a points file needs -k")
+            .exit()
+    };
+    solve_with_limits(
+        &FasterPamPoints { clusters, options },
+        &args.instance,
+        limits,
+        args.json,
+    )
+}
+
+/// Returns the options of FasterPAM that `args` give, with
+/// [`fasterpam::Options::default`] for any left out. Exits with a usage error for a seed
+/// without a random initialisation.
+fn fasterpam_options(args: &KMedoidsArgs) -> fasterpam::Options {
+    let defaults = fasterpam::Options::default();
+    let initialisation = args.initialisation.unwrap_or(defaults.initialisation);
+    if args.seed.is_some() && initialisation != Initialisation::Random {
+        Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--seed applies only to --initialisation random",
+            )
+            .exit();
+    }
+    fasterpam::Options {
+        initialisation,
+        seed: args.seed.unwrap_or(defaults.seed),
+        max_iterations: args.max_iterations.or(defaults.max_iterations),
+    }
+}
+
+/// The medoids on one line and the labels on another.
+impl Certificate for kmedoids::Clustering {
+    fn summary(&self) -> String {
+        format!("medoids: {}\nlabels: {}", spaced(&self.medoids), spaced(&self.labels))
+    }
 }
 
 /// The labels on one line and the centroids on another, separated by semicolons.

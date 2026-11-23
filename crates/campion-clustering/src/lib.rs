@@ -1,4 +1,4 @@
-//! Clustering of points into groups.
+//! Clustering of points, or of objects given by their dissimilarities, into groups.
 //!
 //! [`Points`] holds n points in d dimensions with `f32` or `f64` coordinates, and
 //! [`PointsView`] the same over a borrowed buffer. A [`kmeans::Instance`] asks for k
@@ -32,7 +32,11 @@
 //! - [`minibatch`] holds Sculley's mini-batch k-means, which trains on random batches
 //!   of points.
 //! - [`kmeans_1d`] holds the exact dynamic programme for one-dimensional points.
-//! - [`brute_force`] holds the oracle that tests compare the algorithms with.
+//! - [`kmedoids`] holds the k-medoids instance over a [`Dissimilarity`], its result,
+//!   the initialisation methods and the checker, and [`fasterpam`] the FasterPAM swap
+//!   search for it.
+//! - [`brute_force`] holds the oracles that tests compare the algorithms with: every
+//!   partition for k-means and every set of medoids for k-medoids.
 //! - [`formats`] reads and writes points and labels as text, reads `.fvecs`, `.bvecs`
 //!   and `.fbin` vector files and writes `.fvecs`, and reads OR-Library p-median files
 //!   as dissimilarity matrices.
@@ -55,6 +59,7 @@ pub mod brute_force;
 pub mod dissimilarity;
 #[cfg(feature = "experimental")]
 pub mod experimental;
+pub mod fasterpam;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]
@@ -62,6 +67,7 @@ pub mod generators;
 pub mod hamerly;
 pub mod kmeans;
 pub mod kmeans_1d;
+pub mod kmedoids;
 pub mod lloyd;
 pub mod minibatch;
 pub mod points;

@@ -88,8 +88,9 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 ## Clustering
 
-- [Brute force for k-means](clustering-brute-force.md)
+- [Brute force for k-means and k-medoids](clustering-brute-force.md)
 - [e-means (experimental)](clustering-e-means.md)
+- [FasterPAM for k-medoids](clustering-fasterpam.md)
 - [Hamerly's accelerated k-means](clustering-hamerly.md)
 - [Exact one-dimensional k-means](clustering-kmeans-1d.md)
 - [Lloyd's algorithm for k-means](clustering-lloyd.md)

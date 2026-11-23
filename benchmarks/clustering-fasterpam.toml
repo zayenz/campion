@@ -1,0 +1,259 @@
+# Beasley's OR-Library p-median instances, pmed1 to pmed40, for k-medoids by FasterPAM.
+#
+# campion-bench fetches each file from OR-Library,
+# https://people.brunel.ac.uk/~mastjjb/jeb/orlib/pmedinfo.html, into target/bench-cache,
+# which is ignored, and checks its sha256 there. The files are fetched only, never
+# committed. Each is a graph of 100 to 900 nodes whose shortest distances, by
+# Floyd-Warshall, are the i64 dissimilarities, and it gives p, the number of medians, which
+# is the number of clusters. The entry names end in .pmed, which selects the p-median
+# reader. No entry needs options: k comes from the file.
+#
+# Each known value is the optimum that OR-Library's pmedopt.txt lists, from J. E. Beasley,
+# "A note on solving large p-median problems", European Journal of Operational Research 21,
+# 1985. FasterPAM is a local search, so a cost above an optimum is no contradiction, and
+# only a cost below one is.
+#
+# The recorded run belongs to the task that promotes FasterPAM.
+
+solver = "clustering.fasterpam"
+time_limit_seconds = 60
+
+[[instance]]
+name = "pmed1.pmed"
+sha256 = "31d18cd12703580dad2429ab91ba640f6197e3af0fac366240884e76b33edf3a"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed1.txt" }
+known = { optimum = "5819" }
+
+[[instance]]
+name = "pmed2.pmed"
+sha256 = "cf3327037f8f60d2207275a20c094d3ccd0d0bda92b918494e205f3857e55c26"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed2.txt" }
+known = { optimum = "4093" }
+
+[[instance]]
+name = "pmed3.pmed"
+sha256 = "e2aaee0b5a9814baeee2946d4e52ca49f285fad1535e5b9b5b7f48876a5f2930"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed3.txt" }
+known = { optimum = "4250" }
+
+[[instance]]
+name = "pmed4.pmed"
+sha256 = "1fc970b17b52c5abd6d7f393ed7e7fa8d5f5f01dd49d3cb1770ee21e41821e18"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed4.txt" }
+known = { optimum = "3034" }
+
+[[instance]]
+name = "pmed5.pmed"
+sha256 = "e97fb7dca5f9cff2662746f7931f99a1ae1dc59b74d622019eaef61ff644fc2d"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed5.txt" }
+known = { optimum = "1355" }
+
+[[instance]]
+name = "pmed6.pmed"
+sha256 = "f0a2e1b40b21f43bf34eaf7b400c6d6f89be50214d9c51d30720e92fc14ea308"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed6.txt" }
+known = { optimum = "7824" }
+
+[[instance]]
+name = "pmed7.pmed"
+sha256 = "29211d102978f8458564fa9104f93035d39fccd4baa8626ffe16aac98e45cf73"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed7.txt" }
+known = { optimum = "5631" }
+
+[[instance]]
+name = "pmed8.pmed"
+sha256 = "f1c2d7fffae2854b95d7c9a8248d188fa113ccb6ca10847b8e3eea770bf2470f"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed8.txt" }
+known = { optimum = "4445" }
+
+[[instance]]
+name = "pmed9.pmed"
+sha256 = "6525a70e683c5b18844112f1ebafd3d112f58b6a2e034647f29c78791f8aed3c"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed9.txt" }
+known = { optimum = "2734" }
+
+[[instance]]
+name = "pmed10.pmed"
+sha256 = "d4e04cf8c8130647eb172cafc85eca3d3dcb2dcc391a56e09a0b9f7f12fb8595"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed10.txt" }
+known = { optimum = "1255" }
+
+[[instance]]
+name = "pmed11.pmed"
+sha256 = "3e6b3a68bab766f2905594141aad1aaf6e677098a7883f45724e2ace27ca09f3"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed11.txt" }
+known = { optimum = "7696" }
+
+[[instance]]
+name = "pmed12.pmed"
+sha256 = "a615bb53ebcd5349caae85691ef5fde2df18d0dcfa5e042cd01e9dcdc1434cf1"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed12.txt" }
+known = { optimum = "6634" }
+
+[[instance]]
+name = "pmed13.pmed"
+sha256 = "aeb09dc827f0df5912b43c58df780322b59ef0517d831050bbc1e58762b28ce4"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed13.txt" }
+known = { optimum = "4374" }
+
+[[instance]]
+name = "pmed14.pmed"
+sha256 = "1b8555432c5358bde35fa1bb059993d83a8533807783481ac2ad0ae106fe2c63"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed14.txt" }
+known = { optimum = "2968" }
+
+[[instance]]
+name = "pmed15.pmed"
+sha256 = "18d7deeabe27d0ec9246283379ac01654b3419136d59bf0dcdc2b016d4e96724"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed15.txt" }
+known = { optimum = "1729" }
+
+[[instance]]
+name = "pmed16.pmed"
+sha256 = "02b00e39f042dd282f5ff290e09b612811d536e5dacaa131d17284126a3e85c4"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed16.txt" }
+known = { optimum = "8162" }
+
+[[instance]]
+name = "pmed17.pmed"
+sha256 = "6f7f1255371888e0722e6bbb7ae08bdaa592c15304cf2dfc1b371f5cf04bab6c"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed17.txt" }
+known = { optimum = "6999" }
+
+[[instance]]
+name = "pmed18.pmed"
+sha256 = "40a34f9a66782f28451f4f2db418f79164aa621f0d319085a02ebe556c5bab3f"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed18.txt" }
+known = { optimum = "4809" }
+
+[[instance]]
+name = "pmed19.pmed"
+sha256 = "4a4007d8e468499312350da2c1c1bfb9b100e9f42d78a93ae5e3427373895d1b"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed19.txt" }
+known = { optimum = "2845" }
+
+[[instance]]
+name = "pmed20.pmed"
+sha256 = "ddf30dbad6a390469d15bd05717c5e21f159f98851f664dbe9f0ec78504cf035"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed20.txt" }
+known = { optimum = "1789" }
+
+[[instance]]
+name = "pmed21.pmed"
+sha256 = "400cb66540a4308bb636ac72456ea4938a50eb5d11c89a4125d9dd957fb78571"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed21.txt" }
+known = { optimum = "9138" }
+
+[[instance]]
+name = "pmed22.pmed"
+sha256 = "1d77f99adfd139e00ba23938f2dc02c33f0ec5a5daa38d8fc4655eeb6a70876e"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed22.txt" }
+known = { optimum = "8579" }
+
+[[instance]]
+name = "pmed23.pmed"
+sha256 = "dd4bd5e125821569dd18beb248ecc282275e50763fd7709019a1ada3dd715000"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed23.txt" }
+known = { optimum = "4619" }
+
+[[instance]]
+name = "pmed24.pmed"
+sha256 = "ab53fad00b1815e5be97fd07e11750c1aa2bbdad30b6a9739ae46c25bbb44d61"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed24.txt" }
+known = { optimum = "2961" }
+
+[[instance]]
+name = "pmed25.pmed"
+sha256 = "1b71ef22f832a2ad9b88b903958586ca0c66a5eadfc25a6ad1d524d9e72d562b"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed25.txt" }
+known = { optimum = "1828" }
+
+[[instance]]
+name = "pmed26.pmed"
+sha256 = "951721fc56b22ae2263aa102abeea8488e3918928c9ce741bbb6226d6432a080"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed26.txt" }
+known = { optimum = "9917" }
+
+[[instance]]
+name = "pmed27.pmed"
+sha256 = "40752239c6d3dd49040559ff473129f3d2b708de1b996a39142bf2c60d45e0d4"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed27.txt" }
+known = { optimum = "8307" }
+
+[[instance]]
+name = "pmed28.pmed"
+sha256 = "138e88b0912ba643cb837e2dc89a85868a3dfb2b7435f6e9e60ffbdc5f02949d"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed28.txt" }
+known = { optimum = "4498" }
+
+[[instance]]
+name = "pmed29.pmed"
+sha256 = "301cea1f3668b7a45ed5a965366a54682382ca8d18915a6bc2e3c2e92dc21085"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed29.txt" }
+known = { optimum = "3033" }
+
+[[instance]]
+name = "pmed30.pmed"
+sha256 = "8d46543da866b5c266e98f786954d6134a76be42801691496a9d8bbfff52d3c1"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed30.txt" }
+known = { optimum = "1989" }
+
+[[instance]]
+name = "pmed31.pmed"
+sha256 = "e33ad4c7ea1c25c3fe58c5eccc0c0c65e1f085354737435b2a6218c7bc66debb"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed31.txt" }
+known = { optimum = "10086" }
+
+[[instance]]
+name = "pmed32.pmed"
+sha256 = "88101a4c42445f9a7cd209460416fb81643802f89731e07c4fd51f28cd09416f"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed32.txt" }
+known = { optimum = "9297" }
+
+[[instance]]
+name = "pmed33.pmed"
+sha256 = "9e42f9d50d137759735a86c68a3b9b7b6fe16f14c6da5e16311ce15fb5793b0e"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed33.txt" }
+known = { optimum = "4700" }
+
+[[instance]]
+name = "pmed34.pmed"
+sha256 = "4d5ee91bc786685d223dd9a03a1e8debbddc321f6c951989ef2ac0f6590b1dac"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed34.txt" }
+known = { optimum = "3013" }
+
+[[instance]]
+name = "pmed35.pmed"
+sha256 = "74de37ca5ff67b581dfef10cf7e3e5e01adf19d874a4a2e80fd431d98b79b913"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed35.txt" }
+known = { optimum = "10400" }
+
+[[instance]]
+name = "pmed36.pmed"
+sha256 = "04b54310893f5b9d5370aaf138d34111897b65f31a072d71e6d4f5f61f00d9c0"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed36.txt" }
+known = { optimum = "9934" }
+
+[[instance]]
+name = "pmed37.pmed"
+sha256 = "0cca0db623e99482e52ce0ad91520ac257fe5c3377707afb8f90349d589fbbb2"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed37.txt" }
+known = { optimum = "5057" }
+
+[[instance]]
+name = "pmed38.pmed"
+sha256 = "2ce983f05d3f0f055fa884b41a85a2ba9711dfdbcde26472f41b44c568dd9cfe"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed38.txt" }
+known = { optimum = "11060" }
+
+[[instance]]
+name = "pmed39.pmed"
+sha256 = "7a979e9aa1a807a386ca9fa2093bfc7ddedfb280e88f06170e5defe7cf1ad06c"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed39.txt" }
+known = { optimum = "9423" }
+
+[[instance]]
+name = "pmed40.pmed"
+sha256 = "da79491cbb797eef79b4014fae77bfbd9429204cc09ec1f2b692b3e142096887"
+source = { url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/pmed40.txt" }
+known = { optimum = "5128" }

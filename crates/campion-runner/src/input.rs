@@ -23,15 +23,30 @@ pub(crate) fn open(path: &Path) -> Result<InstanceFile, RunError> {
         path: path.to_owned(),
         source,
     })?;
-    let compression = Compression::of(path);
-    let format = compression
-        .format_of(path)
-        .ok_or_else(|| RunError::UnknownFormat { path: path.to_owned() })?;
-    let bytes = compression.decompress(stored).map_err(|source| RunError::Decompress {
-        path: path.to_owned(),
-        source,
-    })?;
+    let format = instance_format(path).ok_or_else(|| RunError::UnknownFormat { path: path.to_owned() })?;
+    let bytes = Compression::of(path)
+        .decompress(stored)
+        .map_err(|source| RunError::Decompress {
+            path: path.to_owned(),
+            source,
+        })?;
     Ok(InstanceFile { format, bytes })
+}
+
+/// Returns the format of the instance file at `path`: its extension once any
+/// compression suffix is gone, or `None` if it has none. The file is not opened.
+///
+/// ```
+/// use std::path::Path;
+///
+/// use campion_runner::instance_format;
+///
+/// assert_eq!(instance_format(Path::new("pmed1.pmed.gz")).as_deref(), Some("pmed"));
+/// assert_eq!(instance_format(Path::new("s1.points")).as_deref(), Some("points"));
+/// assert_eq!(instance_format(Path::new("pmed1.gz")), None);
+/// ```
+pub fn instance_format(path: &Path) -> Option<String> {
+    Compression::of(path).format_of(path)
 }
 
 #[derive(Clone, Copy)]

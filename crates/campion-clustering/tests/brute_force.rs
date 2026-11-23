@@ -1,13 +1,15 @@
-//! The oracle `campion_clustering::brute_force`, on a hand-checked instance, on
-//! generated ones, under permutation and under limits.
+//! The oracles of `campion_clustering::brute_force`, for k-means and k-medoids, on
+//! hand-checked instances, on generated ones, under permutation and under limits.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use campion_clustering::brute_force::{BruteForceError, MAX_POINTS, solve};
-use campion_clustering::generators::uniform_points;
+use campion_clustering::brute_force::{
+    BruteForceError, MAX_OBJECTS, MAX_POINTS, TooManyObjects, solve, solve_kmedoids,
+};
+use campion_clustering::generators::{random_dissimilarity, uniform_points};
 use campion_clustering::kmeans::{Instance, NumericRangeError};
-use campion_clustering::{Points, PointsView};
+use campion_clustering::{Dissimilarity, Points, PointsView, kmedoids};
 use campion_core::{Limits, Outcome, Status};
 use campion_testkit::{property_config, proven_optimum, shuffled};
 use proptest::prelude::*;
@@ -97,6 +99,73 @@ fn an_instance_with_no_finite_sse_is_a_range_error() {
     );
 }
 
+fn medoid_optimum(matrix: &Dissimilarity<i64>, clusters: usize) -> i64 {
+    let instance = kmedoids::Instance::new(matrix, clusters).unwrap();
+    let report = solve_kmedoids(&instance, Limits::default()).unwrap();
+    proven_optimum(&instance, &report.outcome).unwrap()
+}
+
+#[test]
+fn the_medoid_optimum_of_a_hand_checked_instance() {
+    // Objects at 0, 1, 2, 10 and 11 on a line: medoids 1 and 3, or 1 and 4, cost 1 + 1 + 1.
+    #[rustfmt::skip]
+    let entries = [
+        0, 1, 2, 10, 11,
+        1, 0, 1, 9, 10,
+        2, 1, 0, 8, 9,
+        10, 9, 8, 0, 1,
+        11, 10, 9, 1, 0,
+    ];
+    let matrix = Dissimilarity::from_square(&entries, 5).unwrap();
+    let instance = kmedoids::Instance::new(&matrix, 2).unwrap();
+    let report = solve_kmedoids(&instance, Limits::default()).unwrap();
+    let Outcome::Optimal {
+        solution: clustering, ..
+    } = report.outcome
+    else {
+        panic!("a complete solve ended with {:?}", report.outcome.status())
+    };
+    assert_eq!(clustering.cost(), 3);
+    // The first of least cost in lexicographic order.
+    assert_eq!(clustering.assignment().medoids, [1, 3]);
+    assert_eq!(clustering.assignment().labels, [0, 0, 0, 1, 1]);
+    // C(5, 2) = 10 sets of medoids.
+    assert_eq!(report.statistics.nodes, 10);
+}
+
+#[test]
+fn more_than_max_objects_is_refused_by_the_medoid_oracle() {
+    let matrix = random_dissimilarity(MAX_OBJECTS + 1, 10, 1).unwrap();
+    let instance = kmedoids::Instance::new(&matrix, 2).unwrap();
+    assert_eq!(
+        solve_kmedoids(&instance, Limits::default()),
+        Err(TooManyObjects {
+            objects: MAX_OBJECTS + 1
+        })
+    );
+}
+
+#[test]
+fn limits_stop_the_medoid_search_with_what_it_has() {
+    let matrix = random_dissimilarity(6, 10, 2).unwrap();
+    let instance = kmedoids::Instance::new(&matrix, 3).unwrap();
+    let expired = Limits {
+        time: Some(Duration::ZERO),
+        ..Limits::default()
+    };
+    assert_eq!(
+        solve_kmedoids(&instance, expired).unwrap().outcome,
+        Outcome::Unknown { bound: None }
+    );
+    let one_node = Limits {
+        nodes: Some(1),
+        ..Limits::default()
+    };
+    let report = solve_kmedoids(&instance, one_node).unwrap();
+    assert_eq!(report.outcome.status(), Status::Feasible);
+    assert_eq!(report.statistics.nodes, 1);
+}
+
 proptest! {
     #![proptest_config(property_config())]
 
@@ -121,5 +190,22 @@ proptest! {
         let renamed = optimum(permuted.view(), clusters);
         // The sums run in point order, so permuting the points can change the last bits.
         prop_assert!((original - renamed).abs() <= 1e-9 * original.max(1.0));
+    }
+
+    #[test]
+    fn permuting_the_objects_keeps_the_medoid_optimum(
+        objects in 1_usize..=8,
+        clusters in 1_usize..=8,
+        seed: u64,
+        salt: u64,
+    ) {
+        let clusters = clusters.min(objects);
+        let matrix = random_dissimilarity(objects, 100, seed).unwrap();
+        let order = shuffled(objects, salt);
+        let permuted: Vec<i64> = (0..objects * objects)
+            .map(|index| matrix.dissimilarity(order[index / objects], order[index % objects]))
+            .collect();
+        let permuted = Dissimilarity::from_square(&permuted, objects).unwrap();
+        prop_assert_eq!(medoid_optimum(&matrix, clusters), medoid_optimum(&permuted, clusters));
     }
 }
