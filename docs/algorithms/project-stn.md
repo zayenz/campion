@@ -1,11 +1,10 @@
 # Simple temporal networks
 
-Maturity: experimental, on its way to preview. The module is
-`campion_project_scheduling::stn`, which is its final path, and its id in run records and
-`algorithms.toml` is `project.stn`. A later task records its benchmark results and
-promotes it. The facade reaches it as `campion::project_scheduling::stn` with the
-`project-scheduling` feature, which is not a default feature. It has no Python or C++
-interface yet.
+Maturity: preview. The module is `campion_project_scheduling::stn`, and its id in run
+records and `algorithms.toml` is `project.stn`. The facade reaches it as
+`campion::project_scheduling::stn` with the default `project-scheduling` feature. Its α|β|γ
+class is PS∞|temp|ΣS_j: no resources, minimum and maximum lags, and the sum of the earliest
+starts. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -177,12 +176,25 @@ with minimum lags of either sign, maximum lags that close cycles, and no resourc
 project is consistent, because the generator draws each maximum lag to leave room in the
 earliest schedule of the minimum lags. The manifest measures the default mode, without the
 minimal network. Its test solves each project again, checks the answer and compares it with
-the run record. Results are not committed. The task that promotes project scheduling records
-the figures here. To run them:
+the run record. Results are not committed.
+
+These figures were measured at commit `eb5f629a` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/project-stn.toml > target/project-stn.jsonl
 ```
+
+| Instance | Activities | Sum of starts | Microseconds |
+|---|---:|---:|---:|
+| `maximum-lags-30-1.project` | 30 | 845 | 68.542 |
+| `maximum-lags-300-1.project` | 300 | 14,090 | 63.000 |
+| `maximum-lags-3000-1.project` | 3,000 | 995,827 | 2,851.584 |
+
+All three runs finished with an optimal outcome and no contradiction, and each matched its
+known optimum.
 
 ## References
 

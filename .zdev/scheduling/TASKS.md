@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 48
-- Ready: 7
+- Ready: 6
 - Blocked: 26
-- Done: 15
+- Done: 16
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -54,6 +54,6 @@
 | [scheduling-043](tasks/043-promote-shop-scheduling-to-preview.md) | Promote shop scheduling to preview | blocked | scheduling-035, scheduling-036, scheduling-037, scheduling-038, scheduling-039, scheduling-040, scheduling-041, scheduling-042 |
 | [scheduling-044](tasks/044-reach-shop-scheduling-from-python.md) | Reach shop scheduling from Python | blocked | scheduling-043 |
 | [scheduling-045](tasks/045-reach-shop-scheduling-from-c.md) | Reach shop scheduling from C++ | blocked | scheduling-043 |
-| [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | ready | — |
+| [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | done | — |
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | ready | — |
 | [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | blocked | scheduling-025 |

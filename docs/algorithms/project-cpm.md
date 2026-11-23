@@ -1,11 +1,10 @@
 # The critical path method
 
-Maturity: experimental, on its way to preview. The module is
-`campion_project_scheduling::cpm`, which is its final path, and its id in run records and
-`algorithms.toml` is `project.cpm`. A later task records its benchmark results and
-promotes it. The facade reaches it as `campion::project_scheduling::cpm` with the
-`project-scheduling` feature, which is not a default feature. It has no Python or C++
-interface yet.
+Maturity: preview. The module is `campion_project_scheduling::cpm`, and its id in run
+records and `algorithms.toml` is `project.cpm`. The facade reaches it as
+`campion::project_scheduling::cpm` with the default `project-scheduling` feature. Its α|β|γ
+class is PS∞|temp, acyclic|Cmax: no resources, minimum lags of either sign in an acyclic
+network, and the project duration. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -162,12 +161,25 @@ assert_eq!(cpm::check(&project, &analysis), Ok(()));
 `benchmarks/project-cpm.toml` holds three projects from
 `campion_project_scheduling::generators::precedence_only`, of 30, 300 and 3,000 activities,
 with lags of either sign and no resources. The manifest test analyses each project again,
-checks the analysis and compares it with the run record. Results are not committed. The task
-that promotes project scheduling records the figures here. To run them:
+checks the analysis and compares it with the run record. Results are not committed.
+
+These figures were measured at commit `eb5f629a` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/project-cpm.toml > target/project-cpm.jsonl
 ```
+
+| Instance | Activities | Duration | Microseconds |
+|---|---:|---:|---:|
+| `precedence-only-30-1.project` | 30 | 90 | 122.292 |
+| `precedence-only-300-1.project` | 300 | 157 | 106.333 |
+| `precedence-only-3000-1.project` | 3,000 | 771 | 3,139.083 |
+
+All three runs finished with an optimal outcome and no contradiction, and each matched its
+known optimum.
 
 ## References
 

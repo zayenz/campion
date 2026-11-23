@@ -6,6 +6,8 @@
 # - `module` is the public module that holds the algorithm.
 # - `maturity` is experimental, preview or stable.
 # - `source` names the paper or other origin of the algorithm.
+# - `class`, which is optional, is the scheduling class in α|β|γ notation that the
+#   algorithm solves, for the scheduling families that have no dispatcher.
 #
 # Every solver that a runner adapter exposes gets its entry, at experimental,
 # in the task that makes it runnable; a promotion task only raises the level.
@@ -641,12 +643,14 @@ source = "Kleinberg and Tardos, Algorithm Design, Addison-Wesley, 2006, section 
 id = "project.cpm"
 family = "project-scheduling"
 module = "campion_project_scheduling::cpm"
-maturity = "experimental"
+maturity = "preview"
 source = "Kelley and Walker, Critical-path planning and scheduling, 1959, with earliest starts as longest paths in the acyclic lag network"
+class = "PS∞|temp, acyclic|Cmax"
 
 [[algorithm]]
 id = "project.stn"
 family = "project-scheduling"
 module = "campion_project_scheduling::stn"
-maturity = "experimental"
+maturity = "preview"
 source = "Dechter, Meiri and Pearl, Temporal constraint networks, 1991"
+class = "PS∞|temp|ΣS_j"

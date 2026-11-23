@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-046"
 key = "promote-cpm-stn"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "high"
@@ -21,11 +21,19 @@ Both solvers are done (`scheduling-003`, `scheduling-005`) with manifests `bench
 
 ## Done when
 
-- [ ] A clean run of both manifests gives lines with `dirty` false and no contradiction.
-- [ ] `project.cpm` and `project.stn` have preview entries in `algorithms.toml` with their class, and the registry test passes.
-- [ ] `campion-project-scheduling` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and both pages state the measured figures and their commit.
+- [x] A clean run of both manifests gives lines with `dirty` false and no contradiction.
+- [x] `project.cpm` and `project.stn` have preview entries in `algorithms.toml` with their class, and the registry test passes.
+- [x] `campion-project-scheduling` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and both pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check scheduling --format json`.
+
+## Result
+
+Promoted project.cpm and project.stn to preview with their alpha|beta|gamma class (new optional class key in algorithms.toml, read and checked by the registry test), published campion-project-scheduling and added it to the facade's default features, and recorded clean benchmark figures from commit eb5f629a on both pages.
+
+Validation:
+
+- just rust passed; zdev check scheduling --format json returned ok; clean manifest runs gave dirty false, no contradiction, optimal costs.

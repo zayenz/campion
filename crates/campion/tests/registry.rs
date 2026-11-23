@@ -177,6 +177,8 @@ struct Algorithm {
     module: String,
     maturity: String,
     source: String,
+    /// The α|β|γ class, which only scheduling entries record.
+    class: Option<String>,
 }
 
 /// Lists what is wrong with the registry text, given the ids of the runnable
@@ -191,6 +193,7 @@ fn problems(registry: &str, algorithm_ids: &[&str]) -> Vec<String> {
         module,
         maturity,
         source,
+        class,
     } in &registry.algorithms
     {
         if !ids.insert(id.as_str()) {
@@ -208,6 +211,9 @@ fn problems(registry: &str, algorithm_ids: &[&str]) -> Vec<String> {
         }
         if source.trim().is_empty() {
             problems.push(format!("{id}: no source"));
+        }
+        if class.as_ref().is_some_and(|class| class.trim().is_empty()) {
+            problems.push(format!("{id}: empty class"));
         }
     }
     for id in algorithm_ids.iter().filter(|id| !ids.contains(*id)) {
@@ -289,6 +295,13 @@ fn an_id_must_be_registered_once() {
 fn a_maturity_level_must_be_known() {
     let problems = problems_of_entry("campion_pbqp::brute_force", "beta", "A paper");
     assert_eq!(problems, ["example: unknown maturity level beta"]);
+}
+
+#[test]
+fn a_class_must_not_be_empty() {
+    let registry = format!("{EXAMPLE_ENTRY}class = \" \"\n");
+    let problems = problems(&registry, &["example"]);
+    assert_eq!(problems, ["example: empty class"]);
 }
 
 #[test]
