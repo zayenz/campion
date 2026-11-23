@@ -6,10 +6,11 @@ use std::time::Instant;
 
 use campion_core::{Cost, Limits, Outcome, Report, Solution, Statistics};
 
+use super::advance;
 use crate::kmedoids::{Clustering, Instance, medoid_cost, nearest_labels};
 
-/// The most objects that [`solve_kmedoids`] accepts. Twenty objects have at most
-/// 184,756 sets of medoids of one size.
+/// The most objects that [`solve_kmedoids`] and [`solve_kcenter`](super::solve_kcenter)
+/// accept. Twenty objects have at most 184,756 sets of medoids or centres of one size.
 pub const MAX_OBJECTS: usize = 20;
 
 /// Solves the k-medoids instance by examining every set of k medoids, and keeping the
@@ -64,26 +65,8 @@ pub fn solve_kmedoids<C: Cost>(
     Ok(Report { outcome, statistics })
 }
 
-/// Moves `subset`, increasing indices below `objects`, to the next such subset of its
-/// size in lexicographic order, and returns whether there was one.
-fn advance(subset: &mut [usize], objects: usize) -> bool {
-    let size = subset.len();
-    // Position i holds at most objects − size + i, so that the positions after it fit.
-    let Some(last_movable) = (0..size)
-        .rev()
-        .find(|&position| subset[position] < objects - size + position)
-    else {
-        return false;
-    };
-    subset[last_movable] += 1;
-    for position in last_movable + 1..size {
-        subset[position] = subset[position - 1] + 1;
-    }
-    true
-}
-
-/// An instance has `objects` objects, more than [`MAX_OBJECTS`], which the k-medoids
-/// oracle refuses.
+/// An instance has `objects` objects, more than [`MAX_OBJECTS`], which the k-medoids and
+/// k-center oracles refuse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TooManyObjects {
     /// The objects of the instance.

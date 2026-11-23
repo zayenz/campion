@@ -43,6 +43,30 @@
 //! assert_eq!(clustering.cost(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`solve_kcenter`] tries every set of k centres, for k-center:
+//!
+//! ```
+//! use campion_clustering::kcenter::Instance;
+//! use campion_clustering::{Dissimilarity, brute_force};
+//! use campion_core::{Limits, Outcome};
+//!
+//! // Objects at 0, 1, 10 and 12 on a line.
+//! #[rustfmt::skip]
+//! let entries = [
+//!     0, 1, 10, 12,
+//!     1, 0, 9, 11,
+//!     10, 9, 0, 2,
+//!     12, 11, 2, 0,
+//! ];
+//! let matrix = Dissimilarity::from_square(&entries, 4)?;
+//! let report = brute_force::solve_kcenter(&Instance::new(&matrix, 2)?, Limits::default())?;
+//!
+//! let Outcome::Optimal { solution: clustering, .. } = report.outcome else { unreachable!() };
+//! assert_eq!(clustering.assignment().centres, [0, 2]);
+//! assert_eq!(clustering.cost(), 2);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -54,8 +78,10 @@ use crate::kmeans::kernel::ClusterSums;
 use crate::kmeans::{Clustering, Instance, NumericRangeError, partition_sse};
 use crate::points::Coordinate;
 
+mod kcenter;
 mod kmedoids;
 
+pub use kcenter::solve_kcenter;
 pub use kmedoids::{MAX_OBJECTS, TooManyObjects, solve_kmedoids};
 
 /// The most points that [`solve`] accepts. Twelve points have at most 1,379,400
@@ -233,4 +259,22 @@ impl Error for BruteForceError {
             Self::NumericRange(error) => Some(error),
         }
     }
+}
+
+/// Moves `subset`, increasing indices below `objects`, to the next such subset of its
+/// size in lexicographic order, and returns whether there was one.
+fn advance(subset: &mut [usize], objects: usize) -> bool {
+    let size = subset.len();
+    // Position i holds at most objects − size + i, so that the positions after it fit.
+    let Some(last_movable) = (0..size)
+        .rev()
+        .find(|&position| subset[position] < objects - size + position)
+    else {
+        return false;
+    };
+    subset[last_movable] += 1;
+    for position in last_movable + 1..size {
+        subset[position] = subset[position - 1] + 1;
+    }
+    true
 }

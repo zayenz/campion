@@ -35,11 +35,15 @@
 //! - [`kmedoids`] holds the k-medoids instance over a [`Dissimilarity`], its result,
 //!   the initialisation methods and the checker, and [`fasterpam`] the FasterPAM swap
 //!   search for it.
+//! - [`kcenter`] holds the k-center instance over a [`Dissimilarity`], its result, the
+//!   separation that certifies a lower bound in a metric and the checkers, and
+//!   [`gonzalez`] Gonzalez's farthest-first traversal for it.
 //! - [`brute_force`] holds the oracles that tests compare the algorithms with: every
-//!   partition for k-means and every set of medoids for k-medoids.
+//!   partition for k-means, every set of medoids for k-medoids and every set of centres
+//!   for k-center.
 //! - [`formats`] reads and writes points and labels as text, reads `.fvecs`, `.bvecs`
-//!   and `.fbin` vector files and writes `.fvecs`, and reads OR-Library p-median files
-//!   as dissimilarity matrices.
+//!   and `.fbin` vector files and writes `.fvecs`, and reads and writes OR-Library
+//!   p-median files, read as dissimilarity matrices.
 //! - `generators` holds seeded point and dissimilarity generators, behind the `generators` feature, and
 //!   `runner` the `campion-runner` adapters, behind the `runner` feature.
 //! - `experimental` holds algorithms that are still being explored, behind the
@@ -64,7 +68,9 @@ pub mod fasterpam;
 pub mod formats;
 #[cfg(feature = "generators")]
 pub mod generators;
+pub mod gonzalez;
 pub mod hamerly;
+pub mod kcenter;
 pub mod kmeans;
 pub mod kmeans_1d;
 pub mod kmedoids;

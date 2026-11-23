@@ -1,15 +1,15 @@
-//! The oracles of `campion_clustering::brute_force`, for k-means and k-medoids, on
+//! The oracles of `campion_clustering::brute_force`, for k-means, k-medoids and k-center, on
 //! hand-checked instances, on generated ones, under permutation and under limits.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
 use campion_clustering::brute_force::{
-    BruteForceError, MAX_OBJECTS, MAX_POINTS, TooManyObjects, solve, solve_kmedoids,
+    BruteForceError, MAX_OBJECTS, MAX_POINTS, TooManyObjects, solve, solve_kcenter, solve_kmedoids,
 };
 use campion_clustering::generators::{random_dissimilarity, uniform_points};
 use campion_clustering::kmeans::{Instance, NumericRangeError};
-use campion_clustering::{Dissimilarity, Points, PointsView, kmedoids};
+use campion_clustering::{Dissimilarity, Points, PointsView, kcenter, kmedoids};
 use campion_core::{Limits, Outcome, Status};
 use campion_testkit::{property_config, proven_optimum, shuffled};
 use proptest::prelude::*;
@@ -166,6 +166,70 @@ fn limits_stop_the_medoid_search_with_what_it_has() {
     assert_eq!(report.statistics.nodes, 1);
 }
 
+fn centre_optimum(matrix: &Dissimilarity<i64>, clusters: usize) -> i64 {
+    let instance = kcenter::Instance::new(matrix, clusters).unwrap();
+    let report = solve_kcenter(&instance, Limits::default()).unwrap();
+    proven_optimum(&instance, &report.outcome).unwrap()
+}
+
+#[test]
+fn the_centre_optimum_of_a_hand_checked_instance() {
+    // Objects at 0, 1, 2, 10 and 11 on a line: centres 1 and 3, or 1 and 4, radius 1.
+    #[rustfmt::skip]
+    let entries = [
+        0, 1, 2, 10, 11,
+        1, 0, 1, 9, 10,
+        2, 1, 0, 8, 9,
+        10, 9, 8, 0, 1,
+        11, 10, 9, 1, 0,
+    ];
+    let matrix = Dissimilarity::from_square(&entries, 5).unwrap();
+    let instance = kcenter::Instance::new(&matrix, 2).unwrap();
+    let report = solve_kcenter(&instance, Limits::default()).unwrap();
+    let Outcome::Optimal {
+        solution: clustering, ..
+    } = report.outcome
+    else {
+        panic!("a complete solve ended with {:?}", report.outcome.status())
+    };
+    assert_eq!(clustering.cost(), 1);
+    // The first of least radius in lexicographic order.
+    assert_eq!(clustering.assignment().centres, [1, 3]);
+    assert_eq!(clustering.assignment().labels, [0, 0, 0, 1, 1]);
+    // C(5, 2) = 10 sets of centres.
+    assert_eq!(report.statistics.nodes, 10);
+}
+
+#[test]
+fn the_centre_oracle_refuses_too_many_objects_and_stops_at_limits() {
+    let matrix = random_dissimilarity(MAX_OBJECTS + 1, 10, 1).unwrap();
+    let instance = kcenter::Instance::new(&matrix, 2).unwrap();
+    assert_eq!(
+        solve_kcenter(&instance, Limits::default()),
+        Err(TooManyObjects {
+            objects: MAX_OBJECTS + 1
+        })
+    );
+
+    let matrix = random_dissimilarity(6, 10, 2).unwrap();
+    let instance = kcenter::Instance::new(&matrix, 3).unwrap();
+    let expired = Limits {
+        time: Some(Duration::ZERO),
+        ..Limits::default()
+    };
+    assert_eq!(
+        solve_kcenter(&instance, expired).unwrap().outcome,
+        Outcome::Unknown { bound: None }
+    );
+    let one_node = Limits {
+        nodes: Some(1),
+        ..Limits::default()
+    };
+    let report = solve_kcenter(&instance, one_node).unwrap();
+    assert_eq!(report.outcome.status(), Status::Feasible);
+    assert_eq!(report.statistics.nodes, 1);
+}
+
 proptest! {
     #![proptest_config(property_config())]
 
@@ -207,5 +271,22 @@ proptest! {
             .collect();
         let permuted = Dissimilarity::from_square(&permuted, objects).unwrap();
         prop_assert_eq!(medoid_optimum(&matrix, clusters), medoid_optimum(&permuted, clusters));
+    }
+
+    #[test]
+    fn permuting_the_objects_keeps_the_centre_optimum(
+        objects in 1_usize..=8,
+        clusters in 1_usize..=8,
+        seed: u64,
+        salt: u64,
+    ) {
+        let clusters = clusters.min(objects);
+        let matrix = random_dissimilarity(objects, 100, seed).unwrap();
+        let order = shuffled(objects, salt);
+        let permuted: Vec<i64> = (0..objects * objects)
+            .map(|index| matrix.dissimilarity(order[index / objects], order[index % objects]))
+            .collect();
+        let permuted = Dissimilarity::from_square(&permuted, objects).unwrap();
+        prop_assert_eq!(centre_optimum(&matrix, clusters), centre_optimum(&permuted, clusters));
     }
 }

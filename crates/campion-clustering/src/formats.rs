@@ -80,7 +80,8 @@
 //! The objects are the nodes, node 1 being object 0, and their dissimilarities are the
 //! shortest distances in the graph, which `campion-path-search`'s Floyd-Warshall
 //! computes. These are a metric, so the matrix is declared one. Every pair of nodes
-//! must be joined by a path, and p must be at most n.
+//! must be joined by a path, and p must be at most n. [`write_pmed`] writes a matrix as
+//! the complete graph whose edge weights are its entries.
 //!
 //! ```
 //! use campion_clustering::formats::read_pmed;
@@ -114,7 +115,7 @@ use crate::points::{Coordinate, Points, PointsView};
 mod pmed;
 mod vectors;
 
-pub use pmed::{Pmed, PmedError, read_pmed};
+pub use pmed::{Pmed, PmedError, read_pmed, write_pmed};
 pub use vectors::{VectorsError, VectorsErrorKind, read_bvecs, read_fbin, read_fvecs, write_fvecs};
 
 /// The name Iris gives the input in its messages.

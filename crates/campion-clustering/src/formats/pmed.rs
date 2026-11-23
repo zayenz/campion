@@ -1,9 +1,10 @@
-//! The reader of OR-Library p-median files, whose layout the
+//! The reader and writer of OR-Library p-median files, whose layout the
 //! [parent module](super#p-median-files) describes.
 
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::io;
 
 use campion_graph::Graph;
 use campion_path_search::all_pairs::{AllPairsError, Instance, ShortestPathsOutcome};
@@ -53,6 +54,38 @@ pub fn read_pmed(input: &[u8]) -> Result<Pmed, PmedError> {
         dissimilarity: dissimilarity.declare_metric(),
         medians: int(&data, "medians") as usize,
     })
+}
+
+/// Writes `pmed` as a p-median file of the complete graph on its objects, with an edge
+/// for each pair, lower object first, whose weight is their dissimilarity.
+///
+/// Reading the file back gives the shortest distances of that graph: the matrix itself
+/// if it satisfies the triangle inequality, and otherwise the least metric below it.
+///
+/// ```
+/// use campion_clustering::Dissimilarity;
+/// use campion_clustering::formats::{Pmed, read_pmed, write_pmed};
+///
+/// // 1 + 1 < 3, so the path through object 1 is shorter.
+/// let matrix = Dissimilarity::from_square(&[0, 1, 3, 1, 0, 1, 3, 1, 0], 3)?;
+/// let mut file = Vec::new();
+/// write_pmed(&Pmed { dissimilarity: matrix, medians: 1 }, &mut file)?;
+/// assert_eq!(file, b"3 3 1\n1 2 1\n1 3 3\n2 3 1\n");
+///
+/// let read = read_pmed(&file)?;
+/// assert_eq!(read.dissimilarity.dissimilarity(0, 2), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn write_pmed(pmed: &Pmed, out: &mut impl io::Write) -> io::Result<()> {
+    let objects = pmed.dissimilarity.object_count();
+    writeln!(out, "{objects} {} {}", objects * (objects - 1) / 2, pmed.medians)?;
+    for first in 0..objects {
+        for second in first + 1..objects {
+            let weight = pmed.dissimilarity.dissimilarity(first, second);
+            writeln!(out, "{} {} {weight}", first + 1, second + 1)?;
+        }
+    }
+    Ok(())
 }
 
 /// Returns the weight of each edge of the file, keyed by its ends as zero-based node

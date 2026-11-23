@@ -1,8 +1,10 @@
 //! The generator sources of the clustering family and the tests of its manifests.
 
 use campion_clustering::Points;
-use campion_clustering::formats::write_points;
-use campion_clustering::generators::{GaussianMixture, LineClusters, gaussian_mixture, line_clusters};
+use campion_clustering::formats::{Pmed, write_pmed, write_points};
+use campion_clustering::generators::{
+    GaussianMixture, LineClusters, gaussian_mixture, line_clusters, random_dissimilarity,
+};
 use serde::Deserialize;
 
 /// The seed and parameters of a [`gaussian_mixture`] point set.
@@ -75,6 +77,33 @@ impl GeneratedLineClusters {
     }
 }
 
+/// The seed and parameters of a [`random_dissimilarity`] matrix, with the p of the
+/// p-median file it becomes.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedRandomDissimilarity {
+    seed: u64,
+    objects: usize,
+    max_dissimilarity: i64,
+    medians: usize,
+}
+
+impl GeneratedRandomDissimilarity {
+    /// Generates the matrix and returns it as a p-median file of the complete graph whose
+    /// edge weights are its entries, or the reason the parameters give no matrix.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let dissimilarity =
+            random_dissimilarity(self.objects, self.max_dissimilarity, self.seed).map_err(|error| error.to_string())?;
+        let pmed = Pmed {
+            dissimilarity,
+            medians: self.medians,
+        };
+        let mut file = Vec::new();
+        write_pmed(&pmed, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
@@ -82,11 +111,12 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process;
 
-    use campion_clustering::brute_force::MAX_POINTS;
+    use campion_clustering::brute_force::{MAX_POINTS, solve_kcenter};
+    use campion_clustering::formats::read_pmed;
+    use campion_clustering::kcenter;
     use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
     use campion_clustering::runner::{KMeansCertificate, PointSet};
-    use campion_core::Limits;
-    use campion_core::{SolutionChecker, Status};
+    use campion_core::{Bound, Limits, Solution, SolutionChecker, Status};
     use campion_runner::{Adapter, CostValue, run};
 
     use super::*;
@@ -164,6 +194,61 @@ mod tests {
         };
         assert_clustering_manifest_holds("clustering-kmeans-1d", crate::kmeans_1d_adapter, oracle_agrees);
         assert!(oracle_checks.get() > 0);
+    }
+
+    /// Runs the generated entries of the Gonzalez manifest, whose pmed entries are fetched
+    /// only. Asserts that no result contradicts its known value, that the k-center
+    /// checker accepts the clustering and the separation's bound, that the known value is
+    /// the oracle's optimum, and that the radius is at most twice it.
+    #[test]
+    fn the_gonzalez_manifest_holds_checked_results() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/clustering-gonzalez.toml");
+        let manifest = Manifest::load(&path).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-clustering-gonzalez-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut generated = 0;
+
+        for entry in &manifest.instances {
+            let adapter = crate::gonzalez_adapter(&entry.options).unwrap();
+            assert_eq!(manifest.solver, adapter.solver().id);
+            if matches!(entry.source, Source::Url(_)) {
+                continue;
+            }
+            generated += 1;
+            let file = cache.instance(entry).unwrap();
+            let record = run(&adapter, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let pmed = read_pmed(&fs::read(&file).unwrap()).unwrap();
+            let instance = kcenter::Instance::new(&pmed.dissimilarity, pmed.medians).unwrap();
+            let recorded = record.solution.unwrap();
+            let CostValue::Integer(radius) = recorded.cost else {
+                panic!("{} has no integer radius", entry.name);
+            };
+            let solution = Solution::new(recorded.certificate, radius).unwrap();
+            assert_eq!(instance.check(&solution), Ok(()), "{}", entry.name);
+            let Some(CostValue::Integer(value)) = record.bound else {
+                panic!("{} has no integer bound", entry.name);
+            };
+            let bound = Bound {
+                value,
+                witness: record.witness.unwrap(),
+            };
+            assert_eq!(instance.check_bound(&bound), Ok(()), "{}", entry.name);
+
+            let oracle = solve_kcenter(&instance, Limits::default()).unwrap();
+            assert_eq!(oracle.outcome.status(), Status::Optimal, "{}", entry.name);
+            let optimum = oracle.outcome.bound().unwrap();
+            assert_eq!(known_value(known), optimum as f64, "{}", entry.name);
+            assert!(
+                radius <= 2 * optimum,
+                "{}: {radius} is above twice {optimum}",
+                entry.name
+            );
+        }
+        assert!(generated > 0);
+        fs::remove_dir_all(directory).unwrap();
     }
 
     /// Runs every entry of the clustering manifest `name` with the adapter that `build`

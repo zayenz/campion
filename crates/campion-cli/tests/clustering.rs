@@ -1,5 +1,5 @@
-//! Runs `campion clustering kmeans` on points files, and `campion clustering kmedoids` on
-//! p-median and points files.
+//! Runs `campion clustering kmeans` on points files, and `campion clustering kmedoids` and
+//! `campion clustering kcenter` on p-median and points files.
 
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
@@ -7,7 +7,7 @@ use std::{env, fs};
 
 use campion_clustering::formats::{read_pmed, read_points};
 use campion_clustering::kmeans::{Clustering, Instance};
-use campion_clustering::kmedoids;
+use campion_clustering::{kcenter, kmedoids};
 use campion_core::SolutionChecker;
 use serde_json::{Value, json};
 
@@ -304,6 +304,94 @@ fn kmedoids_usage_errors_and_failed_solves() {
 
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     assert!(text(&output.stderr).contains("5 clusters are more than the 4 objects"));
+}
+
+fn kcenter(instance: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["clustering", "kcenter"])
+        .arg(instance)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn kcenter_prints_the_centres_labels_and_lower_bound_of_a_pmed_file() {
+    let output = kcenter(&repeated_edge(), &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 2\ncentres: 0 3\nlabels: 0 1 1 1\nlower bound: 1\n"
+    );
+}
+
+#[test]
+fn the_kcenter_record_holds_a_clustering_and_bound_that_pass_the_checkers() {
+    let output = kcenter(&repeated_edge(), &["-k", "3", "--seed", "2", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "clustering.gonzalez");
+    assert_eq!(
+        record["solver"]["configuration"],
+        json!({ "clusters": "3", "start": "random" })
+    );
+    assert_eq!(record["solver"]["seed"], 2);
+
+    let pmed = read_pmed(&fs::read(repeated_edge()).unwrap()).unwrap();
+    let instance = kcenter::Instance::new(&pmed.dissimilarity, 3).unwrap();
+    let clustering = kcenter::Clustering {
+        centres: serde_json::from_value(record["solution"]["certificate"]["centres"].clone()).unwrap(),
+        labels: serde_json::from_value(record["solution"]["certificate"]["labels"].clone()).unwrap(),
+    };
+    assert_eq!(
+        instance.recompute_cost(&clustering),
+        Ok(record["solution"]["cost"].as_i64().unwrap())
+    );
+    let bound = campion_core::Bound {
+        value: record["bound"].as_i64().unwrap(),
+        witness: kcenter::Separation {
+            objects: serde_json::from_value(record["witness"]["objects"].clone()).unwrap(),
+            distance: record["witness"]["distance"].as_i64().unwrap(),
+        },
+    };
+    assert_eq!(instance.check_bound(&bound), Ok(()));
+}
+
+#[test]
+fn kcenter_clusters_a_points_file_by_euclidean_distance() {
+    let output = kcenter(&two_pairs(), &["-k", "2", "--start", "3"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 1\ncentres: 3 0\nlabels: 1 1 0 0\nlower bound: 0.5\n"
+    );
+}
+
+#[test]
+fn kcenter_usage_errors_and_failed_solves() {
+    let usage_cases: [(&Path, &[&str], &str); 2] = [
+        (&two_pairs(), &[], "a points file needs -k"),
+        (
+            &repeated_edge(),
+            &["--start", "1", "--seed", "1"],
+            "cannot be used with",
+        ),
+    ];
+    for (instance, options, message) in usage_cases {
+        let output = kcenter(instance, options);
+
+        assert_eq!(output.status.code(), Some(USAGE_EXIT), "{options:?}");
+        assert_eq!(text(&output.stdout), "");
+        assert!(text(&output.stderr).contains(message), "{}", text(&output.stderr));
+    }
+
+    let output = kcenter(&repeated_edge(), &["--start", "4"]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    assert!(text(&output.stderr).contains("the start object 4 is not among the 4 objects"));
 }
 
 /// `--algorithm e-means`, which needs the `clustering-experimental` feature.

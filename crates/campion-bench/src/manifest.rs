@@ -246,6 +246,10 @@ pub enum Source {
     GaussianMixture(clustering::GeneratedGaussianMixture),
     /// The output of [`line_clusters`](campion_clustering::generators::line_clusters), with `f64` coordinates.
     LineClusters(clustering::GeneratedLineClusters),
+    /// The output of [`random_dissimilarity`](campion_clustering::generators::random_dissimilarity), as a
+    /// p-median file of the complete graph whose edge weights are its entries, so its shortest distances are
+    /// the least metric below the matrix.
+    RandomDissimilarity(clustering::GeneratedRandomDissimilarity),
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-# Brute force for k-means and k-medoids
+# Brute force for k-means, k-medoids and k-center
 
 Maturity: experimental. The module is `campion_clustering::brute_force`, and its id in
 run records and `algorithms.toml` is `clustering.brute_force`. It is the clustering
@@ -8,9 +8,9 @@ default feature. It has no Python or C++ interface.
 
 ## What it does
 
-The module holds two exhaustive solvers: `brute_force::solve` for k-means and
-`brute_force::solve_kmedoids` for k-medoids, which [its own section](#k-medoids)
-describes.
+The module holds three exhaustive solvers: `brute_force::solve` for k-means,
+`brute_force::solve_kmedoids` for k-medoids and `brute_force::solve_kcenter` for
+k-center, which [k-medoids](#k-medoids) and [k-center](#k-center) describe.
 
 `brute_force::solve` takes a `campion_clustering::kmeans::Instance`, n points and a
 number of clusters k between 1 and n, and returns a clustering of least partition SSE,
@@ -140,6 +140,38 @@ let report = brute_force::solve_kmedoids(&Instance::new(&matrix, 2)?, Limits::de
 let Outcome::Optimal { solution: clustering, .. } = report.outcome else { unreachable!() };
 assert_eq!(clustering.assignment().medoids, [0, 2]);
 assert_eq!(clustering.cost(), 3);
+```
+
+## k-center
+
+`brute_force::solve_kcenter` takes a `campion_clustering::kcenter::Instance`, a
+dissimilarity matrix over n objects and a number of clusters k between 1 and n. It
+returns a `kcenter::Clustering` of least radius, the largest dissimilarity of an object
+to its nearest centre, and proves it optimal. Like `solve_kmedoids`, it takes at most
+20 objects, enumerates every set of k centres in lexicographic order, labels each object
+with its nearest centre, the lowest position on ties, keeps the first set of least
+radius, counts the sets as search nodes and honours the time and node limits.
+
+`kcenter::Instance` implements `campion_core::SolutionChecker`, which confirms the
+centres and labels and recomputes the radius from the labels and the matrix alone. A
+property test permutes the objects and shows that the optimum does not change.
+[Gonzalez's traversal](clustering-gonzalez.md) is within twice its optimum on generated
+metric matrices, and its certified lower bound never exceeds it. It has no command or
+runner adapter of its own; Rust callers use it directly:
+
+```rust
+use campion_clustering::kcenter::Instance;
+use campion_clustering::{Dissimilarity, brute_force};
+use campion_core::{Limits, Outcome};
+
+// Objects at 0, 1, 10 and 12 on a line.
+let entries = [0, 1, 10, 12, 1, 0, 9, 11, 10, 9, 0, 2, 12, 11, 2, 0];
+let matrix = Dissimilarity::from_square(&entries, 4)?;
+let report = brute_force::solve_kcenter(&Instance::new(&matrix, 2)?, Limits::default())?;
+
+let Outcome::Optimal { solution: clustering, .. } = report.outcome else { unreachable!() };
+assert_eq!(clustering.assignment().centres, [0, 2]);
+assert_eq!(clustering.cost(), 2);
 ```
 
 ## References

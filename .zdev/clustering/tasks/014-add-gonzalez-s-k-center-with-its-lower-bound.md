@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-014"
 key = "gonzalez"
 area = "clustering"
-status = "open"
+status = "done"
 afk = true
 blocked_by = ["clustering-012"]
 +++
@@ -19,11 +19,20 @@ Read the "k-center" item in the [brief](../brief.md). The first centre is the se
 
 ## Done when
 
-- [ ] On small generated metric matrices the radius is at most twice the oracle's optimum and the certified bound never exceeds it.
-- [ ] A non-metric matrix (for example d(0,1) = 1, d(1,2) = 1, d(0,2) = 100) gets no certified bound. Neither do the rounded points [0], [1.4], [2.8] with distances 1, 1, 3.
-- [ ] The checker rejects a wrong radius and a certificate whose objects are closer than claimed.
-- [ ] `benchmarks/clustering-gonzalez.toml` covers pmed1–pmed40 and small generated matrices and runs with no contradiction; the page exists and the registry test passes.
+- [x] On small generated metric matrices the radius is at most twice the oracle's optimum and the certified bound never exceeds it.
+- [x] A non-metric matrix (for example d(0,1) = 1, d(1,2) = 1, d(0,2) = 100) gets no certified bound. Neither do the rounded points [0], [1.4], [2.8] with distances 1, 1, 3.
+- [x] The checker rejects a wrong radius and a certificate whose objects are closer than claimed.
+- [x] `benchmarks/clustering-gonzalez.toml` covers pmed1–pmed40 and small generated matrices and runs with no contradiction; the page exists and the registry test passes.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Add the Gonzalez farthest-first traversal for k-center with a certified separation lower bound, a k-center checker and brute-force oracle, the campion clustering kcenter command, a pmed and random benchmark manifest, docs and an experimental algorithms.toml entry.
+
+Validation:
+
+- just rust exited 0 (fmt, Clippy -D warnings, all tests including experimental-feature builds, docs)
+- campion-bench benchmarks/clustering-gonzalez.toml release run on cached pmed files: 46 records, no contradictions

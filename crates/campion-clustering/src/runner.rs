@@ -62,6 +62,19 @@
 //! and each object's label as a position among them, both counted from zero. More
 //! clusters than objects, or dissimilarities too large for the cost type, is a failed
 //! solve.
+//!
+//! # k-center
+//!
+//! [`GonzalezPmed`] and [`GonzalezPoints`] both run [`gonzalez::solve`], as
+//! `clustering.gonzalez`, and read their files as [`FasterPamPmed`] and
+//! [`FasterPamPoints`] do. Their configuration holds the `clusters`, or `file` for the
+//! file's p, and the `start`: the first centre's object index, or `random` for one drawn
+//! from the record's seed, which is absent otherwise. The certificate is the
+//! [`kcenter::Clustering`]: the centres as object indices and each object's label as a
+//! position among them. A p-median file's matrix and Euclidean distances are metrics,
+//! so the record holds a lower bound with its [`kcenter::Separation`] as the witness,
+//! unless k is the number of objects. The traversal ignores the limits. More clusters
+//! than objects, or a start object out of range, is a failed solve.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -77,10 +90,11 @@ use crate::dissimilarity::{Dissimilarity, Distance};
 #[cfg(feature = "experimental")]
 use crate::experimental::e_means;
 use crate::formats::{self, Pmed};
+use crate::kcenter::HalfUp;
 use crate::kmeans::{Clustering, FinalPass, Instance};
 use crate::minibatch::Training;
 use crate::points::{Coordinate, Points, PointsView};
-use crate::{brute_force, fasterpam, hamerly, kmeans_1d, kmedoids, lloyd, minibatch};
+use crate::{brute_force, fasterpam, gonzalez, hamerly, kcenter, kmeans_1d, kmedoids, lloyd, minibatch};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -93,6 +107,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "clustering.kmeans_1d",
     "clustering.brute_force",
     "clustering.fasterpam",
+    "clustering.gonzalez",
 ];
 
 /// The points that an adapter reads, with the coordinate type of their file's format.
@@ -690,10 +705,7 @@ impl Adapter for FasterPamPmed {
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<Pmed, FamilyError> {
-        if format != "pmed" {
-            return Err(format!("FasterPAM reads p-median files with the extension .pmed, not .{format}").into());
-        }
-        Ok(formats::read_pmed(bytes)?)
+        read_pmed_file("FasterPAM", format, bytes)
     }
 
     fn digits(&self, _pmed: &Pmed) -> u32 {
@@ -731,11 +743,7 @@ impl Adapter for FasterPamPoints {
     }
 
     fn read(&self, format: &str, bytes: &[u8]) -> Result<Dissimilarity<f64>, FamilyError> {
-        let matrix = match read_point_set(format, bytes, None)? {
-            PointSet::F64(points) => Dissimilarity::from_points(points.view(), Distance::Euclidean)?,
-            PointSet::F32(points) => Dissimilarity::from_points(points.view(), Distance::Euclidean)?,
-        };
-        Ok(matrix)
+        read_euclidean_matrix(format, bytes)
     }
 
     fn digits(&self, _matrix: &Dissimilarity<f64>) -> u32 {
@@ -782,6 +790,129 @@ fn fasterpam_solver(clusters: Option<usize>, options: fasterpam::Options) -> Sol
             ("initialisation".to_owned(), options.initialisation.to_string()),
             ("max_iterations".to_owned(), max_iterations),
         ]),
+        seed,
+    }
+}
+
+/// Reads a p-median file for the algorithm `algorithm`, which is an error unless its
+/// format is `pmed`.
+fn read_pmed_file(algorithm: &str, format: &str, bytes: &[u8]) -> Result<Pmed, FamilyError> {
+    if format != "pmed" {
+        return Err(format!("{algorithm} reads p-median files with the extension .pmed, not .{format}").into());
+    }
+    Ok(formats::read_pmed(bytes)?)
+}
+
+/// Reads a points or vector file as the matrix of `f64` Euclidean distances between its
+/// points.
+fn read_euclidean_matrix(format: &str, bytes: &[u8]) -> Result<Dissimilarity<f64>, FamilyError> {
+    let matrix = match read_point_set(format, bytes, None)? {
+        PointSet::F64(points) => Dissimilarity::from_points(points.view(), Distance::Euclidean)?,
+        PointSet::F32(points) => Dissimilarity::from_points(points.view(), Distance::Euclidean)?,
+    };
+    Ok(matrix)
+}
+
+/// Runs [`gonzalez::solve`] on an OR-Library p-median file, as the
+/// [module documentation](self#k-center) describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GonzalezPmed {
+    /// The number of clusters, k, or `None` for the file's p.
+    pub clusters: Option<usize>,
+    /// The start of the traversal.
+    pub options: gonzalez::Options,
+}
+
+impl Adapter for GonzalezPmed {
+    type Instance = Pmed;
+    type Cost = i64;
+    type Assignment = kcenter::Clustering;
+    type Witness = kcenter::Separation<i64>;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        gonzalez_solver(self.clusters, self.options)
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Pmed, FamilyError> {
+        read_pmed_file("Gonzalez's traversal", format, bytes)
+    }
+
+    fn digits(&self, _pmed: &Pmed) -> u32 {
+        0
+    }
+
+    fn solve(&self, pmed: &Pmed, _limits: Limits) -> Result<GonzalezReport<i64>, FamilyError> {
+        let clusters = self.clusters.unwrap_or(pmed.medians);
+        solve_gonzalez(&pmed.dissimilarity, clusters, self.options)
+    }
+}
+
+/// Runs [`gonzalez::solve`] on the Euclidean distances between the points of a points or
+/// vector file, as the [module documentation](self#k-center) describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GonzalezPoints {
+    /// The number of clusters, k.
+    pub clusters: usize,
+    /// The start of the traversal.
+    pub options: gonzalez::Options,
+}
+
+impl Adapter for GonzalezPoints {
+    type Instance = Dissimilarity<f64>;
+    type Cost = f64;
+    type Assignment = kcenter::Clustering;
+    type Witness = kcenter::Separation<f64>;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        gonzalez_solver(Some(self.clusters), self.options)
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Dissimilarity<f64>, FamilyError> {
+        read_euclidean_matrix(format, bytes)
+    }
+
+    fn digits(&self, _matrix: &Dissimilarity<f64>) -> u32 {
+        0
+    }
+
+    fn solve(&self, matrix: &Dissimilarity<f64>, _limits: Limits) -> Result<GonzalezReport<f64>, FamilyError> {
+        solve_gonzalez(matrix, self.clusters, self.options)
+    }
+}
+
+/// The report of [`gonzalez::solve`], with its separation as the bound's witness.
+type GonzalezReport<C> = Report<C, kcenter::Clustering, kcenter::Separation<C>>;
+
+/// Runs [`gonzalez::solve`] on `matrix` for `clusters` clusters, which is an error if
+/// the matrix does not make an instance or the start object is out of range.
+fn solve_gonzalez<C: HalfUp>(
+    matrix: &Dissimilarity<C>,
+    clusters: usize,
+    options: gonzalez::Options,
+) -> Result<GonzalezReport<C>, FamilyError> {
+    let instance = kcenter::Instance::new(matrix, clusters)?;
+    Ok(gonzalez::solve(&instance, options)?)
+}
+
+/// Describes `clustering.gonzalez` for `clusters` clusters, or the file's p for `None`,
+/// and `options`.
+fn gonzalez_solver(clusters: Option<usize>, options: gonzalez::Options) -> SolverInfo {
+    let clusters = clusters.map_or_else(|| "file".to_owned(), |clusters| clusters.to_string());
+    let (start, seed) = match options.start {
+        gonzalez::Start::Object(object) => (object.to_string(), None),
+        gonzalez::Start::Random { seed } => ("random".to_owned(), Some(seed)),
+    };
+    SolverInfo {
+        id: "clustering.gonzalez".to_owned(),
+        configuration: BTreeMap::from([("clusters".to_owned(), clusters), ("start".to_owned(), start)]),
         seed,
     }
 }

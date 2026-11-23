@@ -10,17 +10,17 @@ use campion_clustering::experimental::e_means::{self, BatchSize, Epochs, PeakSte
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::{self, Initialisation};
 use campion_clustering::runner::{
-    BruteForce, FasterPamPmed, FasterPamPoints, Hamerly, KMeans1d, KMeansCertificate, Lloyd, MiniBatch,
-    MiniBatchCertificate,
+    BruteForce, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d, KMeansCertificate,
+    Lloyd, MiniBatch, MiniBatchCertificate,
 };
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::runner::{EMeans, EMeansCertificate};
-use campion_clustering::{fasterpam, lloyd, minibatch};
+use campion_clustering::{fasterpam, gonzalez, kcenter, lloyd, minibatch};
 use campion_core::Limits;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
 
-use crate::{Certificate, Cli, EXIT_CODES, parse_seconds, solve_with_limits, spaced};
+use crate::{Certificate, Cli, EXIT_CODES, parse_seconds, solve, solve_with_limits, spaced};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -32,6 +32,11 @@ pub(crate) enum Command {
     /// nearest medoid is least, by FasterPAM
     #[command(after_help = EXIT_CODES)]
     Kmedoids(KMedoidsArgs),
+    /// Choose k objects as centres so that the largest dissimilarity of an object to its
+    /// nearest centre is small, by Gonzalez's farthest-first traversal, which is within
+    /// twice the least on a metric
+    #[command(after_help = EXIT_CODES)]
+    Kcenter(KCenterArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -39,6 +44,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
     match command {
         Command::Kmeans(args) => solve_kmeans(&args),
         Command::Kmedoids(args) => solve_kmedoids(&args),
+        Command::Kcenter(args) => solve_kcenter(&args),
     }
 }
 
@@ -406,6 +412,56 @@ fn fasterpam_options(args: &KMedoidsArgs) -> fasterpam::Options {
 impl Certificate for kmedoids::Clustering {
     fn summary(&self) -> String {
         format!("medoids: {}\nlabels: {}", spaced(&self.medoids), spaced(&self.labels))
+    }
+}
+
+#[derive(Args)]
+pub(crate) struct KCenterArgs {
+    /// An OR-Library p-median file with the extension `.pmed`, or a points or vector file,
+    /// as for `kmedoids`
+    instance: PathBuf,
+
+    /// The number of clusters, which a points file needs. A p-median file gives its p
+    /// unless this overrides it
+    #[arg(short = 'k', long)]
+    clusters: Option<NonZeroUsize>,
+
+    /// The object to make the first centre, counted from zero, by default 0
+    #[arg(long, value_name = "OBJECT", conflicts_with = "seed")]
+    start: Option<usize>,
+
+    /// Draw the first centre at random from this seed instead
+    #[arg(long)]
+    seed: Option<u64>,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+fn solve_kcenter(args: &KCenterArgs) -> ExitCode {
+    let start = match (args.start, args.seed) {
+        (_, Some(seed)) => gonzalez::Start::Random { seed },
+        (Some(object), None) => gonzalez::Start::Object(object),
+        (None, None) => gonzalez::Start::default(),
+    };
+    let options = gonzalez::Options { start };
+    let clusters = args.clusters.map(NonZeroUsize::get);
+    if campion_runner::instance_format(&args.instance).as_deref() == Some("pmed") {
+        return solve(&GonzalezPmed { clusters, options }, &args.instance, args.json);
+    }
+    let Some(clusters) = clusters else {
+        Cli::command()
+            .error(ErrorKind::MissingRequiredArgument, "a points file needs -k")
+            .exit()
+    };
+    solve(&GonzalezPoints { clusters, options }, &args.instance, args.json)
+}
+
+/// The centres on one line and the labels on another.
+impl Certificate for kcenter::Clustering {
+    fn summary(&self) -> String {
+        format!("centres: {}\nlabels: {}", spaced(&self.centres), spaced(&self.labels))
     }
 }
 

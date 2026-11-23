@@ -1,17 +1,19 @@
 //! The adapters through `campion-runner`, on `two-pairs.points` and its vector-file
 //! copies: two pairs of points, one around (0, 0.5) and one around (10, 10.5), whose best
-//! clustering into two has SSE 1; and the k-medoids adapters on `repeated-edge.pmed` and
-//! `two-pairs.points`.
+//! clustering into two has SSE 1; and the k-medoids and k-center adapters on
+//! `repeated-edge.pmed` and `two-pairs.points`.
 
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::{self, Initialisation};
+use campion_clustering::lloyd;
 use campion_clustering::runner::{
-    BruteForce, FasterPamPmed, FasterPamPoints, Hamerly, KMeans1d, KMeansCertificate, Lloyd, TooFewRows,
+    BruteForce, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d, KMeansCertificate,
+    Lloyd, TooFewRows,
 };
-use campion_clustering::{fasterpam, lloyd};
+use campion_clustering::{fasterpam, gonzalez, kcenter};
 use campion_core::{Limits, Status};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -315,4 +317,80 @@ fn fasterpam_clusters_points_by_their_euclidean_distances() {
     )
     .unwrap_err();
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
+}
+
+#[test]
+fn gonzalez_records_its_radius_and_certified_bound_on_a_pmed_file() {
+    let adapter = GonzalezPmed {
+        clusters: None,
+        options: gonzalez::Options::default(),
+    };
+
+    let record = run(&adapter, &repeated_edge(), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "clustering.gonzalez");
+    assert_eq!(record.solver.configuration["clusters"], "file");
+    assert_eq!(record.solver.configuration["start"], "0");
+    assert_eq!(record.solver.seed, None);
+    assert_eq!(record.status, Status::Feasible);
+    // Distances from node 1 are 5, 6 and 7, so node 4 is the second centre, and node 2,
+    // 2 from it, is the next object.
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(2),
+            certificate: kcenter::Clustering {
+                centres: vec![0, 3],
+                labels: vec![0, 1, 1, 1],
+            },
+        })
+    );
+    assert_eq!(record.bound, Some(CostValue::Integer(1)));
+    assert_eq!(
+        record.witness,
+        Some(kcenter::Separation {
+            objects: vec![0, 3, 1],
+            distance: 2
+        })
+    );
+}
+
+#[test]
+fn gonzalez_records_a_random_start_and_refuses_a_start_outside_the_objects() {
+    let random = GonzalezPmed {
+        clusters: Some(3),
+        options: gonzalez::Options {
+            start: gonzalez::Start::Random { seed: 5 },
+        },
+    };
+    let record = run(&random, &repeated_edge(), Limits::default()).unwrap();
+    assert_eq!(record.solver.configuration["clusters"], "3");
+    assert_eq!(record.solver.configuration["start"], "random");
+    assert_eq!(record.solver.seed, Some(5));
+
+    let outside = GonzalezPmed {
+        clusters: None,
+        options: gonzalez::Options {
+            start: gonzalez::Start::Object(4),
+        },
+    };
+    let error = run(&outside, &repeated_edge(), Limits::default()).unwrap_err();
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+}
+
+#[test]
+fn gonzalez_clusters_points_by_their_euclidean_distances() {
+    let adapter = GonzalezPoints {
+        clusters: 2,
+        options: gonzalez::Options::default(),
+    };
+
+    let record = run(&adapter, &two_pairs(), Limits::default()).unwrap();
+
+    assert_eq!(record.costs.cost_type, "f64");
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Float(1.0));
+    assert_eq!(solution.certificate.labels, [0, 0, 1, 1]);
+    // Euclidean distances are a metric, so the radius 1 certifies 0.5.
+    assert_eq!(record.bound, Some(CostValue::Float(0.5)));
 }

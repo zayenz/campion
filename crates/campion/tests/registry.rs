@@ -141,6 +141,7 @@ checked_modules!(
     campion_clustering::brute_force,
     campion_clustering::experimental::e_means,
     campion_clustering::fasterpam,
+    campion_clustering::gonzalez,
     campion_clustering::hamerly,
     campion_clustering::kmeans_1d,
     campion_clustering::lloyd,

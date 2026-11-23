@@ -27,8 +27,10 @@ use campion_clustering::kmeans::seeding::Seeding;
 use campion_clustering::kmedoids::Initialisation;
 #[cfg(feature = "clustering-experimental")]
 use campion_clustering::runner::EMeans;
-use campion_clustering::runner::{BruteForce as KMeansBruteForce, FasterPamPmed, Hamerly, KMeans1d, Lloyd, MiniBatch};
-use campion_clustering::{fasterpam, lloyd, minibatch};
+use campion_clustering::runner::{
+    BruteForce as KMeansBruteForce, FasterPamPmed, GonzalezPmed, Hamerly, KMeans1d, Lloyd, MiniBatch,
+};
+use campion_clustering::{fasterpam, gonzalez, lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
@@ -239,6 +241,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clustering.kmeans_1d" => run_entries(kmeans_1d_adapter, &manifest, &cache, out),
         "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
         "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, out),
+        "clustering.gonzalez" => run_entries(gonzalez_adapter, &manifest, &cache, out),
         #[cfg(feature = "clustering-experimental")]
         "clustering.e_means" => run_entries(e_means_adapter, &manifest, &cache, out),
         #[cfg(not(feature = "clustering-experimental"))]
@@ -587,6 +590,32 @@ fn fasterpam_adapter(options: &Options) -> Result<FasterPamPmed, String> {
     Ok(FasterPamPmed {
         clusters: parsed.k.map(NonZeroUsize::get),
         options,
+    })
+}
+
+/// Builds the `clustering.gonzalez` adapter of an entry, whose instance is a p-median
+/// file, from its options: optionally `k`, which overrides the file's p, and either
+/// `start`, the first centre's object index, or `seed`, which draws it at random. Without
+/// either, the traversal starts from object 0, as on the command line.
+fn gonzalez_adapter(options: &Options) -> Result<GonzalezPmed, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct GonzalezOptions {
+        k: Option<NonZeroUsize>,
+        start: Option<usize>,
+        seed: Option<u64>,
+    }
+
+    let parsed: GonzalezOptions = options.parse()?;
+    let start = match (parsed.start, parsed.seed) {
+        (Some(_), Some(_)) => return Err("start and seed are alternatives".to_owned()),
+        (Some(object), None) => gonzalez::Start::Object(object),
+        (None, Some(seed)) => gonzalez::Start::Random { seed },
+        (None, None) => gonzalez::Start::default(),
+    };
+    Ok(GonzalezPmed {
+        clusters: parsed.k.map(NonZeroUsize::get),
+        options: gonzalez::Options { start },
     })
 }
 
@@ -1236,6 +1265,12 @@ mod tests {
                 "'pam' is not an initialisation",
             ),
             ("clustering.fasterpam", "{ rows = 3 }", "unknown field `rows`"),
+            (
+                "clustering.gonzalez",
+                "{ start = 1, seed = 2 }",
+                "start and seed are alternatives",
+            ),
+            ("clustering.gonzalez", "{ k = 0 }", "nonzero"),
         ];
         for (solver, options, message) in cases {
             let manifest = clustering_manifest(solver, missing, digest, options);
@@ -1246,6 +1281,7 @@ mod tests {
                 "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, &mut out),
                 "clustering.minibatch" => run_entries(minibatch_adapter, &manifest, &cache, &mut out),
                 "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, &mut out),
+                "clustering.gonzalez" => run_entries(gonzalez_adapter, &manifest, &cache, &mut out),
                 _ => run_entries(kmeans_brute_force_adapter, &manifest, &cache, &mut out),
             };
 
