@@ -1,11 +1,9 @@
 # FasterPAM for k-medoids
 
-Maturity: experimental, on its way to preview. The module is
-`campion_clustering::fasterpam`, which is its final path, and its id in run records and
-`algorithms.toml` is `clustering.fasterpam`. A later task records its benchmark results
-and promotes it. The facade reaches it as `campion::clustering::fasterpam` with the
-`clustering` feature, which is not a default feature. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_clustering::fasterpam`, and its id in run
+records and `algorithms.toml` is `clustering.fasterpam`. The facade reaches it as
+`campion::clustering::fasterpam` with the default `clustering` feature. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -140,12 +138,63 @@ fetches them from OR-Library, so they are never committed, and checks each file'
 sha256. The entries need no options, because each file gives p. The known values are the
 optima that OR-Library lists in `pmedopt.txt`, from Beasley (1985). FasterPAM is a local
 search, so a cost above an optimum is no contradiction; only a cost below one is.
-Results are not committed. The task that promotes FasterPAM records its figures here. To
-run them:
+Results are not committed.
+
+These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/clustering-fasterpam.toml > target/clustering-fasterpam.jsonl
 ```
+
+| Instance | Objects | p | Optimum | Cost | Passes | Microseconds |
+|---|---:|---:|---:|---:|---:|---:|
+| `pmed1.pmed` | 100 | 5 | 5,819 | 5,819 | 3 | 242.167 |
+| `pmed2.pmed` | 100 | 10 | 4,093 | 4,105 | 2 | 282.375 |
+| `pmed3.pmed` | 100 | 10 | 4,250 | 4,250 | 4 | 354.583 |
+| `pmed4.pmed` | 100 | 20 | 3,034 | 3,046 | 2 | 455.458 |
+| `pmed5.pmed` | 100 | 33 | 1,355 | 1,355 | 2 | 613.208 |
+| `pmed6.pmed` | 200 | 5 | 7,824 | 7,824 | 3 | 919.167 |
+| `pmed7.pmed` | 200 | 10 | 5,631 | 5,645 | 2 | 1,064.500 |
+| `pmed8.pmed` | 200 | 20 | 4,445 | 4,457 | 2 | 1,741.708 |
+| `pmed9.pmed` | 200 | 40 | 2,734 | 2,753 | 2 | 2,928.166 |
+| `pmed10.pmed` | 200 | 67 | 1,255 | 1,263 | 3 | 4,224.042 |
+| `pmed11.pmed` | 300 | 5 | 7,696 | 7,696 | 2 | 1,534.875 |
+| `pmed12.pmed` | 300 | 10 | 6,634 | 6,634 | 2 | 2,495.083 |
+| `pmed13.pmed` | 300 | 30 | 4,374 | 4,374 | 2 | 5,115.667 |
+| `pmed14.pmed` | 300 | 60 | 2,968 | 2,974 | 3 | 9,212.250 |
+| `pmed15.pmed` | 300 | 100 | 1,729 | 1,738 | 3 | 13,051.958 |
+| `pmed16.pmed` | 400 | 5 | 8,162 | 8,162 | 3 | 3,082.834 |
+| `pmed17.pmed` | 400 | 10 | 6,999 | 6,999 | 2 | 4,147.958 |
+| `pmed18.pmed` | 400 | 40 | 4,809 | 4,811 | 2 | 11,674.375 |
+| `pmed19.pmed` | 400 | 80 | 2,845 | 2,850 | 5 | 20,944.583 |
+| `pmed20.pmed` | 400 | 133 | 1,789 | 1,804 | 3 | 30,228.167 |
+| `pmed21.pmed` | 500 | 5 | 9,138 | 9,138 | 1 | 3,819.542 |
+| `pmed22.pmed` | 500 | 10 | 8,579 | 8,669 | 2 | 6,889.916 |
+| `pmed23.pmed` | 500 | 50 | 4,619 | 4,619 | 3 | 21,704.417 |
+| `pmed24.pmed` | 500 | 100 | 2,961 | 2,965 | 3 | 38,250.125 |
+| `pmed25.pmed` | 500 | 167 | 1,828 | 1,839 | 3 | 56,389.000 |
+| `pmed26.pmed` | 600 | 5 | 9,917 | 9,924 | 2 | 6,022.709 |
+| `pmed27.pmed` | 600 | 10 | 8,307 | 8,307 | 3 | 9,708.750 |
+| `pmed28.pmed` | 600 | 60 | 4,498 | 4,505 | 5 | 37,543.625 |
+| `pmed29.pmed` | 600 | 120 | 3,033 | 3,039 | 4 | 65,211.667 |
+| `pmed30.pmed` | 600 | 200 | 1,989 | 2,010 | 2 | 95,909.000 |
+| `pmed31.pmed` | 700 | 5 | 10,086 | 10,086 | 1 | 7,610.833 |
+| `pmed32.pmed` | 700 | 10 | 9,297 | 9,297 | 2 | 13,219.708 |
+| `pmed33.pmed` | 700 | 70 | 4,700 | 4,705 | 3 | 57,053.291 |
+| `pmed34.pmed` | 700 | 140 | 3,013 | 3,027 | 3 | 101,566.375 |
+| `pmed35.pmed` | 800 | 5 | 10,400 | 10,400 | 2 | 9,950.500 |
+| `pmed36.pmed` | 800 | 10 | 9,934 | 9,934 | 2 | 16,506.750 |
+| `pmed37.pmed` | 800 | 80 | 5,057 | 5,064 | 3 | 84,141.250 |
+| `pmed38.pmed` | 900 | 5 | 11,060 | 11,060 | 3 | 17,264.542 |
+| `pmed39.pmed` | 900 | 10 | 9,423 | 9,423 | 2 | 18,967.666 |
+| `pmed40.pmed` | 900 | 90 | 5,128 | 5,142 | 4 | 120,891.292 |
+
+All forty runs finished with a feasible outcome and no contradiction. FasterPAM reaches the
+optimum on 18 instances, and its cost is on average 0.21% and at most 1.06% above the
+optimum, on pmed22.
 
 ## References
 

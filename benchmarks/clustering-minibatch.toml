@@ -23,7 +23,7 @@
 # either must update this file in the same commit, and earlier results are then not
 # comparable.
 #
-# The recorded run belongs to the task that promotes the k-means algorithms.
+# The measured figures are on its documentation page.
 
 solver = "clustering.minibatch"
 time_limit_seconds = 60

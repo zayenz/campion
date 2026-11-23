@@ -1,11 +1,9 @@
 # Exact one-dimensional k-means
 
-Maturity: experimental, on its way to preview. The module is
-`campion_clustering::kmeans_1d`, which is its final path, and its id in run records and
-`algorithms.toml` is `clustering.kmeans_1d`. A later task records its benchmark results
-and promotes it with the other k-means algorithms. The facade reaches it as
-`campion::clustering::kmeans_1d` with the `clustering` feature, which is not a default
-feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_clustering::kmeans_1d`, and its id in run
+records and `algorithms.toml` is `clustering.kmeans_1d`. The facade reaches it as
+`campion::clustering::kmeans_1d` with the default `clustering` feature. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -125,11 +123,24 @@ The known values are optima: the DP's own partition SSE, written to 14 significa
 digits. The manifest test solves each instance again, checks the labels with the
 checker, confirms the smallest optimum with the brute-force oracle, and checks that
 Lloyd's algorithm is never below the optimum of the others. Results are not committed.
-The task that promotes the k-means algorithms records their figures here. To run them:
+
+These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/clustering-kmeans-1d.toml > target/clustering-kmeans-1d.jsonl
 ```
+
+| Instance | Points | k | SSE | Microseconds |
+|---|---:|---:|---:|---:|
+| `line-10-3-0-1.points` | 10 | 3 | 10.6667 | 163.125 |
+| `line-1000-8-1e9-1.points` | 1,000 | 8 | 879,168.2998 | 959.958 |
+| `line-20000-16-1e12-1.points` | 20,000 | 16 | 1,555,983,310.5413 | 53,429.750 |
+
+All three runs finished with an optimal outcome and no contradiction, and each matched its
+known optimum.
 
 ## References
 

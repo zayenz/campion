@@ -1,11 +1,9 @@
 # Hierarchical linkage
 
-Maturity: experimental, on its way to preview. The module is
-`campion_clustering::linkage`, which is its final path, and its id in run records and
-`algorithms.toml` is `clustering.linkage`. A later task records its benchmark results and
-promotes it. The facade reaches it as `campion::clustering::linkage` with the
-`clustering` feature, which is not a default feature. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_clustering::linkage`, and its id in run
+records and `algorithms.toml` is `clustering.linkage`. The facade reaches it as
+`campion::clustering::linkage` with the default `clustering` feature. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -181,12 +179,28 @@ solver's own runs, whose dendrograms the checker accepted, and they agree with
 `scipy.cluster.hierarchy.linkage` on the same points to within 1e-15 relative. The
 single-linkage value is an optimum and the others are best bounds, because ties can
 change their height sums. The manifest test checks every entry's dendrogram with the
-checker again and its labels against the cut. Results are not committed. The task that
-promotes linkage records its figures here. To run them:
+checker again and its labels against the cut. Results are not committed.
+
+These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/clustering-linkage.toml > target/clustering-linkage.jsonl
 ```
+
+| Instance | Method | Cut k | Height sum | Merges | Microseconds |
+|---|---|---:|---:|---:|---:|
+| `gaussian-300-2-4-1.points` | single | 4 | 374.934623 | 299 | 455.333 |
+| `gaussian-400-3-5-2.points` | complete | — | 2,368.171221 | 399 | 1,312.083 |
+| `gaussian-500-2-6-3.points` | average | 6 | 1,208.205916 | 499 | 1,928.833 |
+| `gaussian-500-4-5-4.points` | ward | 5 | 9,067.251897 | 499 | 2,000.459 |
+| `gaussian-200-2-3-5.points` | ward | — | 1,158.296510 | 199 | 363.042 |
+
+All five runs finished with no contradiction, and each height sum matched its known value:
+the single-linkage run as an optimal outcome and the others as feasible ones. The merges
+column counts the search nodes, n − 1 for n points.
 
 ## References
 

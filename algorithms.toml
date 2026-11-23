@@ -524,35 +524,35 @@ source = "Exhaustive enumeration of matchings, each confirmed by the stability c
 id = "clustering.brute_force"
 family = "clustering"
 module = "campion_clustering::brute_force"
-maturity = "experimental"
+maturity = "preview"
 source = "Exhaustive enumeration of the partitions into exactly k non-empty clusters for k-means, of the sets of k medoids for k-medoids, and of the sets of k centres for k-center, written for Campion from the problem definitions"
 
 [[algorithm]]
 id = "clustering.lloyd"
 family = "clustering"
 module = "campion_clustering::lloyd"
-maturity = "experimental"
+maturity = "preview"
 source = "Lloyd, Least squares quantization in PCM, 1982; seeding by k-means++ from Arthur and Vassilvitskii, k-means++: the advantages of careful seeding, 2007, and greedy k-means++ as in scikit-learn"
 
 [[algorithm]]
 id = "clustering.hamerly"
 family = "clustering"
 module = "campion_clustering::hamerly"
-maturity = "experimental"
+maturity = "preview"
 source = "Hamerly, Making k-means even faster, SDM 2010, with bounds widened for rounding so that it gives Lloyd's iterates exactly"
 
 [[algorithm]]
 id = "clustering.kmeans_1d"
 family = "clustering"
 module = "campion_clustering::kmeans_1d"
-maturity = "experimental"
+maturity = "preview"
 source = "Grønlund, Larsen, Mathiasen, Nielsen, Schneider and Song, Fast exact k-means, k-medians and Bregman divergence clustering in 1D, 2017, with segment costs from centred double-double prefix sums"
 
 [[algorithm]]
 id = "clustering.minibatch"
 family = "clustering"
 module = "campion_clustering::minibatch"
-maturity = "experimental"
+maturity = "preview"
 source = "Sculley, Web-scale k-means clustering, WWW 2010, Algorithm 1, with labels from a final full assignment pass to the trained centroids"
 
 [[algorithm]]
@@ -566,28 +566,28 @@ source = "Bessa, Mazaré, Szilvasy, Touvron, Picard, Douze and Jégou, e-means: 
 id = "clustering.fasterpam"
 family = "clustering"
 module = "campion_clustering::fasterpam"
-maturity = "experimental"
+maturity = "preview"
 source = "Schubert and Rousseeuw, Fast and eager k-medoids clustering: O(k) runtime improvement of the PAM, CLARA, and CLARANS algorithms, Information Systems 101, 2021, eager swaps; BUILD initialisation from Kaufman and Rousseeuw, Finding Groups in Data, 1990"
 
 [[algorithm]]
 id = "clustering.gonzalez"
 family = "clustering"
 module = "campion_clustering::gonzalez"
-maturity = "experimental"
+maturity = "preview"
 source = "Gonzalez, Clustering to minimize the maximum intercluster distance, Theoretical Computer Science 38, 1985, farthest-first traversal with the (k+1)-th chosen object as the certificate of the metric lower bound"
 
 [[algorithm]]
 id = "clustering.dbscan"
 family = "clustering"
 module = "campion_clustering::dbscan"
-maturity = "experimental"
+maturity = "preview"
 source = "Ester, Kriegel, Sander and Xu, A density-based algorithm for discovering clusters in large spatial databases with noise, KDD 1996, with range queries by scanning a dissimilarity matrix row and scikit-learn's DBSCAN semantics: neighbours at most eps apart, each object counting itself towards min_samples, and its depth-first cluster expansion order"
 
 [[algorithm]]
 id = "clustering.linkage"
 family = "clustering"
 module = "campion_clustering::linkage"
-maturity = "experimental"
+maturity = "preview"
 source = "Müllner, Modern hierarchical, agglomerative clustering algorithms, arXiv:1109.2378, 2011, the nearest-neighbour chain algorithm with the Lance-Williams updates for complete, average and Ward linkage, and Prim's algorithm on the dense matrix for single linkage, with merges sorted stably by height and renumbered in SciPy's linkage-matrix convention"
 
 [[algorithm]]

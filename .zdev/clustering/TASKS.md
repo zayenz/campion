@@ -3,9 +3,9 @@
 # Tasks: clustering
 
 - Total: 21
-- Ready: 3
-- Blocked: 2
-- Done: 16
+- Ready: 4
+- Blocked: 0
+- Done: 17
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@
 | [clustering-015](tasks/015-add-dbscan.md) | Add DBSCAN | done | clustering-012 |
 | [clustering-016](tasks/016-add-hierarchical-linkage.md) | Add hierarchical linkage | done | clustering-012 |
 | [clustering-017](tasks/017-cross-check-clustering-with-scikit-learn-and-scipy.md) | Cross-check clustering with scikit-learn and SciPy | done | clustering-004, clustering-006, clustering-015, clustering-016 |
-| [clustering-018](tasks/018-promote-the-classic-clustering-algorithms-to-preview.md) | Promote the classic clustering algorithms to preview | ready | clustering-017, clustering-005, clustering-013, clustering-014, clustering-010 |
-| [clustering-019](tasks/019-reach-clustering-from-python.md) | Reach clustering from Python | blocked | clustering-018 |
-| [clustering-020](tasks/020-reach-clustering-from-c.md) | Reach clustering from C++ | blocked | clustering-018 |
+| [clustering-018](tasks/018-promote-the-classic-clustering-algorithms-to-preview.md) | Promote the classic clustering algorithms to preview | done | clustering-017, clustering-005, clustering-013, clustering-014, clustering-010 |
+| [clustering-019](tasks/019-reach-clustering-from-python.md) | Reach clustering from Python | ready | clustering-018 |
+| [clustering-020](tasks/020-reach-clustering-from-c.md) | Reach clustering from C++ | ready | clustering-018 |
 | [clustering-021](tasks/021-decide-where-ari-and-nmi-live.md) | Decide where ARI and NMI live | ready | — |

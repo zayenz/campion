@@ -1,10 +1,10 @@
 # Brute force for k-means, k-medoids and k-center
 
-Maturity: experimental. The module is `campion_clustering::brute_force`, and its id in
-run records and `algorithms.toml` is `clustering.brute_force`. It is the clustering
-family's oracle, so it stays at this path at any maturity level. The facade reaches it
-as `campion::clustering::brute_force` with the `clustering` feature, which is not a
-default feature. It has no Python or C++ interface.
+Maturity: preview. The module is `campion_clustering::brute_force`, and its id in run
+records and `algorithms.toml` is `clustering.brute_force`. It is the clustering family's
+oracle, so it stays at this path at any maturity level. The facade reaches it as
+`campion::clustering::brute_force` with the default `clustering` feature. It has no
+Python or C++ interface.
 
 ## What it does
 
@@ -98,12 +98,26 @@ and 3 clusters. Each entry's options give k. The known values are optima: the pa
 SSE of the generating components, which the oracle confirms. The manifest test solves
 each instance again, checks the labels with the checker, recomputes each known value from
 the generated points and checks that Lloyd's algorithm is never below it. Results are not
-committed. The task that promotes the k-means algorithms records their figures here. To
-run them:
+committed.
+
+These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/clustering-brute-force.toml > target/clustering-brute-force.jsonl
 ```
+
+| Instance | Points | k | SSE | Partitions | Microseconds |
+|---|---:|---:|---:|---:|---:|
+| `gaussian-8-2-2-1.points` | 8 | 2 | 12.226663 | 127 | 40.542 |
+| `gaussian-10-2-3-1.points` | 10 | 3 | 9.900781 | 9,330 | 1,434.916 |
+| `gaussian-12-3-3-1.points` | 12 | 3 | 20.094292 | 86,526 | 16,908.500 |
+
+All three runs finished with an optimal outcome and no contradiction, and each matched its
+known optimum. The partitions column counts the search nodes, the partitions into exactly
+k non-empty clusters.
 
 ## k-medoids
 

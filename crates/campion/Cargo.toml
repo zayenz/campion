@@ -9,7 +9,7 @@ description = "Combinatorial algorithms and solvers"
 readme = "../../README.md"
 
 [features]
-default = ["clique", "flow", "graph", "path-search", "pbqp", "project-scheduling", "stable-matching"]
+default = ["clique", "clustering", "flow", "graph", "path-search", "pbqp", "project-scheduling", "stable-matching"]
 clique = ["dep:campion-clique", "graph"]
 clustering = ["dep:campion-clustering"]
 flow = ["dep:campion-flow", "graph"]
@@ -34,9 +34,9 @@ campion-project-scheduling = { path = "../campion-project-scheduling", optional 
 campion-stable-matching = { path = "../campion-stable-matching", optional = true }
 
 [dev-dependencies]
-# Turns on `clique`, `clustering`, `flow`, `machine-scheduling`, `network`
-# and `stable-matching` for every test run, so that `just rust` covers them.
-campion = { path = ".", features = ["clique", "clustering", "flow", "machine-scheduling", "network", "stable-matching"] }
+# Turns on `clique`, `flow`, `machine-scheduling`, `network` and `stable-matching`
+# for every test run, so that `just rust` covers them.
+campion = { path = ".", features = ["clique", "flow", "machine-scheduling", "network", "stable-matching"] }
 campion-clique = { path = "../campion-clique", features = ["runner"] }
 # `experimental` lets the registry test check e-means's module and solver id; the
 # facade's own features never turn it on.

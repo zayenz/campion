@@ -13,7 +13,7 @@
 # 1985. FasterPAM is a local search, so a cost above an optimum is no contradiction, and
 # only a cost below one is.
 #
-# The recorded run belongs to the task that promotes FasterPAM.
+# The measured figures are on its documentation page.
 
 solver = "clustering.fasterpam"
 time_limit_seconds = 60

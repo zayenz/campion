@@ -1,11 +1,9 @@
 # DBSCAN
 
-Maturity: experimental, on its way to preview. The module is
-`campion_clustering::dbscan`, which is its final path, and its id in run records and
-`algorithms.toml` is `clustering.dbscan`. A later task records its benchmark results and
-promotes it. The facade reaches it as `campion::clustering::dbscan` with the
-`clustering` feature, which is not a default feature. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_clustering::dbscan`, and its id in run
+records and `algorithms.toml` is `clustering.dbscan`. The facade reaches it as
+`campion::clustering::dbscan` with the default `clustering` feature. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -140,12 +138,27 @@ matrices of 30 and 60 objects from `random_dissimilarity`. Each entry's options 
 `eps` and `min_points`, for example `options = { eps = 3.0, min_points = 5 }`. The
 known values are the noise counts of DBSCAN's own runs, whose labels the checker
 accepted; the definitions fix them, so they are optima, and the manifest test checks
-every entry's labels with the checker again. Results are not committed. The task that
-promotes DBSCAN records its figures here. To run them:
+every entry's labels with the checker again. Results are not committed.
+
+These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/clustering-dbscan.toml > target/clustering-dbscan.jsonl
 ```
+
+| Instance | eps | min_points | Noise | Range queries | Microseconds |
+|---|---:|---:|---:|---:|---:|
+| `gaussian-noise-600-2-3-1.points` | 3.0 | 5 | 59 | 1,258 | 1,578.250 |
+| `gaussian-noise-2000-2-5-2.points` | 3.0 | 8 | 199 | 4,171 | 14,449.958 |
+| `gaussian-noise-1500-4-6-3.points` | 4.0 | 6 | 155 | 3,121 | 7,496.208 |
+| `random-30-1-4.pmed` | 10 | 3 | 4 | 55 | 8.917 |
+| `random-60-1-5.pmed` | 6 | 4 | 1 | 118 | 27.666 |
+
+All five runs finished with an optimal outcome and no contradiction, and each matched its
+known noise count.
 
 ## References
 

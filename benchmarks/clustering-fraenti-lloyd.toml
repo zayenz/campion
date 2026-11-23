@@ -31,7 +31,7 @@
 # - DIM032 and DIM064: dim032.txt and dim064.txt in
 #   https://cs.uef.fi/sipu/datasets/dim-txt.zip
 #
-# The recorded run belongs to the task that promotes the k-means algorithms.
+# The measured figures are on its documentation page.
 
 solver = "clustering.lloyd"
 time_limit_seconds = 60

@@ -1,10 +1,9 @@
 # Lloyd's algorithm for k-means
 
-Maturity: experimental, on its way to preview. The module is `campion_clustering::lloyd`,
-which is its final path, and its id in run records and `algorithms.toml` is
-`clustering.lloyd`. A later task records its benchmark results and its cross-checks and
-promotes it. The facade reaches it as `campion::clustering::lloyd` with the `clustering`
-feature, which is not a default feature. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_clustering::lloyd`, and its id in run
+records and `algorithms.toml` is `clustering.lloyd`. The facade reaches it as
+`campion::clustering::lloyd` with the default `clustering` feature. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -135,12 +134,25 @@ in 8 dimensions and 16 clusters. Each entry's options give k and seed 1. The kno
 are best bounds: the partition SSE of the generating components, which is a clustering,
 so Lloyd may find a lower SSE. The manifest test solves each instance again, checks the
 labels with the checker and recomputes each known value from the generated points.
-Results are not committed. The task that promotes the k-means algorithms records their
-figures here. To run them:
+Results are not committed.
+
+These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/clustering-lloyd.toml > target/clustering-lloyd.jsonl
 ```
+
+| Instance | Points | Dimension | k | SSE | Best bound | Iterations | Microseconds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `gaussian-1000-2-4-1.points` | 1,000 | 2 | 4 | 575,891.68 | 819,102.02 | 24 | 587.792 |
+| `gaussian-10000-4-8-1.points` | 10,000 | 4 | 8 | 23,392,416.03 | 25,010,796.84 | 25 | 4,974.625 |
+| `gaussian-50000-8-16-1.points` | 50,000 | 8 | 16 | 358,206,376.10 | 361,097,436.05 | 10 | 31,211.417 |
+
+All three runs finished with a feasible outcome and no contradiction, each below its best
+bound.
 
 `benchmarks/clustering-fraenti-lloyd.toml` runs Fränti's clustering basic benchmark,
 <https://cs.uef.fi/sipu/datasets/>: S1–S4, A1–A3, Unbalance, Birch1, Birch2, DIM032 and
@@ -149,11 +161,34 @@ states no licence, only that users cite the benchmark paper and each set's origi
 article, so `campion-bench` fetches the files and they are never committed. No SSE value
 is published for them, so each known value is a best bound: the partition SSE of the
 partition that the set's ground-truth centroids induce, as the checker computes it. The
-manifest's header names each ground-truth file. To run them:
+manifest's header names each ground-truth file.
+
+These figures were measured in the same way, at commit `ef26b6a0`. To reproduce them, run
+this from a clean checkout:
 
 ```sh
 just bench benchmarks/clustering-fraenti-lloyd.toml > target/clustering-fraenti-lloyd.jsonl
 ```
+
+| Instance | k | SSE | Best bound | Iterations | Microseconds |
+|---|---:|---:|---:|---:|---:|
+| `s1.txt` | 15 | 8,917,650,006,651.12 | 8,918,310,266,474.28 | 3 | 2,023.709 |
+| `s2.txt` | 15 | 15,938,457,940,186.36 | 13,287,991,342,288.96 | 9 | 2,709.417 |
+| `s3.txt` | 15 | 18,744,364,793,948.57 | 16,954,419,374,687.42 | 13 | 2,805.250 |
+| `s4.txt` | 15 | 16,874,339,797,345.80 | 15,806,656,525,763.92 | 30 | 5,384.000 |
+| `a1.txt` | 20 | 12,146,338,010.55 | 12,148,245,815.68 | 5 | 1,653.667 |
+| `a2.txt` | 35 | 22,585,742,425.62 | 20,291,290,989.98 | 8 | 6,487.250 |
+| `a3.txt` | 50 | 33,965,302,362.13 | 28,941,256,565.21 | 18 | 14,545.125 |
+| `unbalance.txt` | 8 | 214,492,062,847.68 | 214,492,062,847.68 | 1 | 1,267.667 |
+| `birch1.txt` | 100 | 102,423,196,562,531.27 | 92,806,788,020,624.03 | 70 | 630,722.041 |
+| `birch2.txt` | 100 | 501,836,169,673.69 | 456,725,116,283.72 | 12 | 353,449.167 |
+| `dim032.txt` | 16 | 232,535.11 | 232,535.11 | 1 | 1,623.625 |
+| `dim064.txt` | 16 | 216,993.53 | 216,993.53 | 1 | 4,031.042 |
+
+All twelve runs finished with a feasible outcome and no contradiction. Lloyd reaches the
+ground truth's SSE on Unbalance, DIM032 and DIM064, goes slightly below it on S1 and A1,
+and stops in a worse local optimum on the other seven sets, by 7% on S4 up to 20% on
+S2.
 
 ## References
 

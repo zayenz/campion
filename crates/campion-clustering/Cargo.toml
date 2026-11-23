@@ -7,8 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "k-means and other clustering of points for Campion"
 readme = "../../README.md"
-# Unpublished until its first algorithm reaches preview.
-publish = false
 
 [features]
 default = ["formats"]

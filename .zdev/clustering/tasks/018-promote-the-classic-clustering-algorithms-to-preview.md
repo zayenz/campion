@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-018"
 key = "promote"
 area = "clustering"
-status = "open"
+status = "done"
 afk = true
 blocked_by = ["clustering-017", "clustering-005", "clustering-013", "clustering-014", "clustering-010"]
 +++
@@ -19,11 +19,22 @@ Read "Benchmarking" and "Maturity" in `docs/architecture.md` and "Placement and 
 
 ## Done when
 
-- [ ] A clean run of every promoted algorithm's manifests, including the oracle's, gives lines with `dirty` false and no contradiction.
-- [ ] Each promoted algorithm has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] `campion-clustering` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and each page states its measured figures and commit.
+- [x] A clean run of every promoted algorithm's manifests, including the oracle's, gives lines with `dirty` false and no contradiction.
+- [x] Each promoted algorithm has a preview entry in `algorithms.toml`, its module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] `campion-clustering` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and each page states its measured figures and commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check clustering`.
+
+## Result
+
+Promoted the nine clustering solvers (lloyd, hamerly, kmeans_1d, minibatch, fasterpam, gonzalez, dbscan, linkage, brute_force) to preview, made campion-clustering publishable and a default facade feature, and recorded measured benchmark figures on each algorithm page.
+
+Validation:
+
+- just rust passed (fmt, clippy, tests, docs)
+- zdev check clustering passed
+- git diff --check clean
+- benchmark runs at ef26b6a0 recorded clean, uncontradicted results matching the pages

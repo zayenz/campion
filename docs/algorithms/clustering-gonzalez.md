@@ -1,11 +1,9 @@
 # Gonzalez's k-center
 
-Maturity: experimental, on its way to preview. The module is
-`campion_clustering::gonzalez`, which is its final path, and its id in run records and
-`algorithms.toml` is `clustering.gonzalez`. A later task records its benchmark results
-and promotes it. The facade reaches it as `campion::clustering::gonzalez` with the
-`clustering` feature, which is not a default feature. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_clustering::gonzalez`, and its id in run
+records and `algorithms.toml` is `clustering.gonzalez`. The facade reaches it as
+`campion::clustering::gonzalez` with the default `clustering` feature. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -154,12 +152,70 @@ Published p-center optima for the pmed instances are unverified, so their known 
 are best bounds: the traversal's own radii, from runs whose clustering the checker
 accepted. The generated entries' known values are the oracle's optima, and the manifest
 test confirms each, checks the clustering and the separation's bound with the checkers,
-and checks that the radius is at most twice the optimum. Results are not committed. The
-task that promotes the traversal records its figures here. To run them:
+and checks that the radius is at most twice the optimum. Results are not committed.
+
+These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/clustering-gonzalez.toml > target/clustering-gonzalez.jsonl
 ```
+
+| Instance | Objects | k | Radius | Lower bound | Optimum | Microseconds |
+|---|---:|---:|---:|---:|---:|---:|
+| `pmed1.pmed` | 100 | 5 | 186 | 93 | — | 4.959 |
+| `pmed2.pmed` | 100 | 10 | 131 | 66 | — | 8.167 |
+| `pmed3.pmed` | 100 | 10 | 154 | 77 | — | 7.417 |
+| `pmed4.pmed` | 100 | 20 | 114 | 57 | — | 14.417 |
+| `pmed5.pmed` | 100 | 33 | 71 | 36 | — | 19.125 |
+| `pmed6.pmed` | 200 | 5 | 138 | 69 | — | 9.750 |
+| `pmed7.pmed` | 200 | 10 | 96 | 48 | — | 28.334 |
+| `pmed8.pmed` | 200 | 20 | 82 | 41 | — | 26.917 |
+| `pmed9.pmed` | 200 | 40 | 57 | 29 | — | 48.750 |
+| `pmed10.pmed` | 200 | 67 | 31 | 16 | — | 64.541 |
+| `pmed11.pmed` | 300 | 5 | 73 | 37 | — | 12.750 |
+| `pmed12.pmed` | 300 | 10 | 71 | 36 | — | 18.750 |
+| `pmed13.pmed` | 300 | 30 | 59 | 30 | — | 51.416 |
+| `pmed14.pmed` | 300 | 60 | 40 | 20 | — | 94.416 |
+| `pmed15.pmed` | 300 | 100 | 25 | 13 | — | 136.042 |
+| `pmed16.pmed` | 400 | 5 | 84 | 42 | — | 14.958 |
+| `pmed17.pmed` | 400 | 10 | 56 | 28 | — | 22.541 |
+| `pmed18.pmed` | 400 | 40 | 44 | 22 | — | 92.166 |
+| `pmed19.pmed` | 400 | 80 | 28 | 14 | — | 147.458 |
+| `pmed20.pmed` | 400 | 133 | 19 | 10 | — | 245.167 |
+| `pmed21.pmed` | 500 | 5 | 53 | 27 | — | 20.417 |
+| `pmed22.pmed` | 500 | 10 | 56 | 28 | — | 37.667 |
+| `pmed23.pmed` | 500 | 50 | 34 | 17 | — | 129.042 |
+| `pmed24.pmed` | 500 | 100 | 23 | 12 | — | 247.583 |
+| `pmed25.pmed` | 500 | 167 | 15 | 8 | — | 391.750 |
+| `pmed26.pmed` | 600 | 5 | 50 | 25 | — | 21.250 |
+| `pmed27.pmed` | 600 | 10 | 43 | 22 | — | 40.417 |
+| `pmed28.pmed` | 600 | 60 | 28 | 14 | — | 188.417 |
+| `pmed29.pmed` | 600 | 120 | 19 | 10 | — | 350.125 |
+| `pmed30.pmed` | 600 | 200 | 14 | 7 | — | 529.708 |
+| `pmed31.pmed` | 700 | 5 | 42 | 21 | — | 27.833 |
+| `pmed32.pmed` | 700 | 10 | 45 | 23 | — | 59.000 |
+| `pmed33.pmed` | 700 | 70 | 25 | 13 | — | 262.834 |
+| `pmed34.pmed` | 700 | 140 | 17 | 9 | — | 492.917 |
+| `pmed35.pmed` | 800 | 5 | 38 | 19 | — | 26.500 |
+| `pmed36.pmed` | 800 | 10 | 41 | 21 | — | 51.667 |
+| `pmed37.pmed` | 800 | 80 | 25 | 13 | — | 327.541 |
+| `pmed38.pmed` | 900 | 5 | 39 | 20 | — | 25.000 |
+| `pmed39.pmed` | 900 | 10 | 35 | 18 | — | 57.000 |
+| `pmed40.pmed` | 900 | 90 | 21 | 11 | — | 447.708 |
+| `random-8-2-1.pmed` | 8 | 2 | 29 | 15 | 15 | 0.750 |
+| `random-10-3-2.pmed` | 10 | 3 | 9 | 5 | 8 | 0.667 |
+| `random-12-3-3.pmed` | 12 | 3 | 43 | 22 | 35 | 0.709 |
+| `random-14-4-4.pmed` | 14 | 4 | 14 | 7 | 11 | 0.958 |
+| `random-16-4-5.pmed` | 16 | 4 | 25 | 13 | 19 | 0.917 |
+| `random-20-5-6.pmed` | 20 | 5 | 11 | 6 | 10 | 1.375 |
+
+All 46 runs finished with a feasible outcome and no contradiction. The k column counts the
+search nodes, the centres chosen. On each pmed instance the radius matches its best bound
+and the certified lower bound is half the radius, rounded up. On the generated matrices the
+radius is within twice the optimum, and the lower bound never exceeds it.
 
 ## References
 

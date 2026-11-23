@@ -1,11 +1,9 @@
 # Hamerly's accelerated k-means
 
-Maturity: experimental, on its way to preview. The module is `campion_clustering::hamerly`,
-which is its final path, and its id in run records and `algorithms.toml` is
-`clustering.hamerly`. A later task records its benchmark results and promotes it with the
-other k-means algorithms. The facade reaches it as `campion::clustering::hamerly` with the
-`clustering` feature, which is not a default feature. It has no Python or C++ interface
-yet.
+Maturity: preview. The module is `campion_clustering::hamerly`, and its id in run
+records and `algorithms.toml` is `clustering.hamerly`. The facade reaches it as
+`campion::clustering::hamerly` with the default `clustering` feature. It has no Python
+or C++ interface yet.
 
 ## What it does
 
@@ -105,21 +103,58 @@ assert_eq!(instance.check(clustering), Ok(()));
 points in 8 dimensions with 16 clusters, whose known values are the partition SSE of the
 generating components. The manifest test solves each instance, checks the labels with
 the checker, recomputes each known value and confirms that Lloyd reports the same cost.
-Results are not committed. To run them:
+Results are not committed.
+
+These figures were measured at commit `ef26b6a0` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/clustering-hamerly.toml > target/clustering-hamerly.jsonl
 ```
 
+| Instance | Points | Dimension | k | SSE | Best bound | Iterations | Microseconds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `gaussian-1000-2-4-1.points` | 1,000 | 2 | 4 | 575,891.68 | 819,102.02 | 24 | 780.708 |
+| `gaussian-10000-4-8-1.points` | 10,000 | 4 | 8 | 23,392,416.03 | 25,010,796.84 | 25 | 6,760.833 |
+| `gaussian-50000-8-16-1.points` | 50,000 | 8 | 16 | 358,206,376.10 | 361,097,436.05 | 10 | 31,015.416 |
+
+All three runs finished with a feasible outcome and no contradiction, with Lloyd's SSE and
+iteration count on each.
+
 `benchmarks/clustering-fraenti-hamerly.toml` runs Fränti's clustering basic benchmark
 with the instances, options and known values of
 `benchmarks/clustering-fraenti-lloyd.toml`, which
 [Lloyd's page](clustering-lloyd.md#benchmarks) describes, including the dataset
-licence. Hamerly reaches Lloyd's clustering on each set. To run them:
+licence. Hamerly reaches Lloyd's clustering on each set.
+
+These figures were measured in the same way, at commit `ef26b6a0`. To reproduce them, run
+this from a clean checkout:
 
 ```sh
 just bench benchmarks/clustering-fraenti-hamerly.toml > target/clustering-fraenti-hamerly.jsonl
 ```
+
+| Instance | k | SSE | Best bound | Iterations | Microseconds |
+|---|---:|---:|---:|---:|---:|
+| `s1.txt` | 15 | 8,917,650,006,651.12 | 8,918,310,266,474.28 | 3 | 2,271.458 |
+| `s2.txt` | 15 | 15,938,457,940,186.36 | 13,287,991,342,288.96 | 9 | 2,834.250 |
+| `s3.txt` | 15 | 18,744,364,793,948.57 | 16,954,419,374,687.42 | 13 | 3,373.000 |
+| `s4.txt` | 15 | 16,874,339,797,345.80 | 15,806,656,525,763.92 | 30 | 5,042.917 |
+| `a1.txt` | 20 | 12,146,338,010.55 | 12,148,245,815.68 | 5 | 1,924.208 |
+| `a2.txt` | 35 | 22,585,742,425.62 | 20,291,290,989.98 | 8 | 5,763.000 |
+| `a3.txt` | 50 | 33,965,302,362.13 | 28,941,256,565.21 | 18 | 12,287.125 |
+| `unbalance.txt` | 8 | 214,492,062,847.68 | 214,492,062,847.68 | 1 | 1,364.750 |
+| `birch1.txt` | 100 | 102,423,196,562,531.27 | 92,806,788,020,624.03 | 70 | 463,617.667 |
+| `birch2.txt` | 100 | 501,836,169,673.69 | 456,725,116,283.72 | 12 | 325,926.708 |
+| `dim032.txt` | 16 | 232,535.11 | 232,535.11 | 1 | 1,442.417 |
+| `dim064.txt` | 16 | 216,993.53 | 216,993.53 | 1 | 3,555.459 |
+
+All twelve runs finished with a feasible outcome and no contradiction, with Lloyd's SSE and
+iteration count on each set. Hamerly took less time than Lloyd on Birch1 and Birch2, the
+sets with 100 clusters; on the other sets the two single runs differ by at most a few
+milliseconds in either direction.
 
 ## References
 
