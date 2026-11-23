@@ -3,13 +3,15 @@
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::mem;
+use std::num::NonZeroU64;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use campion_core::{Cost, Limits, Report, SolutionChecker};
 use campion_pbqp::brute_force::{self, TooManyAssignments};
-use campion_pbqp::exact::{self, Decision, Inputs};
+use campion_pbqp::exact::{self, Decision, Inputs, LocalSearchSeed};
+use campion_pbqp::fusion;
 use campion_pbqp::heuristic::{self, Config};
 use campion_pbqp::proof::{self, ProofCost, ProofError};
 use campion_pbqp::{Assignment, Instance, InstanceBuilder, Node, NodeId};
@@ -96,6 +98,15 @@ fn limits(time_limit: Option<f64>) -> PyResult<Limits> {
     })
 }
 
+/// Returns the limits of a solve with at most `time_limit` seconds and
+/// `node_limit` search nodes.
+fn limits_with_nodes(time_limit: Option<f64>, node_limit: Option<u64>) -> PyResult<Limits> {
+    Ok(Limits {
+        nodes: node_limit,
+        ..limits(time_limit)?
+    })
+}
+
 /// Returns the heuristic configuration that `config` names.
 fn heuristic_config(config: &str) -> PyResult<Config> {
     match config {
@@ -112,8 +123,30 @@ fn exact_config(config: &str) -> PyResult<exact::Config> {
         "dfs_bab" => Ok(exact::Config::DFS_BAB),
         "dfs_bab_wdeg_edac" => Ok(exact::Config::DFS_BAB_WDEG_EDAC),
         "dfs_bab_wdeg_edac_alt" => Ok(exact::Config::DFS_BAB_WDEG_EDAC_ALT),
+        "dfs_bab_wdeg_edac_ls" => Ok(exact::Config::DFS_BAB_WDEG_EDAC_LS),
         _ => Err(PyValueError::new_err(format!("unknown config: {config:?}"))),
     }
+}
+
+/// Returns the exact configuration `config` names, with its local-search
+/// seed limited to `local_search_moves` moves if they are given. Only a
+/// configuration with a local-search seed takes them.
+fn exact_config_with_moves(config: &str, local_search_moves: Option<u64>) -> PyResult<exact::Config> {
+    let named = exact_config(config)?;
+    let Some(moves) = local_search_moves else {
+        return Ok(named);
+    };
+    let Some(seed) = named.local_search else {
+        return Err(PyValueError::new_err(format!(
+            "config {config:?} has no local-search seed"
+        )));
+    };
+    let moves =
+        NonZeroU64::new(moves).ok_or_else(|| PyValueError::new_err("the local search needs at least one move"))?;
+    Ok(exact::Config {
+        local_search: Some(LocalSearchSeed { moves, ..seed }),
+        ..named
+    })
 }
 
 /// An assumption of an exact solve: `node` takes `option`.
@@ -436,12 +469,28 @@ macro_rules! bind_cost_type {
                 Ok($result::new(self.0.direction(), report))
             }
 
+            /// Runs fusion, `pbqp.fusion`, seeded by `seed` and within the
+            /// limits, without the GIL.
+            #[pyo3(signature = (seed=0, time_limit=None, node_limit=None))]
+            fn solve_fusion(
+                &self,
+                py: Python<'_>,
+                seed: u64,
+                time_limit: Option<f64>,
+                node_limit: Option<u64>,
+            ) -> PyResult<$result> {
+                let limits = limits_with_nodes(time_limit, node_limit)?;
+                let solved = py.detach(|| fusion::solve(&self.0, fusion::Config { seed }, limits));
+                Ok($result::new(self.0.direction(), solved.report))
+            }
+
             /// Runs the exact configuration `config` names without the GIL,
             /// which each callback takes back for its call. An exception in
             /// a callback stops the solve and is raised here. With `proof`,
             /// the paths of the OPB model and the proof, the solve writes both
-            /// and takes no callbacks.
-            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None, proof=None))]
+            /// and takes no callbacks. `local_search_moves` replaces the
+            /// move budget of a configuration with a local-search seed.
+            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None, proof=None, local_search_moves=None))]
             #[expect(clippy::too_many_arguments, reason = "the arguments are the keyword arguments of `solve`")]
             fn solve_exact(
                 &self,
@@ -453,8 +502,9 @@ macro_rules! bind_cost_type {
                 on_solution: Option<Py<PyAny>>,
                 on_bound: Option<Py<PyAny>>,
                 proof: Option<(PathBuf, PathBuf)>,
+                local_search_moves: Option<u64>,
             ) -> PyResult<$result> {
-                let config = exact_config(config)?;
+                let config = exact_config_with_moves(config, local_search_moves)?;
                 let inputs = Inputs {
                     assumptions: assumptions.into_iter().map(Decision::from).collect(),
                     warm_start,

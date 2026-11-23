@@ -1122,7 +1122,7 @@ impl Config {
     /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with its RN seed
     /// improved by 10,000 moves of descent before the search
     /// ([`LocalSearchSeed`]): `pbqp.dfs_bab_wdeg_edac_ls`. It is registered at
-    /// experimental.
+    /// preview.
     pub const DFS_BAB_WDEG_EDAC_LS: Self = Self {
         local_search: Some(LocalSearchSeed {
             method: local_search::Method::Descent,

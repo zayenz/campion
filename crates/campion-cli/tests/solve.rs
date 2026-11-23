@@ -87,6 +87,26 @@ fn algorithm_option_runs_the_exact_solver() {
 }
 
 #[test]
+fn algorithm_option_runs_fusion_with_a_seed() {
+    let output = solve(&tiny(), &["--algorithm", "fusion", "--seed", "7", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "pbqp.fusion");
+    assert_eq!(record["solver"]["seed"], 7);
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
+}
+
+#[test]
+fn seed_applies_only_to_fusion() {
+    let output = solve(&tiny(), &["--seed", "7"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("--seed applies only to fusion"));
+}
+
+#[test]
 fn infeasible_instance_has_its_own_exit_code() {
     let path = fixture("tests/fixtures/infeasible.pbqp");
 

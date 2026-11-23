@@ -2,15 +2,16 @@
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
+use std::num::NonZeroU64;
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::time::Duration;
 
 use campion_core::{Limits, Report};
-use campion_pbqp::exact::{self, Decision, ExactCost, Inputs};
+use campion_pbqp::exact::{self, Decision, ExactCost, Inputs, LocalSearchSeed};
 use campion_pbqp::heuristic::{self, Config};
 use campion_pbqp::proof::{self, ProofCost, ProofError};
-use campion_pbqp::{Assignment, Instance, NodeId, brute_force};
+use campion_pbqp::{Assignment, Instance, NodeId, brute_force, fusion};
 
 impl From<campion_pbqp::BuildError> for ffi::BuildError {
     fn from(error: campion_pbqp::BuildError) -> Self {
@@ -90,7 +91,25 @@ impl From<ffi::ExactConfig> for exact::Config {
             ffi::ExactConfig::DfsBab => Self::DFS_BAB,
             ffi::ExactConfig::DfsBabWdegEdac => Self::DFS_BAB_WDEG_EDAC,
             ffi::ExactConfig::DfsBabWdegEdacAlt => Self::DFS_BAB_WDEG_EDAC_ALT,
+            ffi::ExactConfig::DfsBabWdegEdacLs => Self::DFS_BAB_WDEG_EDAC_LS,
         }
+    }
+}
+
+impl TryFrom<ffi::LocalSearchSeed> for exact::Config {
+    type Error = ffi::SolveError;
+
+    /// Returns `pbqp.dfs_bab_wdeg_edac_ls` with the move budget of `seed`.
+    fn try_from(seed: ffi::LocalSearchSeed) -> Result<Self, Self::Error> {
+        let moves = NonZeroU64::new(seed.moves).ok_or(ffi::SolveError::InvalidMoves)?;
+        let named = Self::DFS_BAB_WDEG_EDAC_LS;
+        let descent = named
+            .local_search
+            .expect("pbqp.dfs_bab_wdeg_edac_ls has a local-search seed");
+        Ok(Self {
+            local_search: Some(LocalSearchSeed { moves, ..descent }),
+            ..named
+        })
     }
 }
 
@@ -117,6 +136,21 @@ fn limits(time_limit: Option<f64>) -> Result<Limits, ffi::SolveError> {
     })
 }
 
+/// Runs fusion seeded by `seed` for at most `time_limit` seconds and
+/// `node_limit` search nodes.
+fn run_fusion<C: ExactCost>(
+    instance: &Instance<C>,
+    seed: u64,
+    time_limit: Option<f64>,
+    node_limit: Option<u64>,
+) -> Result<Report<C, Assignment>, ffi::SolveError> {
+    let limits = Limits {
+        nodes: node_limit,
+        ..limits(time_limit)?
+    };
+    Ok(fusion::solve(instance, fusion::Config { seed }, limits).report)
+}
+
 /// Runs the solver `config` names for at most `time_limit` seconds. The
 /// heuristic takes no limits, so a valid `time_limit` has no effect on it.
 fn run_solver<C: ExactCost>(
@@ -135,6 +169,8 @@ fn run_solver<C: ExactCost>(
         ffi::Config::DfsBab => run_exact_with_limits(instance, exact::Config::DFS_BAB, limits),
         ffi::Config::DfsBabWdegEdac => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC, limits),
         ffi::Config::DfsBabWdegEdacAlt => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC_ALT, limits),
+        ffi::Config::DfsBabWdegEdacLs => run_exact_with_limits(instance, exact::Config::DFS_BAB_WDEG_EDAC_LS, limits),
+        ffi::Config::Fusion => Ok(fusion::solve(instance, fusion::Config::default(), limits).report),
     }
 }
 
@@ -172,25 +208,25 @@ impl<C, S: FnMut(C, &[u64]), B: FnMut(C)> exact::Observer<C> for Closures<S, B> 
     }
 }
 
-/// Runs the exact configuration `config` names under the inputs, reporting
-/// its progress to the closures.
+/// Runs the exact configuration `config` under the inputs, reporting its
+/// progress to the closures.
 fn run_exact<C: ExactCost>(
     instance: &Instance<C>,
-    config: ffi::ExactConfig,
+    config: exact::Config,
     inputs: &Inputs,
     on_solution: impl FnMut(C, &[u64]),
     on_bound: impl FnMut(C),
 ) -> Result<Report<C, Assignment>, ffi::SolveError> {
     let mut closures = Closures { on_solution, on_bound };
-    Ok(exact::solve_observed(instance, config.into(), inputs, &mut closures)?.report)
+    Ok(exact::solve_observed(instance, config, inputs, &mut closures)?.report)
 }
 
-/// Runs the exact configuration `config` names under the inputs, writing the
-/// OPB model to the file at `opb` and its proof to the file at `proof`. Each
+/// Runs the exact configuration `config` under the inputs, writing the OPB
+/// model to the file at `opb` and its proof to the file at `proof`. Each
 /// file is created or truncated only once writing begins.
 fn run_exact_with_proof<C: ProofCost>(
     instance: &Instance<C>,
-    config: ffi::ExactConfig,
+    config: exact::Config,
     inputs: &Inputs,
     opb: &[u8],
     proof: &[u8],
@@ -201,7 +237,7 @@ fn run_exact_with_proof<C: ProofCost>(
     }
     let mut opb = LazyFile::new(opb);
     let mut proof = LazyFile::new(proof);
-    let solved = proof::solve_exact(instance, config.into(), inputs, &mut opb, &mut proof)?;
+    let solved = proof::solve_exact(instance, config, inputs, &mut opb, &mut proof)?;
     opb.flush()?;
     proof.flush()?;
     Ok(solved.report)
@@ -284,7 +320,7 @@ pub mod ffi {
     use campion_pbqp::{Assignment, Instance, InstanceBuilder, NodeId};
     use diplomat_runtime::{DiplomatStr, DiplomatStrSlice};
 
-    use super::{exact_inputs, owned_label, run_exact, run_exact_with_proof, run_solver};
+    use super::{exact_inputs, owned_label, run_exact, run_exact_with_proof, run_fusion, run_solver};
     use crate::guarded;
 
     /// How a solve ended.
@@ -372,6 +408,8 @@ pub mod ffi {
         Io,
         /// The model and the proof were given the same file.
         SameProofFile,
+        /// A local-search seed has a budget of zero moves.
+        InvalidMoves,
         /// Campion panicked, which is a bug. Discard this graph.
         Panic,
     }
@@ -389,8 +427,10 @@ pub mod ffi {
     /// `Unknown` if the decisions reach an infinite cost, and the statistics
     /// count those decisions as nodes.
     ///
-    /// `DfsBab`, `DfsBabWdegEdac` and `DfsBabWdegEdacAlt` run without
-    /// assumptions, warm start or callbacks; use `solve_exact` for those.
+    /// `DfsBab`, `DfsBabWdegEdac`, `DfsBabWdegEdacAlt` and `DfsBabWdegEdacLs`
+    /// run without assumptions, warm start or callbacks; use `solve_exact` for
+    /// those. `Fusion` runs with seed 0 and no node limit; use `solve_fusion`
+    /// to choose them.
     ///
     /// Every solver is a preview algorithm whose API may change.
     pub enum Config {
@@ -414,6 +454,13 @@ pub mod ffi {
         /// `DfsBabWdegEdac` whose root also propagates in the reverse DAC
         /// order, `pbqp.dfs_bab_wdeg_edac_alt`.
         DfsBabWdegEdacAlt,
+        /// `DfsBabWdegEdac` whose RN seed is first improved by 10,000 moves
+        /// of descent, `pbqp.dfs_bab_wdeg_edac_ls`.
+        DfsBabWdegEdacLs,
+        /// Fusion moves over a pool of solutions, `pbqp.fusion`. It proves
+        /// nothing: its result is `Feasible` without a lower bound, or
+        /// `Unknown`.
+        Fusion,
     }
 
     /// The exact solver that `solve_exact(graph, config, ...)` runs.
@@ -429,6 +476,19 @@ pub mod ffi {
         /// `DfsBabWdegEdac` whose root also propagates in the reverse DAC
         /// order, `pbqp.dfs_bab_wdeg_edac_alt`.
         DfsBabWdegEdacAlt,
+        /// `DfsBabWdegEdac` whose RN seed is first improved by 10,000 moves
+        /// of descent, `pbqp.dfs_bab_wdeg_edac_ls`. Pass a `LocalSearchSeed`
+        /// instead to choose the number of moves.
+        DfsBabWdegEdacLs,
+    }
+
+    /// The local search of `pbqp.dfs_bab_wdeg_edac_ls`: descent that
+    /// improves the RN seed within `moves` moves before the search starts.
+    /// Passed to `solve_exact` or `solve_exact_with_proof` in place of an
+    /// `ExactConfig`, it runs that configuration with this budget, which must
+    /// be positive. Moves are not search nodes, so no limit counts them.
+    pub struct LocalSearchSeed {
+        pub moves: u64,
     }
 
     /// Whether an assumption fixes its node's option or forbids it.
@@ -463,7 +523,10 @@ pub mod ffi {
             $solve:ident,
             $solve_exact:ident,
             $solve_exact_with_config:ident,
-            $solve_exact_with_proof:ident
+            $solve_exact_with_local_search:ident,
+            $solve_exact_with_proof:ident,
+            $solve_exact_with_local_search_and_proof:ident,
+            $solve_fusion:ident
         ) => {
             /// Collects the nodes and edges of a graph.
             #[diplomat::opaque_mut]
@@ -633,8 +696,52 @@ pub mod ffi {
             ) -> Result<Box<$result>, SolveError> {
                 guarded(SolveError::Panic, || {
                     let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
-                    let report = run_exact(&graph.0, config, &inputs, on_solution, on_bound)?;
+                    let report = run_exact(&graph.0, config.into(), &inputs, on_solution, on_bound)?;
                     Ok($result::of(graph, report))
+                })
+            }
+
+            /// Solves `graph` like `solve_exact` above with
+            /// `DfsBabWdegEdacLs`, whose descent makes at most
+            /// `local_search.moves` moves. A budget of zero moves gives
+            /// `InvalidMoves`.
+            #[diplomat::attr(cpp, rename = "solve_exact")]
+            pub fn $solve_exact_with_local_search(
+                graph: &$graph,
+                local_search: LocalSearchSeed,
+                time_limit: Option<f64>,
+                assumptions: &[Assumption],
+                warm_start: Option<&[usize]>,
+                on_solution: impl FnMut($cost, &[u64]),
+                on_bound: impl FnMut($cost),
+            ) -> Result<Box<$result>, SolveError> {
+                guarded(SolveError::Panic, || {
+                    let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
+                    let report = run_exact(&graph.0, local_search.try_into()?, &inputs, on_solution, on_bound)?;
+                    Ok($result::of(graph, report))
+                })
+            }
+
+            /// Solves `graph` with fusion, `pbqp.fusion`, seeded by `seed`,
+            /// for at most `time_limit` seconds and `node_limit` search
+            /// nodes, or without either limit for `std::nullopt`. Fusion also
+            /// stops by itself. The same graph, seed and node limit give the
+            /// same result on every run.
+            ///
+            /// The result is `Feasible` without a lower bound, or `Unknown`,
+            /// since fusion proves nothing.
+            #[diplomat::attr(cpp, rename = "solve_fusion")]
+            pub fn $solve_fusion(
+                graph: &$graph,
+                seed: u64,
+                time_limit: Option<f64>,
+                node_limit: Option<u64>,
+            ) -> Result<Box<$result>, SolveError> {
+                guarded(SolveError::Panic, || {
+                    Ok($result::of(
+                        graph,
+                        run_fusion(&graph.0, seed, time_limit, node_limit)?,
+                    ))
                 })
             }
 
@@ -660,7 +767,29 @@ pub mod ffi {
             ) -> Result<Box<$result>, SolveError> {
                 guarded(SolveError::Panic, || {
                     let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
-                    let report = run_exact_with_proof(&graph.0, config, &inputs, opb_path, proof_path)?;
+                    let report = run_exact_with_proof(&graph.0, config.into(), &inputs, opb_path, proof_path)?;
+                    Ok($result::of(graph, report))
+                })
+            }
+
+            /// Solves `graph` like `solve_exact_with_proof` above with
+            /// `DfsBabWdegEdacLs`, whose descent makes at most
+            /// `local_search.moves` moves. A budget of zero moves gives
+            /// `InvalidMoves`.
+            #[diplomat::attr(cpp, rename = "solve_exact_with_proof")]
+            pub fn $solve_exact_with_local_search_and_proof(
+                graph: &$graph,
+                local_search: LocalSearchSeed,
+                time_limit: Option<f64>,
+                assumptions: &[Assumption],
+                warm_start: Option<&[usize]>,
+                opb_path: &DiplomatStr,
+                proof_path: &DiplomatStr,
+            ) -> Result<Box<$result>, SolveError> {
+                guarded(SolveError::Panic, || {
+                    let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
+                    let report =
+                        run_exact_with_proof(&graph.0, local_search.try_into()?, &inputs, opb_path, proof_path)?;
                     Ok($result::of(graph, report))
                 })
             }
@@ -675,7 +804,10 @@ pub mod ffi {
         solve_int64,
         solve_exact_int64,
         solve_exact_with_config_int64,
-        solve_exact_with_proof_int64
+        solve_exact_with_local_search_int64,
+        solve_exact_with_proof_int64,
+        solve_exact_with_local_search_and_proof_int64,
+        solve_fusion_int64
     );
     bind_cost_type!(
         f64,
@@ -685,6 +817,9 @@ pub mod ffi {
         solve_float64,
         solve_exact_float64,
         solve_exact_with_config_float64,
-        solve_exact_with_proof_float64
+        solve_exact_with_local_search_float64,
+        solve_exact_with_proof_float64,
+        solve_exact_with_local_search_and_proof_float64,
+        solve_fusion_float64
     );
 }

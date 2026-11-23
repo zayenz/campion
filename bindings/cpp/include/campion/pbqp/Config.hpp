@@ -33,6 +33,8 @@ inline campion::pbqp::Config campion::pbqp::Config::FromFFI(campion::pbqp::capi:
         case campion::pbqp::capi::Config_DfsBab:
         case campion::pbqp::capi::Config_DfsBabWdegEdac:
         case campion::pbqp::capi::Config_DfsBabWdegEdacAlt:
+        case campion::pbqp::capi::Config_DfsBabWdegEdacLs:
+        case campion::pbqp::capi::Config_Fusion:
             return static_cast<campion::pbqp::Config::Value>(c_enum);
         default:
             std::abort();

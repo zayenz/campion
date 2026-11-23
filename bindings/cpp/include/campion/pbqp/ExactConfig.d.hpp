@@ -18,6 +18,7 @@ namespace capi {
       ExactConfig_DfsBab = 0,
       ExactConfig_DfsBabWdegEdac = 1,
       ExactConfig_DfsBabWdegEdacAlt = 2,
+      ExactConfig_DfsBabWdegEdacLs = 3,
     };
 
     typedef struct ExactConfig_option {union { ExactConfig ok; }; bool is_ok; } ExactConfig_option;
@@ -48,6 +49,12 @@ public:
          * order, `pbqp.dfs_bab_wdeg_edac_alt`.
          */
         DfsBabWdegEdacAlt = 2,
+        /**
+         * `DfsBabWdegEdac` whose RN seed is first improved by 10,000 moves
+         * of descent, `pbqp.dfs_bab_wdeg_edac_ls`. Pass a `LocalSearchSeed`
+         * instead to choose the number of moves.
+         */
+        DfsBabWdegEdacLs = 3,
     };
 
     ExactConfig(): value(Value::DfsBab) {}

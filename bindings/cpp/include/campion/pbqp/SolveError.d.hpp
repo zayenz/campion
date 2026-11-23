@@ -23,7 +23,8 @@ namespace capi {
       SolveError_InexactCosts = 5,
       SolveError_Io = 6,
       SolveError_SameProofFile = 7,
-      SolveError_Panic = 8,
+      SolveError_InvalidMoves = 8,
+      SolveError_Panic = 9,
     };
 
     typedef struct SolveError_option {union { SolveError ok; }; bool is_ok; } SolveError_option;
@@ -74,9 +75,13 @@ public:
          */
         SameProofFile = 7,
         /**
+         * A local-search seed has a budget of zero moves.
+         */
+        InvalidMoves = 8,
+        /**
          * Campion panicked, which is a bug. Discard this graph.
          */
-        Panic = 8,
+        Panic = 9,
     };
 
     SolveError(): value(Value::TooManyAssignments) {}

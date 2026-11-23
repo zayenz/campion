@@ -222,6 +222,61 @@ void exact_solve_takes_a_configuration() {
                ->status() == Status::Optimal);
 }
 
+void exact_solve_takes_a_local_search_budget() {
+    const auto graph = read_graph<double>(CAMPION_TINY_FIXTURE);
+    std::vector<double> bounds;
+    const auto ignore_solution = [](double, campion::diplomat::span<const uint64_t>) {};
+    const auto record_bound = [&](double bound) { bounds.push_back(bound); };
+    const std::array assumptions{pbqp::Assumption{.kind = pbqp::AssumptionKind::Remove, .node = 1, .option = 0}};
+
+    expect(value_of(pbqp::solve(*graph, Config::DfsBabWdegEdacLs, std::nullopt))->cost() == 1.75);
+    expect(value_of(pbqp::solve_exact(*graph, pbqp::ExactConfig::DfsBabWdegEdacLs, std::nullopt, {}, std::nullopt,
+                                      ignore_solution, record_bound))
+               ->status() == Status::Optimal);
+
+    bounds.clear();
+    const auto seeded = value_of(pbqp::solve_exact(*graph, pbqp::LocalSearchSeed{.moves = 1}, 60.0, assumptions,
+                                                   std::nullopt, ignore_solution, record_bound));
+    expect(seeded->status() == Status::Optimal);
+    expect(has_assignment(*seeded, {1, 1}));
+    expect(!bounds.empty());
+    expect(pbqp::solve_exact(*graph, pbqp::LocalSearchSeed{.moves = 0}, std::nullopt, {}, std::nullopt, ignore_solution,
+                             record_bound)
+               .err() == SolveError::InvalidMoves);
+}
+
+void fusion_finds_a_solution_and_repeats_for_a_seed_and_node_limit() {
+    // Four nodes that pay 5 for each pair that agrees, with two options each.
+    auto builder = pbqp::Int64GraphBuilder::create();
+    const std::array<int64_t, 2> free{0, 0};
+    for (int node = 0; node < 4; ++node) {
+        value_of(builder->add_node(free));
+    }
+    const std::array<int64_t, 4> agree{5, 0, 0, 5};
+    for (size_t first = 0; first < 4; ++first) {
+        for (size_t second = first + 1; second < 4; ++second) {
+            value_of(builder->add_edge(first, second, 2, 2, agree));
+        }
+    }
+    const auto graph = value_of(builder->build());
+
+    const auto first = value_of(pbqp::solve_fusion(*graph, 7, std::nullopt, 10'000));
+    const auto second = value_of(pbqp::solve_fusion(*graph, 7, 60.0, 10'000));
+
+    // Fusion proves nothing, so it reports no bound.
+    expect(first->status() == Status::Feasible);
+    expect(first->cost() == 10);
+    expect(!first->bound().has_value());
+    const auto assignment = first->assignment();
+    expect(assignment.has_value() && has_assignment(*second, {assignment->begin(), assignment->end()}));
+    expect(second->statistics().nodes == first->statistics().nodes);
+    expect(pbqp::solve_fusion(*graph, 7, -1.0, std::nullopt).err() == SolveError::InvalidTimeLimit);
+
+    const auto fixture = value_of(pbqp::solve(*read_graph<double>(CAMPION_TINY_FIXTURE), Config::Fusion, std::nullopt));
+    expect(fixture->status() == Status::Feasible);
+    expect(fixture->cost() == 1.75);
+}
+
 template <typename Cost> void forbidden_cost_excludes_an_option_pair() {
     auto builder = CostType<Cost>::Builder::create();
     const std::array<Cost, 2> first_costs{0, 10};
@@ -392,6 +447,12 @@ void exact_solve_writes_a_proof_for_int64_costs() {
     expect(first_line(opb).starts_with("* #variable="));
     expect(first_line(proof).starts_with("pseudo-Boolean proof version"));
 
+    const auto seeded = value_of(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE),
+                                                              pbqp::LocalSearchSeed{.moves = 100}, std::nullopt,
+                                                              assumptions, std::nullopt, opb, proof));
+    expect(seeded->status() == Status::Optimal);
+    expect(first_line(proof).starts_with("pseudo-Boolean proof version"));
+
     // A refused solve leaves an existing file as it was and creates no other.
     std::ofstream(opb) << "kept";
     std::filesystem::remove(proof);
@@ -405,6 +466,9 @@ void exact_solve_writes_a_proof_for_int64_costs() {
     expect(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE), pbqp::ExactConfig::DfsBab,
                                         std::nullopt, {}, std::nullopt, opb, opb)
                .err() == SolveError::SameProofFile);
+    expect(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE), pbqp::LocalSearchSeed{.moves = 0},
+                                        std::nullopt, {}, std::nullopt, opb, proof)
+               .err() == SolveError::InvalidMoves);
     expect(first_line(opb) == "kept");
     expect(!std::filesystem::exists(proof));
     expect(pbqp::solve_exact_with_proof(*read_graph<int64_t>(CAMPION_TINY_FIXTURE), pbqp::ExactConfig::DfsBab,
@@ -426,6 +490,8 @@ int main() try {
     exact_solve_reports_progress_and_the_bound<double>(1.75);
     exact_solve_takes_assumptions_and_a_warm_start();
     exact_solve_takes_a_configuration();
+    exact_solve_takes_a_local_search_budget();
+    fusion_finds_a_solution_and_repeats_for_a_seed_and_node_limit();
     exact_solve_writes_a_proof_for_int64_costs();
 
     forbidden_cost_excludes_an_option_pair<int64_t>();

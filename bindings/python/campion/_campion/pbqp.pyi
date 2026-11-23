@@ -5,7 +5,7 @@ from typing import ClassVar, Final, Literal, Never, TypeAlias, final
 INF: Final[int]
 
 # `campion.pbqp.solve` runs "dfs_bab_wdeg_edac" when no config is named.
-_ExactConfig: TypeAlias = Literal["dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt"]
+_ExactConfig: TypeAlias = Literal["dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls"]
 # The OPB model and proof paths of a solve that writes a proof.
 _ProofPaths: TypeAlias = tuple[str | PathLike[str], str | PathLike[str]]
 
@@ -75,6 +75,9 @@ class Int64Graph:
     def option_labels(self) -> list[list[str] | None]: ...
     def solve_brute_force(self, time_limit: float | None = None) -> Int64Result: ...
     def solve_heuristic(self, config: str, time_limit: float | None = None) -> Int64Result: ...
+    def solve_fusion(
+        self, seed: int = 0, time_limit: float | None = None, node_limit: int | None = None
+    ) -> Int64Result: ...
     def solve_exact(
         self,
         config: _ExactConfig,
@@ -84,6 +87,7 @@ class Int64Graph:
         on_solution: Callable[[int, list[int]], object] | None = None,
         on_bound: Callable[[int], object] | None = None,
         proof: _ProofPaths | None = None,
+        local_search_moves: int | None = None,
     ) -> Int64Result: ...
 
 @final
@@ -120,6 +124,9 @@ class Float64Graph:
     def option_labels(self) -> list[list[str] | None]: ...
     def solve_brute_force(self, time_limit: float | None = None) -> Float64Result: ...
     def solve_heuristic(self, config: str, time_limit: float | None = None) -> Float64Result: ...
+    def solve_fusion(
+        self, seed: int = 0, time_limit: float | None = None, node_limit: int | None = None
+    ) -> Float64Result: ...
     def solve_exact(
         self,
         config: _ExactConfig,
@@ -129,6 +136,7 @@ class Float64Graph:
         on_solution: Callable[[float, list[int]], object] | None = None,
         on_bound: Callable[[float], object] | None = None,
         proof: _ProofPaths | None = None,
+        local_search_moves: int | None = None,
     ) -> Float64Result: ...
 
 @final

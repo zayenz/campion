@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 136
-- Ready: 18
+- Ready: 17
 - Blocked: 19
-- Done: 99
+- Done: 100
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -86,7 +86,7 @@
 | [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | done | pbqp-069 |
 | [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | done | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
 | [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | done | pbqp-076, pbqp-075 |
-| [pbqp-078](tasks/078-promote-the-chosen-primal-configurations.md) | Promote the chosen primal configurations | primal | ready | pbqp-077 |
+| [pbqp-078](tasks/078-promote-the-chosen-primal-configurations.md) | Promote the chosen primal configurations | primal | done | pbqp-077 |
 | [pbqp-079](tasks/079-add-restricted-dee.md) | Add restricted DEE | search | done | pbqp-053, pbqp-097 |
 | [pbqp-080](tasks/080-log-dominance-proofs-for-dee.md) | Log dominance proofs for DEE | search | done | pbqp-079 |
 | [pbqp-081](tasks/081-add-vac-at-the-root-on-a-scaled-instance.md) | Add VACε at the root on a scaled instance | search | done | pbqp-053 |

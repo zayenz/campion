@@ -9,7 +9,7 @@ use campion_core::Limits;
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
 use campion_pbqp::proof::write_opb;
-use campion_pbqp::runner::{BruteForce, Exact, Heuristic, ProvedExact};
+use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, ProvedExact};
 use campion_runner::read;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
@@ -59,9 +59,14 @@ pub(crate) struct SolveArgs {
     /// `dfs-bab-wdeg-edac-ls` improves its RN seed by local search first, and
     /// brute force
     /// prove optimality, and the RN heuristics find a solution fast without
-    /// proving it optimal
+    /// proving it optimal, as does `fusion`, which improves on them by fusing
+    /// pairs of solutions from a pool
     #[arg(long, value_enum, default_value_t = PbqpAlgorithm::DfsBabWdegEdac)]
     algorithm: PbqpAlgorithm,
+
+    /// The seed of fusion's random draws, by default 0
+    #[arg(long)]
+    seed: Option<u64>,
 
     /// Stop the solve after this many seconds, with the best solution found
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
@@ -115,6 +120,7 @@ enum PbqpAlgorithm {
     DfsBabWdegVacRoot,
     DfsBabWdegVac,
     DfsBabWdegEdacLs,
+    Fusion,
 }
 
 fn solve_pbqp(args: &SolveArgs) -> ExitCode {
@@ -123,6 +129,11 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         ..Limits::default()
     };
     let (instance, json) = (&args.instance, args.json);
+    if args.seed.is_some() && !matches!(args.algorithm, PbqpAlgorithm::Fusion) {
+        Cli::command()
+            .error(ErrorKind::ArgumentConflict, "--seed applies only to fusion")
+            .exit();
+    }
     if let (Some(opb), Some(proof)) = (&args.opb, &args.proof) {
         let exact = match args.algorithm {
             PbqpAlgorithm::DfsBab => Exact::<i64>::DFS_BAB,
@@ -176,6 +187,10 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         PbqpAlgorithm::DfsBabWdegVac => solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_VAC, instance, limits, json),
         PbqpAlgorithm::DfsBabWdegEdacLs => {
             solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LS, instance, limits, json)
+        }
+        PbqpAlgorithm::Fusion => {
+            let fusion = Fusion::<i64>::new(args.seed.unwrap_or_default());
+            solve_with_limits(&fusion, instance, limits, json)
         }
     }
 }

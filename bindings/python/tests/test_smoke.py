@@ -14,7 +14,7 @@ TINY_FIXTURE = Path(__file__).parents[3] / "crates/campion-pbqp/tests/fixtures/t
 
 FORBIDDEN_COSTS = [(pbqp.INF, np.int64), (math.inf, np.float64)]
 
-EXACT_CONFIGS: list[pbqp.Config] = ["dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt"]
+EXACT_CONFIGS: list[pbqp.Config] = ["dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls"]
 
 
 def read_graph(path: Path, cost_of: Callable[[str], Any], dtype: Any) -> pbqp.Graph:
@@ -36,6 +36,17 @@ def read_graph(path: Path, cost_of: Callable[[str], Any], dtype: Any) -> pbqp.Gr
 def scaled_cost(token: str) -> int:
     """Returns a decimal cost of the fixture in millionths, which int64 costs hold exactly."""
     return int(Decimal(token) * 10**6)
+
+
+def all_different_graph() -> pbqp.Graph:
+    """Returns four nodes with two options each that pay 5 for each pair that agrees, whose optimum is 10."""
+    builder = pbqp.GraphBuilder()
+    for _ in range(4):
+        builder.add_node(np.zeros(2, dtype=np.int64))
+    for first in range(4):
+        for second in range(first + 1, 4):
+            builder.add_edge(first, second, np.array([[5, 0], [0, 5]], dtype=np.int64))
+    return builder.build()
 
 
 def float_builder() -> pbqp.GraphBuilder:
@@ -144,6 +155,51 @@ def test_the_default_config_is_exact_and_takes_incremental_arguments():
     assert bounds
 
 
+def test_the_seeded_config_takes_a_local_search_budget():
+    graph = read_graph(TINY_FIXTURE, float, np.float64)
+
+    result = pbqp.solve(graph, config="dfs_bab_wdeg_edac_ls", local_search_moves=1, assumptions=[pbqp.Remove(1, 0)])
+
+    assert result.status == pbqp.Status.Optimal
+    assert result.assignment == [1, 1]
+    with pytest.raises(ValueError):
+        pbqp.solve(graph, config="dfs_bab_wdeg_edac_ls", local_search_moves=0)
+
+
+@pytest.mark.parametrize("config", ["dfs_bab_wdeg_edac", "fusion", "rn_llvm"])
+def test_only_the_seeded_config_takes_a_local_search_budget(config: pbqp.Config):
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), config=config, local_search_moves=100)
+
+
+def test_fusion_finds_a_solution_and_repeats_for_a_seed_and_node_limit():
+    graph = all_different_graph()
+
+    first = pbqp.solve(graph, config="fusion", seed=7, node_limit=10_000)
+    second = pbqp.solve(graph, config="fusion", seed=7, node_limit=10_000, time_limit=60.0)
+
+    # Fusion proves nothing, so it reports no bound.
+    assert first.status == pbqp.Status.Feasible
+    assert first.cost == 10
+    assert first.bound is None
+    assert (second.assignment, second.statistics.nodes) == (first.assignment, first.statistics.nodes)
+
+
+def test_fusion_solves_float64_graphs_with_the_default_seed():
+    result = pbqp.solve(read_graph(TINY_FIXTURE, float, np.float64), config="fusion")
+
+    assert result.status == pbqp.Status.Feasible
+    assert result.cost == 1.75
+    assert result.assignment == [1, 1]
+
+
+@pytest.mark.parametrize("options", [{"seed": 1}, {"node_limit": 100}])
+@pytest.mark.parametrize("config", ["brute_force", "rn_llvm", "dfs_bab_wdeg_edac_ls"])
+def test_only_fusion_takes_a_seed_and_a_node_limit(config: pbqp.Config, options: Any):
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), config=config, **options)
+
+
 @pytest.mark.parametrize("raising", ["solution", "bound"])
 def test_exception_in_a_callback_stops_the_solve_and_propagates(raising: str):
     class CallbackError(Exception):
@@ -178,7 +234,7 @@ def test_exact_solve_refuses_invalid_inputs(assumptions: list[pbqp.Assumption], 
         pbqp.solve(float_builder().build(), config="dfs_bab", assumptions=assumptions, warm_start=warm_start)
 
 
-@pytest.mark.parametrize("config", ["brute_force", "rn_llvm"])
+@pytest.mark.parametrize("config", ["brute_force", "rn_llvm", "fusion"])
 def test_only_the_exact_solver_takes_incremental_arguments(config: Any):
     with pytest.raises(ValueError):
         pbqp.solve(float_builder().build(), config=config, warm_start=[0, 0])
@@ -344,7 +400,7 @@ def test_reaching_the_time_limit_is_a_result():
     assert result.assignment is None
 
 
-@pytest.mark.parametrize("config", ["brute_force", "rn_llvm", *EXACT_CONFIGS])
+@pytest.mark.parametrize("config", ["brute_force", "rn_llvm", "fusion", *EXACT_CONFIGS])
 def test_negative_time_limit_is_refused(config: Any):
     with pytest.raises(ValueError):
         pbqp.solve(float_builder().build(), config=config, time_limit=-1.0)

@@ -22,6 +22,8 @@ namespace capi {
       Config_DfsBab = 4,
       Config_DfsBabWdegEdac = 5,
       Config_DfsBabWdegEdacAlt = 6,
+      Config_DfsBabWdegEdacLs = 7,
+      Config_Fusion = 8,
     };
 
     typedef struct Config_option {union { Config ok; }; bool is_ok; } Config_option;
@@ -43,8 +45,10 @@ namespace campion::pbqp {
  * `Unknown` if the decisions reach an infinite cost, and the statistics
  * count those decisions as nodes.
  *
- * `DfsBab`, `DfsBabWdegEdac` and `DfsBabWdegEdacAlt` run without
- * assumptions, warm start or callbacks; use `solve_exact` for those.
+ * `DfsBab`, `DfsBabWdegEdac`, `DfsBabWdegEdacAlt` and `DfsBabWdegEdacLs`
+ * run without assumptions, warm start or callbacks; use `solve_exact` for
+ * those. `Fusion` runs with seed 0 and no node limit; use `solve_fusion`
+ * to choose them.
  *
  * Every solver is a preview algorithm whose API may change.
  */
@@ -85,6 +89,17 @@ public:
          * order, `pbqp.dfs_bab_wdeg_edac_alt`.
          */
         DfsBabWdegEdacAlt = 6,
+        /**
+         * `DfsBabWdegEdac` whose RN seed is first improved by 10,000 moves
+         * of descent, `pbqp.dfs_bab_wdeg_edac_ls`.
+         */
+        DfsBabWdegEdacLs = 7,
+        /**
+         * Fusion moves over a pool of solutions, `pbqp.fusion`. It proves
+         * nothing: its result is `Feasible` without a lower bound, or
+         * `Unknown`.
+         */
+        Fusion = 8,
     };
 
     Config(): value(Value::BruteForce) {}

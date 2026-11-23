@@ -118,14 +118,14 @@ source = "Unified decomposition-guided variable neighbourhood search (UDGVNS): O
 id = "pbqp.fusion"
 family = "pbqp"
 module = "campion_pbqp::fusion"
-maturity = "experimental"
+maturity = "preview"
 source = "Fusion moves: Lempitsky, Rother, Roth and Blake, Fusion moves for Markov random field optimization, 2010; done as large neighbourhood search without QPBO, restricting each node to the options of two pool solutions by assumptions and repairing by pbqp.dfs_bab_wdeg_edac under a node cap, over a pool fed by pbqp.rn_llvm, pbqp.ls_descent, pbqp.ls_tabu, pbqp.rn_beam and random-start local search, written for Campion"
 
 [[algorithm]]
 id = "pbqp.dfs_bab_wdeg_edac_ls"
 family = "pbqp"
 module = "campion_pbqp::exact"
-maturity = "experimental"
+maturity = "preview"
 source = "Initial upper bound by local search before branch and bound, as toulbar2 runs INCOP's IDWalk with -i (toulbar2 user documentation): pbqp.dfs_bab_wdeg_edac with its pbqp.rn_llvm seed improved by pbqp.ls_descent within 10,000 moves, whose solutions reach the shared incumbent before the root, written for Campion"
 
 [[algorithm]]

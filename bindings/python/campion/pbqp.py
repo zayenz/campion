@@ -14,9 +14,9 @@ An infinite cost forbids a choice. In an `int64` array it is `INF`, and in a
 large number.
 
 `solve` runs exact branch and bound, `"dfs_bab_wdeg_edac"`, unless another
-config is named. The brute-force solver, the RN heuristic configurations and
-the exact solver configurations are preview algorithms, so their API may still
-change.
+config is named. The brute-force solver, the RN heuristic configurations,
+fusion and the exact solver configurations are preview algorithms, so their
+API may still change.
 
 For an `int64` graph, an exact config can also write a VeriPB proof of the
 result's bounds, with `solve(graph, proof=ProofFiles(opb, proof))`.
@@ -55,7 +55,15 @@ CostRangeError = _native.CostRangeError
 TooManyAssignmentsError = _native.TooManyAssignmentsError
 
 Config: TypeAlias = Literal[
-    "brute_force", "rn_llvm", "rn_early_llvm", "rn_early_ratio", "dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt"
+    "brute_force",
+    "rn_llvm",
+    "rn_early_llvm",
+    "rn_early_ratio",
+    "fusion",
+    "dfs_bab",
+    "dfs_bab_wdeg_edac",
+    "dfs_bab_wdeg_edac_alt",
+    "dfs_bab_wdeg_edac_ls",
 ]
 Assumption: TypeAlias = Assign | Remove
 CostArray: TypeAlias = npt.NDArray[np.int64] | npt.NDArray[np.float64]
@@ -64,6 +72,8 @@ Graph: TypeAlias = Int64Graph | Float64Graph
 Result: TypeAlias = Int64Result | Float64Result
 
 _NativeBuilder: TypeAlias = _native.Int64GraphBuilder | _native.Float64GraphBuilder
+
+_EXACT_CONFIGS = ("dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls")
 
 __all__ = [
     "INF",
@@ -182,6 +192,9 @@ def solve(
     *,
     config: Config = "dfs_bab_wdeg_edac",
     time_limit: float | None = None,
+    node_limit: int | None = None,
+    seed: int | None = None,
+    local_search_moves: int | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[int, list[int]], object] | None = None,
@@ -194,6 +207,9 @@ def solve(
     *,
     config: Config = "dfs_bab_wdeg_edac",
     time_limit: float | None = None,
+    node_limit: int | None = None,
+    seed: int | None = None,
+    local_search_moves: int | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[float, list[int]], object] | None = None,
@@ -205,6 +221,9 @@ def solve(
     *,
     config: Config = "dfs_bab_wdeg_edac",
     time_limit: float | None = None,
+    node_limit: int | None = None,
+    seed: int | None = None,
+    local_search_moves: int | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[Any, list[int]], object] | None = None,
@@ -217,10 +236,14 @@ def solve(
     bound with dom/wdeg ordering and EDAC, `pbqp.dfs_bab_wdeg_edac`.
     `"dfs_bab_wdeg_edac_alt"` also propagates the root in the reverse DAC
     order, `pbqp.dfs_bab_wdeg_edac_alt`, and `"dfs_bab"` runs the same search
-    with LLVM's ordering and AC*, `pbqp.dfs_bab`. A `time_limit` that
-    interrupts any of these searches gives a `Feasible` or `Unknown` result,
-    with the best lower bound it proved; a search that finished keeps its
-    proof. Only these three configs take the incremental arguments:
+    with LLVM's ordering and AC*, `pbqp.dfs_bab`. `"dfs_bab_wdeg_edac_ls"`,
+    `pbqp.dfs_bab_wdeg_edac_ls`, improves the default's RN seed by 10,000
+    moves of descent before the search, and only it takes
+    `local_search_moves`, a positive number of moves to use instead. A
+    `time_limit` that interrupts any of these searches gives a `Feasible` or
+    `Unknown` result, with the best lower bound it proved; a search that
+    finished keeps its proof. Only these four configs take the incremental
+    arguments:
 
     - `assumptions`: `Assign` and `Remove` constraints that hold for the
       whole solve. The result is the best assignment that satisfies them.
@@ -255,6 +278,14 @@ def solve(
     infinite cost. `statistics.nodes` counts those decisions. The heuristic
     takes no limits, so `time_limit` has no effect on it.
 
+    `"fusion"`, `pbqp.fusion`, fuses pairs of solutions from a pool that RN,
+    local search and beam RN fill. It proves nothing: the result is
+    `Status.Feasible` without a lower bound, or `Status.Unknown`. `seed`, 0 by
+    default, seeds its random draws. It stops by itself, at `time_limit` or
+    after `node_limit` search nodes. Only fusion takes `seed` and
+    `node_limit`, and the same graph, seed and node limit give the same
+    result on every run.
+
     A result's `bound` is the proven bound on the optimum in its `direction`,
     which is always `Direction.Minimise`, so the bound is a lower bound. An
     `Optimal` result has a bound equal to its cost, and an `Infeasible` one
@@ -264,17 +295,27 @@ def solve(
 
     Brute force raises `TooManyAssignmentsError` without searching if the
     graph has more than 2^30 assignments. Every config raises `ValueError`
-    for an unknown `config` or a negative, NaN or infinite `time_limit`.
+    for an unknown `config` or a negative, NaN or infinite `time_limit`, and
+    for a `seed`, `node_limit` or `local_search_moves` given to a config that
+    does not take it.
     The exact configs raise `ValueError` for an assumption outside the graph
     or an invalid warm start, and for a proof with a `float64` graph, with
     callbacks or with the same file for both. The other configs raise it if
     they get an incremental argument or a proof. Writing a proof raises `OSError` if a file cannot be written.
     """
-    if config in ("dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt"):
+    if config != "fusion" and (seed is not None or node_limit is not None):
+        raise ValueError(f"config {config!r} takes no seed or node limit")
+    if config != "dfs_bab_wdeg_edac_ls" and local_search_moves is not None:
+        raise ValueError(f"config {config!r} takes no local-search moves")
+    if config in _EXACT_CONFIGS:
         files = None if proof is None else (proof.opb, proof.proof)
-        return graph.solve_exact(config, time_limit, assumptions, warm_start, on_solution, on_bound, files)
+        return graph.solve_exact(
+            config, time_limit, assumptions, warm_start, on_solution, on_bound, files, local_search_moves
+        )
     if assumptions or warm_start is not None or on_solution is not None or on_bound is not None or proof is not None:
         raise ValueError(f"config {config!r} takes no assumptions, warm start, callbacks or proof")
+    if config == "fusion":
+        return graph.solve_fusion(0 if seed is None else seed, time_limit, node_limit)
     if config == "brute_force":
         return graph.solve_brute_force(time_limit)
     return graph.solve_heuristic(config, time_limit)

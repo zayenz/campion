@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-078"
 key = "primal-promote"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,9 +26,17 @@ Promotion follows D14 (Maturity) and pbqp-021 and pbqp-029 for registration and 
 
 ## Done when
 
-- [ ] `algorithms.toml` registers the chosen ids at preview, the registry test covers them, and documentation pages state their measured results and commit.
-- [ ] Python and C++ can select them with their full inputs, and binding tests cover the selection.
+- [x] `algorithms.toml` registers the chosen ids at preview, the registry test covers them, and documentation pages state their measured results and commit.
+- [x] Python and C++ can select them with their full inputs, and binding tests cover the selection.
 
 ## Validation
 
 - Run `just ffi-generate`, then `just check`, and confirm the regenerated headers are committed.
+
+## Result
+
+Promoted pbqp.fusion and pbqp.dfs_bab_wdeg_edac_ls to preview with docs pages giving the pbqp-077 figures and load caveat; Python solve(config=fusion|dfs_bab_wdeg_edac_ls) with seed, node_limit and local_search_moves, C++ Config/ExactConfig variants, LocalSearchSeed overloads and solve_fusion, and CLI --algorithm fusion --seed; headers regenerated.
+
+Validation:
+
+- just ffi-generate; just check exit 0; independent verifier PASS (708 Python binding tests, C++ smoke with sanitizers, ffi diff, campion-cli solve and registry tests, clippy); git diff --check; zdev check pbqp ok
