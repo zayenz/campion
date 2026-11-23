@@ -6,6 +6,7 @@
 mod proof_check;
 
 use std::fs;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -99,7 +100,7 @@ fn ancestor_floor_proof(base: Decision) -> (String, String, (Option<i128>, Optio
     let encoding = Encoding::new(&instance, &[]);
     let mut opb = Vec::new();
     encoding.write(&mut opb).unwrap();
-    let log = ProofLog::start(&encoding, Vec::new(), Strategy::Hbfs, false).unwrap();
+    let log = ProofLog::start(&encoding, Vec::new(), Strategy::Hbfs, false, NonZeroU32::MIN).unwrap();
 
     let solution = [1, 0, 1, 0];
     search(

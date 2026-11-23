@@ -7,7 +7,8 @@
 //! seeded generated instances, with and without assumptions, under both
 //! branching modes and both strategies, with RII and under node limits, for
 //! RII over the edges it created, with RM, with dead-end elimination,
-//! beside an RI leaf among others, for an instance that search proves
+//! beside an RI leaf among others, with VAC on scaled costs, finished and
+//! stopped, for an instance that search proves
 //! infeasible, for an HBFS solve that discards open nodes, finished and
 //! stopped, for solves that restart, for solves under a discrepancy limit,
 //! and for clause pairs that a proof introduces before its
@@ -15,7 +16,8 @@
 //! `proof::solve_lns` writes, finished or stopped, and such a proof must
 //! prove the offset as the lower bound and the reported cost, or none, as the
 //! upper. A finished exact solve's proof must prove
-//! its result, a stopped HBFS solve's proof the lower bound it reports, and a
+//! its result, a stopped HBFS solve's proof the lower bound it reports, a
+//! stopped VAC solve's proof its root certificate's bound, and a
 //! proof with a mutated removal step must fail. At the ends of the i64 cost range,
 //! VeriPB must accept proofs whose `pol` sums leave i64 and reject one whose
 //! factor is one unit short.
@@ -25,14 +27,14 @@
 
 use std::fs::{self, File};
 use std::io::BufWriter;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 mod mutation;
 
 use campion_core::{Limits, Outcome, SolutionChecker};
-use campion_pbqp::exact::{Branching, Config, Decision, Dee, Inputs, Solved, Strategy};
+use campion_pbqp::exact::{Branching, Config, Decision, Dee, Inputs, Solved, Strategy, Vac};
 use campion_pbqp::generators::{Regalloc, Uniform, regalloc, uniform};
 use campion_pbqp::proof::{Variable, solve_exact, solve_lns, write_opb};
 use campion_pbqp::runner::BruteForce;
@@ -238,7 +240,9 @@ struct Verified {
 /// Solves `instance` with proof logging into `directory`, asserts that
 /// VeriPB accepts the proof and, if the solve finished, that the proof
 /// proves its result, or, if an HBFS solve stopped, the lower bound it
-/// reports. Returns the solve's result.
+/// reports, or, if a VAC solve stopped after its root, its root
+/// certificate's bound, which the division by K gives. Returns the solve's
+/// result.
 fn assert_proof_accepted(
     veripb: &Path,
     directory: &Path,
@@ -262,6 +266,11 @@ fn assert_proof_accepted(
             if config.strategy == Strategy::Hbfs {
                 let reported = solved.report.outcome.bound().unwrap_or(instance.offset());
                 assert_eq!(verified.lower, reported.to_string(), "{name}");
+            } else if config.vac.is_some()
+                && let Some(certificate) = &solved.certificate
+            {
+                let root_bound = certificate.bound() + instance.offset();
+                assert_eq!(verified.lower, root_bound.to_string(), "{name}");
             }
             None
         }
@@ -613,6 +622,84 @@ fn veripb_accepts_the_proofs_of_dead_end_elimination() {
         subproofs += proof.matches(": subproof").count();
     }
     assert!(subproofs > 0, "no dominance step moved the objective");
+}
+
+/// Three disjoint frustrated triangles, each costing at least 1 while the
+/// local polytope bounds it by ½, so VAC raises the root's bound above
+/// EDAC's 0.
+fn frustrated_triangles() -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let differ = builder.add_matrix(2, 2, vec![0, 1, 1, 0]).unwrap();
+    let agree = builder.add_matrix(2, 2, vec![1, 0, 0, 1]).unwrap();
+    for _ in 0..3 {
+        let a = builder.add_node(vec![1, 0]).unwrap();
+        let b = builder.add_node(vec![0, 0]).unwrap();
+        let c = builder.add_node(vec![0, 0]).unwrap();
+        builder.add_edge(a, b, differ).unwrap();
+        builder.add_edge(b, c, differ).unwrap();
+        builder.add_edge(a, c, agree).unwrap();
+    }
+    builder.build().unwrap()
+}
+
+#[test]
+#[ignore = "tier 2: needs VeriPB; run `just veripb`"]
+fn veripb_accepts_the_proofs_of_vac() {
+    let veripb = veripb();
+    let directory = directory("veripb-vac");
+    let unseeded = |config: Config| Config { seed: None, ..config };
+    let configs = [
+        Config::DFS_BAB_WDEG_VAC_ROOT,
+        Config::DFS_BAB_WDEG_VAC,
+        Config {
+            vac: Some(Vac {
+                scale: NonZeroU32::new(3).unwrap(),
+                depth: u32::MAX,
+            }),
+            ..unseeded(Config::DFS_BAB_WDEG_VAC)
+        },
+        Config {
+            dee: Dee::Restricted,
+            ..unseeded(Config::DFS_BAB_WDEG_VAC)
+        },
+        Config {
+            strategy: Strategy::LubyDfs { unit: NonZeroU64::MIN },
+            ..unseeded(Config::DFS_BAB_WDEG_VAC)
+        },
+    ];
+    let stopped = |nodes| Inputs {
+        limits: Limits {
+            nodes: Some(nodes),
+            ..Limits::default()
+        },
+        ..Inputs::default()
+    };
+    let triangles = frustrated_triangles();
+    for (index, config) in configs.into_iter().enumerate() {
+        let name = format!("triangles-{index}");
+        assert_proof_accepted(&veripb, &directory, &name, &triangles, config, &Inputs::default());
+        let name = format!("triangles-{index}-stopped");
+        let solved = assert_proof_accepted(&veripb, &directory, &name, &triangles, config, &stopped(1));
+        assert!(
+            solved.certificate.is_some_and(|certificate| certificate.bound() > 0),
+            "{name}: VAC did not raise the root's bound"
+        );
+    }
+    let parameters = Uniform {
+        nodes: 10,
+        max_options: 4,
+        edge_percent: 50,
+        forbidden_percent: 5,
+        max_magnitude: 9,
+    };
+    for seed in 0..100_u64 {
+        let instance = uniform(&parameters, seed, |draw| draw).unwrap();
+        let config = configs[seed as usize % configs.len()];
+        // Every third solve stops after three nodes.
+        let inputs = if seed % 3 == 0 { stopped(3) } else { Inputs::default() };
+        let name = format!("vac-{seed}");
+        assert_proof_accepted(&veripb, &directory, &name, &instance, config, &inputs);
+    }
 }
 
 #[test]

@@ -228,6 +228,70 @@ as EDAC.
   solves. Proof mode still refuses DEE with Luby restarts, under HBFS, and
   with RII or RM.
 
+## Measured VAC proof overhead (pbqp-083)
+
+*(Measured under load, pbqp-083)*: one `just proof-check` run over
+`benchmarks/pbqp-proof.toml` in a detached snapshot worktree of the pbqp-083
+working tree (stash commit 37a3054 on a03a17b). The run used the M1 Max,
+rustc 1.98.1, VeriPB 3.0.2 and a 600 s VeriPB timeout. The one-minute load
+was 84 at the start and 98 at the end, so every time below was measured
+under load. The run accepted 129 of the 130 proofs, ten solvers on 13
+instances, rejected none and had no errors. The one timeout is
+`dfs-bab-rii` on CELAR6-SUB0, a stopped solve with a 1.3 GB proof that
+pbqp-080's run did not include. "VAC root" is `pbqp.dfs_bab_wdeg_vac_root`,
+"VAC D=2" is `pbqp.dfs_bab_wdeg_vac`, both at K = 1000, and "EDAC" is
+`pbqp.dfs_bab_wdeg_edac` from the same run. Every VAC row is optimal, and
+node counts with and without proofs match. "Root" is the lower bound that
+the solver reports after the root, from `campion-bench` runs of the same
+binary with `node_limit = 1`.
+
+| Instance | Solver | Nodes | Solve s | Logged s | Proof MB | VeriPB s | Root |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| example.wcsp | EDAC | 915 | 0.12 | 0.30 | 3.4 | 0.26 | 15 |
+| example.wcsp | VAC root | 110 | 0.07 | 0.20 | 0.5 | 0.14 | 24 |
+| example.wcsp | VAC D=2 | 71 | 0.08 | 0.19 | 0.3 | 0.10 | 24 |
+| CELAR6-SUB0.wcsp | EDAC | 116 | 0.25 | 0.36 | 2.1 | 131.20 | 0 |
+| CELAR6-SUB0.wcsp | VAC root | 116 | 0.30 | 0.46 | 2.4 | 68.63 | 0 |
+| CELAR6-SUB0.wcsp | VAC D=2 | 101 | 0.42 | 0.57 | 1.9 | 83.67 | 0 |
+
+On the other eleven instances, both VAC solvers take the same nodes as
+EDAC and write a proof of the same size to within 0.1 MB.
+
+- **Logging.** On example.wcsp, VAC's higher root bound (24 against 15)
+  cuts the search to 110 or 71 nodes, and the logged solve is faster than
+  EDAC's: 0.20 and 0.19 s against 0.30 s. On CELAR6-SUB0, logging takes
+  VAC root from 0.30 to 0.46 s (1.5×) and VAC D=2 from 0.42 to 0.57 s
+  (1.4×), against 1.4× for EDAC.
+- **Proof size.** The steps in the search need no division, so VAC adds
+  only K·D₀ and the root's division step to what EDAC writes. On
+  CELAR6-SUB0, VAC root has the same 116 nodes as EDAC and writes two
+  more constraints, 22701 against 22699, but 2.4 MB against 2.1 MB: K adds
+  three digits to every residual coefficient. There the division step is a
+  bare `pol D 1000 d`, since every residual is a multiple of K. On
+  example.wcsp, the nodes that VAC saves outweigh the wider coefficients.
+- **Checking.** VeriPB takes 69 s for VAC root and 84 s for VAC D=2 on
+  CELAR6-SUB0, against 131 s for EDAC in the same run and 58 s for EDAC in
+  pbqp-080's run. Under load, the spread between runs is larger than any
+  cost of the K-scaled coefficients, so this run shows no slowdown from
+  K = 1000, whose coefficients still fit VeriPB's i64 or i128 storage.
+- **Coverage.** Tier-1 tests check VAC proofs at the root, at depth 2 and
+  at every depth, with K = 1000 and K = 3, with DEE and with Luby
+  restarts, on brute-forceable generated instances, and stopped solves
+  prove the root's bound. A fixed instance of three frustrated triangles
+  has a root bound that VAC raises and whose division needs the axioms.
+  The tier-2 VeriPB test accepts all of these configurations on that
+  fixture, finished and stopped after one node, and on 100 generated
+  solves, every third stopped. Planner scratch proofs with K = 2³² − 1 and
+  2⁶² also check, so proof mode refuses no K that the solve accepts.
+- **Refusal.** Proof mode refuses VAC with RII or RM with
+  `ProofError::VirtualArcConsistency`, on soundness grounds rather than
+  from a rejected proof. RII and RM introduce triple literals that carry
+  no residuals, so the root's division cannot round their coefficients to
+  multiples of K. With the refusal lifted, 300 generated tier-1 cases still
+  checked: EDAC moves on scaled costs are multiples of K, so the gap needs
+  RII to fold a residual that a VAC move at the root left off a multiple
+  of K, which those cases did not hit.
+
 ## Q1. Encoding PBQP in pseudo-Boolean form
 
 **(a) Local-polytope encoding.** This is the tuple encoding with which CPLEX
@@ -984,4 +1048,6 @@ The parallel merge scheme; the two absences above; the "from memory"
 citations; how often a Δ lands on a 0/∞ pair, which decides the cost of
 the per-edge variant (Q1); RII when the (j,k) edge already exists; hint
 lists for the RII steps (pbqp-055); and the speed of VeriPB's BigInt path
-for large `pol` factors (pbqp-083).
+for large `pol` factors. At K = 1000 the coefficients stay in i64 or i128
+and show no slowdown (pbqp-083), but no instance has been checked with a K
+large enough to push them into BigInt.

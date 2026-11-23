@@ -12,8 +12,13 @@
 //!   bound step and when the node opens. Its multipliers are the whole Δ, so
 //!   it holds everywhere; only which literals are false depends on the path.
 //! - **S**, the last logged solution's objective ≤ cost − 1.
-//! - **C = D + S**, which reads −Σ r·l ≥ c₀ + 1 − top over the residuals r,
-//!   objective minus D, kept while D and S stay the same.
+//! - **C = D + K·S**, which reads −Σ r·l ≥ c₀ + 1 − top over the residuals r,
+//!   K times the objective minus D, kept while D and S stay the same.
+//!
+//! K is 1 unless the search runs on an instance scaled by K for VAC. Then D₀
+//! is multiplied by K before the root's moves, every D bounds K times the
+//! objective, and residuals, c₀ and the top are in the search's scale. Only
+//! the root's bound is divided by K, by [`State::divide_by_scale`].
 //!
 //! Each D is clean: no variable that the node's decisions P leave unassigned
 //! has a negative residual. Only a removed option, a `y` of one, or a
@@ -117,13 +122,14 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::iter;
+use std::num::NonZeroU32;
 
 use campion_core::{Cost, Outcome};
 use campion_proof::{Bound, Conclusion, ConstraintId, Literal, Pol, ProofWriter};
 
 use super::encoding::{Encoding, Equality, Layout, shift};
 use super::{ProofError, Variable};
-use crate::exact::Strategy;
+use crate::exact::{self, Strategy};
 use crate::model::{Assignment, Matrix, NodeId};
 use crate::search::Decision;
 use crate::search::events::{RootOutcome, SearchEvent, SearchObserver};
@@ -161,10 +167,17 @@ pub(crate) struct ProofLog<'a, W: Write> {
 impl<'a, W: Write> ProofLog<'a, W> {
     /// Writes the proof's header and its first step, which normalises the
     /// objective, to `out`, for a search by `strategy`, with dead-end
-    /// elimination if `is_dee`.
-    pub(crate) fn start(encoding: &'a Encoding<'a>, out: W, strategy: Strategy, is_dee: bool) -> io::Result<Self> {
+    /// elimination if `is_dee`, on the instance with every cost multiplied
+    /// by `scale`.
+    pub(crate) fn start(
+        encoding: &'a Encoding<'a>,
+        out: W,
+        strategy: Strategy,
+        is_dee: bool,
+        scale: NonZeroU32,
+    ) -> io::Result<Self> {
         Ok(Self {
-            state: RefCell::new(State::start(encoding, out, strategy, is_dee)?),
+            state: RefCell::new(State::start(encoding, out, strategy, is_dee, scale)?),
         })
     }
 
@@ -241,6 +254,10 @@ struct State<'a, W: Write> {
     encoding: &'a Encoding<'a>,
     proof: ProofWriter<W>,
     offset: i128,
+    /// K, the factor that the search multiplied every cost by, 1 without
+    /// VAC. Every D bounds K times the objective, and the residuals and c₀
+    /// are in the search's scale.
+    scale: NonZeroU32,
     /// D₀, objective minus the normalised costs ≥ offset, which every other
     /// step builds on and the log never deletes.
     normalisation: ConstraintId,
@@ -284,7 +301,13 @@ struct State<'a, W: Write> {
 const PROPAGATING: &str = "kernel events and node ends come while a search node propagates";
 
 impl<'a, W: Write> State<'a, W> {
-    fn start(encoding: &'a Encoding<'a>, out: W, strategy: Strategy, is_dee: bool) -> io::Result<Self> {
+    fn start(
+        encoding: &'a Encoding<'a>,
+        out: W,
+        strategy: Strategy,
+        is_dee: bool,
+        scale: NonZeroU32,
+    ) -> io::Result<Self> {
         let instance = encoding.instance;
         let mut proof = ProofWriter::new(out, encoding.layout.constraint_count())?;
         if is_dee {
@@ -298,12 +321,22 @@ impl<'a, W: Write> State<'a, W> {
         let sets = LiteralSets::new(encoding);
         let mut introduced = Introduced::new(encoding);
         let normalisation = write_normalisation(&mut proof, encoding, &node_shifts, &sets, &mut introduced)?;
+        // The root's D starts from K·D₀, in the search's scale.
+        let root = if scale == NonZeroU32::MIN {
+            Held::shared(normalisation)
+        } else {
+            Held::owned(proof.pol(&Pol::from(normalisation).times(u128::from(scale.get())))?)
+        };
         let mut trail = Trail::default();
         let mut deaths = Deaths::new(encoding);
         for (node, option, unit) in encoding.layout.forbidden_units() {
             deaths.record(node, option, Death::Clause(unit), &mut trail);
         }
         let is_hbfs = strategy == Strategy::Hbfs;
+        debug_assert!(
+            !is_hbfs || scale == NonZeroU32::MIN,
+            "the solve refuses VAC under HBFS, whose steps add no factor"
+        );
         let mut pairs_of = vec![Vec::new(); instance.node_count()];
         for (set, pair) in encoding.pairs.iter().enumerate() {
             pairs_of[pair.first.index()].push(set);
@@ -313,6 +346,7 @@ impl<'a, W: Write> State<'a, W> {
             encoding,
             proof,
             offset: i128::from(instance.offset()),
+            scale,
             normalisation,
             sets,
             introduced,
@@ -320,13 +354,13 @@ impl<'a, W: Write> State<'a, W> {
             solution: None,
             solutions: Vec::new(),
             moves: Moves::default(),
-            residuals: Residuals::new(encoding, &node_shifts),
+            residuals: Residuals::new(encoding, &node_shifts, i128::from(scale.get())),
             deaths,
             folds: Folds::new(instance.node_count()),
             pairs_of,
             trail,
             phase: Phase::Root { constant: 0 },
-            node: Some(Scope::new(Held::shared(normalisation), is_hbfs)),
+            node: Some(Scope::new(root, is_hbfs)),
             frames: Vec::new(),
             path: Vec::new(),
             frontier: is_hbfs.then(Frontier::default),
@@ -883,9 +917,9 @@ impl<'a, W: Write> State<'a, W> {
             .solution
             .expect("only a logged solution gives the upper bound that prunes");
         debug_assert_eq!(
-            i128::from(top),
-            solution.cost - self.offset,
-            "the top is the last solution's cost, normalised"
+            Ok(top),
+            i64::try_from(solution.cost - self.offset).map(|upper_bound| exact::scale_cutoff(upper_bound, self.scale)),
+            "the top is the last solution's cost, normalised, as the cutoff of the search's scale"
         );
         solution
     }
@@ -896,7 +930,7 @@ impl<'a, W: Write> State<'a, W> {
         let terms = self.take_moves();
         let node = self.node.as_mut().expect(PROPAGATING);
         node.take_moves(&mut self.proof, terms)?;
-        node.derive_bound_step(&mut self.proof, solution)
+        node.derive_bound_step(&mut self.proof, solution, self.scale)
     }
 
     /// Returns the constraints and multipliers that take the moves since the
@@ -959,9 +993,12 @@ impl<'a, W: Write> State<'a, W> {
         };
         match outcome {
             RootOutcome::Stable => {
-                let hint = self.derive_root_bound()?;
+                let root_bound = self.derive_root_bound()?;
+                // The residuals are the root's only now: search moves them.
+                let hint = self.divide_by_scale(root_bound)?;
+                let scale = i128::from(self.scale.get());
                 self.end = RootEnd::Bound {
-                    lower: self.offset + constant,
+                    lower: self.offset + constant / scale + i128::from(constant % scale > 0),
                     hint,
                 };
                 self.phase = Phase::Search;
@@ -990,6 +1027,44 @@ impl<'a, W: Write> State<'a, W> {
         root.take_moves(&mut self.proof, terms)?;
         root.derived.is_owned = false;
         Ok(root.derived.id)
+    }
+
+    /// Derives objective ≥ offset + ⌈c₀/K⌉ from the root's D, `root_bound`,
+    /// which bounds K times the objective by K·offset + c₀, or returns
+    /// `root_bound` when K is 1.
+    ///
+    /// A literal's coefficient in D is K times its objective coefficient
+    /// less its residual r, so adding its axiom r mod K times leaves a
+    /// multiple of K, and dividing by K rounds only the degree up. The root
+    /// assigns nothing and D is clean, so no residual is negative, and every
+    /// coefficient after the division is at most the objective's.
+    fn divide_by_scale(&mut self, root_bound: ConstraintId) -> io::Result<ConstraintId> {
+        if self.scale == NonZeroU32::MIN {
+            return Ok(root_bound);
+        }
+        let scale = i128::from(self.scale.get());
+        let encoding = self.encoding;
+        let options = self
+            .residuals
+            .options()
+            .map(|(node, option, residual)| (Variable::Node { node, option }, residual));
+        let entries = self.residuals.entries().map(|(set, (row, col), residual)| {
+            let variable = self
+                .sets
+                .get(encoding, set)
+                .entry(row, col)
+                .expect("an entry with a residual has a literal");
+            (variable, residual)
+        });
+        let axioms = options.chain(entries).filter_map(|(variable, residual)| {
+            let multiplier = residual.rem_euclid(scale).unsigned_abs();
+            (multiplier > 0).then(|| Pol::axiom(Literal::positive(variable)).times(multiplier))
+        });
+        // VeriPB adds each term to the sum so far, so the dense D goes last.
+        let sum = axioms
+            .reduce(Pol::plus)
+            .map_or_else(|| Pol::from(root_bound), |axioms| axioms.plus(root_bound));
+        self.proof.pol(&sum.divided_by(u128::from(self.scale.get())))
     }
 
     fn finish(mut self, outcome: &Outcome<i64, Assignment>) -> Result<W, ProofError> {

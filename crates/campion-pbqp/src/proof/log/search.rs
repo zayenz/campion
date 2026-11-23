@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::iter;
+use std::num::NonZeroU32;
 
 use campion_proof::{ConstraintId, Literal, Pol, ProofWriter};
 
@@ -43,7 +44,7 @@ impl Held {
 pub(super) struct Scope {
     /// D at the node.
     pub(super) derived: Held,
-    /// C, D + S, valid while D and S stay the same.
+    /// C, D + K·S, valid while D and S stay the same.
     bound_step: Option<Held>,
     /// The clauses of the node's removals below the root, which hold only
     /// while the node is open.
@@ -100,17 +101,19 @@ impl Scope {
         proof.delete(stale)
     }
 
-    /// Derives C under `solution` unless the node holds it, and returns its
-    /// id.
+    /// Derives C, D + K·S, under `solution` and K = `scale` unless the node
+    /// holds it, and returns its id.
     pub(super) fn derive_bound_step(
         &mut self,
         proof: &mut ProofWriter<impl Write>,
         solution: LoggedSolution,
+        scale: NonZeroU32,
     ) -> io::Result<ConstraintId> {
         if let Some(step) = self.bound_step {
             return Ok(step.id);
         }
-        let step = proof.pol(&Pol::from(self.derived.id).plus(solution.id))?;
+        let scaled_solution = Pol::from(solution.id).times(u128::from(scale.get()));
+        let step = proof.pol(&Pol::from(self.derived.id).plus(scaled_solution))?;
         self.bound_step = Some(Held::owned(step));
         Ok(step)
     }
@@ -339,7 +342,7 @@ impl<W: Write> State<'_, W> {
             let solution = self
                 .solution
                 .expect("only a logged solution gives the bound that prunes");
-            scope.derive_bound_step(&mut self.proof, solution)?;
+            scope.derive_bound_step(&mut self.proof, solution, self.scale)?;
             Vec::new()
         } else {
             nogoods

@@ -366,7 +366,7 @@ impl<W: Write> State<'_, W> {
         } else {
             let solution = self.solution_at(top);
             let frame = self.frames.last_mut().expect("a pruned branch leaves an open node");
-            let mut hints = vec![frame.scope.derive_bound_step(&mut self.proof, solution)?];
+            let mut hints = vec![frame.scope.derive_bound_step(&mut self.proof, solution, self.scale)?];
             if let Decision::Remove { node, .. } = decision {
                 hints.extend(self.exactly_one_hints(node));
             }
@@ -395,7 +395,7 @@ impl<W: Write> State<'_, W> {
         let base = self.frames.first_mut().expect("the dive's base is open");
         let (hints, temporary) = if base.constant >= top {
             (
-                vec![base.scope.derive_bound_step(&mut self.proof, solution)?],
+                vec![base.scope.derive_bound_step(&mut self.proof, solution, self.scale)?],
                 Vec::new(),
             )
         } else {

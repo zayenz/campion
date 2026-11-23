@@ -45,8 +45,9 @@ CACHE = Path("target/bench-cache")
 PROOFS = Path("target/proofs")
 # The solvers that log proofs, by their names on the command line: each depth-first one
 # followed by its variant with RII during search, then hybrid best-first search,
-# depth-first search with Luby restarts, depth-first search with the alternating DAC root
-# and depth-first search with restricted dead-end elimination.
+# depth-first search with Luby restarts, depth-first search with the alternating DAC root,
+# depth-first search with restricted dead-end elimination, and depth-first search with VAC
+# at the root and down to depth 2.
 ALGORITHMS = [
     "dfs-bab",
     "dfs-bab-rii",
@@ -56,6 +57,8 @@ ALGORITHMS = [
     "dfs-bab-wdeg-edac-luby",
     "dfs-bab-wdeg-edac-alt",
     "dfs-bab-wdeg-edac-dee",
+    "dfs-bab-wdeg-vac-root",
+    "dfs-bab-wdeg-vac",
 ]
 # The exit codes of `campion pbqp solve` that come with a result, and with a proof
 # in proof mode: a solution, an infeasible instance, or a stop without either.

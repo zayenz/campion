@@ -599,9 +599,19 @@ limit below, for example `pbqp.dfs_bab_wdeg_edac(vac=root:16)`.
 The solve refuses VAC with `SolveError::ScaledCostRange` when a scaled cost,
 or a sum of them, leaves the range the instance builder accepts, with
 `SolveError::VacNeedsIntegerCosts` on `f64` costs, and with
-`SolveError::UnsupportedVac` under HBFS and its parallel forms. Proof mode
-refuses it with `ProofError::VirtualArcConsistency`, since the proof log has
-no step for a move of fractional costs. Restarts keep it.
+`SolveError::UnsupportedVac` under HBFS and its parallel forms. Restarts
+keep it.
+
+Proof mode covers VAC. The proof works in the scaled space: it multiplies
+the normalisation step by K, and each step that uses the incumbent adds K
+times the last solution's bound, so it prunes at the scaled cutoff, with no
+division in search. Only the root's lower bound is divided: the step adds
+each literal axiom times the literal's reparametrised cost modulo K, which
+makes every coefficient a multiple of K, and then divides by K, which proves
+⌈c₀/K⌉. VeriPB's integers have no size limit, so every K that the solve
+accepts gives a proof it can check. Proof mode refuses VAC together with RII
+or RM with `ProofError::VirtualArcConsistency`, since the division does not
+cover RII's triple literals.
 
 Measured on 23 November 2026 at the uncommitted change on e92656a, on the M1
 Max with the one-minute load between 31 and 154, so the times are pending a

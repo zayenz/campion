@@ -1,9 +1,9 @@
 //! Tier 1: the proofs of `proof::solve_exact`, replayed by a minimal checker
 //! on small generated instances that brute force can solve, with assumptions,
 //! negative costs and forbidden entries, under both branching modes, with
-//! RII, also over the edges it created, with RM, and under discrepancy
-//! limits. The checker must reject a proof whose removal step or triple
-//! definition is mutated.
+//! RII, also over the edges it created, with RM, with VAC on scaled costs,
+//! and under discrepancy limits. The checker must reject a proof whose
+//! removal step or triple definition is mutated.
 
 mod mutation;
 mod proof_check;
@@ -17,7 +17,7 @@ use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 use std::iter;
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
 const FORBIDDEN: i64 = i64::MAX;
 
@@ -127,6 +127,23 @@ const DEE_CONFIGS: [Config; 6] = [
     d_way(unseeded(Config::DFS_BAB_WDEG_EDAC_DEE)),
     dee(unseeded(Config::DFS_BAB)),
     dee(unseeded(Config::DFS_BAB_WDEG_FDAC)),
+];
+
+/// Configurations with VAC: the named ones, and, without the seed, a small
+/// scale at every depth so that the division by K rounds, with DEE, and
+/// with restarts.
+const VAC_CONFIGS: [Config; 5] = [
+    Config::DFS_BAB_WDEG_VAC_ROOT,
+    Config::DFS_BAB_WDEG_VAC,
+    Config {
+        vac: Some(exact::Vac {
+            scale: NonZeroU32::new(3).unwrap(),
+            depth: u32::MAX,
+        }),
+        ..unseeded(Config::DFS_BAB_WDEG_VAC)
+    },
+    dee(unseeded(Config::DFS_BAB_WDEG_VAC)),
+    luby(unseeded(Config::DFS_BAB_WDEG_VAC)),
 ];
 
 /// Solves with proof logging and returns the result, the model and the proof.
@@ -408,6 +425,13 @@ proptest! {
     }
 
     #[test]
+    fn every_vac_proof_checks_and_bounds_the_optimum(
+        (instance, assumptions) in prop_oneof![instances(), dee_instances()],
+    ) {
+        check_finished(&instance, &assumptions, &VAC_CONFIGS)?;
+    }
+
+    #[test]
     fn every_hbfs_proof_checks_and_bounds_the_optimum(
         (instance, assumptions) in prop_oneof![dee_instances(), rii_instances()],
     ) {
@@ -461,7 +485,7 @@ proptest! {
             limits: Limits { nodes: Some(nodes), ..Limits::default() },
             ..Inputs::default()
         };
-        check_proves_no_more(&instance, &inputs, DEPTH_FIRST.iter().chain(&LUBY_CONFIGS))?;
+        check_proves_no_more(&instance, &inputs, DEPTH_FIRST.iter().chain(&LUBY_CONFIGS).chain(&VAC_CONFIGS))?;
     }
 
     #[test]
@@ -1002,9 +1026,71 @@ fn dead_end_elimination_with_restarts_hbfs_rii_or_rm_is_refused_before_writing()
     }
 }
 
+/// Three disjoint frustrated triangles: in each, the first node prefers its
+/// second option, two pairs cost 1 when their options differ and the third
+/// costs 1 when they agree. Each costs at least 1, so the optimum is 3,
+/// while EDAC finds nothing to project and the local polytope bounds each
+/// triangle by ½.
+fn frustrated_triangles() -> Instance<i64> {
+    let mut builder = Instance::builder();
+    let differ = builder.add_matrix(2, 2, vec![0, 1, 1, 0]).unwrap();
+    let agree = builder.add_matrix(2, 2, vec![1, 0, 0, 1]).unwrap();
+    for _ in 0..3 {
+        let a = builder.add_node(vec![1, 0]).unwrap();
+        let b = builder.add_node(vec![0, 0]).unwrap();
+        let c = builder.add_node(vec![0, 0]).unwrap();
+        builder.add_edge(a, b, differ).unwrap();
+        builder.add_edge(b, c, differ).unwrap();
+        builder.add_edge(a, c, agree).unwrap();
+    }
+    builder.build().unwrap()
+}
+
 #[test]
-fn vac_is_refused_before_writing() {
-    for config in [Config::DFS_BAB_WDEG_VAC_ROOT, Config::DFS_BAB_WDEG_VAC] {
+fn a_root_bound_that_vac_raises_is_divided_by_the_scale() {
+    let instance = frustrated_triangles();
+    assert_eq!(optimum(&instance, &[]), Some(3));
+    let inputs = Inputs {
+        limits: Limits {
+            nodes: Some(1),
+            ..Limits::default()
+        },
+        ..Inputs::default()
+    };
+    let lower_bound = |config| {
+        let (solved, opb, proof) = solve_logged(&instance, config, &inputs);
+        let (lower, _) = proof_check::check(&opb, &proof).unwrap_or_else(|error| panic!("{error}\n{proof}"));
+        (
+            solved,
+            proof,
+            lower.expect("a stopped solve proves a finite lower bound"),
+        )
+    };
+
+    let (solved, proof, vac) = lower_bound(Config::DFS_BAB_WDEG_VAC_ROOT);
+    let (_, _, edac) = lower_bound(Config::DFS_BAB_WDEG_EDAC);
+
+    assert!(
+        matches!(solved.report.outcome, Outcome::Feasible { .. }),
+        "{:?}",
+        solved.report.outcome
+    );
+    assert!(proof.lines().any(|line| line.ends_with(" 1000 d ;")), "{proof}");
+    let certificate = solved.certificate.expect("a stable root has a certificate");
+    assert_eq!(vac, i128::from(certificate.bound() + instance.offset()));
+    assert!(vac > edac, "VAC's {vac} is not above EDAC's {edac}");
+}
+
+#[test]
+fn vac_with_rii_or_rm_is_refused_before_writing() {
+    let refused = [
+        Config {
+            rii: true,
+            ..Config::DFS_BAB_WDEG_VAC
+        },
+        with_rm(Config::DFS_BAB_WDEG_VAC_ROOT),
+    ];
+    for config in refused {
         let (mut opb, mut proof) = (Vec::new(), Vec::new());
 
         let result = solve_exact(&two_nodes(), config, &Inputs::default(), &mut opb, &mut proof);
@@ -1012,6 +1098,28 @@ fn vac_is_refused_before_writing() {
         assert!(matches!(result, Err(ProofError::VirtualArcConsistency)), "{result:?}");
         assert!(opb.is_empty() && proof.is_empty());
     }
+}
+
+#[test]
+fn vac_whose_scaled_costs_overflow_is_refused_before_writing() {
+    let mut builder = Instance::builder();
+    builder.add_node(vec![0, i64::MAX / 2]).unwrap();
+    let instance = builder.build().unwrap();
+    let (mut opb, mut proof) = (Vec::new(), Vec::new());
+
+    let result = solve_exact(
+        &instance,
+        Config::DFS_BAB_WDEG_VAC,
+        &Inputs::default(),
+        &mut opb,
+        &mut proof,
+    );
+
+    assert!(
+        matches!(result, Err(ProofError::Solve(SolveError::ScaledCostRange { .. }))),
+        "{result:?}"
+    );
+    assert!(opb.is_empty() && proof.is_empty());
 }
 
 #[test]

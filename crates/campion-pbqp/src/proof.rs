@@ -145,6 +145,20 @@
 //! a RUP derives the clause without `red`. The clauses stay in the core for
 //! the whole proof.
 //!
+//! Proofs also cover virtual arc consistency ([`Config::vac`]) without RII
+//! or RM. The search then runs on the instance with every cost multiplied
+//! by K, and the proof follows it in that scale. The root's first step
+//! after the normalisation multiplies it by K, so every D bounds K times
+//! the objective, and each step that uses the bound adds K times the last
+//! solution's objective ≤ cost − 1, so that it prunes at the scaled cutoff
+//! that the search uses. Solutions stay in the caller's scale. Only the
+//! root's bound needs a division: a step adds to the root's D each literal
+//! axiom times the literal's reparametrised cost modulo K, which leaves
+//! every coefficient a multiple of K, and divides by K, which rounds the
+//! scaled c₀ up to the bound that the solve reports. VeriPB's integers have
+//! no size limit, so it checks the proof for every K that the solve
+//! accepts.
+//!
 //! Proofs also cover hybrid best-first search
 //! ([`Strategy::Hbfs`](exact::Strategy::Hbfs)). A node that a suspended dive
 //! leaves open keeps its clauses, and its ¬P follows once every branch below
@@ -225,7 +239,7 @@ mod log;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::ControlFlow;
 
 use campion_core::{Limits, SolutionChecker};
@@ -490,9 +504,9 @@ pub enum ProofError {
     /// cover: with restarts, under HBFS, or with RII or RM. Nothing was
     /// written.
     DeadEndElimination,
-    /// The configuration enforces VAC at the root or down to a depth
-    /// ([`Config::vac`]), whose moves no proof logs yet. Nothing was
-    /// written.
+    /// The configuration enforces VAC ([`Config::vac`]) together with RII
+    /// or RM, whose triple literals the division of the root's bound by the
+    /// scale does not cover. Nothing was written.
     VirtualArcConsistency,
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
@@ -510,7 +524,9 @@ impl Display for ProofError {
                 formatter,
                 "proofs cover dead-end elimination only in depth-first search without restarts, RII or RM"
             ),
-            Self::VirtualArcConsistency => write!(formatter, "proofs do not cover virtual arc consistency"),
+            Self::VirtualArcConsistency => {
+                write!(formatter, "proofs cover virtual arc consistency only without RII or RM")
+            }
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -551,8 +567,9 @@ impl From<io::Error> for ProofError {
 /// [`ProofError::ParallelSearch`] for a configuration that searches in
 /// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
 /// elimination but restarts, HBFS, RII or RM, [`ProofError::VirtualArcConsistency`] for one with
-/// root VAC, and [`ProofError::Solve`] for inputs that [`exact::solve`]
-/// refuses, all before writing anything, in that order. Returns [`ProofError::Io`] if
+/// VAC and RII or RM, and [`ProofError::Solve`] for inputs that [`exact::solve`]
+/// refuses, VAC that it cannot scale included, all before writing anything,
+/// in that order. Returns [`ProofError::Io`] if
 /// writing fails.
 /// After an error, discard what the writers hold.
 pub fn solve_exact<C: ProofCost>(
@@ -605,13 +622,17 @@ fn solve_with_proof(
     if is_dee && (config.strategy != exact::Strategy::Dfs || config.rii || config.rm) {
         return Err(ProofError::DeadEndElimination);
     }
-    if config.vac.is_some() {
+    if config.vac.is_some() && (config.rii || config.rm) {
         return Err(ProofError::VirtualArcConsistency);
     }
     exact::validate(instance, inputs, [config.strategy]).map_err(ProofError::Solve)?;
+    // The solve scales the instance again; this refuses what it would refuse
+    // before anything is written.
+    exact::scaled_instance(instance, config).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);
     encoding.write(opb)?;
-    let log = ProofLog::start(&encoding, proof, config.strategy, is_dee)?;
+    let scale = config.vac.map_or(NonZeroU32::MIN, |vac| vac.scale);
+    let log = ProofLog::start(&encoding, proof, config.strategy, is_dee, scale)?;
     // The incumbent takes a warm start without a solution event.
     if let Some(warm_start) = &inputs.warm_start {
         let cost = instance
@@ -665,7 +686,7 @@ fn solve_lns_with_proof(
 ) -> Result<lns::Solved<i64>, ProofError> {
     let encoding = Encoding::new(instance, &[]);
     encoding.write(opb)?;
-    let log = ProofLog::start(&encoding, proof, exact::Strategy::Dfs, false)?;
+    let log = ProofLog::start(&encoding, proof, exact::Strategy::Dfs, false, NonZeroU32::MIN)?;
     let solved = lns::solve_observed(instance, config, limits, &mut LoggedSolutions(&log));
     log.finish(&solved.report.outcome)?;
     Ok(solved)

@@ -194,8 +194,9 @@ pub(super) struct Residuals {
 }
 
 impl Residuals {
-    /// Returns the residuals of D₀: the normalised costs.
-    pub(super) fn new(encoding: &Encoding<'_>, node_shifts: &[i128]) -> Self {
+    /// Returns the residuals of K·D₀, for K = `scale`: the normalised costs
+    /// times K.
+    pub(super) fn new(encoding: &Encoding<'_>, node_shifts: &[i128], scale: i128) -> Self {
         let instance = encoding.instance;
         let options = instance
             .nodes()
@@ -204,12 +205,12 @@ impl Residuals {
             .map(|(node, &shift)| {
                 let costs = instance.vector(node.original_costs());
                 let finite = |cost: i64| if cost.is_infinite() { 0 } else { i128::from(cost) };
-                costs.iter().map(|&cost| finite(cost) - shift).collect()
+                costs.iter().map(|&cost| (finite(cost) - shift) * scale).collect()
             })
             .collect();
         Self {
             sets: (0..encoding.pairs.len())
-                .map(|index| SetResiduals::of_pair(encoding, index))
+                .map(|index| SetResiduals::of_pair(encoding, index, scale))
                 .collect(),
             options,
             projected: vec![0; instance.node_count()],
@@ -385,6 +386,26 @@ impl Residuals {
         candidates
     }
 
+    /// Returns every option with its residual, by node and option.
+    pub(super) fn options(&self) -> impl Iterator<Item = (NodeId, usize, i128)> + '_ {
+        self.options.iter().enumerate().flat_map(move |(node, options)| {
+            let node = NodeId::new(node);
+            (0..options.len()).map(move |option| (node, option, self.option(node, option)))
+        })
+    }
+
+    /// Returns every entry with a literal and its residual, by set, row and
+    /// column.
+    pub(super) fn entries(&self) -> impl Iterator<Item = (usize, (usize, usize), i128)> + '_ {
+        self.sets.iter().enumerate().flat_map(|(index, set)| {
+            let rows = set.deltas[0].len();
+            (0..rows).flat_map(move |row| {
+                set.line(0, row)
+                    .map(move |(col, residual)| (index, (row, col), residual))
+            })
+        })
+    }
+
     /// Returns the residual of `option` of `node`.
     pub(super) fn option(&self, node: NodeId, option: usize) -> i128 {
         self.options[node.index()][option] - self.projected[node.index()]
@@ -450,14 +471,14 @@ struct SetResiduals {
 }
 
 impl SetResiduals {
-    fn of_pair(encoding: &Encoding<'_>, index: usize) -> Self {
+    fn of_pair(encoding: &Encoding<'_>, index: usize, scale: i128) -> Self {
         let pair = &encoding.pairs[index];
         let shift = i128::from(pair.shift());
         let costs = (0..pair.rows())
             .flat_map(|row| (0..pair.cols()).map(move |col| (row, col)))
             .map(|(row, col)| {
                 let cost = pair.cost(row, col);
-                (!cost.is_infinite()).then(|| i128::from(cost) - shift)
+                (!cost.is_infinite()).then(|| (i128::from(cost) - shift) * scale)
             })
             .collect();
         Self {

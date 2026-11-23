@@ -601,8 +601,9 @@ pub enum Dee {
 ///   records K; [`Certificate::bound`] is in the instance's normalised
 ///   scale and [`Certificate::check`] reads the original instance.
 /// - **Refusals.** f64 solves refuse VAC with
-///   [`SolveError::VacNeedsIntegerCosts`], HBFS and its parallel forms
-///   with [`SolveError::UnsupportedVac`], and proof mode with
+///   [`SolveError::VacNeedsIntegerCosts`], and HBFS and its parallel forms
+///   with [`SolveError::UnsupportedVac`]. Proof mode covers VAC, but refuses
+///   it together with RII or RM with
 ///   [`ProofError::VirtualArcConsistency`](crate::proof::ProofError::VirtualArcConsistency).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Vac {
@@ -1590,6 +1591,14 @@ pub(crate) fn scaled_instance<C: ExactCost>(
         return Err(SolveError::UnsupportedVac(config.strategy));
     }
     C::scaled(instance, vac.scale).map(Some)
+}
+
+/// Returns the cutoff that a search on an instance scaled by `scale` prunes
+/// at for the normalised upper bound `upper_bound`, which proof mode checks
+/// its steps against.
+#[cfg(feature = "proof")]
+pub(crate) fn scale_cutoff(upper_bound: i64, scale: NonZeroU32) -> i64 {
+    <i64 as sealed::Sealed>::scale_cutoff(upper_bound, scale)
 }
 
 /// Returns the propagator classes of a search under `config`.
