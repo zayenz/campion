@@ -2,7 +2,7 @@
 
 Maturity: preview. The module is `campion_graph::truss`, reached through the facade as
 `campion::graph::truss`, and its id in run records is `graph.k_truss`. Python reaches it
-as `campion.graph.truss_decomposition`. It has no C++ interface yet.
+as `campion.graph.truss_decomposition`, and C++ as `campion::graph::truss_decomposition`.
 
 ## What it does
 
@@ -149,6 +149,46 @@ Rust has `None`, and `order`, of shape `(k, 2)` with a row per pair, lower node 
 as read-only `int64` arrays, and `max_truss` as an `int`. The results match Rust's
 exactly. Python has no checker, so to check a result, use the Rust one. The solve releases
 the GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::truss_decomposition` takes a `Graph` or a `Digraph` and gives the answer
+of the Rust function, on the simple graph underneath it, so a `Digraph` decomposes as its
+underlying undirected graph. This is the instance of the Rust example:
+
+```cpp
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/TrussDecomposition.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A triangle 0, 1, 2 with a pendant node 3 on node 0, a parallel edge and a loop.
+const std::array<uint32_t, 6> sources{0, 1, 2, 0, 1, 3};
+const std::array<uint32_t, 6> targets{1, 2, 0, 3, 0, 3};
+auto triangle = graph::Graph::create(4, sources, targets).ok().value();
+
+auto truss = graph::truss_decomposition(*triangle).ok().value();
+// truss->truss_numbers() holds 3, 3, 3, 2, 3 and -1, truss->order() holds the pairs
+// 0-3, 1-2, 0-2 and 0-1 as 0, 3, 1, 2, 0, 2, 0, 1, and truss->max_truss() is 3.
+
+// A directed cycle is the triangle underneath it.
+const std::array<uint32_t, 3> heads{0, 1, 2};
+const std::array<uint32_t, 3> tails{1, 2, 0};
+auto cycle = graph::Digraph::create(3, heads, tails).ok().value();
+// graph::truss_decomposition(*cycle).ok().value()->max_truss() is 3.
+```
+
+A `TrussDecomposition` holds `truss_numbers()`, a span of `int64_t` with one number per
+edge and -1 for a self-loop where Rust has `None`, and `order()`, a span of `uint32_t`
+with two nodes per pair, lower node first, so pair `i` is `order()[2 * i]` and
+`order()[2 * i + 1]`. The spans live as long as the result does. `max_truss()` is a
+`uint32_t`. The results match Rust's exactly. C++ has no checker, so to check a result,
+use the Rust one. The call returns an error result only as `MeasureError::Panic`, when
+Campion panicked, which is a bug. `Graph::create` and `Digraph::create` refuse their input
+with the `GraphError` values that [Kruskal's page](graph-kruskal.md#c) lists. The solve
+runs to completion.
 
 ## Measured results
 

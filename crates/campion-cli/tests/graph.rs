@@ -710,7 +710,8 @@ fn colouring_refuses_a_file_of_another_form() {
     assert!(error.starts_with("error: cannot read"), "{error}");
 }
 
-/// `tiny-edge.dimacs` has one triangle, of nodes 0, 1 and 3, through a parallel edge.
+/// `tiny-edge.dimacs` has one triangle, of nodes 0, 1 and 3, through a parallel edge. The
+/// Python and C++ tests of `triangle_counts` expect the same counts.
 #[test]
 fn triangles_reports_the_count_and_each_node_s_triangles() {
     let output = triangles(&tiny(), &[]);
@@ -764,8 +765,8 @@ fn a_k_truss_json_option_prints_the_run_record() {
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["solution"]["cost"], 3);
     // Four triangles hold every edge but 2-3 and 6-7, counting nodes from one. The
-    // peeling order follows as pairs of nodes counted from zero, which the Python test of
-    // `truss_decomposition` expects too.
+    // peeling order follows as pairs of nodes counted from zero, which the Python and C++
+    // tests of `truss_decomposition` expect too.
     let certificate = record["solution"]["certificate"].as_array().unwrap();
     assert_eq!(
         certificate[..12],
@@ -1035,7 +1036,7 @@ fn statistics_json_option_prints_exact_ratios() {
     // serde_json parses a float to within a unit in the last place, so floats compare
     // within a tolerance.
     let close = |value: &Value, expected: f64| (value.as_f64().unwrap() - expected).abs() < 1e-15;
-    // The Python test of `clustering` expects the same exact ratios.
+    // The Python and C++ tests of `clustering` expect the same exact ratios.
     let local = |ratio: &Value| (ratio["numerator"].clone(), ratio["denominator"].clone());
     let clustering: Vec<_> = values["clustering"].as_array().unwrap().iter().map(local).collect();
     let expected = [(1, 1), (1, 3), (1, 3), (2, 3), (2, 3), (1, 3), (1, 3), (1, 1)];

@@ -13,6 +13,7 @@
 #include "ArborescenceError.hpp"
 #include "AssignmentError.hpp"
 #include "ChordalOutcome.hpp"
+#include "Clustering.hpp"
 #include "Colouring.hpp"
 #include "ColouringAlgorithm.hpp"
 #include "Condensation.hpp"
@@ -35,9 +36,12 @@
 #include "Int64CutTree.hpp"
 #include "Int64Forest.hpp"
 #include "Int64PerfectMatchingOutcome.hpp"
+#include "MeasureError.hpp"
 #include "OrderError.hpp"
 #include "SccError.hpp"
 #include "TreeDecomposition.hpp"
+#include "TriangleCounts.hpp"
+#include "TrussDecomposition.hpp"
 #include "WeightError.hpp"
 
 
@@ -83,6 +87,24 @@ namespace capi {
 
     typedef struct campion_graph_minimum_weight_perfect_matching_int64_result {union {campion::graph::capi::Int64PerfectMatchingOutcome* ok; campion::graph::capi::WeightError err;}; bool is_ok;} campion_graph_minimum_weight_perfect_matching_int64_result;
     campion_graph_minimum_weight_perfect_matching_int64_result campion_graph_minimum_weight_perfect_matching_int64(const campion::graph::capi::Graph* graph, campion::diplomat::capi::DiplomatI64View weights);
+
+    typedef struct campion_graph_clustering_directed_result {union {campion::graph::capi::Clustering* ok; campion::graph::capi::MeasureError err;}; bool is_ok;} campion_graph_clustering_directed_result;
+    campion_graph_clustering_directed_result campion_graph_clustering_directed(const campion::graph::capi::Digraph* graph);
+
+    typedef struct campion_graph_clustering_undirected_result {union {campion::graph::capi::Clustering* ok; campion::graph::capi::MeasureError err;}; bool is_ok;} campion_graph_clustering_undirected_result;
+    campion_graph_clustering_undirected_result campion_graph_clustering_undirected(const campion::graph::capi::Graph* graph);
+
+    typedef struct campion_graph_triangle_counts_directed_result {union {campion::graph::capi::TriangleCounts* ok; campion::graph::capi::MeasureError err;}; bool is_ok;} campion_graph_triangle_counts_directed_result;
+    campion_graph_triangle_counts_directed_result campion_graph_triangle_counts_directed(const campion::graph::capi::Digraph* graph);
+
+    typedef struct campion_graph_triangle_counts_undirected_result {union {campion::graph::capi::TriangleCounts* ok; campion::graph::capi::MeasureError err;}; bool is_ok;} campion_graph_triangle_counts_undirected_result;
+    campion_graph_triangle_counts_undirected_result campion_graph_triangle_counts_undirected(const campion::graph::capi::Graph* graph);
+
+    typedef struct campion_graph_truss_decomposition_directed_result {union {campion::graph::capi::TrussDecomposition* ok; campion::graph::capi::MeasureError err;}; bool is_ok;} campion_graph_truss_decomposition_directed_result;
+    campion_graph_truss_decomposition_directed_result campion_graph_truss_decomposition_directed(const campion::graph::capi::Digraph* graph);
+
+    typedef struct campion_graph_truss_decomposition_undirected_result {union {campion::graph::capi::TrussDecomposition* ok; campion::graph::capi::MeasureError err;}; bool is_ok;} campion_graph_truss_decomposition_undirected_result;
+    campion_graph_truss_decomposition_undirected_result campion_graph_truss_decomposition_undirected(const campion::graph::capi::Graph* graph);
 
     typedef struct campion_graph_core_decomposition_result {union {campion::graph::capi::CoreDecomposition* ok; campion::graph::capi::OrderError err;}; bool is_ok;} campion_graph_core_decomposition_result;
     campion_graph_core_decomposition_result campion_graph_core_decomposition(const campion::graph::capi::Graph* graph);
@@ -169,6 +191,30 @@ inline campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMat
     auto result = campion::graph::capi::campion_graph_minimum_weight_perfect_matching_int64(graph.AsFFI(),
         {weights.data(), weights.size()});
     return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>, campion::graph::WeightError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>>(std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>(campion::graph::Int64PerfectMatchingOutcome::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Int64PerfectMatchingOutcome>, campion::graph::WeightError>(campion::diplomat::Err<campion::graph::WeightError>(campion::graph::WeightError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Clustering>, campion::graph::MeasureError> clustering(const campion::graph::Digraph& graph) {
+    auto result = campion::graph::capi::campion_graph_clustering_directed(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Clustering>, campion::graph::MeasureError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Clustering>>(std::unique_ptr<campion::graph::Clustering>(campion::graph::Clustering::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Clustering>, campion::graph::MeasureError>(campion::diplomat::Err<campion::graph::MeasureError>(campion::graph::MeasureError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::Clustering>, campion::graph::MeasureError> clustering(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_clustering_undirected(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::Clustering>, campion::graph::MeasureError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::Clustering>>(std::unique_ptr<campion::graph::Clustering>(campion::graph::Clustering::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::Clustering>, campion::graph::MeasureError>(campion::diplomat::Err<campion::graph::MeasureError>(campion::graph::MeasureError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::TriangleCounts>, campion::graph::MeasureError> triangle_counts(const campion::graph::Digraph& graph) {
+    auto result = campion::graph::capi::campion_graph_triangle_counts_directed(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::TriangleCounts>, campion::graph::MeasureError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::TriangleCounts>>(std::unique_ptr<campion::graph::TriangleCounts>(campion::graph::TriangleCounts::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::TriangleCounts>, campion::graph::MeasureError>(campion::diplomat::Err<campion::graph::MeasureError>(campion::graph::MeasureError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::TriangleCounts>, campion::graph::MeasureError> triangle_counts(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_triangle_counts_undirected(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::TriangleCounts>, campion::graph::MeasureError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::TriangleCounts>>(std::unique_ptr<campion::graph::TriangleCounts>(campion::graph::TriangleCounts::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::TriangleCounts>, campion::graph::MeasureError>(campion::diplomat::Err<campion::graph::MeasureError>(campion::graph::MeasureError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::TrussDecomposition>, campion::graph::MeasureError> truss_decomposition(const campion::graph::Digraph& graph) {
+    auto result = campion::graph::capi::campion_graph_truss_decomposition_directed(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::TrussDecomposition>, campion::graph::MeasureError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::TrussDecomposition>>(std::unique_ptr<campion::graph::TrussDecomposition>(campion::graph::TrussDecomposition::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::TrussDecomposition>, campion::graph::MeasureError>(campion::diplomat::Err<campion::graph::MeasureError>(campion::graph::MeasureError::FromFFI(result.err)));
+}
+inline campion::diplomat::result<std::unique_ptr<campion::graph::TrussDecomposition>, campion::graph::MeasureError> truss_decomposition(const campion::graph::Graph& graph) {
+    auto result = campion::graph::capi::campion_graph_truss_decomposition_undirected(graph.AsFFI());
+    return result.is_ok ? campion::diplomat::result<std::unique_ptr<campion::graph::TrussDecomposition>, campion::graph::MeasureError>(campion::diplomat::Ok<std::unique_ptr<campion::graph::TrussDecomposition>>(std::unique_ptr<campion::graph::TrussDecomposition>(campion::graph::TrussDecomposition::FromFFI(result.ok)))) : campion::diplomat::result<std::unique_ptr<campion::graph::TrussDecomposition>, campion::graph::MeasureError>(campion::diplomat::Err<campion::graph::MeasureError>(campion::graph::MeasureError::FromFFI(result.err)));
 }
 inline campion::diplomat::result<std::unique_ptr<campion::graph::CoreDecomposition>, campion::graph::OrderError> core_decomposition(const campion::graph::Graph& graph) {
     auto result = campion::graph::capi::campion_graph_core_decomposition(graph.AsFFI());

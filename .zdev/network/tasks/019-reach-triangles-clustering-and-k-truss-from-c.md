@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-019"
 key = "graph-measures-cpp"
 area = "network"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,10 +21,18 @@ Follow the existing `campion/graph` bridge in `bindings/cpp/src/graph.rs`. Run `
 
 ## Done when
 
-- [ ] Each measure has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] Rational results arrive as exact numerator and denominator, and the generated headers are committed.
-- [ ] The pages gain C++ sections.
+- [x] Each measure has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Rational results arrive as exact numerator and denominator, and the generated headers are committed.
+- [x] The pages gain C++ sections.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Expose triangle counts, clustering and truss decomposition to C++ on Graph and Digraph, with exact int64 clustering ratios, panic guards, tests against the CLI fixtures and C++ doc sections.
+
+Validation:
+
+- just check passed: Rust fmt, clippy, tests and docs, Python checks, ffi-check with regenerated headers, cmake/ctest 11/11 including campion_measures, clang-format, clang-tidy and the archive consumer test.

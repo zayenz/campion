@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::triangles`, reached through the facade
 as `campion::graph::triangles`, and its id in run records is `graph.triangles`. Python
-reaches it as `campion.graph.triangle_counts` and `campion.graph.clustering`. It has no
-C++ interface yet.
+reaches it as `campion.graph.triangle_counts` and `campion.graph.clustering`, and C++ as
+`campion::graph::triangle_counts` and `campion::graph::clustering`.
 
 ## What it does
 
@@ -152,6 +152,55 @@ A `Clustering` holds `local`, a tuple with each node's coefficient, and `transit
 ratios arrive whole. `average` is the same `float` as Rust's. The results match Rust's
 exactly. Python has no checker, so to check a result, use the Rust oracles. Each solve
 releases the GIL and runs to completion, so Ctrl-C has no effect until it returns.
+
+## C++
+
+`campion::graph::triangle_counts` and `campion::graph::clustering` take a `Graph` or a
+`Digraph` and give the answers of the Rust functions, on the simple graph underneath it,
+so a `Digraph` counts as its underlying undirected graph. This is the instance of the Rust
+example:
+
+```cpp
+#include <campion/graph/Clustering.hpp>
+#include <campion/graph/Digraph.hpp>
+#include <campion/graph/Graph.hpp>
+#include <campion/graph/Ratio.hpp>
+#include <campion/graph/TriangleCounts.hpp>
+#include <campion/graph/free_functions.hpp>
+
+namespace graph = campion::graph;
+
+// A triangle 0, 1, 2 with a pendant node 3 on node 0, a parallel edge and a loop.
+const std::array<uint32_t, 6> sources{0, 1, 2, 0, 1, 3};
+const std::array<uint32_t, 6> targets{1, 2, 0, 3, 0, 3};
+auto triangle = graph::Graph::create(4, sources, targets).ok().value();
+
+auto counts = graph::triangle_counts(*triangle).ok().value();
+// counts->per_node() holds 1, 1, 1 and 0, and counts->total() is 1.
+
+auto clustering = graph::clustering(*triangle).ok().value();
+// clustering->local_numerators() holds 1, 1, 1 and 0, and local_denominators() holds
+// 3, 1, 1 and 1. clustering->transitivity() is 3 over 5, and average() is Rust's mean
+// of the rounded local values, 0.58333333333333326, one ulp below 7.0 / 12.0.
+
+// A directed cycle counts as the triangle underneath it.
+const std::array<uint32_t, 3> heads{0, 1, 2};
+const std::array<uint32_t, 3> tails{1, 2, 0};
+auto cycle = graph::Digraph::create(3, heads, tails).ok().value();
+// graph::triangle_counts(*cycle).ok().value()->total() is 1.
+```
+
+A `TriangleCounts` holds `per_node()`, a span of `uint64_t`, and `total()`, a `uint64_t`.
+A `Clustering` holds each node's coefficient as `local_numerators()[v]` over
+`local_denominators()[v]`, spans of `int64_t`, and `transitivity()`, a `Ratio` with
+`int64_t` fields `numerator` and `denominator`. Each ratio is Rust's, in lowest terms with
+a positive denominator: a simple graph has fewer than 2^61 connected triples, so every
+part of Rust's `i128` ratios fits in an `int64_t` exactly. `average()` is the same
+`double` as Rust's. The spans live as long as their result does. The results match Rust's
+exactly. C++ has no checker, so to check a result, use the Rust oracles. Each call returns
+an error result only as `MeasureError::Panic`, when Campion panicked, which is a bug.
+`Graph::create` and `Digraph::create` refuse their input with the `GraphError` values
+that [Kruskal's page](graph-kruskal.md#c) lists. Each solve runs to completion.
 
 ## Measured results
 

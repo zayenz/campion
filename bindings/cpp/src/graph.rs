@@ -14,6 +14,7 @@
 
 use campion_graph::{ArcId, EdgeId, NodeId, arborescence, assignment, cut, cut_tree, flow, matching, spanning};
 
+pub mod measures;
 pub mod orders;
 
 impl From<campion_graph::GraphError> for ffi::GraphError {
