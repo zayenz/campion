@@ -4,7 +4,8 @@
 //! Each family keeps its own instance generators and oracle. This crate holds
 //! what does not depend on a family: the proptest configuration, the
 //! differential checks between a solver, its oracle and its checker, the
-//! salted permutations of metamorphic tests, and an allocator that counts.
+//! salted permutations of metamorphic tests, an allocator that counts, and
+//! the inputs that check a reader never panics.
 //!
 //! # Replaying a property test
 //!
@@ -24,6 +25,10 @@ use std::fmt::Debug;
 use campion_core::{Outcome, SolutionChecker, Status};
 use campion_random::SplitMix64;
 use proptest::test_runner::{Config, FileFailurePersistence};
+
+mod reader_inputs;
+
+pub use reader_inputs::reader_inputs;
 
 /// Returns the configuration of a property test, which saves failures beside
 /// the test's source file.

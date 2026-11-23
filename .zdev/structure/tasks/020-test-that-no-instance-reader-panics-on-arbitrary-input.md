@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-020"
 key = "readers-never-panic"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "low"
@@ -21,9 +21,18 @@ The readers are reachable from the command line, Python and C++ with untrusted f
 
 ## Done when
 
-- [ ] Each reader has a property test over arbitrary strings and over mutated valid fixtures that asserts the reader returns without panicking.
-- [ ] Every panic the tests find in Campion code is fixed with a typed error.
+- [x] Each reader has a property test over arbitrary strings and over mutated valid fixtures that asserts the reader returns without panicking.
+- [x] Every panic the tests find in Campion code is fixed with a typed error.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added property tests asserting every public text reader returns without panicking, using a shared campion_testkit::reader_inputs strategy of arbitrary text and mutated fixtures, and fixed the one panic found: declared pbqp domains and default-cost tables over MAX_DECLARED_COSTS (2^24) now fail with ReadErrorKind::Layout instead of exhausting memory.
+
+Validation:
+
+- just rust passed: fmt check, clippy -D warnings, workspace tests including all reader property tests, clustering-experimental clippy and tests, rustdoc -D warnings
+- Independent read-only verification against snapshot W1d5a2df8bc4169c3 passed with no findings

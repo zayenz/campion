@@ -22,15 +22,20 @@ pub(super) struct Table<C> {
     pub(super) exact: Vec<ExactCost>,
 }
 
+/// The most costs that a file may declare without writing them, in one
+/// domain or in one table with a default cost.
+const MAX_DECLARED_COSTS: usize = 1 << 24;
+
 /// Returns a table of `cells` costs. A file can declare a table far larger
-/// than itself, so running out of memory is an error here.
+/// than itself, and an allocation that the system grants may still exhaust
+/// memory when it is filled, so more than [`MAX_DECLARED_COSTS`] is an error.
 pub(super) fn filled<T: Clone>(cells: usize, cost: T) -> Result<Vec<T>, ReadErrorKind> {
-    let mut costs = Vec::new();
-    costs.try_reserve_exact(cells).map_err(|_| ReadErrorKind::Layout {
-        message: format!("a table of {cells} costs is too large"),
-    })?;
-    costs.resize(cells, cost);
-    Ok(costs)
+    if cells > MAX_DECLARED_COSTS {
+        return Err(ReadErrorKind::Layout {
+            message: format!("{cells} costs are more than the {MAX_DECLARED_COSTS} that a domain or table may have"),
+        });
+    }
+    Ok(vec![cost; cells])
 }
 
 /// Returns the highest finite cost of `table`, or zero if it has none.

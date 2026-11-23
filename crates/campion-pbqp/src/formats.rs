@@ -3,6 +3,11 @@
 //! Each submodule is one file format, and all of them share [`ReadError`] and
 //! the cost types of [`FileCost`]. Readers take the bytes of a file, because
 //! `campion-runner` opens and decompresses files before they get here.
+//!
+//! A `.wcsp`, `.cfn` or `.uai` file can declare a domain, or a table with a
+//! default cost, far larger than itself. The readers refuse a domain or such a
+//! table of more than 2^24 costs with a [`Layout`](ReadErrorKind::Layout) error,
+//! rather than an allocation that could exhaust memory.
 
 use std::collections::HashMap;
 use std::error::Error;

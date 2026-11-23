@@ -278,6 +278,7 @@ dependencies = [
  "campion-machine-scheduling",
  "campion-random",
  "campion-runner",
+ "campion-testkit",
  "gecode-iris",
  "proptest",
  "serde",

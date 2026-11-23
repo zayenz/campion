@@ -128,6 +128,17 @@ fn the_upper_bound_forbids_costs_at_and_above_it() {
     );
 }
 
+#[test]
+fn a_domain_or_default_table_larger_than_memory_allows_is_refused() {
+    let domain = b"big 1 2147483647 0 10\n2147483647\n";
+    let table = b"big 2 8192 1 10\n4096 8192\n2 0 1 0 0\n";
+
+    for file in [&domain[..], &table[..]] {
+        let error = read::<i64>(file).unwrap_err();
+        assert!(matches!(error.kind, ReadErrorKind::Layout { .. }), "{error}");
+    }
+}
+
 /// Asserts that `file` is refused for both targets, because the costs can add
 /// up to `total`, which reaches `bound`.
 fn assert_total_refused(file: &[u8], bound: i128, total: i128) {

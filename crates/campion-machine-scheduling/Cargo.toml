@@ -28,6 +28,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 # Turns on `generators` and `runner` for every test run, so that `just rust`
 # covers them.
 campion-machine-scheduling = { path = ".", features = ["generators", "runner"] }
+campion-testkit = { path = "../campion-testkit" }
 proptest = "1"
 
 [lints]
