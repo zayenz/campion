@@ -491,7 +491,7 @@ after it is promoted.
 | S6: proof logging *(first step done)* | Two steps, for sequential DFS (D19). First: the local-polytope OPB encoding and VeriPB logging of Δ certificates, UB pruning, backtracking and RI, with proof mode refusing RII and RM. Then: `red` proofs for RII and RM eliminations (question 11). From here on each new feature lands with its proof step (D9) | Proofs check with VeriPB on the benchmark subset after each step; overhead measured. VeriPB is the only checker needed; CakePB is out of scope (user, 2026-11-11). First step met: all 18 proofs of `benchmarks/pbqp-proof.toml` check, with overhead measured in primal-and-proofs.md (pbqp-054) |
 | S3: HBFS and parallelism | Sequential HBFS on the open-node record and path store; a DFS restart policy for ordering robustness; portfolio with the shared incumbent; parallel HBFS with the open list as the work pool; deterministic mode by bulk-synchronous HBFS rounds (D12) | Speedup curves on both tracks; deterministic mode reproduces results bit for bit; sequential HBFS proofs check. Met: deterministic mode and HBFS proofs (pbqp-066, pbqp-060), and the curves on both tracks, measured under load, with `pbqp.phbfs_wdeg_edac` chosen for promotion (pbqp-067, [parallel-speedup.md](background/parallel-speedup.md)) |
 | S4: primal side | Anytime traces and primal-integral recording in the harness; descent and tabu on gain vectors; the D7 discrepancy limit; LNS through assumptions; beam RN; elimination-order helper (D10) | Primal integral and time to best-known solution improve on both tracks |
-| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; experimental CABS/DP search with boundary state keys (D17); component decomposition if reductions fragment the graph; from question 15, handling of interchangeable options and a stronger lower bound on the colouring core of flat register-allocation instances | Measured gap closure against toulbar2 on the pairwise track |
+| S5b: further bounds and search | Restricted DEE, with its dominance proof step; VACε at the root and to a depth limit on a scaled instance; VAC-based branching and RASPS upper bounds; experimental CABS/DP search with boundary state keys (D17); decomposition during search (DDS), with the root component split as its depth-0 case (user, 2026-11-23; [decomposition-during-search.md](background/decomposition-during-search.md)); from question 15, handling of interchangeable options and a stronger lower bound on the colouring core of flat register-allocation instances | Measured gap closure against toulbar2 on the pairwise track |
 | S7: later | DFS work stealing by path replay (delayed from S3); listener-based incremental reuse across edits; TRW-S or LP bounds at the root, written into the same Δ state; OpenGM hdf5; sparse and structured matrices if measurements justify them; merging parallel proofs | Chosen per item |
 
 ### D15. Views: adapt at compile time, materialise the rest
@@ -733,7 +733,10 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     ([parallel-speedup.md](background/parallel-speedup.md)).
   - The comparison ranks configurations by instances proved, then PAR2 at
     the 60 s limit, each computed per track and averaged with the pairwise
-    and compiler tracks weighted equally. Ties go to the configuration with
+    and compiler tracks weighted equally. From 2026-11-23 the generated
+    layout track (benchmarks/pbqp-layout.toml, pbqp-123) is a third track of
+    equal weight once its manifest exists (user decision); earlier
+    selections keep their two-track meaning. Ties go to the configuration with
     fewer non-default features (AC* before FDAC before EDAC, RII off before
     on, then LLVM's rule before other orderings, DFS before HBFS and no
     restarts before Luby; `benchmarks/pbqp_study.py` holds each id's
@@ -925,7 +928,9 @@ checked earlier proposals against sources. The decisions:
 - **Dropped.**
   - AND/OR branch and bound: daoopt solved 1,812 of 2,564 instances against
     toulbar2's 2,220 in Hurley et al. 2016, and toulbar2 took the top three
-    places at UAI 2022 MPE.
+    places at UAI 2022 MPE. This drops static pseudo-tree search with context
+    caching as a solver line, not dynamic decomposition: decomposition during
+    search is planned for S5b (user, 2026-11-23).
   - Marginals and the partition function: they need f64, are #P-hard and cannot
     be certified.
   - Message passing beyond pbqp-095.
@@ -1088,7 +1093,12 @@ These are assumptions about the work on `plan/structure` and
     proves nothing more, its PAR2 score is 0.2% lower, a tie under the
     selection rule, and the incumbents at the limit on the unproved compiler
     instances do not change ([toulbar2-gap.md](background/toulbar2-gap.md)
-    §5).
+    §5). Reopened on 2026-11-23: on the second Loom report's 12,024-node
+    chain component the default stops at 60 s with a 45% gap while RII
+    proves it at the root in 1.9 s
+    ([decomposition-during-search.md](background/decomposition-during-search.md)
+    §1); a task re-evaluates RII for the default on the generated layout
+    track.
 14. **Deterministic parallel mode.** Settled on 2026-11-10 with the S3 order:
     bulk-synchronous HBFS rounds (D12). A fixed up-front decomposition is no
     longer planned.
