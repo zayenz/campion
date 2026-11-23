@@ -909,9 +909,11 @@ checked earlier proposals against sources. The decisions:
   each node to {aᵢ, bᵢ} with D7 assumptions and run exact search with a node
   cap; this is fusion done as LNS. Two colourings that differ by a register
   renaming may fuse badly, so the task measures that risk.
-- **LAP clique bound for the colouring core.** Per interference clique, take a
-  min-cost assignment of nodes to registers (capacity 1) or spill (unbounded),
-  using the `campion-graph` assignment workspace and forced-pair costs. It
+- **LAP clique bound for the colouring core.** Summed over node-disjoint
+  interference cliques (measured by pbqp-086, question 15), take for each clique
+  a min-cost assignment of its nodes to registers (capacity 1) or spill
+  (unbounded), using the `campion-graph` assignment workspace and forced-pair
+  costs. It
   dominates both the spill-count bound and the clique cut of de Givry and
   Katsirelos. **D16 allows it** (user decision, 2026-11-11): such a bound may keep
   a redundant global slot with its own residual in the Δ state. The certificate
@@ -1132,6 +1134,31 @@ These are assumptions about the work on `plan/structure` and
       three open compiler instances keep the root bound under both
       candidates, even at 600 s on BZ2_compressBlock.2, so the
       colouring-core bound (pbqp-100) is still needed.
+    - **Colouring-core bound.** Answered by pbqp-086
+      ([toulbar2-gap.md](background/toulbar2-gap.md) §10): the LAP clique
+      bound summed over a node-disjoint greedy clique cover. Each clique's
+      nodes are assigned to capacity-one resources (register fragments whose
+      options are pairwise ∞) or to an unbounded spill. The cover is chosen
+      once at the root by gain, and the slot is evaluated at every stable
+      node with the assignment workspace's `reoptimise`. It raises the root
+      on the five open compiler instances from 12, 24, 25, 151 and 23 to
+      21.00157, 78.00062, 59.04024, 1006.33942 and 26. Their optima are
+      21.00157, 78.00062, 59.06431, 1009.06472 and 26; the best known for
+      sqlite3GenerateConstraintChecks was 1060.46903. A scratch prototype
+      proves all 30 compiler instances at 60 s (measured under load), the
+      largest in 4,428 nodes, at a mean of 2.0–29 µs per evaluation. The
+      maximum over cliques, which pbqp-100 specified, stops at 52.04 and
+      799.26 on two of them. The
+      spill count is weaker, the single-resource clique cut of de Givry and
+      Katsirelos gains nothing, VAC gains nothing, and the clique LP is at
+      most 0.27% higher. The bound is a redundant slot under D16, never an
+      EPT: it reads the residuals Δ leaves and adds to c₀. Node-disjoint
+      cliques have disjoint residuals, so their bounds add. Its certificate
+      is the Δ state plus each clique's integral LAP duals. Its proof step
+      derives each clique-resource at-most-one constraint once at the root
+      from the D19 binary clauses (Dold, Katsirelos et al., CP 2026), then
+      adds one `pol` per node. pbqp-100, amended to this sum, is the
+      implementation task.
 16. **Shared removals in a live state.** Answered by pbqp-064: a live
     `SearchState` takes in a guarded root removal as a restriction that it
     imposes again after every undo and replay past it. Sharing the root

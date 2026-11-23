@@ -2240,3 +2240,292 @@ as `pbqp-085 …` lines, which `run.sh` keeps in `runs/*.err`. The probes check
 with `veripb probe/kK.opb probe/kK-b1.pbp` (B1) and
 `veripb probe/k4.opb probe/k4-keep.pbp` (A's first failure); `gen.py` and
 `genb1.py` regenerate them.
+
+## 10. Colouring-core bounds (pbqp-086)
+
+**Question.** On the five compiler instances that every configuration
+leaves at the root bound (§5, §9), which lower bound on the colouring core
+raises the root, what does it cost per node, and how does it fit the Δ
+state of D16 and its proof step?
+
+### Candidates
+
+Notation: c̃ are the residual unary costs over live options that the Δ state
+leaves and c₀ is its bound; residual edge costs are non-negative and ∞
+entries stay ∞. Every edge of these instances holds only 0 and ∞ (§5).
+
+- **Resources.** Register fragments as in §9: options joined by an ∞ entry
+  that is the only ∞ in its row and its column, by union-find. Within a
+  clique Q, a fragment's live options form a resource of Q when they lie at
+  distinct nodes, number at least two and every two are an ∞ pair. Every
+  other live option is unbounded spill for Q.
+- **C0, the current root and VAC.** VAC's root equals EDAC's on all 30
+  compiler instances (propagation-and-bounds.md §6), so it gains nothing;
+  not rerun.
+- **C1, LAP, maximum over cliques** (pbqp-100 as written,
+  `pbqp.dfs_bab_wdeg_edac_lapmax`). LAP_Q assigns each node of Q to one
+  resource (capacity 1) or to its private spill column, at cost c̃; the
+  root bound is the largest LAP_Q. The measured search variant keeps only
+  the clique chosen at the root and evaluates it alone below the root; a
+  maximum recomputed over all candidate cliques at every node was not
+  measured.
+- **C2, spill count.** At least k − R nodes of a k-clique with R resources
+  take a non-resource option, so add the k − R smallest spill premiums;
+  maximum over cliques, or summed over the disjoint cover of C3.
+- **C3, LAP summed over node-disjoint cliques**
+  (`pbqp.dfs_bab_wdeg_edac_lapsum`). Candidates are one greedy clique per
+  live seed node over the ∞-edge graph, grown through live neighbours by
+  decreasing ∞ degree. At the root, take the candidate restricted to the
+  nodes not yet taken with the largest positive gain, LAP_Q less its nodes'
+  least live residuals, until none gains. The family stays fixed; below the
+  root an eliminated node keeps only its spill column at cost 0. The slot
+  is the sum of the cliques' LAP values. Disjoint nodes have disjoint
+  residuals, so the bounds add; pbqp-100's objection to sums concerns
+  cliques that share nodes, which C3 never sums.
+- **C4, the clique cut of de Givry and Katsirelos** (CP 2017): the
+  single-resource at-most-one cut that toulbar2 implements. pytoulbar2
+  1.4.0.1 exposes a `clique` constraint but no detection, so the cut was
+  computed directly (`cut.py`).
+- **C5, the clique LP**: every maximal clique (networkx's enumeration) with
+  an at-most-one row per resource, the ceiling of clique reasoning. Its
+  integral version, the clique ILP, and the pairwise ILP over all ∞ pairs
+  give the optimum.
+
+C1 and C3 are one change from `pbqp.dfs_bab_wdeg_edac`: after the root's
+EDAC and VAC block, select the cliques once, then at every stable node fail
+it if c₀ plus the slot reaches the pruning top, and otherwise raise the
+floor of its branches to that sum. The slot reads c̃ and moves no cost.
+Proof mode refuses both prototypes. HiGHS (through scipy) and networkx are
+scratch oracles only, run with `uv run --with … python -I`; they are not
+dependencies.
+
+### Provenance
+
+Measured on 23 November 2026, 12:51–13:42 local time (UTC+1), on the Apple
+M1 Max with 64 GB and 10 cores, macOS 27.0.1, rustc 1.98.1, default release
+profile. The Rust code was a local detached snapshot commit, `da03b10`, of
+`ce0f330` plus both candidates, built and run from a clean worktree, so
+every record says `dirty: false`. Each run was one campion-bench process
+over a whole manifest, one at a time: `pbqp-gap.toml`, `pbqp-dfs-bab.toml`,
+`pbqp-mid.toml` and `pbqp-compiler.toml` at 60 s, each copied with its
+`solver` line changed, and the five open instances with `node_limit =
+200000`, both LAP modes, under `CAMPION_PBQP_086_LAP=reoptimise` (the
+default) and `=solve`. The Python oracles ran under Python 3.14.5, scipy
+1.18.1 (HiGHS), networkx 3.7 and numpy 2.5.4.
+
+Before the timed runs, `cargo test -p campion-pbqp` passed in the snapshot,
+including scratch tests that check both ids, seeded and unseeded, against
+brute force on every generator and on flat register-allocation instances,
+check the partial claims of a root-only solve, and show a slot root of 3
+where EDAC's is 0 on K_{k+1} with k = 2, 4 and 8 registers. A debug build,
+where every `reoptimise` asserts equality with a fresh `solve`, ran both ids
+on the five open instances for 2,000 nodes without a failed assertion. The
+toulbar2 cross-check (`just crosscheck-toulbar2`) agreed on all 88 runs of
+both ids over the dfs-bab manifest and the 25 proved compiler instances. The
+253 proved records among the 284 timed ones agree per instance on status and
+optimum, and with every manifest optimum.
+
+**Load.** The machine was shared with other runs, and every run read above
+10, so every time, every nodes-per-second figure and every proved count
+within a time limit below is **measured under load**. Root bounds, optima
+and the node counts of completed proofs and of node-limited runs do not
+depend on load. One-minute load averages:
+
+| Run | Local time | Load before | Load after |
+|---|---|---:|---:|
+| Python oracles | 12:51–13:02 | 75.51–254.65 | 148.11 |
+| node limit, baseline | 13:12–13:15 | 53.47 | 42.86 |
+| node limit, C1 | 13:15–13:19 | 42.86 | 76.09 |
+| node limit, C3 | 13:19–13:20 | 76.09 | 76.68 |
+| node limit, C1, `solve` | 13:20–13:22 | 76.68 | 34.02 |
+| node limit, C3, `solve` | 13:22–13:23 | 34.02 | 40.01 |
+| gap, baseline / C1 / C3 | 13:23–13:24 | 40.01 | 154.21 |
+| dfs-bab and mid, all three | 13:24 | 154.21 | 150.85 |
+| compiler, baseline | 13:24–13:29 | 150.85 | 29.54 |
+| compiler, C1 | 13:29–13:32 | 29.54 | 27.39 |
+| compiler, C3 | 13:32–13:33 | 27.39 | 24.27 |
+| node limit, repeat r2, C1 and C3, both modes | 13:33–13:37 | 23.05 | 34.84 |
+| node limit, repeat r3, C1 and C3, both modes | 13:37–13:42 | 34.84 | 67.63 |
+
+### Root bounds
+
+In the source's units. The current root is EDAC's (= VAC's). C1 and C3
+are the Rust roots (c₀ + slot, or the optimum when the slot closes the
+root) and equal the Python values; the other columns are Python
+(`bounds.py`, `exact.py`, `cut.py`).
+
+| Instance | Current root | C2, max | C2, sum | C1 | **C3** | C4 gain | C5 (clique LP) | Optimum | Best known |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ecjpake_zkp_write | 12 | 21.00157 | 21.00157 | 21.00157 | **21.00157** | 0 | 21.00157 | 21.00157 | 21.00157 |
+| mpi_miller_rabin | 24 | 78.00062 | 78.00062 | 78.00062 | **78.00062** | 0 | 78.00062 | 78.00062 | 78.00062 |
+| convertToWithoutRowidTable | 25 | 52.04024 | 52.04024 | 52.04024 | **59.04024** | 0 | 59.06431 | 59.06431 | 59.06431 |
+| sqlite3GenerateConstraintChecks | 151 | 799.26186 | 1006.33942 | 799.26186 | **1006.33942** | 0 | 1009.06472 | 1009.06472 | 1060.46903 |
+| BZ2_compressBlock.2 | 23 | 23 | 23 | 24 | **26** | 0 | 26 | 26 | 26 |
+
+The optima come from the pairwise ILP over all ∞ pairs (`exact.py`,
+`verify.py`, with an independent ∞ check of the assignment), which
+campion's builder accepts as a warm start, and the C3 runs below prove all
+five. The C3 cover holds 1–4 cliques: (k, R) = (11, 10); (16, 10); (9, 6),
+(14, 15), (11, 15), (11, 15); (83, 10), (30, 10), (17, 30); and (15, 15),
+(11, 14), (13, 15). One greedy clique per seed gives the same C1, C3 and C5
+as networkx's maximal-clique enumeration on all five (`bounds_greedy.py`).
+On the 25 compiler instances with a known optimum, C3's root never exceeds
+it and equals the current root on every one (`py/proved.log`).
+
+### Search
+
+With a node limit of 200,000 (incumbent, lower bound and nodes when
+unproved; seconds and nodes when proved):
+
+| Instance | Baseline | C1 | C3 |
+|---|---|---|---|
+| ecjpake_zkp_write | 21.00157, LB 12, 200,000 | 0.00 s, 1 | 0.00 s, 1 |
+| mpi_miller_rabin | 78.00062, LB 24, 200,000 | 0.12 s, 1 | 0.02 s, 1 |
+| convertToWithoutRowidTable | 59.06431, LB 25, 200,000 | 59.06431, LB 52.04024, 200,000 | 0.04 s, 73 |
+| sqlite3GenerateConstraintChecks | 1060.46903, LB 151, 200,000 | 1060.46903, LB 799.26186, 200,000 | 24.93 s, 4,428 |
+| BZ2_compressBlock.2 | 26, LB 23, 200,000 | 26, LB 24, 200,000 | 0.48 s, 408 |
+
+C3 proves sqlite3GenerateConstraintChecks at 1009.06472: its root bound
+lands at 1.83 s, the incumbent falls from 1060.46903 to the optimum at
+13.63 s, and the proof closes at 24.91 s.
+
+By track at 60 s:
+
+| Track | Configuration | Proved | PAR2 (s) | Nodes on common proved |
+|---|---|---:|---:|---:|
+| pairwise | `pbqp.dfs_bab_wdeg_edac` | 43/43 | 0.55 | 357,222 |
+| pairwise | `pbqp.dfs_bab_wdeg_edac_lapmax` | 43/43 | 0.66 | 357,207 |
+| pairwise | `pbqp.dfs_bab_wdeg_edac_lapsum` | 43/43 | 0.81 | 357,207 |
+| compiler | `pbqp.dfs_bab_wdeg_edac` | 25/30 | 20.07 | 25 |
+| compiler | `pbqp.dfs_bab_wdeg_edac_lapmax` | 27/30 | 12.07 | 25 |
+| compiler | `pbqp.dfs_bab_wdeg_edac_lapsum` | 30/30 | 0.68 | 25 |
+
+On the compiler track C3 proves all 30, sqlite3GenerateConstraintChecks in
+17.89 s and 4,428 nodes. C1, searching with its one root-selected clique, proves ecjpake and
+mpi_miller_rabin at the root and leaves the other three at its root bound. On the pairwise track only
+five generated dfs-bab instances have a clique with resources, (k, R) at
+most (6, 6), and there the slot prunes 15 of 150 nodes; every other slot
+was empty. The slot's evaluations took at most 3 ms per run, and the other
+trees are the baseline's. The pairwise PAR2 differences come
+from CELAR6-SUB1, whose 171,171-node tree is identical under all three
+(17.62 s, 22.74 s and 29.46 s) while the load rose from 40 to 154.
+
+### Cost per node
+
+The Rust cost of the slot, from each search's stderr counters (`pbqp-086
+evals=… ns=… max_ns=…`), at 200,000 nodes. An evaluation happens at every
+stable node, about half the nodes. Share is the slot's time over the run's
+elapsed time.
+
+| Instance | Slot | Evaluations | Mean µs, `reoptimise` (r1, r2, r3) | Mean µs, `solve` (r1, r2, r3) | Share, `reoptimise` | Share, `solve` |
+|---|---|---:|---|---|---:|---:|
+| convertToWithoutRowidTable | C3 | 73 | 13.4, 9.3, 9.1 | 19.6, 14.1, 13.2 | 2.0–2.3% | 2.9–3.5% |
+| sqlite3GenerateConstraintChecks | C3 | 4,420 | 29.2, 23.5, 23.2 | 40.4, 32.3, 32.6 | 0.5–0.6% | 0.7–0.8% |
+| BZ2_compressBlock.2 | C3 | 408 | 2.4, 2.0, 2.3 | 4.7, 3.3, 3.5 | 0.2% | 0.3–0.4% |
+| convertToWithoutRowidTable | C1 | 100,019 | 2.3, 0.3, 0.3 | 0.6, 0.5, 0.8 | 1.0–1.2% | 1.4–1.7% |
+| sqlite3GenerateConstraintChecks | C1 | 100,062 | 21.1, 8.3, 8.4 | 18.2, 15.0, 14.3 | 1.8–2.4% | 3.6–4.2% |
+| BZ2_compressBlock.2 | C1 | 199,259 | 2.5, 1.2, 1.6 | 2.2, 1.4, 1.3 | 0.4–0.5% | 0.4–0.5% |
+
+r1 is `run.sh`'s run and r2 and r3 are `repeats.sh`'s, which alternate the
+modes so that both see similar load. Every repeat and both modes give the
+same trees: the same nodes, evaluations and slot fails. On ecjpake_zkp_write
+and mpi_miller_rabin the single root evaluation takes 3–8 µs under C3. The
+largest single C3 evaluation was 1.48 ms with `reoptimise` and 1.68 ms with
+`solve`, on sqlite3GenerateConstraintChecks; these maxima include the cold
+first evaluation and preemption under load. For C3, `reoptimise` takes
+0.51–0.73 of `solve`'s mean in every repeat on the three instances with
+more than one evaluation; on ecjpake_zkp_write and mpi_miller_rabin the
+single root evaluation is a cold solve either way (ratios 1.26 and 1.01). For C1, r1 ran
+`reoptimise` under heavier load than `solve`; in r2 and r3 `reoptimise` is
+cheaper on sqlite3GenerateConstraintChecks and the two are within 0.5 µs
+elsewhere.
+
+Selection at the root took 0.5–1,040 ms in the C3 runs, most on
+sqlite3GenerateConstraintChecks (622–1,040 ms) with 883 nodes and 40,809
+edges; it runs only when the root does not decide the instance, so the
+4,118-node `sqlite3VdbeExec.1`, decided at the root, is unaffected. C1's
+selection evaluates every candidate's LAP and took 0.58–0.73 s there, and
+3.28 s in its first run, which ran under the heaviest load. The
+baseline's own nodes per second are not comparable, because C3 explores
+other trees: on sqlite3GenerateConstraintChecks its 4,428 nodes take
+5.6 ms each against the baseline's 0.25 ms, while the slot's share of that
+run stays at 0.5–0.6%.
+
+### Findings
+
+1. **Summing over node-disjoint cliques is what closes the gap.** C3 raises
+   the root to the optimum on three instances and within 0.024 and 2.725
+   of it on the other two, and proves all five, the largest in 4,428 nodes.
+   C1, the maximum over cliques that pbqp-100 specified, stops at 52.04 and
+   799.26 on convertToWithoutRowidTable and sqlite3GenerateConstraintChecks
+   and at 24 on BZ2_compressBlock.2, which then stay open under its
+   measured variant, one root-selected clique; a maximum recomputed over
+   all cliques during search was not measured, but its root bound is
+   already below C3's.
+2. **LAP is needed over spill counting, and the clique cut adds nothing.**
+   The spill count summed over the same cover gives 52.04 and 23 where LAP
+   gives 59.04 and 26, because LAP also sees costlier registers and
+   register-class subsets. The single-resource cut gains 0 on all five.
+3. **Little room is left above C3.** The clique LP, which needs
+   fractional duals over overlapping cliques and so goes beyond the decided
+   slot, is at most 0.27% higher and equals the optimum on these five.
+4. **sqlite3GenerateConstraintChecks's optimum is 1009.06472**, by the
+   pairwise ILP with an explicit ∞ check, campion's warm-start acceptance
+   and C3's proof. The manifest's best known, 1060.46903, is 51.4 higher;
+   by the manifest's rule that is listed, not a contradiction, and this
+   record carries the correction.
+5. **The cost per node is small enough for every node.** C3 costs a mean of
+   2.0–29 µs per evaluation with `reoptimise`, at most 2.3% of a run, so no
+   depth limit is needed. `reoptimise` with declared falls gives the same
+   trees as `solve` and takes 0.51–0.73 of its time per evaluation for C3 on
+   the three instances that search. All times are measured under load.
+6. **Selection once at the root suffices here.** The greedy cover is fixed
+   for the search; re-selection after decisions, as in de Givry and
+   Katsirelos, was not needed on these five and was not measured elsewhere.
+7. **Symmetry is no longer needed on these instances.** C3 proves
+   mpi_miller_rabin at the root, where §9's dynamic symmetry needed 18,835
+   nodes. Whether symmetry breaking still pays once the bound lands is
+   pbqp-089's decision.
+
+### Decision
+
+C3 is chosen: the LAP bound summed over a node-disjoint greedy clique
+cover, one redundant global slot under D16 (user decision, 2026-11-11),
+evaluated at every stable node with `reoptimise` and declared falls. Its
+certificate is the Δ state plus each clique's integral LAP duals, with
+disjointness checked. Its proof derives each clique-resource at-most-one
+constraint once at the root from the D19 binary clauses, by the cutting-
+planes induction of Dold, Katsirelos et al. (CP 2026, §4.1–4.2), then adds a
+`pol` per node. It stays within D16 and the pairwise-only boundary, so no
+user decision is needed. pbqp-100, amended from a maximum over cliques to
+this sum, implements it as `pbqp.dfs_bab_wdeg_edac_lap`.
+
+### Reproducing
+
+The code is `target/pbqp-086/clique-slot.patch` in the task checkout
+`/Users/zayenz/projects/campion-pbqp-108`, the diff from `ce0f330` to the
+snapshot `da03b10`, which the local branch `pbqp-086-measure` holds. The
+drivers `run.sh` and `repeats.sh`, `analyse.py`, `make_manifests.py`, the
+Python oracles (`bounds.py`, `exact.py`, `cut.py`, `bounds_greedy.py`,
+`verify.py`, driven by `pyroots.sh`), the copied manifests, the JSON lines,
+the stderr counters, `test.log`, `crosscheck.log` and the load log are in
+`target/pbqp-086/`, which is not tracked. To repeat:
+
+```sh
+git worktree add --detach target/pbqp-086/tree pbqp-086-measure   # da03b10
+# Without that branch: check out ce0f330, apply ../clique-slot.patch and
+# commit, so the run metadata names a clean snapshot as the retained runs do.
+(cd target/pbqp-086/tree && cargo build --release -p campion-bench)
+uv run target/pbqp-086/make_manifests.py target/pbqp-086/tree target/pbqp-086/manifests
+target/pbqp-086/run.sh && target/pbqp-086/repeats.sh
+uv run target/pbqp-086/analyse.py target/pbqp-086
+(cd target/pbqp-086 && ./pyroots.sh all)
+```
+
+`pyroots.sh` writes the Python root bounds to `py/*.log`; run it from
+`target/pbqp-086`, since `verify.py` writes its assignments to the current
+directory and uses the checkout's Python extension. The drivers hard-code
+the task checkout's path; edit `cd` and `out` to run elsewhere. Each slot
+search prints `pbqp-086 root …` (c₀, c₀ + slot, clique shapes, selection
+time) and `pbqp-086 evals=…` to stderr, which the drivers keep in
+`runs/*.err`.

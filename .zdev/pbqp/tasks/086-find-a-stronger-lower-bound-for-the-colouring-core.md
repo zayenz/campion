@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-086"
 key = "colour-bound-question"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -27,9 +27,17 @@ pbqp-045 found that on the five unproved compiler instances every configuration 
 
 ## Done when
 
-- [ ] Root bounds of at least two candidates are measured on the five unproved compiler instances against the current root bound and the best known solutions, with their cost per node.
-- [ ] `brief.md` question 15 records the chosen bound, how it relates to the Δ state and its proof step, and the task result proposes the implementation task or states the decision the user must make.
+- [x] Root bounds of at least two candidates are measured on the five unproved compiler instances against the current root bound and the best known solutions, with their cost per node.
+- [x] `brief.md` question 15 records the chosen bound, how it relates to the Δ state and its proof step, and the task result proposes the implementation task or states the decision the user must make.
 
 ## Validation
 
 - Run `git diff --check` and `zdev check pbqp --format json`.
+
+## Result
+
+The LAP clique bound summed over a node-disjoint greedy clique cover raises the root on the five unproved compiler instances from 12/24/25/151/23 to 21.00157/78.00062/59.04024/1006.33942/26 and, in a scratch prototype, proves 30/30 compiler instances at 60 s against 25/30 (measured under load), at 2.0-29 µs per evaluation. pbqp-100's maximum over cliques stops at 52.04/799.26/24 on three; spill count is weaker, the clique cut and VAC gain nothing. sqlite3GenerateConstraintChecks has optimum 1009.06472, below its best known. pbqp-100 is amended to sum over node-disjoint cliques and stays the follow-up blocking pbqp-089.
+
+Validation:
+
+- git diff --check and zdev check pbqp --format json pass; snapshot da03b10: cargo test -p campion-pbqp passed, toulbar2 cross-check 88/88; independent verifier PASS

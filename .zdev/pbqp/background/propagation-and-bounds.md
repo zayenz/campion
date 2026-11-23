@@ -518,7 +518,9 @@ and costs. Instance by instance (nodes EDAC / VAC root / VAC D=2):
 On the five unproven compiler instances (ecjpake_zkp_write,
 mpi_miller_rabin, convertToWithoutRowidTable,
 sqlite3GenerateConstraintChecks, BZ2_compressBlock) all three end at the root
-bound with the same incumbent; only their node counts differ.
+bound with the same incumbent; only their node counts differ. The LAP clique
+bound summed over node-disjoint cliques raises those roots and proves all five
+(toulbar2-gap.md §10, pbqp-086).
 
 *Cross-check.* `just crosscheck-toulbar2` on the three `-vac` manifests
 agrees on all 49 proved instances. The five compiler instances above are
