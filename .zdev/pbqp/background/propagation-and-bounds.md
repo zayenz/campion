@@ -547,3 +547,8 @@ The `pbqp.dfs_bab_wdeg_edac` side uses copies of the same manifests with that
 solver, and the pilot copies with `solver = "pbqp.portfolio"` and
 `options = { threads = 1, workers = "pbqp.dfs_bab_wdeg_edac(vac=depth:D:1000)" }`
 on each instance.
+
+**VAC-integrality branching and RASPS (pbqp-084)** were measured on top of
+`pbqp.dfs_bab_wdeg_vac` and neither improved the gap or the compiler track,
+so §3 item 5 is evaluated and not kept; see
+[toulbar2-gap.md](toulbar2-gap.md) §8.

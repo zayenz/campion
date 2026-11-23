@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 131
-- Ready: 19
+- Ready: 18
 - Blocked: 19
-- Done: 93
+- Done: 94
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -92,7 +92,7 @@
 | [pbqp-081](tasks/081-add-vac-at-the-root-on-a-scaled-instance.md) | Add VACε at the root on a scaled instance | search | done | pbqp-053 |
 | [pbqp-082](tasks/082-extend-vac-reversibly-to-a-depth-limit.md) | Extend VACε reversibly to a depth limit | search | done | pbqp-081 |
 | [pbqp-083](tasks/083-log-proofs-for-vac.md) | Log proofs for VACε | search | done | pbqp-082 |
-| [pbqp-084](tasks/084-evaluate-vac-based-branching-and-rasps-upper-bounds.md) | Evaluate VAC-based branching and RASPS upper bounds | search | ready | pbqp-083 |
+| [pbqp-084](tasks/084-evaluate-vac-based-branching-and-rasps-upper-bounds.md) | Evaluate VAC-based branching and RASPS upper bounds | search | done | pbqp-083 |
 | [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | ready | pbqp-053 |
 | [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | ready | pbqp-053 |
 | [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | ready | pbqp-053, pbqp-070 |

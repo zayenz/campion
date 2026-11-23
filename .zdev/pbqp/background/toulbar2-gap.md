@@ -1787,3 +1787,167 @@ just pbqp-study summarize target/pbqp-062/study pbqp.dfs_bab_edac \
   pbqp.dfs_bab_max_degree_edac_luby pbqp.dfs_bab_wdeg_edac_luby pbqp.hbfs_edac \
   pbqp.hbfs_max_degree_edac pbqp.hbfs_wdeg_edac
 ```
+
+## 8. VAC-integrality ordering and RASPS (pbqp-084)
+
+**Question.** toulbar2 reuses VAC's information for branching (`-vacint`)
+and for upper bounds (RASPS, Trösser, de Givry & Katsirelos, CPAIOR 2020).
+Does either improve the gap or the compiler track over
+`pbqp.dfs_bab_wdeg_vac`?
+
+### Candidates
+
+Two benchmark-only ids, each one change from `pbqp.dfs_bab_wdeg_vac`
+(dom/wdeg with last-conflict, EDAC with a budget of 10,000, VACε with
+K = 1000 to depth 2, binary branching, the `pbqp.rn_llvm` seed):
+
+- `pbqp.dfs_bab_wdeg_vac_int`, with `order: Order::VacIntegrality`. At each
+  selection it enforces arc consistency on Bool(P), the live options and
+  pairs of zero reparametrised cost, without changing the state. It takes
+  the last conflict first, then the least dom/wdeg among candidates whose
+  Bool(P) domain has more than one option, and falls back to dom/wdeg over
+  all candidates when Bool(P) wipes out or every candidate is integral.
+  toulbar2's `greedy()` completion, when every node is integral, was left
+  out.
+- `pbqp.dfs_bab_wdeg_vac_rasps`, with `rasps: Some(Rasps { failures: 1000 })`,
+  toulbar2's `raspsbacktracks`. Before the main search, a probe propagates
+  the root with VAC. For each VAC threshold θ of that root, from the lowest
+  up, a fresh search without VAC dives with removal assumptions for every
+  option outside the arc-consistent Bool_θ(P), until 1,000 failures over all
+  dives are used. Only its solutions reach the incumbent, and its nodes are
+  added to the reported nodes. It walks every threshold rather than
+  toulbar2's single θ chosen by angle.
+
+### Provenance
+
+Measured on 23 November 2026, 07:21–07:40 UTC, on the Apple M1 Max with
+64 GB and 10 cores, macOS 27.0.1, rustc 1.98.1, default release profile.
+The code was a local detached snapshot commit, `5e34a6b`, of `628f5c9` plus
+both techniques, built and run from a clean worktree, so every record says
+`dirty: false`. Each run was one campion-bench process over a whole
+manifest, one at a time, with the 60-second wall-clock limit of
+`pbqp-gap-vac.toml` (8 instances) and `pbqp-compiler-vac.toml` (30), each
+copied with its `solver` line changed. toulbar2 was not compared:
+`toulbar2_reference.py` exposes neither `-vacint` nor RASPS.
+
+**Load.** The one-minute load average was between 26 and 107 throughout,
+above the 10 cores, so **every time and every node count of a time-limited
+run below was measured under load**. Proved optima and node counts of proved
+runs do not depend on load.
+
+| Run | Local time | Load before | Load after |
+|---|---|---:|---:|
+| gap, `vac` | 08:21 | 107.28 | 79.88 |
+| gap, `vac_int` | 08:21 | 79.88 | 66.82 |
+| gap, `vac_rasps` | 08:21 | 66.82 | 51.26 |
+| compiler, `vac` | 08:22–08:27 | 51.26 | 26.12 |
+| compiler, `vac_int` | 08:27–08:32 | 26.12 | 32.22 |
+| compiler, `vac_rasps` | 08:32–08:37 | 32.22 | 57.92 |
+| gap repeats, 3 rounds of the three | 08:38–08:40 | 36.89–56.74 | 28.83–56.74 |
+
+### Results
+
+| Track | Configuration | Proved | PAR2 (s) | Nodes on proved | Against the baseline |
+|---|---|---:|---:|---:|---|
+| gap | `pbqp.dfs_bab_wdeg_vac` | 8/8 | 2.15 | 143,799 | baseline |
+| gap | `pbqp.dfs_bab_wdeg_vac_int` | 8/8 | 2.14 | 143,801 | −0.3%, tie |
+| gap | `pbqp.dfs_bab_wdeg_vac_rasps` | 8/8 | 2.12 | 148,190 | −1.3% |
+| compiler | `pbqp.dfs_bab_wdeg_vac` | 25/30 | 20.06 | 25 | baseline |
+| compiler | `pbqp.dfs_bab_wdeg_vac_int` | 25/30 | 20.06 | 25 | +0.0%, tie |
+| compiler | `pbqp.dfs_bab_wdeg_vac_rasps` | 25/30 | 20.06 | 50 | +0.0%, tie |
+
+All three prove the same instances with the known optima. On the five
+unproved compiler instances they end with the same incumbents and the root
+bound. The rule (instances proved, then PAR2 with a margin under 1% a tie,
+ties to the baseline) puts RASPS ahead on the gap track in this first pass,
+so the gap runs were repeated three times, interleaved:
+
+| Gap PAR2 (s) | First pass | Round 1 | Round 2 | Round 3 | Mean of four |
+|---|---:|---:|---:|---:|---:|
+| `pbqp.dfs_bab_wdeg_vac` | 2.151 | 2.127 | 2.140 | 2.141 | 2.140 |
+| `pbqp.dfs_bab_wdeg_vac_int` | 2.144 | 2.140 | 2.148 | 2.141 | 2.143 |
+| `pbqp.dfs_bab_wdeg_vac_rasps` | 2.122 | 2.117 | 2.120 | 2.123 | 2.120 |
+
+RASPS is 0.5%, 0.9% and 0.9% ahead in the repeats and 0.9% ahead on the
+mean of the four runs: a tie each time. Node counts were identical in every
+run. Per instance, as seconds and nodes, stable to a few milliseconds over
+the four runs except CELAR6-SUB1, which varies by 0.2 s under the baseline:
+
+| Instance | `vac` | `vac_int` | `vac_rasps` |
+|---|---:|---:|---:|
+| CELAR6-SUB0 | 0.13 s, 101 | 0.13 s, 106 | 0.24 s, 862 |
+| CELAR7-SUB0 | 0.88 s, 323 | 0.88 s, 321 | 0.41 s, 430 |
+| CELAR6-SUB1 | 15.89–16.07 s, 142,751 | 15.97–16.03 s, 142,750 | 16.07–16.12 s, 144,757 |
+| cap131 | 0.11 s, 548 | 0.13 s, 548 | 0.15 s, 87 |
+| example | 0.015 s, 71 | 0.015 s, 71 | 0.057 s, 2,040 |
+
+### Findings
+
+1. **VAC-integrality ordering almost never applies.** A scratch counter on
+   the gap manifest found Bool(P) wiped out at 8,001 of the 8,141 selections
+   it counted that did not take the last conflict (98%); every candidate was
+   integral at 79, and the filter chose among non-integral nodes at only 61.
+   Below the VAC depth the residual costs are EDAC's, whose Bool(P) almost
+   always wipes out. So the ordering is dom/wdeg with an extra
+   arc-consistency pass per selection: the same trees (±5 nodes), and on the
+   unproved compiler instances 12–60% fewer nodes in the same 60 s.
+2. **RASPS helps where the first incumbent is poor and costs elsewhere.** On
+   CELAR7-SUB0 its dives find the optimum region early and halve the time,
+   0.88 s to 0.41 s. On cap131 they find the optimum, and the main search
+   then takes 87 nodes instead of 548 but more time, 0.15 s against
+   0.11 s, because the probe repeats the root's VAC. On CELAR6-SUB0, example and CELAR6-SUB1 the 1,000
+   failures cost more than the better bound saves. On the compiler track
+   every proved instance is decided at the root and the unproved ones keep
+   the same incumbent, so RASPS changes nothing there but one probe node.
+3. **The first-pass margin was noise.** RASPS's own times are stable to a
+   few milliseconds; the baseline's CELAR6-SUB1 varies by about 0.2 s, 1% of
+   the gap's summed time, which moved the margin across the 1% line once in
+   four runs.
+
+### The default decision
+
+Neither technique improves a track: VAC-integrality ordering ties on both,
+and RASPS ties on the compiler track and, over four runs, on the gap track.
+The default is unchanged, and neither id was kept. The open steps from the
+plan are toulbar2's angle-chosen single threshold for RASPS and a budget
+below 1,000 failures, which would keep its gain on CELAR7-SUB0 at a lower
+cost on the easy instances.
+
+### Reproducing
+
+The code is `target/pbqp-084/vac-int-rasps.patch` in the task checkout
+`/Users/zayenz/projects/campion-pbqp-108`, the
+diff from `628f5c9` to the snapshot `5e34a6b`, which the local branch
+`pbqp-084-measure` holds. Both techniques share the configuration wiring,
+so they are one patch. The drivers `run.sh` and `repeats.sh`, the
+analysis scripts `analyse.py` and `mean.py`, the copied manifests, the JSON lines, the load log and the
+repeats are in `target/pbqp-084/`, which is not tracked. To repeat:
+
+```sh
+git worktree add --detach target/pbqp-084/tree 628f5c9
+git -C target/pbqp-084/tree apply ../vac-int-rasps.patch   # path relative to the new worktree
+(cd target/pbqp-084/tree && cargo build --release -p campion-bench)
+for id in vac vac_int vac_rasps; do for t in gap compiler; do
+  sed "s/^solver = .*/solver = \"pbqp.dfs_bab_wdeg_$id\"/" benchmarks/pbqp-$t-vac.toml \
+    > target/pbqp-084/manifests/$t-$id.toml
+done; done
+target/pbqp-084/run.sh
+uv run target/pbqp-084/analyse.py target/pbqp-084/runs
+target/pbqp-084/repeats.sh
+uv run target/pbqp-084/mean.py target/pbqp-084
+```
+
+Both drivers hard-code the task checkout's path; edit `cd` and `out` to
+run elsewhere.
+
+`run.sh` runs, from the snapshot worktree, for each track (gap, then
+compiler) and id (`vac`, `vac_int`, `vac_rasps`) in turn,
+`target/release/campion-bench manifests/TRACK-ID.toml > runs/TRACK-ID.jsonl`,
+logging `uptime` before and after. `analyse.py` ranks the first pass,
+which puts RASPS 1.3% ahead on the gap track. `repeats.sh` then runs the
+gap manifest three more rounds, the three ids interleaved within each
+round, into `repeats/`, and `mean.py` prints the repeat table above and
+ranks each candidate on the mean of the four runs, the figure the decision
+uses. `pbqp_study.py` was not used, because its
+tracks are the 43-instance pairwise set and the compiler set rather than the
+gap manifest; `analyse.py` applies the same rule per track.
