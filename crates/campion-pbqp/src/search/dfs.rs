@@ -49,7 +49,7 @@
 //! exhausts it, alone proves the result. Limits grow without bound, so some
 //! run exhausts the tree.
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use campion_core::{
@@ -80,6 +80,9 @@ pub(crate) struct Setup {
     /// ([`Dee::RootSubstitutability`](crate::exact::Dee::RootSubstitutability)),
     /// which `settings` must run.
     pub(crate) root_checks_every_pair: bool,
+    /// The scale K of the instance, if the root, once stable, enforces VACε
+    /// ([`RootVac`](crate::exact::RootVac)). The certificate records it.
+    pub(crate) root_vac: Option<NonZeroU32>,
     /// When propagation at a search node below the root stops. The root
     /// always propagates to its fixpoint.
     pub(crate) stop: Stop,
@@ -163,9 +166,16 @@ fn luby(index: u64) -> u64 {
 /// instance's offset, and a lower bound plus the offset is in the caller's
 /// scale. On i64 both are exact. On f64 the two scales can round apart, which
 /// the pruning tolerance absorbs (open question 8).
+///
+/// A search on an instance scaled by K for root VAC prices solutions on the
+/// original instance, which the view holds, and converts through K as well:
+/// the upper bound U becomes the cutoff K·(U − 1) + 1, and a scaled lower
+/// bound b becomes ⌈b/K⌉ before the offset.
 pub(crate) struct IncumbentView<'a, C> {
     incumbent: &'a Incumbent<C, usize>,
     instance: &'a Instance<C>,
+    /// K, if the search runs on the instance scaled by it.
+    scale: Option<NonZeroU32>,
     /// The solution adopted at the last refresh, if there was one.
     adopted: Option<Arc<Solution<C, usize>>>,
     /// The epoch of `adopted`, or 0 without one.
@@ -181,12 +191,19 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
         let mut view = Self {
             incumbent,
             instance,
+            scale: None,
             adopted: None,
             adopted_epoch: 0,
             reported_cost: C::INFINITY,
         };
         view.refresh();
         view
+    }
+
+    /// Returns the view for a search on the instance scaled by `scale`, if
+    /// it is given.
+    pub(crate) fn scaled_by(self, scale: Option<NonZeroU32>) -> Self {
+        Self { scale, ..self }
     }
 
     /// Adopts the incumbent's solution if its epoch changed. It takes the
@@ -202,18 +219,30 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
         self.adopted_epoch = self.adopted.as_ref().map_or(epoch, |solution| solution.epoch);
     }
 
-    /// Returns the adopted cost in the normalised scale, or ∞ without one.
-    /// It never rises, because the incumbent's cost never does.
+    /// Returns the adopted cost in the normalised scale, or ∞ without one,
+    /// as the cutoff of the scaled instance if the search runs on one. It
+    /// never rises, because the incumbent's cost never does.
     pub(super) fn upper_bound(&self) -> C {
-        self.adopted
+        let upper_bound = self
+            .adopted
             .as_ref()
-            .map_or(C::INFINITY, |solution| solution.cost.minus(self.instance.offset()))
+            .map_or(C::INFINITY, |solution| solution.cost.minus(self.instance.offset()));
+        match self.scale {
+            Some(scale) => C::scale_cutoff(upper_bound, scale),
+            None => upper_bound,
+        }
     }
 
-    /// Returns the normalised `bound` in the caller's scale, or `None` if it
-    /// is ∞.
+    /// Returns the normalised `bound`, of the scaled instance if the search
+    /// runs on one, in the caller's scale, or `None` if it is ∞.
     pub(super) fn to_original(&self, bound: C) -> Option<C> {
-        (!bound.is_infinite()).then(|| bound.plus(self.instance.offset()))
+        (!bound.is_infinite()).then(|| {
+            let bound = match self.scale {
+                Some(scale) => C::unscale_bound(bound, scale),
+                None => bound,
+            };
+            bound.plus(self.instance.offset())
+        })
     }
 
     /// Returns the incumbent's current solution, which may be newer than the
@@ -487,9 +516,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Propagates the root to its fixpoint, pruning with `upper_bound`, at
-    /// least the incumbent's bound, with the alternating DAC passes and then
-    /// the check of every pair of options if the setup asks for them, and
-    /// checkpoints it. Returns the root, or `None`
+    /// least the incumbent's bound, with the alternating DAC passes, then
+    /// the check of every pair of options and then VAC if the setup asks for
+    /// them, and checkpoints it. Returns the root, or `None`
     /// if a limit or the observer stopped the search first.
     ///
     /// Searches that propagate their roots under the same bound reach the
@@ -515,13 +544,17 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 .propagate(upper_bound, Stop::AtFixpoint)
                 .expect("the root's cutoff is `upper_bound`");
         }
+        if outcome == Outcome::Stable && self.setup.root_vac.is_some() {
+            outcome = C::enforce_root_vac(&mut self.state, upper_bound);
+        }
         let outcome = match outcome {
             Outcome::Stable => RootOutcome::Stable,
             Outcome::Failed { .. } => RootOutcome::Failed,
             Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
         };
         self.observer.observe_root(outcome);
-        let certificate = C::root_certificate(self.state.graph());
+        let certificate =
+            C::root_certificate(self.state.graph()).map(|certificate| certificate.scaled_by(self.setup.root_vac));
         if outcome == RootOutcome::Stable {
             // The certificate holds the root baseline, and search never
             // undoes past the root, so its history goes before the root

@@ -72,6 +72,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.dfs_bab_max_degree_edac_luby",
     "pbqp.hbfs_edac",
     "pbqp.hbfs_max_degree_edac",
+    "pbqp.dfs_bab_wdeg_vac_root",
     local_search::Method::Descent.id(),
     local_search::Method::Tabu.id(),
     lns::ID,
@@ -314,6 +315,8 @@ impl<C> Exact<C> {
     pub const HBFS_EDAC: Self = Self::named(exact::Config::HBFS_EDAC);
     /// [`exact::Config::HBFS_MAX_DEGREE_EDAC`], `pbqp.hbfs_max_degree_edac`.
     pub const HBFS_MAX_DEGREE_EDAC: Self = Self::named(exact::Config::HBFS_MAX_DEGREE_EDAC);
+    /// [`exact::Config::DFS_BAB_WDEG_VAC_ROOT`], `pbqp.dfs_bab_wdeg_vac_root`.
+    pub const DFS_BAB_WDEG_VAC_ROOT: Self = Self::named(exact::Config::DFS_BAB_WDEG_VAC_ROOT);
 
     const fn named(config: exact::Config) -> Self {
         Self {

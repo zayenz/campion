@@ -2,7 +2,7 @@
 //! counts, one thread against the default solver, shared limits, observer
 //! merging and the text form.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::time::Duration;
 
 use super::*;
@@ -390,6 +390,29 @@ fn the_dee_setting_reaches_dead_end_elimination_on_any_configuration() {
 }
 
 #[test]
+fn the_vac_setting_reaches_root_vac_at_any_scale() {
+    let text = "pbqp.dfs_bab_wdeg_edac(vac=root:1000), pbqp.dfs_bab_wdeg_vac_root(vac=root:16), \
+                pbqp.dfs_bab_wdeg_vac_root(vac=off)";
+    let portfolio: Portfolio = text.parse().unwrap();
+
+    let configs: Vec<Config> = portfolio.workers().iter().map(|worker| worker.config).collect();
+    let scale_16 = Config {
+        root_vac: Some(RootVac {
+            scale: NonZeroU32::new(16).unwrap(),
+        }),
+        ..Config::DFS_BAB_WDEG_EDAC
+    };
+    assert_eq!(
+        configs,
+        [Config::DFS_BAB_WDEG_VAC_ROOT, scale_16, Config::DFS_BAB_WDEG_EDAC]
+    );
+    assert_eq!(
+        portfolio.to_string(),
+        "pbqp.dfs_bab_wdeg_vac_root, pbqp.dfs_bab_wdeg_edac(vac=root:16), pbqp.dfs_bab_wdeg_edac"
+    );
+}
+
+#[test]
 fn a_thread_count_selects_workers_in_order() {
     let portfolio: Portfolio = "pbqp.dfs_bab(threads=3), pbqp.dfs_bab_rii, pbqp.dfs_bab_wdeg(threads=2), \
                                 pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac"
@@ -445,6 +468,14 @@ fn invalid_portfolios_are_refused() {
                 index: 0,
                 key: "dee",
                 value: "on".to_owned(),
+            },
+        ),
+        (
+            "pbqp.dfs_bab(vac=root:0)",
+            ParsePortfolioError::InvalidValue {
+                index: 0,
+                key: "vac",
+                value: "root:0".to_owned(),
             },
         ),
         (
@@ -542,12 +573,16 @@ fn workers() -> impl Strategy<Value = Worker> {
     ];
     let branchings = prop_oneof![Just(Branching::Binary), Just(Branching::DWay)];
     let dees = prop_oneof![Just(Dee::Off), Just(Dee::Restricted), Just(Dee::RootSubstitutability)];
+    let root_vacs = prop_oneof![
+        Just(None),
+        any::<NonZeroU32>().prop_map(|scale| Some(RootVac { scale })),
+    ];
     (
         (seeds, strategies, orders, consistencies),
-        (branchings, any::<bool>(), any::<bool>(), dees, 1..=8_usize),
+        (branchings, any::<bool>(), any::<bool>(), dees, root_vacs, 1..=8_usize),
     )
         .prop_map(
-            |((seed, strategy, order, consistency), (branching, rii, rm, dee, count))| Worker {
+            |((seed, strategy, order, consistency), (branching, rii, rm, dee, root_vac, count))| Worker {
                 config: Config {
                     branching,
                     order,
@@ -556,6 +591,7 @@ fn workers() -> impl Strategy<Value = Worker> {
                     rm,
                     consistency,
                     dee,
+                    root_vac,
                     strategy,
                 },
                 threads: threads(count),

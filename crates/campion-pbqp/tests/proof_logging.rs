@@ -1003,6 +1003,22 @@ fn dead_end_elimination_with_restarts_hbfs_rii_or_rm_is_refused_before_writing()
 }
 
 #[test]
+fn root_vac_is_refused_before_writing() {
+    let (mut opb, mut proof) = (Vec::new(), Vec::new());
+
+    let result = solve_exact(
+        &two_nodes(),
+        Config::DFS_BAB_WDEG_VAC_ROOT,
+        &Inputs::default(),
+        &mut opb,
+        &mut proof,
+    );
+
+    assert!(matches!(result, Err(ProofError::VirtualArcConsistency)), "{result:?}");
+    assert!(opb.is_empty() && proof.is_empty());
+}
+
+#[test]
 fn an_invalid_assumption_is_refused_before_writing() {
     let assumption = Decision::Assign {
         node: NodeId::new(5),

@@ -347,3 +347,100 @@ on that basis.
   current when the node was propagated. Recomputing a path stays sound (Schulte
   & Tack 2009, §4), but deterministic mode must make UB updates and queue order
   reproducible, or replay will yield different bounds. *(Inference.)*
+
+## 6. VACε at the root, measured (pbqp-081)
+
+**Provenance.** Measured on 23 November 2026 on the M1 Max at snapshot
+commit `5d2e377` over campion `e92656a`, holding the uncommitted pbqp-081
+change: `pbqp.dfs_bab_wdeg_vac_root` with K = 1000 and the stage cap at 32.
+The `pbqp.dfs_bab_wdeg_edac` runs and the toulbar2 runs were taken at the
+earlier snapshot `3745558`/`47cca41` of the same change, where they behave as
+at `5d2e377`, since only root VAC's stage cap and the harness differ. The
+one-minute load stayed between 31 and 154 throughout, so **every time and
+every node count of a time-limited run below was measured under load**; root
+bounds, proofs and node counts of proved runs do not depend on load. Every
+run was one at a time in a fresh process with the manifests' 60-second limit,
+wall-clock for campion and CPU time for toulbar2. toulbar2 was pytoulbar2
+1.4.0.1 at `LcLevel` 4. Its root bound is `GetDDualBound` after a solve with
+`backtrackLimit` 0, so it includes toulbar2's other preprocessing (variable
+elimination, DEE), which is why its `defaults` root is above Campion's EDAC
+root on cap131 and the grids (§6 of toulbar2-gap.md). `vac` 1 must go to the
+`CFN` constructor; setting it afterwards crashes pytoulbar2, so
+`toulbar2_crosscheck.py` now passes it there.
+
+**The stage cap.** The plan's cap of 4 stages bound on CELAR7-SUB0: each
+stage stops each threshold after 5 small gains, so the root needs several
+stages, and the fourth ended at 8,497 while the bound still rose by about
+3,000 per stage. Without a cap the root converges after 11 stages at 10,004;
+example needs 7, every other instance at most 4, and no compiler instance more
+than 1. The cap is now 32. CYCLES (5), ITERATIONS_PER_THRESHOLD (1,000) and
+the 20 thresholds stayed as planned; no threshold reached 1,000 gains.
+
+**Root bounds** where any of the four differ, in the caller's scale:
+
+| Instance | EDAC | VAC root | toulbar2 defaults | toulbar2 vac | Optimum |
+|---|---:|---:|---:|---:|---:|
+| CELAR7-SUB0 | 0 | 10,004 | 0 | 10,001 | 10,310 |
+| cap131 | 7,901,515 | 7,934,385 | 7,911,470 | 7,934,385 | 7,934,385 |
+| example | 15 | 24 | 20 | 22 | 27 |
+| grid-8x8-1 | 527 | 590 | 589 | 590 | 590 |
+| grid-8x8-2 | 520 | 571 | 569 | 571 | 571 |
+| grid-9x9-1 | 706 | 771 | 770 | 771 | 771 |
+| grid-9x9-2 | 686 | 755 | 743 | 755 | 755 |
+| uniform-32-1 | −2,515 | −2,157 | −2,249 | −2,157 | −2,157 |
+| uniform-40-1 | −4,944 | −4,406 | −4,606 | −4,383 | −3,773 |
+| uniform-40-2 | −6,245 | −5,233 | −5,751 | −5,214 | −5,078 |
+| isel-48-2 | 570 | 600 | 592 | 601 | 606 |
+| isel-64-1 | 772 | 773 | 773 | 773 | 773 |
+| isel-64-2 | 735 | 765 | 766 | 767 | 770 |
+
+On the other instances all four agree: CELAR6-SUB0 and SUB1 stay at 0 under
+toulbar2's VAC too, the regalloc instances gain nothing, and on all 30
+compiler instances, the five unproven ones included, the VAC root equals the
+EDAC root and toulbar2's. The VAC root rises on 3 of the 8 gap instances and
+10 of the 16 mid-sized ones and never falls. It is within 23 of toulbar2's
+VAC root everywhere: above it on CELAR7-SUB0 and example, below it on
+uniform-40-1, uniform-40-2, isel-48-2 and isel-64-2. VAC states are not
+unique (§1), and toulbar2's root also has DEE and elimination.
+
+**Search.** Both configurations prove the same 8 gap, 16 mid-sized and 25
+compiler instances with the same optima, and the toulbar2 cross-check agrees
+on all of them. On the proved instances:
+
+| Set | Nodes EDAC | Nodes VAC root | Seconds EDAC | Seconds VAC root |
+|---|---:|---:|---:|---:|
+| gap | 173,107 | 172,466 | 17.07 | 17.75 |
+| mid | 183,965 | 182,706 | 5.09 | 4.99 |
+| compiler | 25 | 25 | 1.84 | 2.55 |
+
+The totals hide the instances where VAC matters, because CELAR6-SUB1 and the
+regalloc instances hold almost all the nodes and gain nothing. Where the root
+rises the tree shrinks: example 915 → 110 nodes, grid-9x9-1 1,053 → 183,
+grid-8x8-1 153 → 60, cap131 580 → 548. CELAR7-SUB0 is the exception: the root
+rises from 0 to 10,004 but the search takes 516 nodes against 320 and 0.38 s
+against 0.03 s, about 0.3 s of it in root VAC; the reparametrised costs
+change dom/wdeg's choices and the EDAC supports below the root. toulbar2
+takes 274 nodes there with VAC and 267 without. The compiler seconds are one
+instance, sqlite3VdbeExec, proved at the root in 2.5 s against 1.8 s; it runs
+no VAC stage, so the difference is load and the scaled copy. On the five
+unproven compiler instances both end with the same bound and incumbent.
+
+**Conclusion.** Root VACε reaches toulbar2's VAC root bound on these sets and
+pays for itself where the EDAC root is weak (grids, isel, example, cap131),
+but the default's node counts are dominated by instances where it adds
+nothing. It stays experimental; VAC to depth k (§3, item 4) and
+VAC-integrality branching are the steps that would use it below the root.
+
+Reproducing, from a snapshot checkout with the toulbar2 group installed:
+
+```sh
+just bench benchmarks/pbqp-gap-vac-root.toml > target/pbqp-gap-vac-root.jsonl
+just bench benchmarks/pbqp-mid-vac-root.toml > target/pbqp-mid-vac-root.jsonl
+just bench benchmarks/pbqp-compiler-vac-root.toml > target/pbqp-compiler-vac-root.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-vac-root.toml benchmarks/pbqp-mid-vac-root.toml benchmarks/pbqp-compiler-vac-root.toml
+just toulbar2-reference benchmarks/pbqp-gap-vac-root.toml --configuration vac --lc-level 4
+just toulbar2-reference benchmarks/pbqp-gap-vac-root.toml --configuration defaults --lc-level 4
+```
+
+The `pbqp.dfs_bab_wdeg_edac` side uses copies of the same manifests with that
+solver.

@@ -62,6 +62,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::iter::zip;
 use std::marker::PhantomData;
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -1367,6 +1368,7 @@ impl<Obs> WorkingGraph<'_, i64, Obs> {
             .collect();
         Some(Certificate {
             bound: self.constant,
+            scale: NonZeroU32::MIN,
             domains: self.domains.clone(),
             projected: self.projected.clone(),
             edges,

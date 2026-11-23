@@ -7,7 +7,9 @@ level, each run in a fresh process. The configurations are:
 
 - `defaults`: toulbar2's defaults, with only `LcLevel` set;
 - `bare`: plain depth-first branch and bound with every search extra off, the closest
-  match to `pbqp.dfs_bab` (see Evaluation in the brief of .zdev/pbqp).
+  match to `pbqp.dfs_bab` (see Evaluation in the brief of .zdev/pbqp);
+- `vac`: toulbar2's defaults with VAC in preprocessing (`vac` 1), the reference for
+  `pbqp.dfs_bab_wdeg_vac_root`.
 
 `LcLevel` is 1 for AC*, 3 for FDAC* and 4 for EDAC*, toulbar2's default.
 
@@ -41,7 +43,7 @@ BARE = {
     "elimDegree_preprocessing": -1,
     "dichotomicBranching": 0,
 }
-CONFIGURATIONS: dict[str, dict[str, int | bool]] = {"defaults": {}, "bare": BARE}
+CONFIGURATIONS: dict[str, dict[str, int | bool]] = {"defaults": {}, "bare": BARE, "vac": {"vac": 1}}
 
 
 def main() -> int:

@@ -490,6 +490,10 @@ pub enum ProofError {
     /// cover: with restarts, under HBFS, or with RII or RM. Nothing was
     /// written.
     DeadEndElimination,
+    /// The configuration enforces VAC at the root
+    /// ([`Config::root_vac`]), whose moves no proof logs yet. Nothing was
+    /// written.
+    VirtualArcConsistency,
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
     /// Writing failed.
@@ -506,6 +510,7 @@ impl Display for ProofError {
                 formatter,
                 "proofs cover dead-end elimination only in depth-first search without restarts, RII or RM"
             ),
+            Self::VirtualArcConsistency => write!(formatter, "proofs do not cover virtual arc consistency"),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -517,7 +522,11 @@ impl Error for ProofError {
         match self {
             Self::Solve(error) => Some(error),
             Self::Io(error) => Some(error),
-            Self::InexactCosts | Self::Parallel { .. } | Self::ParallelSearch | Self::DeadEndElimination => None,
+            Self::InexactCosts
+            | Self::Parallel { .. }
+            | Self::ParallelSearch
+            | Self::DeadEndElimination
+            | Self::VirtualArcConsistency => None,
         }
     }
 }
@@ -541,7 +550,8 @@ impl From<io::Error> for ProofError {
 /// [`ProofError::Parallel`] when [`Inputs::threads`] is more than one,
 /// [`ProofError::ParallelSearch`] for a configuration that searches in
 /// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
-/// elimination but restarts, HBFS, RII or RM, and [`ProofError::Solve`] for inputs that [`exact::solve`]
+/// elimination but restarts, HBFS, RII or RM, [`ProofError::VirtualArcConsistency`] for one with
+/// root VAC, and [`ProofError::Solve`] for inputs that [`exact::solve`]
 /// refuses, all before writing anything, in that order. Returns [`ProofError::Io`] if
 /// writing fails.
 /// After an error, discard what the writers hold.
@@ -594,6 +604,9 @@ fn solve_with_proof(
     let is_dee = config.dee != exact::Dee::Off;
     if is_dee && (config.strategy != exact::Strategy::Dfs || config.rii || config.rm) {
         return Err(ProofError::DeadEndElimination);
+    }
+    if config.root_vac.is_some() {
+        return Err(ProofError::VirtualArcConsistency);
     }
     exact::validate(instance, inputs, [config.strategy]).map_err(ProofError::Solve)?;
     let encoding = Encoding::new(instance, &inputs.assumptions);

@@ -117,7 +117,9 @@ pub use decision::Decision;
 pub(crate) use incumbent::{AtomicCost, Incumbent};
 
 use crate::model::{Instance, NodeId};
-use crate::propagation::{Classes, DEFAULT_EPSILON, DacOrder, Engine, Propagated, PruningTop, Stop};
+use crate::propagation::{
+    Classes, DEFAULT_EPSILON, DacOrder, Engine, Propagated, PruningTop, Stop, virtual_arc_consistency,
+};
 use crate::working::{CostMove, DecisionId, GraphEdge, Mark, NoObserver, Observer, Reason, WorkerId, WorkingGraph};
 
 // Parallel workers each own a search state (D12).
@@ -723,6 +725,40 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             depth: 0,
         };
         self.next_history += 1;
+    }
+}
+
+impl<Obs: Observer<i64>> SearchState<'_, i64, Obs> {
+    /// Runs up to [`STAGES`](virtual_arc_consistency::STAGES) stages of
+    /// virtual arc consistency on the stable state, each followed by a run
+    /// of the classes to their fixpoint, pruning with `upper_bound` as
+    /// [`propagate`](Self::propagate) does. Stops early when a stage moves
+    /// no cost or a run does not end stable, and returns how the last run
+    /// ended, [`Outcome::Stable`] if none ran.
+    ///
+    /// Refuses unless the state is stable, and an upper bound above the
+    /// cutoff, leaving the state unchanged.
+    pub(crate) fn enforce_virtual_arc_consistency(&mut self, upper_bound: i64) -> Result<Outcome, StateError<i64>> {
+        match self.status {
+            Status::Stable => {}
+            Status::Failed => return Err(StateError::Failed),
+            Status::Pending { .. } => return Err(StateError::Unpropagated),
+            Status::Partial => return Err(StateError::Partial),
+        }
+        if upper_bound > self.cutoff {
+            return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
+        }
+        let top = i64::pruning_top(upper_bound, self.settings.epsilon);
+        for _ in 0..virtual_arc_consistency::STAGES {
+            if !virtual_arc_consistency::enforce(&mut self.graph, top) {
+                break;
+            }
+            let outcome = self.run(upper_bound, Stop::AtFixpoint);
+            if outcome != Outcome::Stable {
+                return Ok(outcome);
+            }
+        }
+        Ok(Outcome::Stable)
     }
 }
 

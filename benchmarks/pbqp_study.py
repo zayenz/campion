@@ -35,7 +35,7 @@ each weighs the same however many instances it holds. It ranks solvers by proved
 then by PAR2 score. Under an equal proved score, a PAR2 score less than 1% above the best
 counts as a tie, and a tie goes to the solver with fewer non-default features, compared in
 this order: consistency (AC* before FDAC before EDAC, each before its variant with the
-alternating DAC root), dead-end elimination (off before restricted before restricted with the
+alternating DAC root, then EDAC with VAC at the root), dead-end elimination (off before restricted before restricted with the
 root's every-pair pass), RII (off before on), ordering (LLVM's rule before the others, which
 rank alike), search strategy (DFS before HBFS before the portfolio before parallel HBFS before
 deterministic parallel HBFS) and restart policy (none before Luby). A portfolio has every
@@ -108,7 +108,7 @@ class Configuration:
 
 
 # Each list ranks a setting's values from the default; a value's rank is its index.
-CONSISTENCIES = ["ac", "fdac", "fdac_alt", "edac", "edac_alt"]
+CONSISTENCIES = ["ac", "fdac", "fdac_alt", "edac", "edac_alt", "vac_root"]
 DEAD_END_ELIMINATIONS = ["off", "dee", "dee_sns"]
 ORDERINGS = {"llvm": 0, "ratio": 1, "max_degree": 1, "wdeg": 1}
 STRATEGIES = ["dfs", "hbfs", "portfolio", "phbfs", "dhbfs"]
@@ -134,6 +134,7 @@ CONFIGURATIONS = {
     "pbqp.dfs_bab_wdeg_edac_alt": replace(WDEG_EDAC, consistency="edac_alt"),
     "pbqp.dfs_bab_wdeg_edac_dee": replace(WDEG_EDAC, dee="dee"),
     "pbqp.dfs_bab_wdeg_edac_dee_sns": replace(WDEG_EDAC, dee="dee_sns"),
+    "pbqp.dfs_bab_wdeg_vac_root": replace(WDEG_EDAC, consistency="vac_root"),
     "pbqp.dfs_bab_edac_luby": Configuration(consistency="edac", restart="luby"),
     "pbqp.dfs_bab_max_degree_edac_luby": Configuration(consistency="edac", ordering="max_degree", restart="luby"),
     "pbqp.dfs_bab_wdeg_edac_luby": replace(WDEG_EDAC, restart="luby"),

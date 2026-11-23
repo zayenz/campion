@@ -16,7 +16,7 @@ use campion_core::{Bound, Direction, Outcome, Report, Solution as CoreSolution, 
 
 use super::{
     Branching, Certificate, Config, ExactCost, Inputs, Observer, SolveError, Solved, Strategy, heuristic,
-    offer_warm_start, run_worker, validate,
+    offer_warm_start, run_worker, scaled_instance, validate,
 };
 use crate::model::Instance;
 use crate::propagation::Stop;
@@ -208,6 +208,10 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
 ) -> Result<Solved<C>, SolveError> {
     let control = Control::new(inputs.limits);
     validate(instance, inputs, workers.iter().map(|worker| worker.config.strategy))?;
+    let scaled = workers
+        .iter()
+        .map(|worker| scaled_instance(instance, worker.config))
+        .collect::<Result<Vec<_>, _>>()?;
     let incumbent = Incumbent::new();
     offer_warm_start(instance, inputs, &incumbent);
     let (first, others) = workers.split_first().expect("a solve has a worker");
@@ -216,13 +220,15 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     let reports = thread::scope(|scope| {
         let handles: Vec<_> = (1..)
             .zip(others)
-            .map(|(index, worker)| {
+            .zip(&scaled[1..])
+            .map(|((index, worker), scaled)| {
                 let mut remote = Remote { sender: sender.clone() };
                 let (incumbent, control) = (&incumbent, &control);
                 scope.spawn(move || {
                     let _guard = StopOnPanic(control);
                     run_worker(
                         instance,
+                        scaled.as_ref(),
                         worker.config,
                         stop,
                         inputs,
@@ -245,6 +251,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
             let _guard = StopOnPanic(&control);
             run_worker(
                 instance,
+                scaled[0].as_ref(),
                 first.config,
                 stop,
                 inputs,

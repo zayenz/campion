@@ -30,9 +30,13 @@
 //! removes options and moves no cost, so it leaves the certificate as it is.
 //!
 //! Each step runs one propagator of the first class with queued work, so a
-//! later class runs only when every earlier queue is empty. A global staged
-//! propagator, such as VAC in S5, therefore needs no mechanism of its own: it
-//! goes last as a class whose step is the whole stage.
+//! later class runs only when every earlier queue is empty.
+//!
+//! Virtual arc consistency, in [`virtual_arc_consistency`], is not a class.
+//! It needs floor division and integer thresholds, which the [`Cost`] trait
+//! that the classes are generic over does not give, so search runs its
+//! stages on i64 at the engine's fixpoint and the engine then takes in its
+//! moves from the change feed like any caller's writes.
 //!
 //! Like Gecode's propagators, these only remove options or move costs by
 //! EPTs, so the order they run in can change the result but not its
@@ -64,6 +68,7 @@ mod full_supports;
 mod hard;
 mod reductions;
 mod unary_projection;
+pub(crate) mod virtual_arc_consistency;
 
 use std::collections::VecDeque;
 

@@ -568,3 +568,60 @@ just bench benchmarks/pbqp-compiler-dee.toml > target/pbqp-compiler-dee.jsonl
 just pbqp-study run target/release/campion-bench target/pbqp-dee pbqp.dfs_bab_wdeg_edac pbqp.dfs_bab_wdeg_edac_dee pbqp.dfs_bab_wdeg_edac_dee_sns
 just crosscheck-toulbar2 benchmarks/pbqp-gap-dee.toml benchmarks/pbqp-mid-dee.toml benchmarks/pbqp-compiler-dee.toml
 ```
+
+## Virtual arc consistency at the root
+
+`exact::Config::DFS_BAB_WDEG_VAC_ROOT`, with the id `pbqp.dfs_bab_wdeg_vac_root`
+in run records, is `pbqp.dfs_bab_wdeg_edac` with VACε at the root
+(`exact::RootVac`; Cooper, de Givry, Sanchez, Schiex, Zytnicki & Werner 2010).
+After the root reaches its EDAC fixpoint, VAC looks at the hard instance Bool_θ
+that forbids every cost of at least θ. If arc consistency wipes out a node
+there, it traces the wipe-out back to the costs that caused it and moves a
+fraction of them towards that node, which raises the lower bound by up to θ
+without changing the cost of any assignment. It tries up to 20 power-of-two
+thresholds from the highest down, then 1. At each it stops after 5
+consecutive gains each smaller than θ, or after 1,000 gains. EDAC then runs
+to its fixpoint again, and VAC follows it, until a stage moves no cost or at
+most 32 times. Below the root the search runs EDAC alone.
+
+VAC moves fractions of costs. To keep them integral the solve rebuilds the
+instance once with every cost multiplied by a scale K, 1000 by default, and
+searches that. ε, the smallest step VAC takes, is then 1/K in the caller's
+scale. Solution costs come from the original instance, and a scaled bound b
+reports as ⌈b/K⌉ plus the offset. That rounding is sound because every
+assignment of the scaled instance costs a multiple of K. The certificate
+records K, and `Certificate::check` reads the original instance. EDAC is
+unchanged by the scale, so the root bound is never below that of
+`pbqp.dfs_bab_wdeg_edac`. The text form reaches the setting on any depth-first
+configuration as `vac=off` or `vac=root:K`, for example
+`pbqp.dfs_bab_wdeg_edac(vac=root:16)`.
+
+The solve refuses root VAC with `SolveError::ScaledCostRange` when a scaled
+cost, or a sum of them, leaves the range the instance builder accepts, with
+`SolveError::RootVacNeedsIntegerCosts` on `f64` costs, and with
+`SolveError::UnsupportedRootVac` under HBFS and its parallel forms. Proof mode
+refuses it with `ProofError::VirtualArcConsistency`, since the proof log has
+no step for a move of fractional costs. Restarts keep it.
+
+Measured on 23 November 2026 at the uncommitted change on e92656a, on the M1
+Max with the one-minute load between 31 and 154, so the times are pending a
+quiet machine. It proves the same 8 gap, 16 mid-sized and 25 compiler
+instances as `pbqp.dfs_bab_wdeg_edac`, with the same results. The root bound
+rises on 13 of the 54 instances and never falls: on the grids, the uniform
+and isel instances, cap131, example and CELAR7-SUB0 (from 0 to 10,004, against
+10,001 for toulbar2 with VAC). Where it rises the tree shrinks, up to 88% on
+example (915 to 110 nodes), except on CELAR7-SUB0, which takes 516 nodes
+against 320. It adds nothing on CELAR6, the register allocation instances and
+the compiler instances, which hold most of the nodes, so the totals barely
+move. `.zdev/pbqp/background/propagation-and-bounds.md` §6 has the figures.
+
+Its manifests list the same instances as `benchmarks/pbqp-gap.toml`,
+`pbqp-mid.toml` and `pbqp-compiler.toml`:
+
+```sh
+just bench benchmarks/pbqp-gap-vac-root.toml > target/pbqp-gap-vac-root.jsonl
+just bench benchmarks/pbqp-mid-vac-root.toml > target/pbqp-mid-vac-root.jsonl
+just bench benchmarks/pbqp-compiler-vac-root.toml > target/pbqp-compiler-vac-root.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-vac-root.toml benchmarks/pbqp-mid-vac-root.toml benchmarks/pbqp-compiler-vac-root.toml
+just toulbar2-reference benchmarks/pbqp-gap-vac-root.toml --configuration vac
+```

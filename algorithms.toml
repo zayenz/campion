@@ -78,6 +78,13 @@ maturity = "experimental"
 source = "Hybrid best-first search: Allouche, de Givry, Katsirelos, Schiex and Zytnicki, Anytime hybrid best-first search with tree decomposition for weighted CSP, 2015; run in bulk-synchronous rounds over the open list as the work pool of parallel HBFS: Beldjilali, Montalbano, Allouche, Katsirelos and de Givry, Parallel hybrid best-first search, 2022; with the propagation and ordering of pbqp.hbfs_wdeg_edac, written for Campion"
 
 [[algorithm]]
+id = "pbqp.dfs_bab_wdeg_vac_root"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "experimental"
+source = "Virtual arc consistency: Cooper, de Givry, Sanchez, Schiex, Zytnicki and Werner, Soft arc consistency revisited, 2010; enforced at the root of pbqp.dfs_bab_wdeg_edac on costs scaled by 1000 so that epsilon is a thousandth of a unit, with power-of-two thresholds as in toulbar2's VACExtension, written for Campion"
+
+[[algorithm]]
 id = "pbqp.ls_descent"
 family = "pbqp"
 module = "campion_pbqp::local_search"

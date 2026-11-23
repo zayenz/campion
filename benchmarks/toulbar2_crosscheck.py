@@ -61,7 +61,8 @@ def toulbar2(path: Path, limit: int, options: Mapping[str, int | bool]) -> dict[
     file already proves the instance infeasible, the result has no cost, infinite bounds and no nodes."""
     import pytoulbar2
 
-    problem = pytoulbar2.CFN()
+    # The constructor builds the VAC algorithm that `vac` selects, so `vac` goes to it.
+    problem = pytoulbar2.CFN(vac=int(options.get("vac", 0)))
     for name, value in options.items():
         setattr(pytoulbar2.pytb2.option, name, value)
     try:

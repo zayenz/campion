@@ -7,11 +7,11 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::str::FromStr;
 
 use super::{Portfolio, PortfolioError, Worker};
-use crate::exact::{Branching, Config, Consistency, Dee, Order, RootDac, Strategy};
+use crate::exact::{Branching, Config, Consistency, Dee, Order, RootDac, RootVac, Strategy};
 use crate::heuristic::{self, Selection};
 
 /// Why a text is not a [`Portfolio`]. A worker's `index` is its position in
@@ -134,10 +134,11 @@ enum Setting {
     Rii,
     Rm,
     Dee,
+    Vac,
 }
 
 impl Setting {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Seed,
         Self::Strategy,
         Self::Order,
@@ -146,6 +147,7 @@ impl Setting {
         Self::Rii,
         Self::Rm,
         Self::Dee,
+        Self::Vac,
     ];
 
     fn name(self) -> &'static str {
@@ -158,6 +160,7 @@ impl Setting {
             Self::Rii => "rii",
             Self::Rm => "rm",
             Self::Dee => "dee",
+            Self::Vac => "vac",
         }
     }
 
@@ -217,6 +220,9 @@ impl Setting {
                 Dee::RootSubstitutability => "sns",
             }
             .to_owned(),
+            Self::Vac => config
+                .root_vac
+                .map_or("off".to_owned(), |root_vac| format!("root:{}", root_vac.scale)),
         }
     }
 
@@ -301,6 +307,16 @@ impl Setting {
                     "off" => Dee::Off,
                     "restricted" => Dee::Restricted,
                     "sns" => Dee::RootSubstitutability,
+                    _ => return None,
+                },
+                ..config
+            },
+            Self::Vac => Config {
+                root_vac: match value.split_once(':') {
+                    None if value == "off" => None,
+                    Some(("root", scale)) => Some(RootVac {
+                        scale: scale.parse::<NonZeroU32>().ok()?,
+                    }),
                     _ => return None,
                 },
                 ..config

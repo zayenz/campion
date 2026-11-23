@@ -12,10 +12,17 @@
 //! [`Certificate::check`] reads only the instance and the certificate and
 //! sums in i128, so a solver mistake cannot hide in it and no sum can
 //! overflow. Certificates are i64 only (D2).
+//!
+//! **Scale.** A certificate of a search on the instance scaled by K for root
+//! VAC (D15) reparametrises K times the normalised tables, and its raw bound
+//! is in that scale. Every assignment's normalised cost x is an integer
+//! with K·x at least the raw bound, so x is at least the raw bound over K,
+//! rounded up, which [`Certificate::bound`] returns.
 
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::num::NonZeroU32;
 
 use campion_core::Cost;
 
@@ -29,9 +36,11 @@ use crate::model::{Instance, NodeId};
 /// trust in the solver that produced it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Certificate {
-    /// The lower bound in the normalised scale; add the instance's offset for
-    /// the caller's scale.
+    /// The lower bound in the normalised scale times `scale`.
     pub(crate) bound: i64,
+    /// K, the factor of the instance's normalised tables that the
+    /// reparametrisation is of, 1 unless the search ran root VAC.
+    pub(crate) scale: NonZeroU32,
     /// The live options of each node.
     pub(crate) domains: Vec<Bitset>,
     /// The amount moved from each node's unary costs into the bound.
@@ -72,18 +81,38 @@ pub enum Rejection {
 impl Certificate {
     /// Returns the lower bound that the certificate claims, in the normalised
     /// scale: add [`Instance::offset`] for the caller's scale. It bounds every
-    /// assignment within the live options.
+    /// assignment within the live options. With a [`scale`](Self::scale) K
+    /// above 1 it is the bound of the scaled tables over K, rounded up.
     pub fn bound(&self) -> i64 {
-        self.bound
+        // Division truncates towards zero, so it already rounds a negative
+        // quotient up.
+        let scale = i64::from(self.scale.get());
+        self.bound / scale + i64::from(self.bound % scale > 0)
+    }
+
+    /// Returns K, the factor of the normalised tables that the certificate
+    /// reparametrises: 1, or the [`RootVac`](crate::exact::RootVac) scale.
+    pub fn scale(&self) -> NonZeroU32 {
+        self.scale
+    }
+
+    /// Returns the certificate as one of the tables scaled by `scale`, if it
+    /// is given.
+    pub(crate) fn scaled_by(self, scale: Option<NonZeroU32>) -> Self {
+        Self {
+            scale: scale.unwrap_or(self.scale),
+            ..self
+        }
     }
 
     /// Checks that the certificate proves its bound for `instance`: that it
     /// matches the instance, that its amounts sum to the bound, and that every
     /// reparametrised unary cost of a live option and every reparametrised
     /// cost of a pair of live options is non-negative. ∞ costs count as
-    /// non-negative.
+    /// non-negative. The normalised tables are multiplied by the
+    /// [`scale`](Self::scale) first.
     pub fn check(&self, instance: &Instance<i64>) -> Result<(), Rejection> {
-        let matrices = summed_matrices(instance);
+        let matrices = summed_matrices(instance, self.scale);
         let deltas = self.deltas_by_pair(instance, &matrices)?;
         if self.projected.iter().map(|&amount| i128::from(amount)).sum::<i128>() != i128::from(self.bound) {
             return Err(Rejection::Bound);
@@ -128,7 +157,7 @@ impl Certificate {
             .map(|index| {
                 let node = NodeId::new(index);
                 let costs = instance.vector(instance.node(node).costs());
-                costs.iter().map(|&cost| finite(cost)).collect()
+                costs.iter().map(|&cost| finite(cost, self.scale)).collect()
             })
             .collect();
         for (&(first, second), [at_first, at_second]) in deltas {
@@ -220,8 +249,9 @@ struct SummedMatrix {
     costs: Vec<Option<i128>>,
 }
 
-/// Returns the sum of the normalised matrices of each node pair's edges.
-fn summed_matrices(instance: &Instance<i64>) -> BTreeMap<Pair, SummedMatrix> {
+/// Returns the sum of the normalised matrices of each node pair's edges,
+/// times `scale`.
+fn summed_matrices(instance: &Instance<i64>, scale: NonZeroU32) -> BTreeMap<Pair, SummedMatrix> {
     let mut sums: BTreeMap<Pair, SummedMatrix> = BTreeMap::new();
     for edge in instance.edges() {
         let matrix = instance.matrix(edge.matrix());
@@ -232,13 +262,14 @@ fn summed_matrices(instance: &Instance<i64>) -> BTreeMap<Pair, SummedMatrix> {
                 costs: vec![Some(0); matrix.costs().len()],
             });
         for (sum, &cost) in sum.costs.iter_mut().zip(matrix.costs()) {
-            *sum = sum.zip(finite(cost)).map(|(sum, cost)| sum + cost);
+            *sum = sum.zip(finite(cost, scale)).map(|(sum, cost)| sum + cost);
         }
     }
     sums
 }
 
-/// Returns `cost` widened, or `None` if it is ∞.
-fn finite(cost: i64) -> Option<i128> {
-    (!cost.is_infinite()).then_some(i128::from(cost))
+/// Returns `cost` widened and times `scale`, or `None` if it is ∞. The
+/// product of two 64-bit values fits in i128.
+fn finite(cost: i64, scale: NonZeroU32) -> Option<i128> {
+    (!cost.is_infinite()).then_some(i128::from(cost) * i128::from(scale.get()))
 }
