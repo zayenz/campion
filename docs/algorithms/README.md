@@ -65,6 +65,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 
 - [The critical path method](project-cpm.md)
 - [Simple temporal networks](project-stn.md)
+- [The serial schedule-generation scheme](project-serial-sgs.md)
 
 ## Machine scheduling
 

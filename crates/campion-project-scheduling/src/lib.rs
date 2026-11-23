@@ -47,6 +47,10 @@
 //! earliest starts or a cycle of lags with a positive total as the witness, and
 //! finds its minimal network on request.
 //!
+//! [`serial_sgs`] schedules classical RCPSP projects with the serial
+//! schedule-generation scheme under a priority rule, or decodes a caller's
+//! activity list, on the timetable [`cumulative::Profile`] of each resource.
+//!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native project format and reads RCPSP/max files in the
 //! ProGen/max layout. The `generators` feature adds the
@@ -56,6 +60,7 @@
 mod builder;
 mod check;
 pub mod cpm;
+pub mod cumulative;
 #[cfg(feature = "formats")]
 pub mod formats;
 #[cfg(feature = "generators")]
@@ -64,6 +69,7 @@ mod lag_checks;
 mod model;
 #[cfg(feature = "runner")]
 pub mod runner;
+pub mod serial_sgs;
 pub mod stn;
 
 pub use builder::{BuildError, ProjectBuilder};

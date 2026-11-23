@@ -2,7 +2,7 @@
 
 use campion_project_scheduling::Project;
 use campion_project_scheduling::formats::project;
-use campion_project_scheduling::generators::{self, MaximumLags, Network as ProjectNetwork};
+use campion_project_scheduling::generators::{self, MaximumLags, Network as ProjectNetwork, ResourceConstrained};
 use serde::Deserialize;
 
 /// The seed and parameters of a [`generators::precedence_only`] project.
@@ -75,6 +75,44 @@ impl GeneratedMaximumLags {
     }
 }
 
+/// The seed and parameters of a [`generators::resource_constrained`] project.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedResourceConstrained {
+    seed: u64,
+    activities: usize,
+    max_duration: u32,
+    arc_percent: u32,
+    max_extra_lag: u32,
+    resources: usize,
+    max_capacity: u32,
+    demand_percent: u32,
+}
+
+impl GeneratedResourceConstrained {
+    /// Generates the project and returns its native file, or the reason the parameters
+    /// give no project.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let project = self.project()?;
+        let mut file = Vec::new();
+        project::write(&project, &mut file).expect("a vector cannot fail");
+        Ok(file)
+    }
+
+    fn project(&self) -> Result<Project, String> {
+        let parameters = ResourceConstrained {
+            activities: self.activities,
+            max_duration: self.max_duration,
+            arc_percent: self.arc_percent,
+            max_extra_lag: self.max_extra_lag,
+            resources: self.resources,
+            max_capacity: self.max_capacity,
+            demand_percent: self.demand_percent,
+        };
+        generators::resource_constrained(&parameters, self.seed).map_err(|error| error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::env;
@@ -82,8 +120,10 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process;
 
+    use campion_core::{Solution, SolutionChecker};
     use campion_project_scheduling::cpm;
-    use campion_project_scheduling::runner::{Cpm, Stn};
+    use campion_project_scheduling::runner::{Cpm, SerialSgs, Stn};
+    use campion_project_scheduling::serial_sgs::{self, Rule};
     use campion_project_scheduling::stn::{self, Consistency, Options as StnOptions};
     use campion_runner::{Adapter, CostValue, run};
 
@@ -149,6 +189,36 @@ mod tests {
                 "{}",
                 entry.name
             );
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_serial_sgs_manifest_holds_checked_schedules() {
+        let name = "project-serial-sgs";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, SerialSgs::default().solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        assert!(manifest.instances.len() >= 3);
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&SerialSgs::default(), &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let recorded = record.solution.unwrap();
+            let Source::ResourceConstrained(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let project = generator.project().unwrap();
+            let schedule = serial_sgs::solve(&project, Rule::Lft).unwrap();
+            let solution = Solution::new(schedule.starts.clone(), schedule.makespan).unwrap();
+            assert_eq!(project.check(&solution), Ok(()), "{}", entry.name);
+            assert_eq!(recorded.cost, CostValue::Integer(schedule.makespan), "{}", entry.name);
+            assert_eq!(recorded.certificate, schedule.starts, "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
     }

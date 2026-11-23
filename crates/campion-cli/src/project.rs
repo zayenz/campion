@@ -3,8 +3,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_project_scheduling::runner::{Cpm, Stn, StnCertificate};
-use clap::{Args, Subcommand};
+use campion_project_scheduling::runner::{Cpm, SerialSgs, Stn, StnCertificate};
+use campion_project_scheduling::serial_sgs::Rule;
+use clap::{Args, Subcommand, ValueEnum};
 
 use crate::{Certificate, EXIT_CODES, solve, spaced};
 
@@ -21,6 +22,13 @@ pub(crate) enum Command {
     /// project infeasible
     #[command(after_help = EXIT_CODES)]
     Stn(StnArgs),
+    /// Schedule a classical resource-constrained project with the chosen heuristic, which
+    /// reports a feasible schedule. A lag below its first activity's duration, as every
+    /// maximum lag is, is an error. The deadline is ignored while scheduling: one below the
+    /// critical path duration makes the project infeasible, and a schedule that misses it
+    /// leaves the status unknown
+    #[command(after_help = EXIT_CODES)]
+    Rcpsp(RcpspArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -34,6 +42,9 @@ pub(crate) fn run(command: Command) -> ExitCode {
             &args.instance,
             args.json,
         ),
+        Command::Rcpsp(args) => match args.algorithm {
+            RcpspAlgorithm::SerialSgs => solve(&SerialSgs { rule: args.rule.into() }, &args.instance, args.json),
+        },
     }
 }
 
@@ -61,6 +72,52 @@ pub(crate) struct StnArgs {
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct RcpspArgs {
+    /// The native project file, which may be compressed as `.gz`, `.xz` or `.zst`
+    instance: PathBuf,
+
+    /// The algorithm to run. The serial schedule-generation scheme takes the activities in
+    /// the order of the priority rule and starts each as early as its precedences and the
+    /// resources allow
+    #[arg(long, value_enum, default_value_t = RcpspAlgorithm::SerialSgs)]
+    algorithm: RcpspAlgorithm,
+
+    /// The priority rule: latest finish time, latest start time, most total successors or
+    /// greatest rank positional weight
+    #[arg(long, value_enum, default_value_t = RuleArg::Lft)]
+    rule: RuleArg,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum RcpspAlgorithm {
+    SerialSgs,
+}
+
+/// The command line's names of the priority rules.
+#[derive(Clone, Copy, ValueEnum)]
+enum RuleArg {
+    Lft,
+    Lst,
+    Mts,
+    Grpw,
+}
+
+impl From<RuleArg> for Rule {
+    fn from(rule: RuleArg) -> Self {
+        match rule {
+            RuleArg::Lft => Rule::Lft,
+            RuleArg::Lst => Rule::Lst,
+            RuleArg::Mts => Rule::Mts,
+            RuleArg::Grpw => Rule::Grpw,
+        }
+    }
 }
 
 /// The earliest starts on one `assignment` line, and the minimal network's rows on a

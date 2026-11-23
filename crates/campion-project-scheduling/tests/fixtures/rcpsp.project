@@ -1,0 +1,13 @@
+# Four activities on one resource of capacity 2. Activity 3 follows activity 0
+# and activity 2 follows activity 1. Under the LFT rule the serial scheme takes
+# them in the order 1, 0, 2, 3 and starts them at 2, 0, 5 and 7, for a makespan
+# of 8, while the critical path duration is 4.
+project 4 1 2
+deadline none
+resource 0 2
+activity 0 3 2
+activity 1 2 1
+activity 2 2 1
+activity 3 1 2
+precedence 0 3 3
+precedence 1 2 2

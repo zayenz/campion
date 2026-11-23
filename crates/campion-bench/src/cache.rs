@@ -72,6 +72,7 @@ impl Cache {
             Source::Netgen(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::PrecedenceOnly(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::MaximumLags(generator) => materialise(generator.generate(), &entry.name, &part)?,
+            Source::ResourceConstrained(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::SingleMachine(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::IdenticalMachines(generator) => materialise(generator.generate(), &entry.name, &part)?,
             Source::UnrelatedMachines(generator) => materialise(generator.generate(), &entry.name, &part)?,

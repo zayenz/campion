@@ -1,0 +1,8 @@
+# Activity 1 starts at least 2 and at most 4 after activity 0 starts, so the
+# project is not classical RCPSP.
+project 2 0 2
+deadline none
+activity 0 2
+activity 1 1
+precedence 0 1 2
+precedence 1 0 -4

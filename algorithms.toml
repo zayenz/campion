@@ -661,3 +661,11 @@ module = "campion_project_scheduling::stn"
 maturity = "preview"
 source = "Dechter, Meiri and Pearl, Temporal constraint networks, 1991"
 class = "PS∞|temp|ΣS_j"
+
+[[algorithm]]
+id = "project.serial_sgs"
+family = "project-scheduling"
+module = "campion_project_scheduling::serial_sgs"
+maturity = "experimental"
+source = "The serial schedule-generation scheme with the LFT, LST, MTS and GRPW priority rules, as evaluated by Hartmann and Kolisch, Experimental evaluation of state-of-the-art heuristics for the resource-constrained project scheduling problem, 2000"
+class = "PS|prec|Cmax"

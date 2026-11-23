@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_project_scheduling::cpm::CpmError;
-use campion_project_scheduling::runner::{Cpm, Stn, StnCertificate};
+use campion_project_scheduling::runner::{Cpm, SerialSgs, Stn, StnCertificate};
+use campion_project_scheduling::serial_sgs::{Rule, SgsError};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
@@ -95,4 +96,52 @@ fn stn_reports_a_positive_cycle_as_infeasible() {
 
     assert_eq!(record.status, Status::Infeasible);
     assert_eq!(record.solution, None);
+}
+
+#[test]
+fn serial_sgs_records_a_feasible_schedule_under_its_rule() {
+    let record = run(
+        &SerialSgs { rule: Rule::Grpw },
+        &fixture("rcpsp.project"),
+        Limits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(record.solver.id, "project.serial_sgs");
+    assert_eq!(record.solver.configuration["rule"], "grpw");
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.bound, None);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(8));
+    assert_eq!(solution.certificate.len(), 4);
+}
+
+#[test]
+fn serial_sgs_reports_a_maximum_lag_as_an_error() {
+    let error = run(
+        &SerialSgs::default(),
+        &fixture("maximum-lag.project"),
+        Limits::default(),
+    )
+    .unwrap_err();
+
+    let RunError::Solve { source, .. } = error else {
+        panic!("a maximum lag is a failed solve, not {error}")
+    };
+    assert!(matches!(
+        source.downcast_ref::<SgsError>(),
+        Some(SgsError::LagBelowDuration { .. })
+    ));
+}
+
+#[test]
+fn serial_sgs_reports_a_deadline_below_the_duration_as_infeasible() {
+    let record = run(
+        &SerialSgs::default(),
+        &fixture("late-deadline.project"),
+        Limits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
 }

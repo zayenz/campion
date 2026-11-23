@@ -35,6 +35,17 @@
 //! the cycle, which the library returns. Times beyond the range of the searches
 //! and a start sum that overflows are errors.
 //!
+//! [`SerialSgs`] reads the native format too, and records the makespan of the
+//! serial scheme's schedule under its priority rule as its cost, and the starts,
+//! in activity order, as its certificate. The scheme is a heuristic, so it
+//! reports the schedule as feasible, without a bound. Its id is the same for
+//! every rule, and the record's solver configuration holds `rule`, such as
+//! `lft`. The scheme ignores the deadline: a deadline below the critical path
+//! duration makes the project infeasible, and a schedule that misses a later
+//! deadline leaves the outcome unknown. A project that is not classical RCPSP,
+//! a cycle of precedences and times beyond the range of the critical path
+//! method are errors.
+//!
 //! These algorithms run to completion, so they ignore [`Limits`], and they
 //! count no search nodes, so `statistics.nodes` is zero.
 
@@ -48,11 +59,12 @@ use serde::Serialize;
 use crate::Project;
 use crate::cpm::{self, CpmError};
 use crate::formats::{project, rcpsp_max};
+use crate::serial_sgs::{self, Rule, SgsError};
 use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["project.cpm", "project.stn"];
+pub const SOLVER_IDS: &[&str] = &["project.cpm", "project.stn", "project.serial_sgs"];
 
 /// Runs [`cpm::solve`] on native project files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -173,6 +185,70 @@ impl Adapter for Stn {
                 }
             }
             Ok(Consistency::Inconsistent { .. }) | Err(StnError::DeadlineBelowDuration { .. }) => Outcome::Infeasible,
+            Err(error) => return Err(error.into()),
+        };
+        Ok(Report {
+            outcome,
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// Runs [`serial_sgs::solve`] on native project files. Its id is the same for
+/// every rule.
+#[derive(Debug, Clone, Copy)]
+pub struct SerialSgs {
+    /// The priority rule that orders the activities.
+    pub rule: Rule,
+}
+
+impl Default for SerialSgs {
+    /// Uses the latest finish time rule.
+    fn default() -> Self {
+        Self { rule: Rule::Lft }
+    }
+}
+
+impl Adapter for SerialSgs {
+    type Instance = Project;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "project.serial_sgs".to_owned(),
+            configuration: BTreeMap::from([("rule".to_owned(), self.rule.name().to_owned())]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        Ok(project::read(bytes)?)
+    }
+
+    fn digits(&self, _project: &Project) -> u32 {
+        0
+    }
+
+    fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let outcome = match serial_sgs::solve(project, self.rule) {
+            Ok(schedule) if project.deadline().is_some_and(|deadline| schedule.makespan > deadline) => {
+                Outcome::Unknown { bound: None }
+            }
+            Ok(schedule) => Outcome::Feasible {
+                solution: Solution::new(schedule.starts, schedule.makespan).expect("a makespan is finite"),
+                bound: None,
+            },
+            Err(SgsError::Cpm(CpmError::DeadlineBelowDuration { .. })) => Outcome::Infeasible,
             Err(error) => return Err(error.into()),
         };
         Ok(Report {

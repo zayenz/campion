@@ -4,8 +4,8 @@
 
 - Total: 48
 - Ready: 6
-- Blocked: 26
-- Done: 16
+- Blocked: 25
+- Done: 17
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -14,8 +14,8 @@
 | [scheduling-003](tasks/003-add-the-critical-path-method.md) | Add the critical path method | done | scheduling-002 |
 | [scheduling-004](tasks/004-read-rcpsp-max-files-through-iris.md) | Read RCPSP/max files through Iris | done | scheduling-001 |
 | [scheduling-005](tasks/005-check-temporal-networks-with-minimum-and-maximum-lags.md) | Check temporal networks with minimum and maximum lags | done | scheduling-003, scheduling-004 |
-| [scheduling-006](tasks/006-add-the-serial-schedule-generation-scheme-with-priority-rule.md) | Add the serial schedule-generation scheme with priority rules | ready | scheduling-003 |
-| [scheduling-007](tasks/007-add-the-brute-force-oracle-for-project-scheduling.md) | Add the brute-force oracle for project scheduling | blocked | scheduling-006 |
+| [scheduling-006](tasks/006-add-the-serial-schedule-generation-scheme-with-priority-rule.md) | Add the serial schedule-generation scheme with priority rules | done | scheduling-003 |
+| [scheduling-007](tasks/007-add-the-brute-force-oracle-for-project-scheduling.md) | Add the brute-force oracle for project scheduling | ready | scheduling-006 |
 | [scheduling-008](tasks/008-add-the-parallel-scheme-and-multipass.md) | Add the parallel scheme and multipass | blocked | scheduling-007 |
 | [scheduling-009](tasks/009-let-a-manifest-entry-name-one-member-of-a-pinned-archive.md) | Let a manifest entry name one member of a pinned archive | ready | — |
 | [scheduling-010](tasks/010-read-psplib-sm-files-and-benchmark-multipass-on-j30.md) | Read PSPLIB .sm files and benchmark multipass on j30 | blocked | scheduling-008, scheduling-009 |

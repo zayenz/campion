@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-006"
 key = "serial-sgs"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,13 +25,23 @@ Read the vallmo boundary and the "Shared-crate rule" in the brief. The timetable
 
 ## Done when
 
-- [ ] Every schedule from every rule passes the checker on generated resource-constrained projects, and decoding a given list gives the schedule of a hand-worked example.
-- [ ] A list that breaks a precedence gives a typed error, and so do a project with a maximum lag and a project with a lag below its predecessor's duration.
-- [ ] With unlimited capacities, the serial scheme reaches the CPM duration.
-- [ ] A counting-allocator test (`campion_testkit::allocations_in`) shows that the timetable workspace repeats a schedule without allocating.
-- [ ] `campion project rcpsp --algorithm serial-sgs` works on a native file. `benchmarks/project-serial-sgs.toml` holds at least three generated instances with `best_bound` values, says where they come from and runs through `campion-bench`. `docs/algorithms/project-serial-sgs.md` exists.
+- [x] Every schedule from every rule passes the checker on generated resource-constrained projects, and decoding a given list gives the schedule of a hand-worked example.
+- [x] A list that breaks a precedence gives a typed error, and so do a project with a maximum lag and a project with a lag below its predecessor's duration.
+- [x] With unlimited capacities, the serial scheme reaches the CPM duration.
+- [x] A counting-allocator test (`campion_testkit::allocations_in`) shows that the timetable workspace repeats a schedule without allocating.
+- [x] `campion project rcpsp --algorithm serial-sgs` works on a native file. `benchmarks/project-serial-sgs.toml` holds at least three generated instances with `best_bound` values, says where they come from and runs through `campion-bench`. `docs/algorithms/project-serial-sgs.md` exists.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/project-serial-sgs.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-project`.
+
+## Result
+
+Added the serial schedule-generation scheme with LFT, LST, MTS and GRPW priority rules on a caller-owned cumulative timetable profile, shipped as project.serial_sgs at experimental with campion project rcpsp --algorithm serial-sgs --rule, a benchmark manifest and an algorithm page.
+
+Validation:
+
+- just rust exited 0 (fmt, clippy -D warnings, workspace tests, clustering-feature clippy and tests, docs with -D warnings)
+- just bench benchmarks/project-serial-sgs.toml exited 0 with 3 feasible records and best_bound values matching the minimum over the four rules
+- git diff --check clean

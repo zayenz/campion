@@ -1,5 +1,5 @@
-//! Runs `campion project cpm` and `campion project stn` on native project and RCPSP/max
-//! files.
+//! Runs `campion project cpm`, `campion project stn` and `campion project rcpsp` on native
+//! project and RCPSP/max files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -128,4 +128,32 @@ fn a_positive_cycle_of_lags_exits_as_infeasible() {
 
     assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
     assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn rcpsp_prints_the_serial_schemes_schedule_under_lft_by_default() {
+    let output = project("rcpsp", &fixture("rcpsp.project"), &["--algorithm", "serial-sgs"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Feasible\ncost: 8\nassignment: 2 0 5 7\n");
+}
+
+#[test]
+fn rcpsp_records_the_chosen_rule() {
+    let output = project("rcpsp", &fixture("rcpsp.project"), &["--rule", "mts", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "project.serial_sgs");
+    assert_eq!(record["solver"]["configuration"]["rule"], "mts");
+    assert_eq!(record["status"], "feasible");
+}
+
+#[test]
+fn rcpsp_refuses_a_maximum_lag() {
+    let output = project("rcpsp", &fixture("maximum-lag.project"), &[]);
+
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
+    let error = text(&output.stderr);
+    assert!(error.contains("classical RCPSP"), "{error}");
 }

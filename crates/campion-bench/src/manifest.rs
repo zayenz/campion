@@ -223,6 +223,9 @@ pub enum Source {
     /// The output of [`maximum_lags`](campion_project_scheduling::generators::maximum_lags), a feasible project
     /// of minimum and maximum lags without resources.
     MaximumLags(project::GeneratedMaximumLags),
+    /// The output of [`resource_constrained`](campion_project_scheduling::generators::resource_constrained), a
+    /// classical RCPSP project.
+    ResourceConstrained(project::GeneratedResourceConstrained),
     /// The output of [`generators::generate`](campion_machine_scheduling::generators::generate) on one machine,
     /// without release dates.
     SingleMachine(machine::GeneratedSingleMachine),
