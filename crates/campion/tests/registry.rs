@@ -164,6 +164,7 @@ checked_modules!(
     campion_machine_scheduling::smith,
     campion_machine_scheduling::spt,
     campion_machine_scheduling::weighted_intervals,
+    campion_project_scheduling::brute_force,
     campion_project_scheduling::cpm,
     campion_project_scheduling::serial_sgs,
     campion_project_scheduling::stn,

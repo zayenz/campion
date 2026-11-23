@@ -50,6 +50,8 @@
 //! [`serial_sgs`] schedules classical RCPSP projects with the serial
 //! schedule-generation scheme under a priority rule, or decodes a caller's
 //! activity list, on the timetable [`cumulative::Profile`] of each resource.
+//! [`brute_force`] finds an optimal makespan for small classical RCPSP projects
+//! by decoding every precedence-feasible activity list with the serial scheme.
 //!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native project format and reads RCPSP/max files in the
@@ -57,6 +59,7 @@
 //! `generators` module of seeded project generators, and the `runner` feature
 //! the `runner` module of `campion-runner` adapters.
 
+pub mod brute_force;
 mod builder;
 mod check;
 pub mod cpm;

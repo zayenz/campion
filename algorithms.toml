@@ -704,3 +704,11 @@ module = "campion_project_scheduling::serial_sgs"
 maturity = "experimental"
 source = "The serial schedule-generation scheme with the LFT, LST, MTS and GRPW priority rules, as evaluated by Hartmann and Kolisch, Experimental evaluation of state-of-the-art heuristics for the resource-constrained project scheduling problem, 2000"
 class = "PS|prec|Cmax"
+
+[[algorithm]]
+id = "project.brute_force"
+family = "project-scheduling"
+module = "campion_project_scheduling::brute_force"
+maturity = "experimental"
+source = "Exhaustive enumeration of precedence-feasible activity lists, each decoded by the serial schedule-generation scheme, written for Campion from Kolisch, Serial and parallel resource-constrained project scheduling methods revisited, 1996"
+class = "PS|prec|Cmax"

@@ -306,7 +306,7 @@ impl Workspace {
 
 /// Returns an error for the first precedence whose lag is below the duration
 /// of its `from` activity.
-fn check_classical(project: &Project) -> Result<(), SgsError> {
+pub(crate) fn check_classical(project: &Project) -> Result<(), SgsError> {
     let is_below_duration = |precedence: &Precedence| precedence.lag < project.duration(precedence.from);
     match project.precedences().iter().position(is_below_duration) {
         Some(index) => Err(SgsError::LagBelowDuration {

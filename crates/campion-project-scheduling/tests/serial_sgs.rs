@@ -1,3 +1,5 @@
+mod common;
+
 use std::fs;
 use std::path::Path;
 
@@ -6,7 +8,8 @@ use campion_project_scheduling::cpm::{self, CpmError};
 use campion_project_scheduling::formats::project as native;
 use campion_project_scheduling::generators::{ResourceConstrained, resource_constrained};
 use campion_project_scheduling::serial_sgs::{self, Rule, SerialSchedule, SgsError};
-use campion_project_scheduling::{ActivityId, PrecedenceId, Project, ResourceId};
+use campion_project_scheduling::{ActivityId, PrecedenceId, Project};
+use common::unlimited;
 
 const GENERATED: ResourceConstrained = ResourceConstrained {
     activities: 20,
@@ -30,35 +33,6 @@ fn activities(indices: &[usize]) -> Vec<ActivityId> {
 fn check(project: &Project, schedule: &SerialSchedule) {
     let solution = Solution::new(schedule.starts.clone(), schedule.makespan).unwrap();
     assert_eq!(project.check(&solution), Ok(()));
-}
-
-/// Returns `project` with each capacity raised to the sum of its demands, so that no
-/// resource ever delays an activity.
-fn unlimited(project: &Project) -> Project {
-    let mut builder = Project::builder();
-    let resources: Vec<ResourceId> = (0..project.resource_count())
-        .map(|index| {
-            let resource = ResourceId::new(index);
-            let total = (0..project.activity_count())
-                .map(|activity| project.demand(ActivityId::new(activity), resource))
-                .sum();
-            builder.add_resource(total).unwrap()
-        })
-        .collect();
-    for activity in (0..project.activity_count()).map(ActivityId::new) {
-        builder.add_activity(project.duration(activity)).unwrap();
-        for &resource in &resources {
-            builder
-                .set_demand(activity, resource, project.demand(activity, resource))
-                .unwrap();
-        }
-    }
-    for precedence in project.precedences() {
-        builder
-            .add_precedence(precedence.from, precedence.to, precedence.lag)
-            .unwrap();
-    }
-    builder.build().unwrap()
 }
 
 #[test]

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_project_scheduling::cpm::CpmError;
-use campion_project_scheduling::runner::{Cpm, SerialSgs, Stn, StnCertificate};
+use campion_project_scheduling::runner::{BruteForce, Cpm, SerialSgs, Stn, StnCertificate};
 use campion_project_scheduling::serial_sgs::{Rule, SgsError};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -144,4 +144,26 @@ fn serial_sgs_reports_a_deadline_below_the_duration_as_infeasible() {
     .unwrap();
 
     assert_eq!(record.status, Status::Infeasible);
+}
+
+#[test]
+fn brute_force_records_the_least_makespan_as_optimal() {
+    let record = run(&BruteForce, &fixture("rcpsp.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "project.brute_force");
+    assert_eq!(record.status, Status::Optimal);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(8));
+    assert_eq!(solution.certificate.len(), 4);
+}
+
+#[test]
+fn brute_force_stopped_by_a_limit_reports_a_feasible_schedule() {
+    let limits = Limits {
+        nodes: Some(1),
+        ..Limits::default()
+    };
+    let record = run(&BruteForce, &fixture("rcpsp.project"), limits).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
 }

@@ -46,7 +46,16 @@
 //! a cycle of precedences and times beyond the range of the critical path
 //! method are errors.
 //!
-//! These algorithms run to completion, so they ignore [`Limits`], and they
+//! [`BruteForce`] reads the native format too, and records the least makespan
+//! of [`brute_force::solve`] as its cost and the starts, in activity order, as
+//! its certificate. It honours [`Limits`], counts each activity list it decodes
+//! as a search node, and reports a schedule found before a limit stopped it as
+//! feasible. A deadline below the least makespan makes the project infeasible.
+//! A project above the oracle's size, one that is not classical RCPSP, a cycle
+//! of precedences and times beyond the range of the critical path method are
+//! errors.
+//!
+//! The other algorithms run to completion, so they ignore [`Limits`], and they
 //! count no search nodes, so `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
@@ -57,6 +66,7 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
 use crate::Project;
+use crate::brute_force;
 use crate::cpm::{self, CpmError};
 use crate::formats::{project, rcpsp_max};
 use crate::serial_sgs::{self, Rule, SgsError};
@@ -64,7 +74,12 @@ use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
-pub const SOLVER_IDS: &[&str] = &["project.cpm", "project.stn", "project.serial_sgs"];
+pub const SOLVER_IDS: &[&str] = &[
+    "project.cpm",
+    "project.stn",
+    "project.serial_sgs",
+    "project.brute_force",
+];
 
 /// Runs [`cpm::solve`] on native project files.
 #[derive(Debug, Clone, Copy, Default)]
@@ -258,6 +273,41 @@ impl Adapter for SerialSgs {
                 elapsed: start.elapsed(),
             },
         })
+    }
+}
+
+/// Runs [`brute_force::solve`] on native project files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BruteForce;
+
+impl Adapter for BruteForce {
+    type Instance = Project;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "project.brute_force".to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        Ok(project::read(bytes)?)
+    }
+
+    fn digits(&self, _project: &Project) -> u32 {
+        0
+    }
+
+    fn solve(&self, project: &Project, limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        Ok(brute_force::solve(project, limits)?)
     }
 }
 
