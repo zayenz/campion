@@ -1058,14 +1058,26 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Reports the frontier bound if it rose above every reported bound.
+    ///
+    /// On a scaled instance a higher bound can round up to the bound already
+    /// reported in the caller's scale; it is kept for the final bound but not
+    /// reported again.
     pub(super) fn report_lower_bound(&mut self) {
         self.view.refresh();
         let bound = self.frontier_bound();
         if self.reported.is_some_and(|reported| bound <= reported) {
             return;
         }
-        if let Some(original) = self.view.to_original(bound) {
-            self.reported = Some(bound);
+        let Some(original) = self.view.to_original(bound) else {
+            return;
+        };
+        let rounds_to_reported = self.view.scale.is_some()
+            && self
+                .reported
+                .and_then(|reported| self.view.to_original(reported))
+                .is_some_and(|last| original <= last);
+        self.reported = Some(bound);
+        if !rounds_to_reported {
             emit(
                 self.observer,
                 self.setup.worker,
