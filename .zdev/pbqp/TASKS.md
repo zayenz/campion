@@ -2,10 +2,10 @@
 
 # Tasks: pbqp
 
-- Total: 134
+- Total: 135
 - Ready: 17
 - Blocked: 21
-- Done: 96
+- Done: 97
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -84,7 +84,7 @@
 | [pbqp-073](tasks/073-add-a-discrepancy-limit-to-exact-solves.md) | Add a discrepancy limit to exact solves | primal | done | pbqp-053 |
 | [pbqp-074](tasks/074-add-lns-through-assumptions.md) | Add LNS through assumptions | primal | done | pbqp-070, pbqp-073, pbqp-071 |
 | [pbqp-075](tasks/075-add-beam-rn.md) | Add beam RN | primal | done | pbqp-069 |
-| [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | blocked | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
+| [pbqp-076](tasks/076-seed-and-run-exact-search-with-primal-workers.md) | Seed and run exact search with primal workers | primal | ready | pbqp-072, pbqp-074, pbqp-063, pbqp-098 |
 | [pbqp-077](tasks/077-measure-the-primal-side-on-both-tracks.md) | Measure the primal side on both tracks | primal | blocked | pbqp-076, pbqp-075 |
 | [pbqp-078](tasks/078-promote-the-chosen-primal-configurations.md) | Promote the chosen primal configurations | primal | blocked | pbqp-077 |
 | [pbqp-079](tasks/079-add-restricted-dee.md) | Add restricted DEE | search | done | pbqp-053, pbqp-097 |
@@ -106,7 +106,7 @@
 | [pbqp-095](tasks/095-measure-trw-s-or-lp-bounds-at-the-root.md) | Measure TRW-S or LP bounds at the root | later | blocked | pbqp-081, pbqp-090 |
 | [pbqp-096](tasks/096-measure-whether-sparse-or-structured-matrices-pay.md) | Measure whether sparse or structured matrices pay | later | blocked | pbqp-049, pbqp-090 |
 | [pbqp-097](tasks/097-measure-partial-optimality-potential-before-restricted-dee.md) | Measure partial-optimality potential before restricted DEE | — | done | — |
-| [pbqp-098](tasks/098-add-a-fusion-worker-as-lns-over-a-solution-pool.md) | Add a fusion worker as LNS over a solution pool | primal | ready | pbqp-074, pbqp-072, pbqp-075 |
+| [pbqp-098](tasks/098-add-a-fusion-worker-as-lns-over-a-solution-pool.md) | Add a fusion worker as LNS over a solution pool | primal | done | pbqp-074, pbqp-072, pbqp-075 |
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
 | [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | ready | pbqp-086, graph-064 (graph: done), graph-065 (graph: done) |
 | [pbqp-101](tasks/101-prune-options-by-improving-substitutions.md) | Prune options by improving substitutions | search | ready | pbqp-097, pbqp-079, pbqp-080 |
@@ -143,3 +143,4 @@
 | [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | blocked | pbqp-131, pbqp-088 |
 | [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | blocked | pbqp-123 |
 | [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | ready | — |
+| [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |

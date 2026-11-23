@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-098"
 key = "fusion-worker"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 slice = "primal"
@@ -27,12 +27,21 @@ The brief's Adjacent algorithms section (Fusion moves, Lempitsky et al. 2010) se
 
 ## Done when
 
-- [ ] `pbqp.fusion` runs with a documented pool (sources, size and replacement rule), pair selection and node cap, and every reported solution passes the checker.
-- [ ] Repeated seeded runs under a node budget give identical results, and a focused test shows that a fusion never returns a solution worse than the better of its two inputs.
-- [ ] Manifests run it on the gap, mid-sized and compiler manifests, and the task result reports primal integral and time to best-known against `pbqp.lns` and the tabu configuration.
-- [ ] On the compiler track, the task result reports the share of fusions that improve on both inputs, split by how many nodes the inputs agree on, with a stated test for inputs that differ by a register renaming.
+- [x] `pbqp.fusion` runs with a documented pool (sources, size and replacement rule), pair selection and node cap, and every reported solution passes the checker.
+- [x] Repeated seeded runs under a node budget give identical results, and a focused test shows that a fusion never returns a solution worse than the better of its two inputs.
+- [x] Manifests run it on the gap, mid-sized and compiler manifests, and the task result reports primal integral and time to best-known against `pbqp.lns` and the tabu configuration.
+- [x] On the compiler track, the task result reports the share of fusions that improve on both inputs, split by how many nodes the inputs agree on, with a stated test for inputs that differ by a register renaming.
 
 ## Validation
 
 - Run `just check`.
 - Run `just bench` on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+pbqp.fusion runs as LNS over a pool of 8 solutions with documented sources, replacement, pair draws and a 1,000-node cap. Against pbqp.lns its primal integral is close: lower on gap and mid, higher on compiler. On the compiler track only 1.6% of 4,967 fusions improved on both inputs. Every fusion exhausted its restricted instance in 1.2 nodes on average. Per instance, 83-100% of disagreeing nodes were two registers of the same pbqp-085 class, and 10.6% of input pairs were exact register renamings, so the renaming risk is material.
+
+Validation:
+
+- just check passed
+- just bench ran the gap, mid and compiler fusion, LNS and tabu manifests one at a time from the clean snapshot pbqp-098-measure; results are in .zdev/pbqp/background/primal-and-proofs.md
