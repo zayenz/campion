@@ -1,5 +1,7 @@
 //! The serial schedule-generation scheme for the classical resource-constrained
 //! project scheduling problem (RCPSP), PS|prec|Cmax, with priority rules.
+//! [`parallel_sgs`](crate::parallel_sgs) and [`multipass`](crate::multipass)
+//! share its rules, schedule and errors.
 //!
 //! The scheme takes the activities one at a time, in the order of an activity
 //! list in which every activity comes after its predecessors, and starts each
@@ -74,14 +76,15 @@ use std::fmt::{self, Display, Formatter};
 use crate::cpm::{self, CpmError};
 use crate::cumulative::Profile;
 use crate::model::{ActivityId, Precedence, PrecedenceId, Project, ResourceId, Schedule};
+use crate::precedence_groups::PrecedenceGroups;
 
-mod priority;
+pub(crate) mod priority;
 
 pub use priority::Rule;
 
-/// The schedule that the serial scheme builds.
+/// The schedule that a schedule-generation scheme builds.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SerialSchedule {
+pub struct SgsSchedule {
     /// Each activity's start, in id order.
     pub starts: Schedule,
     /// The largest finish, or 0 for a project without activities.
@@ -95,7 +98,7 @@ pub struct SerialSchedule {
 ///
 /// An [`SgsError`] if the project is not classical RCPSP, or if
 /// [`cpm::solve`] refuses it.
-pub fn solve(project: &Project, rule: Rule) -> Result<SerialSchedule, SgsError> {
+pub fn solve(project: &Project, rule: Rule) -> Result<SgsSchedule, SgsError> {
     let list = activity_list(project, rule)?;
     decode(project, &list)
 }
@@ -120,10 +123,10 @@ pub fn activity_list(project: &Project, rule: Rule) -> Result<Vec<ActivityId>, S
 /// An [`SgsError`] if the project is not classical RCPSP, or if `list` is not
 /// a permutation of its activities in which every activity comes after its
 /// predecessors.
-pub fn decode(project: &Project, list: &[ActivityId]) -> Result<SerialSchedule, SgsError> {
+pub fn decode(project: &Project, list: &[ActivityId]) -> Result<SgsSchedule, SgsError> {
     let mut workspace = Workspace::new();
     workspace.decode(project, list)?;
-    Ok(SerialSchedule {
+    Ok(SgsSchedule {
         starts: workspace.starts,
         makespan: workspace.makespan,
     })
@@ -155,9 +158,8 @@ pub fn decode(project: &Project, list: &[ActivityId]) -> Result<SerialSchedule, 
 pub struct Workspace {
     /// One timetable per resource, in resource id order.
     profiles: Vec<Profile>,
-    /// The precedences into activity j are `incoming[offsets[j]..offsets[j + 1]]`.
-    offsets: Vec<usize>,
-    incoming: Vec<PrecedenceId>,
+    /// The precedences grouped by the activity they enter.
+    incoming: PrecedenceGroups,
     is_scheduled: Vec<bool>,
     starts: Schedule,
     makespan: i64,
@@ -218,7 +220,7 @@ impl Workspace {
         for (index, profile) in self.profiles.iter_mut().enumerate() {
             profile.reset(project.capacity(ResourceId(index)));
         }
-        self.group_incoming(project);
+        self.incoming.fill(project, |precedence| precedence.to);
         self.is_scheduled.clear();
         self.is_scheduled.resize(activities, false);
         self.starts.clear();
@@ -226,37 +228,11 @@ impl Workspace {
         self.makespan = 0;
     }
 
-    /// Fills `offsets` and `incoming` with the precedences of `project`
-    /// grouped by the activity they enter, in id order within each group.
-    fn group_incoming(&mut self, project: &Project) {
-        let activities = project.activity_count();
-        // A counting sort by the `to` activity. After the running sum,
-        // `offsets[j]` is the end of j's group, and filling the group from its
-        // end moves it back to the group's start.
-        let precedences = project.precedences();
-        self.offsets.clear();
-        self.offsets.resize(activities + 1, 0);
-        for precedence in precedences {
-            self.offsets[precedence.to.0] += 1;
-        }
-        for index in 1..activities {
-            self.offsets[index] += self.offsets[index - 1];
-        }
-        self.offsets[activities] = precedences.len();
-        self.incoming.clear();
-        self.incoming.resize(precedences.len(), PrecedenceId(0));
-        for (index, precedence) in precedences.iter().enumerate().rev() {
-            let slot = &mut self.offsets[precedence.to.0];
-            *slot -= 1;
-            self.incoming[*slot] = PrecedenceId(index);
-        }
-    }
-
     /// Returns the earliest start that the precedences into `activity` allow,
     /// given its scheduled predecessors.
     fn precedence_ready_time(&self, project: &Project, activity: ActivityId) -> Result<i64, SgsError> {
         let mut ready = 0;
-        for &precedence_id in &self.incoming[self.offsets[activity.0]..self.offsets[activity.0 + 1]] {
+        for &precedence_id in self.incoming.of(activity) {
             let precedence = project.precedence(precedence_id);
             if !self.is_scheduled[precedence.from.0] {
                 return Err(SgsError::ListBreaksPrecedence {
@@ -331,6 +307,10 @@ pub enum SgsError {
     RepeatedActivity(ActivityId),
     /// The list puts the precedence's `to` activity before its `from` activity.
     ListBreaksPrecedence { precedence: PrecedenceId },
+    /// The precedences form a cycle, so the parallel scheme can start none of
+    /// its activities. A cycle of classical lags runs through activities of
+    /// duration zero only.
+    PrecedenceCycle,
     /// The critical path method, which the priority rules rely on, refused the
     /// project.
     Cpm(CpmError),
@@ -362,6 +342,10 @@ impl Display for SgsError {
                 formatter,
                 "the activity list puts the second activity of precedence {} before the first",
                 precedence.index()
+            ),
+            Self::PrecedenceCycle => write!(
+                formatter,
+                "the precedences form a cycle, so no activity on it can start"
             ),
             Self::Cpm(error) => write!(formatter, "the critical path method failed: {error}"),
         }

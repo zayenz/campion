@@ -46,6 +46,11 @@
 //! a cycle of precedences and times beyond the range of the critical path
 //! method are errors.
 //!
+//! [`ParallelSgs`] does the same with the parallel scheme, and [`Multipass`]
+//! with the best schedule of [`multipass::solve`]. Multipass has no
+//! configuration, and the run record has no place for the scheme and rule of
+//! its best pass, which the library returns.
+//!
 //! [`BruteForce`] reads the native format too, and records the least makespan
 //! of [`brute_force::solve`] as its cost and the starts, in activity order, as
 //! its certificate. It honours [`Limits`], counts each activity list it decodes
@@ -69,8 +74,9 @@ use crate::Project;
 use crate::brute_force;
 use crate::cpm::{self, CpmError};
 use crate::formats::{project, rcpsp_max};
-use crate::serial_sgs::{self, Rule, SgsError};
+use crate::serial_sgs::{self, Rule, SgsError, SgsSchedule};
 use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
+use crate::{multipass, parallel_sgs};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -78,6 +84,8 @@ pub const SOLVER_IDS: &[&str] = &[
     "project.cpm",
     "project.stn",
     "project.serial_sgs",
+    "project.parallel_sgs",
+    "project.multipass",
     "project.brute_force",
 ];
 
@@ -255,24 +263,91 @@ impl Adapter for SerialSgs {
 
     fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
         let start = Instant::now();
-        let outcome = match serial_sgs::solve(project, self.rule) {
-            Ok(schedule) if project.deadline().is_some_and(|deadline| schedule.makespan > deadline) => {
-                Outcome::Unknown { bound: None }
-            }
-            Ok(schedule) => Outcome::Feasible {
-                solution: Solution::new(schedule.starts, schedule.makespan).expect("a makespan is finite"),
-                bound: None,
-            },
-            Err(SgsError::Cpm(CpmError::DeadlineBelowDuration { .. })) => Outcome::Infeasible,
-            Err(error) => return Err(error.into()),
-        };
-        Ok(Report {
-            outcome,
-            statistics: Statistics {
-                nodes: 0,
-                elapsed: start.elapsed(),
-            },
-        })
+        heuristic_report(project, serial_sgs::solve(project, self.rule), start)
+    }
+}
+
+/// Runs [`parallel_sgs::solve`] on native project files. Its id is the same
+/// for every rule.
+#[derive(Debug, Clone, Copy)]
+pub struct ParallelSgs {
+    /// The priority rule that orders the activities.
+    pub rule: Rule,
+}
+
+impl Default for ParallelSgs {
+    /// Uses the latest finish time rule.
+    fn default() -> Self {
+        Self { rule: Rule::Lft }
+    }
+}
+
+impl Adapter for ParallelSgs {
+    type Instance = Project;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "project.parallel_sgs".to_owned(),
+            configuration: BTreeMap::from([("rule".to_owned(), self.rule.name().to_owned())]),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        Ok(project::read(bytes)?)
+    }
+
+    fn digits(&self, _project: &Project) -> u32 {
+        0
+    }
+
+    fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        heuristic_report(project, parallel_sgs::solve(project, self.rule), start)
+    }
+}
+
+/// Runs [`multipass::solve`] on native project files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Multipass;
+
+impl Adapter for Multipass {
+    type Instance = Project;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "project.multipass".to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        Ok(project::read(bytes)?)
+    }
+
+    fn digits(&self, _project: &Project) -> u32 {
+        0
+    }
+
+    fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        let best = multipass::solve(project).map(|best| best.schedule);
+        heuristic_report(project, best, start)
     }
 }
 
@@ -309,6 +384,35 @@ impl Adapter for BruteForce {
     fn solve(&self, project: &Project, limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
         Ok(brute_force::solve(project, limits)?)
     }
+}
+
+/// Turns the result of a schedule-generation heuristic, which ignores the
+/// deadline, into a report: feasible without a bound if the schedule meets the
+/// deadline, unknown if it misses it, and infeasible if the deadline is below
+/// the critical path duration. Other errors fail the solve.
+fn heuristic_report(
+    project: &Project,
+    result: Result<SgsSchedule, SgsError>,
+    start: Instant,
+) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+    let outcome = match result {
+        Ok(schedule) if project.deadline().is_some_and(|deadline| schedule.makespan > deadline) => {
+            Outcome::Unknown { bound: None }
+        }
+        Ok(schedule) => Outcome::Feasible {
+            solution: Solution::new(schedule.starts, schedule.makespan).expect("a makespan is finite"),
+            bound: None,
+        },
+        Err(SgsError::Cpm(CpmError::DeadlineBelowDuration { .. })) => Outcome::Infeasible,
+        Err(error) => return Err(error.into()),
+    };
+    Ok(Report {
+        outcome,
+        statistics: Statistics {
+            nodes: 0,
+            elapsed: start.elapsed(),
+        },
+    })
 }
 
 /// Splits the n × n lags of `network` into one row per activity.

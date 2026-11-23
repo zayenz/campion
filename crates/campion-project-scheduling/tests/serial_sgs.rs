@@ -7,7 +7,7 @@ use campion_core::{Solution, SolutionChecker};
 use campion_project_scheduling::cpm::{self, CpmError};
 use campion_project_scheduling::formats::project as native;
 use campion_project_scheduling::generators::{ResourceConstrained, resource_constrained};
-use campion_project_scheduling::serial_sgs::{self, Rule, SerialSchedule, SgsError};
+use campion_project_scheduling::serial_sgs::{self, Rule, SgsError, SgsSchedule};
 use campion_project_scheduling::{ActivityId, PrecedenceId, Project};
 use common::unlimited;
 
@@ -30,7 +30,7 @@ fn activities(indices: &[usize]) -> Vec<ActivityId> {
     indices.iter().map(|&index| ActivityId::new(index)).collect()
 }
 
-fn check(project: &Project, schedule: &SerialSchedule) {
+fn check(project: &Project, schedule: &SgsSchedule) {
     let solution = Solution::new(schedule.starts.clone(), schedule.makespan).unwrap();
     assert_eq!(project.check(&solution), Ok(()));
 }
@@ -193,7 +193,7 @@ fn a_project_without_activities_has_makespan_zero() {
 
     assert_eq!(
         schedule,
-        SerialSchedule {
+        SgsSchedule {
             starts: Vec::new(),
             makespan: 0
         }

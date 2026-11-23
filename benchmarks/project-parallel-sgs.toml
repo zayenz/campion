@@ -1,0 +1,70 @@
+# Generated classical RCPSP projects for the parallel schedule-generation scheme.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_project_scheduling::generators::resource_constrained the projects: activities with
+# durations from 0 to max_duration and no deadline, and for each pair i < j an arc with chance
+# arc_percent whose lag is the duration of i plus an extra up to max_extra_lag, here 0, so
+# every arc is a plain finish-to-start precedence. Each of the resources draws a capacity
+# from 0 to max_capacity, and each activity demands each resource of non-zero capacity with
+# chance demand_percent, an amount from 1 to its capacity. The projects are those of
+# project-serial-sgs.toml.
+#
+# The recorded cost is the makespan, and the certificate the starts. An entry's `rule` option
+# chooses the priority rule, lft by default, and no entry sets it. The scheme is a heuristic,
+# so it reports its schedule as feasible without a bound. Each best_bound is the makespan of
+# multipass, the best of the serial and parallel schemes under the four rules, LFT, LST, MTS
+# and GRPW, at the commit that added this manifest; the optima are unknown. The manifest test
+# checks each schedule with the project's checker and compares it with the run record.
+#
+# Each sha256 pins resource_constrained and the output of the native project writer. A change
+# to either must update this file in the same commit, and earlier results are then not
+# comparable. The recorded run belongs to the task that promotes project scheduling.
+
+solver = "project.parallel_sgs"
+time_limit_seconds = 60
+
+[[instance]]
+name = "resource-constrained-30-1.project"
+sha256 = "49a12dd2e9c94c75bf397666d9b5ae4b670632937e774d6b1cbab4076e2679d2"
+known = { best_bound = "95" }
+
+[instance.source.resource_constrained]
+seed = 1
+activities = 30
+max_duration = 10
+arc_percent = 10
+max_extra_lag = 0
+resources = 4
+max_capacity = 10
+demand_percent = 50
+
+[[instance]]
+name = "resource-constrained-120-1.project"
+sha256 = "ae5ad12b1811719a2e0ce8284e79ea4077dfeada17327043b96458f1a099853e"
+known = { best_bound = "269" }
+
+[instance.source.resource_constrained]
+seed = 1
+activities = 120
+max_duration = 10
+arc_percent = 3
+max_extra_lag = 0
+resources = 4
+max_capacity = 10
+demand_percent = 50
+
+[[instance]]
+name = "resource-constrained-1000-1.project"
+sha256 = "1e07b65e0f24b5f420859f510cefd9208745d3e12725e8c6d205ad5bf9f0fa20"
+known = { best_bound = "1877" }
+
+[instance.source.resource_constrained]
+seed = 1
+activities = 1000
+max_duration = 10
+arc_percent = 1
+max_extra_lag = 0
+resources = 4
+max_capacity = 10
+demand_percent = 50

@@ -1,4 +1,5 @@
-//! The priority rules that order activities for the serial scheme.
+//! The priority rules that order activities for the schedule-generation
+//! schemes.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -41,10 +42,21 @@ impl Rule {
 /// Returns the activities in the order the serial scheme picks them under
 /// `rule`. `analysis` is the critical path analysis of `project`, which proves
 /// its precedences acyclic and gives the latest starts.
-pub(super) fn ordered_activities(project: &Project, rule: Rule, analysis: &Analysis) -> Vec<ActivityId> {
+pub(crate) fn ordered_activities(project: &Project, rule: Rule, analysis: &Analysis) -> Vec<ActivityId> {
     let successors = successor_lists(project);
     let keys = priority_keys(project, rule, analysis, &successors);
     eligible_order(&successors, &keys)
+}
+
+/// Returns every activity from the highest priority under `rule` to the
+/// lowest, ties to the lowest id, whatever the precedences. `analysis` is the
+/// critical path analysis of `project`, which gives the latest starts.
+pub(crate) fn priority_order(project: &Project, rule: Rule, analysis: &Analysis) -> Vec<ActivityId> {
+    let successors = successor_lists(project);
+    let keys = priority_keys(project, rule, analysis, &successors);
+    let mut order: Vec<ActivityId> = (0..project.activity_count()).map(ActivityId).collect();
+    order.sort_by_key(|activity| (keys[activity.0], activity.0));
+    order
 }
 
 /// Returns each activity's immediate successors, each once, in increasing id

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_project_scheduling::runner::{Cpm, SerialSgs, Stn, StnCertificate};
+use campion_project_scheduling::runner::{Cpm, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate};
 use campion_project_scheduling::serial_sgs::Rule;
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -44,6 +44,8 @@ pub(crate) fn run(command: Command) -> ExitCode {
         ),
         Command::Rcpsp(args) => match args.algorithm {
             RcpspAlgorithm::SerialSgs => solve(&SerialSgs { rule: args.rule.into() }, &args.instance, args.json),
+            RcpspAlgorithm::ParallelSgs => solve(&ParallelSgs { rule: args.rule.into() }, &args.instance, args.json),
+            RcpspAlgorithm::Multipass => solve(&Multipass, &args.instance, args.json),
         },
     }
 }
@@ -81,12 +83,14 @@ pub(crate) struct RcpspArgs {
 
     /// The algorithm to run. The serial schedule-generation scheme takes the activities in
     /// the order of the priority rule and starts each as early as its precedences and the
-    /// resources allow
+    /// resources allow. The parallel scheme moves forward in time and starts, in priority
+    /// order, every activity that can start at each time. Multipass runs both schemes under
+    /// every rule and keeps the shortest schedule
     #[arg(long, value_enum, default_value_t = RcpspAlgorithm::SerialSgs)]
     algorithm: RcpspAlgorithm,
 
     /// The priority rule: latest finish time, latest start time, most total successors or
-    /// greatest rank positional weight
+    /// greatest rank positional weight. Multipass tries every rule and ignores this one
     #[arg(long, value_enum, default_value_t = RuleArg::Lft)]
     rule: RuleArg,
 
@@ -98,6 +102,8 @@ pub(crate) struct RcpspArgs {
 #[derive(Clone, Copy, ValueEnum)]
 enum RcpspAlgorithm {
     SerialSgs,
+    ParallelSgs,
+    Multipass,
 }
 
 /// The command line's names of the priority rules.

@@ -15,7 +15,7 @@ project scheduling problem (RCPSP), which is NP-hard. Given a
 `campion_project_scheduling::Project`:
 
 - `serial_sgs::solve` orders the activities by a priority `Rule` and returns a
-  `SerialSchedule` of starts in activity order and the makespan;
+  `SgsSchedule` of starts in activity order and the makespan;
 - `serial_sgs::activity_list` returns that order on its own;
 - `serial_sgs::decode` schedules an activity list that the caller gives, in which every
   activity comes after its predecessors, as later improvement heuristics and the brute-force
@@ -32,7 +32,9 @@ The four rules, each with ties to the activity of lowest id, are:
 | `Mts`, most total successors | the activity that precedes the most others, directly or not |
 | `Grpw`, greatest rank positional weight | the largest own duration plus immediate successors' durations |
 
-The latest starts are those of the [critical path method](project-cpm.md).
+The latest starts are those of the [critical path method](project-cpm.md). The
+[parallel scheme](project-parallel-sgs.md) shares the rules, `SgsSchedule` and `SgsError`, and
+[multipass](project-multipass.md) keeps the best schedule of both schemes under every rule.
 
 The scheme schedules each resource on a `campion_project_scheduling::cumulative::Profile`,
 the timetable of one renewable resource: the load that placed activities put on it over time,

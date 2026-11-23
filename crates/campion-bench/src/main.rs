@@ -52,7 +52,7 @@ use campion_path_search::runner::{
 use campion_pbqp::exact;
 use campion_pbqp::heuristic::beam;
 use campion_pbqp::runner::{Beam, BruteForce, Exact, Fusion, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
-use campion_project_scheduling::runner::{Cpm, SerialSgs, Stn};
+use campion_project_scheduling::runner::{Cpm, Multipass, ParallelSgs, SerialSgs, Stn};
 use campion_project_scheduling::serial_sgs::Rule;
 use campion_runner::{Adapter, RunError, run};
 use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
@@ -236,6 +236,8 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "project.cpm" => run_fixed(Cpm, &manifest, &cache, out),
         "project.stn" => run_fixed(Stn::default(), &manifest, &cache, out),
         "project.serial_sgs" => run_entries(serial_sgs_adapter, &manifest, &cache, out),
+        "project.parallel_sgs" => run_entries(parallel_sgs_adapter, &manifest, &cache, out),
+        "project.multipass" => run_fixed(Multipass, &manifest, &cache, out),
         "machine.smith" => run_fixed(Smith, &manifest, &cache, out),
         "machine.edd" => run_fixed(Edd, &manifest, &cache, out),
         "machine.moore_hodgson" => run_fixed(MooreHodgson, &manifest, &cache, out),
@@ -458,24 +460,39 @@ fn seeded_adapter<A>(options: &Options, adapter: fn(u64) -> A) -> Result<A, Stri
     Ok(adapter(parsed.seed.unwrap_or_default()))
 }
 
-/// Builds the `project.serial_sgs` adapter of an entry from its options: `rule`, the
-/// priority rule's name, `lft`, `lst`, `mts` or `grpw`, which defaults to `lft`.
+/// Builds the `project.serial_sgs` adapter of an entry from its options, as
+/// [`rule_option`] reads them.
 fn serial_sgs_adapter(options: &Options) -> Result<SerialSgs, String> {
+    Ok(SerialSgs {
+        rule: rule_option(options)?,
+    })
+}
+
+/// Builds the `project.parallel_sgs` adapter of an entry from its options, as
+/// [`rule_option`] reads them.
+fn parallel_sgs_adapter(options: &Options) -> Result<ParallelSgs, String> {
+    Ok(ParallelSgs {
+        rule: rule_option(options)?,
+    })
+}
+
+/// Reads the priority rule of a schedule-generation scheme from an entry's options:
+/// `rule`, the rule's name, `lft`, `lst`, `mts` or `grpw`, which defaults to `lft`.
+fn rule_option(options: &Options) -> Result<Rule, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct SerialSgsOptions {
+    struct RuleOptions {
         rule: Option<String>,
     }
 
-    let parsed: SerialSgsOptions = options.parse()?;
+    let parsed: RuleOptions = options.parse()?;
     let Some(name) = parsed.rule else {
-        return Ok(SerialSgs::default());
+        return Ok(Rule::Lft);
     };
-    let rule = Rule::ALL
+    Rule::ALL
         .into_iter()
         .find(|rule| rule.name() == name)
-        .ok_or_else(|| format!("the rule '{name}' is not lft, lst, mts or grpw"))?;
-    Ok(SerialSgs { rule })
+        .ok_or_else(|| format!("the rule '{name}' is not lft, lst, mts or grpw"))
 }
 
 /// Builds the `clustering.lloyd` adapter of an entry from its options, as

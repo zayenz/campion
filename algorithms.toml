@@ -713,6 +713,22 @@ source = "The serial schedule-generation scheme with the LFT, LST, MTS and GRPW 
 class = "PS|prec|Cmax"
 
 [[algorithm]]
+id = "project.parallel_sgs"
+family = "project-scheduling"
+module = "campion_project_scheduling::parallel_sgs"
+maturity = "experimental"
+source = "The parallel schedule-generation scheme with the LFT, LST, MTS and GRPW priority rules, after Kolisch, Serial and parallel resource-constrained project scheduling methods revisited, 1996, and Hartmann and Kolisch, Experimental evaluation of state-of-the-art heuristics for the resource-constrained project scheduling problem, 2000"
+class = "PS|prec|Cmax"
+
+[[algorithm]]
+id = "project.multipass"
+family = "project-scheduling"
+module = "campion_project_scheduling::multipass"
+maturity = "experimental"
+source = "Multi-pass priority-rule scheduling over the serial and parallel schemes and the LFT, LST, MTS and GRPW rules, as evaluated by Hartmann and Kolisch, Experimental evaluation of state-of-the-art heuristics for the resource-constrained project scheduling problem, 2000"
+class = "PS|prec|Cmax"
+
+[[algorithm]]
 id = "project.brute_force"
 family = "project-scheduling"
 module = "campion_project_scheduling::brute_force"

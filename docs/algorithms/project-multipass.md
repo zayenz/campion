@@ -1,0 +1,122 @@
+# Multipass
+
+Maturity: experimental, on its way to preview. The module is
+`campion_project_scheduling::multipass`, and its id in run records and `algorithms.toml` is
+`project.multipass`. A later task records its benchmark results, on PSPLIB's j30 set among
+others, and promotes it with the other RCPSP heuristics. The facade reaches it as
+`campion::project_scheduling::multipass` with the default `project-scheduling` feature. Its
+α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
+makespan. It has no Python or C++ interface yet.
+
+## What it does
+
+Multipass is a heuristic for the classical resource-constrained project scheduling problem
+(RCPSP). `multipass::solve` runs the [serial](project-serial-sgs.md) and the
+[parallel](project-parallel-sgs.md) schedule-generation schemes under each of the four
+priority rules, LFT, LST, MTS and GRPW, and returns a `MultipassSchedule`: the `SgsSchedule` of
+least makespan, with the `Scheme` and `Rule` of the pass that built it. Its makespan is never
+above that of any single pass.
+
+Multipass is deterministic. Among passes of equal makespan it keeps the first in the order of
+`Scheme::ALL` and then `Rule::ALL`: serial under LFT, LST, MTS and GRPW, then parallel under
+the same rules.
+
+## The algorithm
+
+Multipass checks that the project is classical RCPSP and computes its critical path analysis
+once, for the latest starts that LFT and LST read. For each pass it builds the rule's order,
+the serial scheme's precedence-feasible activity list or the parallel scheme's priority list,
+and runs the scheme on one workspace per scheme, kept across the rules. It takes the time of
+the eight passes, O(n³ R + m) for n activities, R resources and m precedences, which the
+parallel passes dominate.
+
+## Outcomes and errors
+
+Multipass accepts what the schemes accept and returns their `SgsError`: `LagBelowDuration` for
+a precedence (i, j, l) with l < p_i, which includes every negative or maximum lag, and `Cpm`
+for an error of `cpm::solve`, a cycle of precedences, a deadline below the critical path
+duration, or times beyond its range. It ignores the deadline while it schedules, as the
+schemes do.
+
+## Tests
+
+- On generated RCPSP projects the schedule passes the project's checker, its makespan is the
+  least of the eight passes, and its scheme and rule are those of the first pass with that
+  makespan.
+- On small generated projects its makespan is never below the optimum of the brute-force
+  oracle.
+- On a project where serial LFT gives 5, multipass finds serial LST's optimum of 4.
+- With every capacity raised to the sum of its demands, it reaches the critical path duration
+  on the first pass, serial LFT.
+- A lag below its predecessor's duration is refused.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- project rcpsp crates/campion-project-scheduling/tests/fixtures/rcpsp.project --algorithm multipass
+```
+
+```text
+status: Feasible
+cost: 8
+assignment: 2 0 5 7
+```
+
+`campion project rcpsp` reads Campion's native project format, which
+`crates/campion-project-scheduling/formats/project.md` specifies, and which may be compressed
+as `.gz`, `.xz` or `.zst`. Multipass tries every rule, so it ignores `--rule`. The status is
+`Feasible`, since the heuristic proves no optimum and reports no bound. The `cost` line gives
+the makespan and the `assignment` line each activity's start in file order.
+
+`--json` prints the run record instead of the summary. The solver's configuration is empty,
+and the record has no place for the scheme and rule of the best pass, which the library
+returns. A deadline below the critical path duration makes the project infeasible, with exit
+code 3, and a schedule that misses a later deadline leaves the status unknown. A file that
+cannot be read, a project that is not classical RCPSP and a cycle of precedences print an
+error and exit with code 1. `statistics.nodes` is zero.
+
+## Rust
+
+```rust
+use campion_project_scheduling::multipass::{self, Scheme};
+use campion_project_scheduling::serial_sgs::Rule;
+use campion_project_scheduling::Project;
+
+let mut builder = Project::builder();
+let crane = builder.add_resource(2)?;
+let lift = builder.add_activity(1)?;
+let place = builder.add_activity(1)?;
+let weld = builder.add_activity(3)?;
+builder.set_demand(lift, crane, 1)?;
+builder.set_demand(place, crane, 2)?;
+builder.set_demand(weld, crane, 1)?;
+builder.add_precedence(lift, place, 1)?;
+let project = builder.build()?;
+
+let best = multipass::solve(&project)?;
+assert_eq!(best.schedule.makespan, 4);
+assert_eq!((best.scheme, best.rule), (Scheme::Serial, Rule::Lst));
+```
+
+## Benchmarks
+
+`benchmarks/project-multipass.toml` holds the three projects of the serial scheme's manifest,
+from `campion_project_scheduling::generators::resource_constrained`, of 30, 120 and 1,000
+activities on four resources, with plain finish-to-start precedences. The optima are unknown,
+so each entry records as `best_bound` the makespan of multipass at the commit that added the
+manifest, which is below the serial scheme's best on all three. The manifest test solves each
+project again, checks the schedule and compares it with the run record. Results are not
+committed; the task that promotes project scheduling records the figures here. To run them:
+
+```sh
+just bench benchmarks/project-multipass.toml > target/project-multipass.jsonl
+```
+
+## References
+
+- S. Hartmann and R. Kolisch, Experimental evaluation of state-of-the-art heuristics for the
+  resource-constrained project scheduling problem, European Journal of Operational Research
+  127(2), 2000: the schemes, the priority rules and multi-pass methods.
+- R. Kolisch, Serial and parallel resource-constrained project scheduling methods revisited:
+  Theory and computation, European Journal of Operational Research 90(2), 1996: the schemes
+  generate active and non-delay schedules.

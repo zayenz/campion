@@ -121,10 +121,10 @@ mod tests {
     use std::process;
 
     use campion_core::{Solution, SolutionChecker};
-    use campion_project_scheduling::cpm;
-    use campion_project_scheduling::runner::{Cpm, SerialSgs, Stn};
-    use campion_project_scheduling::serial_sgs::{self, Rule};
+    use campion_project_scheduling::runner::{Cpm, Multipass, ParallelSgs, SerialSgs, Stn};
+    use campion_project_scheduling::serial_sgs::{self, Rule, SgsSchedule};
     use campion_project_scheduling::stn::{self, Consistency, Options as StnOptions};
+    use campion_project_scheduling::{Project, cpm, multipass, parallel_sgs};
     use campion_runner::{Adapter, CostValue, run};
 
     use crate::cache::Cache;
@@ -195,17 +195,42 @@ mod tests {
 
     #[test]
     fn the_serial_sgs_manifest_holds_checked_schedules() {
-        let name = "project-serial-sgs";
+        check_heuristic_manifest("project-serial-sgs", &SerialSgs::default(), |project| {
+            serial_sgs::solve(project, Rule::Lft).unwrap()
+        });
+    }
+
+    #[test]
+    fn the_parallel_sgs_manifest_holds_checked_schedules() {
+        check_heuristic_manifest("project-parallel-sgs", &ParallelSgs::default(), |project| {
+            parallel_sgs::solve(project, Rule::Lft).unwrap()
+        });
+    }
+
+    #[test]
+    fn the_multipass_manifest_holds_checked_schedules() {
+        check_heuristic_manifest("project-multipass", &Multipass, |project| {
+            multipass::solve(project).unwrap().schedule
+        });
+    }
+
+    /// Runs `adapter` on every entry of the manifest `name`, of at least three generated
+    /// projects, and checks the run against the entry's known value and against the
+    /// schedule that `solve` builds, which must pass the project's checker.
+    fn check_heuristic_manifest<A>(name: &str, adapter: &A, solve: fn(&Project) -> SgsSchedule)
+    where
+        A: Adapter<Instance = Project, Cost = i64, Assignment = Vec<i64>, Witness = ()>,
+    {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
-        assert_eq!(manifest.solver, SerialSgs::default().solver().id);
+        assert_eq!(manifest.solver, adapter.solver().id);
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
         let cache = Cache::new(directory.clone());
 
         assert!(manifest.instances.len() >= 3);
         for entry in &manifest.instances {
             let file = cache.instance(entry).unwrap();
-            let record = run(&SerialSgs::default(), &file, manifest.limits()).unwrap();
+            let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
@@ -214,7 +239,7 @@ mod tests {
                 panic!("{} is not generated", entry.name);
             };
             let project = generator.project().unwrap();
-            let schedule = serial_sgs::solve(&project, Rule::Lft).unwrap();
+            let schedule = solve(&project);
             let solution = Solution::new(schedule.starts.clone(), schedule.makespan).unwrap();
             assert_eq!(project.check(&solution), Ok(()), "{}", entry.name);
             assert_eq!(recorded.cost, CostValue::Integer(schedule.makespan), "{}", entry.name);

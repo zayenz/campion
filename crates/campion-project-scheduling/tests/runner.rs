@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_project_scheduling::cpm::CpmError;
-use campion_project_scheduling::runner::{BruteForce, Cpm, SerialSgs, Stn, StnCertificate};
+use campion_project_scheduling::runner::{BruteForce, Cpm, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate};
 use campion_project_scheduling::serial_sgs::{Rule, SgsError};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -166,4 +166,38 @@ fn brute_force_stopped_by_a_limit_reports_a_feasible_schedule() {
     let record = run(&BruteForce, &fixture("rcpsp.project"), limits).unwrap();
 
     assert_eq!(record.status, Status::Feasible);
+}
+
+#[test]
+fn parallel_sgs_records_a_feasible_schedule_under_its_rule() {
+    let record = run(
+        &ParallelSgs { rule: Rule::Lst },
+        &fixture("rcpsp.project"),
+        Limits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(record.solver.id, "project.parallel_sgs");
+    assert_eq!(record.solver.configuration["rule"], "lst");
+    assert_eq!(record.status, Status::Feasible);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(8));
+    assert_eq!(solution.certificate.len(), 4);
+}
+
+#[test]
+fn multipass_records_its_best_schedule() {
+    let record = run(&Multipass, &fixture("rcpsp.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "project.multipass");
+    assert!(record.solver.configuration.is_empty());
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(8));
+}
+
+#[test]
+fn multipass_reports_a_deadline_below_the_duration_as_infeasible() {
+    let record = run(&Multipass, &fixture("late-deadline.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
 }

@@ -2,10 +2,11 @@
 //! embeds in its own loop.
 //!
 //! A [`Profile`] is the timetable of one resource: the load that a set of
-//! placed activities puts on it at each time. It answers where another
-//! activity fits first, and it is a caller-owned workspace: once its buffer has
-//! grown to the number of placements, [`reset`](Profile::reset) and the same
-//! placements again allocate nothing. Its results are a function of the
+//! placed activities puts on it at each time. It answers whether another
+//! activity fits at a given start and where it fits first, and it is a
+//! caller-owned workspace: once its buffer has grown to the number of
+//! placements, [`reset`](Profile::reset) and the same placements again
+//! allocate nothing. Its results are a function of the
 //! placements alone, whatever their order.
 //!
 //! The profile only records and answers. Rules that narrow the time windows of
@@ -23,6 +24,8 @@
 //! assert_eq!(profile.earliest_fit(0, 2, 1), Some(0));
 //! assert_eq!(profile.earliest_fit(1, 2, 1), Some(4));
 //! assert_eq!(profile.earliest_fit(0, 1, 3), None);
+//! assert!(profile.fits(4, 2, 1));
+//! assert!(!profile.fits(1, 2, 1));
 //! ```
 
 /// The load that placed activities put on one renewable resource over time.
@@ -115,6 +118,27 @@ impl Profile {
             }
         }
         Some(start)
+    }
+
+    /// Returns whether an activity of `duration` and `demand` that starts at
+    /// `start` keeps the load within the capacity throughout. An activity of
+    /// duration zero or demand zero fits wherever its demand is within the
+    /// capacity.
+    ///
+    /// The check runs over the steps from `start` to the activity's finish, so
+    /// it takes time linear in their number.
+    pub fn fits(&self, start: i64, duration: i64, demand: i64) -> bool {
+        if demand > self.capacity {
+            return false;
+        }
+        if duration == 0 || demand == 0 {
+            return true;
+        }
+        let first = self.steps.partition_point(|step| step.time <= start).saturating_sub(1);
+        self.steps[first..]
+            .iter()
+            .take_while(|step| step.time < start + duration)
+            .all(|step| step.load + demand <= self.capacity)
     }
 
     /// Returns the index of the step at `time`, inserting one with the load in

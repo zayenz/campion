@@ -157,3 +157,26 @@ fn rcpsp_refuses_a_maximum_lag() {
     let error = text(&output.stderr);
     assert!(error.contains("classical RCPSP"), "{error}");
 }
+
+#[test]
+fn rcpsp_runs_the_parallel_scheme() {
+    let output = project("rcpsp", &fixture("rcpsp.project"), &["--algorithm", "parallel-sgs"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Feasible\ncost: 8\nassignment: 2 0 5 7\n");
+}
+
+#[test]
+fn rcpsp_runs_multipass() {
+    let output = project(
+        "rcpsp",
+        &fixture("rcpsp.project"),
+        &["--algorithm", "multipass", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "project.multipass");
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"]["cost"], 8);
+}
