@@ -62,8 +62,18 @@ Non-goals:
   before a family needs it.
 - A generic `Solver` trait. Family APIs stay concrete, as ADR 0002 decides.
 - Publishing to crates.io or PyPI, a release workflow or macOS CI, until the
-  `release-scope` task records the user's decision.
+  revisit point under "Release" below.
 - Conan or pkg-config packages.
+
+## Release (2026-11-23)
+
+The user decided that no release is planned yet. A first release, 0.1.0, can
+follow once the `pbqp` area reports its solver done; its timing is not
+important. Revisit the scope then: which families and packages it contains,
+and whether crates.io, PyPI and the prebuilt C++ archive all ship. Until then
+no release tasks exist. The known blockers will need tasks at that point:
+internal dependencies are path-only, `campion-cli` depends on
+`publish = false` families, and there is no changelog and no wheel workflow.
 
 ## Settled decisions
 

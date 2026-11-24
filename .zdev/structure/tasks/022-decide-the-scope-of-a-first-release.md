@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-022"
 key = "release-scope"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 priority = "low"
 blocked_by = []
@@ -20,9 +20,17 @@ Nothing in any area leads to a release: the version is 0.0.0, there is no change
 
 ## Done when
 
-- [ ] The brief has a Release section with the user's decisions.
-- [ ] Tasks for the chosen steps are imported, or the brief says that no release is planned yet and when to revisit.
+- [x] The brief has a Release section with the user's decisions.
+- [x] Tasks for the chosen steps are imported, or the brief says that no release is planned yet and when to revisit.
 
 ## Validation
 
 - Run `zdev check structure --format json`.
+
+## Result
+
+The structure brief has a Release section with the user's decision of 2026-11-23: no release is planned yet; a first release can follow once the pbqp area reports its solver done, and its timing is not important. Scope (families, packages, crates.io, PyPI, the C++ archive) is revisited then, and the known publishing blockers get tasks at that point. The non-goal on publishing now points at that revisit.
+
+Validation:
+
+- zdev check structure ok; git diff --check clean; independent verifier PASS (its two wording suggestions applied).
