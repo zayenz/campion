@@ -2,10 +2,10 @@
 
 # Tasks: pbqp
 
-- Total: 136
+- Total: 137
 - Ready: 17
 - Blocked: 19
-- Done: 100
+- Done: 101
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -108,7 +108,7 @@
 | [pbqp-097](tasks/097-measure-partial-optimality-potential-before-restricted-dee.md) | Measure partial-optimality potential before restricted DEE | — | done | — |
 | [pbqp-098](tasks/098-add-a-fusion-worker-as-lns-over-a-solution-pool.md) | Add a fusion worker as LNS over a solution pool | primal | done | pbqp-074, pbqp-072, pbqp-075 |
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
-| [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | ready | pbqp-086, graph-064 (graph: done), graph-065 (graph: done) |
+| [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | done | pbqp-086, graph-064 (graph: done), graph-065 (graph: done) |
 | [pbqp-101](tasks/101-prune-options-by-improving-substitutions.md) | Prune options by improving substitutions | search | ready | pbqp-097, pbqp-079, pbqp-080 |
 | [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | ready | graph-044 (graph: done), pbqp-070, pbqp-055 |
 | [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | done | — |
@@ -145,3 +145,4 @@
 | [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | ready | — |
 | [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |
 | [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | ready | — |
+| [pbqp-137](tasks/137-log-proofs-for-the-lap-clique-bound.md) | Log proofs for the LAP clique bound | search | ready | — |

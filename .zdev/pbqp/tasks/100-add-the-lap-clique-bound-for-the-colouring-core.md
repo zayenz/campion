@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-100"
 key = "clique-lap-bound"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 slice = "search"
@@ -52,3 +52,13 @@ The LAP comes from `campion-graph`'s assignment workspace, and its forced-pair c
 
 - Run `just check` and `just veripb`.
 - Run `just bench` and the proof-check recipe on the new manifests from a clean checkout, on the M1 Max with one run at a time, and `just crosscheck-toulbar2` on manifests restricted to the instances that both solvers prove.
+
+## Result
+
+pbqp.dfs_bab_wdeg_edac_lap adds the LAP clique bound summed over node-disjoint cliques as a redundant D16 slot with forced-pair removals and an extended root certificate. It reaches pbqp-086's five root targets and proves all 30 compiler instances against 25 for the default (measured under load). Outcome (b): proof mode refuses it with ProofError::CliqueBound, because the proof log cannot yet derive clique at-most-one constraints for tuple-encoded infinite pairs, give the duals of each forced-pair removal, or carry the slot's objective per frame.
+
+Validation:
+
+- just check and just veripb passed
+- toulbar2 cross-check 52 ok
+- independent verifier PASS after fixes
