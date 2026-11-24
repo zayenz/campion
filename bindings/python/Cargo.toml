@@ -17,12 +17,14 @@ doctest = false
 
 [dependencies]
 campion-clique = { path = "../../crates/campion-clique" }
+campion-clustering = { path = "../../crates/campion-clustering", default-features = false }
 campion-core = { path = "../../crates/campion-core" }
 campion-flow = { path = "../../crates/campion-flow", default-features = false }
 campion-graph = { path = "../../crates/campion-graph", default-features = false }
 campion-path-search = { path = "../../crates/campion-path-search" }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false, features = ["proof"] }
 campion-stable-matching = { path = "../../crates/campion-stable-matching" }
+numpy = "0.30"
 pyo3 = "0.30"
 
 # PyO3 macros expand to unsafe code.

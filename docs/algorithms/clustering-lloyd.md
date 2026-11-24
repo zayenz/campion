@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_clustering::lloyd`, and its id in run
 records and `algorithms.toml` is `clustering.lloyd`. The facade reaches it as
-`campion::clustering::lloyd` with the default `clustering` feature. It has no Python
-or C++ interface yet.
+`campion::clustering::lloyd` with the default `clustering` feature. Python reaches it
+as `campion.clustering.lloyd`, and it has no C++ interface yet.
 
 ## What it does
 
@@ -124,6 +124,31 @@ let clustering = report.outcome.solution().unwrap();
 assert_eq!(clustering.cost(), 1.0);
 assert_eq!(instance.check(clustering), Ok(()));
 ```
+
+## Python
+
+```python
+import gecode_iris as iris
+from campion import clustering
+
+spec = iris.Spec.load("crates/campion-clustering/formats/points.iris")
+points = spec.read("crates/campion-clustering/tests/fixtures/two-pairs.points").array("coordinates")
+
+result = clustering.lloyd(points, 2, seed=1)
+print(result.labels, result.centroids.tolist(), result.cost)
+```
+
+```text
+[0 0 1 1] [[0.0, 0.5], [10.0, 10.5]] 1.0
+```
+
+The keyword arguments `seeding`, `seed`, `max_iterations` and `initial_centres` are the
+options above, with the same defaults; `max_iterations=None` runs until no point moves.
+The points are an `(n, d)` NumPy array of `float32` or `float64`, which the solver reads
+in place when it is C-contiguous and copies otherwise; any other dtype raises `TypeError`.
+The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
+the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
+GIL, and Python has no limits and no checker.
 
 ## Benchmarks
 

@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_clustering::kmeans_1d`, and its id in run
 records and `algorithms.toml` is `clustering.kmeans_1d`. The facade reaches it as
-`campion::clustering::kmeans_1d` with the default `clustering` feature. It has no Python
-or C++ interface yet.
+`campion::clustering::kmeans_1d` with the default `clustering` feature. Python reaches it
+as `campion.clustering.kmeans_1d`, and it has no C++ interface yet.
 
 ## What it does
 
@@ -112,6 +112,29 @@ let Outcome::Optimal { solution: clustering, .. } = report.outcome else { unreac
 assert_eq!(clustering.assignment().labels, [1, 0, 1, 0, 1]);
 assert_eq!(clustering.cost(), 2.5);
 ```
+
+## Python
+
+```python
+import gecode_iris as iris
+from campion import clustering
+
+spec = iris.Spec.load("crates/campion-clustering/formats/points.iris")
+points = spec.read("crates/campion-clustering/tests/fixtures/line.points").array("coordinates")
+
+result = clustering.kmeans_1d(points, 2)
+print(result.labels, result.centroids.tolist(), result.cost)
+```
+
+```text
+[1 0 0 1] [[1.5], [7.0]] 12.5
+```
+
+The points have shape `(n, 1)`. The points are an `(n, d)` NumPy array of `float32` or `float64`, which the solver reads
+in place when it is C-contiguous and copies otherwise; any other dtype raises `TypeError`.
+The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
+the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
+GIL, and Python has no limits and no checker.
 
 ## Benchmarks
 

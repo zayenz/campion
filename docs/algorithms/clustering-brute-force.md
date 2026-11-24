@@ -3,8 +3,8 @@
 Maturity: preview. The module is `campion_clustering::brute_force`, and its id in run
 records and `algorithms.toml` is `clustering.brute_force`. It is the clustering family's
 oracle, so it stays at this path at any maturity level. The facade reaches it as
-`campion::clustering::brute_force` with the default `clustering` feature. It has no
-Python or C++ interface.
+`campion::clustering::brute_force` with the default `clustering` feature. Python
+reaches its k-means oracle as `campion.clustering.brute_force`, and it has no C++ interface.
 
 ## What it does
 
@@ -88,6 +88,31 @@ let Outcome::Optimal(clustering) = report.outcome else { unreachable!() };
 assert_eq!(clustering.assignment().labels, [0, 0, 1, 1, 1]);
 assert_eq!(clustering.cost(), 2.5);
 ```
+
+## Python
+
+`campion.clustering.brute_force` is the k-means oracle, for at most 12 points:
+
+```python
+import gecode_iris as iris
+from campion import clustering
+
+spec = iris.Spec.load("crates/campion-clustering/formats/points.iris")
+points = spec.read("crates/campion-clustering/tests/fixtures/two-pairs.points").array("coordinates")
+
+result = clustering.brute_force(points, 2)
+print(result.labels, result.cost)
+```
+
+```text
+[0 0 1 1] 1.0
+```
+
+The points are an `(n, d)` NumPy array of `float32` or `float64`, which the solver reads
+in place when it is C-contiguous and copies otherwise; any other dtype raises `TypeError`.
+The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
+the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
+GIL, and Python has no limits and no checker. The k-medoids and k-center oracles have no Python interface.
 
 ## Benchmarks
 

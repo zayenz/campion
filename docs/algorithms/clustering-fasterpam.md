@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_clustering::fasterpam`, and its id in run
 records and `algorithms.toml` is `clustering.fasterpam`. The facade reaches it as
-`campion::clustering::fasterpam` with the default `clustering` feature. It has no Python
-or C++ interface yet.
+`campion::clustering::fasterpam` with the default `clustering` feature. Python reaches it
+as `campion.clustering.kmedoids`, and it has no C++ interface yet.
 
 ## What it does
 
@@ -129,6 +129,35 @@ let clustering = report.outcome.solution().unwrap();
 assert_eq!(clustering.cost(), 3);
 assert_eq!(instance.check(clustering), Ok(()));
 ```
+
+## Python
+
+`campion.clustering.kmedoids` runs FasterPAM on a matrix of dissimilarities. These are
+the Euclidean distances between the points of the command-line example:
+
+```python
+import gecode_iris as iris
+import numpy as np
+from campion import clustering
+
+spec = iris.Spec.load("crates/campion-clustering/formats/points.iris")
+points = spec.read("crates/campion-clustering/tests/fixtures/two-pairs.points").array("coordinates")
+
+distances = np.sqrt(((points[:, None, :] - points[None, :, :]) ** 2).sum(axis=2))
+result = clustering.kmedoids(distances, 2)
+print(result.medoids, result.labels, result.cost)
+```
+
+```text
+[1 2] [0 0 1 1] 2.0
+```
+
+The keyword arguments `initialisation`, `build` or `random`, `seed` and `max_iterations`
+are the options above, with the same defaults. The medoids and labels are `int64` arrays,
+and the cost has the matrix's type. The dissimilarities are a square NumPy array of `int64` or `float64`, checked as
+`Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
+match Rust and the command line exactly, and the solve releases the GIL. Python has no
+checker.
 
 ## Benchmarks
 

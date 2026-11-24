@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_clustering::dbscan`, and its id in run
 records and `algorithms.toml` is `clustering.dbscan`. The facade reaches it as
-`campion::clustering::dbscan` with the default `clustering` feature. It has no Python
-or C++ interface yet.
+`campion::clustering::dbscan` with the default `clustering` feature. Python reaches it
+as `campion.clustering.dbscan`, and it has no C++ interface yet.
 
 ## What it does
 
@@ -128,6 +128,32 @@ assert_eq!(clustering.assignment().labels, [Some(0), Some(0), Some(0), None, Non
 assert_eq!(clustering.cost(), 2);
 assert_eq!(instance.check(clustering), Ok(()));
 ```
+
+## Python
+
+`campion.clustering.dbscan` returns each object's cluster as an `int64` array, with -1 for
+noise, as scikit-learn does:
+
+```python
+import gecode_iris as iris
+import numpy as np
+from campion import clustering
+
+spec = iris.Spec.load("crates/campion-clustering/formats/points.iris")
+points = spec.read("crates/campion-clustering/tests/fixtures/two-pairs.points").array("coordinates")
+
+distances = np.sqrt(((points[:, None, :] - points[None, :, :]) ** 2).sum(axis=2))
+print(clustering.dbscan(distances, 1.0, 2))
+```
+
+```text
+[0 0 1 1]
+```
+
+On an `int64` matrix, `eps` counts as its floor, as on the command line. The dissimilarities are a square NumPy array of `int64` or `float64`, checked as
+`Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
+match Rust and the command line exactly, and the solve releases the GIL. Python has no
+checker.
 
 ## Benchmarks
 

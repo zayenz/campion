@@ -138,16 +138,15 @@ fn brute_force_proves_the_clustering_optimal() {
     assert_eq!(record["solver"]["id"], "clustering.brute_force");
     assert_eq!(record["status"], "optimal");
     assert_eq!(record["solution"]["cost"], 1.0);
+    assert_eq!(record["solution"]["certificate"]["labels"], json!([0, 0, 1, 1]));
 }
 
 #[test]
 fn kmeans_1d_proves_the_optimum_of_points_on_a_line() {
-    let line = env::temp_dir().join(format!("campion-cli-line-{}.points", process::id()));
-    fs::write(&line, "9\n0\n3\n5\n").unwrap();
+    let line = two_pairs().with_file_name("line.points");
 
     let output = kmeans(&line, &["-k", "2", "--algorithm", "kmeans-1d"]);
 
-    fs::remove_file(line).unwrap();
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
@@ -434,6 +433,14 @@ fn dbscan_prints_the_labels_and_noise_count_of_a_pmed_file() {
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(text(&output.stdout), "status: Optimal\ncost: 1\nlabels: noise 0 0 0\n");
+}
+
+#[test]
+fn dbscan_clusters_a_points_file_by_euclidean_distance() {
+    let output = dbscan(&two_pairs(), &["--eps", "1", "--min-points", "2"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "status: Optimal\ncost: 0\nlabels: 0 0 1 1\n");
 }
 
 #[test]

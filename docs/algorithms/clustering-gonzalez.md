@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_clustering::gonzalez`, and its id in run
 records and `algorithms.toml` is `clustering.gonzalez`. The facade reaches it as
-`campion::clustering::gonzalez` with the default `clustering` feature. It has no Python
-or C++ interface yet.
+`campion::clustering::gonzalez` with the default `clustering` feature. Python reaches it
+as `campion.clustering.kcenter`, and it has no C++ interface yet.
 
 ## What it does
 
@@ -137,6 +137,37 @@ assert_eq!(instance.check(&solution), Ok(()));
 assert_eq!(bound.value, 1);
 assert_eq!(instance.check_bound(&bound), Ok(()));
 ```
+
+## Python
+
+`campion.clustering.kcenter` runs the traversal on a matrix of dissimilarities. These are
+the Euclidean distances between the points of the command-line example, which form a
+metric:
+
+```python
+import gecode_iris as iris
+import numpy as np
+from campion import clustering
+
+spec = iris.Spec.load("crates/campion-clustering/formats/points.iris")
+points = spec.read("crates/campion-clustering/tests/fixtures/two-pairs.points").array("coordinates")
+
+distances = np.sqrt(((points[:, None, :] - points[None, :, :]) ** 2).sum(axis=2))
+result = clustering.kcenter(distances, 2, start=3, metric=True)
+print(result.centres, result.labels, result.radius, result.lower_bound)
+```
+
+```text
+[3 0] [1 1 0 0] 1.0 0.5
+```
+
+`start` and `seed` choose the first centre as `--start` and `--seed` do. A caller's matrix
+is not known to be a metric, so `metric=True` declares it one, unchecked, as
+`Dissimilarity::declare_metric` does; without it, `lower_bound` is `None`. The radius and
+bound have the matrix's type. The dissimilarities are a square NumPy array of `int64` or `float64`, checked as
+`Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
+match Rust and the command line exactly, and the solve releases the GIL. Python has no
+checker.
 
 ## Benchmarks
 

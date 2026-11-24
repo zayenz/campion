@@ -3,6 +3,7 @@
 use pyo3::prelude::*;
 
 mod clique;
+mod clustering;
 mod flow;
 mod graph;
 mod path_search;
@@ -15,6 +16,9 @@ mod _campion {
 
     #[pymodule_export]
     use crate::clique::clique;
+
+    #[pymodule_export]
+    use crate::clustering::clustering;
 
     #[pymodule_export]
     use crate::flow::flow;

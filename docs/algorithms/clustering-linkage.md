@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_clustering::linkage`, and its id in run
 records and `algorithms.toml` is `clustering.linkage`. The facade reaches it as
-`campion::clustering::linkage` with the default `clustering` feature. It has no Python
-or C++ interface yet.
+`campion::clustering::linkage` with the default `clustering` feature. Python reaches it
+as `campion.clustering.linkage`, and it has no C++ interface yet.
 
 ## What it does
 
@@ -167,6 +167,36 @@ assert_eq!(dendrogram.cost(), 10);
 assert_eq!(instance.check(dendrogram), Ok(()));
 assert_eq!(dendrogram.assignment().cut(2), Ok(vec![0, 0, 1]));
 ```
+
+## Python
+
+`campion.clustering.linkage` returns the dendrogram as a SciPy linkage matrix, an
+`(n - 1, 4)` `float64` array whose rows are the merges: the two children, the height and
+the size. Ward linkage takes the entries as squared Euclidean distances, unchecked, as
+`Dissimilarity::declare_squared_euclidean` does:
+
+```python
+import gecode_iris as iris
+import numpy as np
+from campion import clustering
+
+spec = iris.Spec.load("crates/campion-clustering/formats/points.iris")
+points = spec.read("crates/campion-clustering/tests/fixtures/two-pairs.points").array("coordinates")
+
+squared = ((points[:, None, :] - points[None, :, :]) ** 2).sum(axis=2)
+print(clustering.linkage(squared, "ward").tolist())
+```
+
+```text
+[[0.0, 1.0, 1.0, 2.0], [2.0, 3.0, 1.0, 2.0], [4.0, 5.0, 20.0, 4.0]]
+```
+
+An `int64` matrix takes single and complete linkage, and average or Ward linkage on one
+raises `TypeError`. SciPy's `scipy.cluster.hierarchy.fcluster` cuts the matrix into flat
+clusters. The dissimilarities are a square NumPy array of `int64` or `float64`, checked as
+`Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
+match Rust and the command line exactly, and the solve releases the GIL. Python has no
+checker.
 
 ## Benchmarks
 

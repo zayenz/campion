@@ -2,8 +2,8 @@
 
 Maturity: preview. The module is `campion_clustering::minibatch`, and its id in run
 records and `algorithms.toml` is `clustering.minibatch`. The facade reaches it as
-`campion::clustering::minibatch` with the default `clustering` feature. It has no Python
-or C++ interface yet.
+`campion::clustering::minibatch` with the default `clustering` feature. Python reaches it
+as `campion.clustering.minibatch`, and it has no C++ interface yet.
 
 ## What it does
 
@@ -152,6 +152,31 @@ assert_eq!(clustering.cost(), 1.0);
 assert_eq!(instance.check(clustering), Ok(()));
 assert_eq!(run.training.rows, 200);
 ```
+
+## Python
+
+```python
+import gecode_iris as iris
+from campion import clustering
+
+spec = iris.Spec.load("crates/campion-clustering/formats/points.iris")
+points = spec.read("crates/campion-clustering/tests/fixtures/two-pairs.points").array("coordinates")
+
+result = clustering.minibatch(points, 2, seed=1, batch_size=2, max_iterations=3)
+print(result.labels, result.centroids.tolist(), result.cost)
+```
+
+```text
+[0 0 1 1] [[0.0, 1.0], [10.0, 10.500000000000002]] 1.0
+```
+
+The keyword arguments `seeding`, `seed`, `batch_size` and `max_iterations` are the
+options above, with the same defaults, and the centroids are the trained ones. The result
+leaves out the training and final-pass counts. The points are an `(n, d)` NumPy array of `float32` or `float64`, which the solver reads
+in place when it is C-contiguous and copies otherwise; any other dtype raises `TypeError`.
+The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
+the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
+GIL, and Python has no limits and no checker.
 
 ## Benchmarks
 
