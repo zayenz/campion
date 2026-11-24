@@ -1,11 +1,9 @@
 # Eccentricities, radius, centre and periphery
 
-Maturity: experimental, on its way to preview. The module is
-`campion_network::eccentricity`, which is its final path, and its id in run records and
-`algorithms.toml` is `network.eccentricity`. A later task records its benchmark results and
-promotes it. The crate is not published yet, and the facade reaches it as
-`campion::network::eccentricity` with the `network` feature, which is off by default. It
-has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::eccentricity`, which is its final path,
+and its id in run records and `algorithms.toml` is `network.eccentricity`. The facade
+reaches it as `campion::network::eccentricity`, with the `network` feature, which is on by
+default. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -164,16 +162,15 @@ assert_eq!(found.as_slice(), [2, 2, 2]);
 
 ## Benchmarks
 
-`benchmarks/network-eccentricity.toml` selects weighted mode per entry with
-`options = { weighted = true }`. It holds the dense random graph of 16 nodes, with and
-without weights from 1 to 100; a random graph of 1,000 nodes and 8,000 edges, with and
-without weights from 1 to 100; a ring of 200 cliques of five nodes, with and without its
-weights from 1 to 10; and strongly connected grid digraphs of 4 × 4 nodes, with and without
-weights, and of 30 × 30 nodes with weights, each arc weighing from 1 to 1000. Every known
-optimum is the diameter: from the oracle for the entries of 16 nodes, whose every
-eccentricity the manifest test compares with it, and otherwise from iFUB, which the
-manifest test compares with the largest eccentricity. The task that promotes the network
-measures records the figures here. To run them:
+`benchmarks/network-eccentricity.toml` selects weighted mode per entry with `options = {
+weighted = true }`. It holds the dense random graph of 16 nodes, with and without weights
+from 1 to 100; a random graph of 1,000 nodes and 8,000 edges, with and without weights from
+1 to 100; a ring of 200 cliques of five nodes, with and without its weights from 1 to 10;
+and strongly connected grid digraphs of 4 × 4 nodes, with and without weights, and of 30 ×
+30 nodes with weights, each arc weighing from 1 to 1000. Every known optimum is the
+diameter: from the oracle for the entries of 16 nodes, whose every eccentricity the manifest
+test compares with it, and otherwise from iFUB, which the manifest test compares with the
+largest eccentricity. To run them:
 
 ```sh
 just bench benchmarks/network-eccentricity.toml > target/network-eccentricity.jsonl
@@ -182,3 +179,24 @@ just bench benchmarks/network-eccentricity.toml > target/network-eccentricity.js
 `just crosscheck` compares every eccentricity with NetworkX's `eccentricity` on the simple
 graph of every graph instance and on the digraph of every `p sp` instance, with the
 lightest of parallel edges' weights where the entry is weighted.
+
+## Measured results
+
+These figures come from `benchmarks/network-eccentricity.toml`, which has a 60-second time
+limit. They were measured at commit `2176ef67` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with no contradiction of a known value. The time is that of
+the solve alone, from one run of each entry. To reproduce them, run the commands under
+[Benchmarks](#benchmarks) from a clean checkout. The output is evidence, so it is not
+committed.
+
+| Instance | Options | Diameter | Microseconds |
+|---|---|---:|---:|
+| `gnm-16-1.dimacs` | none | 3 | 61.416 |
+| `gnm-16-1-weighted.dimacs` | weighted = true | 86 | 45.416 |
+| `grid-digraph-4x4-1.dimacs` | none | 6 | 9.584 |
+| `grid-digraph-4x4-1.dimacs` | weighted = true | 2469 | 37.625 |
+| `gnm-1000-1.dimacs` | none | 5 | 33,982.958 |
+| `gnm-1000-1-weighted.dimacs` | weighted = true | 134 | 157,217.833 |
+| `ring-of-cliques-200x5-1.dimacs` | none | 148 | 13,425.042 |
+| `ring-of-cliques-200x5-1.dimacs` | weighted = true | 672 | 56,298.042 |
+| `grid-digraph-30x30-1.dimacs` | weighted = true | 14994 | 74,776.459 |

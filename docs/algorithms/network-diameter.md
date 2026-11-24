@@ -1,10 +1,9 @@
 # Diameter
 
-Maturity: experimental, on its way to preview. The module is `campion_network::diameter`,
-which is its final path, and its id in run records and `algorithms.toml` is
-`network.diameter`. A later task records its benchmark results and promotes it. The crate
-is not published yet, and the facade reaches it as `campion::network::diameter` with the
-`network` feature, which is off by default. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::diameter`, which is its final path, and
+its id in run records and `algorithms.toml` is `network.diameter`. The facade reaches it as
+`campion::network::diameter`, with the `network` feature, which is on by default. It has no
+Python or C++ interface yet.
 
 ## What it does
 
@@ -205,14 +204,13 @@ assert_eq!((found.length, found.certificate), (2, Certificate::Exhaustive));
 
 `benchmarks/network-diameter.toml` holds a dense random graph of 16 nodes, a ring of 800
 cliques of five nodes and a series-parallel graph of 20,000 nodes, all connected, and
-measures the default mode, without weights. `benchmarks/network-diameter-weighted.toml`
-sets `options = { weighted = true }` on its entries: the dense graph with weights from 1 to
-100, the ring of cliques with its weights from 1 to 10, and two strongly connected grid
-digraphs of 4 × 4 and 30 × 30 nodes, each arc weighing from 1 to 1000. One more entry runs
-the small grid digraph without the option, counting arcs. In each manifest the diameters of
-graphs of 16 nodes come from the oracle, and the others are the solver's own results, which
-the manifest test confirms with `diameter::check`. The task that promotes the network
-measures records the figures here. To run them:
+measures the default mode, without weights. `benchmarks/network-diameter-weighted.toml` sets
+`options = { weighted = true }` on its entries: the dense graph with weights from 1 to 100,
+the ring of cliques with its weights from 1 to 10, and two strongly connected grid digraphs
+of 4 × 4 and 30 × 30 nodes, each arc weighing from 1 to 1000. One more entry runs the small
+grid digraph without the option, counting arcs. In each manifest the diameters of graphs of
+16 nodes come from the oracle, and the others are the solver's own results, which the
+manifest test confirms with `diameter::check`. To run them:
 
 ```sh
 just bench benchmarks/network-diameter.toml > target/network-diameter.jsonl
@@ -222,3 +220,31 @@ just bench benchmarks/network-diameter-weighted.toml > target/network-diameter-w
 `just crosscheck` compares each diameter with NetworkX's `diameter`, with `usebounds`, on
 the simple graph of every graph instance of both manifests, and on the digraph of every `p sp`
 instance, with the lightest of parallel edges' weights where the entry is weighted.
+
+## Measured results
+
+These figures come from `benchmarks/network-diameter.toml` and
+`benchmarks/network-diameter-weighted.toml`, which have a 60-second time limit. They were
+measured at commit `2176ef67` on an Apple M1 Max with 10 logical cores and 64 GiB of memory,
+running macOS, with no contradiction of a known value. The time is that of the solve alone,
+from one run of each entry. To reproduce them, run the commands under
+[Benchmarks](#benchmarks) from a clean checkout. The output is evidence, so it is not
+committed.
+
+`network-diameter.toml`:
+
+| Instance | Options | Diameter | Microseconds |
+|---|---|---:|---:|
+| `gnm-16-1.dimacs` | none | 3 | 38.667 |
+| `ring-of-cliques-800x5-1.dimacs` | none | 594 | 133,209.708 |
+| `series-parallel-20000-1.dimacs` | none | 86 | 15,018.209 |
+
+`network-diameter-weighted.toml`:
+
+| Instance | Options | Diameter | Microseconds |
+|---|---|---:|---:|
+| `gnm-16-1-weighted.dimacs` | weighted = true | 86 | 69.333 |
+| `grid-digraph-4x4-1.dimacs` | none | 6 | 9.125 |
+| `grid-digraph-4x4-1.dimacs` | weighted = true | 2469 | 35.958 |
+| `ring-of-cliques-800x5-1.dimacs` | weighted = true | 2624 | 597,693.000 |
+| `grid-digraph-30x30-1.dimacs` | weighted = true | 14994 | 75,509.459 |

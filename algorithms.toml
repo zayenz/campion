@@ -412,28 +412,28 @@ source = "Floyd-Warshall all-pairs distances, written for Campion from the defin
 id = "network.diameter"
 family = "network"
 module = "campion_network::diameter"
-maturity = "experimental"
+maturity = "preview"
 source = "Crescenzi, Grossi, Habib, Lanzi and Marino, On computing the diameter of real-world undirected graphs, Theoretical Computer Science 514, 2013: iFUB from a 4-Sweep start, with Dijkstra for weights and a search from every node of a digraph"
 
 [[algorithm]]
 id = "network.eccentricity"
 family = "network"
 module = "campion_network::eccentricity"
-maturity = "experimental"
+maturity = "preview"
 source = "Takes and Kosters, Computing the eccentricity distribution of large graphs, Algorithms 6(1), 2013, in the form of NetworkX's extrema_bounding, with Dijkstra for weights and a search from every node of a digraph"
 
 [[algorithm]]
 id = "network.closeness"
 family = "network"
 module = "campion_network::closeness"
-maturity = "experimental"
+maturity = "preview"
 source = "Wasserman and Faust, Social Network Analysis, Cambridge University Press, 1994, for closeness corrected for unreachable nodes, and Marchiori and Latora, Harmony in the small-world, Physica A 285, 2000, for harmonic closeness, as NetworkX's closeness_centrality and harmonic_centrality define them, by a breadth-first search or Dijkstra from every node"
 
 [[algorithm]]
 id = "network.betweenness"
 family = "network"
 module = "campion_network::betweenness"
-maturity = "experimental"
+maturity = "preview"
 source = "Brandes, A faster algorithm for betweenness centrality, Journal of Mathematical Sociology 25(2), 2001, for node and edge betweenness with exact u128 or f64 path counts, normalised as NetworkX's betweenness_centrality and edge_betweenness_centrality, by a breadth-first search or Dijkstra from every node"
 
 [[algorithm]]

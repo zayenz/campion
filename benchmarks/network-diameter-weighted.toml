@@ -27,7 +27,7 @@
 # commit, and earlier results are then not comparable.
 #
 # Every graph is connected and every digraph strongly connected, so every instance has a
-# diameter. The recorded run belongs to the task that promotes the network measures.
+# diameter. The measured figures are on its documentation page.
 
 solver = "network.diameter"
 time_limit_seconds = 60

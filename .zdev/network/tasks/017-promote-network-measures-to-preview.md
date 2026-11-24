@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-017"
 key = "promote-network"
 area = "network"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,12 +21,23 @@ Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `path-
 
 ## Done when
 
-- [ ] A clean run of each distance manifest gives lines with `dirty` false and no contradiction.
-- [ ] Each distance solver has a preview entry, the oracle `network.brute_force` stays experimental, in `algorithms.toml`, each module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] `campion-network` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and the documentation pages state the measured figures and their commit.
+- [x] A clean run of each distance manifest gives lines with `dirty` false and no contradiction.
+- [x] Each distance solver has a preview entry, the oracle `network.brute_force` stays experimental, in `algorithms.toml`, each module is checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] `campion-network` is in the facade's default features, `publish = false` is gone from its `Cargo.toml`, and the documentation pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just crosscheck`.
 - Run `zdev check network --format json`.
+
+## Result
+
+Promoted the network distance solvers (diameter, weighted diameter, eccentricities, closeness, betweenness) to preview: algorithms.toml entries at preview with the brute-force oracle left experimental, campion-network published and a facade default, README and documentation pages updated with the measured figures, and the distance manifests point to those pages.
+
+Validation:
+
+- just rust passed, including rustdoc with -D warnings
+- zdev check --format json reported ok
+- git diff --check was clean
+- Independent verification of snapshot W6375e3b7296ee0d8 passed with no findings

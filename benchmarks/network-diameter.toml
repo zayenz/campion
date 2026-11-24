@@ -19,8 +19,8 @@
 # the `p edge` writer. A change to any of them must update this file in the same commit,
 # and earlier results are then not comparable.
 #
-# Every instance is feasible, because every graph here is connected. The recorded run
-# belongs to the task that promotes the network measures.
+# Every instance is feasible, because every graph here is connected. The measured figures
+# are on its documentation page.
 
 solver = "network.diameter"
 time_limit_seconds = 60

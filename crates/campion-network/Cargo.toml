@@ -7,8 +7,6 @@ license.workspace = true
 repository.workspace = true
 description = "Network analysis on Campion graphs"
 readme = "../../README.md"
-# Unpublished until its measures reach preview, as promote-network decides.
-publish = false
 
 [features]
 runner = ["dep:campion-core", "dep:campion-runner", "dep:serde", "campion-graph/formats"]

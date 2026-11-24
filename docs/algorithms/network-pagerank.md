@@ -2,9 +2,9 @@
 
 Maturity: experimental, on its way to preview. The module is `campion_network::pagerank`,
 which is its final path, and its id in run records and `algorithms.toml` is
-`network.pagerank`. A later task records its benchmark results and promotes it. The crate
-is not published yet, and the facade reaches it as `campion::network::pagerank` with the
-`network` feature, which is off by default. It has no Python or C++ interface yet.
+`network.pagerank`. A later task records its benchmark results and promotes it. The facade
+reaches it as `campion::network::pagerank`, with the `network` feature, which is on by
+default. It has no Python or C++ interface yet.
 
 ## What it does
 

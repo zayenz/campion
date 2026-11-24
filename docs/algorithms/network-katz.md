@@ -1,10 +1,10 @@
 # Katz centrality
 
-Maturity: experimental, on its way to preview. The module is `campion_network::katz`,
-which is its final path, and its id in run records and `algorithms.toml` is
-`network.katz`. A later task records its benchmark results and promotes it. The crate is
-not published yet, and the facade reaches it as `campion::network::katz` with the
-`network` feature, which is off by default. It has no Python or C++ interface yet.
+Maturity: experimental, on its way to preview. The module is `campion_network::katz`, which
+is its final path, and its id in run records and `algorithms.toml` is `network.katz`. A
+later task records its benchmark results and promotes it. The facade reaches it as
+`campion::network::katz`, with the `network` feature, which is on by default. It has no
+Python or C++ interface yet.
 
 ## What it does
 

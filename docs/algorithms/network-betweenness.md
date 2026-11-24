@@ -1,11 +1,9 @@
 # Node and edge betweenness
 
-Maturity: experimental, on its way to preview. The module is
-`campion_network::betweenness`, which is its final path, and its id in run records and
-`algorithms.toml` is `network.betweenness`. A later task records its benchmark results and
-promotes it. The crate is not published yet, and the facade reaches it as
-`campion::network::betweenness` with the `network` feature, which is off by default. It
-has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::betweenness`, which is its final path,
+and its id in run records and `algorithms.toml` is `network.betweenness`. The facade reaches
+it as `campion::network::betweenness`, with the `network` feature, which is on by default.
+It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -216,17 +214,16 @@ assert_eq!(found.of(NodeId::new(1)), 0.5);
 
 ## Benchmarks
 
-`benchmarks/network-betweenness.toml` selects weighted mode per entry with
-`weighted = true` in its options. It holds the closeness manifest's files: the dense random
-graph of 16 nodes, with and without weights from 1 to 100; a 4 × 4 strongly connected grid
-digraph, each arc weighing from 1 to 1000, and a 30 × 30 one with and without its weights,
-whose unweighted path counts exceed 2^53; a directed random graph of 40 nodes and 80 arcs,
-which is not strongly connected; a random graph of 200 nodes and 150 edges, with weights
-from 1 to 20, which is not connected; and a random graph of 1,000 nodes and 8,000 edges,
-with and without weights from 1 to 100. Every known optimum is the largest betweenness with
-three decimal digits. The manifest test checks every cost against its certificate, and
-compares the 4 × 4 grid digraph with the library and the oracle. The task that promotes
-the network measures records the figures here. To run them:
+`benchmarks/network-betweenness.toml` selects weighted mode per entry with `weighted = true`
+in its options. It holds the closeness manifest's files: the dense random graph of 16 nodes,
+with and without weights from 1 to 100; a 4 × 4 strongly connected grid digraph, each arc
+weighing from 1 to 1000, and a 30 × 30 one with and without its weights, whose unweighted
+path counts exceed 2^53; a directed random graph of 40 nodes and 80 arcs, which is not
+strongly connected; a random graph of 200 nodes and 150 edges, with weights from 1 to 20,
+which is not connected; and a random graph of 1,000 nodes and 8,000 edges, with and without
+weights from 1 to 100. Every known optimum is the largest betweenness with three decimal
+digits. The manifest test checks every cost against its certificate, and compares the 4 × 4
+grid digraph with the library and the oracle. To run them:
 
 ```sh
 just bench benchmarks/network-betweenness.toml > target/network-betweenness.jsonl
@@ -237,3 +234,24 @@ just bench benchmarks/network-betweenness.toml > target/network-betweenness.json
 every cost with NetworkX's largest betweenness times 1000, rounded half up, on the simple
 graph of every graph instance and on the digraph of every `p sp` instance, with the
 lightest of parallel edges' weights where the entry is weighted.
+
+## Measured results
+
+These figures come from `benchmarks/network-betweenness.toml`, which has a 60-second time
+limit. They were measured at commit `2176ef67` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with no contradiction of a known value. The time is that of
+the solve alone, from one run of each entry. To reproduce them, run the commands under
+[Benchmarks](#benchmarks) from a clean checkout. The output is evidence, so it is not
+committed.
+
+| Instance | Options | Largest betweenness × 1000 | Microseconds |
+|---|---|---:|---:|
+| `gnm-16-1.dimacs` | none | 8961 | 101.666 |
+| `gnm-16-1-weighted.dimacs` | weighted = true | 25000 | 85.625 |
+| `grid-digraph-4x4-1.dimacs` | weighted = true | 75000 | 62.042 |
+| `directed-gnm-40-1.dimacs` | none | 206167 | 116.833 |
+| `gnm-200-1-weighted.dimacs` | weighted = true | 2689500 | 2,200.375 |
+| `gnm-1000-1.dimacs` | none | 3427568 | 307,078.584 |
+| `gnm-1000-1-weighted.dimacs` | weighted = true | 35574667 | 580,385.000 |
+| `grid-digraph-30x30-1.dimacs` | none | 37961049 | 90,524.959 |
+| `grid-digraph-30x30-1.dimacs` | weighted = true | 135812000 | 182,140.709 |
