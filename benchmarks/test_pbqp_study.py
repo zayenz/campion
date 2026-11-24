@@ -74,6 +74,7 @@ def test_strategy_and_restart_ids_get_their_keys():
     assert features("pbqp.hbfs_wdeg_edac") == (3, 0, 0, 1, 1, 0, 0)
     assert features("pbqp.dfs_bab_wdeg_vac_root") == (5, 0, 0, 1, 0, 0, 0)
     assert features("pbqp.dfs_bab_wdeg_vac") == (6, 0, 0, 1, 0, 0, 0)
+    assert features("pbqp.dfs_bab_wdeg_edac_lap") == (7, 0, 0, 1, 0, 0, 0)
 
 
 def test_a_tie_goes_to_dfs_without_restarts_under_the_same_ordering():

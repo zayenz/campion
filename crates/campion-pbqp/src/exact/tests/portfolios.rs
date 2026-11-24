@@ -563,6 +563,27 @@ fn the_vac_setting_reaches_vac_at_any_scale_and_depth() {
 }
 
 #[test]
+fn the_lap_setting_reaches_the_clique_slot() {
+    let text = "pbqp.dfs_bab_wdeg_edac(lap=on), pbqp.dfs_bab_wdeg_edac_lap(lap=off), \
+                pbqp.dfs_bab_wdeg_edac_luby(lap=on)";
+    let portfolio: Portfolio = text.parse().unwrap();
+
+    let configs = exact_configs(portfolio.workers());
+    let luby = Config {
+        lap: true,
+        ..Config::DFS_BAB_WDEG_EDAC_LUBY
+    };
+    assert_eq!(
+        configs,
+        [Config::DFS_BAB_WDEG_EDAC_LAP, Config::DFS_BAB_WDEG_EDAC, luby]
+    );
+    assert_eq!(
+        portfolio.to_string(),
+        "pbqp.dfs_bab_wdeg_edac_lap, pbqp.dfs_bab_wdeg_edac, pbqp.dfs_bab_wdeg_edac_luby(lap=on)"
+    );
+}
+
+#[test]
 fn a_thread_count_selects_workers_in_order() {
     let portfolio: Portfolio = "pbqp.dfs_bab(threads=3), pbqp.dfs_bab_rii, pbqp.dfs_bab_wdeg(threads=2), \
                                 pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac"
@@ -776,10 +797,10 @@ fn workers() -> impl Strategy<Value = Worker> {
     ];
     let exact = (
         (seeds, strategies, orders, consistencies, local_searches),
-        (branchings, any::<bool>(), any::<bool>(), dees, vacs),
+        (branchings, any::<bool>(), any::<bool>(), dees, vacs, any::<bool>()),
     )
         .prop_map(
-            |((seed, strategy, order, consistency, local_search), (branching, rii, rm, dee, vac))| {
+            |((seed, strategy, order, consistency, local_search), (branching, rii, rm, dee, vac, lap))| {
                 WorkerKind::Exact(Config {
                     branching,
                     order,
@@ -790,6 +811,7 @@ fn workers() -> impl Strategy<Value = Worker> {
                     consistency,
                     dee,
                     vac,
+                    lap,
                     strategy,
                 })
             },

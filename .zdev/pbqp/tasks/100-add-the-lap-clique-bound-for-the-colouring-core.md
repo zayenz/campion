@@ -40,13 +40,13 @@ The LAP comes from `campion-graph`'s assignment workspace, and its forced-pair c
 
 ## Done when
 
-- [ ] `pbqp.dfs_bab_wdeg_edac_lap` uses the bound, and its documentation states the clique selection, the resource-recognition rule, how unsupported conflict patterns are treated, when the bound is recomputed and how the slot adds to c₀.
-- [ ] A property test on brute-forceable instances shows that c₀ plus the slot never exceeds the optimum, the extended certificate checks, and every option pruned through forced-pair costs has no completion below the cutoff; a focused example shows the bound above EDAC's on a clique with more nodes than resources.
-- [ ] A fixture with two cliques that share nodes shows that the selection keeps the summed cliques disjoint and the slot stays at most the optimum, and a fixture with an ∞ pattern that fits no resource shows that option treated as spill.
-- [ ] Exactly one of: (a) proof mode logs the bound as a `pol` over derived clique at-most-one constraints, and VeriPB accepts the proofs on brute-forceable fixtures; or (b) proof mode refuses the configuration with a typed error, a test shows the refusal, and the task result records the derivation that failed.
-- [ ] The root bound on the five unproved compiler instances is at least pbqp-086's C3 values: 21.00157 on ecjpake_zkp_write, 78.00062 on mpi_miller_rabin, 59.04024 on convertToWithoutRowidTable, 1006.33942 on sqlite3GenerateConstraintChecks and 26 on BZ2_compressBlock.2, or the root proves the optimum.
-- [ ] Manifests run it on the compiler and gap manifests with proven optima agreeing with toulbar2, and the task result reports the root bound on the five unproved compiler instances against the current root bound, the best known solutions and the sqlite3GenerateConstraintChecks optimum of 1009.06472, with nodes, time and cost per node against the default.
-- [ ] `algorithms.toml` has the configuration's entry at experimental.
+- [x] `pbqp.dfs_bab_wdeg_edac_lap` uses the bound, and its documentation states the clique selection, the resource-recognition rule, how unsupported conflict patterns are treated, when the bound is recomputed and how the slot adds to c₀.
+- [x] A property test on brute-forceable instances shows that c₀ plus the slot never exceeds the optimum, the extended certificate checks, and every option pruned through forced-pair costs has no completion below the cutoff; a focused example shows the bound above EDAC's on a clique with more nodes than resources.
+- [x] A fixture with two cliques that share nodes shows that the selection keeps the summed cliques disjoint and the slot stays at most the optimum, and a fixture with an ∞ pattern that fits no resource shows that option treated as spill.
+- [x] Exactly one of: (a) proof mode logs the bound as a `pol` over derived clique at-most-one constraints, and VeriPB accepts the proofs on brute-forceable fixtures; or (b) proof mode refuses the configuration with a typed error, a test shows the refusal, and the task result records the derivation that failed.
+- [x] The root bound on the five unproved compiler instances is at least pbqp-086's C3 values: 21.00157 on ecjpake_zkp_write, 78.00062 on mpi_miller_rabin, 59.04024 on convertToWithoutRowidTable, 1006.33942 on sqlite3GenerateConstraintChecks and 26 on BZ2_compressBlock.2, or the root proves the optimum.
+- [x] Manifests run it on the compiler and gap manifests with proven optima agreeing with toulbar2, and the task result reports the root bound on the five unproved compiler instances against the current root bound, the best known solutions and the sqlite3GenerateConstraintChecks optimum of 1009.06472, with nodes, time and cost per node against the default.
+- [x] `algorithms.toml` has the configuration's entry at experimental.
 
 ## Validation
 

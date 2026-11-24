@@ -94,6 +94,13 @@ maturity = "experimental"
 source = "Virtual arc consistency: Cooper, de Givry, Sanchez, Schiex, Zytnicki and Werner, Soft arc consistency revisited, 2010; enforced at the root and at the search nodes down to a depth limit of pbqp.dfs_bab_wdeg_edac on costs scaled by 1000, with power-of-two thresholds as in toulbar2's VACExtension and a depth limit as in toulbar2's vac option, written for Campion"
 
 [[algorithm]]
+id = "pbqp.dfs_bab_wdeg_edac_lap"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "experimental"
+source = "A lower bound summed over node-disjoint interference cliques, each a minimum-cost assignment of its nodes to capacity-one registers or an unbounded spill, recognised from the instance's ∞ entries and kept as a redundant global slot beside the Δ state of pbqp.dfs_bab_wdeg_edac; it dominates the clique cut of de Givry and Katsirelos, Clique cuts in weighted constraint satisfaction, 2017; each assignment solved by campion-graph's rectangular solver after Jonker and Volgenant, A shortest augmenting path algorithm for dense and sparse linear assignment problems, 1987, re-solved from its last result as the dynamic Hungarian algorithm does: Mills-Tettey, Stentz and Dias, The dynamic Hungarian algorithm for the assignment problem with changing costs, 2007, with forced-pair costs for removals, written for Campion"
+
+[[algorithm]]
 id = "pbqp.ls_descent"
 family = "pbqp"
 module = "campion_pbqp::local_search"

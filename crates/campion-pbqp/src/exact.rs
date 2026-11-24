@@ -118,7 +118,7 @@
 //!   `rm` are `on` or `off`, `dee` is `off`, `restricted` or `sns` for
 //!   [`Dee::RootSubstitutability`], `vac` is `off`, `root:K` for [`Vac`]
 //!   with scale K at the root only, or `depth:D:K` for scale K down to
-//!   depth D ≥ 1, `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
+//!   depth D ≥ 1, `lap` is `on` or `off` for [`Config::lap`], `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
 //!   [`LocalSearchSeed`], and `threads` is the smallest thread
 //!   count, 1 if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
@@ -226,15 +226,19 @@ mod sealed {
     use crate::local_search::GainCost;
     use crate::model::Instance;
     use crate::propagation::{PruningTop, Stop};
+    use crate::search::clique_slot::CliqueSlot;
     use crate::search::{AtomicCost, Outcome, SearchState};
     use crate::working::{Observer, WorkingGraph};
 
     /// What exact and local search need of a cost type beyond
     /// [`Cost`](campion_core::Cost).
     pub trait Sealed: PruningTop + AtomicCost + GainCost {
-        /// Returns the certificate of the graph's c₀, for a certified cost
-        /// type.
-        fn root_certificate<Obs>(graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate>;
+        /// Returns the certificate of the graph's c₀ plus the clique slot's
+        /// last value, if it has one, for a certified cost type.
+        fn root_certificate<Obs>(
+            graph: &WorkingGraph<'_, Self, Obs>,
+            slot: Option<&CliqueSlot<Self>>,
+        ) -> Option<Certificate>;
 
         /// Returns the cost as an f64, rounded to the nearest for i64, for
         /// rules that only compare magnitudes.
@@ -266,8 +270,15 @@ mod sealed {
     }
 
     impl Sealed for i64 {
-        fn root_certificate<Obs>(graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate> {
-            graph.certificate()
+        fn root_certificate<Obs>(
+            graph: &WorkingGraph<'_, Self, Obs>,
+            slot: Option<&CliqueSlot<Self>>,
+        ) -> Option<Certificate> {
+            let certificate = graph.certificate()?;
+            match slot {
+                Some(slot) => certificate.with_cliques(slot.duals()),
+                None => Some(certificate),
+            }
         }
 
         fn to_f64(self) -> f64 {
@@ -343,7 +354,10 @@ mod sealed {
     }
 
     impl Sealed for f64 {
-        fn root_certificate<Obs>(_graph: &WorkingGraph<'_, Self, Obs>) -> Option<Certificate> {
+        fn root_certificate<Obs>(
+            _graph: &WorkingGraph<'_, Self, Obs>,
+            _slot: Option<&CliqueSlot<Self>>,
+        ) -> Option<Certificate> {
             None
         }
 
@@ -872,6 +886,41 @@ pub struct Config {
     /// Whether the root and the search nodes down to a depth enforce VACε
     /// on a scaled instance, under DFS or Luby restarts on i64 only.
     pub vac: Option<Vac>,
+    /// Whether the search keeps the LAP clique bound for the colouring core,
+    /// a redundant global slot beside c₀ in the Δ state (D16), under DFS or
+    /// Luby restarts.
+    ///
+    /// - **Cliques.** Once, at the stable root after its EDAC and any VAC,
+    ///   the search takes one greedy clique of the ∞ graph per live seed
+    ///   node, grown through its live ∞ neighbours by descending ∞ degree,
+    ///   then ascending id. It then repeatedly selects the candidate,
+    ///   restricted to the nodes not yet selected, whose LAP value less its
+    ///   nodes' least residual unary costs is largest and positive, until
+    ///   none gains. The selected cliques are node-disjoint and stay fixed;
+    ///   below the root an eliminated node counts only at cost 0.
+    /// - **Resources.** The ∞ entries come from the sum of each node pair's
+    ///   matrices. Options joined by an ∞ entry that is the only ∞ of its row
+    ///   and its column form register fragments, by union-find. Within a
+    ///   clique, a fragment's live options form a capacity-one resource when
+    ///   they lie at distinct nodes, number at least two and are pairwise ∞.
+    /// - **Unsupported patterns.** Every other option, whatever its ∞
+    ///   entries, is unbounded spill for its clique, which only weakens the
+    ///   bound.
+    /// - **The bound.** Each clique's LAP assigns its nodes to resources or
+    ///   to a private spill column at their residual unary costs. The slot,
+    ///   the sum of the cliques' dual values, adds to c₀: it fails a search
+    ///   node when c₀ plus the slot reaches the pruning top, and is otherwise
+    ///   the floor of the node's branches and of the root's bound and
+    ///   certificate. Forced-pair costs of each clique remove the options
+    ///   that the bound prices at the top.
+    /// - **When.** At the root and at every search node whose propagation
+    ///   ends stable, after VAC; a Luby restart returns to the root's slot.
+    ///   Each evaluation re-solves each clique from its last result.
+    /// - **Refusals.** HBFS and its parallel forms refuse it with
+    ///   [`SolveError::UnsupportedCliqueBound`], and proof mode with
+    ///   [`ProofError::CliqueBound`](crate::proof::ProofError::CliqueBound).
+    ///   On f64 it runs without a certificate, as the rest of the search does.
+    pub lap: bool,
     /// How the search explores the tree.
     pub strategy: Strategy,
 }
@@ -889,6 +938,7 @@ impl Config {
         consistency: Consistency::AcStar,
         dee: Dee::Off,
         vac: None,
+        lap: false,
         strategy: Strategy::Dfs,
     };
 
@@ -1131,19 +1181,28 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with the LAP clique
+    /// bound ([`lap`](Self::lap)): `pbqp.dfs_bab_wdeg_edac_lap`. It is
+    /// registered at experimental.
+    pub const DFS_BAB_WDEG_EDAC_LAP: Self = Self {
+        lap: true,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
     /// `pbqp.dfs_bab_wdeg_edac_alt`, `pbqp.dhbfs_wdeg_edac`,
-    /// `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac` and
-    /// `pbqp.dfs_bab_wdeg_edac_ls`; the others are benchmark ids.
+    /// `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`,
+    /// `pbqp.dfs_bab_wdeg_edac_ls` and `pbqp.dfs_bab_wdeg_edac_lap`; the
+    /// others are benchmark ids.
     ///
     /// `pbqp.dfs_bab_wdeg_vac_root` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::ROOT`]; its `vac_root` part stands in for `edac`.
     /// `pbqp.dfs_bab_wdeg_vac` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::DEFAULT`]; its `vac` part stands in for `edac`. The
     /// benchmark ids follow
-    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby][_ls]`, each part naming a
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby][_ls][_lap]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
     /// `hbfs` for [`Strategy::Hbfs`], `phbfs` for
     /// [`Strategy::ParallelHbfs`] or `dhbfs` for
@@ -1154,7 +1213,8 @@ impl Config {
     /// [`Dee::Restricted`] and `_dee_sns` [`Dee::RootSubstitutability`],
     /// `_rii` turns on RII during
     /// search, `_luby` restarts on the Luby schedule with a unit of 100
-    /// failures, and `_ls` improves the seed by 10,000 moves of descent.
+    /// failures, `_ls` improves the seed by 10,000 moves of descent, and
+    /// `_lap` keeps the LAP clique bound.
     /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         Self::NAMED
@@ -1175,7 +1235,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 27] = [
+    pub(crate) const NAMED: [(Self, &'static str); 28] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -1203,6 +1263,7 @@ impl Config {
         (Self::DFS_BAB_WDEG_VAC_ROOT, "pbqp.dfs_bab_wdeg_vac_root"),
         (Self::DFS_BAB_WDEG_VAC, "pbqp.dfs_bab_wdeg_vac"),
         (Self::DFS_BAB_WDEG_EDAC_LS, "pbqp.dfs_bab_wdeg_edac_ls"),
+        (Self::DFS_BAB_WDEG_EDAC_LAP, "pbqp.dfs_bab_wdeg_edac_lap"),
     ];
 }
 
@@ -1308,6 +1369,9 @@ pub enum SolveError {
     /// The configuration asks for [`Vac`] under this strategy, which does
     /// not run it.
     UnsupportedVac(Strategy),
+    /// The configuration asks for the LAP clique bound ([`Config::lap`])
+    /// under this strategy, which does not run it.
+    UnsupportedCliqueBound(Strategy),
 }
 
 impl Display for SolveError {
@@ -1329,6 +1393,9 @@ impl Display for SolveError {
             Self::VacNeedsIntegerCosts => write!(formatter, "VAC needs i64 costs"),
             Self::UnsupportedVac(strategy) => {
                 write!(formatter, "the strategy {strategy:?} does not run VAC")
+            }
+            Self::UnsupportedCliqueBound(strategy) => {
+                write!(formatter, "the strategy {strategy:?} does not run the LAP clique bound")
             }
         }
     }
@@ -1524,6 +1591,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         root_dac: root_dac(config.consistency),
         root_checks_every_pair: config.dee == Dee::RootSubstitutability,
         vac: config.vac,
+        lap: config.lap,
         stop,
         worker,
     };
@@ -1656,11 +1724,15 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
 /// Returns the instance that the search of `config` runs on in place of
 /// `instance`, scaled for [`Vac`], or `None` if it runs on `instance`.
 /// Refuses VAC under a strategy that does not run it, on f64 and when
-/// the scaled costs leave the range.
+/// the scaled costs leave the range, and the LAP clique bound under a
+/// strategy that does not run it.
 pub(crate) fn scaled_instance<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
 ) -> Result<Option<Instance<C>>, SolveError> {
+    if config.lap && config.strategy.is_frontier() {
+        return Err(SolveError::UnsupportedCliqueBound(config.strategy));
+    }
     let Some(vac) = config.vac else {
         return Ok(None);
     };

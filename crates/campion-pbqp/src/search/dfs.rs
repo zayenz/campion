@@ -40,6 +40,14 @@
 //! replay from the root, and the regions held outside the stack join the
 //! lower bound. DFS itself is one dive without a backtrack limit.
 //!
+//! **Clique slot.** With [`Setup::lap`], the stable root selects the LAP
+//! clique slot after its VAC, and the root and every search node whose
+//! propagation ends stable evaluate it
+//! ([`SearchState::evaluate_clique_slot`]). A node it fails counts as a failed
+//! branch that blames no edge. Otherwise c₀ plus the slot is the floor of the
+//! node's branches, and the root's certificate holds the slot's duals. A
+//! restart returns to the root's floor.
+//!
 //! **Restarts.** With a Luby unit, DFS runs as a sequence of dives, the i-th
 //! limited to unit × luby(i) failed search nodes. When a dive reaches its
 //! limit, [`Dfs::restart`] abandons the stack and opens the root again. The
@@ -60,7 +68,7 @@ use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use super::frontier::Opened;
 use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
-use super::{Checkpoint, Control, Decision, Outcome, SearchState, Settings};
+use super::{Checkpoint, Control, Decision, Outcome, SearchState, Settings, SlotOutcome};
 use crate::certificate::Certificate;
 use crate::exact::{Branching, ExactCost, RootDac, Solved, Vac};
 use crate::model::{Assignment, Instance, NodeId};
@@ -84,6 +92,9 @@ pub(crate) struct Setup {
     /// stable, enforce it on an instance scaled by its K
     /// ([`Vac`](crate::exact::Vac)). The certificate records K.
     pub(crate) vac: Option<Vac>,
+    /// Whether the stable root selects the LAP clique slot and every stable
+    /// search node evaluates it ([`Config::lap`](crate::exact::Config::lap)).
+    pub(crate) lap: bool,
     /// When propagation at a search node below the root stops. The root
     /// always propagates to its fixpoint.
     pub(crate) stop: Stop,
@@ -342,6 +353,12 @@ pub(super) struct Dfs<'s, 'a, C, S, O, K> {
     /// counted from the root, or from the open node that the current dive
     /// restored.
     discrepancies: u64,
+    /// c₀ plus the clique slot at the stable search node that propagated
+    /// last, or 0 without a slot: a lower bound of the node's region, which
+    /// its branches take.
+    slot_floor: C,
+    /// The root's `slot_floor`, to which a restart returns.
+    root_slot_floor: C,
 }
 
 /// How exploration ended.
@@ -492,6 +509,8 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
             floor: C::ZERO,
             reported: None,
             discrepancies: 0,
+            slot_floor: C::ZERO,
+            root_slot_floor: C::ZERO,
         }
     }
 }
@@ -518,8 +537,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Propagates the root to its fixpoint, pruning with `upper_bound`, at
     /// least the incumbent's bound, with the alternating DAC passes, then
-    /// the check of every pair of options and then VAC if the setup asks for
-    /// them, and checkpoints it. Returns the root, or `None`
+    /// the check of every pair of options, then VAC and then the selection
+    /// and evaluation of the clique slot if the setup asks for them, and
+    /// checkpoints it. Returns the root, or `None`
     /// if a limit or the observer stopped the search first.
     ///
     /// Searches that propagate their roots under the same bound reach the
@@ -548,6 +568,11 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         if outcome == Outcome::Stable && self.setup.vac.is_some() {
             outcome = C::enforce_vac(&mut self.state, upper_bound, Stop::AtFixpoint);
         }
+        if outcome == Outcome::Stable && self.setup.lap {
+            self.state.select_clique_slot().expect("the root is stable");
+            outcome = self.evaluate_slot(upper_bound, Stop::AtFixpoint);
+            self.root_slot_floor = self.slot_floor;
+        }
         let outcome = match outcome {
             Outcome::Stable => RootOutcome::Stable,
             Outcome::Failed { .. } => RootOutcome::Failed,
@@ -555,7 +580,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         };
         self.observer.observe_root(outcome);
         let scale = self.setup.vac.map(|vac| vac.scale);
-        let certificate = C::root_certificate(self.state.graph()).map(|certificate| certificate.scaled_by(scale));
+        let certificate = C::root_certificate(self.state.graph(), self.state.clique_slot())
+            .map(|certificate| certificate.scaled_by(scale));
         if outcome == RootOutcome::Stable {
             // The certificate holds the root baseline, and search never
             // undoes past the root, so its history goes before the root
@@ -702,6 +728,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.stack.clear();
         self.abandoned = C::INFINITY;
         self.discrepancies = 0;
+        self.slot_floor = self.root_slot_floor;
         self.state
             .undo_to(root)
             .expect("search never undoes past the root, so its checkpoint stays valid");
@@ -920,19 +947,41 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Counts a search node and propagates it under `stop`, pruning with the
     /// incumbent's bound adopted just before, then enforces VAC if the node
-    /// ends stable within the setup's VAC depth.
+    /// ends stable within the setup's VAC depth, and evaluates the clique
+    /// slot if it is still stable.
     fn propagate(&mut self, stop: Stop) -> Outcome {
         self.count_node();
         self.view.refresh();
         let upper_bound = self.view.upper_bound();
-        let outcome = self
+        let mut outcome = self
             .state
             .propagate(upper_bound, stop)
             .expect("the incumbent's bound never rises above the cutoff");
         if outcome == Outcome::Stable && self.is_within_vac_depth() {
-            return C::enforce_vac(&mut self.state, upper_bound, stop);
+            outcome = C::enforce_vac(&mut self.state, upper_bound, stop);
+        }
+        if outcome == Outcome::Stable && self.setup.lap {
+            outcome = self.evaluate_slot(upper_bound, stop);
         }
         outcome
+    }
+
+    /// Evaluates the clique slot on the stable state with `upper_bound`,
+    /// propagating under `stop` after forced-pair removals, and keeps c₀
+    /// plus the slot as the floor of the node's branches if it stays stable.
+    fn evaluate_slot(&mut self, upper_bound: C, stop: Stop) -> Outcome {
+        let outcome = self
+            .state
+            .evaluate_clique_slot(upper_bound, stop)
+            .expect("the slot is evaluated on a stable state under its own cutoff");
+        match outcome {
+            SlotOutcome::Stable { floor } => {
+                self.slot_floor = floor;
+                Outcome::Stable
+            }
+            SlotOutcome::Failed { blamed } => Outcome::Failed { blamed },
+            SlotOutcome::Partial => Outcome::Partial,
+        }
     }
 
     /// Whether the search node in the state lies within the setup's VAC
@@ -981,7 +1030,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Returns the branches on `node`, the first to explore last, with bounds
-    /// raised to the floor and the discrepancies of their paths. Values come
+    /// raised to the floor and the slot's floor, and the discrepancies of
+    /// their paths. Values come
     /// in order: the incumbent's option first, then by child bound.
     fn branches(&self, node: NodeId) -> Vec<Branch<C>> {
         let preferred = self.view.option_of(node);
@@ -1005,9 +1055,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         // The branch to the value at `position` departs from the value order
         // that many times.
         let discrepancies = |position: usize| self.discrepancies.saturating_add(position as u64);
+        let floor = higher(self.floor, self.slot_floor);
         let assign = |position: usize, &(option, bound): &(usize, C)| Branch {
             decision: Decision::Assign { node, option },
-            bound: higher(bound, self.floor),
+            bound: higher(bound, floor),
             discrepancies: discrepancies(position),
         };
         match self.setup.branching {
@@ -1021,10 +1072,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 let (first, rest) = values.split_first().expect("a branching node has live options");
                 let remove = Branch {
                     decision: Decision::Remove { node, option: first.0 },
-                    bound: higher(
-                        rest.iter().map(|&(_, bound)| bound).fold(C::INFINITY, lower),
-                        self.floor,
-                    ),
+                    bound: higher(rest.iter().map(|&(_, bound)| bound).fold(C::INFINITY, lower), floor),
                     discrepancies: discrepancies(1),
                 };
                 vec![remove, assign(0, first)]

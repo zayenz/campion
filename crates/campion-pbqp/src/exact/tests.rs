@@ -33,6 +33,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         consistency: Consistency::AcStar,
         dee: Dee::Off,
         vac: None,
+        lap: false,
         strategy: super::Strategy::Dfs,
     }
 }
@@ -1106,6 +1107,7 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::HBFS_MAX_DEGREE_EDAC.id(), Some("pbqp.hbfs_max_degree_edac"));
     assert_eq!(Config::DFS_BAB_WDEG_VAC_ROOT.id(), Some("pbqp.dfs_bab_wdeg_vac_root"));
     assert_eq!(Config::DFS_BAB_WDEG_VAC.id(), Some("pbqp.dfs_bab_wdeg_vac"));
+    assert_eq!(Config::DFS_BAB_WDEG_EDAC_LAP.id(), Some("pbqp.dfs_bab_wdeg_edac_lap"));
     assert_eq!(CONFIGS[34].id(), None);
     for (config, id) in Config::NAMED {
         assert_eq!(Config::from_id(id), Some(config));
@@ -1204,6 +1206,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         root_dac: root_dac(config.consistency),
         root_checks_every_pair: false,
         vac: None,
+        lap: false,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     };
@@ -1329,6 +1332,7 @@ fn the_local_search_seed_tightens_the_first_cutoff() {
     assert_eq!(cutoff(&events[first_path]), Some(descent_cost - instance.offset()));
 }
 
+mod clique_slot;
 mod deterministic_hbfs;
 mod discrepancies;
 mod parallel_hbfs;

@@ -9,6 +9,18 @@
 //! covers only the live options; the reasons recorded when options were
 //! removed justify the removals.
 //!
+//! **Cliques.** A certificate of a search with the LAP clique slot (D16) also
+//! holds, per clique of the slot, its nodes, its resources and its integral
+//! LAP duals: a potential u′ᵢ per node, which may be negative, and a
+//! potential v_r ≤ 0 per resource. A resource is a set of options at distinct
+//! clique nodes, every two of which are an ∞ pair, so an assignment of
+//! finite cost uses at most one of them. If every live option a of a clique
+//! node i has a reparametrised unary cost of at least u′ᵢ plus the potential
+//! of a's resource, or 0 if it has none, the clique's nodes cost at least
+//! Σ u′ᵢ + Σ v_r: an assignment pays each used resource's potential at most
+//! once and the unused ones are non-positive. The cliques are node-disjoint,
+//! so the bound is Σ uᵢ plus every clique's Σ u′ᵢ + Σ v_r.
+//!
 //! [`Certificate::check`] reads only the instance and the certificate and
 //! sums in i128, so a solver mistake cannot hide in it and no sum can
 //! overflow. Certificates are i64 only (D2).
@@ -19,7 +31,7 @@
 //! with K·x at least the raw bound, so x is at least the raw bound over K,
 //! rounded up, which [`Certificate::bound`] returns.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::num::NonZeroU32;
@@ -28,6 +40,7 @@ use campion_core::Cost;
 
 use crate::bitset::Bitset;
 use crate::model::{Instance, NodeId};
+use crate::search::clique_slot::CliqueDuals;
 
 /// A claimed lower bound and the reparametrisation that proves it over the
 /// live options (D9).
@@ -47,6 +60,8 @@ pub struct Certificate {
     pub(crate) projected: Vec<i64>,
     /// Δ of the node pairs that have any; a pair it leaves out has zero Δ.
     pub(crate) edges: Vec<CertifiedEdge>,
+    /// The clique slot's cliques and their duals, if the search had one.
+    pub(crate) cliques: Vec<CertifiedClique>,
 }
 
 /// Δ of the edges between two nodes of an instance, which are summed into one
@@ -57,6 +72,19 @@ pub(crate) struct CertifiedEdge {
     pub(crate) second: NodeId,
     /// Δ at `first` and at `second`, one entry per option of that node.
     pub(crate) deltas: [Vec<i64>; 2],
+}
+
+/// One clique of the LAP clique slot and the integral duals that prove its
+/// value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CertifiedClique {
+    pub(crate) nodes: Vec<NodeId>,
+    /// Per resource, its options, at most one per clique node.
+    pub(crate) resources: Vec<Vec<(NodeId, usize)>>,
+    /// u′, one per node of `nodes`.
+    pub(crate) node_potentials: Vec<i64>,
+    /// v, one per resource, each at most 0.
+    pub(crate) resource_potentials: Vec<i64>,
 }
 
 /// Why a certificate does not prove its bound.
@@ -76,6 +104,18 @@ pub enum Rejection {
         first_option: usize,
         second_option: usize,
     },
+    /// A node lies in two cliques, or twice in one.
+    CliqueOverlap { node: NodeId },
+    /// A clique names a node or an option that the instance does not have,
+    /// or its potentials do not match its nodes and resources.
+    CliqueShape,
+    /// A clique's resource has two options at one node or at a node outside
+    /// the clique, shares an option with another resource, has two options
+    /// that are not an ∞ pair, or has a positive potential.
+    CliqueResource { clique: usize, resource: usize },
+    /// A live option of a clique node has a reparametrised unary cost below
+    /// its node's potential plus its resource's.
+    CliqueDual { node: NodeId, option: usize },
 }
 
 impl Certificate {
@@ -96,6 +136,29 @@ impl Certificate {
         self.scale
     }
 
+    /// Returns the certificate with the clique slot's duals added, and its
+    /// bound raised by their values, or `None` if the bound overflows.
+    pub(crate) fn with_cliques<'d>(mut self, cliques: impl Iterator<Item = CliqueDuals<'d, i64>>) -> Option<Self> {
+        for clique in cliques {
+            // A partial sum of potentials can leave the range where the whole
+            // does not, so the clique's value is summed wide.
+            let value: i128 = clique
+                .node_potentials
+                .iter()
+                .chain(clique.resource_potentials)
+                .map(|&potential| i128::from(potential))
+                .sum();
+            self.bound = i64::try_from(i128::from(self.bound) + value).ok()?;
+            self.cliques.push(CertifiedClique {
+                nodes: clique.nodes.to_vec(),
+                resources: clique.resources.to_vec(),
+                node_potentials: clique.node_potentials.to_vec(),
+                resource_potentials: clique.resource_potentials.to_vec(),
+            });
+        }
+        Some(self)
+    }
+
     /// Returns the certificate as one of the tables scaled by `scale`, if it
     /// is given.
     pub(crate) fn scaled_by(self, scale: Option<NonZeroU32>) -> Self {
@@ -109,16 +172,92 @@ impl Certificate {
     /// matches the instance, that its amounts sum to the bound, and that every
     /// reparametrised unary cost of a live option and every reparametrised
     /// cost of a pair of live options is non-negative. ∞ costs count as
-    /// non-negative. The normalised tables are multiplied by the
-    /// [`scale`](Self::scale) first.
+    /// non-negative. With cliques, it also checks that they are disjoint,
+    /// that their resources are at-most-one sets of the instance's ∞ entries,
+    /// and that a clique node's live options cost at least their node's
+    /// potential plus their resource's (or their spill column's 0) rather
+    /// than 0. The normalised tables are multiplied by the [`scale`](Self::scale) first.
     pub fn check(&self, instance: &Instance<i64>) -> Result<(), Rejection> {
         let matrices = summed_matrices(instance, self.scale);
         let deltas = self.deltas_by_pair(instance, &matrices)?;
-        if self.projected.iter().map(|&amount| i128::from(amount)).sum::<i128>() != i128::from(self.bound) {
+        let floors = self.clique_floors(instance, &matrices)?;
+        let cliques = self
+            .cliques
+            .iter()
+            .flat_map(|clique| clique.node_potentials.iter().chain(&clique.resource_potentials));
+        let total: i128 = self
+            .projected
+            .iter()
+            .chain(cliques)
+            .map(|&amount| i128::from(amount))
+            .sum();
+        if total != i128::from(self.bound) {
             return Err(Rejection::Bound);
         }
-        self.check_unary(instance, &deltas)?;
+        self.check_unary(instance, &deltas, &floors)?;
         self.check_edges(&matrices, &deltas)
+    }
+
+    /// Returns, per node in a clique, the least reparametrised unary cost
+    /// each of its options must have: u′ᵢ plus the option's resource
+    /// potential. It first checks that the cliques are disjoint and match
+    /// the instance and that every resource is an at-most-one set of ∞ pairs
+    /// with a non-positive potential.
+    fn clique_floors(
+        &self,
+        instance: &Instance<i64>,
+        matrices: &BTreeMap<Pair, SummedMatrix>,
+    ) -> Result<Vec<Option<Vec<i128>>>, Rejection> {
+        let mut floors: Vec<Option<Vec<i128>>> = vec![None; instance.node_count()];
+        for (index, clique) in self.cliques.iter().enumerate() {
+            if clique.node_potentials.len() != clique.nodes.len()
+                || clique.resource_potentials.len() != clique.resources.len()
+            {
+                return Err(Rejection::CliqueShape);
+            }
+            for (&node, &potential) in clique.nodes.iter().zip(&clique.node_potentials) {
+                let floor = floors.get_mut(node.index()).ok_or(Rejection::CliqueShape)?;
+                if floor.is_some() {
+                    return Err(Rejection::CliqueOverlap { node });
+                }
+                *floor = Some(vec![i128::from(potential); instance.domain_size(node)]);
+            }
+            let rows: BTreeMap<NodeId, i64> = clique
+                .nodes
+                .iter()
+                .copied()
+                .zip(clique.node_potentials.iter().copied())
+                .collect();
+            let mut is_taken = BTreeSet::new();
+            for (resource, (options, &potential)) in
+                clique.resources.iter().zip(&clique.resource_potentials).enumerate()
+            {
+                let rejection = Rejection::CliqueResource {
+                    clique: index,
+                    resource,
+                };
+                if potential > 0 {
+                    return Err(rejection);
+                }
+                let is_in_range = |&(node, option): &(NodeId, usize)| {
+                    node.index() < instance.node_count() && option < instance.domain_size(node)
+                };
+                if !options.iter().all(is_in_range) {
+                    return Err(Rejection::CliqueShape);
+                }
+                for (position, &(node, option)) in options.iter().enumerate() {
+                    let is_pairwise_infinite = options[position + 1..].iter().all(|&(other, other_option)| {
+                        node != other && is_infinite(matrices, (node, option), (other, other_option))
+                    });
+                    if !rows.contains_key(&node) || !is_pairwise_infinite || !is_taken.insert((node, option)) {
+                        return Err(rejection);
+                    }
+                    let floor = floors[node.index()].as_mut().expect("every clique node has floors");
+                    floor[option] += i128::from(potential);
+                }
+            }
+        }
+        Ok(floors)
     }
 
     /// Returns the Δ of each node pair, after checking that the certificate
@@ -149,9 +288,15 @@ impl Certificate {
         Ok(deltas)
     }
 
-    /// Checks that cᵢ(a) + Σ Δ(a) − uᵢ ≥ 0 for every live option a of every
-    /// node i, summing Δ over the node's pairs.
-    fn check_unary(&self, instance: &Instance<i64>, deltas: &BTreeMap<Pair, &[Vec<i64>; 2]>) -> Result<(), Rejection> {
+    /// Checks that cᵢ(a) + Σ Δ(a) − uᵢ is at least the option's clique floor,
+    /// or 0 outside the cliques, for every live option a of every node i,
+    /// summing Δ over the node's pairs.
+    fn check_unary(
+        &self,
+        instance: &Instance<i64>,
+        deltas: &BTreeMap<Pair, &[Vec<i64>; 2]>,
+        floors: &[Option<Vec<i128>>],
+    ) -> Result<(), Rejection> {
         // `None` stands for ∞.
         let mut unary: Vec<Vec<Option<i128>>> = (0..instance.node_count())
             .map(|index| {
@@ -169,12 +314,16 @@ impl Certificate {
         }
         for (index, costs) in unary.iter().enumerate() {
             let projected = i128::from(self.projected[index]);
+            let node = NodeId::new(index);
             for option in self.domains[index].iter() {
-                if let Some(cost) = costs[option]
-                    && cost - projected < 0
-                {
-                    let node = NodeId::new(index);
-                    return Err(Rejection::NegativeUnary { node, option });
+                let Some(cost) = costs[option] else {
+                    continue;
+                };
+                let residual = cost - projected;
+                match &floors[index] {
+                    None if residual < 0 => return Err(Rejection::NegativeUnary { node, option }),
+                    Some(floor) if residual < floor[option] => return Err(Rejection::CliqueDual { node, option }),
+                    _ => {}
                 }
             }
         }
@@ -233,11 +382,35 @@ impl Display for Rejection {
                 first.index(),
                 second.index()
             ),
+            Self::CliqueOverlap { node } => write!(formatter, "node {} lies in two cliques", node.index()),
+            Self::CliqueShape => write!(formatter, "a clique does not match the instance"),
+            Self::CliqueResource { clique, resource } => write!(
+                formatter,
+                "resource {resource} of clique {clique} is not an at-most-one set of ∞ pairs with a non-positive potential"
+            ),
+            Self::CliqueDual { node, option } => write!(
+                formatter,
+                "option {option} of node {} costs less than its clique potentials",
+                node.index()
+            ),
         }
     }
 }
 
 impl Error for Rejection {}
+
+/// Returns whether options `first` and `second` of two distinct nodes are an
+/// ∞ pair of the sum of the edges between them; with no edge, they are not.
+fn is_infinite(matrices: &BTreeMap<Pair, SummedMatrix>, first: (NodeId, usize), second: (NodeId, usize)) -> bool {
+    let (low, high) = if first.0 < second.0 {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    matrices
+        .get(&(low.0, high.0))
+        .is_some_and(|matrix| matrix.costs[low.1 * matrix.cols + high.1].is_none())
+}
 
 /// Two nodes, the lower first.
 type Pair = (NodeId, NodeId);

@@ -95,8 +95,17 @@
 //! one it was derived under, so it must carry both as guards (D12,
 //! state-restoration.md §5.6).
 //!
+//! **Clique slot.** With [`select_clique_slot`](SearchState::select_clique_slot)
+//! at the stable root, the state keeps the LAP clique bound of
+//! [`clique_slot`], a redundant global slot beside c₀ (D16), which
+//! [`evaluate_clique_slot`](SearchState::evaluate_clique_slot) reads at each
+//! stable search node. Its matrices and workspaces are warm-start hints,
+//! rebuilt from the current residuals at each evaluation, so undo and replay
+//! leave them alone; a fork copies them.
+//!
 //! [`undo_to`]: SearchState::undo_to
 
+pub(crate) mod clique_slot;
 mod control;
 mod decision;
 pub(crate) mod dfs;
@@ -112,6 +121,7 @@ mod replay;
 
 use std::sync::Arc;
 
+use clique_slot::{CliqueSlot, SlotValue};
 pub(crate) use control::Control;
 pub use decision::Decision;
 pub(crate) use incumbent::{AtomicCost, Incumbent, Solution};
@@ -164,6 +174,21 @@ pub(crate) enum Outcome {
     /// decision emptied a domain before any run.
     Failed { blamed: Option<GraphEdge> },
     /// A limit stopped propagation, which left sound but unfinished work.
+    Partial,
+}
+
+/// How an evaluation of the clique slot ended
+/// ([`SearchState::evaluate_clique_slot`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum SlotOutcome<C> {
+    /// The state is stable, and every completion within it costs at least
+    /// `floor`, c₀ plus the slot.
+    Stable { floor: C },
+    /// No completion costs less than the upper bound: c₀ plus the slot
+    /// reached the pruning top, or the propagation after a forced-pair
+    /// removal failed, blaming `blamed` as [`Outcome::Failed`] does.
+    Failed { blamed: Option<GraphEdge> },
+    /// A limit stopped the propagation after a forced-pair removal.
     Partial,
 }
 
@@ -312,6 +337,8 @@ pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
     next_decision: u64,
     level: DecisionLevel,
     next_history: u64,
+    /// The LAP clique slot, once selected.
+    slot: Option<CliqueSlot<C>>,
 }
 
 #[cfg(test)]
@@ -372,6 +399,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
                 depth: 0,
             },
             next_history: 1,
+            slot: None,
         };
         // Replay's rebuild from the root repeats this order.
         for &assumption in assumptions {
@@ -525,6 +553,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
                 depth: 0,
             },
             next_history: self.next_history + 1,
+            slot: self.slot.clone(),
         })
     }
 
@@ -557,12 +586,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// Refuses unless the state is stable and holds only the decisions it
     /// held at its root: its assumptions, or the path a fork inherited.
     pub(crate) fn drop_root_history(&mut self) -> Result<Option<Vec<CostMove<C>>>, StateError<C>> {
-        match self.status {
-            Status::Stable => {}
-            Status::Failed => return Err(StateError::Failed),
-            Status::Pending { .. } => return Err(StateError::Unpropagated),
-            Status::Partial => return Err(StateError::Partial),
-        }
+        self.check_stable()?;
         if self.decisions.len() != self.root.decision_count.max(self.assumption_count) {
             return Err(StateError::NotAtRoot);
         }
@@ -621,6 +645,88 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         nodes.chain(edges).fold(C::ZERO, C::plus)
     }
 
+    /// Selects the cliques of the LAP clique slot on the stable state, as
+    /// [`clique_slot`] describes, and keeps them for the rest of the state's
+    /// life. DFS does this once, at the root.
+    ///
+    /// Refuses unless the state is stable.
+    pub(crate) fn select_clique_slot(&mut self) -> Result<(), StateError<C>> {
+        self.check_stable()?;
+        self.slot = Some(CliqueSlot::select(&self.graph));
+        Ok(())
+    }
+
+    /// Returns the clique slot, if one was selected.
+    pub(crate) fn clique_slot(&self) -> Option<&CliqueSlot<C>> {
+        self.slot.as_ref()
+    }
+
+    /// Evaluates the clique slot on the stable state, pruning with
+    /// `upper_bound` as [`propagate`](Self::propagate) does. The state fails
+    /// if c₀ plus the slot reaches the pruning top. Otherwise each option
+    /// that the slot's forced-pair costs price at the top is removed, with
+    /// [`Reason::CliqueBound`], the state propagates under `stop` and the
+    /// slot is evaluated again, until no option is removed. Each round
+    /// removes an option, so the loop ends. Without a slot the floor is c₀.
+    /// If that propagation fails or stops, the slot's duals are reset to 0,
+    /// which the state's non-negative residuals prove, since they no longer
+    /// match the moved costs.
+    ///
+    /// Refuses unless the state is stable, and an upper bound above the
+    /// cutoff, leaving the state unchanged.
+    pub(crate) fn evaluate_clique_slot(&mut self, upper_bound: C, stop: Stop) -> Result<SlotOutcome<C>, StateError<C>> {
+        self.check_stable()?;
+        if upper_bound > self.cutoff {
+            return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
+        }
+        self.cutoff = upper_bound;
+        let top = C::pruning_top(upper_bound, self.settings.epsilon);
+        loop {
+            let Some(slot) = &mut self.slot else {
+                return Ok(SlotOutcome::Stable {
+                    floor: self.graph.constant(),
+                });
+            };
+            let floor = match slot.evaluate(&self.graph) {
+                SlotValue::Bound(value) => self.graph.constant().plus(value),
+                SlotValue::Infeasible => C::INFINITY,
+            };
+            if floor >= top {
+                self.status = Status::Failed;
+                return Ok(SlotOutcome::Failed { blamed: None });
+            }
+            let pruned = slot.forced_prunes(&self.graph, floor, top);
+            if pruned.is_empty() {
+                return Ok(SlotOutcome::Stable { floor });
+            }
+            let mut has_empty_domain = false;
+            for &(node, option) in pruned {
+                self.graph.remove_option(node, option, Reason::CliqueBound { top });
+                has_empty_domain |= self.graph.domain(node).count() == 0;
+            }
+            // The engine may not notice a domain that a removal emptied.
+            if has_empty_domain {
+                self.status = Status::Failed;
+                return Ok(SlotOutcome::Failed { blamed: None });
+            }
+            let outcome = self.run(upper_bound, stop);
+            let slot = self.slot.as_mut().expect("the slot was evaluated");
+            match outcome {
+                Outcome::Stable => {}
+                // The run moved costs after the evaluation, so its duals no
+                // longer match the residuals.
+                Outcome::Failed { blamed } => {
+                    slot.forget_duals();
+                    return Ok(SlotOutcome::Failed { blamed });
+                }
+                Outcome::Partial => {
+                    slot.forget_duals();
+                    return Ok(SlotOutcome::Partial);
+                }
+            }
+        }
+    }
+
     /// Returns where the record of `checkpoint` lies among the valid
     /// checkpoints, or an error if it belongs to another state or is stale.
     fn record_index(&self, checkpoint: &Checkpoint) -> Result<usize, StateError<C>> {
@@ -637,6 +743,16 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     fn check_settled(&self) -> Result<(), StateError<C>> {
         match self.status {
             Status::Stable | Status::Failed => Ok(()),
+            Status::Pending { .. } => Err(StateError::Unpropagated),
+            Status::Partial => Err(StateError::Partial),
+        }
+    }
+
+    /// Returns an error unless the state is stable.
+    fn check_stable(&self) -> Result<(), StateError<C>> {
+        match self.status {
+            Status::Stable => Ok(()),
+            Status::Failed => Err(StateError::Failed),
             Status::Pending { .. } => Err(StateError::Unpropagated),
             Status::Partial => Err(StateError::Partial),
         }
@@ -744,12 +860,7 @@ impl<Obs: Observer<i64>> SearchState<'_, i64, Obs> {
         upper_bound: i64,
         stop: Stop,
     ) -> Result<Outcome, StateError<i64>> {
-        match self.status {
-            Status::Stable => {}
-            Status::Failed => return Err(StateError::Failed),
-            Status::Pending { .. } => return Err(StateError::Unpropagated),
-            Status::Partial => return Err(StateError::Partial),
-        }
+        self.check_stable()?;
         if upper_bound > self.cutoff {
             return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
         }

@@ -1372,6 +1372,7 @@ impl<Obs> WorkingGraph<'_, i64, Obs> {
             domains: self.domains.clone(),
             projected: self.projected.clone(),
             edges,
+            cliques: Vec::new(),
         })
     }
 }
@@ -1650,6 +1651,7 @@ impl<'g, C: Cost> EdgeTables<'g, C> {
             Reason::Decision { id } => Explanation::Decision { id },
             Reason::Assumption { id } => Explanation::Assumption { id },
             Reason::Dominance { witness, top } => Explanation::Dominance { witness, top },
+            Reason::CliqueBound { top } => Explanation::CliqueBound { top },
         }
     }
 

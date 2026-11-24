@@ -43,6 +43,11 @@ pub(crate) enum Reason<C> {
     /// whose cost with the option stays below `top`, the pruning top in
     /// force: dead-end elimination.
     Dominance { witness: usize, top: C },
+    /// c₀ plus the LAP clique slot, with the option's node restricted to the
+    /// option's column of its clique's assignment, reached `top`, the
+    /// pruning top in force: a forced-pair prune of the slot
+    /// ([`clique_slot`](crate::search::clique_slot)).
+    CliqueBound { top: C },
 }
 
 /// Names one decision or assumption that search applied, so that the removals
@@ -104,6 +109,8 @@ impl InferenceId {
 /// - [`Bound`](Self::Bound) rests on every earlier removal of the history,
 ///   every removal before its own [`InferenceId`], because c₀ + c̃ bounds the
 ///   cost only given the current domains.
+/// - [`CliqueBound`](Self::CliqueBound) rests on every earlier removal too,
+///   for the same reason.
 /// - [`Dominance`](Self::Dominance) rests on every earlier removal too, for
 ///   the same reason, and on its witness staying live. It is not a logical
 ///   consequence: it keeps an assignment of least cost below `top`, not
@@ -131,6 +138,10 @@ pub(crate) enum Explanation<'e, C> {
         witness: usize,
         top: C,
     },
+    /// `top` is the pruning top in force, in the normalised scale.
+    CliqueBound {
+        top: C,
+    },
 }
 
 #[cfg(test)]
@@ -138,10 +149,12 @@ impl<C: Cost> Explanation<'_, C> {
     /// Returns the guard of this step alone.
     pub(crate) fn scope(&self) -> Scope<C> {
         match self {
-            Explanation::Bound { top } | Explanation::Dominance { top, .. } => Scope {
-                cutoff: *top,
-                is_assumed: false,
-            },
+            Explanation::Bound { top } | Explanation::Dominance { top, .. } | Explanation::CliqueBound { top } => {
+                Scope {
+                    cutoff: *top,
+                    is_assumed: false,
+                }
+            }
             Explanation::Assumption { .. } => Scope {
                 cutoff: C::INFINITY,
                 is_assumed: true,
@@ -166,6 +179,7 @@ impl<C: Clone + 'static> Explanation<'_, C> {
             Explanation::InfiniteSupport(support) => Explanation::InfiniteSupport(support.into_owned()),
             Explanation::Bound { top } => Explanation::Bound { top },
             Explanation::Dominance { witness, top } => Explanation::Dominance { witness, top },
+            Explanation::CliqueBound { top } => Explanation::CliqueBound { top },
         }
     }
 }

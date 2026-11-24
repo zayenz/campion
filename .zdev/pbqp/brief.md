@@ -601,6 +601,32 @@ The engine design that follows:
   They may later write a warm start into the same state at the root (S7).
 - **VAC keeps i64 exactness** by running on an instance scaled by K and
   reporting ⌈c₀/K⌉ (S5b).
+- **Redundant global slots** (user decision, 2026-11-11; contract settled by
+  pbqp-100). A global bound that no EPT expresses may sit beside the Δ state
+  as a slot with its own residual. The LAP clique slot
+  (`pbqp.dfs_bab_wdeg_edac_lap`) is the first:
+  - *How it adds to c₀.* It reads only the residual unary costs c̃ that Δ
+    leaves over the live options, never moves a cost, and its only writes are
+    option removals with their own reason. Its value Σ_Q LAP_Q(c̃), summed
+    over node-disjoint cliques, adds to c₀: a node fails when c₀ plus the
+    slot reaches the top, and otherwise that sum is the floor of the node's
+    branches. Forced-pair costs remove each option that c₀, the other
+    cliques' values and the clique's least cost with the option price at the
+    top. The value comes from the clique duals normalised to a dual-feasible
+    point, so it never rests on an incremental re-solve.
+  - *When it is recomputed.* At the root and at every search node whose
+    propagation ends stable, after VAC, by re-solving each clique from its
+    last result with the rows whose costs fell declared. After forced-pair
+    removals the node propagates and the slot is evaluated again. A restart
+    returns to the root's value.
+  - *How the family is chosen.* Once at the stable root, greedily by gain
+    (LAP value less the nodes' least residuals) over one candidate clique per
+    live seed node of the ∞ graph, until none gains. The family is fixed for
+    the search; dropping eliminated nodes below the root only weakens it.
+  - *Certificate and proof.* The root certificate carries each clique's
+    integral duals, which `Certificate::check` confirms from the instance
+    (D9). Proof mode refuses the slot with a typed error until its `pol`
+    over clique at-most-one constraints is written.
 
 The S2 baseline is hard propagation, NC with buckets and AC* with residual
 supports, plus on-the-fly R0, RE and RI. The path after it, in order of value

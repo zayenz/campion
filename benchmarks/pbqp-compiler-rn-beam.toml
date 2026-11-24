@@ -208,7 +208,7 @@ known = { optimum = "14" }
 name = "aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3GenerateConstraintChecks.0.pbqpgraph.zst"
 sha256 = "c67a201c111470e7e35cf4d00a13da731a72b8dd7b0f3d8d1966b537e34052d1"
 source = { url = "https://github.com/zayenz/campion-pbqp-corpus/releases/download/v1/aarch64-unknown-linux-musl__sqlite__sqlite3.c__sqlite3GenerateConstraintChecks.0.pbqpgraph.zst" }
-known = { best_bound = "1060.46903" }
+known = { best_bound = "1009.06472" }
 
 [[instance]]
 # 1900 nodes, 13662 edges, bzip2 (bzip2-1.0.6)

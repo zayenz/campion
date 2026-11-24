@@ -2529,3 +2529,158 @@ the task checkout's path; edit `cd` and `out` to run elsewhere. Each slot
 search prints `pbqp-086 root …` (c₀, c₀ + slot, clique shapes, selection
 time) and `pbqp-086 evals=…` to stderr, which the drivers keep in
 `runs/*.err`.
+
+## 11. The LAP clique bound in search (pbqp-100)
+
+**Question.** Does `pbqp.dfs_bab_wdeg_edac_lap`, the C3 slot of §10 built
+as a redundant global slot under D16 with forced-pair pruning, a root
+certificate and a typed proof refusal, reach §10's roots and proofs, and
+what does it cost against `pbqp.dfs_bab_wdeg_edac`?
+
+### Provenance
+
+Measured on 24 November 2026, 00:36–00:54 local time (UTC+1), on the Apple
+M1 Max with 64 GB and 10 cores, macOS 27.0.1, rustc 1.98.1, default release
+profile. The code was the local snapshot commit `b4f563a` (branch
+`pbqp-100-measure`) of `9a3cbbc` plus this task's changes before the
+`best_bound` correction below, built and run from a detached worktree, so
+every record says `dirty: false`. Each run was one `just bench` process
+over a whole manifest, one at a time: `pbqp-roots.toml` and
+`pbqp-roots-lap.toml` (`node_limit = 1`), then `pbqp-compiler.toml`,
+`pbqp-compiler-lap.toml`, `pbqp-gap.toml` and `pbqp-gap-lap.toml` at 60 s,
+then scratch copies of the two tracks for `pbqp.dfs_bab_wdeg_edac`, the
+like-for-like default, since both tracked manifests name `pbqp.dfs_bab`.
+`just crosscheck-toulbar2` (pytoulbar2 1.4.0.1) then ran from the same
+snapshot. The per-evaluation counters came from a separate pass of both lap
+manifests on `f6379a5` (branch `pbqp-100-instrumented`), `b4f563a` plus a
+scratch commit that times each slot evaluation, forced-pair pass and root
+selection; its trees and optima equal the clean runs'.
+
+**Load.** Every reading was above 10, so every time, every ms per node and
+every proved count within the limit below is **measured under load**. Root
+bounds, optima and the node counts of completed proofs do not depend on
+load. One-minute load averages (`sysctl -n vm.loadavg`):
+
+| Run | Local time | Load before | Load after |
+|---|---|---:|---:|
+| roots, default | 00:36–00:37 | 169.82 | 162.17 |
+| roots, lap | 00:37 | 162.17 | 151.91 |
+| compiler, `pbqp.dfs_bab` | 00:37–00:42 | 151.91 | 53.87 |
+| compiler, lap | 00:42 | 53.87 | 41.90 |
+| gap, `pbqp.dfs_bab` | 00:42–00:45 | 41.90 | 30.51 |
+| gap, lap | 00:45 | 30.51 | 34.01 |
+| compiler, `pbqp.dfs_bab_wdeg_edac` | 00:46–00:51 | 40.10 | 51.96 |
+| gap, `pbqp.dfs_bab_wdeg_edac` | 00:51–00:52 | 51.96 | 71.34 |
+| toulbar2 cross-check | 00:52–00:53 | 71.34 | 52.31 |
+| counters, compiler, lap | 00:53 | 75.98 | 68.06 |
+| counters, gap, lap | 00:53–00:54 | 68.06 | 59.11 |
+
+### Results
+
+Root bounds (`node_limit = 1`; `pbqp-roots*.jsonl`), in source units:
+
+| Instance | Default root | lap root | Target (§10 C3) | Optimum | Best known before |
+|---|---:|---:|---:|---:|---:|
+| ecjpake_zkp_write | 12 | **21.00157** (proved) | 21.00157 | 21.00157 | 21.00157 |
+| mpi_miller_rabin | 24 | **78.00062** (proved) | 78.00062 | 78.00062 | 78.00062 |
+| convertToWithoutRowidTable | 25 | **59.04024** | 59.04024 | 59.06431 | 59.06431 |
+| sqlite3GenerateConstraintChecks | 151 | **1006.33942** | 1006.33942 | 1009.06472 | 1060.46903 |
+| BZ2_compressBlock.2 | 23 | **26** | 26 | 26 | 26 |
+
+All five reach §10's targets. On the compiler track at 60 s, lap proves
+30/30 (PAR2 0.40 s) where `pbqp.dfs_bab_wdeg_edac` and `pbqp.dfs_bab` each
+prove 25/30 (PAR2 20.06 s). On the five (default: incumbent, bound and
+nodes at the limit; lap: nodes and seconds to the proof):
+
+| Instance | `pbqp.dfs_bab_wdeg_edac` | lap | lap ms/node |
+|---|---|---|---:|
+| ecjpake_zkp_write | 21.00157, LB 12, 9,185,659 | 1, 0.00 s | 1.7 |
+| mpi_miller_rabin | 78.00062, LB 24, 594,603 | 1, 0.01 s | 12.2 |
+| convertToWithoutRowidTable | 59.06431, LB 25, 3,465,838 | 59, 0.03 s | 0.47 |
+| sqlite3GenerateConstraintChecks | 1060.46903, LB 151, 359,771 | 3,809, 9.61 s | 2.5 |
+| BZ2_compressBlock.2 | 26, LB 23, 538,977 | 408, 0.40 s | 0.97 |
+
+The default's own cost per node on these five is 0.007–0.17 ms, but its
+trees are not lap's. On the 25 other compiler instances, which the root
+decides before the slot is selected, both take 25 nodes in all, in 1.78 s
+and 1.86 s. On the gap track `pbqp.dfs_bab_wdeg_edac` and lap both prove
+8/8 with identical trees (173,107 nodes on the six that search, 17.20 s and
+17.26 s): no clique gains there, so the slot is empty. (`pbqp.dfs_bab`
+proves 6/8 there.) The cross-check agreed on all 52 runs: the 25 compiler
+instances with a known optimum, the 8 gap instances and the 19 dfs-bab
+instances, 0 failures.
+
+The run proves sqlite3GenerateConstraintChecks optimal at 1009.06472, §10's
+ILP optimum, so its `best_bound` in `pbqp-compiler.toml` and every variant
+that lists it is now 1009.06472 (amendment 5 of the task's plan).
+
+Slot cost (counter pass): per evaluation (every clique's LAP), per
+forced-pair pass, root selection, and each one's share of the run.
+
+| Instance | Cliques (k, R) | Evaluations, mean µs | Forced passes, mean µs | Pruned | Selection | Slot share | Forced share | Forced / slot |
+|---|---|---|---|---:|---:|---:|---:|---:|
+| ecjpake_zkp_write | (11,10) | 1, 3.0 | 0 | 0 | 0.4 ms | 0.2% | 0% | 0% |
+| mpi_miller_rabin | (17,10) | 1, 8.1 | 0 | 0 | 4.3 ms | 0.1% | 0% | 0% |
+| convertToWithoutRowidTable | (9,6), (14,15), (11,15), (11,15) | 61, 6.8 | 31, 41.1 | 57 | 3.1 ms | 6.0% | 4.5% | 75% |
+| sqlite3GenerateConstraintChecks | (83,10), (30,10), (15,10) | 3,858, 23.2 | 3,590, 112.2 | 8,347 | 659 ms | 5.0% | 4.1% | 82% |
+| BZ2_compressBlock.2 | (15,15), (13,15), (11,14) | 409, 2.7 | 408, 7.4 | 14 | 59 ms | 1.0% | 0.7% | 73% |
+
+Shares exclude selection. The forced-pair pass is 73–82% of the slot's
+time, but at most 4.5% of a run, far below the 50% at which the plan would
+revisit running it at every node. The largest single evaluation took
+128 µs and the largest forced pass 918 µs, both on
+sqlite3GenerateConstraintChecks.
+
+### Findings
+
+1. The built slot matches §10's C3 roots exactly and proves all five open
+   compiler instances. It proves sqlite3GenerateConstraintChecks in 3,809
+   nodes against the prototype's 4,428, with 8,347 forced-pair removals.
+2. Where no clique gains, the search is `pbqp.dfs_bab_wdeg_edac`'s, node
+   for node, at the same speed.
+3. Forced-pair pruning dominates the slot's time but not the run's, so it
+   stays at every stable node.
+4. The proof gap remains: proof mode refuses the slot
+   (`ProofError::CliqueBound`), outcome (b) of the task. No VeriPB check
+   failed, because no proof of the slot was written. The failure is that
+   the current proof log cannot produce three of the derivations the slot
+   needs:
+   - **The at-most-one constraints.** Dold et al.'s induction builds each
+     AMO_{Q,r} from one binary clause x_ia + x_jb ≤ 1 per ∞ pair. Only
+     clause-encoded pairs carry that clause under D19. A tuple-encoded pair
+     omits the y of an ∞ entry but has no such clause, and nothing in the
+     log derives one from its marginals and the exactly-one constraints.
+   - **The forced-pair removals.** Each needs the duals of the LAP with its
+     row restricted to the removed option, but `compute_forced_costs`
+     returns only the forced costs.
+   - **The search steps.** The log keeps no slot-raised objective per frame
+     and has no hints for a slot failure or a node closed by the slot's
+     floor.
+
+   These are the follow-up's scope.
+
+### Reproducing
+
+Everything is in `target/pbqp-100/` of the task checkout
+`/Users/zayenz/projects/campion-pbqp-108`, which is not tracked:
+`snapshot.patch` (`9a3cbbc` → `b4f563a`), `instrument.patch` and
+`instrument.py` (`b4f563a` → `f6379a5`), the drivers `run.sh` and
+`chain2.sh`, `make_manifests.py` and the scratch manifests in `manifests/`,
+the run records `runs/clean/*.jsonl` and `runs/instr/*.{jsonl,err}`,
+`crosscheck.log`, `load.log`, `check.log`, and `analyse.py`, which writes
+`analysis.md` from them. To repeat:
+
+```sh
+git worktree add --detach target/pbqp-100/tree pbqp-100-measure   # b4f563a
+# Without that branch: check out 9a3cbbc, apply ../snapshot.patch and commit.
+mkdir -p target/pbqp-100/tree/target && ln -s "$PWD/target/bench-cache" target/pbqp-100/tree/target/
+python3 target/pbqp-100/make_manifests.py target/pbqp-100/tree target/pbqp-100/manifests
+target/pbqp-100/run.sh "$PWD/target/pbqp-100/tree" clean benchmarks/pbqp-roots.toml \
+  benchmarks/pbqp-roots-lap.toml benchmarks/pbqp-compiler.toml benchmarks/pbqp-compiler-lap.toml \
+  benchmarks/pbqp-gap.toml benchmarks/pbqp-gap-lap.toml
+target/pbqp-100/chain2.sh    # wdeg_edac copies, cross-check, counter pass
+python3 target/pbqp-100/analyse.py target/pbqp-100 > target/pbqp-100/analysis.md
+```
+
+The drivers hard-code the task checkout's path; edit `out` to run
+elsewhere.

@@ -677,6 +677,71 @@ just bench benchmarks/pbqp-compiler-vac.toml > target/pbqp-compiler-vac.jsonl
 just crosscheck-toulbar2 benchmarks/pbqp-gap-vac.toml benchmarks/pbqp-mid-vac.toml benchmarks/pbqp-compiler-vac.toml
 ```
 
+## LAP clique bound
+
+`exact::Config::DFS_BAB_WDEG_EDAC_LAP`, with the id
+`pbqp.dfs_bab_wdeg_edac_lap` in run records, is `pbqp.dfs_bab_wdeg_edac`
+with the LAP clique bound (`Config::lap`, `lap=on` in portfolio text). Soft
+arc consistencies cannot raise the bound on a register-allocation colouring
+core: k nodes that interfere pairwise and share fewer than k registers must
+spill, but every pair of them alone can be coloured. The bound counts that
+spill by solving, per clique, a minimum-cost assignment of its nodes to its
+registers or to spill. The command line runs it with `--algorithm
+dfs-bab-wdeg-edac-lap`; the bindings do not offer it.
+
+**Resources.** The bound reads cliques and registers from the instance's ∞
+entries, summed over the edges of each node pair, not from register names.
+Options joined by an ∞ entry that is the only ∞ in its row and its column
+form fragments, by union-find. Within a clique, a fragment's live options
+form a capacity-one resource when they lie at distinct nodes, number at
+least two and are pairwise ∞. Every other option is unbounded spill for its
+clique, whatever its ∞ entries: an ∞ pattern that fits no resource drops
+constraints, which only weakens the bound.
+
+**Cliques.** Once, at the stable root after EDAC and any root VAC, the
+search builds one greedy clique per live node of the ∞ graph, grown through
+the node's live ∞ neighbours by descending ∞ degree, then ascending id. It
+then repeatedly takes the candidate, restricted to the nodes not yet taken,
+with the largest positive gain, until none gains. The gain is the clique's
+LAP value less its nodes' least residual unary costs. The cliques are
+node-disjoint and stay fixed for the search. Below the root an eliminated
+node keeps only its spill at cost 0.
+
+**The bound.** A clique of k nodes and R resources is a k × (R + k)
+assignment over the residual unary costs that the Δ state leaves: resource
+columns, then a private spill column per node holding its least spill
+residual. The slot, the sum of the cliques' LAP values, adds to c₀. It is a
+lower bound because the cliques are node-disjoint, each resource's options
+are pairwise ∞, and Δ leaves every residual cost non-negative. The slot
+moves no cost. It is recomputed at the root and at every search node whose
+propagation ends stable, after VAC. Each clique is re-solved from its last
+result with the `campion-graph` assignment workspace, and its duals are
+normalised to a feasible point, so the bound never rests on the re-solve. If
+c₀ plus the slot reaches the pruning top, the node fails. Otherwise each
+clique's forced-pair costs remove the options that the bound prices at the
+top, the node propagates again, and c₀ plus the slot becomes the floor of
+its branches. A Luby restart returns to the root's floor.
+
+The root certificate holds each clique's nodes, resources and integral
+duals, and `Certificate::check` confirms them from the instance. HBFS and
+its parallel forms refuse the bound (`SolveError::UnsupportedCliqueBound`),
+and so does proof mode (`ProofError::CliqueBound`). Its proof would need
+clique at-most-one constraints derived from binary clauses that
+tuple-encoded pairs lack, and the duals of each forced-pair removal, which
+the forced-cost routine does not give.
+
+**Measured.** On the compiler track at 60 s (`pbqp-compiler-lap.toml`, 24
+November 2026, measured under load), the bound proves all 30 instances,
+where `pbqp.dfs_bab_wdeg_edac` proves 25. It raises the roots of the other
+five from 12, 24, 25, 151 and 23 to 21.00157, 78.00062, 59.04024, 1006.33942
+and 26 (`pbqp-roots-lap.toml`), and proves them in 1, 1, 59, 3,809 and 408
+nodes. The largest, sqlite3GenerateConstraintChecks, takes 9.6 s; there an
+evaluation of its three cliques averages 23 µs, a forced-pair pass 112 µs,
+the slot 5% of the run and the root selection 0.66 s. Where no clique gains,
+as on all eight instances of `pbqp-gap-lap.toml`, the slot is empty and the
+search is node for node that of `pbqp.dfs_bab_wdeg_edac`. Section 11 of
+`.zdev/pbqp/background/toulbar2-gap.md` has the full results.
+
 ## Local-search seed and primal workers
 
 `exact::Config::DFS_BAB_WDEG_EDAC_LS`, with the id

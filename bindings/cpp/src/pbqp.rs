@@ -57,6 +57,9 @@ impl From<exact::SolveError> for ffi::SolveError {
             | exact::SolveError::UnsupportedVac(_) => {
                 unreachable!("the C++ bridge offers no configuration with VAC")
             }
+            exact::SolveError::UnsupportedCliqueBound(_) => {
+                unreachable!("the C++ bridge offers no configuration with the clique bound")
+            }
         }
     }
 }
@@ -72,6 +75,9 @@ impl From<ProofError> for ffi::SolveError {
             }
             ProofError::VirtualArcConsistency => {
                 unreachable!("the C++ bridge offers no configuration with VAC")
+            }
+            ProofError::CliqueBound => {
+                unreachable!("the C++ bridge offers no configuration with the clique bound")
             }
             ProofError::Solve(error) => error.into(),
             ProofError::Io(_) => Self::Io,

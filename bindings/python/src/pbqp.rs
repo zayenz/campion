@@ -262,7 +262,8 @@ fn proof_error(error: ProofError) -> PyErr {
         | ProofError::Parallel { .. }
         | ProofError::ParallelSearch
         | ProofError::DeadEndElimination
-        | ProofError::VirtualArcConsistency => PyValueError::new_err(error.to_string()),
+        | ProofError::VirtualArcConsistency
+        | ProofError::CliqueBound => PyValueError::new_err(error.to_string()),
         ProofError::Solve(error) => exact_solve_error(error),
         ProofError::Io(error) => error.into(),
     }

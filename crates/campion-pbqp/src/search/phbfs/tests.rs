@@ -30,6 +30,7 @@ fn setup() -> Setup {
         root_dac: RootDac::Once,
         root_checks_every_pair: false,
         vac: None,
+        lap: false,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     }

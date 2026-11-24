@@ -124,7 +124,8 @@ class Configuration:
 
 
 # Each list ranks a setting's values from the default; a value's rank is its index.
-CONSISTENCIES = ["ac", "fdac", "fdac_alt", "edac", "edac_alt", "vac_root", "vac"]
+# `edac_lap` is EDAC with the LAP clique bound, a global bound beyond the consistencies.
+CONSISTENCIES = ["ac", "fdac", "fdac_alt", "edac", "edac_alt", "vac_root", "vac", "edac_lap"]
 DEAD_END_ELIMINATIONS = ["off", "dee", "dee_sns"]
 ORDERINGS = {"llvm": 0, "ratio": 1, "max_degree": 1, "wdeg": 1}
 STRATEGIES = ["dfs", "hbfs", "portfolio", "phbfs", "dhbfs"]
@@ -153,6 +154,7 @@ CONFIGURATIONS = {
     "pbqp.dfs_bab_wdeg_edac_dee_sns": replace(WDEG_EDAC, dee="dee_sns"),
     "pbqp.dfs_bab_wdeg_vac_root": replace(WDEG_EDAC, consistency="vac_root"),
     "pbqp.dfs_bab_wdeg_vac": replace(WDEG_EDAC, consistency="vac"),
+    "pbqp.dfs_bab_wdeg_edac_lap": replace(WDEG_EDAC, consistency="edac_lap"),
     "pbqp.dfs_bab_edac_luby": Configuration(consistency="edac", restart="luby"),
     "pbqp.dfs_bab_max_degree_edac_luby": Configuration(consistency="edac", ordering="max_degree", restart="luby"),
     "pbqp.dfs_bab_wdeg_edac_luby": replace(WDEG_EDAC, restart="luby"),

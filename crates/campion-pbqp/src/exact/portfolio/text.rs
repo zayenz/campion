@@ -197,11 +197,12 @@ enum Setting {
     Rm,
     Dee,
     Vac,
+    Lap,
     LocalSearch,
 }
 
 impl Setting {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Seed,
         Self::Strategy,
         Self::Order,
@@ -211,6 +212,7 @@ impl Setting {
         Self::Rm,
         Self::Dee,
         Self::Vac,
+        Self::Lap,
         Self::LocalSearch,
     ];
 
@@ -225,6 +227,7 @@ impl Setting {
             Self::Rm => "rm",
             Self::Dee => "dee",
             Self::Vac => "vac",
+            Self::Lap => "lap",
             Self::LocalSearch => "ls",
         }
     }
@@ -290,6 +293,7 @@ impl Setting {
                 Some(Vac { scale, depth: 0 }) => format!("root:{scale}"),
                 Some(Vac { scale, depth }) => format!("depth:{depth}:{scale}"),
             },
+            Self::Lap => switch(config.lap).to_owned(),
             Self::LocalSearch => match config.local_search {
                 None => "none".to_owned(),
                 Some(LocalSearchSeed {
@@ -406,6 +410,10 @@ impl Setting {
                     }
                     _ => return None,
                 },
+                ..config
+            },
+            Self::Lap => Config {
+                lap: switch(value)?,
                 ..config
             },
             Self::LocalSearch => Config {
