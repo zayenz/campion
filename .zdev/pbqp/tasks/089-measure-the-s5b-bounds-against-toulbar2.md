@@ -8,7 +8,7 @@ complexity = "standard"
 afk = true
 priority = "normal"
 slice = "search"
-blocked_by = ["pbqp-080", "pbqp-083", "pbqp-084", "pbqp-085", "pbqp-086", "pbqp-087", "pbqp-088", "pbqp-099", "pbqp-100", "pbqp-101", "pbqp-102", "pbqp-132", "pbqp-133", "pbqp-134"]
+blocked_by = ["pbqp-080", "pbqp-083", "pbqp-084", "pbqp-085", "pbqp-086", "pbqp-087", "pbqp-088", "pbqp-099", "pbqp-100", "pbqp-101", "pbqp-102", "pbqp-132", "pbqp-133", "pbqp-134", "pbqp-137"]
 +++
 # Measure the S5b bounds against toulbar2
 
