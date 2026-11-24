@@ -37,7 +37,7 @@ PATTERN_KEYS = {
 
 def test_pattern_ids_keep_their_keys():
     assert {solver: features(solver) for solver in PATTERN_KEYS} == {
-        solver: key + (0, 0, 0) for solver, key in PATTERN_KEYS.items()
+        solver: key + (0, 0, 0, 0) for solver, key in PATTERN_KEYS.items()
     }
 
 
@@ -65,17 +65,18 @@ def test_pbqp_045_ids_keep_their_order():
 
 
 def test_strategy_and_restart_ids_get_their_keys():
-    assert features("pbqp.dfs_bab_max_degree_edac") == (3, 0, 0, 1, 0, 0, 0)
-    assert features("pbqp.dfs_bab_edac_luby") == (3, 0, 0, 0, 0, 1, 0)
-    assert features("pbqp.dfs_bab_max_degree_edac_luby") == (3, 0, 0, 1, 0, 1, 0)
-    assert features("pbqp.dfs_bab_wdeg_edac_luby") == (3, 0, 0, 1, 0, 1, 0)
-    assert features("pbqp.hbfs_edac") == (3, 0, 0, 0, 1, 0, 0)
-    assert features("pbqp.hbfs_max_degree_edac") == (3, 0, 0, 1, 1, 0, 0)
-    assert features("pbqp.hbfs_wdeg_edac") == (3, 0, 0, 1, 1, 0, 0)
-    assert features("pbqp.dfs_bab_wdeg_vac_root") == (5, 0, 0, 1, 0, 0, 0)
-    assert features("pbqp.dfs_bab_wdeg_vac") == (6, 0, 0, 1, 0, 0, 0)
-    assert features("pbqp.dfs_bab_wdeg_edac_lap") == (7, 0, 0, 1, 0, 0, 0)
-    assert features("pbqp.dfs_bab_wdeg_edac_subst") == (3, 3, 0, 1, 0, 0, 0)
+    assert features("pbqp.dfs_bab_max_degree_edac") == (3, 0, 0, 1, 0, 0, 0, 0)
+    assert features("pbqp.dfs_bab_edac_luby") == (3, 0, 0, 0, 0, 1, 0, 0)
+    assert features("pbqp.dfs_bab_max_degree_edac_luby") == (3, 0, 0, 1, 0, 1, 0, 0)
+    assert features("pbqp.dfs_bab_wdeg_edac_luby") == (3, 0, 0, 1, 0, 1, 0, 0)
+    assert features("pbqp.hbfs_edac") == (3, 0, 0, 0, 1, 0, 0, 0)
+    assert features("pbqp.hbfs_max_degree_edac") == (3, 0, 0, 1, 1, 0, 0, 0)
+    assert features("pbqp.hbfs_wdeg_edac") == (3, 0, 0, 1, 1, 0, 0, 0)
+    assert features("pbqp.dfs_bab_wdeg_vac_root") == (5, 0, 0, 1, 0, 0, 0, 0)
+    assert features("pbqp.dfs_bab_wdeg_vac") == (6, 0, 0, 1, 0, 0, 0, 0)
+    assert features("pbqp.dfs_bab_wdeg_edac_lap") == (7, 0, 0, 1, 0, 0, 0, 0)
+    assert features("pbqp.dfs_bab_wdeg_edac_subst") == (3, 3, 0, 1, 0, 0, 0, 0)
+    assert features("pbqp.dfs_bab_wdeg_edac_be") == (3, 0, 0, 1, 0, 0, 0, 1)
 
 
 def test_a_tie_goes_to_dfs_without_restarts_under_the_same_ordering():
@@ -85,13 +86,13 @@ def test_a_tie_goes_to_dfs_without_restarts_under_the_same_ordering():
 
 def test_parallel_ids_get_their_keys_per_thread_count():
     for threads in (1, 2, 4, 8):
-        assert features(f"pbqp.phbfs_wdeg_edac@{threads}") == (3, 0, 0, 1, 3, 0, 0)
-        assert features(f"pbqp.dhbfs_wdeg_edac@{threads}") == (3, 0, 0, 1, 4, 0, 0)
+        assert features(f"pbqp.phbfs_wdeg_edac@{threads}") == (3, 0, 0, 1, 3, 0, 0, 0)
+        assert features(f"pbqp.dhbfs_wdeg_edac@{threads}") == (3, 0, 0, 1, 4, 0, 0, 0)
     # A portfolio has its workers' features: the third worker restarts and the fifth runs RII.
-    assert features("pbqp.portfolio@1") == (3, 0, 0, 1, 2, 0, 0)
-    assert features("pbqp.portfolio@2") == (3, 0, 0, 1, 2, 0, 0)
-    assert features("pbqp.portfolio@4") == (3, 0, 0, 1, 2, 1, 0)
-    assert features("pbqp.portfolio@8") == (3, 0, 1, 1, 2, 1, 0)
+    assert features("pbqp.portfolio@1") == (3, 0, 0, 1, 2, 0, 0, 0)
+    assert features("pbqp.portfolio@2") == (3, 0, 0, 1, 2, 0, 0, 0)
+    assert features("pbqp.portfolio@4") == (3, 0, 0, 1, 2, 1, 0, 0)
+    assert features("pbqp.portfolio@8") == (3, 0, 1, 1, 2, 1, 0, 0)
 
 
 def test_a_tie_between_parallel_configurations_follows_the_key():
@@ -126,9 +127,9 @@ def test_a_parallel_manifest_gives_every_entry_its_thread_count():
 
 
 def test_primal_ids_get_their_keys():
-    assert features("pbqp.dfs_bab_wdeg_edac_ls") == (3, 0, 0, 1, 0, 0, 1)
+    assert features("pbqp.dfs_bab_wdeg_edac_ls") == (3, 0, 0, 1, 0, 0, 1, 0)
     # The primal portfolio's only exact worker is the default, so it has no restart feature.
-    assert features("pbqp.portfolio_primal@4") == (3, 0, 0, 1, 2, 0, 2)
+    assert features("pbqp.portfolio_primal@4") == (3, 0, 0, 1, 2, 0, 2, 0)
 
 
 def test_a_tie_goes_to_the_configuration_without_a_primal_component():

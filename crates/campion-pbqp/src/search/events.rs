@@ -138,14 +138,17 @@ pub(crate) enum SearchEventKind<'e, C> {
         bound: C,
     },
     /// Propagation at `path` proved that nothing there costs less than
-    /// `upper_bound`. `constant` is c₀ then, both normalised.
+    /// `upper_bound`, or, at the root, bucket elimination did
+    /// ([`Config::bucket_elimination`](crate::exact::Config::bucket_elimination)).
+    /// `constant` is c₀ then, both normalised.
     Fail {
         path: &'e [Decision],
         constant: C,
         upper_bound: C,
     },
     /// The search node at `path` is stable with one live option at every
-    /// node that is not eliminated, and its solution was offered.
+    /// node that is not eliminated, or is the root whose optimum bucket
+    /// elimination found, and its solution was offered.
     /// `constant` is its c₀ and `upper_bound` the cutoff after the offer,
     /// both normalised.
     Leaf {

@@ -78,6 +78,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "pbqp.dfs_bab_wdeg_edac_ls",
     "pbqp.dfs_bab_wdeg_edac_lap",
     "pbqp.dfs_bab_wdeg_edac_subst",
+    "pbqp.dfs_bab_wdeg_edac_be",
     "pbqp.portfolio_primal",
     local_search::Method::Descent.id(),
     local_search::Method::Tabu.id(),
@@ -332,6 +333,8 @@ impl<C> Exact<C> {
     pub const DFS_BAB_WDEG_EDAC_LAP: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_LAP);
     /// [`exact::Config::DFS_BAB_WDEG_EDAC_SUBST`], `pbqp.dfs_bab_wdeg_edac_subst`.
     pub const DFS_BAB_WDEG_EDAC_SUBST: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_SUBST);
+    /// [`exact::Config::DFS_BAB_WDEG_EDAC_BE`], `pbqp.dfs_bab_wdeg_edac_be`.
+    pub const DFS_BAB_WDEG_EDAC_BE: Self = Self::named(exact::Config::DFS_BAB_WDEG_EDAC_BE);
 
     const fn named(config: exact::Config) -> Self {
         Self {

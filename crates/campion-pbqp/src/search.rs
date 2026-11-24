@@ -109,8 +109,14 @@
 //! on a separate state of its own difference problem and leaves this
 //! state's Δ alone.
 //!
+//! **Bucket elimination.** [`solve_by_buckets`](SearchState::solve_by_buckets)
+//! solves the residual problem of the stable root exactly along a min-fill
+//! order when it is narrow enough ([`bucket_elimination`]), and returns an
+//! optimal assignment without changing the state.
+//!
 //! [`undo_to`]: SearchState::undo_to
 
+pub(crate) mod bucket_elimination;
 pub(crate) mod clique_slot;
 mod control;
 mod decision;
@@ -124,10 +130,12 @@ pub(crate) mod ordering;
 pub(crate) mod phbfs;
 mod pool;
 mod replay;
+pub(crate) mod residual;
 pub(crate) mod substitution;
 
 use std::sync::Arc;
 
+use bucket_elimination::{BucketLimits, Buckets};
 use clique_slot::{CliqueSlot, SlotValue};
 pub(crate) use control::Control;
 pub use decision::Decision;
@@ -924,6 +932,22 @@ impl<'a, C: ExactCost, Obs: Observer<C>> SearchState<'a, C, Obs> {
             incumbent,
             must_stop,
         ))
+    }
+
+    /// Solves the residual problem of the stable state by bucket elimination
+    /// along its min-fill order if it is narrow under `limits`, as
+    /// [`bucket_elimination`] describes, and never changes the state. The
+    /// elimination asks `must_stop` before each bucket and every 2¹⁶ tuples
+    /// within one, and stops once it says yes.
+    ///
+    /// Refuses unless the state is stable.
+    pub(crate) fn solve_by_buckets(
+        &self,
+        limits: BucketLimits,
+        must_stop: impl Fn() -> bool,
+    ) -> Result<Buckets<C>, StateError<C>> {
+        self.check_stable()?;
+        Ok(bucket_elimination::solve(&self.graph, limits, must_stop))
     }
 }
 

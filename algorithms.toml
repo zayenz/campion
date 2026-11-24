@@ -108,6 +108,13 @@ maturity = "experimental"
 source = "Improving-substitution pruning: Shekhovtsov, Swoboda and Savchynskyy, Maximum persistency via iterative relaxed inference with graphical models, arXiv 1508.07902; the subset-to-one maps to a test labelling of their Def 2.4, verified on the reduced difference problem of their Def 6.1 by the soft arc consistency of pbqp.dfs_bab_wdeg_edac and VACε on costs scaled by 1000, iterated as their Algorithm 4 without its speed-ups, once at the root of pbqp.dfs_bab_wdeg_edac, written for Campion"
 
 [[algorithm]]
+id = "pbqp.dfs_bab_wdeg_edac_be"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "experimental"
+source = "Bucket elimination: R. Dechter, Bucket elimination: a unifying framework for reasoning, Artificial Intelligence 113 (1999); U. Bertelè and F. Brioschi, Nonserial Dynamic Programming (1972); run along the min-fill order of campion-graph on the residual problem at the stable root of pbqp.dfs_bab_wdeg_edac when its messages and bag tuples fit fixed limits, written for Campion"
+
+[[algorithm]]
 id = "pbqp.ls_descent"
 family = "pbqp"
 module = "campion_pbqp::local_search"

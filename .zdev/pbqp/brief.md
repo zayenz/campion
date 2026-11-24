@@ -970,6 +970,14 @@ checked earlier proposals against sources. The decisions:
   at-most-one constraints derived from ∞ edges.
 - **Bucket elimination** is a cheap exact path when the min-fill width × log₂ d
   is small. RI and RII are bucket elimination of width ≤ 2.
+  Outcome (pbqp-102): `pbqp.dfs_bab_wdeg_edac_be` solves the residual problem
+  at the stable root when its messages hold at most 2²⁰ costs and its bags at
+  most 2²⁴ tuples. It is narrow on 10 of 54 gap, mid and compiler instances,
+  all of which the default also proves in at most 2,366 nodes and 0.037 s, so
+  it proves nothing new and is slower on seven of them; on the compiler track no
+  branching root is narrow. Proof mode refuses it. A scratch VeriPB proof of
+  one bucket checked, at 374 to 662 bytes per bag tuple
+  ([primal-and-proofs.md](background/primal-and-proofs.md#bucket-elimination-in-campion-pbqp-102)).
 - **QAP** is a dense PBQP (user decision, 2026-11-11). QAPLIB and the Cost
   Function Library `qaplib` directory are read as a PBQP benchmark source, and
   there is no QAP family. Sewa et al.'s LAP-based alldifferent in toulbar2 beats

@@ -106,6 +106,7 @@ class Configuration:
     consistency: str = "ac"
     dee: str = "off"
     rii: bool = False
+    bucket_elimination: bool = False
     ordering: str = "llvm"
     strategy: str = "dfs"
     restart: str = "none"
@@ -158,6 +159,7 @@ CONFIGURATIONS = {
     "pbqp.dfs_bab_wdeg_vac": replace(WDEG_EDAC, consistency="vac"),
     "pbqp.dfs_bab_wdeg_edac_lap": replace(WDEG_EDAC, consistency="edac_lap"),
     "pbqp.dfs_bab_wdeg_edac_subst": replace(WDEG_EDAC, dee="subst"),
+    "pbqp.dfs_bab_wdeg_edac_be": replace(WDEG_EDAC, bucket_elimination=True),
     "pbqp.dfs_bab_edac_luby": Configuration(consistency="edac", restart="luby"),
     "pbqp.dfs_bab_max_degree_edac_luby": Configuration(consistency="edac", ordering="max_degree", restart="luby"),
     "pbqp.dfs_bab_wdeg_edac_luby": replace(WDEG_EDAC, restart="luby"),
@@ -540,10 +542,11 @@ def configuration(solver: str) -> Configuration:
     return CONFIGURATIONS[solver]
 
 
-def features(solver: str) -> tuple[int, int, int, int, int, int, int]:
+def features(solver: str) -> tuple[int, int, int, int, int, int, int, int]:
     """Returns the non-default features of the exact configuration `solver` as a key that sorts fewer
     features first: the ranks of its consistency, dead-end elimination, RII, ordering, search
-    strategy, restart policy and primal component, in that order."""
+    strategy, restart policy and primal component, and whether it runs bucket elimination at the root,
+    in that order."""
     config = configuration(solver)
     if config.heuristic:
         raise SystemExit(f"{solver} is a standalone heuristic; the tie-break ranks exact configurations")
@@ -555,6 +558,7 @@ def features(solver: str) -> tuple[int, int, int, int, int, int, int]:
         STRATEGIES.index(config.strategy),
         RESTARTS.index(config.restart),
         PRIMAL_COMPONENTS.index(config.primal),
+        int(config.bucket_elimination),
     )
 
 

@@ -48,6 +48,15 @@
 //! node's branches, and the root's certificate holds the slot's duals. A
 //! restart returns to the root's floor.
 //!
+//! **Bucket elimination.** With [`Setup::bucket_elimination`], a stable root
+//! that would branch first asks [`SearchState::solve_by_buckets`] to solve its
+//! residual problem under [`DFS_BUCKET_LIMITS`]. A solution cheaper than the
+//! incumbent is offered and ends the root with `Leaf`; otherwise the root
+//! ends with `Fail`, so the search ends at the root with nodes = 1. A residual
+//! problem that is too wide, or an elimination that a limit or the observer
+//! stops, leaves the root to branch as it would without it. Restarts and
+//! replay never run it again.
+//!
 //! **Restarts.** With a Luby unit, DFS runs as a sequence of dives, the i-th
 //! limited to unit × luby(i) failed search nodes. When a dive reaches its
 //! limit, [`Dfs::restart`] abandons the stack and opens the root again. The
@@ -64,6 +73,7 @@ use campion_core::{
     Bound, Cost, Outcome as SolveOutcome, Report, Solution as CoreSolution, SolutionChecker, Statistics,
 };
 
+use super::bucket_elimination::{BucketLimits, Buckets};
 use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use super::frontier::Opened;
 use super::incumbent::{Incumbent, Solution};
@@ -99,12 +109,25 @@ pub(crate) struct Setup {
     /// Whether the stable root selects the LAP clique slot and every stable
     /// search node evaluates it ([`Config::lap`](crate::exact::Config::lap)).
     pub(crate) lap: bool,
+    /// Whether a stable root that would branch first tries to solve its
+    /// residual problem by bucket elimination under [`DFS_BUCKET_LIMITS`]
+    /// ([`Config::bucket_elimination`](crate::exact::Config::bucket_elimination)).
+    pub(crate) bucket_elimination: bool,
     /// When propagation at a search node below the root stops. The root
     /// always propagates to its fixpoint.
     pub(crate) stop: Stop,
     /// The worker that runs the search, which tags its events.
     pub(crate) worker: WorkerId,
 }
+
+/// The limits under which [`Setup::bucket_elimination`] solves the root's
+/// residual problem: messages of at most 2²⁰ costs, 8 MiB, and at most 2²⁴
+/// bag tuples in all, which bounds the messages together to 2²³ costs, 64
+/// MiB, since every branching node has at least two options.
+pub(crate) const DFS_BUCKET_LIMITS: BucketLimits = BucketLimits {
+    message: 1 << 20,
+    total: 1 << 24,
+};
 
 /// Runs DFS branch and bound on `instance` under `assumptions` within the
 /// limits of `control`, and returns the result, whose solution is the
@@ -642,13 +665,48 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Branches on the propagated `root`, offers its leaf or fails, and
-    /// reports the lower bound. The state must still be at the root.
+    /// reports the lower bound. With [`Setup::bucket_elimination`], a stable
+    /// root that would branch tries bucket elimination first. The state must
+    /// still be at the root.
     pub(super) fn branch_root(&mut self, root: &Root) {
         match root.outcome {
+            RootOutcome::Stable if self.setup.bucket_elimination && self.would_branch() => self.solve_root_by_buckets(),
             RootOutcome::Stable => self.expand(),
             RootOutcome::Failed => self.emit_fail(),
         }
         self.report_lower_bound();
+    }
+
+    /// Returns whether [`expand`](Self::expand) would branch: whether some
+    /// node that no reduction eliminated has more than one live option.
+    fn would_branch(&self) -> bool {
+        let graph = self.state.graph();
+        (0..graph.node_count())
+            .map(NodeId::new)
+            .any(|node| !graph.is_eliminated(node) && graph.domain(node).count() > 1)
+    }
+
+    /// Solves the stable root's residual problem by bucket elimination, and
+    /// offers its optimum and ends the root with `Leaf` if it is cheaper than
+    /// the incumbent, or ends the root with `Fail` if it is not or there is
+    /// none. If the residual problem is too wide or the elimination stopped,
+    /// branches on the root as [`expand`](Self::expand) does.
+    fn solve_root_by_buckets(&mut self) {
+        let (control, observer) = (&self.control, &self.observer);
+        let buckets = self
+            .state
+            .solve_by_buckets(DFS_BUCKET_LIMITS, || {
+                control.must_stop() || observer.is_stop_requested()
+            })
+            .expect("the root is stable");
+        match buckets {
+            Buckets::TooWide | Buckets::Stopped => self.expand(),
+            Buckets::Infeasible => self.emit_fail(),
+            // The root pruned with at most this bound, so an optimum at or
+            // above it leaves the incumbent optimal.
+            Buckets::Solved { assignment, value } if value < self.upper_bound() => self.end_at_leaf(&assignment),
+            Buckets::Solved { .. } => self.emit_fail(),
+        }
     }
 
     /// Explores from the stack until every region on it is closed or
@@ -1109,7 +1167,13 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             })
             .collect();
         graph.backpropagate(&mut assignment);
-        self.view.offer(&assignment, self.setup.worker, self.observer);
+        self.end_at_leaf(&assignment);
+    }
+
+    /// Offers `assignment`, a solution within the current domains, and ends
+    /// the search node with `Leaf`.
+    fn end_at_leaf(&mut self, assignment: &Assignment) {
+        self.view.offer(assignment, self.setup.worker, self.observer);
         self.view.refresh();
         let path = self.state.path();
         let constant = self.state.graph().constant();

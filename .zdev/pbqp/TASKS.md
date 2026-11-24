@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 137
-- Ready: 16
+- Ready: 15
 - Blocked: 19
-- Done: 102
+- Done: 103
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -110,7 +110,7 @@
 | [pbqp-099](tasks/099-add-a-qpbo-root-step-for-two-option-nodes.md) | Add a QPBO root step for two-option nodes | search | done | pbqp-097 |
 | [pbqp-100](tasks/100-add-the-lap-clique-bound-for-the-colouring-core.md) | Add the LAP clique bound for the colouring core | search | done | pbqp-086, graph-064 (graph: done), graph-065 (graph: done) |
 | [pbqp-101](tasks/101-prune-options-by-improving-substitutions.md) | Prune options by improving substitutions | search | done | pbqp-097, pbqp-079, pbqp-080 |
-| [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | ready | graph-044 (graph: done), pbqp-070, pbqp-055 |
+| [pbqp-102](tasks/102-solve-narrow-residual-graphs-by-bucket-elimination.md) | Solve narrow residual graphs by bucket elimination | search | done | graph-044 (graph: done), pbqp-070, pbqp-055 |
 | [pbqp-103](tasks/103-read-qaplib-instances-as-dense-pbqp.md) | Read QAPLIB instances as dense PBQP | corpus | done | — |
 | [pbqp-104](tasks/104-make-dfs-removal-proof-steps-cheap-to-check.md) | Make DFS removal proof steps cheap to check | proofs | done | pbqp-053 |
 | [pbqp-105](tasks/105-encode-pure-constraint-pairs-as-clauses.md) | Encode pure-constraint pairs as clauses | proofs | done | pbqp-051, pbqp-104 |

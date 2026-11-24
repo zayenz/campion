@@ -79,7 +79,10 @@
 //! [`Config::rii`] runs RII during search, and only [`Config::rm`] runs RM.
 //! It covers the live options under the assumptions. After VAC it
 //! reparametrises K times the normalised tables and records K as its
-//! [`scale`](Certificate::scale).
+//! [`scale`](Certificate::scale). It certifies the root's bound c₀ and no
+//! more: an optimum that [`Config::bucket_elimination`] finds at the root
+//! rests on the exactness of the elimination, as a search's optimum rests on
+//! the search being exhaustive.
 //!
 //! **f64 results are not exact** (D2). An f64 solve computes in the
 //! normalised scale, and its `Optimal`, its pruning and its lower bounds hold
@@ -119,7 +122,8 @@
 //!   [`Dee::RootSubstitutability`], `vac` is `off`, `root:K` for [`Vac`]
 //!   with scale K at the root only, or `depth:D:K` for scale K down to
 //!   depth D ≥ 1, `lap` is `on` or `off` for [`Config::lap`], `subst` is
-//!   `on` or `off` for [`Config::subst`], `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
+//!   `on` or `off` for [`Config::subst`], `be` is `on` or `off` for
+//!   [`Config::bucket_elimination`], `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
 //!   [`LocalSearchSeed`], and `threads` is the smallest thread
 //!   count, 1 if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
@@ -955,6 +959,49 @@ pub struct Config {
     ///   On f64 it runs without VACε and without a certificate, and its
     ///   comparisons round as dead-end elimination's do.
     pub subst: bool,
+    /// Whether the stable root solves its residual problem by bucket
+    /// elimination when it is narrow enough (Dechter 1999; Bertelè & Brioschi
+    /// 1972), under DFS or Luby restarts.
+    ///
+    /// - **The problem.** The residual problem R holds the nodes that no
+    ///   reduction eliminated, their live options and reparametrised costs.
+    ///   Its optimum, completed by backpropagation, is an optimum within the
+    ///   root's domains. Nodes with one live option are conditioned out
+    ///   first; the rest are R's branching nodes, with dᵤ live options at u.
+    /// - **The width measure.** π is campion-graph's min-fill order of the
+    ///   branching nodes and their edges, and sep(v) holds v's later
+    ///   neighbours in its fill graph. The measure is
+    ///   μ = maxᵥ Σ_{u ∈ sep(v)} log₂ dᵤ bits, w·log₂ d at width w when every
+    ///   domain has d options.
+    /// - **The threshold and memory.** R is narrow when every message has at
+    ///   most 2²⁰ costs, μ ≤ 20 (8 MiB of 8-byte costs), and the buckets
+    ///   hold at most 2²⁴ bag tuples, Σᵥ dᵥ·Π_{u ∈ sep(v)} dᵤ ≤ 2²⁴, which
+    ///   bounds the messages together to 2²³ costs, 64 MiB. Both are
+    ///   computed exactly from π and the domain sizes before a cost is read.
+    /// - **When.** Once, at the stable root after every other root pass
+    ///   (EDAC, any check of every pair, VAC, improving substitutions and
+    ///   the LAP clique bound), and only if the root would branch. The
+    ///   elimination runs along π and recovers the optimum in reverse,
+    ///   the lowest live option on a tie (D18). The solution, priced by the
+    ///   checker, is offered if it beats the incumbent, and the search ends
+    ///   at the root with one search node.
+    /// - **Otherwise.** Above the threshold, and when a limit, a stop request
+    ///   or the observer stops the elimination, the search continues exactly
+    ///   as without it: the same events, nodes and result, plus the gate's
+    ///   time. The elimination counts no search nodes of its own: the root
+    ///   is the first, so a node limit of one stops the elimination at its
+    ///   first check, and a limit of two or more lets it finish. Below the
+    ///   threshold it can therefore finish `Optimal` under a node limit that
+    ///   would stop the search without it.
+    /// - **The certificate.** On i64 it stays the root's Δ-certificate of c₀,
+    ///   taken before the elimination. It certifies the bound c₀, not the
+    ///   optimum that the elimination finds; that rests on the elimination
+    ///   being exact.
+    /// - **Refusals.** HBFS and its parallel forms refuse it with
+    ///   [`SolveError::UnsupportedBucketElimination`], and proof mode with
+    ///   [`ProofError::BucketElimination`](crate::proof::ProofError::BucketElimination).
+    ///   On f64 sums and minima round, and the result is not certified.
+    pub bucket_elimination: bool,
     /// How the search explores the tree.
     pub strategy: Strategy,
 }
@@ -974,6 +1021,7 @@ impl Config {
         vac: None,
         lap: false,
         subst: false,
+        bucket_elimination: false,
         strategy: Strategy::Dfs,
     };
 
@@ -1232,20 +1280,30 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with bucket elimination
+    /// of a narrow residual problem at the root
+    /// ([`bucket_elimination`](Self::bucket_elimination)):
+    /// `pbqp.dfs_bab_wdeg_edac_be`. It is registered at experimental.
+    pub const DFS_BAB_WDEG_EDAC_BE: Self = Self {
+        bucket_elimination: true,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
     /// `pbqp.dfs_bab_wdeg_edac_alt`, `pbqp.dhbfs_wdeg_edac`,
     /// `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`,
-    /// `pbqp.dfs_bab_wdeg_edac_ls`, `pbqp.dfs_bab_wdeg_edac_lap` and
-    /// `pbqp.dfs_bab_wdeg_edac_subst`; the others are benchmark ids.
+    /// `pbqp.dfs_bab_wdeg_edac_ls`, `pbqp.dfs_bab_wdeg_edac_lap`,
+    /// `pbqp.dfs_bab_wdeg_edac_subst` and `pbqp.dfs_bab_wdeg_edac_be`; the
+    /// others are benchmark ids.
     ///
     /// `pbqp.dfs_bab_wdeg_vac_root` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::ROOT`]; its `vac_root` part stands in for `edac`.
     /// `pbqp.dfs_bab_wdeg_vac` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::DEFAULT`]; its `vac` part stands in for `edac`. The
     /// benchmark ids follow
-    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby][_ls][_lap][_subst]`, each part naming a
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby][_ls][_lap][_subst][_be]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
     /// `hbfs` for [`Strategy::Hbfs`], `phbfs` for
     /// [`Strategy::ParallelHbfs`] or `dhbfs` for
@@ -1257,8 +1315,9 @@ impl Config {
     /// `_rii` turns on RII during
     /// search, `_luby` restarts on the Luby schedule with a unit of 100
     /// failures, `_ls` improves the seed by 10,000 moves of descent,
-    /// `_lap` keeps the LAP clique bound, and `_subst` runs
-    /// improving-substitution pruning at the root.
+    /// `_lap` keeps the LAP clique bound, `_subst` runs
+    /// improving-substitution pruning at the root, and `_be` solves a narrow
+    /// residual problem at the root by bucket elimination.
     /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         Self::NAMED
@@ -1279,7 +1338,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 29] = [
+    pub(crate) const NAMED: [(Self, &'static str); 30] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -1309,6 +1368,7 @@ impl Config {
         (Self::DFS_BAB_WDEG_EDAC_LS, "pbqp.dfs_bab_wdeg_edac_ls"),
         (Self::DFS_BAB_WDEG_EDAC_LAP, "pbqp.dfs_bab_wdeg_edac_lap"),
         (Self::DFS_BAB_WDEG_EDAC_SUBST, "pbqp.dfs_bab_wdeg_edac_subst"),
+        (Self::DFS_BAB_WDEG_EDAC_BE, "pbqp.dfs_bab_wdeg_edac_be"),
     ];
 }
 
@@ -1420,6 +1480,10 @@ pub enum SolveError {
     /// The configuration asks for improving-substitution pruning
     /// ([`Config::subst`]) under this strategy, which does not run it.
     UnsupportedSubstitution(Strategy),
+    /// The configuration asks for bucket elimination at the root
+    /// ([`Config::bucket_elimination`]) under this strategy, which does not
+    /// run it.
+    UnsupportedBucketElimination(Strategy),
 }
 
 impl Display for SolveError {
@@ -1450,6 +1514,9 @@ impl Display for SolveError {
                     formatter,
                     "the strategy {strategy:?} does not run improving substitutions"
                 )
+            }
+            Self::UnsupportedBucketElimination(strategy) => {
+                write!(formatter, "the strategy {strategy:?} does not run bucket elimination")
             }
         }
     }
@@ -1647,6 +1714,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         vac: config.vac,
         lap: config.lap,
         subst: config.subst,
+        bucket_elimination: config.bucket_elimination,
         stop,
         worker,
     };
@@ -1779,8 +1847,9 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
 /// Returns the instance that the search of `config` runs on in place of
 /// `instance`, scaled for [`Vac`], or `None` if it runs on `instance`.
 /// Refuses VAC under a strategy that does not run it, on f64 and when
-/// the scaled costs leave the range, and the LAP clique bound and
-/// improving substitutions under a strategy that does not run them.
+/// the scaled costs leave the range, and the LAP clique bound, improving
+/// substitutions and bucket elimination under a strategy that does not run
+/// them.
 pub(crate) fn scaled_instance<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
@@ -1790,6 +1859,9 @@ pub(crate) fn scaled_instance<C: ExactCost>(
     }
     if config.subst && config.strategy.is_frontier() {
         return Err(SolveError::UnsupportedSubstitution(config.strategy));
+    }
+    if config.bucket_elimination && config.strategy.is_frontier() {
+        return Err(SolveError::UnsupportedBucketElimination(config.strategy));
     }
     let Some(vac) = config.vac else {
         return Ok(None);

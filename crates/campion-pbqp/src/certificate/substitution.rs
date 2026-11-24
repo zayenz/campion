@@ -57,7 +57,8 @@ use campion_core::Cost;
 use super::{Certificate, Pair, Rejection, SummedMatrix, summed_matrices};
 use crate::bitset::Bitset;
 use crate::model::{Instance, NodeId};
-use crate::search::substitution::{Residual, ResidualEdge, scaled_difference};
+use crate::search::residual::{Residual, ResidualEdge};
+use crate::search::substitution::scaled_difference;
 
 /// What proves the removals of one run of improving-substitution pruning.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -63,6 +63,9 @@ impl From<exact::SolveError> for ffi::SolveError {
             exact::SolveError::UnsupportedSubstitution(_) => {
                 unreachable!("the C++ bridge offers no configuration with improving substitutions")
             }
+            exact::SolveError::UnsupportedBucketElimination(_) => {
+                unreachable!("the C++ bridge offers no configuration with bucket elimination")
+            }
         }
     }
 }
@@ -84,6 +87,9 @@ impl From<ProofError> for ffi::SolveError {
             }
             ProofError::Substitution => {
                 unreachable!("the C++ bridge offers no configuration with improving substitutions")
+            }
+            ProofError::BucketElimination => {
+                unreachable!("the C++ bridge offers no configuration with bucket elimination")
             }
             ProofError::Solve(error) => error.into(),
             ProofError::Io(_) => Self::Io,

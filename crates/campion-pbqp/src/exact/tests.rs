@@ -35,6 +35,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         vac: None,
         lap: false,
         subst: false,
+        bucket_elimination: false,
         strategy: super::Strategy::Dfs,
     }
 }
@@ -87,8 +88,9 @@ const fn with_luby(config: Config) -> Config {
 /// unit of one failure, so that small instances restart, the alternating
 /// DAC root under DFS and HBFS, and dead-end elimination under AC*, FDAC and
 /// EDAC, with DFS and HBFS, with RII, and with the root's check of every
-/// pair, and improving substitutions at the root.
-const CONFIGS: [Config; 40] = [
+/// pair, improving substitutions at the root, and bucket elimination at the
+/// root.
+const CONFIGS: [Config; 41] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -129,6 +131,7 @@ const CONFIGS: [Config; 40] = [
     with_dee(Config::DFS_BAB_WDEG_EDAC_RII),
     Config::DFS_BAB_WDEG_EDAC_LS,
     Config::DFS_BAB_WDEG_EDAC_SUBST,
+    Config::DFS_BAB_WDEG_EDAC_BE,
 ];
 
 /// The configurations with dead-end elimination.
@@ -874,7 +877,11 @@ fn branching_modes_and_orderings_agree() {
         let expected = optimum(&instance);
         for config in CONFIGS {
             let report = solve_default(&instance, config).report;
-            assert!(report.statistics.nodes > 1, "{config:?} did not branch");
+            // Bucket elimination solves these narrow roots without branching.
+            assert!(
+                config.bucket_elimination || report.statistics.nodes > 1,
+                "{config:?} did not branch"
+            );
             assert_eq!(proven_optimum(&instance, &report.outcome), expected);
         }
     }
@@ -1114,6 +1121,7 @@ fn each_named_configuration_has_its_id() {
         Config::DFS_BAB_WDEG_EDAC_SUBST.id(),
         Some("pbqp.dfs_bab_wdeg_edac_subst")
     );
+    assert_eq!(Config::DFS_BAB_WDEG_EDAC_BE.id(), Some("pbqp.dfs_bab_wdeg_edac_be"));
     assert_eq!(CONFIGS[34].id(), None);
     for (config, id) in Config::NAMED {
         assert_eq!(Config::from_id(id), Some(config));
@@ -1214,6 +1222,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         vac: None,
         lap: false,
         subst: false,
+        bucket_elimination: false,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     };
@@ -1339,6 +1348,7 @@ fn the_local_search_seed_tightens_the_first_cutoff() {
     assert_eq!(cutoff(&events[first_path]), Some(descent_cost - instance.offset()));
 }
 
+mod bucket_elimination;
 mod clique_slot;
 mod deterministic_hbfs;
 mod discrepancies;

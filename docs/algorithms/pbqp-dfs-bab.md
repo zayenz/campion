@@ -835,6 +835,95 @@ just bench benchmarks/pbqp-compiler-subst.toml > target/pbqp-compiler-subst.json
 just crosscheck-toulbar2 benchmarks/pbqp-gap-subst.toml benchmarks/pbqp-mid-subst.toml benchmarks/pbqp-compiler-subst.toml
 ```
 
+## Bucket elimination at the root
+
+`exact::Config::DFS_BAB_WDEG_EDAC_BE`, with the id `pbqp.dfs_bab_wdeg_edac_be`
+in run records, is `pbqp.dfs_bab_wdeg_edac` that solves a narrow root by
+bucket elimination instead of searching it (`Config::bucket_elimination`,
+`be=on` in portfolio text; Dechter 1999, Bertelè and Brioschi 1972). The
+command line runs it with `--algorithm dfs-bab-wdeg-edac-be`; the bindings do
+not offer it.
+
+**The problem.** At the stable root, after EDAC, any check of every pair of
+options, any VAC, improving substitutions and the LAP clique bound, the pass
+reads the residual problem R: the nodes that no reduction eliminated, their
+live options and their reparametrised costs. The least cost of R plus the
+root's lower bound c₀ is the least cost of the instance within the root's
+domains, and the reductions' back-propagation extends an optimum of R to the
+whole instance. Nodes with one live option are conditioned out first.
+
+**The order and the gate.** The pass takes campion-graph's min-fill
+elimination order of R's interaction graph, ties to the lowest node. The bag
+of a node is the node and its neighbours later in the order; the rest of the
+bag is its separator, and the message the node sends holds one cost per
+combination of its separator's options. The width measure is μ = max over
+nodes of Σ log₂ d over the separator. The pass runs only when every message
+holds at most 2²⁰ costs and the bag tuples it visits, Σ over nodes of the
+product of the bag's domain sizes, number at most 2²⁴. The gate computes both
+exactly, in saturating u64, from R's shape before it copies any cost. At 8
+bytes a cost, the largest message takes 8 MiB. A branching node has at least
+two options, so the messages together hold at most 2²³ costs, 64 MiB, kept
+until the pass recovers the solution.
+
+**Elimination and recovery.** Each node, in order, adds the tables in its
+bucket and minimises out its own option; the message goes to the bucket of the
+earliest node of its scope, or to the scalar when the scope is empty. The
+scalar is the least cost of R. Recovery runs in the reverse order and takes, at
+each node, the option of least bucket cost given the later choices, the lowest
+on a tie (D18), adding the same terms in the same order. On i64 every live
+reparametrised cost is non-negative, so a saturating sum never turns ∞
+finite. The reported cost is the checker's price of the recovered solution.
+On f64 sums and minima round, and the result is not certified.
+
+**What the search does.** A narrow root ends the search at once: an optimum
+of R below the incumbent becomes a leaf, otherwise the root fails, and the
+search counts one node. A root above the threshold, or one where no node
+branches, searches as `pbqp.dfs_bab_wdeg_edac` does, with the same events,
+nodes and results. The pass checks the time limit and any observer stop
+before each bucket and every 2¹⁶ tuples; if one fires, it drops its tables and
+the search goes on as the default would, so the limit then stops it at its
+next check. The pass counts no search nodes of its own. The root is the
+first, so a node limit of one is reached before the pass starts: it stops at
+its first check and the solve matches the default. A limit of two or more
+lets it finish, so it can prove an optimum that the default would not reach
+within the limit. Restarts begin at the stable root
+again without rerunning the pass.
+
+**The certificate.** On i64 the certificate stays the root's Δ-certificate of
+c₀. It bounds every assignment within the root's domains, but it does not
+prove that the eliminated optimum is least: that rests on the exactness of
+the elimination, which nothing outside the solver checks.
+
+**Refusals.** HBFS and its parallel forms refuse the pass with
+`SolveError::UnsupportedBucketElimination`, and proof mode with
+`ProofError::BucketElimination`, before writing anything. A VeriPB proof
+would derive, per bucket, one lower bound per message entry over the
+separator's literals, and that derivation was not completed.
+
+**Measured.** On 24 November 2026 (measured under load), against
+`pbqp.dfs_bab_wdeg_edac` on the same manifests at 60 s, the pass ran on 2 of
+the 8 gap instances (warehouse, example), 8 of the 16 mid instances and none
+of the 30 compiler instances. On the rest the root does not branch (2, 2 and
+25 instances) or R is too wide (4, 6 and 5). The default proves each of the
+ten narrow instances too, in at most 2,366 nodes and 0.037 s (regalloc-20-1);
+the pass proves them at the root, in 0.031 s against 0.020 s on the gap track
+and 0.163 s against 0.055 s on the mid track, and its elimination takes at
+most 51 ms. Both prove the same 49 instances with the same optima, which
+toulbar2 confirms; neither proves the other five compiler instances. μ ranges
+from 3.6 to 317.6 bits, median 23.8; CELAR6-SUB1, the slowest gap instance,
+has 49.1. The gate takes at most 75 ms (sqlite3GenerateConstraintChecks.0),
+11 ms on BZ2_compressBlock.2 and under 3 ms elsewhere.
+
+```sh
+just bench benchmarks/pbqp-gap-be.toml > target/pbqp-gap-be.jsonl
+just bench benchmarks/pbqp-mid-be.toml > target/pbqp-mid-be.jsonl
+just bench benchmarks/pbqp-compiler-be.toml > target/pbqp-compiler-be.jsonl
+just bench benchmarks/pbqp-gap-wdeg-edac.toml > target/pbqp-gap-wdeg-edac.jsonl
+just bench benchmarks/pbqp-mid-wdeg-edac.toml > target/pbqp-mid-wdeg-edac.jsonl
+just bench benchmarks/pbqp-compiler-wdeg-edac.toml > target/pbqp-compiler-wdeg-edac.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-be.toml benchmarks/pbqp-mid-be.toml benchmarks/pbqp-compiler-be.toml
+```
+
 ## Local-search seed and primal workers
 
 `exact::Config::DFS_BAB_WDEG_EDAC_LS`, with the id

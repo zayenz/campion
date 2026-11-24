@@ -1606,6 +1606,68 @@ convertToWithoutRowidTable (16), BZ2_compressBlock.2 (15),
 sqlite3VdbeExec.1 (17) and sqlite3GenerateConstraintChecks (88), whose
 40809 edges on 883 nodes are dense.
 
+## Bucket elimination in Campion (pbqp-102)
+
+`pbqp.dfs_bab_wdeg_edac_be` (`Config::bucket_elimination`, `be=on`) solves
+the residual problem R of the stable root by bucket elimination along
+campion-graph's min-fill order when it is narrow: every message holds at most
+2²⁰ costs and the bag tuples number at most 2²⁴, both computed exactly from
+R's shape before any cost is copied. Nodes with one live option are
+conditioned out first. The optimum, priced by the checker, ends the search at
+the root with one node; above the threshold, or when a limit stops the
+elimination, the search is the default's, event for event. The certificate
+stays the root's Δ-certificate of c₀; the optimum rests on the elimination
+being exact. HBFS and its parallel forms refuse it with
+`SolveError::UnsupportedBucketElimination`, proof mode with
+`ProofError::BucketElimination`. `docs/algorithms/pbqp-dfs-bab.md` describes
+it in full.
+
+**Measured** on 24 November 2026, all runs under load (one-minute load 26 to
+148), from the clean snapshot 4df9a00 (local branch `pbqp-102-measure`) and,
+for widths and times inside the pass, the instrumented snapshot 860c8fb
+(`pbqp-102-instrumented`), at 60 s per instance:
+
+| Track | Instances | Root branches | Narrow | Solved at the root where the default branched | Default s / BE s on the narrow ones |
+|---|---:|---:|---:|---:|---|
+| gap | 8 | 6 | 2 | 2 | 0.020 / 0.031 |
+| mid | 16 | 14 | 8 | 8 | 0.055 / 0.163 |
+| compiler | 30 | 5 | 0 | 0 | – |
+
+- The narrow instances are warehouse and example (gap), and regalloc-20-1
+  and -2, grid-8x8-1 and -2, uniform-32-1, isel-48-2, isel-64-1 and -2 (mid).
+  The default proves all ten too, in at most 2,366 nodes and 0.037 s; the
+  elimination takes at most 51 ms (regalloc-20-1). It is slower on seven and
+  level to the millisecond on warehouse, isel-48-2 and isel-64-1.
+  No instance that the default fails to prove is narrow.
+- Both configurations prove the same 49 of 54 instances with the same optima;
+  `just crosscheck-toulbar2` on the three `-be` manifests agrees on all 49 and
+  reports the five compiler instances that neither solver proves as
+  UNPROVEN.
+- μ, over the 25 instances whose root branches: 2 in (0, 10], 8 in (10, 20],
+  5 in (20, 30], 8 in (30, 60] and 2 above 60; median 23.8, largest 317.6
+  (sqlite3GenerateConstraintChecks.0). The narrow ones have μ ≤ 20; grid-8x8
+  sits at 20.0 exactly. CELAR6-SUB1, the slowest gap instance (17 s), has
+  49.1, and regalloc-30-1 and -2 (1.4 s and 3.6 s) have 31.5 and 28.5.
+- The gate takes at most 75 ms (sqlite3GenerateConstraintChecks.0), 11 ms on
+  BZ2_compressBlock.2, 2.6 ms on cap131 and under 1 ms elsewhere, so it needs
+  no early exit.
+
+**Proof attempt.** A scratch VeriPB 3.0 proof eliminated one bucket of a
+brute-forceable fixture (separators of two to six nodes, original
+non-negative costs, no ∞ entries) by plan steps 1–5: `red` definitions
+z_s ⇔ ∧ x and t_{i,s} ⇔ x_{v,i} ∧ z_s; at-most marginals x − Σ t ≥ 0 and
+y − Σ t ≥ 0, each a `red` with an empty witness and a subproof of RUP steps;
+coverage Σᵢ t − z ≥ 0 by RUP; and one `pol` giving B_v − Σ λ(s) z_s ≥ 0.
+VeriPB accepted every step at every size, and rejected the proof without the
+message. Proofs take 374 to 662 bytes per bag tuple, growing with the
+separator, and their unhinted checks grow far faster than their size: 0.5 s
+at 1,024 bag tuples, 15.5 s at 4,096 and 1,899 s at 16,384 (the last two
+under load). At the 2²⁴ bag-tuple limit that is roughly 8 to 11 GB. The
+attempt does not cover reparametrised costs inside the root's D/S/C scheme,
+∞ entries, whose λ(s) = ∞ needs ¬z_s instead of a cost, or messages passed to
+later buckets. The scripts and results stayed outside git, under the
+task's scratch directory.
+
 ## Unverified or open items
 
 The parallel merge scheme; the two absences above; the "from memory"

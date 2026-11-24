@@ -199,11 +199,12 @@ enum Setting {
     Vac,
     Lap,
     Subst,
+    BucketElimination,
     LocalSearch,
 }
 
 impl Setting {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Seed,
         Self::Strategy,
         Self::Order,
@@ -215,6 +216,7 @@ impl Setting {
         Self::Vac,
         Self::Lap,
         Self::Subst,
+        Self::BucketElimination,
         Self::LocalSearch,
     ];
 
@@ -231,6 +233,7 @@ impl Setting {
             Self::Vac => "vac",
             Self::Lap => "lap",
             Self::Subst => "subst",
+            Self::BucketElimination => "be",
             Self::LocalSearch => "ls",
         }
     }
@@ -298,6 +301,7 @@ impl Setting {
             },
             Self::Lap => switch(config.lap).to_owned(),
             Self::Subst => switch(config.subst).to_owned(),
+            Self::BucketElimination => switch(config.bucket_elimination).to_owned(),
             Self::LocalSearch => match config.local_search {
                 None => "none".to_owned(),
                 Some(LocalSearchSeed {
@@ -422,6 +426,10 @@ impl Setting {
             },
             Self::Subst => Config {
                 subst: switch(value)?,
+                ..config
+            },
+            Self::BucketElimination => Config {
+                bucket_elimination: switch(value)?,
                 ..config
             },
             Self::LocalSearch => Config {

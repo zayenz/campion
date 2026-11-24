@@ -554,6 +554,12 @@ pub enum ProofError {
     /// logical consequences, and which the proof does not derive. Nothing
     /// was written.
     Substitution,
+    /// The configuration runs bucket elimination at the root
+    /// ([`Config::bucket_elimination`]), whose optimum the proof does not
+    /// derive: logging each bucket would generalise RII's certified dynamic
+    /// programming from a triangle to a bag, which no derivation covers yet.
+    /// Nothing was written.
+    BucketElimination,
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
     /// Writing failed.
@@ -575,6 +581,7 @@ impl Display for ProofError {
             }
             Self::CliqueBound => write!(formatter, "proofs do not cover the LAP clique bound"),
             Self::Substitution => write!(formatter, "proofs do not cover improving-substitution pruning"),
+            Self::BucketElimination => write!(formatter, "proofs do not cover bucket elimination"),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -592,7 +599,8 @@ impl Error for ProofError {
             | Self::DeadEndElimination
             | Self::VirtualArcConsistency
             | Self::CliqueBound
-            | Self::Substitution => None,
+            | Self::Substitution
+            | Self::BucketElimination => None,
         }
     }
 }
@@ -619,6 +627,7 @@ impl From<io::Error> for ProofError {
 /// elimination but restarts, HBFS, RII or RM, [`ProofError::VirtualArcConsistency`] for one with
 /// VAC and RII or RM, [`ProofError::CliqueBound`] for one with the LAP clique
 /// slot, [`ProofError::Substitution`] for one with improving substitutions,
+/// [`ProofError::BucketElimination`] for one with bucket elimination,
 /// and [`ProofError::Solve`] for inputs that [`exact::solve`]
 /// refuses, VAC that it cannot scale included, all before writing anything,
 /// in that order. Returns [`ProofError::Io`] if
@@ -682,6 +691,9 @@ fn solve_with_proof(
     }
     if config.subst {
         return Err(ProofError::Substitution);
+    }
+    if config.bucket_elimination {
+        return Err(ProofError::BucketElimination);
     }
     exact::validate(instance, inputs, [config.strategy]).map_err(ProofError::Solve)?;
     // The solve scales the instance again; this refuses what it would refuse

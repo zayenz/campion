@@ -264,7 +264,8 @@ fn proof_error(error: ProofError) -> PyErr {
         | ProofError::DeadEndElimination
         | ProofError::VirtualArcConsistency
         | ProofError::CliqueBound
-        | ProofError::Substitution => PyValueError::new_err(error.to_string()),
+        | ProofError::Substitution
+        | ProofError::BucketElimination => PyValueError::new_err(error.to_string()),
         ProofError::Solve(error) => exact_solve_error(error),
         ProofError::Io(error) => error.into(),
     }
