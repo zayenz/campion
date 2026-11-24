@@ -584,6 +584,27 @@ fn the_lap_setting_reaches_the_clique_slot() {
 }
 
 #[test]
+fn the_subst_setting_reaches_improving_substitutions() {
+    let text = "pbqp.dfs_bab_wdeg_edac(subst=on), pbqp.dfs_bab_wdeg_edac_subst(subst=off), \
+                pbqp.dfs_bab_wdeg_edac_lap(subst=on)";
+    let portfolio: Portfolio = text.parse().unwrap();
+
+    let configs = exact_configs(portfolio.workers());
+    let lap = Config {
+        subst: true,
+        ..Config::DFS_BAB_WDEG_EDAC_LAP
+    };
+    assert_eq!(
+        configs,
+        [Config::DFS_BAB_WDEG_EDAC_SUBST, Config::DFS_BAB_WDEG_EDAC, lap]
+    );
+    assert_eq!(
+        portfolio.to_string(),
+        "pbqp.dfs_bab_wdeg_edac_subst, pbqp.dfs_bab_wdeg_edac, pbqp.dfs_bab_wdeg_edac_lap(subst=on)"
+    );
+}
+
+#[test]
 fn a_thread_count_selects_workers_in_order() {
     let portfolio: Portfolio = "pbqp.dfs_bab(threads=3), pbqp.dfs_bab_rii, pbqp.dfs_bab_wdeg(threads=2), \
                                 pbqp.dfs_bab_fdac, pbqp.dfs_bab_edac"
@@ -797,10 +818,18 @@ fn workers() -> impl Strategy<Value = Worker> {
     ];
     let exact = (
         (seeds, strategies, orders, consistencies, local_searches),
-        (branchings, any::<bool>(), any::<bool>(), dees, vacs, any::<bool>()),
+        (
+            branchings,
+            any::<bool>(),
+            any::<bool>(),
+            dees,
+            vacs,
+            any::<bool>(),
+            any::<bool>(),
+        ),
     )
         .prop_map(
-            |((seed, strategy, order, consistency, local_search), (branching, rii, rm, dee, vac, lap))| {
+            |((seed, strategy, order, consistency, local_search), (branching, rii, rm, dee, vac, lap, subst))| {
                 WorkerKind::Exact(Config {
                     branching,
                     order,
@@ -812,6 +841,7 @@ fn workers() -> impl Strategy<Value = Worker> {
                     dee,
                     vac,
                     lap,
+                    subst,
                     strategy,
                 })
             },

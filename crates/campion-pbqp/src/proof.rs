@@ -549,6 +549,11 @@ pub enum ProofError {
     /// whose bound and forced-pair removals the proof does not derive.
     /// Nothing was written.
     CliqueBound,
+    /// The configuration runs improving-substitution pruning
+    /// ([`Config::subst`]), whose removals keep every optimum but are not
+    /// logical consequences, and which the proof does not derive. Nothing
+    /// was written.
+    Substitution,
     /// [`exact::solve`] refused the inputs. Nothing was written.
     Solve(SolveError),
     /// Writing failed.
@@ -569,6 +574,7 @@ impl Display for ProofError {
                 write!(formatter, "proofs cover virtual arc consistency only without RII or RM")
             }
             Self::CliqueBound => write!(formatter, "proofs do not cover the LAP clique bound"),
+            Self::Substitution => write!(formatter, "proofs do not cover improving-substitution pruning"),
             Self::Solve(error) => write!(formatter, "{error}"),
             Self::Io(error) => write!(formatter, "{error}"),
         }
@@ -585,7 +591,8 @@ impl Error for ProofError {
             | Self::ParallelSearch
             | Self::DeadEndElimination
             | Self::VirtualArcConsistency
-            | Self::CliqueBound => None,
+            | Self::CliqueBound
+            | Self::Substitution => None,
         }
     }
 }
@@ -611,7 +618,8 @@ impl From<io::Error> for ProofError {
 /// parallel, [`ProofError::DeadEndElimination`] for one with dead-end
 /// elimination but restarts, HBFS, RII or RM, [`ProofError::VirtualArcConsistency`] for one with
 /// VAC and RII or RM, [`ProofError::CliqueBound`] for one with the LAP clique
-/// slot, and [`ProofError::Solve`] for inputs that [`exact::solve`]
+/// slot, [`ProofError::Substitution`] for one with improving substitutions,
+/// and [`ProofError::Solve`] for inputs that [`exact::solve`]
 /// refuses, VAC that it cannot scale included, all before writing anything,
 /// in that order. Returns [`ProofError::Io`] if
 /// writing fails.
@@ -671,6 +679,9 @@ fn solve_with_proof(
     }
     if config.lap {
         return Err(ProofError::CliqueBound);
+    }
+    if config.subst {
+        return Err(ProofError::Substitution);
     }
     exact::validate(instance, inputs, [config.strategy]).map_err(ProofError::Solve)?;
     // The solve scales the instance again; this refuses what it would refuse

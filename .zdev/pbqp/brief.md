@@ -938,6 +938,12 @@ checked earlier proposals against sources. The decisions:
     11.6 points, just over the 10-point margin, and trails on 2BE6. The
     median time is 0.10 s. The soundness checks passed wherever an optimum
     could be proved, which excludes only ChineseChars.
+    Outcome (pbqp-101): `pbqp.dfs_bab_wdeg_edac_subst` did not reach
+    part_opt's figures. It removes more than `_dee` on the gap and mid
+    tracks, but less on compiler and on the ProteinDesign instances; on 2BE6
+    it uses its whole budget and removes nothing. Its EDAC/VACε dual is weaker
+    than part_opt's
+    ([persistency-measure.md §6](background/persistency-measure.md#6-improving-substitutions-in-campion-pbqp-101)).
   - DEE=2 (soft neighbourhood substitutability) removes far more than DEE=1
     on ProteinDesign, 2BE6 and cap131, so pbqp-079 should include it.
   - toulbar2's plain EDAC removed options beyond Campion's root (27% on

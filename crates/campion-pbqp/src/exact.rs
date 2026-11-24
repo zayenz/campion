@@ -118,7 +118,8 @@
 //!   `rm` are `on` or `off`, `dee` is `off`, `restricted` or `sns` for
 //!   [`Dee::RootSubstitutability`], `vac` is `off`, `root:K` for [`Vac`]
 //!   with scale K at the root only, or `depth:D:K` for scale K down to
-//!   depth D ≥ 1, `lap` is `on` or `off` for [`Config::lap`], `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
+//!   depth D ≥ 1, `lap` is `on` or `off` for [`Config::lap`], `subst` is
+//!   `on` or `off` for [`Config::subst`], `ls` is `none`, `descent:MOVES` or `tabu:MOVES` for
 //!   [`LocalSearchSeed`], and `threads` is the smallest thread
 //!   count, 1 if left out. For example,
 //!   `pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac(seed=none,threads=2)`.
@@ -921,6 +922,39 @@ pub struct Config {
     ///   [`ProofError::CliqueBound`](crate::proof::ProofError::CliqueBound).
     ///   On f64 it runs without a certificate, as the rest of the search does.
     pub lap: bool,
+    /// Whether the stable root removes the options that a strictly improving
+    /// substitution displaces (Shekhovtsov, Swoboda & Savchynskyy, arXiv
+    /// 1508.07902), under DFS or Luby restarts.
+    ///
+    /// - **The map.** Each node keeps a set K of its live options, holding
+    ///   its option in a test labelling y, and maps the rest, Y, to that
+    ///   option: the incumbent's option where it is live, otherwise the
+    ///   option of least reparametrised unary cost. The map is strictly
+    ///   improving when it lowers the cost of every assignment that it
+    ///   changes, and then no optimum uses an option of Y.
+    /// - **The proof.** A lower bound of the reduced difference problem ḡ
+    ///   (the paper's Def 6.1) proves it: the search's own soft arc
+    ///   consistency on a separate state of ḡ, then on i64 VACε on ḡ scaled
+    ///   by K = 1000. Starting from K = {y}, each round moves to K every
+    ///   option of Y that an assignment of zero reparametrised cost could
+    ///   use (the arc-consistent closure of the zero options and pairs), or
+    ///   whose cost a negative bound does not lift above zero, until none
+    ///   moves; the options left in Y are removed.
+    /// - **When.** Once, at the stable root after its EDAC, any check of
+    ///   every pair of options and any VAC, followed by one propagation to
+    ///   the fixpoint, and before the LAP clique bound. It checks the time
+    ///   and node budget before each round and removes nothing once it is
+    ///   spent.
+    /// - **What it keeps.** Every assignment of least cost within the
+    ///   current domains. The removals are not logical consequences, so a
+    ///   later bound must not treat them as such; search only needs one
+    ///   optimum to survive.
+    /// - **Refusals.** HBFS and its parallel forms refuse it with
+    ///   [`SolveError::UnsupportedSubstitution`], and proof mode with
+    ///   [`ProofError::Substitution`](crate::proof::ProofError::Substitution).
+    ///   On f64 it runs without VACε and without a certificate, and its
+    ///   comparisons round as dead-end elimination's do.
+    pub subst: bool,
     /// How the search explores the tree.
     pub strategy: Strategy,
 }
@@ -939,6 +973,7 @@ impl Config {
         dee: Dee::Off,
         vac: None,
         lap: false,
+        subst: false,
         strategy: Strategy::Dfs,
     };
 
@@ -1189,20 +1224,28 @@ impl Config {
         ..Self::DFS_BAB_WDEG_EDAC
     };
 
+    /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with improving-substitution
+    /// pruning at the root ([`subst`](Self::subst)):
+    /// `pbqp.dfs_bab_wdeg_edac_subst`. It is registered at experimental.
+    pub const DFS_BAB_WDEG_EDAC_SUBST: Self = Self {
+        subst: true,
+        ..Self::DFS_BAB_WDEG_EDAC
+    };
+
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
     /// `pbqp.dfs_bab_wdeg_edac_alt`, `pbqp.dhbfs_wdeg_edac`,
     /// `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`,
-    /// `pbqp.dfs_bab_wdeg_edac_ls` and `pbqp.dfs_bab_wdeg_edac_lap`; the
-    /// others are benchmark ids.
+    /// `pbqp.dfs_bab_wdeg_edac_ls`, `pbqp.dfs_bab_wdeg_edac_lap` and
+    /// `pbqp.dfs_bab_wdeg_edac_subst`; the others are benchmark ids.
     ///
     /// `pbqp.dfs_bab_wdeg_vac_root` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::ROOT`]; its `vac_root` part stands in for `edac`.
     /// `pbqp.dfs_bab_wdeg_vac` is `pbqp.dfs_bab_wdeg_edac` with
     /// [`Vac::DEFAULT`]; its `vac` part stands in for `edac`. The
     /// benchmark ids follow
-    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby][_ls][_lap]`, each part naming a
+    /// `pbqp.STRATEGY[_ORDER][_CONSISTENCY][_dee|_dee_sns][_rii][_luby][_ls][_lap][_subst]`, each part naming a
     /// change from [`DFS_BAB`](Self::DFS_BAB): `STRATEGY` is `dfs_bab`,
     /// `hbfs` for [`Strategy::Hbfs`], `phbfs` for
     /// [`Strategy::ParallelHbfs`] or `dhbfs` for
@@ -1213,8 +1256,9 @@ impl Config {
     /// [`Dee::Restricted`] and `_dee_sns` [`Dee::RootSubstitutability`],
     /// `_rii` turns on RII during
     /// search, `_luby` restarts on the Luby schedule with a unit of 100
-    /// failures, `_ls` improves the seed by 10,000 moves of descent, and
-    /// `_lap` keeps the LAP clique bound.
+    /// failures, `_ls` improves the seed by 10,000 moves of descent,
+    /// `_lap` keeps the LAP clique bound, and `_subst` runs
+    /// improving-substitution pruning at the root.
     /// Binary branching and the `pbqp.rn_llvm` seed are the same in all.
     pub fn id(self) -> Option<&'static str> {
         Self::NAMED
@@ -1235,7 +1279,7 @@ impl Config {
     /// The registry of named configurations and their ids (D6), in the order
     /// that [`Portfolio`]'s text form prefers them. New entries go at the end,
     /// so that printed portfolios keep their text.
-    pub(crate) const NAMED: [(Self, &'static str); 28] = [
+    pub(crate) const NAMED: [(Self, &'static str); 29] = [
         (Self::DFS_BAB, "pbqp.dfs_bab"),
         (Self::DFS_BAB_RII, "pbqp.dfs_bab_rii"),
         (Self::DFS_BAB_WDEG, "pbqp.dfs_bab_wdeg"),
@@ -1264,6 +1308,7 @@ impl Config {
         (Self::DFS_BAB_WDEG_VAC, "pbqp.dfs_bab_wdeg_vac"),
         (Self::DFS_BAB_WDEG_EDAC_LS, "pbqp.dfs_bab_wdeg_edac_ls"),
         (Self::DFS_BAB_WDEG_EDAC_LAP, "pbqp.dfs_bab_wdeg_edac_lap"),
+        (Self::DFS_BAB_WDEG_EDAC_SUBST, "pbqp.dfs_bab_wdeg_edac_subst"),
     ];
 }
 
@@ -1372,6 +1417,9 @@ pub enum SolveError {
     /// The configuration asks for the LAP clique bound ([`Config::lap`])
     /// under this strategy, which does not run it.
     UnsupportedCliqueBound(Strategy),
+    /// The configuration asks for improving-substitution pruning
+    /// ([`Config::subst`]) under this strategy, which does not run it.
+    UnsupportedSubstitution(Strategy),
 }
 
 impl Display for SolveError {
@@ -1396,6 +1444,12 @@ impl Display for SolveError {
             }
             Self::UnsupportedCliqueBound(strategy) => {
                 write!(formatter, "the strategy {strategy:?} does not run the LAP clique bound")
+            }
+            Self::UnsupportedSubstitution(strategy) => {
+                write!(
+                    formatter,
+                    "the strategy {strategy:?} does not run improving substitutions"
+                )
             }
         }
     }
@@ -1592,6 +1646,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
         root_checks_every_pair: config.dee == Dee::RootSubstitutability,
         vac: config.vac,
         lap: config.lap,
+        subst: config.subst,
         stop,
         worker,
     };
@@ -1724,14 +1779,17 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
 /// Returns the instance that the search of `config` runs on in place of
 /// `instance`, scaled for [`Vac`], or `None` if it runs on `instance`.
 /// Refuses VAC under a strategy that does not run it, on f64 and when
-/// the scaled costs leave the range, and the LAP clique bound under a
-/// strategy that does not run it.
+/// the scaled costs leave the range, and the LAP clique bound and
+/// improving substitutions under a strategy that does not run them.
 pub(crate) fn scaled_instance<C: ExactCost>(
     instance: &Instance<C>,
     config: Config,
 ) -> Result<Option<Instance<C>>, SolveError> {
     if config.lap && config.strategy.is_frontier() {
         return Err(SolveError::UnsupportedCliqueBound(config.strategy));
+    }
+    if config.subst && config.strategy.is_frontier() {
+        return Err(SolveError::UnsupportedSubstitution(config.strategy));
     }
     let Some(vac) = config.vac else {
         return Ok(None);

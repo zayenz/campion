@@ -742,6 +742,99 @@ as on all eight instances of `pbqp-gap-lap.toml`, the slot is empty and the
 search is node for node that of `pbqp.dfs_bab_wdeg_edac`. Section 11 of
 `.zdev/pbqp/background/toulbar2-gap.md` has the full results.
 
+## Improving substitutions
+
+`exact::Config::DFS_BAB_WDEG_EDAC_SUBST`, with the id
+`pbqp.dfs_bab_wdeg_edac_subst` in run records, is `pbqp.dfs_bab_wdeg_edac`
+with improving-substitution pruning at the root (`Config::subst`, `subst=on`
+in portfolio text; Shekhovtsov, Swoboda & Savchynskyy, arXiv 1508.07902). The
+command line runs it with `--algorithm dfs-bab-wdeg-edac-subst`; the bindings
+do not offer it. Dead-end elimination removes an option that one witness
+option of the same node dominates. This pass removes options that no single
+witness dominates: it proves one map of all nodes at once.
+
+**The map.** The pass works on the residual problem R of the stable root: the
+nodes that no reduction eliminated, their live options and their
+reparametrised costs. A test labelling y takes, per node, the incumbent's
+option where it is live, otherwise the option of least reparametrised unary
+cost, the lowest on a tie. Each node splits its live options into a kept set
+K ∋ y and a substituted set Y, and the map p sends every option of Y to y
+(the paper's class P^{2,y}). p is strictly improving when it lowers the cost
+of every assignment it changes; then no optimum of R uses an option of Y, and
+the pass removes Y.
+
+**The difference problem.** g has R's nodes, options and edges, with g(x) =
+R(x) − R(p(x)). The reduced problem ḡ of the paper's Def 6.1 is zero on
+K × K, takes the least of g over the kept side on K × Y and Y × K, and the
+least of that sum and g on Y × Y; every entry is at most g's, so a bound on ḡ
+bounds g. ḡ becomes an instance of its own, and a separate search state runs
+the search's soft arc consistency on it, then on i64 VACε scaled by 1000.
+Starting from K = {y}, each round moves to K every option of Y that an
+assignment of zero reparametrised cost could use, the arc-consistent closure
+of the zero options and pairs (the paper's active options, Def 5.1). If Y has
+no active option and the bound B is negative, it moves the options whose
+reparametrised cost is at most −B instead. When no option moves, every
+assignment that p changes costs more on ḡ than 0, so p is strictly improving.
+VAC alone would not do: it ensures the closure is non-empty, not that every
+option of zero cost lies in it. VACε does not give the relative-interior dual
+that the paper's maximality result needs, so the pass may keep options that
+the paper's method removes.
+
+**Infinite costs and rounding.** A finite pair whose image under p is ∞ would
+send a feasible assignment to an infeasible one, so before each round the
+pass moves both its substituted options to K. On i64 every difference of two
+non-negative costs is exact, a saturating sum Δ + Δ is capped by g, and the
+bound test forms no other sum. On f64 the pass runs with EDAC only and
+without a certificate, and its comparisons round as dead-end elimination's
+do.
+
+**When, and what it keeps.** It runs once, at the stable root after EDAC, any
+check of every pair of options and any VAC, then propagates to the fixpoint,
+before the LAP clique bound. It checks the time and node budget before each
+round and removes nothing once the budget is spent. It keeps every assignment
+of least cost within the current domains. Its removals are not logical consequences, as dead-end
+elimination's are not.
+
+**The certificate.** On i64 the pass builds a crate-internal certificate: the
+root certificate before the pass, the nodes of R, y, Y and the difference
+state's own certificate. Its check reads only the instance. It rebuilds R from
+the base certificate's reparametrisation, accepting an eliminated region only
+when it is a tree attached to R at one node or not attached at all, checks
+the closure of Y, rebuilds ḡ and confirms independently, in i128, that it is
+at most g, then checks the dual: with it, every substituted option either
+costs more than 0, or the bound is non-negative and the option lies outside
+the closure. Tests check it; it is not part of the public results.
+
+**Refusals.** HBFS and its parallel forms refuse the pass with
+`SolveError::UnsupportedSubstitution`, and proof mode with
+`ProofError::Substitution`, before writing anything. No `red` proof was
+written. One would need extension variables for the images of the
+simultaneous map, since a VeriPB witness maps a literal only to a literal or
+a constant; best-response constants for the regions RI folded into a node,
+which here depend on the image of a neighbour's option; and the difference
+dual as a `pol` over the difference problem's marginals.
+
+**Measured.** On 24 November 2026 (measured under load), against
+`pbqp.dfs_bab_wdeg_edac_dee` on the same manifests at 60 s, the pass removes
+288, 126 and 3,518 options beyond the EDAC root on the gap, mid and compiler
+tracks, where dead-end elimination removes 206, 43 and 8,235. On the
+instances both prove, the search takes 173,031 nodes against 165,730 on the
+gap track, 166,269 against 183,263 on the mid track and 25 against 25 on the
+compiler track. The pass takes at most 164 ms (CELAR6-SUB1) on the gap
+track, 5 ms on the mid track and 528 ms (sqlite3GenerateConstraintChecks) on
+the compiler track. Its duals are weaker than converged TRW-S: on three
+ProteinDesign instances it removes 0, 51 and 22 options, where Shekhovtsov's
+part_opt removes 315, 372 and 9 beyond the root. On ProteinFolding 2BE6 it
+spends the whole budget in 218 rounds and removes nothing. Section 6 of
+`.zdev/pbqp/background/persistency-measure.md` has the full results.
+
+```sh
+just bench benchmarks/pbqp-gap-subst.toml > target/pbqp-gap-subst.jsonl
+just bench benchmarks/pbqp-mid-subst.toml > target/pbqp-mid-subst.jsonl
+just bench benchmarks/pbqp-compiler-subst.toml > target/pbqp-compiler-subst.jsonl
+just crosscheck-toulbar2 benchmarks/pbqp-gap-subst.toml benchmarks/pbqp-mid-subst.toml benchmarks/pbqp-compiler-subst.toml
+```
+
 ## Local-search seed and primal workers
 
 `exact::Config::DFS_BAB_WDEG_EDAC_LS`, with the id

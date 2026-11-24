@@ -92,6 +92,10 @@ pub(crate) struct Setup {
     /// stable, enforce it on an instance scaled by its K
     /// ([`Vac`](crate::exact::Vac)). The certificate records K.
     pub(crate) vac: Option<Vac>,
+    /// Whether the stable root, after VAC, runs improving-substitution
+    /// pruning once and propagates to its fixpoint again
+    /// ([`Config::subst`](crate::exact::Config::subst)).
+    pub(crate) subst: bool,
     /// Whether the stable root selects the LAP clique slot and every stable
     /// search node evaluates it ([`Config::lap`](crate::exact::Config::lap)).
     pub(crate) lap: bool,
@@ -537,8 +541,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Propagates the root to its fixpoint, pruning with `upper_bound`, at
     /// least the incumbent's bound, with the alternating DAC passes, then
-    /// the check of every pair of options, then VAC and then the selection
-    /// and evaluation of the clique slot if the setup asks for them, and
+    /// the check of every pair of options, then VAC, then improving
+    /// substitutions and then the selection and evaluation of the clique
+    /// slot if the setup asks for them, and
     /// checkpoints it. Returns the root, or `None`
     /// if a limit or the observer stopped the search first.
     ///
@@ -567,6 +572,20 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         }
         if outcome == Outcome::Stable && self.setup.vac.is_some() {
             outcome = C::enforce_vac(&mut self.state, upper_bound, Stop::AtFixpoint);
+        }
+        if outcome == Outcome::Stable && self.setup.subst {
+            let incumbent = self.view.best();
+            let (control, observer) = (&self.control, &self.observer);
+            self.state
+                .substitute(
+                    incumbent.as_deref().map(|solution| solution.assignment.as_slice()),
+                    || control.must_stop() || observer.is_stop_requested(),
+                )
+                .expect("the root is stable");
+            outcome = self
+                .state
+                .propagate(upper_bound, Stop::AtFixpoint)
+                .expect("the root's cutoff is `upper_bound`");
         }
         if outcome == Outcome::Stable && self.setup.lap {
             self.state.select_clique_slot().expect("the root is stable");

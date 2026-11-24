@@ -782,6 +782,7 @@ impl<'a, W: Write> State<'a, W> {
             Explanation::Decision { .. } => self.decision_death(node, option),
             Explanation::InfiniteUnary => unreachable!("only the model makes a unary cost ∞, and forbids the option"),
             Explanation::CliqueBound { .. } => unreachable!("proof mode refuses the clique slot"),
+            Explanation::Substitution { .. } => unreachable!("proof mode refuses substitution pruning"),
             Explanation::Dominance { witness, top } => {
                 Death::Clause(self.log_dominance(node, option, *witness, i128::from(constant), *top)?)
             }

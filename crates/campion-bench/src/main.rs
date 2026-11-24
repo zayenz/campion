@@ -158,6 +158,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "pbqp.dfs_bab_wdeg_vac" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_VAC, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_edac_ls" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_LS, &manifest, &cache, out),
         "pbqp.dfs_bab_wdeg_edac_lap" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_LAP, &manifest, &cache, out),
+        "pbqp.dfs_bab_wdeg_edac_subst" => run_fixed(Exact::<i64>::DFS_BAB_WDEG_EDAC_SUBST, &manifest, &cache, out),
         "pbqp.phbfs_wdeg_edac" => run_entries(phbfs_adapter, &manifest, &cache, out),
         "pbqp.dhbfs_wdeg_edac" => run_entries(dhbfs_adapter, &manifest, &cache, out),
         "pbqp.portfolio" => run_entries(portfolio_adapter, &manifest, &cache, out),

@@ -103,6 +103,12 @@
 //! rebuilt from the current residuals at each evaluation, so undo and replay
 //! leave them alone; a fork copies them.
 //!
+//! **Improving substitutions.** [`substitute`](SearchState::substitute) at
+//! the stable root removes every option that a strictly improving
+//! substitution to a test labelling displaces ([`substitution`]). It works
+//! on a separate state of its own difference problem and leaves this
+//! state's Δ alone.
+//!
 //! [`undo_to`]: SearchState::undo_to
 
 pub(crate) mod clique_slot;
@@ -118,6 +124,7 @@ pub(crate) mod ordering;
 pub(crate) mod phbfs;
 mod pool;
 mod replay;
+pub(crate) mod substitution;
 
 use std::sync::Arc;
 
@@ -125,7 +132,9 @@ use clique_slot::{CliqueSlot, SlotValue};
 pub(crate) use control::Control;
 pub use decision::Decision;
 pub(crate) use incumbent::{AtomicCost, Incumbent, Solution};
+use substitution::Substitution;
 
+use crate::exact::ExactCost;
 use crate::model::{Instance, NodeId};
 use crate::propagation::{
     Classes, DEFAULT_EPSILON, DacOrder, Engine, Propagated, PruningTop, Stop, virtual_arc_consistency,
@@ -891,6 +900,31 @@ fn assigned_options(decisions: &[Decision], node_count: usize) -> Option<Vec<Opt
         }
     }
     Some(assigned)
+}
+
+impl<'a, C: ExactCost, Obs: Observer<C>> SearchState<'a, C, Obs> {
+    /// Removes from the stable state every option that a strictly improving
+    /// substitution to the test labelling displaces, preferring the options
+    /// of `incumbent`, an assignment of every node, as [`substitution`]
+    /// describes, and returns what it did. The next
+    /// [`propagate`](Self::propagate) takes up the removals. DFS does this
+    /// once, at the root. The pass asks `must_stop` before each of its
+    /// rounds and removes nothing once it says yes.
+    ///
+    /// Refuses unless the state is stable.
+    pub(crate) fn substitute(
+        &mut self,
+        incumbent: Option<&[usize]>,
+        must_stop: impl Fn() -> bool,
+    ) -> Result<Substitution, StateError<C>> {
+        self.check_stable()?;
+        Ok(substitution::substitute(
+            &mut self.graph,
+            self.settings.classes,
+            incumbent,
+            must_stop,
+        ))
+    }
 }
 
 #[cfg(test)]

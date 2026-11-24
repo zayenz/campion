@@ -1652,6 +1652,7 @@ impl<'g, C: Cost> EdgeTables<'g, C> {
             Reason::Assumption { id } => Explanation::Assumption { id },
             Reason::Dominance { witness, top } => Explanation::Dominance { witness, top },
             Reason::CliqueBound { top } => Explanation::CliqueBound { top },
+            Reason::Substitution { target } => Explanation::Substitution { target },
         }
     }
 

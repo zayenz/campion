@@ -101,6 +101,13 @@ maturity = "experimental"
 source = "A lower bound summed over node-disjoint interference cliques, each a minimum-cost assignment of its nodes to capacity-one registers or an unbounded spill, recognised from the instance's ∞ entries and kept as a redundant global slot beside the Δ state of pbqp.dfs_bab_wdeg_edac; it dominates the clique cut of de Givry and Katsirelos, Clique cuts in weighted constraint satisfaction, 2017; each assignment solved by campion-graph's rectangular solver after Jonker and Volgenant, A shortest augmenting path algorithm for dense and sparse linear assignment problems, 1987, re-solved from its last result as the dynamic Hungarian algorithm does: Mills-Tettey, Stentz and Dias, The dynamic Hungarian algorithm for the assignment problem with changing costs, 2007, with forced-pair costs for removals, written for Campion"
 
 [[algorithm]]
+id = "pbqp.dfs_bab_wdeg_edac_subst"
+family = "pbqp"
+module = "campion_pbqp::exact"
+maturity = "experimental"
+source = "Improving-substitution pruning: Shekhovtsov, Swoboda and Savchynskyy, Maximum persistency via iterative relaxed inference with graphical models, arXiv 1508.07902; the subset-to-one maps to a test labelling of their Def 2.4, verified on the reduced difference problem of their Def 6.1 by the soft arc consistency of pbqp.dfs_bab_wdeg_edac and VACε on costs scaled by 1000, iterated as their Algorithm 4 without its speed-ups, once at the root of pbqp.dfs_bab_wdeg_edac, written for Campion"
+
+[[algorithm]]
 id = "pbqp.ls_descent"
 family = "pbqp"
 module = "campion_pbqp::local_search"

@@ -42,6 +42,19 @@ use crate::bitset::Bitset;
 use crate::model::{Instance, NodeId};
 use crate::search::clique_slot::CliqueDuals;
 
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the substitution certificate stays crate-internal, and tests check it"
+    )
+)]
+mod substitution;
+
+#[cfg(test)]
+pub(crate) use substitution::SubstitutionRejection;
+pub(crate) use substitution::{SubstitutionCertificate, zero_closure};
+
 /// A claimed lower bound and the reparametrisation that proves it over the
 /// live options (D9).
 ///
@@ -288,21 +301,24 @@ impl Certificate {
         Ok(deltas)
     }
 
-    /// Checks that cᵢ(a) + Σ Δ(a) − uᵢ is at least the option's clique floor,
-    /// or 0 outside the cliques, for every live option a of every node i,
-    /// summing Δ over the node's pairs.
-    fn check_unary(
+    /// Returns the reparametrised unary cost cᵢ(a) + Σ Δ(a) − uᵢ of every
+    /// option a, live or not, of every node i, summing Δ over the node's
+    /// pairs, with `None` for ∞. The certificate must have the instance's
+    /// shape.
+    fn reparametrised_unary(
         &self,
         instance: &Instance<i64>,
         deltas: &BTreeMap<Pair, &[Vec<i64>; 2]>,
-        floors: &[Option<Vec<i128>>],
-    ) -> Result<(), Rejection> {
-        // `None` stands for ∞.
+    ) -> Vec<Vec<Option<i128>>> {
         let mut unary: Vec<Vec<Option<i128>>> = (0..instance.node_count())
             .map(|index| {
                 let node = NodeId::new(index);
                 let costs = instance.vector(instance.node(node).costs());
-                costs.iter().map(|&cost| finite(cost, self.scale)).collect()
+                let projected = i128::from(self.projected[index]);
+                costs
+                    .iter()
+                    .map(|&cost| finite(cost, self.scale).map(|cost| cost - projected))
+                    .collect()
             })
             .collect();
         for (&(first, second), [at_first, at_second]) in deltas {
@@ -312,14 +328,24 @@ impl Certificate {
                 }
             }
         }
+        unary
+    }
+
+    /// Checks that cᵢ(a) + Σ Δ(a) − uᵢ is at least the option's clique floor,
+    /// or 0 outside the cliques, for every live option a of every node i.
+    fn check_unary(
+        &self,
+        instance: &Instance<i64>,
+        deltas: &BTreeMap<Pair, &[Vec<i64>; 2]>,
+        floors: &[Option<Vec<i128>>],
+    ) -> Result<(), Rejection> {
+        let unary = self.reparametrised_unary(instance, deltas);
         for (index, costs) in unary.iter().enumerate() {
-            let projected = i128::from(self.projected[index]);
             let node = NodeId::new(index);
             for option in self.domains[index].iter() {
-                let Some(cost) = costs[option] else {
+                let Some(residual) = costs[option] else {
                     continue;
                 };
-                let residual = cost - projected;
                 match &floors[index] {
                     None if residual < 0 => return Err(Rejection::NegativeUnary { node, option }),
                     Some(floor) if residual < floor[option] => return Err(Rejection::CliqueDual { node, option }),

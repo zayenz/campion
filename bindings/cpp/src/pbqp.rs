@@ -60,6 +60,9 @@ impl From<exact::SolveError> for ffi::SolveError {
             exact::SolveError::UnsupportedCliqueBound(_) => {
                 unreachable!("the C++ bridge offers no configuration with the clique bound")
             }
+            exact::SolveError::UnsupportedSubstitution(_) => {
+                unreachable!("the C++ bridge offers no configuration with improving substitutions")
+            }
         }
     }
 }
@@ -78,6 +81,9 @@ impl From<ProofError> for ffi::SolveError {
             }
             ProofError::CliqueBound => {
                 unreachable!("the C++ bridge offers no configuration with the clique bound")
+            }
+            ProofError::Substitution => {
+                unreachable!("the C++ bridge offers no configuration with improving substitutions")
             }
             ProofError::Solve(error) => error.into(),
             ProofError::Io(_) => Self::Io,

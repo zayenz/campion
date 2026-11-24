@@ -58,7 +58,8 @@ pub(crate) struct SolveArgs {
     /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule,
     /// `dfs-bab-wdeg-edac-ls` improves its RN seed by local search first,
     /// `dfs-bab-wdeg-edac-lap` adds the LAP clique bound, which writes no
-    /// proof, and
+    /// proof, `dfs-bab-wdeg-edac-subst` prunes options by improving
+    /// substitutions at the root, which writes no proof either, and
     /// brute force
     /// prove optimality, and the RN heuristics find a solution fast without
     /// proving it optimal, as does `fusion`, which improves on them by fusing
@@ -123,6 +124,7 @@ enum PbqpAlgorithm {
     DfsBabWdegVac,
     DfsBabWdegEdacLs,
     DfsBabWdegEdacLap,
+    DfsBabWdegEdacSubst,
     Fusion,
 }
 
@@ -152,6 +154,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             PbqpAlgorithm::DfsBabWdegVac => Exact::<i64>::DFS_BAB_WDEG_VAC,
             PbqpAlgorithm::DfsBabWdegEdacLs => Exact::<i64>::DFS_BAB_WDEG_EDAC_LS,
             PbqpAlgorithm::DfsBabWdegEdacLap => Exact::<i64>::DFS_BAB_WDEG_EDAC_LAP,
+            PbqpAlgorithm::DfsBabWdegEdacSubst => Exact::<i64>::DFS_BAB_WDEG_EDAC_SUBST,
             _ => Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
@@ -194,6 +197,9 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
         }
         PbqpAlgorithm::DfsBabWdegEdacLap => {
             solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LAP, instance, limits, json)
+        }
+        PbqpAlgorithm::DfsBabWdegEdacSubst => {
+            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_SUBST, instance, limits, json)
         }
         PbqpAlgorithm::Fusion => {
             let fusion = Fusion::<i64>::new(args.seed.unwrap_or_default());

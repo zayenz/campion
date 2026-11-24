@@ -367,6 +367,97 @@ own directory.
 8. Compare the masks as section 2 defines: per node, the options live in
    Campion's mask and absent from the tool's mask.
 
+## 6. Improving substitutions in Campion (pbqp-101)
+
+**Provenance.** Measured on 24 November 2026, 04:50–05:29 local time
+(UTC+1), on the same M1 Max (macOS 27.0.1, rustc 1.98.1, default release
+profile). The code was the local snapshot commit `6c877a4` (branch
+`pbqp-101-measure`) of `2277be7` plus pbqp-101's changes, run from a
+detached worktree, so every record says `dirty: false`. Each run was one
+`just bench` over a whole manifest at 60 s, one at a time:
+`pbqp-{gap,mid,compiler}-dee.toml` and `pbqp-{gap,mid,compiler}-subst.toml`.
+Then `just crosscheck-toulbar2` ran on each `_subst` manifest, and the CLI
+solved section 2's 2TRX, 1PGB, 1HZ5 and 2BE6 `.cfn` files (downloads
+re-fetched, sha256 as in section 2) under both ids. Labels removed and the
+pass's time come from a second pass of the same runs on `997810f` (branch
+`pbqp-101-instrumented`), the snapshot plus a scratch commit that prints the
+root's live options before and after the pass. Its statuses, costs and
+proved trees equal the clean runs'. Every one-minute load reading was
+between 12.9 and 153.6, so every time below is **measured under load**.
+Live counts, nodes of completed proofs and optima do not depend on load.
+
+**Labels.** "EDAC root" is what the root leaves before the pass, as
+`pbqp.dfs_bab_wdeg_edac` does. Removed counts are beyond that root.
+
+| Track | n | Options | EDAC root live | _dee removes | pass removes | Pass ms, total / max |
+|---|---:|---:|---:|---:|---:|---:|
+| gap | 8 | 5,784 | 5,004 | 206 | 288 | 379 / 164 (CELAR6-SUB1) |
+| mid | 16 | 2,836 | 2,699 | 43 | 126 | 33 / 5 |
+| compiler | 30 | 198,311 | 192,631 | 8,235 | 3,518 | 704 / 528 (sqlite3GenerateConstraintChecks) |
+
+Per instance, the pass removes more than restricted DEE on cap131 (281
+against 197) and on most regalloc, uniform and isel instances (isel-64-2: 59
+against 13). It removes the same on warehouse, regalloc-30-2 and uniform-40-1
+and less on grid-9x9-1 (0 against 3). On the five compiler instances that
+search, restricted DEE removes 2.3 times as much. Where the pass runs, it
+ends within 2–8 rounds, except for 24–29 rounds on the three CELAR
+instances, where it removes nothing.
+
+**Search.** Nodes and seconds on the instances both ids prove:
+
+| Track | Proved _dee / _subst | Nodes _dee / _subst | s _dee / _subst |
+|---|---|---:|---:|
+| gap | 8 / 8 | 165,730 / 173,031 | 18.01 / 23.13 |
+| mid | 15 / 15 (+1 infeasible each) | 183,263 / 166,269 | 7.58 / 6.52 |
+| compiler | 25 / 26 | 25 / 25 | 4.07 / 4.21 |
+
+The 26th compiler proof, ecjpake_zkp_write, came at 59.1 s of the 60 s
+limit with 10.2 M nodes. *Inference:* that is load and the limit, not the
+pass, whose removal there is 33 options in 1.7 ms. The cross-check agreed
+with toulbar2 on every instance both solve: 8/8 gap, 16/16 mid and 25/30
+compiler. The other 5 compiler instances are the unproven ones the manifest
+warns of, with no disagreement.
+
+**The section 2 instances.** Removed beyond the EDAC root, against section
+3's part_opt *beyond* counts:
+
+| Instance | EDAC root live | _dee removes | pass removes | part_opt beyond | Pass ms (rounds) | _dee nodes / s | _subst nodes / s |
+|---|---:|---:|---:|---:|---:|---|---|
+| 2TRX.11p.8aa | 326 | 57 | 0 | 315 | 9 (2) | 40 / 0.012 | 69 / 0.022 |
+| 1PGB.11p.9aa | 383 | 93 | 51 | 372 | 105 (34) | 35 / 0.014 | 65 / 0.122 |
+| 1HZ5.12p.9aa | 291 | 66 | 22 | 9 | 58 (28) | 69 / 0.021 | 208 / 0.088 |
+| ProteinFolding 2BE6 | 3,836 | 313 | 0 | 574 | 59,818 (218) | 1,046 / 12.98 | stopped at 60.19 s at the root |
+
+The EDAC root counts equal section 3's Campion live counts. On 2BE6 the
+pass spends the whole budget in 218 rounds. A first measurement from
+`40882e3` (branch `pbqp-101-measure-first`), before the pass checked the
+budget between rounds, overran the 60 s limit to 111 s and then removed 639
+options. That overrun was fixed before these runs.
+
+**Findings.**
+
+1. With VACε duals, the pass is not the part_opt result that section 4's go
+   relied on. On ProteinDesign it removes less than restricted DEE, and far
+   less than part_opt on 2TRX and 1PGB. *Inference:* section 4 anticipated
+   this, since part_opt runs converged TRW-S; the rule needs a stronger dual
+   to approach it.
+2. On the gap and mid tracks it removes more than restricted DEE, at a root
+   cost of milliseconds to 0.16 s. The search trees change by a few percent
+   either way.
+3. On large instances its cost is the rounds: each round rebuilds ḡ and its
+   duals from scratch. The 218 rounds on 2BE6 are what warm-started duals
+   would address.
+
+**Retained files.** Everything is in `target/pbqp-101/` of the task checkout
+`/Users/zayenz/projects/campion-pbqp-108`, which is not tracked:
+`snapshot.patch` (`2277be7` → `6c877a4`), `instrument.py` and
+`instrument.patch` (`6c877a4` → `997810f`), `stop-check.patch` (`40882e3` →
+`6c877a4`), the drivers `chain.sh`, `chain-instr.sh` and `run.sh`, the run
+records `runs/clean/*.{jsonl,json,err}` and `runs/instr/*.{jsonl,json,err}`,
+`crosscheck-pbqp-*-subst.log`, `load.log`, `check.log`, `cfn/sha256.txt`,
+`analyse.py` and `analysis.md`, which it writes. The first measurement is in
+`first-run/`.
+
 ## Appendix: instrumentation and scripts
 
 These are documentation only. None of them is in the tree.

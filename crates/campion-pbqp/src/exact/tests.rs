@@ -34,6 +34,7 @@ const fn unseeded(branching: Branching, order: Order) -> Config {
         dee: Dee::Off,
         vac: None,
         lap: false,
+        subst: false,
         strategy: super::Strategy::Dfs,
     }
 }
@@ -86,8 +87,8 @@ const fn with_luby(config: Config) -> Config {
 /// unit of one failure, so that small instances restart, the alternating
 /// DAC root under DFS and HBFS, and dead-end elimination under AC*, FDAC and
 /// EDAC, with DFS and HBFS, with RII, and with the root's check of every
-/// pair.
-const CONFIGS: [Config; 39] = [
+/// pair, and improving substitutions at the root.
+const CONFIGS: [Config; 40] = [
     unseeded(Branching::Binary, Order::Rule(Selection::Llvm)),
     unseeded(Branching::Binary, Order::Rule(Selection::Ratio)),
     unseeded(Branching::Binary, Order::Rule(Selection::MaxDegree)),
@@ -127,6 +128,7 @@ const CONFIGS: [Config; 39] = [
     with_dee(Config::HBFS_WDEG_EDAC),
     with_dee(Config::DFS_BAB_WDEG_EDAC_RII),
     Config::DFS_BAB_WDEG_EDAC_LS,
+    Config::DFS_BAB_WDEG_EDAC_SUBST,
 ];
 
 /// The configurations with dead-end elimination.
@@ -1108,6 +1110,10 @@ fn each_named_configuration_has_its_id() {
     assert_eq!(Config::DFS_BAB_WDEG_VAC_ROOT.id(), Some("pbqp.dfs_bab_wdeg_vac_root"));
     assert_eq!(Config::DFS_BAB_WDEG_VAC.id(), Some("pbqp.dfs_bab_wdeg_vac"));
     assert_eq!(Config::DFS_BAB_WDEG_EDAC_LAP.id(), Some("pbqp.dfs_bab_wdeg_edac_lap"));
+    assert_eq!(
+        Config::DFS_BAB_WDEG_EDAC_SUBST.id(),
+        Some("pbqp.dfs_bab_wdeg_edac_subst")
+    );
     assert_eq!(CONFIGS[34].id(), None);
     for (config, id) in Config::NAMED {
         assert_eq!(Config::from_id(id), Some(config));
@@ -1207,6 +1213,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         root_checks_every_pair: false,
         vac: None,
         lap: false,
+        subst: false,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     };
@@ -1337,4 +1344,5 @@ mod deterministic_hbfs;
 mod discrepancies;
 mod parallel_hbfs;
 mod portfolios;
+mod substitution;
 mod vac;

@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-101"
 key = "substitution-pruning"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 slice = "search"
@@ -26,12 +26,20 @@ The brief's Adjacent algorithms section (Partial optimality) records that DEE is
 
 ## Done when
 
-- [ ] The configuration can enable substitution pruning, `pbqp.dfs_bab_wdeg_edac_subst` uses it, and the documentation states the map class, the difference problem, the iteration and its certificate.
-- [ ] A property test on brute-forceable instances shows the certificate checks and the optimum is unchanged after the removals, and a focused example removes an option that DEE keeps.
-- [ ] Exactly one of: (a) proof mode logs the removals with `red` steps, and VeriPB accepts the proofs on brute-forceable fixtures and on the proof manifest's finishing instances; or (b) proof mode refuses the configuration with a typed error, a test shows the refusal, and the task result records the derivation that failed.
-- [ ] The exact-search oracle checks cover it, and manifests run it on the gap, mid-sized and compiler manifests with proven optima agreeing with toulbar2 and the task result comparing labels removed, nodes and time with `pbqp.dfs_bab_wdeg_edac_dee`.
+- [x] The configuration can enable substitution pruning, `pbqp.dfs_bab_wdeg_edac_subst` uses it, and the documentation states the map class, the difference problem, the iteration and its certificate.
+- [x] A property test on brute-forceable instances shows the certificate checks and the optimum is unchanged after the removals, and a focused example removes an option that DEE keeps.
+- [x] Exactly one of: (a) proof mode logs the removals with `red` steps, and VeriPB accepts the proofs on brute-forceable fixtures and on the proof manifest's finishing instances; or (b) proof mode refuses the configuration with a typed error, a test shows the refusal, and the task result records the derivation that failed.
+- [x] The exact-search oracle checks cover it, and manifests run it on the gap, mid-sized and compiler manifests with proven optima agreeing with toulbar2 and the task result comparing labels removed, nodes and time with `pbqp.dfs_bab_wdeg_edac_dee`.
 
 ## Validation
 
 - Run `just check` and `just veripb`.
 - Run `just bench`, `just crosscheck-toulbar2` and the proof-check recipe on the new manifests from a clean checkout, on the M1 Max with one run at a time.
+
+## Result
+
+Added pbqp.dfs_bab_wdeg_edac_subst (experimental): a root pass of improving substitutions (arXiv 1508.07902) after EDAC, every-pair check and VAC. Each round bounds the difference problem with EDAC and VACε at K = 1000 on i64, moves active options and, without any, options with c̃ ≤ −B to the test labelling, and removes what remains. A crate-internal certificate is checked from the instance alone in i128; proof mode and HBFS refuse with typed errors (outcome b). Measured at 6c877a4 under load: beyond the EDAC root it removes more than _dee on gap (288 vs 206) and mid (126 vs 43) but less on compiler (3,518 vs 8,235) and on the pbqp-097 ProteinDesign instances, and nothing on 2BE6 within 60 s; weaker than part_opt, recorded in persistency-measure.md §6 and the brief's go entry.
+
+Validation:
+
+- Independent verifier PASS (codex gpt-6.1-sol): substitution tests debug and release, certificate tests, clippy -D warnings, campion-bench tests, registry and exact-search tests, fmt, git diff --check, zdev check; 10,000-case property runs and 3,000 large-i64 instances against brute force. just check and just veripb passed at the implementation; toulbar2 cross-checks agree on gap, mid and compiler.

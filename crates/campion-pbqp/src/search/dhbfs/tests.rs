@@ -35,6 +35,7 @@ fn setup() -> Setup {
         root_checks_every_pair: false,
         vac: None,
         lap: false,
+        subst: false,
         stop: Stop::AtFixpoint,
         worker: WorkerId(0),
     }

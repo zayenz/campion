@@ -48,6 +48,11 @@ pub(crate) enum Reason<C> {
     /// pruning top in force: a forced-pair prune of the slot
     /// ([`clique_slot`](crate::search::clique_slot)).
     CliqueBound { top: C },
+    /// A strictly improving substitution maps the option to `target`, its
+    /// node's option in the test labelling, so no assignment of least cost
+    /// within the current domains uses it: improving-substitution pruning
+    /// at the root ([`substitution`](crate::search::substitution)).
+    Substitution { target: usize },
 }
 
 /// Names one decision or assumption that search applied, so that the removals
@@ -111,6 +116,11 @@ impl InferenceId {
 ///   cost only given the current domains.
 /// - [`CliqueBound`](Self::CliqueBound) rests on every earlier removal too,
 ///   for the same reason.
+/// - [`Substitution`](Self::Substitution) rests on every earlier removal too,
+///   because the substitution improves only within the current domains, and
+///   on its target staying live. It keeps every assignment of least cost
+///   within those domains, but it is not a logical consequence either: a
+///   later decision that removes the target does not restore the option.
 /// - [`Dominance`](Self::Dominance) rests on every earlier removal too, for
 ///   the same reason, and on its witness staying live. It is not a logical
 ///   consequence: it keeps an assignment of least cost below `top`, not
@@ -142,6 +152,11 @@ pub(crate) enum Explanation<'e, C> {
     CliqueBound {
         top: C,
     },
+    /// `target` is the option of the same node that the substitution maps
+    /// the removed one to.
+    Substitution {
+        target: usize,
+    },
 }
 
 #[cfg(test)]
@@ -159,7 +174,10 @@ impl<C: Cost> Explanation<'_, C> {
                 cutoff: C::INFINITY,
                 is_assumed: true,
             },
-            Explanation::Decision { .. } | Explanation::InfiniteUnary | Explanation::InfiniteSupport(_) => Scope {
+            Explanation::Decision { .. }
+            | Explanation::InfiniteUnary
+            | Explanation::InfiniteSupport(_)
+            | Explanation::Substitution { .. } => Scope {
                 cutoff: C::INFINITY,
                 is_assumed: false,
             },
@@ -180,6 +198,7 @@ impl<C: Clone + 'static> Explanation<'_, C> {
             Explanation::Bound { top } => Explanation::Bound { top },
             Explanation::Dominance { witness, top } => Explanation::Dominance { witness, top },
             Explanation::CliqueBound { top } => Explanation::CliqueBound { top },
+            Explanation::Substitution { target } => Explanation::Substitution { target },
         }
     }
 }
