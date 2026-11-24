@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-009"
 key = "archive-member"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,11 +21,20 @@ PSPLIB publishes whole sets as archives (`psplib-j30`), while a manifest entry t
 
 ## Done when
 
-- [ ] A test with a local `.tar.gz` fixture fetched through a `file://` URL extracts the named member under the entry's name and runs it.
-- [ ] A wrong archive checksum, a missing member and a wrong member checksum are each refused with an error naming the entry, before anything reads the file.
-- [ ] Several entries sharing one archive fetch it once.
-- [ ] `crates/campion-bench/src/manifest.rs` and the "Benchmarking" section of `docs/architecture.md` document the source, both checksums and how the extracted file is named.
+- [x] A test with a local `.tar.gz` fixture fetched through a `file://` URL extracts the named member under the entry's name and runs it.
+- [x] A wrong archive checksum, a missing member and a wrong member checksum are each refused with an error naming the entry, before anything reads the file.
+- [x] Several entries sharing one archive fetch it once.
+- [x] `crates/campion-bench/src/manifest.rs` and the "Benchmarking" section of `docs/architecture.md` document the source, both checksums and how the extracted file is named.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+A campion-bench manifest entry can take its instance from one member of a pinned .tar.gz archive: the cache stores the archive once, checks it by its own sha256 before extraction, extracts the member to a part file, checks it against the entry's sha256 and only then names it after the entry; wrong archive checksums, missing members and wrong member checksums are refused with errors naming the entry.
+
+Validation:
+
+- just rust passed (fmt, workspace clippy -D warnings, tests including both archive tests, clustering-experimental clippy and tests, rustdoc -D warnings)
+- git diff --check clean

@@ -2,16 +2,20 @@
 //!
 //! A file's name starts with its checksum, so entries with the same name cannot
 //! collide, and ends with the entry's name, which keeps the suffixes that the
-//! runner reads. Only verified files reach their final name.
+//! runner reads. An archive that an entry takes its file from is kept as its
+//! checksum with `.tar.gz`, so the entries that share it fetch it once. Only
+//! verified files reach their final name.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
 
 use campion_runner::sha256_hex;
+use flate2::read::GzDecoder;
 
-use crate::BenchError;
-use crate::manifest::{Entry, Source};
+use crate::manifest::{ArchiveMember, Entry, Source};
+use crate::{BenchError, Pinned};
 
 /// A directory of verified instance files.
 pub struct Cache {
@@ -23,19 +27,92 @@ impl Cache {
         Self { directory }
     }
 
-    /// Returns the path of the entry's file, after fetching or generating it if
-    /// the cache lacks it. Either way the file has been checked against the
-    /// entry's checksum.
+    /// Returns the path of the entry's file, after fetching, extracting or
+    /// generating it if the cache lacks it. Either way the file has been checked
+    /// against the entry's checksum.
     pub fn instance(&self, entry: &Entry) -> Result<PathBuf, BenchError> {
         let file_name = format!("{}-{}", entry.sha256, entry.name);
-        let path = self.directory.join(&file_name);
+        self.verified(
+            &file_name,
+            &entry.sha256,
+            &entry.name,
+            Pinned::Instance,
+            |part| match &entry.source {
+                Source::Url(url) => fetch(url, &entry.name, part),
+                Source::Archive(archive) => self.extract(archive, &entry.name, part),
+                Source::Uniform(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Regalloc(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Grid(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Isel(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Gnm(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::RandomBipartite(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::RandomAssignment(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::GridNetwork(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::RingOfCliques(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::PlantedTwoSat(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::PlantedCirculation(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::RandomWalk(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::RootedGnm(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::TimedRootedGnm(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::RootedDag(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::GridDigraph(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::KTree(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::PartialKTree(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::RandomChordal(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::SeriesParallel(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Netgen(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::PrecedenceOnly(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::MaximumLags(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::ResourceConstrained(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::SingleMachine(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::IdenticalMachines(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::UnrelatedMachines(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Intervals(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::UniformTwoSided(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::UniformRoommates(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::GaussianMixture(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::LineClusters(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::RandomDissimilarity(generator) => materialise(generator.generate(), &entry.name, part),
+            },
+        )
+    }
+
+    /// Writes the archive's member to `part`, after fetching the archive into
+    /// the cache if it lacks it. The archive is checked before it is read.
+    fn extract(&self, archive: &ArchiveMember, name: &str, part: &Path) -> Result<(), BenchError> {
+        let file_name = format!("{}.tar.gz", archive.sha256);
+        let path = self.verified(&file_name, &archive.sha256, name, Pinned::Archive, |part| {
+            fetch(&archive.url, name, part)
+        })?;
+        let member = read_member(&path, &archive.member).map_err(|reason| BenchError::Extract {
+            name: name.to_owned(),
+            reason,
+        })?;
+        fs::write(part, member).map_err(|source| cache_error(part, source))
+    }
+
+    /// Returns the path of `file_name` in the cache, after checking it against
+    /// `sha256`. If the cache lacks the file, `write` writes it to a part file
+    /// first, which reaches its final name only once it passes the check.
+    /// `name` and `pinned` say whose file a failed check concerns.
+    fn verified(
+        &self,
+        file_name: &str,
+        sha256: &str,
+        name: &str,
+        pinned: Pinned,
+        write: impl FnOnce(&Path) -> Result<(), BenchError>,
+    ) -> Result<PathBuf, BenchError> {
+        let path = self.directory.join(file_name);
         if path.exists() {
             let actual = digest_of(&path)?;
-            if actual != entry.sha256 {
+            if actual != sha256 {
                 return Err(BenchError::CachedChecksum {
-                    name: entry.name.clone(),
+                    name: name.to_owned(),
+                    pinned,
                     path,
-                    expected: entry.sha256.clone(),
+                    expected: sha256.to_owned(),
                     actual,
                 });
             }
@@ -44,52 +121,14 @@ impl Cache {
 
         fs::create_dir_all(&self.directory).map_err(|source| cache_error(&self.directory, source))?;
         let part = self.directory.join(format!("{file_name}.part"));
-        match &entry.source {
-            Source::Url(url) => fetch(url, &part).map_err(|reason| BenchError::Fetch {
-                name: entry.name.clone(),
-                reason,
-            })?,
-            Source::Uniform(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::Regalloc(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::Grid(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::Isel(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::Gnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::RandomBipartite(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::RandomAssignment(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::GridNetwork(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::RingOfCliques(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::PlantedTwoSat(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::PlantedCirculation(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::RandomWalk(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::RootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::TimedRootedGnm(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::RootedDag(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::GridDigraph(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::KTree(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::PartialKTree(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::RandomChordal(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::SeriesParallel(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::Netgen(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::PrecedenceOnly(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::MaximumLags(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::ResourceConstrained(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::SingleMachine(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::IdenticalMachines(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::UnrelatedMachines(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::Intervals(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::UniformTwoSided(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::UniformRoommates(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::GaussianMixture(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::LineClusters(generator) => materialise(generator.generate(), &entry.name, &part)?,
-            Source::RandomDissimilarity(generator) => materialise(generator.generate(), &entry.name, &part)?,
-        }
+        write(&part)?;
         let actual = digest_of(&part)?;
-        if actual != entry.sha256 {
+        if actual != sha256 {
             fs::remove_file(&part).map_err(|source| cache_error(&part, source))?;
             return Err(BenchError::Checksum {
-                name: entry.name.clone(),
-                expected: entry.sha256.clone(),
+                name: name.to_owned(),
+                pinned,
+                expected: sha256.to_owned(),
                 actual,
             });
         }
@@ -110,8 +149,13 @@ fn cache_error(path: &Path, source: io::Error) -> BenchError {
     }
 }
 
-/// Fetches `url` into the file at `part`. On failure, returns curl's message.
-fn fetch(url: &str, part: &Path) -> Result<(), String> {
+/// Fetches `url` into the file at `part`, or reports curl's message as a
+/// failure to fetch the entry `name`.
+fn fetch(url: &str, name: &str, part: &Path) -> Result<(), BenchError> {
+    let failed = |reason: String| BenchError::Fetch {
+        name: name.to_owned(),
+        reason,
+    };
     let output = Command::new("curl")
         .args(["--fail", "--location", "--silent", "--show-error"])
         .args(["--proto", "=http,https,file", "--proto-redir", "=http,https"])
@@ -119,12 +163,28 @@ fn fetch(url: &str, part: &Path) -> Result<(), String> {
         .arg(part)
         .args(["--url", url])
         .output()
-        .map_err(|error| format!("cannot run curl: {error}"))?;
+        .map_err(|error| failed(format!("cannot run curl: {error}")))?;
     if output.status.success() {
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+        Err(failed(String::from_utf8_lossy(&output.stderr).trim().to_owned()))
     }
+}
+
+/// Returns the bytes of `member` in the `.tar.gz` archive at `path`.
+fn read_member(path: &Path, member: &str) -> Result<Vec<u8>, String> {
+    let file = fs::File::open(path).map_err(|error| format!("cannot open {}: {error}", path.display()))?;
+    let mut archive = tar::Archive::new(GzDecoder::new(file));
+    let unreadable = |error: io::Error| format!("cannot read the archive {}: {error}", path.display());
+    for item in archive.entries().map_err(unreadable)? {
+        let mut item = item.map_err(unreadable)?;
+        if item.path().map_err(unreadable)? == Path::new(member) {
+            let mut bytes = Vec::new();
+            item.read_to_end(&mut bytes).map_err(unreadable)?;
+            return Ok(bytes);
+        }
+    }
+    Err(format!("the archive has no member '{member}'"))
 }
 
 /// Writes a generator's file to `part`, or reports why it gave none.

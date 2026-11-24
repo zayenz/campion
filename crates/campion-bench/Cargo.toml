@@ -28,8 +28,10 @@ campion-project-scheduling = { path = "../campion-project-scheduling", features 
 campion-runner = { path = "../campion-runner" }
 campion-stable-matching = { path = "../campion-stable-matching", features = ["generators", "runner"] }
 clap = { version = "4", features = ["derive"] }
+flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tar = { version = "0.4", default-features = false }
 toml = "1"
 
 [lints]

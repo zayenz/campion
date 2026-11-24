@@ -24,6 +24,11 @@
 //! name = "public.pbqp.gz"
 //! sha256 = "..."
 //! source = { url = "https://example.org/public.pbqp.gz" }
+//!
+//! [[instance]]
+//! name = "j301_1.sm"
+//! sha256 = "..."
+//! source = { archive = { url = "https://example.org/j30.tar.gz", sha256 = "...", member = "j30/j301_1.sm" } }
 //! ```
 //!
 //! - `solver` is the id of the one solver that runs every entry, as a run record
@@ -44,8 +49,16 @@
 //!   decompression, so it is checked before anything reads the file and it
 //!   matches what an upstream publishes. A record's `instance.sha256` covers the
 //!   decompressed bytes instead, so the two differ for a compressed file.
-//! - `source` is a `url` or a generator. `curl` fetches a URL, which may be a
-//!   `file://` one.
+//! - `source` is a `url`, an `archive` or a generator. `curl` fetches a URL,
+//!   which may be a `file://` one.
+//! - An `archive` source takes the file from one member of a `.tar.gz` archive.
+//!   Its `url` is the archive's, its `sha256` covers the archive as fetched, and
+//!   its `member` is the member's path as the archive lists it. The cache keeps
+//!   the archive once, under its checksum, so the entries that share it fetch it
+//!   once, and checks it before reading it. The member is extracted under the
+//!   entry's `name`, and the entry's own `sha256` covers the extracted bytes, so
+//!   the name's suffixes tell the runner the format and any compression as for
+//!   any other entry.
 //! - `known` is optional, and [`Known`] defines it, including the tolerance
 //!   with which an `f64` cost matches it. The check follows the direction of
 //!   the run record, so a manifest does not say which way the solver
@@ -137,18 +150,26 @@ impl Entry {
         if Path::new(&self.name).file_name() != Some(self.name.as_ref()) {
             return Err(format!("'{}' is not a plain file name", self.name));
         }
-        let is_digest = self.sha256.len() == 64
-            && self
-                .sha256
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-        if !is_digest {
+        if !is_digest(&self.sha256) {
             return Err(format!("the sha256 of {} is not 64 lower-case hex digits", self.name));
+        }
+        if let Source::Archive(archive) = &self.source
+            && !is_digest(&archive.sha256)
+        {
+            return Err(format!(
+                "the sha256 of the archive of {} is not 64 lower-case hex digits",
+                self.name
+            ));
         }
         self.options
             .validate()
             .map_err(|reason| format!("{} has an invalid option: {reason}", self.name))
     }
+}
+
+/// Returns whether `text` is a SHA-256 digest in lower-case hex.
+fn is_digest(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Where an instance file comes from.
@@ -163,6 +184,8 @@ impl Entry {
 pub enum Source {
     /// A URL for `curl` to fetch.
     Url(String),
+    /// One member of a `.tar.gz` archive that `curl` fetches.
+    Archive(ArchiveMember),
     /// The output of [`uniform`](campion_pbqp::generators::uniform).
     Uniform(pbqp::GeneratedUniform),
     /// The output of [`regalloc`](campion_pbqp::generators::regalloc).
@@ -258,6 +281,18 @@ pub enum Source {
     RandomDissimilarity(clustering::GeneratedRandomDissimilarity),
 }
 
+/// One member of a pinned `.tar.gz` archive.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchiveMember {
+    /// A URL of the archive for `curl` to fetch.
+    pub url: String,
+    /// The lower-case hex SHA-256 of the archive as fetched.
+    pub sha256: String,
+    /// The member's path as the archive lists it.
+    pub member: String,
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::PathBuf;
@@ -289,6 +324,18 @@ pub(crate) mod tests {
         assert!(entry("tiny.pbqp", &DIGEST[1..]).validate().is_err());
         assert!(entry("tiny.pbqp", &DIGEST.to_uppercase()).validate().is_err());
         assert!(entry("tiny.pbqp", &DIGEST.replace('a', "g")).validate().is_err());
+
+        let archived = |archive_sha256: &str| Entry {
+            source: Source::Archive(ArchiveMember {
+                url: "file:///unused.tar.gz".to_owned(),
+                sha256: archive_sha256.to_owned(),
+                member: "set/tiny.pbqp".to_owned(),
+            }),
+            ..entry("tiny.pbqp", DIGEST)
+        };
+        assert!(archived(DIGEST).validate().is_ok());
+        let message = archived(&DIGEST.to_uppercase()).validate().unwrap_err();
+        assert!(message.contains("the archive of tiny.pbqp"), "{message}");
     }
 
     #[test]

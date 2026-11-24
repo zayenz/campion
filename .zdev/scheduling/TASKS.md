@@ -4,8 +4,8 @@
 
 - Total: 48
 - Ready: 5
-- Blocked: 24
-- Done: 19
+- Blocked: 23
+- Done: 20
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -17,8 +17,8 @@
 | [scheduling-006](tasks/006-add-the-serial-schedule-generation-scheme-with-priority-rule.md) | Add the serial schedule-generation scheme with priority rules | done | scheduling-003 |
 | [scheduling-007](tasks/007-add-the-brute-force-oracle-for-project-scheduling.md) | Add the brute-force oracle for project scheduling | done | scheduling-006 |
 | [scheduling-008](tasks/008-add-the-parallel-scheme-and-multipass.md) | Add the parallel scheme and multipass | done | scheduling-007 |
-| [scheduling-009](tasks/009-let-a-manifest-entry-name-one-member-of-a-pinned-archive.md) | Let a manifest entry name one member of a pinned archive | ready | — |
-| [scheduling-010](tasks/010-read-psplib-sm-files-and-benchmark-multipass-on-j30.md) | Read PSPLIB .sm files and benchmark multipass on j30 | blocked | scheduling-008, scheduling-009 |
+| [scheduling-009](tasks/009-let-a-manifest-entry-name-one-member-of-a-pinned-archive.md) | Let a manifest entry name one member of a pinned archive | done | — |
+| [scheduling-010](tasks/010-read-psplib-sm-files-and-benchmark-multipass-on-j30.md) | Read PSPLIB .sm files and benchmark multipass on j30 | ready | scheduling-008, scheduling-009 |
 | [scheduling-011](tasks/011-add-forward-backward-improvement-and-the-lb0-and-lb1-bounds.md) | Add forward-backward improvement and the LB0 and LB1 bounds | blocked | scheduling-010 |
 | [scheduling-012](tasks/012-promote-project-scheduling-to-preview.md) | Promote the RCPSP heuristics to preview | blocked | scheduling-003, scheduling-005, scheduling-006, scheduling-007, scheduling-008, scheduling-010, scheduling-011, scheduling-046 |
 | [scheduling-013](tasks/013-reach-project-scheduling-from-python.md) | Reach project scheduling from Python | blocked | scheduling-012 |

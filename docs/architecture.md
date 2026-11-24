@@ -411,12 +411,20 @@ One changelog has a section per family.
   show, and `campion-bench` refuses a missing or unknown id. It sets one time
   limit and an optional node limit for its runs, and an entry gives the instance's source, its checksum
   and its known optimum or best bound.
-- **Sources** are a URL, or a generator with its parameters and seed. `curl`
-  fetches a URL.
-- **Checksums** cover the file as fetched or generated, before decompression.
-  They are checked before anything reads the file, and they match what an
-  upstream publishes. A run record's `sha256` covers the decompressed bytes,
-  so the two differ for a compressed instance.
+- **Sources** are a URL, one member of a `.tar.gz` archive, or a generator with
+  its parameters and seed. `curl` fetches a URL. An archive source gives the
+  archive's URL, its `sha256` and the member's path inside it, for sets such as
+  PSPLIB's that upstream publishes as archives. The cache keeps the archive once
+  under its checksum, so the entries that share it fetch it once, and checks it
+  before reading it. The member is extracted under the entry's `name`, whose
+  suffixes tell the runner the format and any compression as for any other
+  entry.
+- **Checksums** cover the file as fetched, extracted or generated, before
+  decompression. They are checked before anything reads the file, and they
+  match what an upstream publishes. An archive source has two: its own covers
+  the archive as fetched, and the entry's covers the extracted member. A run
+  record's `sha256` covers the decompressed bytes, so the two differ for a
+  compressed instance.
 - **Known values** are decimal strings holding the real cost, because a TOML
   float would round them. `best_bound` is the cost of the best known solution,
   which is an upper bound on the optimum of a minimising family. The run

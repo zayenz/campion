@@ -1,9 +1,12 @@
 //! Runs the `campion-bench` binary on manifests, without the network.
 
 use std::fs;
+use std::iter::zip;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use serde_json::{Value, json};
 
 const ERROR_EXIT: i32 = 1;
@@ -269,6 +272,105 @@ fn a_failed_fetch_names_the_entry() {
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot fetch tiny.pbqp: curl:"), "{error}");
+}
+
+/// Writes `set.tar.gz` to `directory`, holding the tiny fixture as stored, as
+/// `set/tiny.pbqp.gz`, and decompressed, as `set/tiny.pbqp`, and returns it
+/// with its digest.
+fn tiny_archive(directory: &Path) -> (PathBuf, String) {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../campion-pbqp/tests/fixtures");
+    let path = directory.join("set.tar.gz");
+    let mut builder = tar::Builder::new(GzEncoder::new(fs::File::create(&path).unwrap(), Compression::default()));
+    for name in ["tiny.pbqp.gz", "tiny.pbqp"] {
+        builder
+            .append_path_with_name(fixtures.join(name), format!("set/{name}"))
+            .unwrap();
+    }
+    builder.into_inner().unwrap().finish().unwrap();
+    let digest = campion_runner::sha256_hex(&fs::read(&path).unwrap());
+    (path, digest)
+}
+
+fn archive_entry(name: &str, sha256: &str, archive: &Path, archive_sha256: &str, member: &str) -> String {
+    format!(
+        "[[instance]]\nname = \"{name}\"\nsha256 = \"{sha256}\"\nknown = {{ optimum = \"1.75\" }}\n\
+         source = {{ archive = {{ url = \"file://{}\", sha256 = \"{archive_sha256}\", member = \"{member}\" }} }}\n",
+        archive.display()
+    )
+}
+
+#[test]
+fn runs_archive_members_under_their_entry_names_and_fetches_the_archive_once() {
+    let directory = scratch("archive");
+    let (archive, archive_digest) = tiny_archive(&directory);
+    let compressed = archive_entry(
+        "tiny.pbqp.gz",
+        TINY_GZ_DIGEST,
+        &archive,
+        &archive_digest,
+        "set/tiny.pbqp.gz",
+    );
+    let plain = archive_entry("plain.pbqp", TINY_DIGEST, &archive, &archive_digest, "set/tiny.pbqp");
+
+    let first = bench(&directory, &compressed).output().unwrap();
+    assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
+    fs::remove_file(archive).unwrap();
+    let both = bench(&directory, &format!("{compressed}{plain}")).output().unwrap();
+
+    // The second entry is extracted from the cached archive, as the fetched one is gone.
+    assert_eq!(both.status.code(), Some(0), "{}", text(&both.stderr));
+    let records = lines(&both);
+    assert_eq!(records.len(), 2);
+    for (record, name) in zip(&records, ["tiny.pbqp.gz", "plain.pbqp"]) {
+        assert_eq!(record["name"], name);
+        assert_eq!(record["contradiction"], Value::Null);
+        assert_eq!(record["run"]["status"], "optimal");
+        assert_eq!(record["run"]["instance"]["sha256"], TINY_DIGEST);
+    }
+    let cache = directory.join("cache");
+    assert!(cache.join(format!("{archive_digest}.tar.gz")).exists());
+    assert!(cache.join(format!("{TINY_GZ_DIGEST}-tiny.pbqp.gz")).exists());
+    assert!(cache.join(format!("{TINY_DIGEST}-plain.pbqp")).exists());
+    assert_eq!(cached_files(&directory), 3);
+}
+
+#[test]
+fn a_wrong_archive_checksum_a_missing_member_or_a_wrong_member_checksum_stops_the_run() {
+    let directory = scratch("archive-refusals");
+    let (archive, digest) = tiny_archive(&directory);
+    let cases = [
+        (
+            archive_entry(
+                "tiny.pbqp.gz",
+                TINY_GZ_DIGEST,
+                &archive,
+                WRONG_DIGEST,
+                "set/tiny.pbqp.gz",
+            ),
+            "checksum mismatch for the archive of tiny.pbqp.gz",
+        ),
+        (
+            archive_entry("tiny.pbqp.gz", TINY_GZ_DIGEST, &archive, &digest, "set/missing.pbqp.gz"),
+            "cannot extract tiny.pbqp.gz: the archive has no member 'set/missing.pbqp.gz'",
+        ),
+        (
+            archive_entry("tiny.pbqp.gz", WRONG_DIGEST, &archive, &digest, "set/tiny.pbqp.gz"),
+            "checksum mismatch for tiny.pbqp.gz: expected 0000",
+        ),
+    ];
+
+    for (entries, message) in cases {
+        let output = bench(&directory, &entries).output().unwrap();
+
+        assert_eq!(output.status.code(), Some(ERROR_EXIT), "{message}");
+        assert_eq!(text(&output.stdout), "", "{message}");
+        let error = text(&output.stderr);
+        assert!(error.contains(message), "{error}");
+        let member_cached = fs::read_dir(directory.join("cache"))
+            .unwrap()
+            .any(|file| file.unwrap().file_name().to_str().unwrap().ends_with("tiny.pbqp.gz"));
+        assert!(!member_cached, "{message}");
+    }
 }
 
 #[test]

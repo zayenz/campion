@@ -820,17 +820,21 @@ enum BenchError {
     Options { name: String, reason: String },
     /// The source of an entry could not be fetched.
     Fetch { name: String, reason: String },
+    /// The member of an entry's archive could not be extracted.
+    Extract { name: String, reason: String },
     /// The parameters of a generated entry give no instance.
     Generate { name: String, reason: String },
-    /// A fetched or generated file does not match the entry's checksum.
+    /// A fetched, extracted or generated file does not match its checksum.
     Checksum {
         name: String,
+        pinned: Pinned,
         expected: String,
         actual: String,
     },
-    /// A file already in the cache does not match the entry's checksum.
+    /// A file already in the cache does not match its checksum.
     CachedChecksum {
         name: String,
+        pinned: Pinned,
         path: PathBuf,
         expected: String,
         actual: String,
@@ -839,6 +843,25 @@ enum BenchError {
     Run { name: String, source: RunError },
     /// A line could not be written.
     Output(io::Error),
+}
+
+/// Which of an entry's files a checksum pins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pinned {
+    /// The instance file, which the entry's `sha256` covers.
+    Instance,
+    /// The archive that the instance file is extracted from, which the source's `sha256` covers.
+    Archive,
+}
+
+impl Pinned {
+    /// Describes the pinned file of the entry `name`.
+    fn file_of(self, name: &str) -> String {
+        match self {
+            Self::Instance => name.to_owned(),
+            Self::Archive => format!("the archive of {name}"),
+        }
+    }
 }
 
 impl Display for BenchError {
@@ -850,21 +873,30 @@ impl Display for BenchError {
             Self::Cache { path, source } => write!(formatter, "cannot use the cache at {}: {source}", path.display()),
             Self::Options { name, reason } => write!(formatter, "invalid options for {name}: {reason}"),
             Self::Fetch { name, reason } => write!(formatter, "cannot fetch {name}: {reason}"),
+            Self::Extract { name, reason } => write!(formatter, "cannot extract {name}: {reason}"),
             Self::Generate { name, reason } => write!(formatter, "cannot generate {name}: {reason}"),
-            Self::Checksum { name, expected, actual } => {
+            Self::Checksum {
+                name,
+                pinned,
+                expected,
+                actual,
+            } => {
                 write!(
                     formatter,
-                    "checksum mismatch for {name}: expected {expected}, got {actual}"
+                    "checksum mismatch for {}: expected {expected}, got {actual}",
+                    pinned.file_of(name)
                 )
             }
             Self::CachedChecksum {
                 name,
+                pinned,
                 path,
                 expected,
                 actual,
             } => write!(
                 formatter,
-                "checksum mismatch for {name}: expected {expected}, but {} has {actual}; delete it to fetch it again",
+                "checksum mismatch for {}: expected {expected}, but {} has {actual}; delete it to fetch it again",
+                pinned.file_of(name),
                 path.display()
             ),
             Self::Run { name, source } => write!(formatter, "cannot run {name}: {source}"),
@@ -881,6 +913,7 @@ impl Error for BenchError {
             Self::Manifest { .. }
             | Self::Options { .. }
             | Self::Fetch { .. }
+            | Self::Extract { .. }
             | Self::Generate { .. }
             | Self::Checksum { .. }
             | Self::CachedChecksum { .. } => None,
