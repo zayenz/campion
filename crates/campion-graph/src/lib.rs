@@ -163,8 +163,10 @@
 //!
 //! [`flow::maximum_flow`] finds a maximum flow by Dinitz's algorithm, on a [`Digraph`]
 //! or a [`Graph`], with the minimum cuts closest to each terminal.
-//! [`flow::FlowWorkspace`] repeats the solve without allocating. A cut of the flow's
-//! value certifies both, on `i64` always and on `f64` as [`flow`] says:
+//! [`flow::FlowWorkspace`] repeats the solve without allocating. [`flow::push_relabel`]
+//! and [`flow::PushRelabelWorkspace`] find the same value and cuts by push-relabel, with
+//! highest-label or first-in, first-out selection. A cut of the flow's value certifies
+//! the flow and the cut alike, on `i64` always and on `f64` as [`flow`] says:
 //!
 //! ```
 //! use campion_graph::flow::{FlowOutcome, Instance, maximum_flow};

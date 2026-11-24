@@ -1,0 +1,70 @@
+# Generated grid networks for the push-relabel maximum flow solver.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The entries are those of graph-dinic.toml under other names, so the two solvers
+# can be compared instance by instance. The first optimum comes from the oracle,
+# campion_graph::brute_force. The other two are too large for it, so they are Dinic's
+# results accepted by its checker, which push-relabel must match. They catch
+# regressions, and the closest cuts prove each result optimal when the manifest test
+# solves it again.
+#
+# The shape is a grid because a random directed graph usually has its minimum cut at
+# a terminal, which is an easy path. Here the source feeds the first column and the
+# last column feeds the sink, along infinite edges, so every finite cut lies inside
+# the grid, every instance is feasible, and a run exercises the stand-in for infinite
+# capacities. Edges run right and both ways between rows, and none runs left.
+# Capacities run from 1 to 1000. The manifest test asserts that the two larger
+# entries need more than one global relabelling, and that a search that never undoes
+# a push falls short of their optima.
+#
+# A manifest measures a solver's default mode, so this one measures highest-label
+# selection. Tests cover first in, first out.
+#
+# Each sha256 pins fill_weights, grid_network and the output of the `p max` writer. A
+# change to any of them must update this file in the same commit, and earlier results
+# are then not comparable.
+#
+# Every instance is feasible, because a known optimum treats infeasible as a
+# contradiction. A new seed keeps it so, because the terminals' edges alone are
+# infinite. The recorded run belongs to the task that promotes the flow extensions.
+
+solver = "graph.push_relabel"
+time_limit_seconds = 60
+
+[[instance]]
+name = "push-relabel-4x4-1.dimacs"
+sha256 = "5cb7522c4cb75bab3e351faee2009c7795f71cf8338c847b11db3c6e163df6c2"
+known = { optimum = "1281" }
+
+[instance.source.grid_network]
+seed = 1
+rows = 4
+columns = 4
+min_capacity = 1
+max_capacity = 1000
+
+[[instance]]
+name = "push-relabel-30x30-1.dimacs"
+sha256 = "de6c0c7dcd2900b9c165122dba26100a3d0e66eee1402eb62b9f13d27bde3e62"
+known = { optimum = "9004" }
+
+[instance.source.grid_network]
+seed = 2
+rows = 30
+columns = 30
+min_capacity = 1
+max_capacity = 1000
+
+[[instance]]
+name = "push-relabel-100x100-1.dimacs"
+sha256 = "0d095cafb0cb1312cb9d4aa7e001b4f0fc03916a28dcf53e5e4dcd822c721767"
+known = { optimum = "29706" }
+
+[instance.source.grid_network]
+seed = 3
+rows = 100
+columns = 100
+min_capacity = 1
+max_capacity = 1000

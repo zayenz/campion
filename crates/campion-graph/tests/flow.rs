@@ -3,7 +3,8 @@
 use campion_core::{CheckError, Cost, Solution, SolutionChecker};
 use campion_graph::brute_force::{BruteForceError, CutSummary, MAX_CUT_NODES, minimum_cut};
 use campion_graph::flow::{
-    FlowError, FlowOutcome, FlowStatus, FlowWorkspace, Instance, MaximumFlow, Violation, maximum_flow,
+    FlowError, FlowOutcome, FlowStatus, FlowWorkspace, Instance, MaximumFlow, PushRelabelWorkspace, Selection,
+    Violation, maximum_flow, push_relabel,
 };
 use campion_graph::formats::max;
 use campion_graph::generators::{RandomBipartite, random_bipartite};
@@ -78,6 +79,10 @@ impl<C: Cost> Network<C> {
 
     fn solve(&self) -> FlowOutcome<C> {
         maximum_flow(&self.instance())
+    }
+
+    fn push_relabel(&self, selection: Selection) -> FlowOutcome<C> {
+        push_relabel(&self.instance(), selection)
     }
 
     fn optimal(&self) -> MaximumFlow<C> {
@@ -249,6 +254,54 @@ fn assert_passes_its_checks<C: Cost>(network: &Network<C>) {
     }
 }
 
+/// A multigraph of either kind with a few hundred edges, too large for the oracle, with
+/// parallel edges, self-loops, zero capacities and an infinite capacity about one time
+/// in eight.
+fn large_network_from(seed: u64) -> Network<i64> {
+    let node_count = 20 + (scrambled(seed, 1000) % 60) as u32;
+    let edge_count = 100 + (scrambled(seed, 1001) % 300) as usize;
+    let end = |index: usize| (scrambled(seed, index) % u64::from(node_count)) as u32;
+    let mut ends: Vec<(u32, u32)> = Vec::with_capacity(edge_count);
+    for index in 0..edge_count {
+        let is_parallel = index > 0 && scrambled(seed, 1400 + index).is_multiple_of(5);
+        let drawn = (end(1100 + index), end(5000 + index));
+        ends.push(if is_parallel { ends[index - 1] } else { drawn });
+    }
+    let capacities: Vec<i64> = (0..edge_count).map(|index| capacity_from(seed, index)).collect();
+    let source = end(1300);
+    let sink = (source + 1 + (scrambled(seed, 1301) % u64::from(node_count - 1)) as u32) % node_count;
+    if scrambled(seed, 1302).is_multiple_of(2) {
+        Network::directed(node_count, &ends, &capacities, source, sink)
+    } else {
+        Network::undirected(node_count, &ends, &capacities, source, sink)
+    }
+}
+
+/// Asserts that push-relabel, with each selection, gives Dinic's outcome, value, closest
+/// cuts and uniqueness, with certificates that pass their checks.
+fn assert_push_relabel_agrees_with_dinic<C: Cost>(network: &Network<C>) {
+    let instance = network.instance();
+    for selection in [Selection::HighestLabel, Selection::Fifo] {
+        match (network.push_relabel(selection), network.solve()) {
+            (FlowOutcome::Optimal(found), FlowOutcome::Optimal(dinic)) => {
+                assert_eq!(found.value, dinic.value, "{selection:?}");
+                assert_eq!(found.closest_to_source, dinic.closest_to_source, "{selection:?}");
+                assert_eq!(found.closest_to_sink, dinic.closest_to_sink, "{selection:?}");
+                assert_eq!(found.is_cut_unique, dinic.is_cut_unique, "{selection:?}");
+                assert_eq!(instance.check_cut(&found.flows, &found.closest_to_source), Ok(()));
+                assert_eq!(instance.check_cut(&found.flows, &found.closest_to_sink), Ok(()));
+                let claimed = Solution::new(found.flows, found.value).unwrap();
+                assert_eq!(instance.check(&claimed), Ok(()));
+            }
+            (FlowOutcome::Infeasible { path }, FlowOutcome::Infeasible { path: dinic }) => {
+                assert_eq!(path.len(), dinic.len(), "{selection:?}");
+                assert_eq!(instance.check_path(&path), Ok(()));
+            }
+            (found, dinic) => panic!("{selection:?} found {found:?}, but Dinic {dinic:?}"),
+        }
+    }
+}
+
 /// Scales the capacities that count towards the range rule as far as it allows.
 fn scaled_to_the_limit(network: &Network<i64>) -> Network<i64> {
     let factor = LARGEST_TOTAL / network.total().max(1);
@@ -401,6 +454,172 @@ proptest! {
             (outcome, oracle) => prop_assert!(false, "{:?} disagrees with {:?}", outcome, oracle),
         }
     }
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn push_relabel_agrees_with_dinic(seed in any::<u64>()) {
+        assert_push_relabel_agrees_with_dinic(&network_from(seed));
+    }
+
+    #[test]
+    fn push_relabel_agrees_with_dinic_on_larger_multigraphs(seed in any::<u64>()) {
+        assert_push_relabel_agrees_with_dinic(&large_network_from(seed));
+    }
+
+    #[test]
+    fn permuting_the_edges_keeps_the_push_relabel_value(seed in any::<u64>(), salt in any::<u64>()) {
+        let network = large_network_from(seed);
+        let permuted = network.permuted(salt);
+        for selection in [Selection::HighestLabel, Selection::Fifo] {
+            match (network.push_relabel(selection), permuted.push_relabel(selection)) {
+                (FlowOutcome::Optimal(first), FlowOutcome::Optimal(second)) => {
+                    prop_assert_eq!(first.value, second.value);
+                }
+                (FlowOutcome::Infeasible { .. }, FlowOutcome::Infeasible { .. }) => {}
+                (first, second) => prop_assert!(false, "{:?} differs from {:?}", first, second),
+            }
+        }
+    }
+
+    #[test]
+    fn a_repeated_push_relabel_returns_an_equal_result(seed in any::<u64>(), other in any::<u64>()) {
+        let network = network_from(seed);
+        for selection in [Selection::HighestLabel, Selection::Fifo] {
+            prop_assert_eq!(network.push_relabel(selection), network.push_relabel(selection));
+
+            let mut workspace = PushRelabelWorkspace::new();
+            workspace.maximum_flow(&large_network_from(other).instance(), selection);
+            let status = workspace.maximum_flow(&network.instance(), selection);
+            match network.push_relabel(selection) {
+                FlowOutcome::Optimal(found) => {
+                    prop_assert_eq!(status, FlowStatus::Optimal);
+                    prop_assert_eq!(workspace.flows(), found.flows);
+                    prop_assert_eq!(workspace.value(), found.value);
+                    prop_assert_eq!(workspace.closest_to_source(), found.closest_to_source);
+                    prop_assert_eq!(workspace.closest_to_sink(), found.closest_to_sink);
+                    prop_assert_eq!(workspace.is_cut_unique(), found.is_cut_unique);
+                    prop_assert_eq!(workspace.phases(), found.phases);
+                    prop_assert!(workspace.infinite_path().is_empty());
+                }
+                FlowOutcome::Infeasible { path } => {
+                    prop_assert_eq!(status, FlowStatus::Infeasible);
+                    prop_assert_eq!(workspace.infinite_path(), path);
+                }
+            }
+        }
+    }
+
+    /// Infinite capacities count as twice the total here, and an undirected residual
+    /// reaches four times it.
+    #[test]
+    fn push_relabel_at_the_limit_of_the_range_stays_exact(seed in any::<u64>()) {
+        assert_push_relabel_agrees_with_dinic(&scaled_to_the_limit(&network_from(seed)));
+        assert_push_relabel_agrees_with_dinic(&scaled_to_the_limit(&large_network_from(seed)));
+    }
+
+    #[test]
+    fn push_relabel_on_integer_valued_floats_stays_exact(seed in any::<u64>()) {
+        let network = large_network_from(seed);
+        let floats = network.map(as_float);
+        assert_push_relabel_agrees_with_dinic(&floats);
+        for selection in [Selection::HighestLabel, Selection::Fifo] {
+            match (network.push_relabel(selection), floats.push_relabel(selection)) {
+                (FlowOutcome::Optimal(exact), FlowOutcome::Optimal(found)) => {
+                    prop_assert_eq!(as_float(exact.value), found.value);
+                    prop_assert_eq!(exact.flows.into_iter().map(as_float).collect::<Vec<f64>>(), found.flows);
+                }
+                (FlowOutcome::Infeasible { path: exact }, FlowOutcome::Infeasible { path: found }) => {
+                    prop_assert_eq!(exact, found);
+                }
+                (exact, found) => prop_assert!(false, "{:?} differs from {:?}", exact, found),
+            }
+        }
+    }
+}
+
+/// Keeps the larger push-relabel properties from passing because their generator misses
+/// a case.
+#[test]
+fn larger_multigraphs_give_every_kind_of_result() {
+    let (mut infeasible, mut positive_values, mut tied, mut several_phases) = (0, 0, 0, 0);
+    for index in 0..300 {
+        match large_network_from(scrambled(31, index)).push_relabel(Selection::HighestLabel) {
+            FlowOutcome::Optimal(found) => {
+                positive_values += u32::from(found.value > 0);
+                tied += u32::from(!found.is_cut_unique);
+                several_phases += u32::from(found.phases > 1);
+            }
+            FlowOutcome::Infeasible { .. } => infeasible += 1,
+        }
+    }
+    let counts = [infeasible, positive_values, tied, several_phases];
+    assert!(counts.iter().all(|&count| count > 20), "{counts:?}");
+}
+
+/// The search must not pump flow around a cycle of infinite arcs that the source does
+/// not reach along infinite arcs.
+#[test]
+fn push_relabel_keeps_a_cycle_of_infinite_arcs_in_range() {
+    let ends = [(0, 1), (1, 2), (2, 3), (3, 1), (2, 4), (3, 4)];
+    let capacities = [LARGEST_TOTAL - 4, INFINITE, INFINITE, INFINITE, 2, 2];
+    let network = Network::directed(5, &ends, &capacities, 0, 4);
+
+    for selection in [Selection::HighestLabel, Selection::Fifo] {
+        let FlowOutcome::Optimal(found) = network.push_relabel(selection) else {
+            panic!("edge 0 is finite");
+        };
+        assert_eq!(found.value, 4);
+    }
+    assert_push_relabel_agrees_with_dinic(&network);
+}
+
+/// Both residuals of edge 1 stay infinite, so the flow it carries must come from the
+/// flows kept per edge. The source set is nodes 0 and 1, so it also routes through it.
+#[test]
+fn push_relabel_routes_flow_along_an_undirected_infinite_edge() {
+    let ends = [(1, 0), (2, 1), (2, 3), (1, 3)];
+    let network = Network::undirected(4, &ends, &[INFINITE, 3, 2, 1], 0, 3);
+
+    for selection in [Selection::HighestLabel, Selection::Fifo] {
+        let FlowOutcome::Optimal(found) = network.push_relabel(selection) else {
+            panic!("no infinite path joins the terminals");
+        };
+        assert_eq!(found.value, 3);
+        assert_eq!(found.flows[0], -3);
+        assert_eq!(found.closest_to_source, [true, true, true, false]);
+    }
+    assert_push_relabel_agrees_with_dinic(&network);
+}
+
+#[test]
+fn push_relabel_finds_an_infinite_path_on_either_kind() {
+    let ends = [(0, 1), (1, 2), (0, 2)];
+    let capacities = [INFINITE, INFINITE, 1];
+    for network in [
+        Network::directed(3, &ends, &capacities, 0, 2),
+        Network::undirected(3, &ends, &capacities, 0, 2),
+    ] {
+        for selection in [Selection::HighestLabel, Selection::Fifo] {
+            let FlowOutcome::Infeasible { path } = network.push_relabel(selection) else {
+                panic!("edges 0 and 1 join the terminals");
+            };
+            assert_eq!(path, [arc(0), arc(2)]);
+        }
+    }
+}
+
+#[test]
+fn a_new_push_relabel_workspace_has_empty_results() {
+    let workspace = PushRelabelWorkspace::<i64>::new();
+
+    assert!(workspace.flows().is_empty());
+    assert_eq!(workspace.value(), 0);
+    assert!(workspace.closest_to_source().is_empty());
+    assert!(workspace.infinite_path().is_empty());
+    assert_eq!(workspace.phases(), 0);
 }
 
 /// Keeps the properties above from passing because the generator misses a case.

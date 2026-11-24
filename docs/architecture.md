@@ -221,6 +221,7 @@ workspace returns its answer with no witness.
 | `WeightedMatchingWorkspace` (blossom) | `campion-graph` | Not applicable | Duals (`duals`, which allocates) and, for maximum cardinality, a barrier |
 | `AssignmentWorkspace`, `DenseAssignmentWorkspace` | `campion-graph` | Violator set (`violator`, `check_violator`) | Potentials (`check_potentials`) |
 | `FlowWorkspace` (Dinic) | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |
+| `PushRelabelWorkspace` | `campion-graph` | Path of infinite arcs (`infinite_path`, `check_path`) | Minimum cuts (`closest_to_source`, `closest_to_sink`, `check_cut`) |
 | `SccWorkspace` | `campion-graph` | Cycle against a topological order (`cycle`, `check_cycle`) | Gap for the components |
 | `DecompositionWorkspace` (Dulmage-Mendelsohn) | `campion-graph` | Not applicable | Gap |
 | `TriangleWorkspace` | `campion-graph` | Not applicable | Gap |

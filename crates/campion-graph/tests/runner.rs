@@ -53,8 +53,8 @@ use campion_graph::formats::edge;
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BruteForce, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal,
     GreedyColouring, GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan,
-    MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng,
-    WeightedBlossom,
+    MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan,
+    WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -468,6 +468,38 @@ fn a_flow_that_could_overflow_is_a_failed_solve() {
 
     assert!(matches!(error, RunError::Solve { .. }), "{error}");
     assert!(error.to_string().contains("overflow"), "{error}");
+}
+
+/// The fixture's flow saturates every arc, so it is the only maximum flow.
+#[test]
+fn push_relabel_records_dinics_flow_and_value_in_both_modes() {
+    let read = PushRelabel::HighestLabel.read("dimacs", FLOW_BYTES).unwrap();
+    let instance = flow::Instance::directed(&read.graph, &read.capacities, read.source, read.sink).unwrap();
+    for (adapter, mode) in [
+        (PushRelabel::HighestLabel, "highest_label"),
+        (PushRelabel::Fifo, "fifo"),
+    ] {
+        let record = run(&adapter, &flow_fixture(), Limits::default()).unwrap();
+
+        assert_eq!(record.solver.id, "graph.push_relabel");
+        assert_eq!(record.solver.configuration["mode"], mode);
+        assert_eq!(record.status, Status::Optimal);
+        let solution = record.solution.unwrap();
+        assert_eq!(solution.cost, CostValue::Integer(5));
+        assert_eq!(solution.certificate, [3, 2, 1, 2, 3]);
+        assert_eq!(instance.check(&Solution::new(solution.certificate, 5).unwrap()), Ok(()));
+    }
+}
+
+#[test]
+fn push_relabel_records_an_infinite_path_as_infeasible() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny-max.dimacs");
+    for adapter in [PushRelabel::HighestLabel, PushRelabel::Fifo] {
+        let record = run(&adapter, &fixture, Limits::default()).unwrap();
+
+        assert_eq!(record.status, Status::Infeasible);
+        assert_eq!(record.solution, None);
+    }
 }
 
 #[test]

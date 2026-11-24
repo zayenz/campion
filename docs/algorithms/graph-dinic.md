@@ -171,7 +171,8 @@ assignment: 3 2 1 2 3
 ```
 
 `campion graph max-flow` reads a DIMACS `p max` file, which may be compressed as `.gz`,
-`.xz` or `.zst`. The file needs an extension, but any extension will do. The `cost` line
+`.xz` or `.zst`. It runs Dinic, the default of `--algorithm`, and `--algorithm
+push-relabel` runs [push-relabel](graph-push-relabel.md) on the same file instead. The file needs an extension, but any extension will do. The `cost` line
 gives the flow's value, and the `assignment` line lists the flow on each arc, in file
 order. A capacity of `9223372036854775807` is infinite, so that arc may not be cut.
 

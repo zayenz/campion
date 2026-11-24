@@ -9,14 +9,15 @@ use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
     GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
-    MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
+    MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
 use campion_runner::read;
-use clap::{Args, Subcommand, ValueEnum};
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Subcommand, ValueEnum};
 use serde::{Serialize, Serializer};
 
-use crate::{ERROR_EXIT, EXIT_CODES, GraphFileArgs, solve};
+use crate::{Cli, ERROR_EXIT, EXIT_CODES, GraphFileArgs, solve};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -106,7 +107,14 @@ pub(crate) fn run(command: Command) -> ExitCode {
             (true, _, true) => solve(&WeightedBlossom::MinimumPerfect, &args.instance, args.json),
         },
         Command::Assignment(args) => solve(&ShortestAugmentingPath, &args.instance, args.json),
-        Command::MaxFlow(args) => solve(&Dinic, &args.instance, args.json),
+        Command::MaxFlow(args) => match (args.algorithm, args.fifo) {
+            (MaxFlowAlgorithm::Dinic, false) => solve(&Dinic, &args.instance, args.json),
+            (MaxFlowAlgorithm::Dinic, true) => Cli::command()
+                .error(ErrorKind::ArgumentConflict, "--fifo applies only to push-relabel")
+                .exit(),
+            (MaxFlowAlgorithm::PushRelabel, false) => solve(&PushRelabel::HighestLabel, &args.instance, args.json),
+            (MaxFlowAlgorithm::PushRelabel, true) => solve(&PushRelabel::Fifo, &args.instance, args.json),
+        },
         Command::GlobalMinCut(args) => solve(&StoerWagner, &args.instance, args.json),
         Command::CutTree(args) => solve(&Gusfield, &args.instance, args.json),
         Command::Scc(args) => solve(&Tarjan, &args.instance, args.json),
@@ -227,6 +235,15 @@ pub(crate) struct AssignmentArgs {
 pub(crate) struct MaxFlowArgs {
     /// The DIMACS `p max` file, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
+
+    /// The algorithm to run, both of which find the same flow value
+    #[arg(long, value_enum, default_value_t = MaxFlowAlgorithm::Dinic)]
+    algorithm: MaxFlowAlgorithm,
+
+    /// With `--algorithm push-relabel`, select active nodes first in, first out instead
+    /// of highest label first
+    #[arg(long)]
+    fifo: bool,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]
@@ -400,6 +417,12 @@ enum ColouringAlgorithm {
 enum TreeDecompositionAlgorithm {
     MinFill,
     MinDegree,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum MaxFlowAlgorithm {
+    Dinic,
+    PushRelabel,
 }
 
 #[derive(Clone, Copy, ValueEnum)]

@@ -178,6 +178,13 @@ maturity = "preview"
 source = "Dinitz, Algorithm for solution of a problem of maximum flow in networks with power estimation, 1970"
 
 [[algorithm]]
+id = "graph.push_relabel"
+family = "graph"
+module = "campion_graph::flow"
+maturity = "experimental"
+source = "Goldberg and Tarjan, A new approach to the maximum-flow problem, 1988; Cherkassky and Goldberg, On implementing the push-relabel method for the maximum flow problem (hi_pr), 1997"
+
+[[algorithm]]
 id = "graph.stoer_wagner"
 family = "graph"
 module = "campion_graph::cut"

@@ -492,6 +492,57 @@ fn a_max_flow_that_could_overflow_is_an_error() {
     assert!(error.contains("overflow"), "{error}");
 }
 
+/// The fixture's flow saturates every arc, so both algorithms report the same one.
+#[test]
+fn push_relabel_reports_dinics_value_and_flows_with_either_selection() {
+    for options in [
+        &["--algorithm", "push-relabel"][..],
+        &["--algorithm", "push-relabel", "--fifo"],
+    ] {
+        let output = max_flow(&flow_network(), options);
+
+        assert_eq!(output.status.code(), Some(0), "{options:?}");
+        assert_eq!(
+            text(&output.stdout),
+            "status: Optimal\ncost: 5\nassignment: 3 2 1 2 3\n"
+        );
+    }
+}
+
+#[test]
+fn a_push_relabel_json_option_prints_its_id_and_mode() {
+    let output = max_flow(&flow_network(), &["--algorithm", "push-relabel", "--fifo", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.push_relabel");
+    assert_eq!(record["solver"]["configuration"]["mode"], "fifo");
+    assert_eq!(record["solution"]["cost"], 5);
+}
+
+#[test]
+fn an_infeasible_push_relabel_has_its_own_exit_code() {
+    let output = max_flow(
+        &fixture("../campion-graph/tests/fixtures/tiny-max.dimacs"),
+        &["--algorithm", "push-relabel"],
+    );
+
+    assert_eq!(output.status.code(), Some(INFEASIBLE_EXIT));
+    assert_eq!(text(&output.stdout), "status: Infeasible\n");
+}
+
+#[test]
+fn fifo_without_push_relabel_is_refused() {
+    for options in [&["--fifo"][..], &["--algorithm", "dinic", "--fifo"]] {
+        let output = max_flow(&flow_network(), options);
+
+        assert_eq!(output.status.code(), Some(USAGE_EXIT), "{options:?}");
+        assert_eq!(text(&output.stdout), "");
+        let error = text(&output.stderr);
+        assert!(error.contains("--fifo applies only to push-relabel"), "{error}");
+    }
+}
+
 #[test]
 fn a_max_flow_of_a_file_of_another_format_is_an_error() {
     let output = max_flow(&tiny(), &[]);

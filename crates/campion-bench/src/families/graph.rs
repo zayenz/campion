@@ -423,14 +423,14 @@ mod tests {
     use campion_graph::brute_force::{self, BruteForceError};
     use campion_graph::cut::{self, CutOutcome};
     use campion_graph::cut_tree::{self, TreeEdge};
-    use campion_graph::flow::{self, FlowOutcome, FlowStatus, FlowWorkspace};
+    use campion_graph::flow::{self, FlowOutcome, Selection};
     use campion_graph::formats::edge::WeightedGraph;
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
         AspvallPlassTarjan, BatageljZaversnik, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal,
         GreedyColouring, GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan,
-        MaximumCardinalitySearch, MinimumArborescence, Prim, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng,
-        WeightedBlossom,
+        MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan,
+        WangCheng, WeightedBlossom,
     };
     use campion_graph::spanning::Instance;
     use campion_graph::{
@@ -777,10 +777,33 @@ mod tests {
 
     #[test]
     fn the_dinic_manifest_holds_checked_results() {
-        let name = "graph-dinic";
+        assert_flow_manifest_holds("graph-dinic", &Dinic, flow::maximum_flow, 10);
+    }
+
+    /// Its optima are Dinic's, so a run that meets them agrees with Dinic.
+    #[test]
+    fn the_push_relabel_manifest_holds_checked_results() {
+        let highest_label = |instance: &flow::Instance<'_, i64>| flow::push_relabel(instance, Selection::HighestLabel);
+        assert_flow_manifest_holds("graph-push-relabel", &PushRelabel::HighestLabel, highest_label, 1);
+    }
+
+    /// Runs every entry of the grid network manifest `name` through `adapter`, which must
+    /// meet its known optimum with a certificate the checker accepts. `solve` solves each
+    /// entry again, and both closest cuts it finds must prove that value optimal. The
+    /// oracle confirms the entries small enough for it. Each other entry must take more
+    /// than `fewest_phases` phases, and a search that never undoes a push must fall short
+    /// of its optimum, so that it measures no easy path.
+    fn assert_flow_manifest_holds<A>(
+        name: &str,
+        adapter: &A,
+        solve: impl Fn(&flow::Instance<'_, i64>) -> FlowOutcome<i64>,
+        fewest_phases: u32,
+    ) where
+        A: Adapter<Cost = i64, Assignment = Vec<i64>>,
+    {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
         let manifest = Manifest::load(&path).unwrap();
-        assert_eq!(manifest.solver, Dinic.solver().id);
+        assert_eq!(manifest.solver, adapter.solver().id);
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
         let cache = Cache::new(directory.clone());
         let mut oracle_checks = 0;
@@ -788,7 +811,7 @@ mod tests {
 
         for entry in &manifest.instances {
             let file = cache.instance(entry).unwrap();
-            let record = run(&Dinic, &file, manifest.limits()).unwrap();
+            let record = run(adapter, &file, manifest.limits()).unwrap();
             let known = entry.known.as_ref().unwrap();
             assert_eq!(known.contradiction(&record), None, "{}", entry.name);
 
@@ -807,17 +830,12 @@ mod tests {
             let claimed = Solution::new(solution.certificate, cost).unwrap();
             assert_eq!(instance.check(&claimed), Ok(()));
 
-            let mut workspace = FlowWorkspace::new();
-            assert_eq!(workspace.maximum_flow(&instance), FlowStatus::Optimal);
-            assert_eq!(
-                instance.check_cut(workspace.flows(), workspace.closest_to_source()),
-                Ok(())
-            );
-            assert_eq!(
-                instance.check_cut(workspace.flows(), workspace.closest_to_sink()),
-                Ok(())
-            );
-            assert_eq!(workspace.value(), cost, "{}", entry.name);
+            let FlowOutcome::Optimal(found) = solve(&instance) else {
+                panic!("{} is infeasible", entry.name);
+            };
+            assert_eq!(instance.check_cut(&found.flows, &found.closest_to_source), Ok(()));
+            assert_eq!(instance.check_cut(&found.flows, &found.closest_to_sink), Ok(()));
+            assert_eq!(found.value, cost, "{}", entry.name);
 
             match brute_force::minimum_cut(&instance) {
                 Ok(summary) => {
@@ -825,7 +843,7 @@ mod tests {
                     oracle_checks += 1;
                 }
                 Err(BruteForceError::TooManyCutNodes { .. }) => {
-                    assert!(workspace.phases() > 10, "{} took the easy path", entry.name);
+                    assert!(found.phases > fewest_phases, "{} took the easy path", entry.name);
                     assert!(forward_only_value(&network) < cost, "{} needs no undoing", entry.name);
                     search_checks += 1;
                 }

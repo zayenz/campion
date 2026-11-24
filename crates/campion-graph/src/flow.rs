@@ -7,9 +7,11 @@
 //! value, and one solve finds both.
 //!
 //! [`Instance`] takes a [`Digraph`] or a [`Graph`], a capacity per [`EdgeId`], and the
-//! two terminals. [`maximum_flow`] is the one-line solve, and [`FlowWorkspace`] is the
-//! same solve for a caller that repeats it, because the workspace keeps its buffers
-//! between calls. Any [`Cost`] type serves.
+//! two terminals. [`maximum_flow`] is the one-line solve by Dinic's algorithm, and
+//! [`FlowWorkspace`] is the same solve for a caller that repeats it, because the
+//! workspace keeps its buffers between calls. [`push_relabel`] and
+//! [`PushRelabelWorkspace`] solve the same problem by push-relabel, with the same
+//! results apart from the flows. Any [`Cost`] type serves.
 //!
 //! - A directed edge carries flow from its first end to its second.
 //! - An undirected edge carries flow either way, up to its capacity, so its flow may
@@ -29,6 +31,9 @@
 //! The result is a function of the input, so a repeated call returns the same result.
 //! Permuting the edges can change the flows and which cuts tie. With `i64` the value
 //! stays the same. With `f64` it can differ by rounding, as [its section](self#f64) says.
+//! On `i64` the two algorithms give the same value, the same closest cuts and the same
+//! [`is_cut_unique`](MaximumFlow::is_cut_unique), and only their flows and
+//! [`phases`](MaximumFlow::phases) can differ.
 //!
 //! These solves run to completion, so they take no limits.
 //!
@@ -47,7 +52,14 @@
 //! isolated node therefore makes the cut not unique, because it can lie on either side
 //! while the same edges cross.
 //!
-//! # The algorithm
+//! # The algorithms
+//!
+//! Residuals are indexed by [`ArcId`], and `a.rev()` is the reverse of arc `a`. A
+//! directed edge starts at its capacity and 0, and an undirected one at its capacity on
+//! both arcs. Flows are kept per edge rather than read from the residuals, because the
+//! residuals of an undirected infinite edge stay infinite and say nothing of its flow.
+//!
+//! ## Dinic
 //!
 //! Dinitz's algorithm. Each phase labels the nodes with their distance from the source
 //! along arcs with residual capacity, then pushes a blocking flow along arcs that climb
@@ -56,11 +68,6 @@
 //! and m edges, and O(min(n^(2/3), √m) m) on unit capacities. Deciding infeasibility
 //! and finding the cuts add O(n + m).
 //!
-//! Residuals are indexed by [`ArcId`], and `a.rev()` is the reverse of arc `a`. A
-//! directed edge starts at its capacity and 0, and an undirected one at its capacity on
-//! both arcs. Flows are kept per edge rather than read from the residuals, because the
-//! residuals of an undirected infinite edge stay infinite and say nothing of its flow.
-//!
 //! Before the first phase, one search along infinite arcs decides infeasibility, so a
 //! stand-in for infinity never enters a sum.
 //!
@@ -68,6 +75,44 @@
 //!   power estimation, Soviet Mathematics Doklady 11, 1970.
 //! - Y. Dinitz, Dinitz' algorithm: the original version and Even's version, in
 //!   Theoretical Computer Science: Essays in Memory of Shimon Even, LNCS 3895, 2006.
+//!
+//! ## Push-relabel
+//!
+//! Goldberg and Tarjan's method, built as Cherkassky and Goldberg's hi_pr is. Each node
+//! has a label, a lower bound on its distance to the sink along open arcs, and a node
+//! with excess pushes it along open arcs to nodes one label lower, or else raises its
+//! label to one more than the lowest it has an open arc to. A node at the top label,
+//! the node count, takes no part. [`Selection`] chooses the next node with excess: the
+//! highest label, as hi_pr does, in O(n²√m) time, or first in, first out, in O(n³).
+//!
+//! - **Gap heuristic.** When a relabelling leaves no node at some label, no node above it
+//!   reaches the sink, so all of them move to the top.
+//! - **Global relabelling.** A breadth-first search from the sink along open arcs sets
+//!   every label to the exact distance. It starts the first phase and recurs once the
+//!   work of the relabellings since the last one, 12 per relabelling plus the arcs it
+//!   scans, passes 12n + 2m, hi_pr's frequency. [`phases`](MaximumFlow::phases) counts
+//!   these searches.
+//! - **Two phases.** The first builds a preflow: it ends when no node below the top has
+//!   excess, and the excess at the sink is then the value of a minimum cut. The second
+//!   returns the excess left elsewhere to the source by first in, first out push and
+//!   relabel along arcs that only cancel flow, which makes the preflow a flow.
+//!
+//! Infinite capacities need a stand-in, because excess must be finite. A search from the
+//! source along infinite arcs comes first. If it reaches the sink, the outcome is
+//! infeasible. Otherwise the nodes it reaches, the source set, lie on the source side of
+//! every cut with no infinite edge, so they act as one source: they stay at the top, and
+//! the first phase starts by saturating the finite arcs that leave them. Every other
+//! infinite capacity counts as 2T during both phases, where T is the total of the
+//! [range](self#range), which is more than any finite cut. Last, each node of the
+//! source set receives its deficit along the infinite arc by which the search reached
+//! it, and the closest cuts come from the residuals of the true capacities.
+//!
+//! - A. V. Goldberg and R. E. Tarjan, A new approach to the maximum-flow problem, Journal
+//!   of the ACM 35(4), 1988.
+//! - B. V. Cherkassky and A. V. Goldberg, On implementing the push-relabel method for the
+//!   maximum flow problem, Algorithmica 19, 1997.
+//! - The comparison of arXiv 1507.01926, which found hi_pr clearly ahead on DIMACS
+//!   instances.
 //!
 //! # Range
 //!
@@ -93,6 +138,15 @@
 //! infinite arcs rules out a path of nothing else, so an augmentation's amount is
 //! finite.
 //!
+//! Push-relabel stays in the same range:
+//!
+//! - The saturated arcs out of the source set create an excess of at most T in all, and
+//!   pushes only move it, so every excess is at most T in magnitude.
+//! - With an infinite capacity counting as 2T, a flow is at most 2T in magnitude, and a
+//!   residual at most twice that, 4T, on an undirected edge with an infinite capacity.
+//! - The second phase only shrinks flows, and routing through the source set adds at
+//!   most the flow's value, at most T, along arcs that are infinite anyway.
+//!
 //! That needs 2T to be finite. The second doubling is a margin for `f64`, whose sums
 //! depend on their order: the check sums in id order and the search in another, and
 //! with fewer than 2³² terms rounding moves a sum by far less than a factor of two. Both
@@ -103,6 +157,12 @@
 //! The search uses no tolerance, and it terminates. The arc that limits a path reaches
 //! exact zero, because x − x = 0. A positive residual never rounds to zero, because
 //! a − b ≠ 0 when a ≠ b, and the phases depend only on which residuals are positive.
+//!
+//! Push-relabel terminates for the same reasons. A push moves the smaller of an excess
+//! and a residual, and whichever set the amount reaches exact zero, while the other
+//! stays positive. In the second phase rounding can leave excess at a node that no arc
+//! can cancel back towards the source. Such a node reaches the top label and keeps its
+//! excess, which is dropped from the flow rather than relabelled without end.
 //!
 //! Rounding can leave a flow that breaks conservation or a capacity by a little, and a
 //! flow and a cut whose values differ. The closest cuts and
@@ -140,10 +200,13 @@ use campion_core::Cost;
 use crate::{ArcId, Digraph, EdgeId, Graph, NodeId};
 
 mod check;
+mod cuts;
 mod dinic;
+mod push_relabel;
 
 pub use check::Violation;
-pub use dinic::{FlowStatus, FlowWorkspace};
+pub use dinic::FlowWorkspace;
+pub use push_relabel::{PushRelabelWorkspace, Selection, push_relabel};
 
 /// A maximum flow, with the minimum cuts that certify it. The
 /// [module documentation](self#f64) says when that is a proof.
@@ -163,8 +226,19 @@ pub struct MaximumFlow<C> {
     /// Whether exactly one set of nodes gives a minimum cut, as the
     /// [module documentation](self#minimum-cuts) defines it.
     pub is_cut_unique: bool,
-    /// How many blocking flows the search pushed.
+    /// How many phases the search ran: the blocking flows of Dinic's algorithm, or the
+    /// global relabellings of push-relabel.
     pub phases: u32,
+}
+
+/// How a solve of a [`FlowWorkspace`] or a [`PushRelabelWorkspace`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowStatus {
+    /// The workspace holds a maximum flow and its minimum cuts.
+    Optimal,
+    /// Every s-t cut holds an infinite edge, and the workspace holds a path of infinite
+    /// arcs.
+    Infeasible,
 }
 
 /// The result of a solve.
@@ -360,14 +434,20 @@ pub(crate) fn confirm_terminals(network: Network<'_>, source: NodeId, sink: Node
 
 /// Confirms the rule of the [module documentation](self#range).
 pub(crate) fn confirm_range<C: Cost>(network: Network<'_>, capacities: &[C]) -> Result<(), FlowError> {
-    let total = zip(network.edges(), capacities)
-        .filter(|&(&[first, second], capacity)| first != second && !capacity.is_infinite())
-        .fold(C::ZERO, |sum, (_, &capacity)| sum.plus(capacity));
+    let total = finite_total(network, capacities);
     let doubled = total.plus(total);
     if doubled.plus(doubled).is_infinite() {
         return Err(FlowError::Overflow);
     }
     Ok(())
+}
+
+/// Returns T of the [module documentation](self#range): the total of the finite
+/// capacities of edges that are not self-loops, summed in ascending edge id order.
+pub(crate) fn finite_total<C: Cost>(network: Network<'_>, capacities: &[C]) -> C {
+    zip(network.edges(), capacities)
+        .filter(|&(&[first, second], capacity)| first != second && !capacity.is_infinite())
+        .fold(C::ZERO, |sum, (_, &capacity)| sum.plus(capacity))
 }
 
 /// The reason a network was refused.

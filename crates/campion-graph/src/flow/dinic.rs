@@ -1,24 +1,10 @@
 use campion_core::Cost;
 
-use super::{FlowOutcome, Instance, MaximumFlow};
-use crate::spanning::checked_total;
+use super::{FlowOutcome, FlowStatus, Instance, MaximumFlow, cuts};
 use crate::{ArcId, NodeId};
 
 /// The level of a node that a layering has not reached.
 const UNREACHED: u32 = u32::MAX;
-
-/// Why a flow's value cannot overflow.
-const IN_RANGE: &str = "the range check on entry covers the value of a flow";
-
-/// How a solve of a [`FlowWorkspace`] ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FlowStatus {
-    /// The workspace holds a maximum flow and its minimum cuts.
-    Optimal,
-    /// Every s-t cut holds an infinite edge, and the workspace holds a path of infinite
-    /// arcs.
-    Infeasible,
-}
 
 /// The buffers of [`maximum_flow`](super::maximum_flow) and its last result, reused
 /// between calls.
@@ -107,8 +93,14 @@ impl<C: Cost> FlowWorkspace<C> {
                 self.augment();
             }
         }
-        self.record_cuts(instance);
-        self.value = self.net_outflow(instance);
+        self.is_cut_unique = cuts::record_closest_cuts(
+            instance,
+            &self.residuals,
+            &mut self.queue,
+            &mut self.closest_to_source,
+            &mut self.closest_to_sink,
+        );
+        self.value = cuts::net_outflow(instance, &self.flows);
         FlowStatus::Optimal
     }
 
@@ -296,46 +288,5 @@ impl<C: Cost> FlowWorkspace<C> {
             }
         }
         lowest
-    }
-
-    /// Records both closest cuts. The failed layering that ended the search has left
-    /// exactly the nodes the source reaches with a level.
-    fn record_cuts(&mut self, instance: &Instance<'_, C>) {
-        for (is_on_source_side, &level) in self.closest_to_source.iter_mut().zip(&self.levels) {
-            *is_on_source_side = level != UNREACHED;
-        }
-        self.clear_nodes_that_reach_the_sink(instance);
-        self.is_cut_unique = self.closest_to_source == self.closest_to_sink;
-    }
-
-    /// Clears `closest_to_sink` on every node with a path of open arcs to the sink, by a
-    /// breadth-first search from the sink along arcs that run the other way.
-    fn clear_nodes_that_reach_the_sink(&mut self, instance: &Instance<'_, C>) {
-        self.closest_to_sink[instance.sink.index()] = false;
-        self.queue.clear();
-        self.queue.push(instance.sink);
-        let mut next = 0;
-        while let Some(&node) = self.queue.get(next) {
-            next += 1;
-            for &arc in instance.network.arcs(node) {
-                let tail = instance.network.head(arc);
-                if self.closest_to_sink[tail.index()] && self.residuals[arc.rev().index()] > C::ZERO {
-                    self.closest_to_sink[tail.index()] = false;
-                    self.queue.push(tail);
-                }
-            }
-        }
-    }
-
-    /// Returns the net flow out of the source, in ascending edge id order.
-    fn net_outflow(&self, instance: &Instance<'_, C>) -> C {
-        let source = instance.source;
-        let gains = instance
-            .edges()
-            .iter()
-            .zip(&self.flows)
-            .filter(|&(&[first, second], _)| first != second && (first == source || second == source))
-            .map(|(&[first, _], &flow)| if first == source { flow } else { C::ZERO.minus(flow) });
-        checked_total(gains).expect(IN_RANGE)
     }
 }

@@ -31,6 +31,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [k-truss decomposition](graph-k-truss.md)
 - [Kruskal's minimum spanning forest](graph-kruskal.md)
 - [Prim's minimum spanning forest](graph-prim.md)
+- [Push-relabel maximum flow](graph-push-relabel.md)
 - [Strongly connected components](graph-scc.md)
 - [Stoer-Wagner global minimum cut](graph-stoer-wagner.md)
 - [Min-fill and min-degree tree decompositions](graph-tree-decomposition.md)

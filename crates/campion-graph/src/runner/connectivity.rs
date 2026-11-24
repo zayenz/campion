@@ -1,7 +1,7 @@
 //! The adapters of flows, cuts, components and dominators.
 
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use campion_core::{Direction, Limits, Report};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
@@ -9,7 +9,7 @@ use campion_runner::{Adapter, FamilyError, SolverInfo};
 use super::{finite_cost, infeasible_report, optimal_report, solver_info};
 use crate::cut::{self, CutOutcome};
 use crate::cut_tree;
-use crate::flow::{self, FlowOutcome};
+use crate::flow::{self, FlowOutcome, Selection};
 use crate::formats::edge::{self, WeightedGraph};
 use crate::formats::{max, sp};
 use crate::{Digraph, NodeId, dominators, scc};
@@ -45,11 +45,69 @@ impl Adapter for Dinic {
         let start = Instant::now();
         let instance = flow::Instance::directed(&network.graph, &network.capacities, network.source, network.sink)?;
         let outcome = flow::maximum_flow(&instance);
-        let elapsed = start.elapsed();
-        Ok(match outcome {
-            FlowOutcome::Optimal(found) => optimal_report(found.flows, found.value, elapsed),
-            FlowOutcome::Infeasible { .. } => infeasible_report(elapsed),
-        })
+        Ok(flow_report(outcome, start.elapsed()))
+    }
+}
+
+/// Runs [`flow::push_relabel`] on `p max` files, with one of its two selection rules.
+/// Its id is the same with both, and the record's solver configuration holds the rule.
+/// Validating the capacities counts towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum PushRelabel {
+    /// Runs [`Selection::HighestLabel`].
+    #[default]
+    HighestLabel,
+    /// Runs [`Selection::Fifo`].
+    Fifo,
+}
+
+impl Adapter for PushRelabel {
+    type Instance = max::FlowNetwork;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        let mode = match self {
+            Self::HighestLabel => "highest_label",
+            Self::Fifo => "fifo",
+        };
+        SolverInfo {
+            configuration: BTreeMap::from([("mode".to_owned(), mode.to_owned())]),
+            ..solver_info("graph.push_relabel")
+        }
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<max::FlowNetwork, FamilyError> {
+        Ok(max::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &max::FlowNetwork) -> u32 {
+        0
+    }
+
+    fn solve(&self, network: &max::FlowNetwork, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let selection = match self {
+            Self::HighestLabel => Selection::HighestLabel,
+            Self::Fifo => Selection::Fifo,
+        };
+        let start = Instant::now();
+        let instance = flow::Instance::directed(&network.graph, &network.capacities, network.source, network.sink)?;
+        let outcome = flow::push_relabel(&instance, selection);
+        Ok(flow_report(outcome, start.elapsed()))
+    }
+}
+
+/// Reports a maximum flow, with the flow on each edge as the certificate, or a proof of
+/// infeasibility, which has no place for the path.
+fn flow_report(outcome: FlowOutcome<i64>, elapsed: Duration) -> Report<i64, Vec<i64>> {
+    match outcome {
+        FlowOutcome::Optimal(found) => optimal_report(found.flows, found.value, elapsed),
+        FlowOutcome::Infeasible { .. } => infeasible_report(elapsed),
     }
 }
 

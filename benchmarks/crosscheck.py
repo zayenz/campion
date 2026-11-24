@@ -28,6 +28,10 @@ be the recorded cost. Campion's cycle shows that no ratio is above p / q, and Ne
 finds no negative cycle under the weights q * w - p * t, which shows that no ratio is
 below it.
 
+For `graph.push_relabel` it runs `campion graph max-flow --algorithm push-relabel`, with
+and without `--fifo`, and compares each flow value with NetworkX's `maximum_flow_value`, as
+for `graph.dinic`.
+
 For `network.diameter` it runs `campion network diameter`, with `--weighted` where the
 manifest entry's options set `weighted`, and compares the diameter with NetworkX's
 `diameter`: on the simple graph of a graph file, or on the digraph of a `p sp` file read
@@ -1175,6 +1179,10 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             yield "assignment", cost(campion(binary, "assignment", path)), assignment(path)
         case "graph.dinic":
             yield "max flow", cost(campion(binary, "max-flow", path)), max_flow(path)
+        case "graph.push_relabel":
+            for what, flags in (("highest label", []), ("fifo", ["--fifo"])):
+                record = campion(binary, "max-flow", path, "--algorithm", "push-relabel", *flags)
+                yield what, cost(record), max_flow(path)
         case "graph.stoer_wagner":
             yield "global cut", cost(campion(binary, "global-min-cut", path)), global_min_cut(path)
         case "graph.cut_tree":

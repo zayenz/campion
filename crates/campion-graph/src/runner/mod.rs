@@ -14,7 +14,7 @@
 //! The adapters read DIMACS files, whatever the file's extension: `p edge` for the
 //! forests, the matchings, [`StoerWagner`], [`Gusfield`], [`BatageljZaversnik`] and
 //! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
-//! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and `p sp` for [`Tarjan`],
+//! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and [`PushRelabel`] and `p sp` for [`Tarjan`],
 //! [`MinimumArborescence`] and [`LengauerTarjan`], [`Hierholzer`] reads `p edge` files as
 //! graphs and `p sp` files as digraphs, ignoring their weights, and
 //! [`AspvallPlassTarjan`] reads `p cnf` files of clauses of one or two literals, and
@@ -24,8 +24,8 @@
 //! lists, Matrix Market and METIS files, choosing the layout by the
 //! [table](crate::formats#graph-layouts) of [`read_graph`](crate::formats::read_graph),
 //! which goes by the extension where the content does not decide. Each certificate is the
-//! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`],
-//! whose certificate is the flow on each edge, [`StoerWagner`], whose certificate is a
+//! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`]
+//! and [`PushRelabel`], whose certificate is the flow on each edge, [`StoerWagner`], whose certificate is a
 //! flag per node that is true on the side of the cut without the file's first node, and
 //! [`Gusfield`], whose certificate holds two numbers for each node after the first, in
 //! order: its parent in the tree, counting nodes from zero, and the value of the tree
@@ -61,8 +61,9 @@
 //! minimises it. An infinite cost makes its edge absent there too, and weights out of [range](crate::matching#range) are an error, which the runner
 //! reports as a failed solve. Costs are `i64`, so its results are exact. Its mode is in
 //! the record's solver configuration. [`ShortestAugmentingPath`] reports the
-//! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] reports the
-//! flow's value, and an arc with an infinite capacity may not be cut. [`StoerWagner`]
+//! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] and
+//! [`PushRelabel`] report the flow's value, and an arc with an infinite capacity may not
+//! be cut. The selection rule of [`PushRelabel`] is in the record's solver configuration. [`StoerWagner`]
 //! reports the cut's value, and an edge with an infinite cost may not be cut. A file of
 //! fewer than two nodes has no cut, which the runner reports as a failed solve.
 //! [`Gusfield`] reports the sum of the tree's values, because the problem has no single
@@ -111,7 +112,7 @@
 //! trees always exist, so they
 //! never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
-//! exists, [`Dinic`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
+//! exists, [`Dinic`] and [`PushRelabel`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
 //! when infinite edges connect all the nodes, [`MinimumArborescence`] when the root
 //! cannot reach a node, [`MaximumCardinalitySearch`] when the graph is not chordal, and
 //! [`AspvallPlassTarjan`] when the formula is unsatisfiable, [`Hierholzer`] when no
@@ -162,6 +163,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.weighted_blossom",
     "graph.assignment",
     "graph.dinic",
+    "graph.push_relabel",
     "graph.stoer_wagner",
     "graph.cut_tree",
     "graph.scc",
