@@ -1,10 +1,9 @@
 # Eigenvector centrality
 
-Maturity: experimental, on its way to preview. The module is `campion_network::eigenvector`,
-which is its final path, and its id in run records and `algorithms.toml` is
-`network.eigenvector`. A later task records its benchmark results and promotes it. The
-facade reaches it as `campion::network::eigenvector`, with the `network` feature, which is
-on by default. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::eigenvector`, which is its final path,
+and its id in run records and `algorithms.toml` is `network.eigenvector`. The facade
+reaches it as `campion::network::eigenvector`, with the `network` feature, which is on by
+default. It has no Python or C++ interface yet.
 
 ## What it does
 
@@ -143,8 +142,7 @@ assert_eq!(workspace.solve((&star).into(), &options)?.scores, found.scores);
 graph of 2,000 nodes with 20 neighbours per node on average, and random bipartite graphs
 of 8 + 8 and 1,000 + 1,000 nodes, all connected. The recorded cost is the iteration
 count. The manifest test recomputes each residual and compares the two smallest entries
-with the dense oracle. The task that promotes eigenvector centrality records the figures
-here. To run it:
+with the dense oracle. To run it:
 
 ```sh
 just bench benchmarks/network-eigenvector.toml > target/network-eigenvector.jsonl
@@ -153,3 +151,19 @@ just bench benchmarks/network-eigenvector.toml > target/network-eigenvector.json
 `just crosscheck` compares each vector with NetworkX's `eigenvector_centrality` on the
 simple graph weighted by multiplicity, at a tolerance of 1e-13 per node. The largest
 entry of the difference must be within 1e-8.
+
+## Measured results
+
+These figures come from `benchmarks/network-eigenvector.toml`, which has a 60-second time limit.
+They were measured at commit `c0c63321` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with no contradiction of a known value. The time is that of
+the solve alone, from one run of each entry. To reproduce them, run the commands under
+[Benchmarks](#benchmarks) from a clean checkout. The output is evidence, so it is not
+committed.
+
+| Instance | Iterations | Microseconds |
+|---|---:|---:|
+| `gnm-16-1.dimacs` | 26 | 67.416 |
+| `bipartite-8x8-40-1.dimacs` | 64 | 10.250 |
+| `gnm-2000-20000-1.dimacs` | 29 | 1,565.417 |
+| `bipartite-1000x1000-20000-1.dimacs` | 222 | 10,253.542 |

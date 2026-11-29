@@ -1,8 +1,7 @@
 # HITS hubs and authorities
 
-Maturity: experimental, on its way to preview. The module is `campion_network::hits`, which
-is its final path, and its id in run records and `algorithms.toml` is `network.hits`. A
-later task records its benchmark results and promotes it. The facade reaches it as
+Maturity: preview. The module is `campion_network::hits`, which is its final path, and its
+id in run records and `algorithms.toml` is `network.hits`. The facade reaches it as
 `campion::network::hits`, with the `network` feature, which is on by default. It has no
 Python or C++ interface yet.
 
@@ -179,8 +178,7 @@ of 2,000 nodes with 20 neighbours per node on average, from the eigenvector mani
 random digraphs of 40 and 5,000 nodes with two arcs per node on average, from the
 PageRank manifest. None is bipartite, so each has unique hubs and authorities. The
 recorded cost is the iteration count. The manifest test checks each result with
-`hits::check` and compares the two smallest with the dense oracle. The task that promotes
-HITS records the figures here. To run it:
+`hits::check` and compares the two smallest with the dense oracle. To run it:
 
 ```sh
 just bench benchmarks/network-hits.toml > target/network-hits.jsonl
@@ -190,3 +188,19 @@ just bench benchmarks/network-hits.toml > target/network-hits.jsonl
 simple graph or digraph weighted by multiplicity. NetworkX stops when a step moves its
 hubs, scaled to a largest entry of 1, by less than 1e-11 in the 1-norm, and the largest
 entry of either difference must be within 1e-9.
+
+## Measured results
+
+These figures come from `benchmarks/network-hits.toml`, which has a 60-second time limit.
+They were measured at commit `c0c63321` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with no contradiction of a known value. The time is that of
+the solve alone, from one run of each entry. To reproduce them, run the commands under
+[Benchmarks](#benchmarks) from a clean checkout. The output is evidence, so it is not
+committed.
+
+| Instance | Iterations | Microseconds |
+|---|---:|---:|
+| `gnm-16-1.dimacs` | 14 | 58.208 |
+| `directed-gnm-40-1.dimacs` | 56 | 40.000 |
+| `gnm-2000-20000-1.dimacs` | 14 | 1,809.333 |
+| `directed-gnm-5000-1.dimacs` | 1065 | 106,326.667 |

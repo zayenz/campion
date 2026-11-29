@@ -454,28 +454,28 @@ source = "Brandes, A faster algorithm for betweenness centrality, Journal of Mat
 id = "network.pagerank"
 family = "network"
 module = "campion_network::pagerank"
-maturity = "experimental"
+maturity = "preview"
 source = "Page, Brin, Motwani and Winograd, The PageRank citation ranking: bringing order to the web, 1999; power iteration with a residual bound as in Gleich, Fast parallel PageRank: a linear system approach, 2004"
 
 [[algorithm]]
 id = "network.eigenvector"
 family = "network"
 module = "campion_network::eigenvector"
-maturity = "experimental"
+maturity = "preview"
 source = "Bonacich, Factoring and weighting approaches to status scores and clique identification, Journal of Mathematical Sociology 2, 1972; power iteration on A + I as in NetworkX's eigenvector_centrality"
 
 [[algorithm]]
 id = "network.katz"
 family = "network"
 module = "campion_network::katz"
-maturity = "experimental"
+maturity = "preview"
 source = "Katz, A new status index derived from sociometric analysis, Psychometrika 18, 1953; fixed-point iteration as in NetworkX's katz_centrality"
 
 [[algorithm]]
 id = "network.hits"
 family = "network"
 module = "campion_network::hits"
-maturity = "experimental"
+maturity = "preview"
 source = "Kleinberg, Authoritative sources in a hyperlinked environment, Journal of the ACM 46(5), 1999; power iteration on AᵀA, normalised to sum 1 as in NetworkX's hits"
 
 [[algorithm]]

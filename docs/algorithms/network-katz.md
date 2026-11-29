@@ -1,8 +1,7 @@
 # Katz centrality
 
-Maturity: experimental, on its way to preview. The module is `campion_network::katz`, which
-is its final path, and its id in run records and `algorithms.toml` is `network.katz`. A
-later task records its benchmark results and promotes it. The facade reaches it as
+Maturity: preview. The module is `campion_network::katz`, which is its final path, and its
+id in run records and `algorithms.toml` is `network.katz`. The facade reaches it as
 `campion::network::katz`, with the `network` feature, which is on by default. It has no
 Python or C++ interface yet.
 
@@ -142,8 +141,7 @@ of 16 nodes, a ring of 800 cliques of five nodes, and random digraphs of 40 and 
 nodes with two arcs per node on average. On the dense graph and the larger digraph, α
 times the largest in-degree is at least 1, so they converge without an error bound. The
 recorded cost is the iteration count. The manifest test checks each result with
-`katz::check` and compares the two smallest with the dense solve. The task that promotes
-Katz centrality records the figures here. To run it:
+`katz::check` and compares the two smallest with the dense solve. To run it:
 
 ```sh
 just bench benchmarks/network-katz.toml > target/network-katz.jsonl
@@ -153,3 +151,19 @@ just bench benchmarks/network-katz.toml > target/network-katz.jsonl
 `katz_centrality(..., normalized=False)` on the simple graph or digraph weighted by
 multiplicity, at a tolerance of 1e-13 per node. The largest entry of the difference must
 be within 1e-9 times the largest score or 1, whichever is larger.
+
+## Measured results
+
+These figures come from `benchmarks/network-katz.toml`, which has a 60-second time limit.
+They were measured at commit `c0c63321` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with no contradiction of a known value. The time is that of
+the solve alone, from one run of each entry. To reproduce them, run the commands under
+[Benchmarks](#benchmarks) from a clean checkout. The output is evidence, so it is not
+committed.
+
+| Instance | Iterations | Microseconds |
+|---|---:|---:|
+| `gnm-16-1.dimacs` | 175 | 34.083 |
+| `directed-gnm-40-1.dimacs` | 17 | 6.792 |
+| `ring-of-cliques-800x5-1.dimacs` | 39 | 1,212.750 |
+| `directed-gnm-5000-1.dimacs` | 17 | 551.625 |

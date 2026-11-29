@@ -3,9 +3,9 @@
 # Tasks: network
 
 - Total: 25
-- Ready: 1
+- Ready: 0
 - Blocked: 6
-- Done: 18
+- Done: 19
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -32,5 +32,5 @@
 | [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | blocked | network-017, network-023, network-024 |
 | [network-022](tasks/022-add-the-weighted-and-directed-diameter-with-the-networkx-cro.md) | Add the weighted and directed diameter with the NetworkX cross-check | done | network-005 |
 | [network-023](tasks/023-promote-louvain-and-leiden-to-preview.md) | Promote Louvain and Leiden to preview | blocked | network-010, network-011, network-017 |
-| [network-024](tasks/024-promote-pagerank-and-the-spectral-centralities-to-preview.md) | Promote PageRank and the spectral centralities to preview | ready | network-012, network-013, network-014, network-015, network-017 |
+| [network-024](tasks/024-promote-pagerank-and-the-spectral-centralities-to-preview.md) | Promote PageRank and the spectral centralities to preview | done | network-012, network-013, network-014, network-015, network-017 |
 | [network-025](tasks/025-allow-for-rounding-in-the-pagerank-relabelling-property-test.md) | Allow for rounding in the PageRank relabelling property test | done | network-012 |

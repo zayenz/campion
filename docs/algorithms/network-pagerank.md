@@ -1,10 +1,9 @@
 # PageRank
 
-Maturity: experimental, on its way to preview. The module is `campion_network::pagerank`,
-which is its final path, and its id in run records and `algorithms.toml` is
-`network.pagerank`. A later task records its benchmark results and promotes it. The facade
-reaches it as `campion::network::pagerank`, with the `network` feature, which is on by
-default. It has no Python or C++ interface yet.
+Maturity: preview. The module is `campion_network::pagerank`, which is its final path, and
+its id in run records and `algorithms.toml` is `network.pagerank`. The facade reaches it
+as `campion::network::pagerank`, with the `network` feature, which is on by default. It
+has no Python or C++ interface yet.
 
 ## What it does
 
@@ -156,7 +155,7 @@ assert!(workspace.solve((&digraph).into(), &personalised)?.scores[0] > found.sco
 800 cliques of five nodes, which are undirected, and random digraphs of 40 and 5,000
 nodes with nodes without out-links. The recorded cost is the iteration count. The manifest
 test confirms each residual with `pagerank::check`, and compares the two smallest entries
-with the dense oracle. The task that promotes PageRank records the figures here. To run
+with the dense oracle. To run
 it:
 
 ```sh
@@ -167,3 +166,19 @@ just bench benchmarks/network-pagerank.toml > target/network-pagerank.jsonl
 with the default options, with uniform dangling, with α = 0.5 and personalised to node 1.
 The 1-norm distance must be within Campion's error bound plus NetworkX's, which follows
 from its stopping rule at a tolerance of 1e-10 per node.
+
+## Measured results
+
+These figures come from `benchmarks/network-pagerank.toml`, which has a 60-second time limit.
+They were measured at commit `c0c63321` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS, with no contradiction of a known value. The time is that of
+the solve alone, from one run of each entry. To reproduce them, run the commands under
+[Benchmarks](#benchmarks) from a clean checkout. The output is evidence, so it is not
+committed.
+
+| Instance | Iterations | Microseconds |
+|---|---:|---:|
+| `gnm-16-1.dimacs` | 25 | 7.917 |
+| `directed-gnm-40-1.dimacs` | 46 | 12.250 |
+| `ring-of-cliques-800x5-1.dimacs` | 49 | 2,009.833 |
+| `directed-gnm-5000-1.dimacs` | 34 | 1,451.833 |
