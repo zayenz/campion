@@ -64,8 +64,7 @@ fn check(instance: &Instance<i64>) -> Result<(), TestCaseError> {
         prop_assert_eq!(again.report.statistics.nodes, solved.report.statistics.nodes);
         let root = solve(instance, config, &root_only()).unwrap().report.outcome;
         check_partial_claims(instance, &root, expected)?;
-        let Some(certificate) = solved.certificate else {
-            prop_assert!(config.rii);
+        let Some(certificate) = root_certificate(instance, &solved, config)? else {
             continue;
         };
         prop_assert_eq!(certificate.check(instance), Ok(()));

@@ -135,9 +135,9 @@ fn check_portfolio_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), T
 /// Checks a solve that may have stopped against brute force, as
 /// [`check_partial_claims`] does, and that its lower bound is at most its
 /// solution's cost.
-pub(super) fn check_portfolio_claims(
+pub(super) fn check_portfolio_claims<W>(
     instance: &Instance<i64>,
-    outcome: &Outcome<i64, Assignment>,
+    outcome: &Outcome<i64, Assignment, W>,
     optimum: Option<i64>,
 ) -> Result<(), TestCaseError> {
     check_partial_claims(instance, outcome, optimum)?;
@@ -215,7 +215,6 @@ proptest! {
                 let solved = solve_portfolio_observed(&instance, &portfolio, &inputs, &mut first).unwrap();
                 prop_assert_eq!(&solved.report.outcome, &expected.report.outcome);
                 prop_assert_eq!(solved.report.statistics.nodes, expected.report.statistics.nodes);
-                prop_assert_eq!(&solved.certificate, &expected.certificate);
                 prop_assert_eq!(&first.seen, &alone.seen);
             }
         }
@@ -953,7 +952,7 @@ fn run_sharing_worker<C: ExactCost, K: working::Observer<C>>(
     board: &Board<SharedRemoval<C>>,
     worker: WorkerId,
     kernel: K,
-) -> Solved<C> {
+) -> Searched<C> {
     let scaled = scaled_instance(instance, config).unwrap();
     run_worker(
         instance,

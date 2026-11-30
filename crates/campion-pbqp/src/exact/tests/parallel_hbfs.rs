@@ -24,7 +24,7 @@ fn solve_parallel<C: ExactCost>(instance: &Instance<C>, count: usize, stop: Stop
 /// propagates its root under the same bound.
 fn check_parallel_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
     let expected = optimum(instance);
-    let certificate = solve_default(instance, Config::HBFS_WDEG_EDAC).certificate;
+    let sequential = solve_default(instance, Config::HBFS_WDEG_EDAC);
     for count in [1, 2, 4] {
         let solved = solve_parallel(instance, count, Stop::AtFixpoint, Limits::default());
         prop_assert_eq!(
@@ -33,7 +33,7 @@ fn check_parallel_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), Te
             "{} threads",
             count
         );
-        prop_assert_eq!(&solved.certificate, &certificate, "{} threads", count);
+        prop_assert_eq!(solved.root_bound(), sequential.root_bound(), "{} threads", count);
     }
     Ok(())
 }
@@ -84,7 +84,7 @@ proptest! {
             prop_assert_eq!(solved.report.outcome.status(), expected.report.outcome.status());
             prop_assert_eq!(solved.report.outcome.solution(), expected.report.outcome.solution());
             prop_assert_eq!(solved.report.statistics.nodes, expected.report.statistics.nodes);
-            prop_assert_eq!(&solved.certificate, &expected.certificate);
+            prop_assert_eq!(solved.root_bound(), expected.root_bound());
             prop_assert_eq!(parallel.costs(), alone.costs());
         }
     }

@@ -175,6 +175,34 @@ fn runs_a_generated_graph_entry() {
 }
 
 #[test]
+fn an_exact_entry_can_record_its_root_certificate() {
+    let directory = scratch("record-certificate");
+    // An instance whose root the seeded upper bound does not close, so that
+    // the root keeps its certificate.
+    let entry = |options: &str| {
+        format!(
+            "[[instance]]\nname = \"generated.pbqp\"\n\
+             sha256 = \"a20a2e3e3ff6f5629c432154b8b7438b8753fa4182a3b0a3365f861c688671cb\"\n{options}\n\
+             [instance.source.uniform]\nseed = 7\nnodes = 12\nmax_options = 3\nedge_percent = 50\n\
+             forbidden_percent = 0\nmax_magnitude = 9\n"
+        )
+    };
+    let entries = format!("{}{}", entry("options = { record_certificate = true }"), entry(""));
+    let manifest = format!("solver = \"pbqp.dfs_bab\"\ntime_limit_seconds = 60\n{entries}");
+
+    let output = bench_manifest(&directory, &manifest).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let records = lines(&output);
+    let (recording, plain) = (&records[0]["run"], &records[1]["run"]);
+    assert_eq!(recording["solver"]["configuration"]["record_certificate"], "true");
+    assert!(recording["witness"]["certificate"].is_object(), "{recording}");
+    assert_eq!(recording["witness"]["root_bound"], -122);
+    assert_eq!(plain["witness"], json!({ "root_bound": -122 }));
+    assert_eq!(plain["solver"]["configuration"], json!({}));
+}
+
+#[test]
 fn an_unknown_solver_stops_the_run_before_any_instance_is_generated() {
     let directory = scratch("unknown-solver");
     let entries = generated_entry(GENERATED_DIGEST, "");

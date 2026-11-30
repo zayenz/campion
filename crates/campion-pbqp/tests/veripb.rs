@@ -268,10 +268,9 @@ fn assert_proof_accepted(
                 let reported = solved.report.outcome.bound().unwrap_or(instance.offset());
                 assert_eq!(verified.lower, reported.to_string(), "{name}");
             } else if config.vac.is_some()
-                && let Some(certificate) = &solved.certificate
+                && let Some(root) = solved.root_bound()
             {
-                let root_bound = certificate.bound() + instance.offset();
-                assert_eq!(verified.lower, root_bound.to_string(), "{name}");
+                assert_eq!(verified.lower, root.value.to_string(), "{name}");
             }
             None
         }
@@ -683,7 +682,7 @@ fn veripb_accepts_the_proofs_of_vac() {
         let name = format!("triangles-{index}-stopped");
         let solved = assert_proof_accepted(&veripb, &directory, &name, &triangles, config, &stopped(1));
         assert!(
-            solved.certificate.is_some_and(|certificate| certificate.bound() > 0),
+            solved.root_bound().is_some_and(|root| root.value > 0),
             "{name}: VAC did not raise the root's bound"
         );
     }

@@ -56,7 +56,7 @@ use super::ordering::NodeOrder;
 use super::pool::{Lease, LeaseId, Pool, Probe, Take};
 use super::{Control, Decision};
 use crate::certificate::Certificate;
-use crate::exact::{ExactCost, Solved};
+use crate::exact::{ExactCost, Searched};
 use crate::model::{Assignment, Instance};
 use crate::working::{NoObserver, WorkerId};
 
@@ -80,7 +80,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
     view: &mut IncumbentView<'a, C>,
     observer: &mut O,
     threads: NonZeroUsize,
-) -> Solved<C> {
+) -> Searched<C> {
     view.refresh();
     let root_cutoff = view.upper_bound();
     let incumbent = view.incumbent();
@@ -272,7 +272,7 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
     /// `explored`. Its solution is the incumbent's. A search that closed
     /// every region without abandoning one proves its result, and stops the
     /// other workers of the solve.
-    pub(super) fn finish(mut self, explored: Vec<Explored>) -> Solved<C> {
+    pub(super) fn finish(mut self, explored: Vec<Explored>) -> Searched<C> {
         // An exhausted pool has explored its root.
         let is_proof = !self.has_panicked && self.pool.is_exhausted() && !self.pool.has_abandoned();
         if is_proof {
@@ -283,7 +283,7 @@ impl<'m, 'a, C: ExactCost, O: SearchObserver<C>> Master<'m, 'a, C, O> {
             nodes: explored.iter().map(|worker| worker.nodes).sum(),
             elapsed: self.control.elapsed(),
         };
-        Solved {
+        Searched {
             report: SolveReport { outcome, statistics },
             // Every root is the same state, so any certificate serves.
             certificate: explored.into_iter().find_map(|worker| worker.certificate),

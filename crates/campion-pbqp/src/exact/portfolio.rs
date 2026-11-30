@@ -16,7 +16,7 @@ use std::thread;
 use campion_core::{Bound, Direction, Outcome, Report, Solution as CoreSolution, SolutionChecker, Statistics};
 
 use super::{
-    Branching, Certificate, Config, ExactCost, Inputs, Observer, SolveError, Solved, Strategy, heuristic,
+    Branching, Certificate, Config, ExactCost, Inputs, Observer, Searched, SolveError, Solved, Strategy, heuristic,
     offer_warm_start, run_worker, scaled_instance, validate,
 };
 use crate::model::Instance;
@@ -334,7 +334,7 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
     board: Option<&Board<SharedRemoval<C>>>,
     index: usize,
     observer: &mut O,
-) -> Solved<C> {
+) -> Searched<C> {
     let id = WorkerId(index);
     match worker.kind {
         WorkerKind::Exact(config) => {
@@ -456,7 +456,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
         reports.extend(others);
         reports
     });
-    Ok(combine(instance.direction(), reports, &incumbent, &control))
+    Ok(combine(instance, reports, &incumbent, &control))
 }
 
 /// Stops every worker if the thread that holds it panics, so that the others
@@ -635,26 +635,27 @@ impl<C: Copy> SearchObserver<C> for Remote<C> {
     }
 }
 
-/// Returns the result of a solve whose workers reported `reports`, worker i
-/// at index i:
+/// Returns the result of a solve of `instance` whose workers reported
+/// `reports`, worker i at index i:
 ///
 /// - `Optimal` or `Infeasible` if a worker proved it, taking the lowest
 ///   such worker. An optimum is the incumbent's final solution: the proof
 ///   holds for any incumbent no dearer than the prover's cutoffs, and an
 ///   equal-cost replacement may come after it.
 /// - Otherwise the incumbent's solution, if any, with the tightest bound of
-///   any worker in `direction`, never better than the solution's cost. Each
-///   worker covers the whole tree, so each bound holds for the whole
-///   problem.
+///   any worker in the instance's direction, never better than the
+///   solution's cost. Each worker covers the whole tree, so each bound holds
+///   for the whole problem.
 ///
-/// The statistics sum the workers' nodes, and the certificate is the one
-/// with the highest bound, the lowest worker on ties.
+/// The statistics sum the workers' nodes, and the witness is the root bound
+/// of the certificate with the highest bound, the lowest worker on ties.
 fn combine<C: ExactCost>(
-    direction: Direction,
-    reports: Vec<Solved<C>>,
+    instance: &Instance<C>,
+    reports: Vec<Searched<C>>,
     incumbent: &Incumbent<C, usize>,
     control: &Control,
 ) -> Solved<C> {
+    let direction = instance.direction();
     let solution = incumbent
         .best()
         .map(|best| CoreSolution::new(best.assignment.clone(), best.cost).expect("the incumbent holds finite costs"));
@@ -705,14 +706,12 @@ fn combine<C: ExactCost>(
             certificate = Some(candidate);
         }
     }
-    Solved {
-        report: Report {
-            outcome,
-            statistics: Statistics {
-                nodes,
-                elapsed: control.elapsed(),
-            },
+    let report = Report {
+        outcome,
+        statistics: Statistics {
+            nodes,
+            elapsed: control.elapsed(),
         },
-        certificate,
-    }
+    };
+    Solved::new(report, certificate, instance)
 }

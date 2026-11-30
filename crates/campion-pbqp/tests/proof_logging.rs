@@ -438,10 +438,8 @@ fn check_proves_no_more<'c>(
                 // still proves the root's bound.
                 let offset = i128::from(instance.offset());
                 let lower = lower.expect("a stopped solve proves a finite lower bound");
-                match &solved.certificate {
-                    Some(certificate) => {
-                        prop_assert_eq!(lower, i128::from(certificate.bound()) + offset, "{:?}", config)
-                    }
+                match solved.root_bound() {
+                    Some(root) => prop_assert_eq!(lower, i128::from(root.value), "{:?}", config),
                     None if config.rii || config.rm => {
                         prop_assert!(offset <= lower, "{:?}: {} below the offset", config, lower)
                     }
@@ -1141,8 +1139,8 @@ fn a_root_bound_that_vac_raises_is_divided_by_the_scale() {
         solved.report.outcome
     );
     assert!(proof.lines().any(|line| line.ends_with(" 1000 d ;")), "{proof}");
-    let certificate = solved.certificate.expect("a stable root has a certificate");
-    assert_eq!(vac, i128::from(certificate.bound() + instance.offset()));
+    let root = solved.root_bound().expect("a stable root has a certificate");
+    assert_eq!(vac, i128::from(root.value));
     assert!(vac > edac, "VAC's {vac} is not above EDAC's {edac}");
 }
 

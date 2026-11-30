@@ -159,9 +159,9 @@ fn check(instance: &Instance<i64>) -> Result<(), TestCaseError> {
         let root = solve(instance, config, &root_only()).unwrap().report.outcome;
         check_partial_claims(instance, &root, expected)?;
 
-        let certificate = solved
-            .certificate
-            .expect("an i64 solve without RII or RM has a certificate");
+        let Some(certificate) = root_certificate(instance, &solved, config)? else {
+            continue;
+        };
         prop_assert_eq!(certificate.check(instance), Ok(()));
         // A seeded root prunes options under the seed's bound, so the
         // certificate covers only the options that stay live.
@@ -287,7 +287,7 @@ proptest! {
         for config in &LAPS[..4] {
             let solved = solve_default(&instance, *config);
             prop_assert_eq!(proven_optimum(&instance, &solved.report.outcome), expected);
-            prop_assert!(solved.certificate.is_none());
+            prop_assert!(solved.root_bound().is_none());
         }
     }
 
@@ -310,7 +310,10 @@ fn the_slot_bounds_a_pigeonhole_clique_that_edac_cannot() {
         };
         assert_eq!(root_bound(&instance, edac), Some(0), "{registers} registers");
         assert_eq!(root_bound(&instance, UNSEEDED_LAP), Some(3), "{registers} registers");
-        let certificate = solve_default(&instance, UNSEEDED_LAP).certificate.unwrap();
+        let solved = solve_default(&instance, UNSEEDED_LAP);
+        let root = solved.root_bound().unwrap();
+        assert_eq!(root.value, 3);
+        let certificate = &root.witness;
         assert_eq!(certificate.check(&instance), Ok(()));
         assert_eq!(certificate.bound(), 3);
         assert_eq!(certificate.cliques.len(), 1);
@@ -320,7 +323,8 @@ fn the_slot_bounds_a_pigeonhole_clique_that_edac_cannot() {
 #[test]
 fn a_tampered_clique_certificate_is_rejected() {
     let instance = pigeonhole(4);
-    let certificate = solve_default(&instance, UNSEEDED_LAP).certificate.unwrap();
+    let solved = solve_default(&instance, UNSEEDED_LAP);
+    let certificate = &solved.root_bound().unwrap().witness;
     assert_eq!(certificate.check(&instance), Ok(()));
     let tampered = |change: &dyn Fn(&mut Certificate)| {
         let mut tampered = certificate.clone();

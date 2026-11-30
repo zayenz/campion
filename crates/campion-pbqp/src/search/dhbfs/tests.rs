@@ -133,7 +133,7 @@ impl SearchObserver<i64> for Recorder {
 /// Runs `script` on a master of rounds of at most `k` tasks under `limits`,
 /// and returns the result of the search it finishes and what the observer
 /// saw.
-fn script_rounds(k: usize, limits: Limits, script: impl FnOnce(&mut TestRounds<'_, '_>)) -> (Solved<i64>, Vec<Seen>) {
+fn script_rounds(k: usize, limits: Limits, script: impl FnOnce(&mut TestRounds<'_, '_>)) -> (Searched<i64>, Vec<Seen>) {
     let instance = instance();
     let incumbent = Incumbent::new();
     let mut view = IncumbentView::new(&instance, &incumbent);

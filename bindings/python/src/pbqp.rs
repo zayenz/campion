@@ -288,13 +288,13 @@ fn solve_with_proof<C: ProofCost>(
     inputs: &Inputs,
     opb: &Path,
     proof: &Path,
-) -> Result<Report<C, Assignment>, ProofError> {
+) -> Result<exact::Solved<C>, ProofError> {
     let mut opb = LazyFile::new(opb);
     let mut proof = LazyFile::new(proof);
     let solved = proof::solve_exact(instance, config, inputs, &mut opb, &mut proof)?;
     opb.flush()?;
     proof.flush()?;
-    Ok(solved.report)
+    Ok(solved)
 }
 
 /// A file that is created, or truncated, only when the first bytes reach it,
@@ -535,10 +535,10 @@ macro_rules! bind_cost_type {
                     if same_destination(&opb, &proof) {
                         return Err(PyValueError::new_err("the model and the proof need different files"));
                     }
-                    let report = py
+                    let solved = py
                         .detach(|| solve_with_proof(&self.0, config, &inputs, &opb, &proof))
                         .map_err(proof_error)?;
-                    return Ok($result::new(self.0.direction(), report));
+                    return Ok($result::new(self.0.direction(), solved.report));
                 }
                 let mut callbacks = Callbacks {
                     on_solution,
@@ -567,7 +567,9 @@ macro_rules! bind_cost_type {
         }
 
         impl $result {
-            fn new(direction: campion_core::Direction, report: Report<$cost, Assignment>) -> Self {
+            /// Returns the result of `report`, without its witness, which
+            /// Python does not expose.
+            fn new<W>(direction: campion_core::Direction, report: Report<$cost, Assignment, W>) -> Self {
                 let Report { outcome, statistics } = report;
                 let solution = outcome.solution();
                 Self {

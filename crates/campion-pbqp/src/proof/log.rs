@@ -194,7 +194,7 @@ impl<'a, W: Write> ProofLog<'a, W> {
 
     /// Writes the conclusion of the solve that ended with `outcome` and
     /// returns the proof's writer, or the first error the log met.
-    pub(crate) fn finish(self, outcome: &Outcome<i64, Assignment>) -> Result<W, ProofError> {
+    pub(crate) fn finish<V>(self, outcome: &Outcome<i64, Assignment, V>) -> Result<W, ProofError> {
         self.state.into_inner().finish(outcome)
     }
 }
@@ -1110,7 +1110,7 @@ impl<'a, W: Write> State<'a, W> {
         self.proof.pol(&sum.divided_by(u128::from(self.scale.get())))
     }
 
-    fn finish(mut self, outcome: &Outcome<i64, Assignment>) -> Result<W, ProofError> {
+    fn finish<V>(mut self, outcome: &Outcome<i64, Assignment, V>) -> Result<W, ProofError> {
         if let Some(error) = self.error {
             return Err(error);
         }

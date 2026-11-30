@@ -100,7 +100,7 @@ use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
 use super::{Checkpoint, Control, Decision, Outcome, Restriction, SearchState, Settings, SlotOutcome};
 use crate::certificate::Certificate;
-use crate::exact::{Branching, ExactCost, RootDac, Solved, Vac};
+use crate::exact::{Branching, ExactCost, RootDac, Searched, Vac};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{DacOrder, Stop};
 use crate::working::{GraphEdge, Observer, Scope, WorkerId};
@@ -176,7 +176,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     luby_unit: Option<NonZeroU64>,
     discrepancy_limit: Option<u64>,
     board: Option<&Board<SharedRemoval<C>>>,
-) -> Solved<C> {
+) -> Searched<C> {
     let mut search = Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel);
     if let Some(board) = board {
         // Dead-end elimination and improving substitutions remove options
@@ -186,7 +186,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
         search.share(board, publishes);
     }
     let Some(root) = search.start() else {
-        return Solved {
+        return Searched {
             report: search.finish(End::BeforeRoot),
             certificate: None,
         };
@@ -203,7 +203,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
         run_index += 1;
     };
     let report = search.finish(end);
-    Solved {
+    Searched {
         report,
         certificate: root.certificate,
     }
@@ -470,7 +470,7 @@ pub(super) enum End {
 
 /// The propagated root of a search.
 pub(super) struct Root {
-    /// The root certificate, for a certified cost type.
+    /// The root certificate, for a certified cost type and a stable root.
     pub(super) certificate: Option<Certificate>,
     /// The checkpoint of the root, below which the search never undoes.
     pub(super) checkpoint: Checkpoint,
@@ -720,8 +720,12 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
         };
         self.observer.observe_root(outcome);
+        // A failed root can hold a c₀ beyond the incumbent, whose options it
+        // pruned, so only a stable root's certificate bounds the optimum.
         let scale = self.setup.vac.map(|vac| vac.scale);
-        let certificate = C::root_certificate(self.state.graph(), self.state.clique_slot())
+        let certificate = (outcome == RootOutcome::Stable)
+            .then(|| C::root_certificate(self.state.graph(), self.state.clique_slot()))
+            .flatten()
             .map(|certificate| certificate.scaled_by(scale));
         if outcome == RootOutcome::Stable {
             // The certificate holds the root baseline, and search never

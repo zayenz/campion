@@ -70,7 +70,7 @@ use super::phbfs::{GlobalBound, probe};
 use super::pool::{Lease, Pool, Probe, Take};
 use super::{Control, Decision};
 use crate::certificate::Certificate;
-use crate::exact::{ExactCost, Solved};
+use crate::exact::{ExactCost, Searched};
 use crate::model::Instance;
 use crate::working::{NoObserver, WorkerId};
 
@@ -99,7 +99,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserv
     observer: &mut O,
     threads: NonZeroUsize,
     tasks: NonZeroUsize,
-) -> Solved<C> {
+) -> Searched<C> {
     view.refresh();
     let root_cutoff = view.upper_bound();
     // More threads than tasks would idle.
@@ -304,7 +304,7 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
     /// Returns the result of a finished search, with `certificate`, a root
     /// certificate of a worker. Its solution is the incumbent's. A search
     /// that closed every region without abandoning one proves its result.
-    pub(super) fn finish(mut self, certificate: Option<Certificate>) -> Solved<C> {
+    pub(super) fn finish(mut self, certificate: Option<Certificate>) -> Searched<C> {
         // An exhausted pool has explored its root.
         let is_proof = self.pool.is_exhausted() && !self.pool.has_abandoned();
         if is_proof {
@@ -315,7 +315,7 @@ impl<'m, 'a, C: ExactCost, S: NodeOrder + Clone, O: SearchObserver<C>> Rounds<'m
             nodes: self.control.nodes(),
             elapsed: self.control.elapsed(),
         };
-        Solved {
+        Searched {
             report: SolveReport { outcome, statistics },
             certificate,
         }

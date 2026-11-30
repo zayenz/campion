@@ -31,7 +31,7 @@ use super::frontier::{Base, OpenList, OpenNode, PathStore, StoredPrefixes};
 use super::ordering::NodeOrder;
 use super::{Checkpoint, Control, Decision};
 use crate::certificate::Certificate;
-use crate::exact::{ExactCost, Solved};
+use crate::exact::{ExactCost, Searched};
 use crate::model::Instance;
 use crate::working::Observer;
 
@@ -57,7 +57,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     observer: &mut O,
     kernel: K,
     board: Option<&Board<SharedRemoval<C>>>,
-) -> Solved<C> {
+) -> Searched<C> {
     let mut search = Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel);
     if let Some(board) = board {
         search.share(board, false);
@@ -72,7 +72,7 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     };
     let (end, certificate) = hbfs.explore();
     let report = hbfs.search.finish(end);
-    Solved { report, certificate }
+    Searched { report, certificate }
 }
 
 /// One search, with its open nodes.

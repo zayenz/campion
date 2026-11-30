@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use campion_core::{Limits, Outcome, Report, Statistics};
 
-use crate::exact::{ExactCost, Inputs, Observer, Solved, satisfies};
+use crate::exact::{ExactCost, Inputs, Observer, Searched, satisfies};
 use crate::model::{Assignment, Instance};
 use crate::search::dfs::IncumbentView;
 use crate::search::events::SearchObserver;
@@ -83,7 +83,7 @@ pub(crate) fn run<C: ExactCost, O: SearchObserver<C>>(
     control: &Control,
     observer: &mut O,
     search: impl FnOnce(&Shared<'_, C>, &mut dyn Observer<C>) -> Report<C, Assignment>,
-) -> Solved<C> {
+) -> Searched<C> {
     let shared = Shared::new(incumbent, control);
     let mut view = IncumbentView::new(instance, incumbent);
     let mut offer = Offer {
@@ -99,7 +99,7 @@ pub(crate) fn run<C: ExactCost, O: SearchObserver<C>>(
         }
         Outcome::Infeasible | Outcome::Unknown { .. } => Outcome::Unknown { bound: None },
     };
-    Solved {
+    Searched {
         report: Report {
             outcome,
             statistics: Statistics {

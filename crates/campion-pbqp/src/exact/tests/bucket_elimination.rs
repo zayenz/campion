@@ -79,8 +79,7 @@ fn check_optimum<C: ExactCost>(instance: &Instance<C>, configs: &[Config]) -> Re
 fn check(instance: &Instance<i64>) -> Result<(), TestCaseError> {
     let finite = finite_assignments(instance);
     for (config, solved) in BES.iter().zip(check_optimum(instance, &BES)?) {
-        let Some(certificate) = solved.certificate else {
-            prop_assert!(config.rii);
+        let Some(certificate) = root_certificate(instance, &solved, *config)? else {
             continue;
         };
         prop_assert_eq!(certificate.check(instance), Ok(()));
@@ -180,7 +179,7 @@ fn a_narrow_instance_that_the_default_searches_is_solved_at_the_root() {
             .iter()
             .any(|event| matches!(event, RecordedSearch::Leaf { path, .. } if path.is_empty()))
     );
-    assert_eq!(solved.certificate, searched.certificate);
+    assert_eq!(solved.root_bound(), searched.root_bound());
 }
 
 #[test]

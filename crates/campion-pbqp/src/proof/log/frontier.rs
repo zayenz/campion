@@ -472,7 +472,7 @@ impl<W: Write> State<'_, W> {
     /// the discarded branches of an exhausted solve, or, for a stopped solve
     /// whose reported lower bound exceeds the root bound, every branch not
     /// yet closed, which the conclusion then reads that bound from.
-    pub(super) fn conclude_frontier(&mut self, outcome: &Outcome<i64, Assignment>) -> io::Result<()> {
+    pub(super) fn conclude_frontier<V>(&mut self, outcome: &Outcome<i64, Assignment, V>) -> io::Result<()> {
         match outcome {
             Outcome::Optimal { .. } | Outcome::Infeasible => {
                 let solution = self.solution.expect("only an incumbent's bound discards");

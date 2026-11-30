@@ -97,6 +97,13 @@ pub(crate) struct SolveArgs {
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,
 
+    /// Keep the root's Δ-certificate in the run record's witness, beside the
+    /// root bound it proves, for the branch-and-bound algorithms. The record
+    /// is then as large as the instance; without the flag it keeps only the
+    /// bound
+    #[arg(long)]
+    record_certificate: bool,
+
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
@@ -156,85 +163,77 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             .error(ErrorKind::ArgumentConflict, "--threads applies only to phbfs-wdeg-edac")
             .exit();
     }
+    let sequential = sequential_exact(args.algorithm).map(|exact| exact.record_certificate(args.record_certificate));
+    if args.record_certificate && sequential.is_none() && !is_parallel {
+        Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--record-certificate applies only to the branch-and-bound algorithms",
+            )
+            .exit();
+    }
     if let (Some(opb), Some(proof)) = (&args.opb, &args.proof) {
-        let exact = match args.algorithm {
-            PbqpAlgorithm::DfsBab => Exact::<i64>::DFS_BAB,
-            PbqpAlgorithm::DfsBabWdegEdac => Exact::<i64>::DFS_BAB_WDEG_EDAC,
-            PbqpAlgorithm::DfsBabRii => Exact::<i64>::DFS_BAB_RII,
-            PbqpAlgorithm::DfsBabWdegEdacRii => Exact::<i64>::DFS_BAB_WDEG_EDAC_RII,
-            PbqpAlgorithm::HbfsWdegEdac => Exact::<i64>::HBFS_WDEG_EDAC,
-            PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY,
-            PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT,
-            PbqpAlgorithm::DfsBabWdegEdacDee => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE,
-            PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS,
-            PbqpAlgorithm::DfsBabWdegVacRoot => Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT,
-            PbqpAlgorithm::DfsBabWdegVac => Exact::<i64>::DFS_BAB_WDEG_VAC,
-            PbqpAlgorithm::DfsBabWdegEdacLs => Exact::<i64>::DFS_BAB_WDEG_EDAC_LS,
-            PbqpAlgorithm::DfsBabWdegEdacLap => Exact::<i64>::DFS_BAB_WDEG_EDAC_LAP,
-            PbqpAlgorithm::DfsBabWdegEdacSubst => Exact::<i64>::DFS_BAB_WDEG_EDAC_SUBST,
-            PbqpAlgorithm::DfsBabWdegEdacBe => Exact::<i64>::DFS_BAB_WDEG_EDAC_BE,
-            _ => Cli::command()
+        let Some(exact) = sequential else {
+            Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
                     "only the sequential branch-and-bound algorithms write proofs",
                 )
-                .exit(),
+                .exit();
         };
         return solve_with_limits(&ProvedExact::new(exact, opb, proof), instance, limits, json);
+    }
+    if let Some(exact) = sequential {
+        return solve_with_limits(&exact, instance, limits, json);
     }
     match args.algorithm {
         PbqpAlgorithm::BruteForce => solve_with_limits(&BruteForce::<i64>::default(), instance, limits, json),
         PbqpAlgorithm::RnLlvm => solve_with_limits(&Heuristic::<i64>::RN_LLVM, instance, limits, json),
         PbqpAlgorithm::RnEarlyLlvm => solve_with_limits(&Heuristic::<i64>::RN_EARLY_LLVM, instance, limits, json),
         PbqpAlgorithm::RnEarlyRatio => solve_with_limits(&Heuristic::<i64>::RN_EARLY_RATIO, instance, limits, json),
-        PbqpAlgorithm::DfsBab => solve_with_limits(&Exact::<i64>::DFS_BAB, instance, limits, json),
-        PbqpAlgorithm::DfsBabWdegEdac => solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC, instance, limits, json),
-        PbqpAlgorithm::DfsBabRii => solve_with_limits(&Exact::<i64>::DFS_BAB_RII, instance, limits, json),
-        PbqpAlgorithm::DfsBabWdegEdacRii => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, instance, limits, json)
-        }
-        PbqpAlgorithm::HbfsWdegEdac => solve_with_limits(&Exact::<i64>::HBFS_WDEG_EDAC, instance, limits, json),
         PbqpAlgorithm::PhbfsWdegEdac => {
             let Some(threads) = args.threads else {
                 Cli::command()
                     .error(ErrorKind::MissingRequiredArgument, "phbfs-wdeg-edac needs --threads")
                     .exit();
             };
-            solve_with_limits(&ParallelExact::<i64>::phbfs_wdeg_edac(threads), instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegEdacLuby => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY, instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegEdacAlt => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT, instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegEdacDee => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE, instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegEdacDeeSns => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS, instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegVacRoot => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT, instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegVac => solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_VAC, instance, limits, json),
-        PbqpAlgorithm::DfsBabWdegEdacLs => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LS, instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegEdacLap => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LAP, instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegEdacSubst => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_SUBST, instance, limits, json)
-        }
-        PbqpAlgorithm::DfsBabWdegEdacBe => {
-            solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_BE, instance, limits, json)
+            let adapter = ParallelExact::<i64>::phbfs_wdeg_edac(threads).record_certificate(args.record_certificate);
+            solve_with_limits(&adapter, instance, limits, json)
         }
         PbqpAlgorithm::Fusion => {
             let fusion = Fusion::<i64>::new(args.seed.unwrap_or_default());
             solve_with_limits(&fusion, instance, limits, json)
         }
+        _ => unreachable!("every sequential branch-and-bound algorithm has an adapter"),
     }
+}
+
+/// Returns the adapter of a sequential branch-and-bound `algorithm`, or
+/// `None` for the others.
+fn sequential_exact(algorithm: PbqpAlgorithm) -> Option<Exact<i64>> {
+    Some(match algorithm {
+        PbqpAlgorithm::DfsBab => Exact::<i64>::DFS_BAB,
+        PbqpAlgorithm::DfsBabWdegEdac => Exact::<i64>::DFS_BAB_WDEG_EDAC,
+        PbqpAlgorithm::DfsBabRii => Exact::<i64>::DFS_BAB_RII,
+        PbqpAlgorithm::DfsBabWdegEdacRii => Exact::<i64>::DFS_BAB_WDEG_EDAC_RII,
+        PbqpAlgorithm::HbfsWdegEdac => Exact::<i64>::HBFS_WDEG_EDAC,
+        PbqpAlgorithm::DfsBabWdegEdacLuby => Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY,
+        PbqpAlgorithm::DfsBabWdegEdacAlt => Exact::<i64>::DFS_BAB_WDEG_EDAC_ALT,
+        PbqpAlgorithm::DfsBabWdegEdacDee => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE,
+        PbqpAlgorithm::DfsBabWdegEdacDeeSns => Exact::<i64>::DFS_BAB_WDEG_EDAC_DEE_SNS,
+        PbqpAlgorithm::DfsBabWdegVacRoot => Exact::<i64>::DFS_BAB_WDEG_VAC_ROOT,
+        PbqpAlgorithm::DfsBabWdegVac => Exact::<i64>::DFS_BAB_WDEG_VAC,
+        PbqpAlgorithm::DfsBabWdegEdacLs => Exact::<i64>::DFS_BAB_WDEG_EDAC_LS,
+        PbqpAlgorithm::DfsBabWdegEdacLap => Exact::<i64>::DFS_BAB_WDEG_EDAC_LAP,
+        PbqpAlgorithm::DfsBabWdegEdacSubst => Exact::<i64>::DFS_BAB_WDEG_EDAC_SUBST,
+        PbqpAlgorithm::DfsBabWdegEdacBe => Exact::<i64>::DFS_BAB_WDEG_EDAC_BE,
+        PbqpAlgorithm::BruteForce
+        | PbqpAlgorithm::RnLlvm
+        | PbqpAlgorithm::RnEarlyLlvm
+        | PbqpAlgorithm::RnEarlyRatio
+        | PbqpAlgorithm::PhbfsWdegEdac
+        | PbqpAlgorithm::Fusion => return None,
+    })
 }
 
 /// Reads `instance` with `i64` costs, as `solve` does, and writes it to

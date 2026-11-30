@@ -42,6 +42,8 @@ use crate::bitset::Bitset;
 use crate::model::{Instance, NodeId};
 use crate::search::clique_slot::CliqueDuals;
 
+#[cfg(feature = "runner")]
+mod stored;
 #[cfg_attr(
     not(test),
     expect(
@@ -59,7 +61,27 @@ pub(crate) use substitution::{SubstitutionCertificate, zero_closure};
 /// live options (D9).
 ///
 /// [`check`](Self::check) confirms it from the instance alone, so it needs no
-/// trust in the solver that produced it.
+/// trust in the solver that produced it. With the `runner` feature it
+/// serializes to the self-describing JSON form that a run record keeps when
+/// the run asks for the certificate, and reads back from it:
+///
+/// ```json
+/// {
+///   "bound": 125,
+///   "scale": 1,
+///   "domains": [[true, true], [true, false]],
+///   "projected": [100, 25],
+///   "edges": [{ "first": 0, "second": 1, "first_deltas": [0, -50], "second_deltas": [0, 0] }],
+///   "cliques": []
+/// }
+/// ```
+///
+/// `bound` is in the normalised scale times `scale`; `domains` holds, per
+/// node, whether each option is live; `projected` is the amount moved from
+/// each node into the bound; `edges` holds Δ at both ends of each node pair
+/// that has any; and `cliques` holds each clique's `nodes`, `resources` (lists
+/// of `{ "node", "option" }`), `node_potentials` and `resource_potentials`.
+/// Reading it back checks only its JSON types, so call `check` on the result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Certificate {
     /// The lower bound in the normalised scale times `scale`.

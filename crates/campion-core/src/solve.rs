@@ -109,10 +109,16 @@ impl<C> From<C> for Bound<C> {
 /// solver's dual witness, the evidence for its bound, such as a colouring,
 /// potentials, duals or a cut. It defaults to `()`, which carries none. A
 /// solver whose witness is sometimes missing chooses `W = Option<X>`.
+///
+/// A witness may prove a weaker bound than the outcome's, for example the
+/// bound at the root of a search that went on to raise it. Such a witness
+/// states the bound it proves, for example as a [`Bound`] of its own, so
+/// that it never claims to prove the outcome's bound.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome<C, A, W = ()> {
     /// The solution has the best cost of any assignment, in the problem's
-    /// direction. `witness` is the evidence that no assignment does better.
+    /// direction. `witness` is the evidence that no assignment does better,
+    /// or for the weaker bound that it states.
     Optimal { solution: Solution<C, A>, witness: W },
     /// The solution is the best the solver found. The optimal cost is no worse
     /// than `bound`, if the solver has one.
@@ -164,6 +170,30 @@ impl<C: Cost, A, W> Outcome<C, A, W> {
             Self::Optimal { witness, .. } => Some(witness),
             Self::Feasible { bound, .. } | Self::Unknown { bound } => bound.as_ref().map(|bound| &bound.witness),
             Self::Infeasible => None,
+        }
+    }
+
+    /// Converts the witness with `convert`, keeping everything else.
+    pub fn map_witness<V>(self, convert: impl FnOnce(W) -> V) -> Outcome<C, A, V> {
+        match self {
+            Self::Optimal { solution, witness } => Outcome::Optimal {
+                solution,
+                witness: convert(witness),
+            },
+            Self::Feasible { solution, bound } => Outcome::Feasible {
+                solution,
+                bound: bound.map(|bound| Bound {
+                    value: bound.value,
+                    witness: convert(bound.witness),
+                }),
+            },
+            Self::Infeasible => Outcome::Infeasible,
+            Self::Unknown { bound } => Outcome::Unknown {
+                bound: bound.map(|bound| Bound {
+                    value: bound.value,
+                    witness: convert(bound.witness),
+                }),
+            },
         }
     }
 
@@ -329,6 +359,30 @@ mod tests {
             Outcome::Feasible {
                 solution: Solution::new(2, 7).unwrap(),
                 bound: Some(Bound::from(5)),
+            }
+        );
+    }
+
+    #[test]
+    fn map_witness_keeps_the_solution_and_bound() {
+        let outcome: Outcome<i64, Vec<usize>, &str> = Outcome::Unknown {
+            bound: Some(Bound {
+                value: 5,
+                witness: "colouring",
+            }),
+        };
+        let mapped = outcome.map_witness(str::len);
+        assert_eq!(mapped.bound(), Some(5));
+        assert_eq!(mapped.witness(), Some(&9));
+        let optimal = Outcome::Optimal {
+            solution: solution(7),
+            witness: "proof",
+        };
+        assert_eq!(
+            optimal.map_witness(|_| ()),
+            Outcome::Optimal {
+                solution: solution(7),
+                witness: (),
             }
         );
     }

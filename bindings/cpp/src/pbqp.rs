@@ -205,7 +205,17 @@ fn run_exact_with_limits<C: ExactCost>(
         limits,
         ..Inputs::default()
     };
-    Ok(exact::solve(instance, config, &inputs)?.report)
+    Ok(without_root_bound(exact::solve(instance, config, &inputs)?))
+}
+
+/// Returns the report of an exact solve without its root bound, which the
+/// C++ API does not expose.
+fn without_root_bound<C: ExactCost>(solved: exact::Solved<C>) -> Report<C, Assignment> {
+    let Report { outcome, statistics } = solved.report;
+    Report {
+        outcome: outcome.map_witness(|_| ()),
+        statistics,
+    }
 }
 
 /// The C++ closures of an exact solve. Diplomat cannot pass `size_t` spans to
@@ -238,7 +248,12 @@ fn run_exact<C: ExactCost>(
     on_bound: impl FnMut(C),
 ) -> Result<Report<C, Assignment>, ffi::SolveError> {
     let mut closures = Closures { on_solution, on_bound };
-    Ok(exact::solve_observed(instance, config, inputs, &mut closures)?.report)
+    Ok(without_root_bound(exact::solve_observed(
+        instance,
+        config,
+        inputs,
+        &mut closures,
+    )?))
 }
 
 /// Runs `pbqp.phbfs_wdeg_edac` on the threads of `search` under the inputs,
@@ -274,7 +289,7 @@ fn run_exact_with_proof<C: ProofCost>(
     let solved = proof::solve_exact(instance, config, inputs, &mut opb, &mut proof)?;
     opb.flush()?;
     proof.flush()?;
-    Ok(solved.report)
+    Ok(without_root_bound(solved))
 }
 
 /// A file that is created, or truncated, only when the first bytes reach it,

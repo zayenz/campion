@@ -135,6 +135,31 @@ fn threads_apply_only_to_parallel_hbfs() {
 }
 
 #[test]
+fn record_certificate_keeps_the_root_certificate_beside_the_root_bound() {
+    // Four nodes whose root bound, -4, is below the optimum, 4.
+    let instance = fixture("tests/fixtures/k4-negative-unary.pbqp");
+    let plain = solve(&instance, &["--algorithm", "dfs-bab", "--json"]);
+    let recording = solve(&instance, &["--algorithm", "dfs-bab", "--record-certificate", "--json"]);
+
+    assert_eq!(plain.status.code(), Some(0));
+    let plain: Value = serde_json::from_slice(&plain.stdout).unwrap();
+    assert_eq!(plain["witness"], json!({ "root_bound": -4 }));
+    assert_eq!(recording.status.code(), Some(0));
+    let recording: Value = serde_json::from_slice(&recording.stdout).unwrap();
+    assert_eq!(recording["solver"]["configuration"]["record_certificate"], "true");
+    assert_eq!(recording["witness"]["root_bound"], -4);
+    assert_eq!(recording["witness"]["certificate"]["scale"], 1);
+}
+
+#[test]
+fn record_certificate_applies_only_to_branch_and_bound() {
+    let output = solve(&tiny(), &["--algorithm", "rn-llvm", "--record-certificate"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("--record-certificate applies only to the branch-and-bound algorithms"));
+}
+
+#[test]
 fn infeasible_instance_has_its_own_exit_code() {
     let path = fixture("tests/fixtures/infeasible.pbqp");
 

@@ -257,6 +257,31 @@ fn solve_default<C: ExactCost>(instance: &Instance<C>, config: Config) -> Solved
     solve(instance, config, &Inputs::default()).unwrap()
 }
 
+/// Returns the certificate of the root bound of `solved`, a solve of
+/// `instance` under `config`, and checks that the bound is the certificate's.
+/// A solve without one must run RII or RM, or have ended at a root that
+/// failed.
+fn root_certificate<'a>(
+    instance: &Instance<i64>,
+    solved: &'a Solved<i64>,
+    config: Config,
+) -> Result<Option<&'a Certificate>, TestCaseError> {
+    let Some(root) = solved.root_bound() else {
+        if !config.rii && !config.rm {
+            prop_assert_eq!(solved.report.statistics.nodes, 1, "{:?}", config);
+            let outcome = &solved.report.outcome;
+            prop_assert!(
+                matches!(outcome, Outcome::Optimal { .. } | Outcome::Infeasible),
+                "{:?}",
+                config
+            );
+        }
+        return Ok(None);
+    };
+    prop_assert_eq!(root.value, root.witness.bound() + instance.offset());
+    Ok(Some(&root.witness))
+}
+
 /// Solves with a fresh incumbent and returns the result with every search
 /// event.
 fn solve_recorded<C: ExactCost>(
@@ -447,9 +472,9 @@ fn check_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseErr
 
 /// Checks that a limited solve claims nothing that brute force contradicts:
 /// it proves only the optimum, and any lower bound is at most the optimum.
-fn check_partial_claims(
+fn check_partial_claims<W>(
     instance: &Instance<i64>,
-    outcome: &Outcome<i64, Assignment>,
+    outcome: &Outcome<i64, Assignment, W>,
     optimum: Option<i64>,
 ) -> Result<(), TestCaseError> {
     assert_claims_hold(instance, outcome, optimum);
@@ -759,6 +784,30 @@ proptest! {
     }
 
     #[test]
+    fn the_root_bound_is_certified_and_bounds_every_allowed_assignment(
+        instance in instances(|draw| draw),
+        draws in proptest::collection::vec(any::<(Index, Index, bool)>(), 0..=2),
+    ) {
+        let assumptions: Vec<Decision> = draws.into_iter().map(|draw| assumption(&instance, draw)).collect();
+        let costs: Vec<i64> = finite_assignments(&instance)
+            .into_iter()
+            .filter(|priced| satisfies(&priced.assignment, &assumptions))
+            .map(|priced| priced.cost)
+            .collect();
+        for consistency in [Consistency::AcStar, Config::DFS_BAB_WDEG_EDAC_ALT.consistency] {
+            let Some(root) = root_bound(&instance, consistency, &assumptions).unwrap() else {
+                prop_assert!(costs.is_empty(), "{:?}", consistency);
+                continue;
+            };
+            prop_assert_eq!(root.witness.check(&instance), Ok(()));
+            prop_assert_eq!(root.value, root.witness.bound() + instance.offset());
+            for &cost in &costs {
+                prop_assert!(root.value <= cost, "{:?}: {} above {}", consistency, root.value, cost);
+            }
+        }
+    }
+
+    #[test]
     fn an_optimal_warm_start_finishes_optimal_without_improving_solutions(instance in instances(|draw| draw)) {
         let Some(warm_start) = least_optimal(&instance) else {
             return Ok(());
@@ -788,12 +837,14 @@ proptest! {
         // Dead-end elimination moves no cost and keeps an optimum, so the
         // root's c₀ stays at most the optimum.
         for config in certified.into_iter().chain([CONFIGS[32], CONFIGS[33], CONFIGS[34], CONFIGS[35], CONFIGS[36]]) {
-            let certificate = solve_default(&instance, config).certificate;
-            let certificate = certificate.expect("an i64 solve without RII or RM has a certificate");
+            let solved = solve_default(&instance, config);
+            let Some(certificate) = root_certificate(&instance, &solved, config)? else {
+                continue;
+            };
             prop_assert_eq!(certificate.check(&instance), Ok(()));
             // A seeded root prunes options under the seed's bound, so the
             // certificate covers only the options that stay live. Without a
-            // seed it bounds every finite assignment, and so the optimum.
+            // seed it bounds every finite assignment.
             let is_live = |assignment: &Assignment| {
                 let mut options = assignment.iter().enumerate();
                 options.all(|(node, &option)| certificate.domains[node].contains(option))
@@ -802,7 +853,12 @@ proptest! {
                 .iter()
                 .filter(|priced| config.seed.is_none() || is_live(&priced.assignment));
             for priced in covered {
-                prop_assert!(certificate.bound() <= priced.cost);
+                prop_assert!(certificate.bound() + instance.offset() <= priced.cost);
+            }
+            // The root ended stable, below the seed's bound, which every
+            // pruned option reaches, so the root bound is at most the optimum.
+            if let Some(optimum) = finite.iter().map(|priced| priced.cost).min() {
+                prop_assert!(certificate.bound() + instance.offset() <= optimum, "{:?}", config);
             }
         }
     }
@@ -1013,12 +1069,52 @@ fn a_zero_time_limit_stops_before_the_root() {
     };
     let seeded = solve(&instance, Config::DFS_BAB, &inputs).unwrap();
     assert!(matches!(seeded.report.outcome, Outcome::Feasible { bound: None, .. }));
-    assert_eq!(seeded.certificate, None);
     assert_eq!(seeded.report.statistics.nodes, 0);
 
     let unseeded = solve(&instance, CONFIGS[0], &inputs).unwrap();
     assert_eq!(unseeded.report.outcome, Outcome::Unknown { bound: None });
-    assert_eq!(unseeded.certificate, None);
+}
+
+#[test]
+fn a_tampered_root_bound_certificate_is_rejected() {
+    let instance = soft_k4();
+    let root = root_bound(&instance, Config::DFS_BAB_EDAC.consistency, &[])
+        .unwrap()
+        .unwrap();
+    assert_eq!(root.witness.check(&instance), Ok(()));
+    assert!(root.value <= optimum(&instance).unwrap());
+
+    let mut raised = root.witness.clone();
+    raised.bound += 1;
+    assert_eq!(raised.check(&instance), Err(Rejection::Bound));
+    // AC* leaves node 0 an option of zero cost, which moving one more unit
+    // into the bound makes negative.
+    let mut moved = root.witness.clone();
+    moved.projected[0] += 1;
+    moved.bound += 1;
+    assert!(matches!(moved.check(&instance), Err(Rejection::NegativeUnary { .. })));
+}
+
+#[test]
+fn an_infeasible_root_has_no_root_bound_and_an_invalid_assumption_is_refused() {
+    let mut builder = Instance::<i64>::builder();
+    let nodes = [
+        builder.add_node(vec![0, 1]).unwrap(),
+        builder.add_node(vec![1, 0]).unwrap(),
+    ];
+    let forbidden = builder.add_matrix(2, 2, vec![INF; 4]).unwrap();
+    builder.add_edge(nodes[0], nodes[1], forbidden).unwrap();
+    let infeasible = builder.build().unwrap();
+    assert_eq!(root_bound(&infeasible, Consistency::AcStar, &[]), Ok(None));
+
+    let missing = Decision::Assign {
+        node: NodeId::new(2),
+        option: 0,
+    };
+    assert_eq!(
+        root_bound(&infeasible, Consistency::AcStar, &[missing]),
+        Err(SolveError::InvalidAssumption(missing))
+    );
 }
 
 #[test]

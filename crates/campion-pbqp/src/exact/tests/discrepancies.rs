@@ -141,7 +141,6 @@ proptest! {
             let solved = solve(&instance, config, &inputs).unwrap();
             prop_assert_eq!(&solved.report.outcome, &unlimited.report.outcome);
             prop_assert_eq!(solved.report.statistics.nodes, unlimited.report.statistics.nodes);
-            prop_assert_eq!(&solved.certificate, &unlimited.certificate);
         }
     }
 }

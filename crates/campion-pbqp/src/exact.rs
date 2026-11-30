@@ -17,9 +17,10 @@
 //! order: the incumbent's option first, then the lowest child bound. At a
 //! leaf, backpropagation completes the assignment and the checker prices it.
 //!
-//! The result holds the core [`Report`] and, for i64, the [`Certificate`] of
-//! the root's lower bound, which [`Certificate::check`] confirms from the
-//! instance alone:
+//! The result holds the core [`Report`], whose dual witness is, for i64, the
+//! root's lower bound with its [`Certificate`], which [`Certificate::check`]
+//! confirms from the instance alone. [`root_bound`] computes that bound
+//! without searching:
 //!
 //! ```
 //! use campion_core::Status;
@@ -42,11 +43,15 @@
 //! let solved = exact::solve(&instance, Config::DFS_BAB, &Inputs::default()).unwrap();
 //! assert_eq!(solved.report.outcome.status(), Status::Optimal);
 //! assert_eq!(solved.report.outcome.solution().unwrap().cost(), 3);
-//! let certificate = solved.certificate.unwrap();
-//! assert!(certificate.check(&instance).is_ok());
-//! assert!(certificate.bound() + instance.offset() <= 3);
+//! let root = solved.root_bound().unwrap();
+//! assert!(root.witness.check(&instance).is_ok());
+//! assert!(root.value <= 3);
 //! assert_eq!(Config::DFS_BAB.id(), Some("pbqp.dfs_bab"));
-//! # Ok::<(), campion_pbqp::BuildError>(())
+//!
+//! let root = exact::root_bound(&instance, Config::DFS_BAB.consistency, &[])?.unwrap();
+//! assert!(root.witness.check(&instance).is_ok());
+//! assert!(root.value <= 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! **The incumbent.** A solve shares its best solution through an incumbent,
@@ -72,18 +77,6 @@
 //! multiplied by K, and pruning and c₀ use K times the normalised scale;
 //! [`Vac`] describes how bounds come back.
 //!
-//! **Certificates.** Only i64 solves carry one (D2). It is `None` for f64,
-//! when a limit stops the search before the root propagates, and when RII or
-//! RM created an edge during the root's propagation. The certificate is
-//! taken at the root, so reductions below it leave it valid. Only
-//! [`Config::rii`] runs RII during search, and only [`Config::rm`] runs RM.
-//! It covers the live options under the assumptions. After VAC it
-//! reparametrises K times the normalised tables and records K as its
-//! [`scale`](Certificate::scale). It certifies the root's bound c₀ and no
-//! more: an optimum that [`Config::bucket_elimination`] finds at the root
-//! rests on the exactness of the elimination, as a search's optimum rests on
-//! the search being exhaustive.
-//!
 //! **f64 results are not exact** (D2). An f64 solve computes in the
 //! normalised scale, and its `Optimal`, its pruning and its lower bounds hold
 //! under that floating-point arithmetic. When costs span more than f64
@@ -91,6 +84,29 @@
 //! between assignments. With −1e16 beside unit costs, for example, an f64
 //! `Optimal` solution or lower bound can be wrong by more than ε in the
 //! caller's scale. Solve with i64 when the result must be exact.
+//!
+//! # Certificates
+//!
+//! An exact solve's dual witness is the root bound, a [`Bound`] whose value
+//! is the bound that the root's Δ-certificate proves, in the caller's scale,
+//! and whose witness is the certificate. Search can raise the outcome's
+//! bound beyond the root's, so the witness proves the root bound it states,
+//! not the outcome's bound, and an `Optimal` outcome's witness proves the
+//! optimum only when the two are equal. A portfolio's witness is the root
+//! bound of the worker whose root bound is highest.
+//!
+//! Only i64 solves carry one (D2). It is `None` for f64, when a limit stops
+//! the search before the root propagates, when the root fails, which with an
+//! upper bound can leave a c₀ beyond the optimum, and when RII or RM created
+//! an edge during the root's propagation. The certificate is taken at the
+//! root, so reductions below it leave it valid. Only
+//! [`Config::rii`] runs RII during search, and only [`Config::rm`] runs RM.
+//! It covers the live options under the assumptions. After VAC it
+//! reparametrises K times the normalised tables and records K as its
+//! [`scale`](Certificate::scale). It certifies the root's bound c₀ and no
+//! more: an optimum that [`Config::bucket_elimination`] finds at the root
+//! rests on the exactness of the elimination, as a search's optimum rests on
+//! the search being exhaustive.
 //!
 //! # Portfolios
 //!
@@ -190,7 +206,7 @@ use std::fmt::{self, Display, Formatter};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 
-use campion_core::{Cost, Limits, Outcome, Report, SolutionChecker};
+use campion_core::{Bound, Cost, Limits, Outcome, Report, SolutionChecker};
 
 pub use crate::certificate::{Certificate, Rejection};
 use crate::check::Violation;
@@ -236,7 +252,7 @@ impl ExactCost for f64 {}
 mod sealed {
     use std::num::NonZeroU32;
 
-    use campion_core::Cost;
+    use campion_core::{Bound, Cost};
 
     use super::SolveError;
     use crate::builder::BuildError;
@@ -257,6 +273,11 @@ mod sealed {
             graph: &WorkingGraph<'_, Self, Obs>,
             slot: Option<&CliqueSlot<Self>>,
         ) -> Option<Certificate>;
+
+        /// Returns the bound that `certificate` proves in the caller's scale
+        /// of an instance whose offset is `offset`, with the certificate.
+        /// Only a certified cost type has certificates.
+        fn certified_bound(certificate: Certificate, offset: Self) -> Bound<Self, Certificate>;
 
         /// Returns the cost as an f64, rounded to the nearest for i64, for
         /// rules that only compare magnitudes.
@@ -296,6 +317,13 @@ mod sealed {
             match slot {
                 Some(slot) => certificate.with_cliques(slot.duals()),
                 None => Some(certificate),
+            }
+        }
+
+        fn certified_bound(certificate: Certificate, offset: Self) -> Bound<Self, Certificate> {
+            Bound {
+                value: certificate.bound().plus(offset),
+                witness: certificate,
             }
         }
 
@@ -377,6 +405,10 @@ mod sealed {
             _slot: Option<&CliqueSlot<Self>>,
         ) -> Option<Certificate> {
             None
+        }
+
+        fn certified_bound(_certificate: Certificate, _offset: Self) -> Bound<Self, Certificate> {
+            unreachable!("f64 solves have no certificate")
         }
 
         fn to_f64(self) -> f64 {
@@ -1460,12 +1492,46 @@ impl Default for Inputs {
     }
 }
 
-/// The result of [`solve`]: the core report and, for i64, the certificate of
-/// the root's lower bound.
+/// The result of [`solve`]: the core report, whose dual witness is the root
+/// bound with its certificate, for i64 and a root that has one; see
+/// [Certificates](self#certificates).
+///
+/// It is a struct, as the results of [`lns`](crate::lns::Solved) and
+/// [`fusion`](crate::fusion::Solved) are, so that every solve's report is
+/// its `report`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Solved<C> {
-    pub report: Report<C, Assignment>,
-    pub certificate: Option<Certificate>,
+    pub report: Report<C, Assignment, Option<Bound<C, Certificate>>>,
+}
+
+impl<C: ExactCost> Solved<C> {
+    /// Returns the result of a solve of `instance` that ended with `report`,
+    /// whose witness is the root bound that `certificate` proves, if the
+    /// solve has one.
+    pub(crate) fn new(report: Report<C, Assignment>, certificate: Option<Certificate>, instance: &Instance<C>) -> Self {
+        let root = certificate.map(|certificate| C::certified_bound(certificate, instance.offset()));
+        let Report { outcome, statistics } = report;
+        Self {
+            report: Report {
+                outcome: outcome.map_witness(|()| root),
+                statistics,
+            },
+        }
+    }
+
+    /// Returns the root bound with its certificate, the outcome's witness,
+    /// if the solve has one.
+    pub fn root_bound(&self) -> Option<&Bound<C, Certificate>> {
+        self.report.outcome.witness().and_then(Option::as_ref)
+    }
+}
+
+/// What one worker's search returns: its report, and the certificate of its
+/// root if the root ended stable and has one.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Searched<C> {
+    pub(crate) report: Report<C, Assignment>,
+    pub(crate) certificate: Option<Certificate>,
 }
 
 /// Why [`solve`] refused its inputs.
@@ -1656,6 +1722,50 @@ pub fn solve_portfolio_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     )
 }
 
+/// Returns the lower bound that propagating the root of `instance` under
+/// `consistency` and `assumptions` proves, in the caller's scale, with its
+/// Δ-certificate, without searching. It is `None` when the root proves that
+/// no assignment that satisfies the assumptions has a finite cost.
+///
+/// The root runs what every search node runs (hard ∞ constraints, R0, RE, RI
+/// and `consistency`, with its root DAC passes) with no upper bound, so the
+/// bound holds for every assignment that satisfies the assumptions, and
+/// [`Certificate::check`] confirms it from the instance alone. It runs none
+/// of the configurable root passes: RII and RM would leave it without a
+/// certificate, and dead-end elimination and improving substitutions remove
+/// options that the bound would then not cover. VAC and the LAP clique bound
+/// strengthen it only at the cost of a scaled or clique certificate, which a
+/// [`solve`] under them returns as its witness. Pass
+/// `Config::DFS_BAB_WDEG_EDAC.consistency` for the root bound that
+/// `pbqp.dfs_bab_wdeg_edac` starts its search from, or
+/// [`Consistency::AcStar`] for the cheapest one.
+///
+/// # Errors
+///
+/// [`SolveError::InvalidAssumption`] if an assumption names a node or option
+/// that the instance lacks.
+pub fn root_bound(
+    instance: &Instance<i64>,
+    consistency: Consistency,
+    assumptions: &[Decision],
+) -> Result<Option<Bound<i64, Certificate>>, SolveError> {
+    let config = Config {
+        seed: None,
+        consistency,
+        ..Config::DFS_BAB
+    };
+    let inputs = Inputs {
+        assumptions: assumptions.to_vec(),
+        limits: Limits {
+            time: None,
+            nodes: Some(1),
+        },
+        ..Inputs::default()
+    };
+    let solved = solve(instance, config, &inputs)?;
+    Ok(solved.report.outcome.witness().cloned().flatten())
+}
+
 /// The observer of an unobserved solve.
 pub(crate) struct Unobserved;
 
@@ -1687,7 +1797,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
     offer_warm_start(instance, inputs, incumbent);
     let mut coordinator = portfolio::Coordinator::new(instance.direction(), progress, &control);
     let mut observer = (observer, portfolio::Inline::alone(&mut coordinator));
-    Ok(run_worker(
+    let searched = run_worker(
         instance,
         scaled.as_ref(),
         config,
@@ -1699,7 +1809,8 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
         &mut observer,
         kernel,
         None,
-    ))
+    );
+    Ok(Solved::new(searched.report, searched.certificate, instance))
 }
 
 /// Runs one worker of a solve whose inputs passed validation and whose
@@ -1725,7 +1836,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     observer: &mut O,
     kernel: K,
     board: Option<&Board<SharedRemoval<C>>>,
-) -> Solved<C> {
+) -> Searched<C> {
     debug_assert_eq!(scaled.is_some(), config.vac.is_some(), "only VAC scales the instance");
     let mut view = IncumbentView::new(instance, incumbent).scaled_by(config.vac.map(|vac| vac.scale));
     if inputs.warm_start.is_none() {
@@ -1840,7 +1951,7 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
     observer: &mut O,
     kernel: K,
     board: Option<&Board<SharedRemoval<C>>>,
-) -> Solved<C> {
+) -> Searched<C> {
     match strategy {
         Strategy::Dfs => dfs::run(
             instance,

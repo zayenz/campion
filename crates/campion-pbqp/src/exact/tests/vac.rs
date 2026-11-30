@@ -90,8 +90,11 @@ proptest! {
             if let (Some(with), Some(without)) = (root_bound(&instance, config), root_bound(&instance, without)) {
                 prop_assert!(with >= without, "{with} < {without}");
             }
-            let solved = solve_default(&instance, Config { seed: None, ..config });
-            let certificate = solved.certificate.expect("an i64 solve without RII or RM has a certificate");
+            let unseeded = Config { seed: None, ..config };
+            let solved = solve_default(&instance, unseeded);
+            let Some(certificate) = root_certificate(&instance, &solved, unseeded)? else {
+                continue;
+            };
             prop_assert_eq!(Some(certificate.scale()), config.vac.map(|vac| vac.scale));
             prop_assert_eq!(certificate.check(&instance), Ok(()));
             if let Some(optimum) = optimum {
@@ -160,9 +163,9 @@ fn root_vac_closes_the_gap_on_a_frustrated_cycle() {
             ..Config::DFS_BAB_WDEG_VAC_ROOT
         },
     );
-    let certificate = solved.certificate.unwrap();
-    assert_eq!(certificate.check(&instance), Ok(()));
-    assert_eq!(certificate.bound() + instance.offset(), -2);
+    let root = solved.root_bound().unwrap();
+    assert_eq!(root.witness.check(&instance), Ok(()));
+    assert_eq!(root.value, -2);
     assert_eq!(proven_optimum(&instance, &solved.report.outcome), Some(-2));
 }
 

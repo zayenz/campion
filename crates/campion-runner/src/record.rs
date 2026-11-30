@@ -66,7 +66,11 @@ pub const SCHEMA_VERSION: u32 = 2;
 ///   optimum is its own bound.
 /// - `witness` is the solver's evidence for `bound`, in a form the solver
 ///   chooses, or `null` when the run has no bound or the solver gives no
-///   evidence.
+///   evidence. A witness may instead prove a weaker bound, such as the bound
+///   at the root of a search that went on to raise it, and then its form
+///   states the bound it proves. The form can also carry the evidence itself,
+///   such as the certificate that a PBQP exact adapter keeps beside its root
+///   bound when it is asked to.
 /// - `statistics` has the search `nodes` visited and `elapsed_seconds`, the
 ///   wall-clock time of the solve alone.
 /// - `trace` is the anytime progress of the solve, or `null` when the adapter

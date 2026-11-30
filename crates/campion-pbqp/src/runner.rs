@@ -20,6 +20,24 @@
 //! of the solve, with the result's lower bound. Local search, LNS
 //! and fusion report each improving solution as it happens, through the same
 //! observer.
+//!
+//! **Witnesses.** An exact run on i64 costs records its root bound as the
+//! witness, a [`RootWitness`]: the lower bound that the root's Δ-certificate
+//! proves, the outcome's dual witness, in the record's costs. It is the bound
+//! before the search, so it can be below the record's `bound`, which the
+//! search raised; the witness proves only the root bound. The certificate
+//! itself is as large as the instance, so by default the record keeps only
+//! the bound, `{ "root_bound": 1250000 }`. An exact adapter made with
+//! `record_certificate(true)`, which the `record_certificate` option of a
+//! benchmark manifest and the `--record-certificate` flag of `campion pbqp
+//! solve` select, also keeps the certificate, in the JSON form that
+//! [`Certificate`] describes, which reads back into a [`Certificate`] for
+//! [`Certificate::check`] against the instance:
+//! `{ "root_bound": 1250000, "certificate": { "bound": 125, ... } }`. Its
+//! solver configuration then has `record_certificate = "true"`. The witness is
+//! `null` for f64 costs, for a run that stopped before its root propagated or
+//! whose root failed, for an infeasible result, and when RII or RM created an
+//! edge at the root. The other adapters record no witness.
 
 use std::collections::BTreeMap;
 #[cfg(feature = "proof")]
@@ -32,10 +50,11 @@ use std::ops::ControlFlow;
 #[cfg(feature = "proof")]
 use std::path::{Path, PathBuf};
 
-use campion_core::{Direction, Limits, Report};
-use campion_runner::{Adapter, FamilyError, RecordedCost, SolverInfo, TracedReport, Tracer};
+use campion_core::{Bound, Direction, Limits, Report};
+use campion_runner::{Adapter, CostValue, FamilyError, RecordedCost, SolverInfo, TracedReport, Tracer};
+use serde::Serialize;
 
-use crate::exact::{self, ExactCost, Inputs};
+use crate::exact::{self, Certificate, ExactCost, Inputs};
 use crate::formats::{self, FileCost};
 use crate::heuristic::{self, Config, beam};
 use crate::{Assignment, Instance, brute_force, fusion, lns, local_search};
@@ -275,6 +294,7 @@ fn traced_at_end<C: RecordedCost>(solve: impl FnOnce() -> Report<C, Assignment>)
 #[derive(Debug, Clone, Copy)]
 pub struct Exact<C> {
     config: exact::Config,
+    records_certificate: bool,
     cost: PhantomData<C>,
 }
 
@@ -339,7 +359,18 @@ impl<C> Exact<C> {
     const fn named(config: exact::Config) -> Self {
         Self {
             config,
+            records_certificate: false,
             cost: PhantomData,
+        }
+    }
+
+    /// Returns the adapter whose records keep the root certificate in the
+    /// witness, beside the root bound, if `record` is true; see the
+    /// [module documentation](self).
+    pub fn record_certificate(self, record: bool) -> Self {
+        Self {
+            records_certificate: record,
+            ..self
         }
     }
 }
@@ -348,7 +379,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
     type Instance = Instance<C>;
     type Cost = C;
     type Assignment = Assignment;
-    type Witness = ();
+    type Witness = Option<RootWitness>;
 
     fn direction(&self) -> Direction {
         Direction::Minimise
@@ -358,7 +389,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
         let id = self.config.id().expect("an exact adapter holds a named configuration");
         SolverInfo {
             id: id.to_owned(),
-            configuration: BTreeMap::new(),
+            configuration: with_recording(BTreeMap::new(), self.records_certificate),
             seed: None,
         }
     }
@@ -371,16 +402,18 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Exact<C> {
         instance.digits()
     }
 
-    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
         Ok(self.solve_traced(instance, limits)?.0)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
         let inputs = Inputs {
             limits,
             ..Inputs::default()
         };
-        traced(|tracer| exact::solve_observed(instance, self.config, &inputs, tracer))
+        traced(self.records_certificate, |tracer| {
+            exact::solve_observed(instance, self.config, &inputs, tracer)
+        })
     }
 }
 
@@ -571,6 +604,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Fusion<C> {
 pub struct ParallelExact<C> {
     config: exact::Config,
     threads: NonZeroUsize,
+    records_certificate: bool,
     cost: PhantomData<C>,
 }
 
@@ -581,6 +615,7 @@ impl<C> ParallelExact<C> {
         Self {
             config: exact::Config::PHBFS_WDEG_EDAC,
             threads,
+            records_certificate: false,
             cost: PhantomData,
         }
     }
@@ -591,7 +626,18 @@ impl<C> ParallelExact<C> {
         Self {
             config: exact::Config::DHBFS_WDEG_EDAC,
             threads,
+            records_certificate: false,
             cost: PhantomData,
+        }
+    }
+
+    /// Returns the adapter whose records keep the root certificate in the
+    /// witness, beside the root bound, if `record` is true; see the
+    /// [module documentation](self).
+    pub fn record_certificate(self, record: bool) -> Self {
+        Self {
+            records_certificate: record,
+            ..self
         }
     }
 }
@@ -600,7 +646,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
     type Instance = Instance<C>;
     type Cost = C;
     type Assignment = Assignment;
-    type Witness = ();
+    type Witness = Option<RootWitness>;
 
     fn direction(&self) -> Direction {
         Direction::Minimise
@@ -617,7 +663,7 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
         }
         SolverInfo {
             id: id.to_owned(),
-            configuration,
+            configuration: with_recording(configuration, self.records_certificate),
             seed: None,
         }
     }
@@ -630,17 +676,19 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for ParallelExact<C> {
         instance.digits()
     }
 
-    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
         Ok(self.solve_traced(instance, limits)?.0)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
         let inputs = Inputs {
             limits,
             threads: self.threads,
             ..Inputs::default()
         };
-        traced(|tracer| exact::solve_observed(instance, self.config, &inputs, tracer))
+        traced(self.records_certificate, |tracer| {
+            exact::solve_observed(instance, self.config, &inputs, tracer)
+        })
     }
 }
 
@@ -657,6 +705,7 @@ pub struct Portfolio<C> {
     id: &'static str,
     portfolio: exact::Portfolio,
     threads: NonZeroUsize,
+    records_certificate: bool,
     cost: PhantomData<C>,
 }
 
@@ -668,6 +717,7 @@ impl<C> Portfolio<C> {
             id: "pbqp.portfolio",
             portfolio,
             threads,
+            records_certificate: false,
             cost: PhantomData,
         }
     }
@@ -680,13 +730,23 @@ impl<C> Portfolio<C> {
             ..Self::new(exact::Portfolio::primal(), threads)
         }
     }
+
+    /// Returns the adapter whose records keep the root certificate in the
+    /// witness, beside the root bound, if `record` is true; see the
+    /// [module documentation](self).
+    pub fn record_certificate(self, record: bool) -> Self {
+        Self {
+            records_certificate: record,
+            ..self
+        }
+    }
 }
 
 impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
     type Instance = Instance<C>;
     type Cost = C;
     type Assignment = Assignment;
-    type Witness = ();
+    type Witness = Option<RootWitness>;
 
     fn direction(&self) -> Direction {
         Direction::Minimise
@@ -695,10 +755,13 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
     fn solver(&self) -> SolverInfo {
         SolverInfo {
             id: self.id.to_owned(),
-            configuration: BTreeMap::from([
-                ("threads".to_owned(), self.threads.to_string()),
-                ("workers".to_owned(), self.portfolio.to_string()),
-            ]),
+            configuration: with_recording(
+                BTreeMap::from([
+                    ("threads".to_owned(), self.threads.to_string()),
+                    ("workers".to_owned(), self.portfolio.to_string()),
+                ]),
+                self.records_certificate,
+            ),
             seed: None,
         }
     }
@@ -711,17 +774,19 @@ impl<C: FileCost + RecordedCost + ExactCost> Adapter for Portfolio<C> {
         instance.digits()
     }
 
-    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<Report<C, Assignment>, FamilyError> {
+    fn solve(&self, instance: &Instance<C>, limits: Limits) -> Result<ExactReport<C>, FamilyError> {
         Ok(self.solve_traced(instance, limits)?.0)
     }
 
-    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedReport<C, Assignment>, FamilyError> {
+    fn solve_traced(&self, instance: &Instance<C>, limits: Limits) -> Result<TracedExactReport<C>, FamilyError> {
         let inputs = Inputs {
             limits,
             threads: self.threads,
             ..Inputs::default()
         };
-        traced(|tracer| exact::solve_portfolio_observed(instance, &self.portfolio, &inputs, tracer))
+        traced(self.records_certificate, |tracer| {
+            exact::solve_portfolio_observed(instance, &self.portfolio, &inputs, tracer)
+        })
     }
 }
 
@@ -747,7 +812,7 @@ pub struct ProvedExact {
 #[cfg(feature = "proof")]
 impl ProvedExact {
     /// Runs `exact`'s configuration, writing the model to `opb` and the proof
-    /// to `proof`.
+    /// to `proof`. Its records keep the root certificate if `exact`'s do.
     pub fn new(exact: Exact<i64>, opb: impl Into<PathBuf>, proof: impl Into<PathBuf>) -> Self {
         Self {
             exact,
@@ -762,7 +827,7 @@ impl Adapter for ProvedExact {
     type Instance = Instance<i64>;
     type Cost = i64;
     type Assignment = Assignment;
-    type Witness = ();
+    type Witness = Option<RootWitness>;
 
     fn direction(&self) -> Direction {
         Direction::Minimise
@@ -780,18 +845,14 @@ impl Adapter for ProvedExact {
         instance.digits()
     }
 
-    fn solve(&self, instance: &Instance<i64>, limits: Limits) -> Result<Report<i64, Assignment>, FamilyError> {
+    fn solve(&self, instance: &Instance<i64>, limits: Limits) -> Result<ExactReport<i64>, FamilyError> {
         Ok(self.solve_traced(instance, limits)?.0)
     }
 
     /// Creates the two files only once the instance has been read, and
     /// removes them if the solve fails, since what they hold is then no proof.
     /// Files that were never created are left alone.
-    fn solve_traced(
-        &self,
-        instance: &Instance<i64>,
-        limits: Limits,
-    ) -> Result<TracedReport<i64, Assignment>, FamilyError> {
+    fn solve_traced(&self, instance: &Instance<i64>, limits: Limits) -> Result<TracedExactReport<i64>, FamilyError> {
         if same_destination(&self.opb, &self.proof) {
             return Err(format!(
                 "the model and the proof need different files, not {}",
@@ -805,7 +866,7 @@ impl Adapter for ProvedExact {
             limits,
             ..Inputs::default()
         };
-        traced(|tracer| {
+        traced(self.exact.records_certificate, |tracer| {
             crate::proof::solve_exact_observed(instance, self.exact.config, &inputs, opb, proof, tracer)
                 .inspect_err(|_| remove(&[&self.opb, &self.proof]))
         })
@@ -837,14 +898,57 @@ fn same_destination(first: &Path, second: &Path) -> bool {
         )
 }
 
+/// The root bound of an exact run, as its record keeps it for the witness:
+/// the lower bound that the root's Δ-certificate proves, which can be below
+/// the record's `bound`, and the certificate if the adapter records it. It
+/// serializes as `{ "root_bound": 1250000 }`, or with the certificate as
+/// `{ "root_bound": 1250000, "certificate": { ... } }`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RootWitness {
+    /// The root bound, in the record's costs.
+    pub root_bound: CostValue,
+    /// The certificate that proves the root bound, if the adapter records it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<Certificate>,
+}
+
+impl RootWitness {
+    /// Returns the record's form of `root`, a root bound with its certificate,
+    /// which it keeps if `records_certificate` says so.
+    fn new<C: RecordedCost>(root: Bound<C, Certificate>, records_certificate: bool) -> Self {
+        Self {
+            root_bound: root.value.to_value(),
+            certificate: records_certificate.then_some(root.witness),
+        }
+    }
+}
+
+/// Returns `configuration` with `record_certificate = "true"` added if
+/// `records_certificate` says so.
+fn with_recording(mut configuration: BTreeMap<String, String>, records_certificate: bool) -> BTreeMap<String, String> {
+    if records_certificate {
+        configuration.insert("record_certificate".to_owned(), "true".to_owned());
+    }
+    configuration
+}
+
+/// The report of an exact adapter.
+type ExactReport<C> = Report<C, Assignment, Option<RootWitness>>;
+
+/// The report and trace of an exact adapter.
+type TracedExactReport<C> = TracedReport<C, Assignment, Option<RootWitness>>;
+
 /// Runs an exact solve that reports its progress to a fresh tracer, and
-/// returns its report with the trace.
+/// returns its report, with the root bound as the witness, with its
+/// certificate if `records_certificate` says so, and the trace.
 fn traced<C: RecordedCost, E: Into<FamilyError>>(
+    records_certificate: bool,
     solve: impl FnOnce(&mut Tracer<C>) -> Result<exact::Solved<C>, E>,
-) -> Result<TracedReport<C, Assignment>, FamilyError> {
+) -> Result<TracedExactReport<C>, FamilyError> {
     let mut tracer = Tracer::start();
-    let solved = solve(&mut tracer).map_err(Into::into)?;
-    Ok((solved.report, Some(tracer.finish())))
+    let Report { outcome, statistics } = solve(&mut tracer).map_err(Into::into)?.report;
+    let outcome = outcome.map_witness(|root| root.map(|root| RootWitness::new(root, records_certificate)));
+    Ok((Report { outcome, statistics }, Some(tracer.finish())))
 }
 
 /// Records the progress of an exact, local search or LNS solve in the run

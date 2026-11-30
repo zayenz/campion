@@ -47,8 +47,9 @@ pub trait Adapter {
     type Cost: RecordedCost;
     /// The family's assignment type, which the record keeps as its certificate.
     type Assignment: Serialize + Clone;
-    /// The solver's dual witness, the evidence for its bound, which the record
-    /// keeps beside the bound. `()` means the solver gives none.
+    /// The solver's dual witness, the evidence for its bound or for a weaker
+    /// bound that it states, which the record keeps beside the bound. `()`
+    /// means the solver gives none.
     type Witness: Serialize + Clone;
 
     /// Returns which way the problem's objective runs, as the record will

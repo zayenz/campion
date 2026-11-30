@@ -16,10 +16,20 @@ it. The incumbent's option comes first, then the option with the lowest bound.
 
 A finished search proves its answer: the outcome is optimal, or infeasible.
 If `Limits` stop it early, the outcome is feasible with the best solution so
-far, or unknown if it has none. Once propagation at the root has finished, an
-`i64` result also carries a certificate of the root's lower bound, which
-`Certificate::check` confirms from the instance alone; a limit that stops the
-solve before then leaves it without one. The search is deterministic: without
+far, or unknown if it has none. Once propagation at the root has finished
+stable, an `i64` result's dual witness is the root's lower bound with its
+certificate, which `Certificate::check` confirms from the instance alone. The
+witness proves the root bound it states, which can be below the reported
+bound that search raised. A limit that stops the solve before the root has
+propagated, or a root that fails, leaves it without one; `exact::root_bound`
+computes the root bound and certificate without searching. A run record keeps
+the root bound as its witness, `{ "root_bound": N }`. Asked to, it also keeps
+the certificate, `{ "root_bound": N, "certificate": { ... } }`, in a JSON form
+that reads back into a `Certificate` for `Certificate::check`. The manifest
+option `record_certificate = true` of `campion-bench`, the flag
+`--record-certificate` of `campion pbqp solve` and the adapters'
+`record_certificate(true)` all ask for it. The certificate is as large as the
+instance, so it is off by default. The search is deterministic: without
 a time limit, a run gives the same result every time. A time limit can stop it
 at a different node on each run, and so with a different partial result.
 

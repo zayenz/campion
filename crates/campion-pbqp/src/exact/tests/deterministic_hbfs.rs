@@ -15,12 +15,11 @@ const THREE_TASKS: Config = Config {
     ..DHBFS
 };
 
-/// Everything a solve shows but its elapsed time: its outcome, certificate
-/// and node count, and what its observer received.
+/// Everything a solve shows but its elapsed time: its outcome, with the root
+/// bound and its certificate, its node count, and what its observer received.
 #[derive(Debug, PartialEq)]
 struct Run<C> {
-    outcome: Outcome<C, Assignment>,
-    certificate: Option<Certificate>,
+    outcome: Outcome<C, Assignment, Option<Bound<C, Certificate>>>,
     nodes: u64,
     seen: Vec<Seen<C>>,
 }
@@ -40,7 +39,6 @@ fn run<C: ExactCost>(instance: &Instance<C>, config: Config, count: usize, limit
     let solved = solve_observed(instance, config, &inputs, &mut watcher).unwrap();
     Run {
         outcome: solved.report.outcome,
-        certificate: solved.certificate,
         nodes: solved.report.statistics.nodes,
         seen: watcher.seen,
     }
@@ -72,7 +70,7 @@ fn solve_deterministic<C: ExactCost>(instance: &Instance<C>, count: usize, stop:
 /// propagates its root under the same bound.
 fn check_deterministic_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(), TestCaseError> {
     let expected = optimum(instance);
-    let certificate = solve_default(instance, Config::HBFS_WDEG_EDAC).certificate;
+    let sequential = solve_default(instance, Config::HBFS_WDEG_EDAC);
     for count in [1, 2, 4] {
         let solved = solve_deterministic(instance, count, Stop::AtFixpoint, Limits::default());
         prop_assert_eq!(
@@ -81,7 +79,7 @@ fn check_deterministic_optimum<C: ExactCost>(instance: &Instance<C>) -> Result<(
             "{} threads",
             count
         );
-        prop_assert_eq!(&solved.certificate, &certificate, "{} threads", count);
+        prop_assert_eq!(solved.root_bound(), sequential.root_bound(), "{} threads", count);
     }
     Ok(())
 }
