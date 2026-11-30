@@ -208,7 +208,8 @@ assert_eq!(instance.check(&claimed), Ok(()));
 ## Python
 
 `campion.graph` builds a `Digraph` or a `Graph` from a node count and two arrays of edge
-ends, and `maximum_flow` solves it with Dinic. This is the instance of the Rust example:
+ends, and `maximum_flow` solves it with Dinic, unless its `algorithm` asks for
+[push-relabel](graph-push-relabel.md#python). This is the instance of the Rust example:
 
 ```python
 from campion import graph

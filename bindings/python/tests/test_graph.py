@@ -15,6 +15,8 @@ FORMATS = Path(__file__).parents[3] / "crates/campion-graph/formats"
 EDGE_SPEC = iris.Spec.load(FORMATS / "edge.iris")
 SP_SPEC = iris.Spec.load(FORMATS / "sp.iris")
 CNF_SPEC = iris.Spec.load(FORMATS / "dimacs-cnf.iris")
+MAX_SPEC = iris.Spec.load(FORMATS / "max.iris")
+MIN_SPEC = iris.Spec.load(FORMATS / "min.iris")
 
 
 def read_edges(path: Path) -> tuple[int, list[int], list[int], list[int]]:
@@ -1233,13 +1235,20 @@ def test_measure_results_are_read_only():
             array[0] = 0
 
 
-def read_sp_fixture(name: str) -> Any:
-    """Reads a DIMACS `p sp` fixture as a `Digraph` with Iris."""
+def read_weighted_sp_fixture(name: str) -> tuple[Any, list[int]]:
+    """Reads a DIMACS `p sp` fixture as a `Digraph` and its arc weights with Iris."""
     path = FIXTURES / name
     data = SP_SPEC.read(path.read_bytes(), origin=str(path))
     # The spec declares node_count an integer.
     node_count = cast(int, data["node_count"])
-    return graph.Digraph(node_count, [node - 1 for node in data.ints("tail")], [node - 1 for node in data.ints("head")])
+    tails = [node - 1 for node in data.ints("tail")]
+    heads = [node - 1 for node in data.ints("head")]
+    return graph.Digraph(node_count, tails, heads), data.ints("weight")
+
+
+def read_sp_fixture(name: str) -> Any:
+    """Reads a DIMACS `p sp` fixture as a `Digraph` with Iris."""
+    return read_weighted_sp_fixture(name)[0]
 
 
 def read_cnf_fixture(name: str) -> tuple[int, list[list[int]]]:
@@ -1407,5 +1416,221 @@ def test_classic_results_are_read_only():
     ]
 
     for array in arrays:
+        with pytest.raises(ValueError):
+            cast(Any, array)[0] = 0
+
+
+def read_max_fixture(name: str) -> tuple[Any, list[int], int, int]:
+    """Reads a DIMACS `p max` fixture as a `Digraph`, its capacities and its 0-based
+    source and sink with Iris."""
+    path = FIXTURES / name
+    data = MAX_SPEC.read(path.read_bytes(), origin=str(path))
+    # The spec declares node_count and both terminals integers.
+    node_count = cast(int, data["node_count"])
+    tails = [node - 1 for node in data.ints("tail")]
+    heads = [node - 1 for node in data.ints("head")]
+    source, sink = cast(int, data["source"]) - 1, cast(int, data["sink"]) - 1
+    return graph.Digraph(node_count, tails, heads), data.ints("capacity"), source, sink
+
+
+PUSH_RELABEL = ["push_relabel", "push_relabel_fifo"]
+
+# The command-line tests in crates/campion-cli/tests/graph.rs assert the same values,
+# flows, cuts and outcomes for push-relabel, Hao-Orlin and circulation.
+
+
+@pytest.mark.parametrize("algorithm", PUSH_RELABEL)
+@pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
+def test_push_relabel_solves_the_cli_fixture(algorithm: Any, dtype: Any, value_type: type):
+    network, capacities, source, sink = read_max_fixture("flow-max.dimacs")
+
+    found = graph.maximum_flow(network, costs_of(capacities, dtype), source, sink, algorithm)
+
+    # The flow saturates every arc, so it is Dinic's flow too.
+    assert isinstance(found, graph.MaximumFlow)
+    assert found.value == 5
+    assert type(found.value) is value_type
+    assert found.flows.dtype == dtype
+    assert found.flows.tolist() == [3, 2, 1, 2, 3]
+    assert found.closest_to_source.tolist() == [True, False, False, False]
+    assert found.closest_to_sink.tolist() == [True, True, True, False]
+    assert found.is_cut_unique is False
+
+
+@pytest.mark.parametrize("algorithm", PUSH_RELABEL)
+def test_push_relabel_of_an_infinite_path_returns_its_arcs(algorithm: Any):
+    network, capacities, source, sink = read_max_fixture("tiny-max.dimacs")
+
+    found = graph.maximum_flow(network, capacities, source, sink, algorithm)
+
+    # Arc 4 runs forward along edge 2, whose capacity is infinite.
+    assert isinstance(found, graph.InfinitePath)
+    assert found.arcs.tolist() == [4]
+
+
+@pytest.mark.parametrize("algorithm", PUSH_RELABEL)
+def test_push_relabel_on_a_graph_runs_either_way(algorithm: Any):
+    found = graph.maximum_flow(graph.Graph(3, [0, 0], [1, 2]), [4, 9], 1, 0, algorithm)
+
+    assert isinstance(found, graph.MaximumFlow)
+    assert found.value == 4
+    assert found.flows.tolist() == [-4, 0]
+
+
+def test_maximum_flow_refuses_an_unknown_algorithm():
+    with pytest.raises(ValueError, match="unknown maximum flow algorithm"):
+        graph.maximum_flow(graph.Digraph(2, [0], [1]), [1], 0, 1, "fifo")  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(("dtype", "value_type"), COST_TYPES)
+def test_hao_orlin_solves_the_cli_fixture_of_a_digraph(dtype: Any, value_type: type):
+    digraph, capacities = read_weighted_sp_fixture("cut-sp.dimacs")
+
+    found = graph.global_minimum_cut(digraph, costs_of(capacities, dtype), "hao_orlin")
+
+    # The arc of 4 back into the first triangle is the only one that enters it.
+    assert isinstance(found, graph.GlobalCut)
+    assert found.value == 4
+    assert type(found.value) is value_type
+    assert found.side.tolist() == [True, True, True, False, False, False]
+
+
+def test_hao_orlin_finds_stoer_and_wagners_value_on_the_cli_fixture_of_a_graph():
+    weighted, weights = read_graph(FIXTURES / "cut-edge.dimacs")
+
+    found = graph.global_minimum_cut(weighted, weights, "hao_orlin")
+
+    assert isinstance(found, graph.GlobalCut)
+    assert found.value == 4
+    assert found.side[0] == np.False_
+
+
+def test_hao_orlin_of_an_infinite_cycle_returns_its_edges():
+    cycle = graph.Digraph(3, [0, 1, 2], [1, 2, 0])
+
+    found = graph.global_minimum_cut(cycle, [graph.INF] * 3, "hao_orlin")
+
+    assert isinstance(found, graph.InfiniteEdges)
+    assert found.edges.tolist() == [0, 1, 2]
+
+
+@pytest.mark.parametrize(
+    "capacities",
+    [[1], [-1, 1], [math.nan, 1.0], [2**61, 0], np.ones((1, 2), dtype=np.int64)],
+)
+def test_hao_orlin_refuses_what_rust_refuses(capacities: Any):
+    with pytest.raises(ValueError):
+        graph.global_minimum_cut(graph.Digraph(3, [0, 1], [1, 2]), capacities, "hao_orlin")
+
+
+def test_global_minimum_cut_refuses_an_unknown_algorithm():
+    with pytest.raises(ValueError, match="unknown global minimum cut algorithm"):
+        graph.global_minimum_cut(graph.Graph(2, [0], [1]), [1], "karger")  # ty: ignore[invalid-argument-type]
+
+
+def read_min_fixture(name: str) -> tuple[Any, list[int], list[int], list[int]]:
+    """Reads a DIMACS `p min` fixture with Iris as a `Digraph`, its supplies, its
+    capacities and its lower bounds, ignoring its costs."""
+    path = FIXTURES / name
+    data = MIN_SPEC.read(path.read_bytes(), origin=str(path))
+    # The spec declares node_count an integer.
+    node_count = cast(int, data["node_count"])
+    supplies = [0] * node_count
+    # Each line is a row of every column, and id 0 marks a field its kind of line lacks.
+    for node, supply in zip(data.ints("node"), data.ints("supply"), strict=True):
+        if node != 0:
+            supplies[node - 1] = supply
+    columns = [data.ints(name) for name in ["tail", "head", "capacity", "lower"]]
+    arcs = [row for row in zip(*columns, strict=True) if row[0] != 0]
+    tails = [tail - 1 for tail, _, _, _ in arcs]
+    heads = [head - 1 for _, head, _, _ in arcs]
+    capacities = [capacity for _, _, capacity, _ in arcs]
+    lower_bounds = [lower for _, _, _, lower in arcs]
+    return graph.Digraph(node_count, tails, heads), supplies, capacities, lower_bounds
+
+
+def test_feasible_circulation_solves_the_cli_fixture():
+    network, supplies, capacities, lower_bounds = read_min_fixture("tiny-min.dimacs")
+
+    flows = graph.feasible_circulation(network, supplies, capacities, lower_bounds)
+
+    # 1 unit by way of node 1, which its lower bound asks for, and 2 along the second
+    # parallel arc.
+    assert isinstance(flows, np.ndarray)
+    assert flows.dtype == np.int64
+    assert flows.tolist() == [1, 1, 0, 2]
+
+
+def test_infeasible_cli_fixture_returns_a_hoffman_barrier():
+    network, supplies, capacities, lower_bounds = read_min_fixture("infeasible-min.dimacs")
+
+    barrier = graph.feasible_circulation(network, supplies, capacities, lower_bounds)
+
+    # Nodes 1 and 2 need 4 units, but only 2 and 1 can enter them.
+    assert isinstance(barrier, graph.HoffmanBarrier)
+    assert barrier.nodes.dtype == np.int64
+    assert barrier.nodes.tolist() == [1, 2]
+
+
+def test_feasible_circulation_refuses_the_unbalanced_cli_fixture():
+    network, supplies, capacities, lower_bounds = read_min_fixture("unbalanced-min.dimacs")
+
+    with pytest.raises(ValueError, match="the supplies sum to 1, not zero"):
+        graph.feasible_circulation(network, supplies, capacities, lower_bounds)
+
+
+def test_feasible_circulation_lower_bounds_default_to_zero():
+    cycle = graph.Digraph(3, [0, 1, 2], [1, 2, 0])
+
+    idle = graph.feasible_circulation(cycle, [0, 0, 0], [5, 5, 5])
+    forced = graph.feasible_circulation(cycle, [0, 0, 0], [5, 5, 5], [0, 2, 0])
+
+    assert isinstance(idle, np.ndarray)
+    assert idle.tolist() == [0, 0, 0]
+    assert isinstance(forced, np.ndarray)
+    assert forced.tolist() == [2, 2, 2]
+
+
+@pytest.mark.parametrize(
+    ("supplies", "capacities", "lower_bounds"),
+    [
+        ([1, -1], [1], [0]),
+        ([1, -1, 0], [1, 1], [0]),
+        ([1, -1, 0], [1, 1], [2, 0]),
+        ([1, -1, 0], [1, 1], [-1, 0]),
+        ([1, -1, 0], [graph.INF, graph.INF], [graph.INF, 0]),
+        ([1, -1, 0], [2**61, 0], [0, 0]),
+        ([1, -1, 0], np.ones((1, 2), dtype=np.int64), [0, 0]),
+    ],
+)
+def test_feasible_circulation_refuses_what_rust_refuses(supplies: Any, capacities: Any, lower_bounds: Any):
+    with pytest.raises(ValueError):
+        graph.feasible_circulation(graph.Digraph(3, [0, 1], [1, 2]), supplies, capacities, lower_bounds)
+
+
+def test_feasible_circulation_takes_int64_and_a_digraph_only():
+    path = graph.Digraph(2, [0], [1])
+    with pytest.raises(TypeError):
+        graph.feasible_circulation(path, [1, -1], [1.0])
+    with pytest.raises(TypeError):
+        graph.feasible_circulation(path, np.array([1, -1], dtype=np.int32), [1])
+    with pytest.raises(TypeError):
+        graph.feasible_circulation(path, [1, -1], [1], np.array([0], dtype=">i8"))
+    with pytest.raises(TypeError):
+        graph.feasible_circulation(graph.Graph(2, [0], [1]), [1, -1], [1])  # ty: ignore[invalid-argument-type]
+
+
+def test_flow_extension_results_are_read_only():
+    path = graph.Digraph(2, [0, 1], [1, 0])
+    found = graph.maximum_flow(path, [1, 1], 0, 1, "push_relabel")
+    assert isinstance(found, graph.MaximumFlow)
+    cut = graph.global_minimum_cut(path, [1, 1], "hao_orlin")
+    assert isinstance(cut, graph.GlobalCut)
+    flows = graph.feasible_circulation(path, [0, 0], [1, 1], [1, 1])
+    assert isinstance(flows, np.ndarray)
+    barrier = graph.feasible_circulation(path, [1, -1], [0, 0])
+    assert isinstance(barrier, graph.HoffmanBarrier)
+
+    for array in [found.flows, cut.side, flows, barrier.nodes]:
         with pytest.raises(ValueError):
             cast(Any, array)[0] = 0

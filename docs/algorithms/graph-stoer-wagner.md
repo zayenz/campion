@@ -203,7 +203,8 @@ span the graph, in ascending order.
 Everything that Rust refuses raises `ValueError`: an unknown node, ends that do not pair
 up, the wrong number of weights, an invalid weight, fewer than two nodes, or weights past
 the range. An array that is not one-dimensional does too. Another dtype raises
-`TypeError`, as does a `Digraph`. The solve releases the GIL and runs to completion, so
+`TypeError`, as does a `Digraph`, which `algorithm="hao_orlin"` takes instead, as
+[Hao-Orlin's page](graph-hao-orlin.md#python) describes. The solve releases the GIL and runs to completion, so
 Ctrl-C has no effect until it returns.
 
 ## C++

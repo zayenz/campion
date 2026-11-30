@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-062"
 key = "python-flow-extensions"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,8 +21,18 @@ Follow `python-directed` (`graph-033`): `bindings/python/src/graph.rs`, `binding
 
 ## Done when
 
-- [ ] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] Each exposed solver has a pytest on a committed fixture, and a CLI test asserts the same expected result.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Python reaches push-relabel (highest-label and FIFO) through maximum_flow's algorithm choice, Hao-Orlin through global_minimum_cut on a Graph or Digraph, and feasible circulation with lower bounds returning a flow or a HoffmanBarrier, with matching stubs, docs examples and fixture-backed pytests.
+
+Validation:
+
+- just check passed (Rust stages rerun separately after a time limit; python 784 tests; cpp ctest 13/13)
+- Docs Python examples print the documented output
+- pytest and CLI tests agree on the shared Iris-read fixtures

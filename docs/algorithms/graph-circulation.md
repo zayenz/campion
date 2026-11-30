@@ -2,7 +2,8 @@
 
 Maturity: preview. The module is `campion_graph::circulation`, reached through the
 facade as `campion::graph::circulation`, and its id in run records is
-`graph.circulation`. It has no Python or C++ binding yet.
+`graph.circulation`. Python reaches it as `campion.graph.feasible_circulation`. It has
+no C++ binding yet.
 
 ## What it does
 
@@ -129,6 +130,42 @@ let CirculationOutcome::Infeasible { barrier } = solve(&instance) else {
 };
 assert_eq!(instance.check_barrier(&barrier), Ok(()));
 ```
+
+## Python
+
+`campion.graph.feasible_circulation` takes a `Digraph`, a supply per node, a capacity per
+edge and, optionally, a lower bound per edge, in the order of `campion.flow.ssp` without
+the costs. This is the instance of the Rust example:
+
+```python
+from campion import graph
+
+digraph = graph.Digraph(3, [0, 0, 1], [2, 1, 2])
+
+flows = graph.feasible_circulation(digraph, [3, 0, -3], [2, 5, 5], [0, 1, 1])
+print(flows)
+
+barrier = graph.feasible_circulation(digraph, [3, 0, -3], [2, 0, 5])
+print(barrier.nodes)
+```
+
+```text
+[2 1 1]
+[1 2]
+```
+
+Supplies, capacities and lower bounds are `int64`, and nothing is cast implicitly, so
+another dtype raises `TypeError`. A list becomes the array NumPy gives it. Lower bounds of
+`None` are all zero, and a capacity of `graph.INF` is infinite. A feasible result is the
+flow per edge as a read-only `int64` array. An infeasible one is a `HoffmanBarrier`, whose
+`nodes` are the barrier's nodes in ascending order as a read-only `int64` array. Both
+match Rust's exactly. Python has no checker, so to check a result, use Rust's
+`check_flow` or `check_barrier`.
+
+Everything that Rust refuses raises `ValueError`: the wrong number of supplies or bounds,
+an invalid lower bound, supplies that do not sum to zero, or totals past the
+[range](#what-it-does). An array that is not one-dimensional does too. A `Graph` raises
+`TypeError`. The solve releases the GIL and runs to completion.
 
 ## Measured results
 

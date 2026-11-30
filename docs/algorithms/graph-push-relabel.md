@@ -2,7 +2,8 @@
 
 Maturity: preview. The function is `campion_graph::flow::push_relabel`, reached
 through the facade as `campion::graph::flow::push_relabel`, and its id in run records is
-`graph.push_relabel`. It has no Python or C++ binding yet.
+`graph.push_relabel`. Python reaches it as `campion.graph.maximum_flow` with
+`algorithm="push_relabel"` or `"push_relabel_fifo"`. It has no C++ binding yet.
 
 ## What it does
 
@@ -133,6 +134,33 @@ assert_eq!(instance.check_cut(&found.flows, &found.closest_to_source), Ok(()));
 let claimed = Solution::new(found.flows, found.value).unwrap();
 assert_eq!(instance.check(&claimed), Ok(()));
 ```
+
+## Python
+
+`campion.graph.maximum_flow` runs Dinic unless `algorithm` asks for push-relabel:
+`"push_relabel"` takes the node with the highest label first and `"push_relabel_fifo"`
+takes nodes first in, first out, as the command line's `--fifo` does. This is the
+instance of the Rust example:
+
+```python
+from campion import graph
+
+network = graph.Digraph(4, [0, 0, 1, 1, 2], [1, 2, 2, 3, 3])
+
+for algorithm in ["push_relabel", "push_relabel_fifo"]:
+    found = graph.maximum_flow(network, [3, 2, 1, 2, 3], 0, 3, algorithm)
+    print(found.value, found.flows, found.closest_to_source)
+```
+
+```text
+5 [3 2 1 2 3] [ True False False False]
+5 [3 2 1 2 3] [ True False False False]
+```
+
+The arguments, results and errors are those of Dinic, which
+[its page](graph-dinic.md#python) describes, and they match Rust's `push_relabel`
+exactly. `phases` counts the global relabellings, and an unknown algorithm raises
+`ValueError`.
 
 ## Measured results
 

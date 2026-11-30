@@ -2,7 +2,8 @@
 
 Maturity: preview. The function is `campion_graph::cut::hao_orlin`, reached through
 the facade as `campion::graph::cut::hao_orlin`, and its id in run records is
-`graph.hao_orlin`. It has no Python or C++ binding yet.
+`graph.hao_orlin`. Python reaches it as `campion.graph.global_minimum_cut` with
+`algorithm="hao_orlin"`. It has no C++ binding yet.
 
 ## What it does
 
@@ -164,6 +165,39 @@ assert_eq!(found.side, [true, true, false]);
 let claimed = Solution::new(found.side, found.value).unwrap();
 assert_eq!(network.check(&claimed), Ok(()));
 ```
+
+## Python
+
+`campion.graph.global_minimum_cut` runs Stoer-Wagner unless `algorithm="hao_orlin"` asks
+for this solver, which takes a `Digraph` or a `Graph` and a capacity per edge. This is the
+instance of the Rust example:
+
+```python
+from campion import graph
+
+digraph = graph.Digraph(3, [0, 1, 2, 1], [1, 2, 0, 0])
+
+found = graph.global_minimum_cut(digraph, [5, 5, 1, 3], "hao_orlin")
+print(found.value, found.side)
+```
+
+```text
+1 [ True  True False]
+```
+
+The dtype of the capacities chooses the cost type, which must be `int64` or `float64` in
+the machine's byte order, and nothing is cast implicitly. An infinite capacity is
+`graph.INF` in an `int64` array and `math.inf` in a `float64` array. An optimal result is
+a `GlobalCut`, whose `side` is a read-only `bool` array that is true on the side the
+crossing edges enter, and whose `value` is an `int` or a `float`. An infeasible result is
+an `InfiniteEdges`, whose `edges` are a read-only `int64` array of the infinite edges, in
+ascending order, along which every node reaches every other. Both match Rust's exactly.
+Python has no checker, so to check a result, use Rust's.
+
+Everything that Rust refuses raises `ValueError`, as [Range and errors](#range-and-errors)
+lists, and so does an array that is not one-dimensional or an unknown algorithm. Another
+dtype raises `TypeError`, as does a `graph` of neither kind. The solve releases the GIL and
+runs to completion.
 
 ## Measured results
 

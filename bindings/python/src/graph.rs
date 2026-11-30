@@ -20,6 +20,7 @@ use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
+mod circulation;
 mod classics;
 mod measures;
 mod parameters;
@@ -320,12 +321,31 @@ pub(crate) enum Network<'py> {
     Undirected(Bound<'py, Graph>),
 }
 
+/// A maximum flow algorithm, as the `algorithm` argument names it.
+#[derive(Clone, Copy)]
+enum FlowAlgorithm {
+    Dinic,
+    PushRelabel(flow::Selection),
+}
+
+fn read_flow_algorithm(algorithm: &str) -> PyResult<FlowAlgorithm> {
+    match algorithm {
+        "dinic" => Ok(FlowAlgorithm::Dinic),
+        "push_relabel" => Ok(FlowAlgorithm::PushRelabel(flow::Selection::HighestLabel)),
+        "push_relabel_fifo" => Ok(FlowAlgorithm::PushRelabel(flow::Selection::Fifo)),
+        _ => Err(PyValueError::new_err(format!(
+            "unknown maximum flow algorithm: {algorithm:?}"
+        ))),
+    }
+}
+
 fn solve_flow<'py, C>(
     py: Python<'py>,
     network: &Network<'_>,
     capacities: &[C],
     source: NodeId,
     sink: NodeId,
+    algorithm: FlowAlgorithm,
 ) -> PyResult<Py<PyAny>>
 where
     C: Cost + ArrayElement + Send + Sync + IntoPyObject<'py>,
@@ -335,7 +355,11 @@ where
         Network::Undirected(graph) => flow::Instance::undirected(&graph.get().0, capacities, source, sink),
     }
     .map_err(value_error)?;
-    match py.detach(|| flow::maximum_flow(&instance)) {
+    let outcome = py.detach(|| match algorithm {
+        FlowAlgorithm::Dinic => flow::maximum_flow(&instance),
+        FlowAlgorithm::PushRelabel(selection) => flow::push_relabel(&instance, selection),
+    });
+    match outcome {
         FlowOutcome::Optimal(found) => MaximumFlow {
             flows: numpy_array(py, found.flows)?,
             value: found.value.into_py_any(py)?,
@@ -352,7 +376,7 @@ where
     }
 }
 
-/// Runs Dinitz's algorithm without the GIL.
+/// Runs Dinitz's algorithm, or push-relabel with either selection, without the GIL.
 #[pyfunction]
 fn maximum_flow(
     py: Python<'_>,
@@ -360,53 +384,103 @@ fn maximum_flow(
     capacities: &Bound<'_, PyAny>,
     source: &Bound<'_, PyAny>,
     sink: &Bound<'_, PyAny>,
+    algorithm: &str,
 ) -> PyResult<Py<PyAny>> {
     let costs = read_costs(capacities, "capacities")?;
     let (source, sink) = (NodeId::new(read_u32(source)?), NodeId::new(read_u32(sink)?));
+    let algorithm = read_flow_algorithm(algorithm)?;
     match costs {
-        Costs::Int64(capacities) => solve_flow(py, &graph, &capacities, source, sink),
-        Costs::Float64(capacities) => solve_flow(py, &graph, &capacities, source, sink),
+        Costs::Int64(capacities) => solve_flow(py, &graph, &capacities, source, sink, algorithm),
+        Costs::Float64(capacities) => solve_flow(py, &graph, &capacities, source, sink, algorithm),
     }
 }
 
-/// A global minimum cut: per node, whether it is on the side without node 0, and
-/// the cut's value.
+/// A global minimum cut: per node, whether it is on the side that the crossing
+/// edges enter, and the cut's value.
 #[pyclass(frozen, get_all, module = "campion.graph")]
 struct GlobalCut {
     side: Py<PyAny>,
     value: Py<PyAny>,
 }
 
-/// Infinite edges that form a spanning tree, so every cut crosses one.
+/// Infinite edges along which every node reaches every other, so every cut
+/// crosses one.
 #[pyclass(frozen, get_all, module = "campion.graph")]
 struct InfiniteEdges {
     edges: Py<PyAny>,
 }
 
-fn solve_global_cut<'py, C>(py: Python<'py>, graph: &Graph, weights: &[C]) -> PyResult<Py<PyAny>>
+/// A global minimum cut algorithm, as the `algorithm` argument names it.
+#[derive(Clone, Copy)]
+enum CutAlgorithm {
+    StoerWagner,
+    HaoOrlin,
+}
+
+fn read_cut_algorithm(algorithm: &str) -> PyResult<CutAlgorithm> {
+    match algorithm {
+        "stoer_wagner" => Ok(CutAlgorithm::StoerWagner),
+        "hao_orlin" => Ok(CutAlgorithm::HaoOrlin),
+        _ => Err(PyValueError::new_err(format!(
+            "unknown global minimum cut algorithm: {algorithm:?}"
+        ))),
+    }
+}
+
+fn solve_global_cut<'py, C>(
+    py: Python<'py>,
+    graph: &Network<'_>,
+    weights: &[C],
+    algorithm: CutAlgorithm,
+) -> PyResult<Py<PyAny>>
 where
     C: Cost + Send + Sync + IntoPyObject<'py>,
 {
-    let instance = cut::Instance::new(&graph.0, weights).map_err(value_error)?;
-    match py.detach(|| cut::global_minimum_cut(&instance)) {
+    let outcome = match (algorithm, graph) {
+        (CutAlgorithm::StoerWagner, Network::Undirected(graph)) => {
+            let instance = cut::Instance::new(&graph.get().0, weights).map_err(value_error)?;
+            py.detach(|| cut::global_minimum_cut(&instance))
+        }
+        (CutAlgorithm::StoerWagner, Network::Directed(_)) => {
+            return Err(PyTypeError::new_err(
+                "Stoer-Wagner takes a Graph; Hao-Orlin also takes a Digraph",
+            ));
+        }
+        (CutAlgorithm::HaoOrlin, Network::Undirected(graph)) => {
+            let network = cut::Network::undirected(&graph.get().0, weights).map_err(value_error)?;
+            py.detach(|| cut::hao_orlin(&network))
+        }
+        (CutAlgorithm::HaoOrlin, Network::Directed(graph)) => {
+            let network = cut::Network::directed(&graph.get().0, weights).map_err(value_error)?;
+            py.detach(|| cut::hao_orlin(&network))
+        }
+    };
+    match outcome {
         CutOutcome::Optimal(found) => GlobalCut {
             side: numpy_array(py, found.side)?,
             value: found.value.into_py_any(py)?,
         }
         .into_py_any(py),
         CutOutcome::Infeasible { edges } => InfiniteEdges {
-            edges: id_array(py, edges.iter().map(|edge| edge.index()))?,
+            edges: edge_array(py, &edges)?,
         }
         .into_py_any(py),
     }
 }
 
-/// Runs Stoer and Wagner's algorithm without the GIL.
+/// Runs Stoer and Wagner's algorithm, or Hao and Orlin's, without the GIL.
 #[pyfunction]
-fn global_minimum_cut(py: Python<'_>, graph: &Graph, weights: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    match read_costs(weights, "weights")? {
-        Costs::Int64(weights) => solve_global_cut(py, graph, &weights),
-        Costs::Float64(weights) => solve_global_cut(py, graph, &weights),
+fn global_minimum_cut(
+    py: Python<'_>,
+    graph: Network<'_>,
+    weights: &Bound<'_, PyAny>,
+    algorithm: &str,
+) -> PyResult<Py<PyAny>> {
+    let costs = read_costs(weights, "weights")?;
+    let algorithm = read_cut_algorithm(algorithm)?;
+    match costs {
+        Costs::Int64(weights) => solve_global_cut(py, &graph, &weights, algorithm),
+        Costs::Float64(weights) => solve_global_cut(py, &graph, &weights, algorithm),
     }
 }
 
@@ -879,6 +953,9 @@ pub mod graph {
         maximum_weight_matching, minimum_arborescence, minimum_assignment, minimum_cut_tree, minimum_spanning_forest,
         minimum_weight_perfect_matching, strongly_connected_components, topological_order,
     };
+
+    #[pymodule_export]
+    use super::circulation::{HoffmanBarrier, feasible_circulation};
 
     #[pymodule_export]
     use super::classics::{

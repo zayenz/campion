@@ -13,7 +13,8 @@ its matched edge, or -1 if it is free.
 
 Weights, costs and capacities are an array with one cost per edge, and its
 dtype chooses the cost type, which is `int64` or `float64` in the machine's
-byte order. Other dtypes raise `TypeError`, since nothing is cast implicitly. A
+byte order. A feasible circulation's supplies and bounds are `int64` only.
+Other dtypes raise `TypeError`, since nothing is cast implicitly. A
 list becomes the array NumPy gives it. The two sides of a bipartite graph are
 one `bool` per node, `True` for the right side. Results are read-only NumPy
 arrays, except exact ratios, which are `fractions.Fraction` values so that no
@@ -77,9 +78,12 @@ ImplicationCycle = _native.ImplicationCycle
 EulerTrail = _native.EulerTrail
 Unbalanced = _native.Unbalanced
 Disconnected = _native.Disconnected
+HoffmanBarrier = _native.HoffmanBarrier
 
 ColouringAlgorithm: TypeAlias = Literal["dsatur", "largest_first", "smallest_last", "rlf"]
 EliminationAlgorithm: TypeAlias = Literal["min_fill", "min_degree"]
+FlowAlgorithm: TypeAlias = Literal["dinic", "push_relabel", "push_relabel_fifo"]
+CutAlgorithm: TypeAlias = Literal["stoer_wagner", "hao_orlin"]
 
 __all__ = [
     "INF",
@@ -93,6 +97,7 @@ __all__ = [
     "ColouringAlgorithm",
     "Condensation",
     "CoreDecomposition",
+    "CutAlgorithm",
     "CutTree",
     "Cycle",
     "Digraph",
@@ -101,11 +106,13 @@ __all__ = [
     "Duals",
     "EliminationAlgorithm",
     "EulerTrail",
+    "FlowAlgorithm",
     "Forest",
     "GeneralMatching",
     "GlobalCut",
     "Graph",
     "HallViolator",
+    "HoffmanBarrier",
     "ImplicationCycle",
     "InfiniteEdges",
     "InfinitePath",
@@ -124,6 +131,7 @@ __all__ = [
     "core_decomposition",
     "dominator_tree",
     "euler_trail",
+    "feasible_circulation",
     "global_minimum_cut",
     "greedy_colouring",
     "maximum_bipartite_matching",
@@ -176,9 +184,21 @@ def minimum_spanning_forest(graph: Graph, weights: npt.ArrayLike) -> Forest:
 
 
 def maximum_flow(
-    graph: Graph | Digraph, capacities: npt.ArrayLike, source: int, sink: int
+    graph: Graph | Digraph,
+    capacities: npt.ArrayLike,
+    source: int,
+    sink: int,
+    algorithm: FlowAlgorithm = "dinic",
 ) -> MaximumFlow | InfinitePath:
-    """Returns a maximum flow from `source` to `sink`, from preview Dinic.
+    """Returns a maximum flow from `source` to `sink`, from preview Dinic or
+    push-relabel.
+
+    `algorithm` chooses the solver: `"dinic"` for Dinic's blocking flows,
+    `"push_relabel"` for push-relabel that takes the node with the highest
+    label first, and `"push_relabel_fifo"` for push-relabel that takes nodes
+    first in, first out. They match the command line's `--algorithm
+    push-relabel` without and with `--fifo`. All three find the same value,
+    cuts and `is_cut_unique` on `int64`, though the flows may differ.
 
     A `Digraph` edge carries flow from its source to its target, and a `Graph`
     edge either way. Self-loops carry nothing, and a capacity of zero hides an
@@ -191,42 +211,56 @@ def maximum_flow(
     source side of the minimum cut closest to each terminal, so a cut of the
     flow's value proves it maximum, on `float64` only up to rounding.
     `is_cut_unique` says whether these two are equal, and `phases` counts the
-    blocking flows pushed.
+    blocking flows of Dinic or the global relabellings of push-relabel.
 
     If every cut holds an infinite edge, the result is an `InfinitePath`, whose
     `arcs` run from the source to the sink along arcs of infinite capacity.
 
-    Raises `ValueError` if `capacities` is not one-dimensional with one capacity
-    per edge, if a capacity is NaN, negative infinity or negative, if a
-    terminal is not a node of `graph`, if the terminals are one node, or if 4T
-    is not finite, where T is the total of the finite capacities of edges that
-    are not self-loops, so the largest `int64` total is 2**61 - 1. Raises `TypeError` for any other dtype or
-    if `graph` is neither kind of graph.
+    Raises `ValueError` for an unknown algorithm, if `capacities` is not
+    one-dimensional with one capacity per edge, if a capacity is NaN, negative
+    infinity or negative, if a terminal is not a node of `graph`, if the
+    terminals are one node, or if 4T is not finite, where T is the total of the
+    finite capacities of edges that are not self-loops, so the largest `int64`
+    total is 2**61 - 1. Raises `TypeError` for any other dtype or if `graph` is
+    neither kind of graph.
     """
-    return _native.maximum_flow(graph, _cost_array(capacities), source, sink)
+    return _native.maximum_flow(graph, _cost_array(capacities), source, sink, algorithm)
 
 
-def global_minimum_cut(graph: Graph, weights: npt.ArrayLike) -> GlobalCut | InfiniteEdges:
-    """Returns a global minimum cut of `graph`, from preview Stoer-Wagner.
+def global_minimum_cut(
+    graph: Graph | Digraph, weights: npt.ArrayLike, algorithm: CutAlgorithm = "stoer_wagner"
+) -> GlobalCut | InfiniteEdges:
+    """Returns a global minimum cut of `graph`, from preview Stoer-Wagner or
+    Hao-Orlin.
 
-    A cut splits the nodes into two nonempty sets, and its value is the total
-    weight of the edges between them. Parallel edges add up, self-loops never
+    `algorithm` chooses the solver: `"stoer_wagner"` takes a `Graph` only, and
+    `"hao_orlin"` takes a `Graph` or a `Digraph`, as the command line's
+    `--algorithm` does. On a `Graph` both find the same value.
+
+    A cut splits the nodes into two nonempty sets. On a `Graph` its value is
+    the total weight of the edges between them, and on a `Digraph` that of the
+    edges that enter the side of `True`. Parallel edges add up, self-loops never
     cross, and a disconnected graph has a cut of zero. `GlobalCut.side` is a
-    `bool` array that marks the side without node 0, and `GlobalCut.value` is
-    summed in edge id order. On `float64` the cut is minimum up to rounding.
+    `bool` array that marks the side the crossing edges enter, which on a
+    `Graph` is the side without node 0, and `GlobalCut.value` is summed in edge
+    id order. On `float64` the cut is minimum up to rounding.
 
-    If infinite edges connect all the nodes, the result is an `InfiniteEdges`,
-    whose `edges` are infinite edges that form a spanning tree, in ascending
-    order.
+    If every cut holds an infinite edge, the result is an `InfiniteEdges`,
+    whose `edges` are infinite edges in ascending order along which every node
+    reaches every other, along their forward arcs on a `Digraph`. From
+    Stoer-Wagner they form a spanning tree.
 
-    Raises `ValueError` if `weights` is not one-dimensional with one weight per
-    edge, if a weight is NaN, negative infinity or negative, if `graph` has
-    fewer than two nodes, or if 2T is not finite, where T is the total of the
-    finite weights of edges that are not self-loops, so the largest `int64`
-    total is 2**62 - 1. Raises
-    `TypeError` for any other dtype or if `graph` is a `Digraph`.
+    Raises `ValueError` for an unknown algorithm, if `weights` is not
+    one-dimensional with one weight per edge, if a weight is NaN, negative
+    infinity or negative, if `graph` has fewer than two nodes, or if the total
+    is past the range. Let T be the total of the finite weights of edges that
+    are not self-loops. For Stoer-Wagner 2T must be finite, so the largest
+    `int64` total is 2**62 - 1. For Hao-Orlin 4T' must be finite, where T' adds
+    2T for each infinite edge that is not a self-loop, so with no infinite edge
+    the largest `int64` total is 2**61 - 1. Raises `TypeError` for any other dtype, if `graph` is
+    neither kind of graph, or if Stoer-Wagner is given a `Digraph`.
     """
-    return _native.global_minimum_cut(graph, _cost_array(weights))
+    return _native.global_minimum_cut(graph, _cost_array(weights), algorithm)
 
 
 def minimum_cut_tree(graph: Graph, weights: npt.ArrayLike) -> CutTree:
@@ -718,3 +752,42 @@ def euler_trail(graph: Graph | Digraph) -> EulerTrail | Unbalanced | Disconnecte
     Raises `TypeError` if `graph` is neither kind of graph.
     """
     return _native.euler_trail(graph)
+
+
+def feasible_circulation(
+    graph: Digraph,
+    supplies: npt.ArrayLike,
+    capacities: npt.ArrayLike,
+    lower_bounds: npt.ArrayLike | None = None,
+) -> npt.NDArray[np.int64] | HoffmanBarrier:
+    """Returns a flow that keeps every edge between its lower bound and its
+    capacity and meets every supply, or a `HoffmanBarrier` that shows none
+    does, from preview circulation.
+
+    The arguments are those of `campion.flow.ssp` without the costs, and all
+    are `int64`: a supply per node, positive for what a node sends and negative
+    for what it demands, which must sum to zero, and a capacity and an optional
+    lower bound per edge, which defaults to zero. A capacity of `INF` is
+    infinite. With every supply zero the flow is a circulation. A self-loop
+    carries its lower bound.
+
+    The flow is a read-only `int64` array, one entry per edge. If none exists,
+    `HoffmanBarrier.nodes` holds the nodes of a set, in ascending order, as a
+    read-only `int64` array: its requirement, the negative of its total supply,
+    exceeds the capacities of the edges entering it less the lower bounds of
+    the edges leaving it, so no flow meets the supplies. Rust's
+    `check_barrier` confirms it.
+
+    Raises `ValueError` if an array is not one-dimensional, if there is not a
+    supply per node and a capacity and a lower bound per edge, if a lower bound
+    is negative, `INF` or above its capacity, if the supplies do not sum to
+    zero, or if the input is past the range on the page in `docs/algorithms`.
+    Raises `TypeError` for any dtype but `int64` or if `graph` is not a
+    `Digraph`.
+    """
+    return _native.feasible_circulation(
+        graph,
+        _cost_array(supplies),
+        _cost_array(capacities),
+        None if lower_bounds is None else _cost_array(lower_bounds),
+    )
