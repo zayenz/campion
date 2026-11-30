@@ -2,10 +2,10 @@
 
 # Tasks: pbqp
 
-- Total: 137
+- Total: 138
 - Ready: 14
 - Blocked: 19
-- Done: 104
+- Done: 105
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -117,7 +117,7 @@
 | [pbqp-106](tasks/106-give-exact-configurations-a-text-form-and-stop-copying-manif.md) | Give exact configurations a text form and stop copying manifests | exact | ready | structure-016 (structure: done) |
 | [pbqp-107](tasks/107-add-a-hard-pairwise-track-and-a-toulbar2-baseline-on-the-com.md) | Add a hard pairwise track and a toulbar2 baseline on the compiler track | — | done | — |
 | [pbqp-108](tasks/108-cut-the-per-node-cost-of-edge-projection-and-full-supports.md) | Cut the per-node cost of edge projection and full supports | perf | done | — |
-| [pbqp-109](tasks/109-find-why-veripb-checking-is-slow-on-tuple-encoded-instances.md) | Find why VeriPB checking is slow on tuple-encoded instances | proofs | ready | — |
+| [pbqp-109](tasks/109-find-why-veripb-checking-is-slow-on-tuple-encoded-instances.md) | Find why VeriPB checking is slow on tuple-encoded instances | proofs | done | — |
 | [pbqp-110](tasks/110-explain-why-toulbar2-s-edac-root-is-stronger.md) | Explain why toulbar2's EDAC root is stronger | search | done | — |
 | [pbqp-111](tasks/111-remove-the-blanket-dead-code-allowance-on-the-working-state.md) | Remove the blanket dead-code allowance on the working state | — | done | — |
 | [pbqp-112](tasks/112-prune-the-brief-to-decisions-current-state-and-open-question.md) | Prune the brief to decisions, current state and open questions | — | ready | — |
@@ -146,3 +146,4 @@
 | [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |
 | [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | ready | — |
 | [pbqp-137](tasks/137-log-proofs-for-the-lap-clique-bound.md) | Log proofs for the LAP clique bound | search | ready | — |
+| [pbqp-138](tasks/138-cut-per-node-proof-work-so-dfs-bab-checks-within-ten-times-i.md) | Cut per-node proof work so dfs-bab checks within ten times its solve | proofs | ready | — |

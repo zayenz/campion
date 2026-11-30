@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-109"
 key = "proof-check-scaling"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -34,3 +34,12 @@ The cause of VeriPB's checking time on CELAR6-SUB0 is recorded, with either a lo
 
 - Run `just check`.
 - Run `just proof-check`.
+
+## Result
+
+Cause: VeriPB 3.0.2 accepts a logged solution without propagation only when the listed literals satisfy every constraint; x-only soli always missed that and were propagated through every live derived constraint, 80–94% of the CELAR6-SUB0 DFS and HBFS check time. Adopted: soli list every variable the proof knows (x, model and introduced y, RII z and t), and the last hint-free search RUPs (leaf, bound-pruning close) carry hints. Check against logged wall solve: DFS 71.3 → 2.40 s (4.8×), HBFS 105.3 → 7.16 s (8.8×), dfs-bab 116.9 → 72.9 s (22.2×); stopped CELAR RII proofs now check (161–189 s). Not within 10× of solver elapsed time (10.6×, 14.0×, 24.4×). Deleting stale C before soli gave nothing; dropping deletions timed out. Each soli grows to 1.02 MB on CELAR6-SUB0; LNS and fusion log few improvements (median 1, max 42 over 73 runs), so they keep the full form. Recorded in primal-and-proofs.md, 'Measured proof-check scaling (pbqp-109)'.
+
+Validation:
+
+- Independent verifier PASS (codex gpt-6.1-sol): proof_logging tests debug and release, proof tests, clippy --all-features -D warnings, fmt, git diff --check, zdev check, and a regenerated CELAR6-SUB0 DFS proof accepted by VeriPB 3.0.2 in 2.41 s
+- just check, just veripb and just proof-check (143 accepted, 0 timeouts) passed at the implementation
