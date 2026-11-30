@@ -63,10 +63,11 @@ assignment: 2 0 5 7
 ```
 
 `campion project rcpsp` reads Campion's native project format, which
-`crates/campion-project-scheduling/formats/project.md` specifies, and which may be compressed
-as `.gz`, `.xz` or `.zst`. Multipass tries every rule, so it ignores `--rule`. The status is
-`Feasible`, since the heuristic proves no optimum and reports no bound. The `cost` line gives
-the makespan and the `assignment` line each activity's start in file order.
+`crates/campion-project-scheduling/formats/project.md` specifies, or a PSPLIB single-mode file
+if the name ends in `.sm`. Either may be compressed as `.gz`, `.xz` or `.zst`. Multipass tries
+every rule, so it ignores `--rule`. The status is `Feasible`, since the heuristic proves no
+optimum and reports no bound. The `cost` line gives the makespan and the `assignment` line each
+activity's start in file order.
 
 `--json` prints the run record instead of the summary. The solver's configuration is empty,
 and the record has no place for the scheme and rule of the best pass, which the library
@@ -106,10 +107,17 @@ activities on four resources, with plain finish-to-start precedences. The optima
 so each entry records as `best_bound` the makespan of multipass at the commit that added the
 manifest, which is below the serial scheme's best on all three. The manifest test solves each
 project again, checks the schedule and compares it with the run record. Results are not
-committed; the task that promotes project scheduling records the figures here. To run them:
+committed; the task that promotes project scheduling records the figures here.
+
+`benchmarks/project-multipass-j30.toml` holds the 480 instances of PSPLIB's j30 set, 30 jobs
+on four resources, each with its proven optimum. PSPLIB states no licence, so `campion-bench`
+fetches the set's archive into its cache and takes each instance from it; nothing is
+committed. A makespan above the optimum is a gap, and only one below it would contradict the
+manifest. To run them:
 
 ```sh
 just bench benchmarks/project-multipass.toml > target/project-multipass.jsonl
+just bench benchmarks/project-multipass-j30.toml > target/project-multipass-j30.jsonl
 ```
 
 ## References

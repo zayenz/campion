@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use campion_project_scheduling::formats::{ReadError, ReadErrorKind};
-use campion_project_scheduling::formats::{project, rcpsp_max};
+use campion_project_scheduling::formats::{project, psplib, rcpsp_max};
 use campion_project_scheduling::generators::{
     MaximumLags, Network, ResourceConstrained, maximum_lags, precedence_only, resource_constrained,
 };
@@ -245,4 +245,106 @@ fn a_refused_rcpsp_max_value_gives_the_builders_error_at_its_record() {
     let error = rcpsp_max::read(negative_capacity).unwrap_err();
     assert_eq!(error.line, Some(6));
     assert_eq!(error.kind, ReadErrorKind::Build(BuildError::NegativeCapacity(-1)));
+}
+
+#[test]
+fn a_psplib_file_reads_its_jobs_and_resources() {
+    let read = psplib::read(&read_fixture("small.sm")).unwrap();
+
+    let activities = (0..read.activity_count()).map(ActivityId::new);
+    let durations: Vec<_> = activities.clone().map(|activity| read.duration(activity)).collect();
+    assert_eq!(durations, [0, 4, 2, 3, 5, 0]);
+    let resources = [ResourceId::new(0), ResourceId::new(1)];
+    assert_eq!(read.resource_count(), 2);
+    assert_eq!(resources.map(|resource| read.capacity(resource)), [4, 3]);
+    let demands: Vec<_> = activities
+        .map(|activity| resources.map(|resource| read.demand(activity, resource)))
+        .collect();
+    assert_eq!(demands, [[0, 0], [2, 1], [3, 2], [1, 3], [2, 0], [0, 0]]);
+    // The due date is not a deadline.
+    assert_eq!(read.deadline(), None);
+}
+
+#[test]
+fn psplib_successors_become_precedences_lagged_by_the_first_duration() {
+    let read = psplib::read(&read_fixture("small.sm")).unwrap();
+
+    let expected = [
+        precedence(0, 1, 0),
+        precedence(0, 2, 0),
+        precedence(1, 3, 4),
+        precedence(2, 3, 2),
+        precedence(2, 4, 2),
+        precedence(3, 5, 3),
+        precedence(4, 5, 5),
+    ];
+    assert_eq!(read.precedences(), expected);
+}
+
+/// Returns the fixture `small.sm` with `from` replaced by `to`, which must occur once.
+fn edited_psplib_fixture(from: &str, to: &str) -> Vec<u8> {
+    let fixture = String::from_utf8(read_fixture("small.sm")).unwrap();
+    assert_eq!(fixture.matches(from).count(), 1, "{from}");
+    fixture.replace(from, to).into_bytes()
+}
+
+#[test]
+fn a_malformed_psplib_file_names_its_line() {
+    // Job 3 lists the unknown job 7 as a successor.
+    let unknown_successor = edited_psplib_fixture(
+        "   3        1          2           4   5",
+        "   3        1          2           4   7",
+    );
+    let error = psplib::read(&unknown_successor).unwrap_err();
+    assert_eq!(error.line, Some(21));
+    assert!(matches!(error.kind, ReadErrorKind::Layout { .. }));
+
+    // A non-renewable resource, with its column of requests and its
+    // availability, is not part of the model.
+    let fixture = String::from_utf8(read_fixture("small.sm")).unwrap();
+    let nonrenewable: String = fixture
+        .lines()
+        .enumerate()
+        .map(|(index, line)| match index + 1 {
+            10 => line.replace('0', "1") + "\n",
+            29..=34 | 38 => format!("{line}    0\n"),
+            _ => format!("{line}\n"),
+        })
+        .collect();
+    let error = psplib::read(nonrenewable.as_bytes()).unwrap_err();
+    assert_eq!(error.line, Some(10));
+    assert!(matches!(error.kind, ReadErrorKind::Layout { .. }));
+}
+
+#[test]
+fn a_refused_psplib_value_gives_the_builders_error_at_its_row() {
+    // Job 3 requests 5 of the first resource, which has capacity 4.
+    let request_above_capacity =
+        edited_psplib_fixture("  3      1     2       3    2", "  3      1     2       5    2");
+    let error = psplib::read(&request_above_capacity).unwrap_err();
+    let expected = BuildError::DemandAboveCapacity {
+        activity: ActivityId::new(2),
+        resource: ResourceId::new(0),
+        demand: 5,
+        capacity: 4,
+    };
+    assert_eq!(
+        error,
+        ReadError {
+            line: Some(31),
+            kind: ReadErrorKind::Build(expected),
+        }
+    );
+
+    // Job 4 lists itself as a successor.
+    let self_precedence = edited_psplib_fixture(
+        "   4        1          1           6",
+        "   4        1          1           4",
+    );
+    let error = psplib::read(&self_precedence).unwrap_err();
+    assert_eq!(error.line, Some(22));
+    assert_eq!(
+        error.kind,
+        ReadErrorKind::Build(BuildError::SelfPrecedence(ActivityId::new(3)))
+    );
 }

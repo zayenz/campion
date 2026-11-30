@@ -58,7 +58,7 @@
 //!
 //! The default `formats` feature adds the [`formats`] module, which reads and
 //! writes Campion's native project format and reads RCPSP/max files in the
-//! ProGen/max layout. The `generators` feature adds the
+//! ProGen/max layout and PSPLIB single-mode `.sm` files. The `generators` feature adds the
 //! `generators` module of seeded project generators, and the `runner` feature
 //! the `runner` module of `campion-runner` adapters.
 

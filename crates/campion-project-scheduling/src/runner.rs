@@ -35,9 +35,10 @@
 //! the cycle, which the library returns. Times beyond the range of the searches
 //! and a start sum that overflows are errors.
 //!
-//! [`SerialSgs`] reads the native format too, and records the makespan of the
-//! serial scheme's schedule under its priority rule as its cost, and the starts,
-//! in activity order, as its certificate. The scheme is a heuristic, so it
+//! [`SerialSgs`] reads PSPLIB single-mode files when the extension is `.sm`,
+//! and the native format otherwise. It records the makespan of the serial
+//! scheme's schedule under its priority rule as its cost, and the starts, in
+//! activity order, as its certificate. The scheme is a heuristic, so it
 //! reports the schedule as feasible, without a bound. Its id is the same for
 //! every rule, and the record's solver configuration holds `rule`, such as
 //! `lft`. The scheme ignores the deadline: a deadline below the critical path
@@ -51,9 +52,9 @@
 //! configuration, and the run record has no place for the scheme and rule of
 //! its best pass, which the library returns.
 //!
-//! [`BruteForce`] reads the native format too, and records the least makespan
-//! of [`brute_force::solve`] as its cost and the starts, in activity order, as
-//! its certificate. It honours [`Limits`], counts each activity list it decodes
+//! [`BruteForce`] reads the same formats as [`SerialSgs`], and records the
+//! least makespan of [`brute_force::solve`] as its cost and the starts, in
+//! activity order, as its certificate. It honours [`Limits`], counts each activity list it decodes
 //! as a search node, and reports a schedule found before a limit stopped it as
 //! feasible. A deadline below the least makespan makes the project infeasible.
 //! A project above the oracle's size, one that is not classical RCPSP, a cycle
@@ -73,7 +74,7 @@ use serde::Serialize;
 use crate::Project;
 use crate::brute_force;
 use crate::cpm::{self, CpmError};
-use crate::formats::{project, rcpsp_max};
+use crate::formats::{project, psplib, rcpsp_max};
 use crate::serial_sgs::{self, Rule, SgsError, SgsSchedule};
 use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
 use crate::{multipass, parallel_sgs};
@@ -220,8 +221,8 @@ impl Adapter for Stn {
     }
 }
 
-/// Runs [`serial_sgs::solve`] on native project files. Its id is the same for
-/// every rule.
+/// Runs [`serial_sgs::solve`] on native project and PSPLIB `.sm` files. Its id
+/// is the same for every rule.
 #[derive(Debug, Clone, Copy)]
 pub struct SerialSgs {
     /// The priority rule that orders the activities.
@@ -253,8 +254,8 @@ impl Adapter for SerialSgs {
         }
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
-        Ok(project::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        read_rcpsp(format, bytes)
     }
 
     fn digits(&self, _project: &Project) -> u32 {
@@ -267,8 +268,8 @@ impl Adapter for SerialSgs {
     }
 }
 
-/// Runs [`parallel_sgs::solve`] on native project files. Its id is the same
-/// for every rule.
+/// Runs [`parallel_sgs::solve`] on native project and PSPLIB `.sm` files. Its
+/// id is the same for every rule.
 #[derive(Debug, Clone, Copy)]
 pub struct ParallelSgs {
     /// The priority rule that orders the activities.
@@ -300,8 +301,8 @@ impl Adapter for ParallelSgs {
         }
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
-        Ok(project::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        read_rcpsp(format, bytes)
     }
 
     fn digits(&self, _project: &Project) -> u32 {
@@ -314,7 +315,7 @@ impl Adapter for ParallelSgs {
     }
 }
 
-/// Runs [`multipass::solve`] on native project files.
+/// Runs [`multipass::solve`] on native project and PSPLIB `.sm` files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Multipass;
 
@@ -336,8 +337,8 @@ impl Adapter for Multipass {
         }
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
-        Ok(project::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        read_rcpsp(format, bytes)
     }
 
     fn digits(&self, _project: &Project) -> u32 {
@@ -351,7 +352,7 @@ impl Adapter for Multipass {
     }
 }
 
-/// Runs [`brute_force::solve`] on native project files.
+/// Runs [`brute_force::solve`] on native project and PSPLIB `.sm` files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BruteForce;
 
@@ -373,8 +374,8 @@ impl Adapter for BruteForce {
         }
     }
 
-    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
-        Ok(project::read(bytes)?)
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        read_rcpsp(format, bytes)
     }
 
     fn digits(&self, _project: &Project) -> u32 {
@@ -383,6 +384,15 @@ impl Adapter for BruteForce {
 
     fn solve(&self, project: &Project, limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
         Ok(brute_force::solve(project, limits)?)
+    }
+}
+
+/// Reads a classical RCPSP file: a PSPLIB single-mode file when the format is
+/// `sm`, and a native project file otherwise.
+fn read_rcpsp(format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+    match format {
+        "sm" => Ok(psplib::read(bytes)?),
+        _ => Ok(project::read(bytes)?),
     }
 }
 

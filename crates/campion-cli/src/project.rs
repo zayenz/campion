@@ -78,7 +78,8 @@ pub(crate) struct StnArgs {
 
 #[derive(Args)]
 pub(crate) struct RcpspArgs {
-    /// The native project file, which may be compressed as `.gz`, `.xz` or `.zst`
+    /// The native project file, or a PSPLIB single-mode file if it ends in `.sm`. Either may
+    /// be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
 
     /// The algorithm to run. The serial schedule-generation scheme takes the activities in

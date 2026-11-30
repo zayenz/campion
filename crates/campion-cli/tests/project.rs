@@ -1,5 +1,5 @@
 //! Runs `campion project cpm`, `campion project stn` and `campion project rcpsp` on native
-//! project and RCPSP/max files.
+//! project, RCPSP/max and PSPLIB files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -147,6 +147,17 @@ fn rcpsp_records_the_chosen_rule() {
     assert_eq!(record["solver"]["id"], "project.serial_sgs");
     assert_eq!(record["solver"]["configuration"]["rule"], "mts");
     assert_eq!(record["status"], "feasible");
+}
+
+#[test]
+fn rcpsp_reads_psplib_files() {
+    let output = project("rcpsp", &fixture("small.sm"), &["--algorithm", "multipass"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 9\nassignment: 0 2 0 6 2 9\n"
+    );
 }
 
 #[test]

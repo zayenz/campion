@@ -1,0 +1,2909 @@
+# The PSPLIB j30 set of single-mode RCPSP instances for multipass over the
+# schedule-generation schemes, read by campion_project_scheduling::formats::psplib.
+#
+# Sources, as published on 2026-11-11 and fetched on 2026-11-29 (PSPLIB,
+# https://www.om-db.wi.tum.de/psplib/; R. Kolisch and A. Sprecher, "PSPLIB - A
+# project scheduling problem library", EJOR 96 (1996) 205-216):
+#
+# - the instances, all 480 j30 .sm files in one archive,
+#   https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz;
+# - the optima, one makespan per parameter and instance, so that instance i of
+#   parameter p is j30p_i.sm,
+#   https://www.om-db.wi.tum.de/psplib/download_solution.php?set=j30&mode=sm&type=opt
+#   (sha256 9036456d909d5d2102975c13dd6fe36fe503b3ed1df5b91fa652aa7dc9648ee3 on
+#   2026-11-29). E. Demeulemeester and W. Herroelen proved every one optimal.
+#
+# PSPLIB states no licence, so the archive is fetched into target/bench-cache,
+# which is ignored, and never committed (the brief of .zdev/scheduling,
+# "Fetch-only sources"). Each entry names its file as a member of the archive,
+# which the archive's sha256 pins, and the entry's sha256 covers the member.
+#
+# Every successor of a job becomes a finish-start precedence (i, j, p_i), so the
+# projects are classical RCPSP. The recorded cost is the makespan, and the
+# certificate the starts, one per job. Multipass takes no options. It is a
+# heuristic, so it reports its schedule as feasible without a bound: a makespan
+# above the optimum is a gap, and one below it a contradiction. The recorded run
+# belongs to the task that promotes project scheduling.
+
+solver = "project.multipass"
+time_limit_seconds = 60
+
+[[instance]]
+name = "j301_1.sm"
+sha256 = "bce1cf1c2bc5552d9d121d2911011fc13ff53fa3fc4680f8e03b2bcf3b3ebca7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_1.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j301_2.sm"
+sha256 = "e851fb3eb1baeb81dc6cd8290b81582e83e280b93ff4ef606745e6bdadc65fea"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_2.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j301_3.sm"
+sha256 = "1248cffa21e6d6a518d1cf382b9019b695bd9b80f4d7718874d21f4eaa5f8a34"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_3.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j301_4.sm"
+sha256 = "caaad83b9f7b0632d1a67867930f81459b23578a6843cf2b8b84e64fe59e31ab"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_4.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j301_5.sm"
+sha256 = "9c71736f57560cfa84113dea4d612dd3b5b05f2f97ea021e29e4872980dc93ce"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_5.sm" } }
+known = { optimum = "39" }
+
+[[instance]]
+name = "j301_6.sm"
+sha256 = "1c41dc838f55671c4781ad1293f508fde218e2977a5bf089293fae40e9a569c8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_6.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j301_7.sm"
+sha256 = "bb52098be16fe477b750f5db53e71e2c153dff39d50d4a98ac910649cb9ee037"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_7.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j301_8.sm"
+sha256 = "3b7304457a6a90cf274428b98492003435a6b33bdc82499bc91993e3ab07bc09"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_8.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j301_9.sm"
+sha256 = "bcab7a552e999015c042111dccf35fa92293190244c59b1762435470db71a931"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_9.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j301_10.sm"
+sha256 = "94716354f52fd1daf4c17a262efe0748de8af058bfa9d34e029842b566ff44f7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j301_10.sm" } }
+known = { optimum = "45" }
+
+[[instance]]
+name = "j302_1.sm"
+sha256 = "5d1cf03615591ef23448608c6be70405fb0b1a0169d0c7a5bdc483ed8090b61c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_1.sm" } }
+known = { optimum = "38" }
+
+[[instance]]
+name = "j302_2.sm"
+sha256 = "3bdbdd63b01c631d4ca537ca1ae7bf90960791f24e011fe94ddb819bdcb5670f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_2.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j302_3.sm"
+sha256 = "2e13724f58274b16de094bd6d2be14a3dcc571d680b20a24681813f8f0efdeb7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_3.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j302_4.sm"
+sha256 = "97f39ee11e93d0b74157bc45f5f8c04f7243630344bb0c3c6bd7d92327a3f50e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_4.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j302_5.sm"
+sha256 = "2bfc96403d7fcb7fe74bc8514afa6f466d3368eef3c79ca67c9870051867dd7d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_5.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j302_6.sm"
+sha256 = "32391bee63c65c62ef47482d8701371dc96d5c57aa46ff5c9e6a44223aef8982"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_6.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j302_7.sm"
+sha256 = "e1dd3ecbf1fe3e5fb8569a9a6f58f5ab127e9a011edda932ffc42476948e090a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_7.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j302_8.sm"
+sha256 = "a6df4db646111e0a5034ff2c8e1008a1f6b82227b86abc9d5c92d728b388c5d6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_8.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j302_9.sm"
+sha256 = "3f342296bc5419ec4846e2ff10c55e03372a1712a4b5f42485860caec00f967e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_9.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j302_10.sm"
+sha256 = "5f287479c563b92259102560c18825a8072806a903844dbb5db9ceddf67dcde7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j302_10.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j303_1.sm"
+sha256 = "520b76646f74002093dcb448ab9e547c971bf59d8366df42974f1ddb6e67efbd"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_1.sm" } }
+known = { optimum = "72" }
+
+[[instance]]
+name = "j303_2.sm"
+sha256 = "c33d8b74cbd26c71b7930c436e2a3577b58905051385400f4f4f59078e629617"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_2.sm" } }
+known = { optimum = "40" }
+
+[[instance]]
+name = "j303_3.sm"
+sha256 = "1c23641bd8faf4c2051b642207d8af96ad2fd6560931ab070d485b39d31d7f86"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_3.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j303_4.sm"
+sha256 = "d5798ae122d83ee6a4e4eeba94840cdbce4ca8f412123385b906227710a23247"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_4.sm" } }
+known = { optimum = "98" }
+
+[[instance]]
+name = "j303_5.sm"
+sha256 = "3f90e80359f65698e42bbd2b907ce92f06181a8ddda970592488ce9acf6ccac6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_5.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j303_6.sm"
+sha256 = "7d88896883da08b9207f18c01c9269989440c13535c5fdcdce4df2e4ee9e50f4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_6.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j303_7.sm"
+sha256 = "cc5ced3a3f8204352e4b69886a4cfc3b79691916772f1fecf61dfc65daf4d005"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_7.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j303_8.sm"
+sha256 = "39b1289b48998eec949cb7b72d33ce196edb97d7f6d4721dea58e8276de1389f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_8.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j303_9.sm"
+sha256 = "c489de06d34bac0aab96ba1f810e20ce6ba99607a0d94a8a6c28e214bfbc38ac"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_9.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j303_10.sm"
+sha256 = "0c51bd95093f4845d0d6e06112d12c17c4bc7b70fb80a015d8370b690d6e73e1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j303_10.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j304_1.sm"
+sha256 = "c13ffd406c2fc4a5a228b6c0c14c0408f28739b0da796f0715e69edd8d980e68"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_1.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j304_2.sm"
+sha256 = "ab1dc461ce269ef7d368efc1e5b076c842fbaa2901fdfb4ff7c551c84ac81326"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_2.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j304_3.sm"
+sha256 = "c2bb8f0b9336b1314cd2aab810baed17a498186cad08f80178a22c03e452cb8e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_3.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j304_4.sm"
+sha256 = "1031967383f19466ca5f69c474f20b4476c5fffe45117a6e17475e035fa34af9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_4.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j304_5.sm"
+sha256 = "8088a7489b51a7626f5aaa5e0f6d4bdb77bb7d8c848f5f990a64af1607e15e20"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_5.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j304_6.sm"
+sha256 = "a433bca4a83cc9dc3beed85aeeba326681fe09693bd846d16c35ecfdc3622360"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_6.sm" } }
+known = { optimum = "45" }
+
+[[instance]]
+name = "j304_7.sm"
+sha256 = "ea3cb3c19a52ca6d29432423d5b445d1e46a4a4133ed2000c51cc53d7b8df810"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_7.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j304_8.sm"
+sha256 = "1909ef626f9fc8aebc8d8987be03fd2ffe3bfc1549a62db33c55863a4cf6010a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_8.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j304_9.sm"
+sha256 = "dd362cbaaf2d030659651d2fae0bb6e17fb163c4f62547baf3262c729d57e76f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_9.sm" } }
+known = { optimum = "38" }
+
+[[instance]]
+name = "j304_10.sm"
+sha256 = "c3a540f15fd75bb9a8b260046a5eaebbef7a1d7fb4fb644a2655b8e8f62c0a96"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j304_10.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j305_1.sm"
+sha256 = "6b92ca7f8639659c6c52362a4ce016c7d7208f250bab729a209994984a5c3d1c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_1.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j305_2.sm"
+sha256 = "56d5c52ba92b100ce12e957f48018398c548e0a5a4377f7ce966586153af6ce5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_2.sm" } }
+known = { optimum = "82" }
+
+[[instance]]
+name = "j305_3.sm"
+sha256 = "422a963fdbdbefdb20e13c8e4643ee96e350a03233b6c58434c490ab4be33ec2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_3.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j305_4.sm"
+sha256 = "8c7201089bc70cbb727bff1d6287cfff1a2b972234d3f73ce0cac131709a16a7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_4.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j305_5.sm"
+sha256 = "72d3d57030104b0b76146279eb5bba5a333f26037d5c9ba4ea81212aac8de715"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_5.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j305_6.sm"
+sha256 = "abbb461e751d73771eea20b2bcf00edc7ce317ef787d35a31f42edb300f007e1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_6.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j305_7.sm"
+sha256 = "a6a7f7108522f5b5f2216baf6dadcad5820f348220a9843ec7d500a4dae8f245"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_7.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j305_8.sm"
+sha256 = "646a9b5369e529d9e88a42543cd908c53a895d3459343834b1065548e50d14a7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_8.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j305_9.sm"
+sha256 = "9d64cd4ac58fac5b63e5c14067386c40032db445b5dec72b247bc3d829a22b7b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_9.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j305_10.sm"
+sha256 = "ed3ffc45fa7070e3827b97b70134ddd8754bcab4a25f7e94c246a602194a560c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j305_10.sm" } }
+known = { optimum = "70" }
+
+[[instance]]
+name = "j306_1.sm"
+sha256 = "88063254cfce42bb322bf6777f73fd1d1397456d79f576683bda269819f24bc8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_1.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j306_2.sm"
+sha256 = "7c69a8561020a8834d4f013ff16f1dc15ecf66bf84136128e8a8fc31f2e978e7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_2.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j306_3.sm"
+sha256 = "2891744f94f6997a1bbe59dffd9c9ad944724a6214020074cd6111e1879a1829"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_3.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j306_4.sm"
+sha256 = "c3c646b4e7b23f680b9d4edd44b81e4a1174f3f5bfd5e6863411fef235e52754"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_4.sm" } }
+known = { optimum = "42" }
+
+[[instance]]
+name = "j306_5.sm"
+sha256 = "0c19fb265df1222d767cdb05dfaca795ca1db999a9ed3e3bd83fadf997f6964c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_5.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j306_6.sm"
+sha256 = "7c0d07f914f056c85fb0db7df795d6e40fef6c5571f89218ad16967d3b2a0e44"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_6.sm" } }
+known = { optimum = "37" }
+
+[[instance]]
+name = "j306_7.sm"
+sha256 = "9c60bf42558eb1367bb93ac8bc678993fd05b9bb271f33f62d7f7005d2faf08a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_7.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j306_8.sm"
+sha256 = "2e8fcf332a5b0002778126b8f0704cbe426c7dcb39ffb2fdae95770b39b68925"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_8.sm" } }
+known = { optimum = "39" }
+
+[[instance]]
+name = "j306_9.sm"
+sha256 = "22726ce8b029eaa73586a5dc25b1d55533406bf4c80b0c8c59e07897e8605e91"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_9.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j306_10.sm"
+sha256 = "a7d3bd2062d4c868dec7146069a0336b817002366b5df22c2911602d3f9fed53"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j306_10.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j307_1.sm"
+sha256 = "2e23813b4bd00f4e1ba016814ac5283a5e1dbbb0fcc42763276922b060c3fe2c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_1.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j307_2.sm"
+sha256 = "027b78c416c8c94e6b34af29490d8395cfc7f125943308a5b412ff2aca45d782"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_2.sm" } }
+known = { optimum = "42" }
+
+[[instance]]
+name = "j307_3.sm"
+sha256 = "e1d58571005c925b7b59bf46b51763e57af6c2035246b78f30e8f1fab6e6ca97"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_3.sm" } }
+known = { optimum = "42" }
+
+[[instance]]
+name = "j307_4.sm"
+sha256 = "8bc8dd7e472ff4469ed87d869202e43da8ab15a840d33ed1b062216c5d1cdfd9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_4.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j307_5.sm"
+sha256 = "94dfecedf207dc0c4e23ca2db430b5e06da8bc33ea1a3ef658c473ee9dd49470"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_5.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j307_6.sm"
+sha256 = "d8da89ba9b4b36a35b7ee024115ef752aee7272f93e699915ffa4e00821781c8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_6.sm" } }
+known = { optimum = "35" }
+
+[[instance]]
+name = "j307_7.sm"
+sha256 = "b388f071350cada4c5c3aa2a8ae73e2333905f855acf7caf12e3332e55a4c803"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_7.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j307_8.sm"
+sha256 = "24bca5816e1e4c94bd508eeb879e3216cfa78bbcef6b6afdef5a06b5b5a369a5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_8.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j307_9.sm"
+sha256 = "9dec0ee94498bddc3036a178927c5e715b8a8b867c7fe2f2834beb150786d5dc"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_9.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j307_10.sm"
+sha256 = "4522e987d9f338263f6af0a1c0cfde044fb03855136f850a8e9247d7593d809e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j307_10.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j308_1.sm"
+sha256 = "e75d48a4f0378e88b8269bf1a99cdf11f59ec68d3bf80ca035c6d8f9a6072dce"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_1.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j308_2.sm"
+sha256 = "8853a485c45cc1d0f47d4b2d200b6c83b3ce16793a031fe134d6f3fd813e3bd2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_2.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j308_3.sm"
+sha256 = "5990f35d789e891427734dcc8d11aa37f96135fe115af0b543c4377eeefd2b26"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_3.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j308_4.sm"
+sha256 = "a54fcb7fb305482debbe1f9f18b5002790e267035fe649e1bdfec2d0e2119150"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_4.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j308_5.sm"
+sha256 = "0dd7f52f9d0b853d6248a26aed2d98e49dfe084bd95961f4599423cc6816be33"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_5.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j308_6.sm"
+sha256 = "617070cb81a20bf0a82c5c99b82e0db202d7874c73f3a9cf0e0682c2c66e779b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_6.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j308_7.sm"
+sha256 = "ba6aa521f3921947b8e948d475a39b2beeb9311d0f92c476f9a1298ee4f4609f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_7.sm" } }
+known = { optimum = "41" }
+
+[[instance]]
+name = "j308_8.sm"
+sha256 = "87329aa946ee2218024f68076235c89610eb88924f45005d722b99b86b868a36"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_8.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j308_9.sm"
+sha256 = "554c3a327393b53eff463566f8ffa719020ff999ddf1a86fe8de3137025fcf72"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_9.sm" } }
+known = { optimum = "39" }
+
+[[instance]]
+name = "j308_10.sm"
+sha256 = "98cf4cdf8bfa0d5e50bfb3a50e4dfc397fb9d049c6bbb89bca3d61da55abfb0b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j308_10.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j309_1.sm"
+sha256 = "f75edd691d9086c8f9c0683ea5016dd695acfdb31233b54acb3f141c27e06cbb"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_1.sm" } }
+known = { optimum = "83" }
+
+[[instance]]
+name = "j309_2.sm"
+sha256 = "5d74cd78234f6a0966206dc0fcc77a03d71ff402978b68cc45ddb5c3db59040f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_2.sm" } }
+known = { optimum = "92" }
+
+[[instance]]
+name = "j309_3.sm"
+sha256 = "ee3e8746952a246f8c8dba04ca92697a96044461e357f55c117e57dad0c68097"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_3.sm" } }
+known = { optimum = "68" }
+
+[[instance]]
+name = "j309_4.sm"
+sha256 = "e572f32b8ba35f6e7a1d00609bd88ef80dcd70069d1bda39dee60f8e76e6df46"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_4.sm" } }
+known = { optimum = "71" }
+
+[[instance]]
+name = "j309_5.sm"
+sha256 = "01836386b155077a5b87c18650f69ecf301ca1ef72e8e65f25165151ffd7f1b6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_5.sm" } }
+known = { optimum = "70" }
+
+[[instance]]
+name = "j309_6.sm"
+sha256 = "951c2eea2a2566de3d05c3fdd45bd884c4ad795324b779bbd17153d890464732"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_6.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j309_7.sm"
+sha256 = "fb1582350376b2e96e5bf7ec37b9df29546d4ccccfedc60f1169213ce8ae2f38"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_7.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j309_8.sm"
+sha256 = "808c9151a3343b96477e1dd3c9ccc45b467fc541866921a99928be5f4fbbcd1e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_8.sm" } }
+known = { optimum = "91" }
+
+[[instance]]
+name = "j309_9.sm"
+sha256 = "9de7256328c41fb4c629789fb8d80efbde9a5ffe7cd1b0c9bb0ed036b48810da"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_9.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j309_10.sm"
+sha256 = "162691894a0bfdd84c990ab7568ea1bc30d1681c570be35bde2618b5ff2685a8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j309_10.sm" } }
+known = { optimum = "88" }
+
+[[instance]]
+name = "j3010_1.sm"
+sha256 = "4fae4197791f2ee8f2ddea10cce8af341ca4503472bf5e9e13a1f2f0ef6d29b3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_1.sm" } }
+known = { optimum = "42" }
+
+[[instance]]
+name = "j3010_2.sm"
+sha256 = "108f260686ec93530adb7671d03ae990d88654cc2c476201e935f5c1517b04ba"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_2.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3010_3.sm"
+sha256 = "de28125e10ed43799a3ebda7ea5de556c6e17be60f6d705d9c2f3e1815924775"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_3.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3010_4.sm"
+sha256 = "5526e62c26ae880e48f6487260f7ddd38684e36d244db24ec23152fa3c712f56"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_4.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3010_5.sm"
+sha256 = "54908483c4aabda7e42e1d477d217be9d9a52cbfe8990266bf1e671c179d06b0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_5.sm" } }
+known = { optimum = "41" }
+
+[[instance]]
+name = "j3010_6.sm"
+sha256 = "ef64612c69659242d701cded64b1b9ec95dc2b7b0a8767e917efd66fbed1b467"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_6.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3010_7.sm"
+sha256 = "687ee70ff2180643cbb8d20423a47839090c3e7b4ce77df2f88bfaa4a2fac1a4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_7.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3010_8.sm"
+sha256 = "0bb51db461a91fa72bf25801ded2ea550e13032aa913a18b7159cb2635d02907"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_8.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3010_9.sm"
+sha256 = "0a30ccace4991e84d3abcac74c5488e07b4f79a5b3725288b247756da8bbb2af"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_9.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3010_10.sm"
+sha256 = "5b704056bfd6531d54f9254bec75c610dad5080a3bdb89cf0e7c66dab4d83658"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3010_10.sm" } }
+known = { optimum = "41" }
+
+[[instance]]
+name = "j3011_1.sm"
+sha256 = "e5375b9937bd4b1faee86381e6eb4b00297b7021f192a6bfe9cba8cfdaffe0a2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_1.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3011_2.sm"
+sha256 = "66547abe1fa10febfa8c18605a7103f043a5c9919eabcebed8618dd9a7986df2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_2.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3011_3.sm"
+sha256 = "0418524e573b80e90709933dcc0756665dc6062e915637c895b1c726b6f6122d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_3.sm" } }
+known = { optimum = "81" }
+
+[[instance]]
+name = "j3011_4.sm"
+sha256 = "5d31d690aa95f8045017b97014625294e6c45c824fc7a323dcd3306c427a784a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_4.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3011_5.sm"
+sha256 = "d896ee1c36654d2006fec044a0c5f130638909b9472e3e5331e77371d11c3680"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_5.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3011_6.sm"
+sha256 = "77cf9e8ae4264bccfb950a3cb6a59eb14341204b81c5f2f926c5f2d1c0c69797"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_6.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3011_7.sm"
+sha256 = "09226f00ad09c1846c64e55788879955a140e9706e7da9b937c5a18787db4ead"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_7.sm" } }
+known = { optimum = "36" }
+
+[[instance]]
+name = "j3011_8.sm"
+sha256 = "43ec5ead477b0f03a98aaf683bbcc4f3d19685fd3cc7c0d43becf85fcabcc4fd"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_8.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3011_9.sm"
+sha256 = "580f5d3a8541da2608af8a33ada0e11c96618cccedf43316cf9efa9c612ef62e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_9.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j3011_10.sm"
+sha256 = "d2c86f9a112a8c17d7f325641e2220c3fa2569ef29f72287b9842f57125534de"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3011_10.sm" } }
+known = { optimum = "38" }
+
+[[instance]]
+name = "j3012_1.sm"
+sha256 = "2722c4b5b2ad6a8cdb1f9094dc40e52bd6b7ff925130cbf6b5ed5817b6c40790"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_1.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3012_2.sm"
+sha256 = "b409ba73941aca20fe06d64fb520c7816966764492242ac1ba60fe4640e0eb8a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_2.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j3012_3.sm"
+sha256 = "dd3e38a364e04df0c3d03eb8b81b124af10190bbf5aa1370725946a466a812f7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_3.sm" } }
+known = { optimum = "37" }
+
+[[instance]]
+name = "j3012_4.sm"
+sha256 = "473db801101f01adfdfe0a7fb36aa8e2fd3ebf9d9ccd91567b66f9dc43413213"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_4.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3012_5.sm"
+sha256 = "d1abd356aed49242894b0e468f6ee211e6163dd8a6aea8025a72017436670bcc"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_5.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3012_6.sm"
+sha256 = "40aa9145b434f3848022e07e05d9eee0aef3df74107ce9bc04ce6df35b0a5ace"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_6.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3012_7.sm"
+sha256 = "087f6884b6db8b0e2818feb4b6abf67e60efa3998042447f025737ff35ae7e6e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_7.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3012_8.sm"
+sha256 = "b21a0cb6ffd5927ffac1cdfdadecd3d00a545803af13ceca3a39104c461aa676"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_8.sm" } }
+known = { optimum = "35" }
+
+[[instance]]
+name = "j3012_9.sm"
+sha256 = "04cb3f27057750aa71596d79ceda2453753bc241642a66f64a058c5cacfea0f4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_9.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3012_10.sm"
+sha256 = "ca2ab4cc569c10cf1718a487bbcb8cbe517f7546324d33f15946ea768ea16616"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3012_10.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3013_1.sm"
+sha256 = "0cfd6dd7b290c34efcb4e29522639594ec76fb406155cc5192f33325365ebcc0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_1.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3013_2.sm"
+sha256 = "63ef3d07d88c355312accda312915364d15b3a6854fcedb06d3b8ad7a6b5d6a0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_2.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3013_3.sm"
+sha256 = "bd65cce35d6327a1a948b457883b106b3ba2756a87d7e452ef5b166e3d1ab510"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_3.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j3013_4.sm"
+sha256 = "fb280c5358770064881d9deb9f0a9592a5de8a6a3250e93831ee4301f18b0ee7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_4.sm" } }
+known = { optimum = "72" }
+
+[[instance]]
+name = "j3013_5.sm"
+sha256 = "bc6d7464a32dac69704f407d0a4a53a999103818f7f64bfc3c965a0ff0d91f16"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_5.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j3013_6.sm"
+sha256 = "72a95d738637ac0374948bb7d495f8d975946abf9d1263ec634f92bdbf122609"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_6.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3013_7.sm"
+sha256 = "6efa3e937d455c67048379c01d8f0b7b47528382df771eb602be0f48b0e8c238"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_7.sm" } }
+known = { optimum = "77" }
+
+[[instance]]
+name = "j3013_8.sm"
+sha256 = "ecd860ec488764cfed76342c6df8164c06d51942c0ba8f5fd044e07ad821244e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_8.sm" } }
+known = { optimum = "106" }
+
+[[instance]]
+name = "j3013_9.sm"
+sha256 = "3485fbcead40a2b74167d0fbf83d69dc3fd1c2d0785eb627157da8374257a087"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_9.sm" } }
+known = { optimum = "71" }
+
+[[instance]]
+name = "j3013_10.sm"
+sha256 = "11c025200241cc6a2db6d957e42960688c95e6e5664798495ed7e68490f2c71c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3013_10.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3014_1.sm"
+sha256 = "f3215fa25f383e3f20e53d80d0dd75ce61400289fa738d09cc5b7cca37264095"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_1.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3014_2.sm"
+sha256 = "f8db22bdda26b6264cfc603c1e97ad6fa16c1d09f8f3c429c026d4d131c4206d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_2.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3014_3.sm"
+sha256 = "c5f7fd2970939c6683742ad6ad4a1e0938896a2239e8e9caf078b649139c2bab"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_3.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3014_4.sm"
+sha256 = "2624eb03bb2dc20baee95d52dc56bf183ef12e5868558e7b6c80af5418b89f53"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_4.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3014_5.sm"
+sha256 = "25b41727c10ae03811cb56588767b43abe262cd741d14a1e609b52dcc877253c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_5.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3014_6.sm"
+sha256 = "dd4adcb1e3fc12354571a9627bcf6ff7b1dc77d87dd42dc6be6f4b76dc10418a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_6.sm" } }
+known = { optimum = "35" }
+
+[[instance]]
+name = "j3014_7.sm"
+sha256 = "d8be93800dbf3d90d5f19ff50fabd5a5e3c68f8e0fb147d9fecac2d8c80c5f8e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_7.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3014_8.sm"
+sha256 = "59ec153e126842ae7a59d2d4031b65afe4170569910dbb2a52d7cedec5232653"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_8.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3014_9.sm"
+sha256 = "8b143e4d704223cb106b7fd617622948bf6eaaf3f191b4ae0e32dfcce169c66b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_9.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j3014_10.sm"
+sha256 = "d65c29a0f4d2793a530fa3a3145545b09ccbf977bc2d493d32f9184ec6d7e2c3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3014_10.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3015_1.sm"
+sha256 = "d91e85b6c45ca6abce9bce2f86ffe5541c450cfb3f37402a773c9cda0c2aede6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_1.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j3015_2.sm"
+sha256 = "4a70c70b593a98b2af4f391838bcad45ae5d1e9d7110ac40cc57a850d641295d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_2.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3015_3.sm"
+sha256 = "d33389629a39d95e0ff55d8440c7cffc8847b7e924cdd3b83a768ed696d4f0c1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_3.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3015_4.sm"
+sha256 = "af504dcf70f12b25a5256a354bbb4765c55732e0f98baf343a14972cc349952a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_4.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3015_5.sm"
+sha256 = "d4cc15ecb2f112d32e0e961746a51115a7ba0da82bf8e6866032e112d6ba2c64"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_5.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3015_6.sm"
+sha256 = "7c6aa0cdb3762a22c25cd51cbc829b5d0d03d8fbdc2cb8d1403ed6f6482c9d3a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_6.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j3015_7.sm"
+sha256 = "86aea8211794d952b56503aa778087f5f24a4d98dc255af4f8ef3a3443a2f0b1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_7.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3015_8.sm"
+sha256 = "96576e9f56a3038f111dd209001e99761abf6e123ac801b9eb669ffb31394cae"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_8.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3015_9.sm"
+sha256 = "05a3984219b0a995d119d0a46b64905b8d2ab9e0e0f11796fdd8a91b463edd6f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_9.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3015_10.sm"
+sha256 = "e18055c65c06057f075d52646c3706171f7f65c4bf586ff71ff5088e24a35b23"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3015_10.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3016_1.sm"
+sha256 = "4b1506729e525d0e78e689cd7ec641643f1691d897d50a9fc0b8296623497f93"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_1.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3016_2.sm"
+sha256 = "abfcd978ffa49df2f1e4ea53104d03e4527d453ed5d39c7edc540557bc1a9ad4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_2.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3016_3.sm"
+sha256 = "b42ad94325ee8263d034d8ac9ec29daf028e0efe21bc37186221f6510031bb51"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_3.sm" } }
+known = { optimum = "36" }
+
+[[instance]]
+name = "j3016_4.sm"
+sha256 = "4287fc0ddb5ffda43418d6198cd03f432708d682e5a81d8b6712f8ed568429b2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_4.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3016_5.sm"
+sha256 = "ba0da302c20095209bcfc06d73620570f49efba1319bab67fb5d722dedaa2d67"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_5.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3016_6.sm"
+sha256 = "3a95f58309fec49ca411ca4f14c235653a977aac72f50a00605fdfb009748133"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_6.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3016_7.sm"
+sha256 = "3ed435efb4e61e581f5500f9bc0f832e5b63ce8a112d4ed140b6ce28759dd6a5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_7.sm" } }
+known = { optimum = "34" }
+
+[[instance]]
+name = "j3016_8.sm"
+sha256 = "ea73bd9ddc8f4369171a0122922b0d1f70168d08dc7167b88f593600f270776e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_8.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3016_9.sm"
+sha256 = "09b10fe2f2db8d725bd42bc4207079a688a2949f98e7530c4b33d411c284ccc9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_9.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3016_10.sm"
+sha256 = "58ce35de836b615f1122db8a33b426c62d6708f938196391919ecd4fd5dd3b40"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3016_10.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3017_1.sm"
+sha256 = "409aac9f214af443e8584514bc77aaeaa887b863dd6cfdb436b63514b0230daa"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_1.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3017_2.sm"
+sha256 = "07b6b016c69deadc387a82d2e67203c4c9ababa4687620ec94627a69218c475c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_2.sm" } }
+known = { optimum = "68" }
+
+[[instance]]
+name = "j3017_3.sm"
+sha256 = "25c7172b1e5959face630aa2249613aad50bc171b2581b469c2ee68732b17e16"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_3.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3017_4.sm"
+sha256 = "f6b9ef80338a888225b585c8d379d91c4793b0fa317f5cf7197b0dca5874caaf"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_4.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3017_5.sm"
+sha256 = "6e132569f9aec2cd715a177a1ae9dbf2e2c23f7291e368167892f72219a1d88b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_5.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3017_6.sm"
+sha256 = "74ed936a999321f785169629f0f8c3b8b18808dcc035929b01b3f5da90d431bb"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_6.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3017_7.sm"
+sha256 = "1e2892a53348fbb667e1d3b33230d5f61965539fc1ec5e1f39ca8c24a5eb72c1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_7.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3017_8.sm"
+sha256 = "7c0c8cbbeced25952af9f0bf81ebe848d432740cb57e355d4ff1bcbe4dfcb4fd"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_8.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3017_9.sm"
+sha256 = "a6d90038ce1eb0c222e9541249509880c94cf0ca2f337d1c5aa2b9baf454457f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_9.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3017_10.sm"
+sha256 = "596e875836984d8efa869a2c7b02c6c6af5ae66d04523ba60f62f85b89365d32"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3017_10.sm" } }
+known = { optimum = "66" }
+
+[[instance]]
+name = "j3018_1.sm"
+sha256 = "26f8a9cd8794085c613bfcaa6d2c17c2ff35fab773392b4ccdc082d7f9fd73cb"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_1.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3018_2.sm"
+sha256 = "0de8e0d997511d76f9a09fa9e3c7d00247454f987349f0898c7c08709f94b769"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_2.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3018_3.sm"
+sha256 = "3cb813c591458e35aee128149ca2e67a49505417e7540f10294e3b8f40422d28"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_3.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3018_4.sm"
+sha256 = "72877c6cf6b9864b3ac843508b6d1fdf43ddc77b8ddb9b29722e82d4914d5990"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_4.sm" } }
+known = { optimum = "70" }
+
+[[instance]]
+name = "j3018_5.sm"
+sha256 = "1762ff2eee259b4021788e7e2d70819cc6021c4616acdd281647d23cc0cd5cab"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_5.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3018_6.sm"
+sha256 = "f41535bb2d0747b6bed5f2c03eea53ef460e6bed2a9fbae51ed1ca2fd83ec1f5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_6.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3018_7.sm"
+sha256 = "3a47d0f3811c0f528bf1801396fd0ae36414fa7ba3dd88e192daad11364bf17f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_7.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3018_8.sm"
+sha256 = "efc9257b0efc1c970941b683ee81082d9b5067dea66ca4dafc4121a7812bcdbd"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_8.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3018_9.sm"
+sha256 = "93c139b51a0ef64c2f2b407e7a575be98de1eba71efd81a87e03bd0f91b9f64e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_9.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3018_10.sm"
+sha256 = "4a1352b8c947a3508e145056193198363f852b8696092dfb66ab754feda903a2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3018_10.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3019_1.sm"
+sha256 = "5f5c054992c98a8f037a44f61df9099330fb458d39308a999b32735e07e2fef4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_1.sm" } }
+known = { optimum = "40" }
+
+[[instance]]
+name = "j3019_2.sm"
+sha256 = "a1f954e09c131db07952b59df94da3b2cf8cc44d442f3680a0fbbcf88c64bc98"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_2.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3019_3.sm"
+sha256 = "39a695db3cf062837dbdd96d9c56d9fa20b9e784da5a57eff21049163740a436"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_3.sm" } }
+known = { optimum = "83" }
+
+[[instance]]
+name = "j3019_4.sm"
+sha256 = "d70633d65f252e9bd9bdd0fb8c925a7acec7b8c6e36bb68c89eea64fdb1e6853"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_4.sm" } }
+known = { optimum = "39" }
+
+[[instance]]
+name = "j3019_5.sm"
+sha256 = "5bf9bbe2e17f4db665f842cd6285b205292a9c26f0cf5ec268da98d5d94f7dc9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_5.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3019_6.sm"
+sha256 = "77f4458e320458dcc200e6d5d13db18647d7ad7568c8adcb90b1cc919dca8eba"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_6.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3019_7.sm"
+sha256 = "7880b67c8c21b6e266336336571c82c71b0f53a8b06b74440407c84589f25d02"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_7.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3019_8.sm"
+sha256 = "132cfc973f4c997c35865123230583b3379867ab9556f3fc8f7264bd84117b4e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_8.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3019_9.sm"
+sha256 = "c1f2e3211f76de31d48dfb43b93689c232182feb86de6e4f49a0a0b69c9323f3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_9.sm" } }
+known = { optimum = "38" }
+
+[[instance]]
+name = "j3019_10.sm"
+sha256 = "129905ffd39ccd927a679717eef70bf112bf17f66b67c5ebb44bcb7a94da8a36"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3019_10.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3020_1.sm"
+sha256 = "a0999ceb1482fb04cf4ffefe85769ed4757f9204f22ddf708bc496ced5975057"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_1.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3020_2.sm"
+sha256 = "5b156e34a9f34083e1fa54658ccb250bbb6978b600fd1ac87d91e6065f4698fd"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_2.sm" } }
+known = { optimum = "70" }
+
+[[instance]]
+name = "j3020_3.sm"
+sha256 = "6dc2558d6078ee186693c75665105f1f4fa9b6afe73900f55141e94ffafe9685"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_3.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3020_4.sm"
+sha256 = "005ff6d5e39b2ebb82dff9cc69b1b3e0a29f5aabf0c2cb6f94eaccb7d8c3b32b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_4.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j3020_5.sm"
+sha256 = "3b688f84da15f280a7998edf70de0c96d6d096927d9554f50ea1ef75270a28c0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_5.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3020_6.sm"
+sha256 = "cc308e91aab9eee76c6e056b8813e447d22ef80d5f9e5ee6ff68477f908f5e89"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_6.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3020_7.sm"
+sha256 = "54e03af6c9d59494e53ff65a5263143c378c8d9d0dbfa3e3ac2b52a55d7071bf"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_7.sm" } }
+known = { optimum = "42" }
+
+[[instance]]
+name = "j3020_8.sm"
+sha256 = "0ce8ca88f3f13b3d6fd55736d512504e0e3014a4378a76e6d0e45d941ff58c18"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_8.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3020_9.sm"
+sha256 = "b5e2a4c88a497a73ed3b3145dac21fbe11c8282d322c2e006ea05da05fd86f9d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_9.sm" } }
+known = { optimum = "41" }
+
+[[instance]]
+name = "j3020_10.sm"
+sha256 = "c45aa0ab9a8996211a20dc8cefa7eaf363931a4d0aa8913ea11728e83316417f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3020_10.sm" } }
+known = { optimum = "37" }
+
+[[instance]]
+name = "j3021_1.sm"
+sha256 = "269fe4270d794dbefe095997637db3ef57930e227df95e8ad6322e23e9052039"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_1.sm" } }
+known = { optimum = "84" }
+
+[[instance]]
+name = "j3021_2.sm"
+sha256 = "ae4dcb2483bba703458a9a7738e73ff8b9c9418f350650dab6d8a954f686bd0e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_2.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3021_3.sm"
+sha256 = "7676022269902a56f164e28c0fe5208b52bd6c757270db0805b8b93dedce8529"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_3.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j3021_4.sm"
+sha256 = "6ce854ba1a5bf3cabb87e69f2f2757370fa7ffa5efe93cf238e6858ecb743907"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_4.sm" } }
+known = { optimum = "70" }
+
+[[instance]]
+name = "j3021_5.sm"
+sha256 = "28272b6c2d754511b07744c4a9a2de856646932fff69a13c9c2e5d86ee1b653a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_5.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3021_6.sm"
+sha256 = "4b8eea6eb79bd257772d435e9c47bac83ccf56bec3aa204598153ef7cb575047"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_6.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j3021_7.sm"
+sha256 = "006c2c90980b4492c3dfc7c81ac50e5fc90350b18d27320d88657af1867964d3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_7.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3021_8.sm"
+sha256 = "64ba0d713b63c8aae12aec47d9e2242b43f67ba85f13837a878b056a568cc1cb"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_8.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3021_9.sm"
+sha256 = "f321c149f3273474b826090b852daf9d061e75d5a387bf1225fbf73387b75bb5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_9.sm" } }
+known = { optimum = "69" }
+
+[[instance]]
+name = "j3021_10.sm"
+sha256 = "ea1d48cccecd54caa4b7d75884b6feff1589179a07da789d862bd2fd947e0433"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3021_10.sm" } }
+known = { optimum = "69" }
+
+[[instance]]
+name = "j3022_1.sm"
+sha256 = "06b8fbc7f640d1ec18bc4bdb7f58c53243dd3f6056d80a1d4d571cb0a272ec5a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_1.sm" } }
+known = { optimum = "42" }
+
+[[instance]]
+name = "j3022_2.sm"
+sha256 = "1903d7a9699f186cd976bbdc91e8e46f7e9228b36e4c78823bd592bc4fefed30"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_2.sm" } }
+known = { optimum = "45" }
+
+[[instance]]
+name = "j3022_3.sm"
+sha256 = "8047c8aba4f46260ba008cdccb21e6e390c3081c1232916f0f8f80bc2a71a54b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_3.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3022_4.sm"
+sha256 = "5936f4ab8a91ab06ff2b2473746536620a7e414403db8d8ed3da225e55fee92a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_4.sm" } }
+known = { optimum = "42" }
+
+[[instance]]
+name = "j3022_5.sm"
+sha256 = "0bd5d76ddd3899e5794a3748194b72beac27a1864dc672450a52c13c3972d6d0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_5.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3022_6.sm"
+sha256 = "b24041e0601ffc27700c25e23ba0c60067c8889fe0150d1e87840685e8be3dc1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_6.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3022_7.sm"
+sha256 = "de544f42ca80d8b2b6cc7fd9ed9a82bb74293dc9cdc2aefa39e565e70ec784dc"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_7.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3022_8.sm"
+sha256 = "eb0ce5842e9f9036d1d3cd137c3878c686e32e2bf0d0820a07f887195fe3de61"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_8.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3022_9.sm"
+sha256 = "693f1486a5e4c5a97c160c2b130f7af0e2a381fd6d882095960fa3b41c11696c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_9.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j3022_10.sm"
+sha256 = "68fcd02c67471d5399299c158fa4f3b06b34c49058a7a75442e4aad01cb15e2d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3022_10.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3023_1.sm"
+sha256 = "cff257538c0af25bfaa07fee950b5d312017a0b10035dc35947eca5c524e6ab8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_1.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3023_2.sm"
+sha256 = "ac84b23e4dd0cedce2d353a0de78f205c7456ac34d10ca3a6c5370e0f2cf2334"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_2.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3023_3.sm"
+sha256 = "54bd9e40b2e6a867878930b165551e7e6bff63d372e7ef7e3dcefedae3a34da2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_3.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j3023_4.sm"
+sha256 = "02952cb60874114fccc4f6bb0ff2223181d8b2802702bcb0a6accefc4dcb0724"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_4.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3023_5.sm"
+sha256 = "8c8e62f00954e0b56495bd0f77a96ec393d283b594bcafe29392c2f124d5f10a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_5.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3023_6.sm"
+sha256 = "6bc1912b1fbf26abbb316f5a3965ad01915c1856c1742cd883b1a0371f30b60e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_6.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3023_7.sm"
+sha256 = "ab46bd20ccd43f9b06ca2c94575177d33b3cd8ef3b473331e060274ae9754023"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_7.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3023_8.sm"
+sha256 = "0596889ad3fec5899cc2827ce182e5d266c217479cffed7d9d117d48e3d810c7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_8.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3023_9.sm"
+sha256 = "8e4e076b05276ec54a93294a2aea1f347d10c89e97a27cb5f53dc23795c88f11"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_9.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3023_10.sm"
+sha256 = "82a18b5304754d17dfb9279a8732de070c796e22b6256cdf24c399372a03f1c6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3023_10.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3024_1.sm"
+sha256 = "fe025f9106ea65faa8cc41065722b2617e942a17cbe62c3c5e6a770e4d8b06c2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_1.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3024_2.sm"
+sha256 = "e4b7d7542625a28a44ebc20348634a4efb9a14f19f98efb95a86fbd183ba3f16"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_2.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3024_3.sm"
+sha256 = "c3546e789fd2f6fbbd8d85a5bccdc510d2a19f13c880e575be681bad89e5dc87"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_3.sm" } }
+known = { optimum = "69" }
+
+[[instance]]
+name = "j3024_4.sm"
+sha256 = "a7070fdbbf66f88307b7b5bee263c46a1543b8c310aa6aa6ebad04601ede701b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_4.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3024_5.sm"
+sha256 = "f9b617be02f0f69493c91eab01de6c8f0933e3ce475f2754202ceca33416544d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_5.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3024_6.sm"
+sha256 = "af3f0462be6270eece21a2eddd45688361096394ab06f88fbde01ba25c1138a1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_6.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3024_7.sm"
+sha256 = "4135b50fe677c48de14d68ee755be04d3f0e3115c519953f296225c4db737430"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_7.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3024_8.sm"
+sha256 = "50ac2551a794a7cb84d6dd636d9aacd437c30ac76c9d1aaf90902136e562910f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_8.sm" } }
+known = { optimum = "38" }
+
+[[instance]]
+name = "j3024_9.sm"
+sha256 = "ced9f0ebc07cfa83dc9948b47bf108a559d2b2ecd3ba9529c3466e87e464c72b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_9.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j3024_10.sm"
+sha256 = "06276eb6037e03599df92f03e3ef7c04d13fb153a9101554deb48a63749205b6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3024_10.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3025_1.sm"
+sha256 = "b4b727be4e363aecac90316a55fe5f0daa6ba4e32bdfbccb1d276455fc1dd6fe"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_1.sm" } }
+known = { optimum = "93" }
+
+[[instance]]
+name = "j3025_2.sm"
+sha256 = "c5d39d9bc024848caa8da3017d928d03fe4793409b999683d863d0570d8263cf"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_2.sm" } }
+known = { optimum = "75" }
+
+[[instance]]
+name = "j3025_3.sm"
+sha256 = "49bb412a7f4fa7cef395cb26216a8e0e4fcbaf15171c83321c0c062b3d2ac560"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_3.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j3025_4.sm"
+sha256 = "9b06af7ee035bbaf73175a05e497aca21657d3e3bd9a95781fc77f2611611597"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_4.sm" } }
+known = { optimum = "81" }
+
+[[instance]]
+name = "j3025_5.sm"
+sha256 = "052543e197754fd6bbb6fa6f338f1f635fd0ee8b9a1e78388b97a733255560ed"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_5.sm" } }
+known = { optimum = "72" }
+
+[[instance]]
+name = "j3025_6.sm"
+sha256 = "a331c403af7b6ec49096a633204c5dcf72893faf3bd7c1988b5f2077e6eb525a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_6.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3025_7.sm"
+sha256 = "d29f0437f3ee7cbd5ce721c119d4f14cb4379de97f550d1e117dcb4f5cdefb85"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_7.sm" } }
+known = { optimum = "95" }
+
+[[instance]]
+name = "j3025_8.sm"
+sha256 = "c79b3b85c303e1c2cb665ad730bf70cb5c1fb16484f489275f1b4c298487ff8f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_8.sm" } }
+known = { optimum = "69" }
+
+[[instance]]
+name = "j3025_9.sm"
+sha256 = "18b9d51dcdab847279bbd3924a5b1049a129b0da016e260ee1ba4d36820f21b4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_9.sm" } }
+known = { optimum = "84" }
+
+[[instance]]
+name = "j3025_10.sm"
+sha256 = "b850c129c61f03a2508ed2c9c68563b9c4b9751ab5c501ec8093d7e8942f69d6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3025_10.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3026_1.sm"
+sha256 = "155dba59897a6951bafb6b58e9f7b6679c5ebb57e3787b024005720793f1a41a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_1.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3026_2.sm"
+sha256 = "9e7deb29b366d7e3b53442237cd0f4d84b2ee7c52e9996d61273b6e390dac574"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_2.sm" } }
+known = { optimum = "40" }
+
+[[instance]]
+name = "j3026_3.sm"
+sha256 = "c89d43928e683ad708783bb146f2be95444b6b4125ec5d844e5107b540e8bcc7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_3.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3026_4.sm"
+sha256 = "bcdcd7bf854d72c93336de4f0dcb0c9d2878576fd0f23b2bb7541addf3d2ae02"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_4.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3026_5.sm"
+sha256 = "fa572c96390a5b877cc3a4a8d20b6683f21da69ec21e6cc9420d1ce65fed87ad"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_5.sm" } }
+known = { optimum = "74" }
+
+[[instance]]
+name = "j3026_6.sm"
+sha256 = "41ff1c223e5cea8373e2f59b591d26ed093fc71db26d79f85b78c67ef4aff236"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_6.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3026_7.sm"
+sha256 = "a263c19bf6c383cad519ee14603416a5fe340eb83fde410dea2bebf39f7cf808"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_7.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3026_8.sm"
+sha256 = "2d0ba3cd639a3e953aaa12b06b61bdc6c03aa9388c54f1701b7801e50a17f273"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_8.sm" } }
+known = { optimum = "66" }
+
+[[instance]]
+name = "j3026_9.sm"
+sha256 = "7a0f8b3f6fe0c7ac478eb09d74cada75ba7110f8d39737fe76cb02bd03a17903"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_9.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j3026_10.sm"
+sha256 = "eb68b8d83d06ad1f1b2a0df7f681ada69dea9842fc925ec3bd87b11b056fb26a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3026_10.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3027_1.sm"
+sha256 = "a575726a7b3d445e91009da61e96ba08b6aaaf8ac58c06b1cb65e7d2fd261d36"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_1.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j3027_2.sm"
+sha256 = "da74bebdb8875c1cb365988ec6022357f44bc38fff009f08a8722d7e04a179c5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_2.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3027_3.sm"
+sha256 = "79b73061e97fa1f3b45bcd70b2cf0c3e7b16e0abef9a470441611ed7978955a8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_3.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3027_4.sm"
+sha256 = "993d68967732be2d8ae7da8ae956abd4c2d32021364c13b00ffb610ee490fcee"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_4.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3027_5.sm"
+sha256 = "b3ec2868ed0f21e52894473b13c10d8a87e8bbc93a88562cf456dc570b5c671c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_5.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3027_6.sm"
+sha256 = "5280418176798e74b121903b6b37e22550f44f1f39f5ee59f5a866297e048544"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_6.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3027_7.sm"
+sha256 = "40caf246777ec70993a1ca2be32d3e7820b378a291946d46a376b1b923e76b0d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_7.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3027_8.sm"
+sha256 = "e30d87f563921dfb306bbb2d29ffc05f0246a87c41245848a043a8090c4b7e14"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_8.sm" } }
+known = { optimum = "66" }
+
+[[instance]]
+name = "j3027_9.sm"
+sha256 = "740ce5255288a0507ef5797ee603c8693551534c2820ef23ced9a571520d0aae"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_9.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3027_10.sm"
+sha256 = "f8fb828fbe8f6b41cef43afcc47587cb7139649fdbfc539dd26ac4ec1c5ae09f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3027_10.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3028_1.sm"
+sha256 = "5b9974113a2601c9d13b61e99add992f466b68af9a305dfb1e7b8a8262f3db91"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_1.sm" } }
+known = { optimum = "69" }
+
+[[instance]]
+name = "j3028_2.sm"
+sha256 = "a4704900138d4d8cf8d22df7585eceac911a5fcdd8b0a087a02fbc80d5b9c803"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_2.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3028_3.sm"
+sha256 = "56e2eea9668c2da70f87f21ff218a9c3aa63af6abceb73e62577955fc4570cd5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_3.sm" } }
+known = { optimum = "40" }
+
+[[instance]]
+name = "j3028_4.sm"
+sha256 = "7156171278dbdaa7b8cda14e18b8f0b9e3299b5e8cab5b07059377e2d6815b7d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_4.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3028_5.sm"
+sha256 = "56de7184fd5dbd33e1d060bf5a16e3d7ebb6a4fa8dcbbd164d56dacb54278f40"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_5.sm" } }
+known = { optimum = "73" }
+
+[[instance]]
+name = "j3028_6.sm"
+sha256 = "ba1d73658ba0a25d6e3c388f35411a7964c383c40570e46e059b195f0de4f7a0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_6.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3028_7.sm"
+sha256 = "c7cab57910fe438ab31939be5e4dbd1d2e5915990f2223f6b17779d7150ae031"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_7.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3028_8.sm"
+sha256 = "a457fbb796042bd1238c2a4f8dc8b398c5a33aedb3616cd40c3f4942e7f20624"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_8.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3028_9.sm"
+sha256 = "3e905b5ef000802f616e1e7aa22b7ab491a06e55f924aeb23e2b7e9522fef039"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_9.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3028_10.sm"
+sha256 = "f24249a8393a076ea0b0b437a6a223999e28b80e8282d45376573ea698d8535e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3028_10.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3029_1.sm"
+sha256 = "4c04f92237b35432602018816cc6be940c3a9c6d01c1a3024e998022166ff48a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_1.sm" } }
+known = { optimum = "85" }
+
+[[instance]]
+name = "j3029_2.sm"
+sha256 = "d7b209715bd571d35a5b0c9bbfa1aacf61949e6ba68597ddcf26863f81138e58"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_2.sm" } }
+known = { optimum = "90" }
+
+[[instance]]
+name = "j3029_3.sm"
+sha256 = "c0dbb219b5b698a58d829210d6c908032934072304609818e65481c470d89913"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_3.sm" } }
+known = { optimum = "78" }
+
+[[instance]]
+name = "j3029_4.sm"
+sha256 = "4b43f1610c42c315d1ee3217e508f9830ff40c1ae7c1d8662d1a1ee02ae01541"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_4.sm" } }
+known = { optimum = "103" }
+
+[[instance]]
+name = "j3029_5.sm"
+sha256 = "207f492c946cb52c740bba96ae18ee56ea03d85aa0703537895ed9f757bc92a3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_5.sm" } }
+known = { optimum = "98" }
+
+[[instance]]
+name = "j3029_6.sm"
+sha256 = "e58b7869d681fd0f9b2535ed9fba73a92ef25b201021a78e54ddc62c7fda62d7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_6.sm" } }
+known = { optimum = "92" }
+
+[[instance]]
+name = "j3029_7.sm"
+sha256 = "cd268e03c0fa1a94766e9d1c585b7619f016ce8bf6f43a23465d8300d492712d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_7.sm" } }
+known = { optimum = "73" }
+
+[[instance]]
+name = "j3029_8.sm"
+sha256 = "6c502790bd316e4c4feee12e219c5a377824db91136c6121310f1fffaf0b648e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_8.sm" } }
+known = { optimum = "80" }
+
+[[instance]]
+name = "j3029_9.sm"
+sha256 = "c1b3108fd7c26df52717a81e3dca325c818286d344949bff1bf07683548a5949"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_9.sm" } }
+known = { optimum = "97" }
+
+[[instance]]
+name = "j3029_10.sm"
+sha256 = "f1cc6c150d8a91aece796965e5b9674300e17457e2f00e08c29ff0b0d462fc27"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3029_10.sm" } }
+known = { optimum = "76" }
+
+[[instance]]
+name = "j3030_1.sm"
+sha256 = "26561120a9862c2dba6f3a725d8d0b967cff1b437e9ab91d665bdbb153c984e4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_1.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3030_2.sm"
+sha256 = "4a4bb8c0cd323edd893d7878f492eacc906e22d486879e8352fc6b7b3eff07a1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_2.sm" } }
+known = { optimum = "68" }
+
+[[instance]]
+name = "j3030_3.sm"
+sha256 = "eaf7d47919bc53ac60727eddb824d759d1ee45801506edb25591247b50106609"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_3.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3030_4.sm"
+sha256 = "8129150a6777ea86df7d96edc8f0ad181823feb676a59ae659d09ca220bba00f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_4.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3030_5.sm"
+sha256 = "8a86831e0577259c22a2a22ba0537307ba56377cabce2307d697bbf903781505"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_5.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3030_6.sm"
+sha256 = "9021e7042990a011ab07038589ed18c6ecba30007a777acf220c1afe46ed6b5d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_6.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3030_7.sm"
+sha256 = "ae785499d90fdb992b9b8d318023e290792622aec0b550ad4d7cc81b2717f4a5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_7.sm" } }
+known = { optimum = "68" }
+
+[[instance]]
+name = "j3030_8.sm"
+sha256 = "20ec3f648d12f24326e8f7769a6b7a2fdcc6d1ce8700d083c7b02d1bed6f0855"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_8.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j3030_9.sm"
+sha256 = "2122975cb8e5987eb035a7f1cdf8b6fb42798837f6d3523b3feba871682724ea"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_9.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j3030_10.sm"
+sha256 = "cd35c3f2787590316018a1511ca5967945d52758dca1053140975672374dc2ba"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3030_10.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3031_1.sm"
+sha256 = "f6497c19f416103a20a24823ce333a0d51885599661ed12776d92d2b924d1d08"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_1.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j3031_2.sm"
+sha256 = "af292667d79ed1ddda4bf79be12b5119800f111f4cbef0b47b43cd3bfe0a2870"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_2.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3031_3.sm"
+sha256 = "78bae0f0912ede71840763ba243595e6c0d644ce98256844bb500130ef4cf8df"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_3.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3031_4.sm"
+sha256 = "b2c17bc8d0eb876ae360b3b458fe38335173f1c9adf068998715ff1325585806"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_4.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3031_5.sm"
+sha256 = "db7394787f6fab3eba09357a1063125a3b86aa11c03cb97fa5f1f373e031c065"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_5.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3031_6.sm"
+sha256 = "a213dcf94ae9b842f3f0c781033a91eace7977026d59505a93b272cf8b83d543"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_6.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3031_7.sm"
+sha256 = "7b95b889a92fe424afd2de8df2df8d3f0689c22fcfdc6e1b2ea73f21bc232bca"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_7.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3031_8.sm"
+sha256 = "cfa3071225169692b8913a8bad61587fdd7623b2c3db1e0cdda07298de6581a5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_8.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3031_9.sm"
+sha256 = "35526efca2362cdc5f2d631d9e1952015fd0fdbc428ef5cd4e40f9d6af7b33e9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_9.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3031_10.sm"
+sha256 = "689ecfcb508968b5164441e7db39faa0806acc2aa60d8bd4b2bdc63424d6b427"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3031_10.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3032_1.sm"
+sha256 = "f36f8c3b37ad13f3688eeeffc972ee32020b6e389a47824d39a642096ff952ec"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_1.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3032_2.sm"
+sha256 = "f7cbef04db064a674ba986da4c8d3a3881e8f355a8f05de5094e3b9e4ffd0937"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_2.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3032_3.sm"
+sha256 = "1d07a4dcbdb2c95317440852769915b46e71224e3eab4d8d1d5f88d204de13bd"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_3.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3032_4.sm"
+sha256 = "0097d195f61b172a7398884dc9a1b511871b4b34a45803831cf6dd65a722a67d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_4.sm" } }
+known = { optimum = "68" }
+
+[[instance]]
+name = "j3032_5.sm"
+sha256 = "e2b5354979d41d4b89ed810b6303a9a9abdb0ad39accb61511c515315a3fbab8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_5.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3032_6.sm"
+sha256 = "3fdd9158c4d96f28e2dda33656802fd1283890e8073760496550e8339b64acee"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_6.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3032_7.sm"
+sha256 = "b04f730917c71ada06850b618b33070641d0a5cf247fabdf5ef4b3b7bf74d219"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_7.sm" } }
+known = { optimum = "35" }
+
+[[instance]]
+name = "j3032_8.sm"
+sha256 = "374c2e6fa63e26b52fa00b9ba8fd0e553c10ba171a661d6108d93cca47569431"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_8.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3032_9.sm"
+sha256 = "06af8a0aca5cc0e2dae0be81f9cb929db407a0216364db093e6370104772a537"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_9.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3032_10.sm"
+sha256 = "45112e23853cc8f9aba105b23d88b6c617bc0957ef7b4351d55887a65ebb2d82"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3032_10.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3033_1.sm"
+sha256 = "4d1aeb0ce91b558728d608160cdc0e4ec3e3e0ae3fa3f19841611a9d5300efbb"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_1.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3033_2.sm"
+sha256 = "5f94d6022334cd2f52f8eff68f958b5e2b720463de8f9e85e81305a565d99642"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_2.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3033_3.sm"
+sha256 = "9e3998586676323412bfb2ce0840ddcef4eeb85e0a30af63e12d3f5a663049ef"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_3.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3033_4.sm"
+sha256 = "ac82ee08182746430a6c221cee168c622ba26c07f250c819e9c2feaa4306608d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_4.sm" } }
+known = { optimum = "77" }
+
+[[instance]]
+name = "j3033_5.sm"
+sha256 = "d3135f557cd0e24ca8ba338e86401260a5ec300a27fb7d45a509047d8624741a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_5.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3033_6.sm"
+sha256 = "6c7081f5d3f80c237f84e2dcfcac73f2ad50fa75c08debbd7482d1f53ff5d0f0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_6.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3033_7.sm"
+sha256 = "c16af7ed8b3881f4c5588c400000f0cb2859d4358bbc36335a2817eae305fa10"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_7.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3033_8.sm"
+sha256 = "6d57e8082cab5c50fb08f10bd981f7220fdd19c7d7c86e1e853a14afb585a9fb"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_8.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3033_9.sm"
+sha256 = "71599942d172760b021ec12b22397ccfa09046171062405f9534544a2f8c6cb7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_9.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3033_10.sm"
+sha256 = "7d94f9ae9ce068917d6f91c746566971c993b5a0e2bcbe457cf2d3c8d67a0631"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3033_10.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3034_1.sm"
+sha256 = "c865cd60bdaf71095f954b0be919c22a92d2d1039d07666bb31c56bb81eda997"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_1.sm" } }
+known = { optimum = "68" }
+
+[[instance]]
+name = "j3034_2.sm"
+sha256 = "85c80ef7aab7f0bcdab1c140bee7c224d53f8eda8cb099f5cabcfc75312675e5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_2.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3034_3.sm"
+sha256 = "a70c40687dcfaee1b68ac27ceea77e170d38f595d2aa64c5d517519e903f69d9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_3.sm" } }
+known = { optimum = "69" }
+
+[[instance]]
+name = "j3034_4.sm"
+sha256 = "6b94f4bdc63b5335b9904cca7a87f6273346cb1535c69bd51e050dfc00e9d47b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_4.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j3034_5.sm"
+sha256 = "d6fd17cbcc6830cc1503f98543896b84cf535fd61e58f675ee1fb8b07a8e20d5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_5.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3034_6.sm"
+sha256 = "79510224940fc804ffe7d565ded7797be70b25bbcdfad97989c10a6d894d7cda"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_6.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3034_7.sm"
+sha256 = "dad185b56c70bab5bfc4f0fc3a4616c0218bd14e6f1fd7d797fcf481e5dd5a0d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_7.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3034_8.sm"
+sha256 = "61d2b160ea126cdf213daef37a8433cd4395a6caa26b4f5b73a358d2eab8d72a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_8.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3034_9.sm"
+sha256 = "7775f6e4e62bdd1be01c70014ede4b09f3218e81df82947a11260521e511e53e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_9.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3034_10.sm"
+sha256 = "b50e951d665c71ab095280a6d791067ab35b00a3e723c59529ba8b4e119c87d3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3034_10.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3035_1.sm"
+sha256 = "cc836406b4ef3db38bd2d9e84d8ef28c7f70deba2b62a91c9a0222fc00155dae"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_1.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3035_2.sm"
+sha256 = "e1da057a162ce3e3e0817c0567cef32e01643f4a91da4cb24e3da91abcf966c1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_2.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3035_3.sm"
+sha256 = "dd4956973463d087607205aca6ffd68ae93adbd16580f1a198cfba9cd1a5b34b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_3.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3035_4.sm"
+sha256 = "729f8497f2e80deb3fabbf8403d2f032b0d6fdc9641fd3b617e347597c24156b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_4.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3035_5.sm"
+sha256 = "ffbb9c3178b2e73fce62cc687b5e77fb44155987c720f792993e9775497b3a08"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_5.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3035_6.sm"
+sha256 = "ed1b7e7a8de2106f41e4bb9e98085b111a70874a531a617d4478baeae37306be"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_6.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3035_7.sm"
+sha256 = "608919f72d55fe7be729907e761f941f6c9e7f53bfa00e1d1772c90cc3c7f9a1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_7.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3035_8.sm"
+sha256 = "d5c556acb8c55c8336fb19eaf7cb9c3d8fa22bf8069886aab93916f47022ef03"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_8.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3035_9.sm"
+sha256 = "6973de0d21b005e13111fd750cb61ae4497dd6f6fadbb96372e61a6c2ef6c4bc"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_9.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3035_10.sm"
+sha256 = "6894938e7248129e9e0a28a94208be33dc2ff0aa5de346d2df854bd48775fd5c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3035_10.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3036_1.sm"
+sha256 = "e26aee5ffd928314dfb0b5076a79cce6e1dfe1fab65d65536058d8be02b31dde"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_1.sm" } }
+known = { optimum = "66" }
+
+[[instance]]
+name = "j3036_2.sm"
+sha256 = "9f7eccf89ff1d0676dab8aea4fb73d67d3cef462ebb162f156d22af026e7cf7f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_2.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3036_3.sm"
+sha256 = "6f01125d72478071705f00a8812c5f511f3ae2082feac438e199dd5d9cce9847"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_3.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3036_4.sm"
+sha256 = "b21e2dc1384de6b7dce0493e3678c04187cb6831d3a1638e5f018e00cb5f4191"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_4.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3036_5.sm"
+sha256 = "24225c2259364c4f8d03761d1bb8f09b0ebae8e917583de99026ce5081fefb41"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_5.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3036_6.sm"
+sha256 = "3c0d0a712fdb2d0535582916d576a62ee6862072fd908ff6861e7c14e1022714"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_6.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j3036_7.sm"
+sha256 = "344a54965bc0a7b131632d273b1a6fc4c06c4bc75afd1ea3fe465c50a5de249a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_7.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3036_8.sm"
+sha256 = "5779d187e43df8fe72c70f2274972ca6c114abb18e7f8d3f1d0a132e07950295"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_8.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3036_9.sm"
+sha256 = "0a8e0656aca96e6a29ac3dd8ee086d48f8f4f368fc8b037ee8dbef7205879caa"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_9.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3036_10.sm"
+sha256 = "78ef34c09c8d3634701502e31234f99c89bb206e81ef422d8dad3f938ac25f37"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3036_10.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3037_1.sm"
+sha256 = "1fd9416d3b0c1d166f5fc0a1feec20a0482ab587b4a9edfdf236e5cc232c17a5"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_1.sm" } }
+known = { optimum = "79" }
+
+[[instance]]
+name = "j3037_2.sm"
+sha256 = "4af2f55dcef964a8e927381749fe98f7ba3fc391846283361ca0b58c781658b1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_2.sm" } }
+known = { optimum = "69" }
+
+[[instance]]
+name = "j3037_3.sm"
+sha256 = "789514f2248356fb0cf3f3a079979d1960364a42e51e9c3986c974288b13bdf1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_3.sm" } }
+known = { optimum = "81" }
+
+[[instance]]
+name = "j3037_4.sm"
+sha256 = "8c9d968ab195a48c4db5cd3633b4afa3317a66e3569053ac74781026788d8fcb"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_4.sm" } }
+known = { optimum = "83" }
+
+[[instance]]
+name = "j3037_5.sm"
+sha256 = "a10478ea16a7c0426c839d0cbddc84a26cf8c519df6b90281d3f128221b7bbd4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_5.sm" } }
+known = { optimum = "80" }
+
+[[instance]]
+name = "j3037_6.sm"
+sha256 = "cfb5b1b48dca2da3463a89722153126679e712c9bfed6b9270032ad198d384bb"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_6.sm" } }
+known = { optimum = "73" }
+
+[[instance]]
+name = "j3037_7.sm"
+sha256 = "39d5d282bad6ce556859d1a130b2113fee6fa42c722eb2d8c960bdea89d0892f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_7.sm" } }
+known = { optimum = "92" }
+
+[[instance]]
+name = "j3037_8.sm"
+sha256 = "e2084dc0560b910aab0a5b7b5a89e91d02309cef5a4cf6d0ab2ae076836bb6e1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_8.sm" } }
+known = { optimum = "72" }
+
+[[instance]]
+name = "j3037_9.sm"
+sha256 = "ae0fbd36bc9e14c9521a621cde4cc94a8a42cbee1c0c7a81b6bd1f00be716d99"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_9.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3037_10.sm"
+sha256 = "9cb2ed6453a8db00623630d973ee1310c2c7e9e213ba2fba1894e0d76a6a44d8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3037_10.sm" } }
+known = { optimum = "81" }
+
+[[instance]]
+name = "j3038_1.sm"
+sha256 = "8ec8af678f04424052c45c96ecb486f485477caf2c831028ecbf2673b21b6d27"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_1.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3038_2.sm"
+sha256 = "7ff70a10c6fd77fb10e8d7cf1bfd97cacf0c9a26806321a69a804a8bdc9555e6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_2.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3038_3.sm"
+sha256 = "8df64a0b561a5efb4dea43126f9bb286394483ad06735eadbdc60e57fd146173"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_3.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3038_4.sm"
+sha256 = "d19c74d6760a94328a3af0c44f54742c7da3d0001f3dfa3fac8fa787c0f956a9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_4.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3038_5.sm"
+sha256 = "ff01d13de5df548c77d16bb59c7e441f93f1d4089c7914c11cd86a92e9bff13c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_5.sm" } }
+known = { optimum = "71" }
+
+[[instance]]
+name = "j3038_6.sm"
+sha256 = "e4fb1df7d846334b2d6ea5c5cfe5c2820042e945df6c6de8f4a31140e6514b38"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_6.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3038_7.sm"
+sha256 = "4ba9fe4b4e3dd452a5e8a73c1d1e4f61b8537bbbb430dfdd7b47dbcfff2a07b4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_7.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3038_8.sm"
+sha256 = "55c6dd16a53cb8711104a114b51be0ebd8870160c4ea244eb37d819d20568406"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_8.sm" } }
+known = { optimum = "61" }
+
+[[instance]]
+name = "j3038_9.sm"
+sha256 = "cf6fc53244103e59da57d76dff5185339ab973affaabfdbd671b4ef1590a8c29"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_9.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3038_10.sm"
+sha256 = "c99efa6f9534aaf7567d8f05cba02451172c861f97f3ecb5abc43e00458251dc"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3038_10.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3039_1.sm"
+sha256 = "be1a5ac78826a7be0dcaa72a7fd6dfd2786ab35d40f4b8e3884deb372e32ffd0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_1.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3039_2.sm"
+sha256 = "8887f83e7059d3095b3b1cb356bc1185ced510beef8ba83973a03d2d7d537e7c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_2.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3039_3.sm"
+sha256 = "b0a9e2c1ee3d3d2c9482aa555b078e39fd445c19ccdfe137ab2c96bb05319b84"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_3.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3039_4.sm"
+sha256 = "5e4623976a882f7bc17ca1166624248aa085e4db06be91348c1d8edd4034553d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_4.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3039_5.sm"
+sha256 = "99d8915adb222a482e3d11998ee4980505164e02c428b5ed250dfc57e01f0ad3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_5.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3039_6.sm"
+sha256 = "3af85ccf0d9322aef42bcc01069af619f162c0be56b6621a702840162d98d888"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_6.sm" } }
+known = { optimum = "69" }
+
+[[instance]]
+name = "j3039_7.sm"
+sha256 = "47cddb454799880cb5d3762000799a43502d5972917afe9cf4610d524771cdf0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_7.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3039_8.sm"
+sha256 = "ed4624eb290ae88aabf8cf334b0032a00ea2e32d3677be7cfc100fbe24b7a42e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_8.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j3039_9.sm"
+sha256 = "d59b91fd9ff48564dbb338839caf961196e447a867b8d0c52702e8a2f9a7c5b2"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_9.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3039_10.sm"
+sha256 = "b610a1e4faa6e630d5410a9ed3296e7c027cc3a2e06ff0c317ad9401fbba0a4d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3039_10.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3040_1.sm"
+sha256 = "8bba586dbd2cc45a1396a02ecead3760e307915fc7f9e65886509a3ddcc4d9e1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_1.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3040_2.sm"
+sha256 = "67ab79129400571826651f1ee02e5c2d516e8d2a0907fb26aebe165265af413a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_2.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3040_3.sm"
+sha256 = "9f7d9be68aefd0e59455723e1c1428bdc0d67e3af72db2788292000e15601a97"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_3.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3040_4.sm"
+sha256 = "35360f325b9257669d4bebf45198adb457470c6cc5af34c9cb62581b5bd2dd71"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_4.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3040_5.sm"
+sha256 = "5c67b71bfe7bddc747bcdac14eccbce40eecef82de063c2c9dbf2dad20b9c3f9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_5.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3040_6.sm"
+sha256 = "d2c1a16e5d23785c774e25a91259d4805437a16937d0f00151c9ecb712150112"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_6.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3040_7.sm"
+sha256 = "68bc7ca825eaa4706fb1def04c670b109489b4469e96a86a850ffeb8e6ee253d"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_7.sm" } }
+known = { optimum = "46" }
+
+[[instance]]
+name = "j3040_8.sm"
+sha256 = "6b46d6b04096e7e2ae20a66d277b2bd9310e07695c4e6283abb50ca85b7322d7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_8.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3040_9.sm"
+sha256 = "ffe2c713b8c49da6cd21e7e59b282b70e4a4fee2d720a5af887b070a1c6839df"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_9.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3040_10.sm"
+sha256 = "f821353726509497f011bfa33c14a64e038ae680dcdd914abd71cef5c2089bc9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3040_10.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3041_1.sm"
+sha256 = "40cd2cc04c04878fe2734b14110930b57aee425cf9033f234818e1afa493285c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_1.sm" } }
+known = { optimum = "86" }
+
+[[instance]]
+name = "j3041_2.sm"
+sha256 = "688f669bde42da878535b5378b7816e5b92863a021da7d05e057e0ca3f6da710"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_2.sm" } }
+known = { optimum = "89" }
+
+[[instance]]
+name = "j3041_3.sm"
+sha256 = "609570eb732a7ac1b1bb53af76526fe11c4846eb06e828793368e7b5b694eba8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_3.sm" } }
+known = { optimum = "85" }
+
+[[instance]]
+name = "j3041_4.sm"
+sha256 = "abe1edb56f17a16ec4431261d2269058f026ac352a8f49ac2dc8fba7d771641f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_4.sm" } }
+known = { optimum = "78" }
+
+[[instance]]
+name = "j3041_5.sm"
+sha256 = "1cfb0c8b29cdea4877deee5d507c6b4dc025ad92b961fe7606de60355bec6fcd"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_5.sm" } }
+known = { optimum = "99" }
+
+[[instance]]
+name = "j3041_6.sm"
+sha256 = "7aae85b28edf1353bc301642882cf464b9eff8896ecca9a004f71918128021fa"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_6.sm" } }
+known = { optimum = "103" }
+
+[[instance]]
+name = "j3041_7.sm"
+sha256 = "044d5eac4d2c428df2249e5824c1c018768ffa6dae06d6dbe3e16cbe02c5b01e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_7.sm" } }
+known = { optimum = "92" }
+
+[[instance]]
+name = "j3041_8.sm"
+sha256 = "8a00c5b7b98364fc10a358bb3b1429804b0f669854eb2c7a2a7a3842c6f55284"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_8.sm" } }
+known = { optimum = "88" }
+
+[[instance]]
+name = "j3041_9.sm"
+sha256 = "b816d393289e90224ac0a4bbd60fc25b41fe9079a5ff22c7313dd37b0b1734c8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_9.sm" } }
+known = { optimum = "92" }
+
+[[instance]]
+name = "j3041_10.sm"
+sha256 = "83dfa4642f8da384b3cca1bbc5520de440fe1ce493c677da3908eaea2a8411c0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3041_10.sm" } }
+known = { optimum = "99" }
+
+[[instance]]
+name = "j3042_1.sm"
+sha256 = "dc46b8ba7e60b47fb756ef25abdd62067cb4a87f2b5875d14ada0c38f5e059a9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_1.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3042_2.sm"
+sha256 = "58f10e30d52be136f4ba873687a1a0c96c819aae09d656be36817f9af6f9104f"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_2.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3042_3.sm"
+sha256 = "6aaf7cf5c8aee077fcf2b9193800464a5d659e8fc67382e9b69f0f1441c8afe6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_3.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3042_4.sm"
+sha256 = "df4bfcf5ee88ec6e31aafd9591e7049c5a1c45601bd840a25d03e150ea42409b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_4.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3042_5.sm"
+sha256 = "62f5b2d5583c6aaf49e0cf62b45f6af05e05ed79084b094c024afdc407893405"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_5.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3042_6.sm"
+sha256 = "601f600dc700110acbe3a2c4ba3cab5162b644c573ff8df67306ceeb5f86a5a8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_6.sm" } }
+known = { optimum = "66" }
+
+[[instance]]
+name = "j3042_7.sm"
+sha256 = "f1abcaf0515cdc4c014da4309768fdcf27567ee7bd401420c92e1f755d1cadda"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_7.sm" } }
+known = { optimum = "66" }
+
+[[instance]]
+name = "j3042_8.sm"
+sha256 = "fca01ac588dca52b68af58c2dbd68525d3bcecac4512c98f42b3d5ca27cff0ff"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_8.sm" } }
+known = { optimum = "82" }
+
+[[instance]]
+name = "j3042_9.sm"
+sha256 = "f5f9f42aef53061cc7723db2441390a8e18af86fcd24f5475d8acc7b921769c0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_9.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3042_10.sm"
+sha256 = "2b8962c21d5f200d8767095b7defd4ad14c05ba1b822bc0aad5c27a65143ce20"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3042_10.sm" } }
+known = { optimum = "75" }
+
+[[instance]]
+name = "j3043_1.sm"
+sha256 = "afb8e086cc3fbe0729bd6b292638b10f504c56f97f3b47a4f38f6fb19154fc11"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_1.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3043_2.sm"
+sha256 = "6e94191f0f9ebda2043b122075da988ae38aed12574630d6a432427bc1d85ca7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_2.sm" } }
+known = { optimum = "43" }
+
+[[instance]]
+name = "j3043_3.sm"
+sha256 = "6d4283a55903d4151c7e0d85e6d1531c59a9f05b13f3a495807fc64d5df9da50"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_3.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3043_4.sm"
+sha256 = "5df307bffa430e614e839f8d9002a39b35c449b54c01cf8d8a1081a7c037315a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_4.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j3043_5.sm"
+sha256 = "d2fd103db31abf53812fe6391d8660107b37966d9c836721b075ebb040132bc4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_5.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3043_6.sm"
+sha256 = "499253decc3d6f921e546c487f4fba956473aa347a7512bc818c61aab1186687"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_6.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3043_7.sm"
+sha256 = "5c9675a6ac707de8fc0dbbf652a2edc2cd09e25a452eeac9dacff78fd80cd294"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_7.sm" } }
+known = { optimum = "52" }
+
+[[instance]]
+name = "j3043_8.sm"
+sha256 = "e359255c8431708ac35f51b58dcc7842feae6a32a9b89e1f6d6672570cf7d49c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_8.sm" } }
+known = { optimum = "62" }
+
+[[instance]]
+name = "j3043_9.sm"
+sha256 = "7a01f8218bc12294cf3c205330f85ceceffa50ea5ad782321b18a9b15e3bbc26"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_9.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3043_10.sm"
+sha256 = "1c01afa2a0d2d9ec9c10a9035dcefe6993e4e0a88680edd2c9a160962a8e0a15"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3043_10.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3044_1.sm"
+sha256 = "431ed904a389284bc96fc0f940c47dedf97b8081202139ec53f3295442f5838a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_1.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3044_2.sm"
+sha256 = "1c0d76b6a8622844702d853d9d02a03ec3c05a39d2e8c3a3f971cd648fdbb188"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_2.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3044_3.sm"
+sha256 = "79e22bf6699257d74d791829a62b66924ced4d9014751ec11f8f4a7b91288b9b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_3.sm" } }
+known = { optimum = "51" }
+
+[[instance]]
+name = "j3044_4.sm"
+sha256 = "1cd1c97453cceae69b91dd79ac31b6affaee3c7e06acc8b6f50bf2fbf71377a9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_4.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3044_5.sm"
+sha256 = "89870bf81a6eb889449dc2ef961e3270e7142d5c9beae07c174bcf924c763926"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_5.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3044_6.sm"
+sha256 = "a55e2a0738dae523cdf4bef7c0b48ade69141e63212db724330b5505f597aab0"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_6.sm" } }
+known = { optimum = "56" }
+
+[[instance]]
+name = "j3044_7.sm"
+sha256 = "b0982ba82368eb13abdc7302b774fa35be17a5d39f7b922dcf27c29b8b0183d3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_7.sm" } }
+known = { optimum = "42" }
+
+[[instance]]
+name = "j3044_8.sm"
+sha256 = "e9c9a3ba5630feae54a3c13bcd958d7c9c9ef332735b62659a30cb36d80acee1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_8.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3044_9.sm"
+sha256 = "c959e23d73f35881b91db7c259cf8167133274cd49f3a0642808021f5c622577"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_9.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3044_10.sm"
+sha256 = "de8f832fefd26d91194913f59c55c79728a7bc5f26e117801347cb317ed148a7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3044_10.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3045_1.sm"
+sha256 = "f17b5ab8b82538ac28e55b27f15438963a1901c17ce1d8845c7fd5aaf5304f74"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_1.sm" } }
+known = { optimum = "82" }
+
+[[instance]]
+name = "j3045_2.sm"
+sha256 = "4ce4bb22300c159ead7889468b936a1eb988c75303ec1a9bd8f97e5fc9db02d8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_2.sm" } }
+known = { optimum = "125" }
+
+[[instance]]
+name = "j3045_3.sm"
+sha256 = "f5adee215d7fd7d898043f0b03c1a00287ba4df0dc7d76433ad68c26f62ee7b6"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_3.sm" } }
+known = { optimum = "92" }
+
+[[instance]]
+name = "j3045_4.sm"
+sha256 = "0d5ada6f8b4c57f8581e5dfe4f071ad5c2fa5d4f97223cf2d73efc68e7fd6a2a"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_4.sm" } }
+known = { optimum = "84" }
+
+[[instance]]
+name = "j3045_5.sm"
+sha256 = "89cf401b3cee62a610e0bbb7ad39f408c94c92d7ad2bca97c4ef08adbaaacb3b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_5.sm" } }
+known = { optimum = "86" }
+
+[[instance]]
+name = "j3045_6.sm"
+sha256 = "a537032bb99d2d82e0aab4fc0b7e346485e932d9077980692bd23e39817cfea7"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_6.sm" } }
+known = { optimum = "129" }
+
+[[instance]]
+name = "j3045_7.sm"
+sha256 = "fb2ae94ca25de859053affc899e2d90559d556815df1af95ac06ff0c94ccc537"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_7.sm" } }
+known = { optimum = "101" }
+
+[[instance]]
+name = "j3045_8.sm"
+sha256 = "2aeea9b51b66fc9395b51411c4c0093991de90ccd9da5851887401fecff0fb63"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_8.sm" } }
+known = { optimum = "94" }
+
+[[instance]]
+name = "j3045_9.sm"
+sha256 = "691a9ec960216d6567f0bccf228d61b952caeadca1423cd80928592ff2706ace"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_9.sm" } }
+known = { optimum = "82" }
+
+[[instance]]
+name = "j3045_10.sm"
+sha256 = "88b498c62a6f5fc3c0914584f1a6c3cb9f0157376da4db43c2b0499f9adadc44"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3045_10.sm" } }
+known = { optimum = "90" }
+
+[[instance]]
+name = "j3046_1.sm"
+sha256 = "678fe0615188c7da71675478399647f02f323ac4d86377a200e9b9960a147a2b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_1.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3046_2.sm"
+sha256 = "50e75fca79db66d1dc4691fcbe5c32c4f842d1d30f4c433e2baf1ebfe68fcd06"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_2.sm" } }
+known = { optimum = "67" }
+
+[[instance]]
+name = "j3046_3.sm"
+sha256 = "0482ab613bbcadcfa208dd2c938929d26f511c905ce9dbea8761f07647ca9663"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_3.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3046_4.sm"
+sha256 = "4be789e516fe78302ead8405a592dbffb070598647a5929379c79aefdbbc3315"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_4.sm" } }
+known = { optimum = "64" }
+
+[[instance]]
+name = "j3046_5.sm"
+sha256 = "a55e6dc5f87dbb39d2679615e926081c60c85f8eeae0074c668904b744c94af8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_5.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3046_6.sm"
+sha256 = "aaecc0d868560f8b7e45eed1e4b69afb3f1065e48a23832ae9b53710f821ac0e"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_6.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3046_7.sm"
+sha256 = "0296223d7cb657e6d12ec41a653c2584023ab75d90941741a8e450f29f636db1"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_7.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3046_8.sm"
+sha256 = "f6cf5d9ee9de009462e9d8c87fbfaa68f68aa8624b1f3095b07846e3e6058387"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_8.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3046_9.sm"
+sha256 = "7a18f1b3c88dd384ba17d74a8cf8bd41c063d2b162a18b51202a46e741bfddcd"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_9.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3046_10.sm"
+sha256 = "2c9479567c221f81fe7c5447de6541194b85458d72f89ed553ca152628d5b3f9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3046_10.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3047_1.sm"
+sha256 = "b314c26e5fc96f96f11d79667453ea2e20d60e6e633c8b378140b2fd7088a473"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_1.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3047_2.sm"
+sha256 = "6926c342c56717371fbbbf20be6cd3a77c16cc12a6a4321a7ce4dd2b98453a67"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_2.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3047_3.sm"
+sha256 = "e009829244f41b4c6c2ecd6264283738655094f0f27211384f72ced50a91db15"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_3.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3047_4.sm"
+sha256 = "968c062dabaa95c2d18e030e6892ee54f7550d02be5447395e8c57b3d91aed8c"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_4.sm" } }
+known = { optimum = "49" }
+
+[[instance]]
+name = "j3047_5.sm"
+sha256 = "d935a5f1422e6c2c99bb17c1dfdb4772a4a8835ef49081f21c58594a2666cfa8"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_5.sm" } }
+known = { optimum = "47" }
+
+[[instance]]
+name = "j3047_6.sm"
+sha256 = "b22605f9f9c94e8bd700cb66fa245634991ac5eb44906bf66efc9c6acc2ce6bf"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_6.sm" } }
+known = { optimum = "53" }
+
+[[instance]]
+name = "j3047_7.sm"
+sha256 = "4092b8fca50b3760db87926d644e3f56d7de1bc362bd725c5b0f9d4aa69fd194"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_7.sm" } }
+known = { optimum = "66" }
+
+[[instance]]
+name = "j3047_8.sm"
+sha256 = "5018a84a2be16453de6dc67cbbd740e4f59f56e78c84d0b52fa51b9fd3e531f3"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_8.sm" } }
+known = { optimum = "48" }
+
+[[instance]]
+name = "j3047_9.sm"
+sha256 = "2fe12588ffdb9974fd38e27322e5b43e8013d7caffa4f2631496d80a5e3a3251"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_9.sm" } }
+known = { optimum = "65" }
+
+[[instance]]
+name = "j3047_10.sm"
+sha256 = "007bfae12dbf0d2609d0964afb3168de67129e1d7400d499589433a71ede41da"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3047_10.sm" } }
+known = { optimum = "60" }
+
+[[instance]]
+name = "j3048_1.sm"
+sha256 = "53f4bacaef875e9ab487c94d051a2eb760352562864471523ebb64c60de68830"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_1.sm" } }
+known = { optimum = "63" }
+
+[[instance]]
+name = "j3048_2.sm"
+sha256 = "3b552679ba40ac30e4e4665407b05a64a6aad0d063b26d954f2bb7b27d955b73"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_2.sm" } }
+known = { optimum = "54" }
+
+[[instance]]
+name = "j3048_3.sm"
+sha256 = "c02762e81db5ac6c61ceafaa76b6e66047e9f9460251124e9470283326f241b9"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_3.sm" } }
+known = { optimum = "50" }
+
+[[instance]]
+name = "j3048_4.sm"
+sha256 = "e65a18054c848541ed0d25dae72264cc55bc75a07ce4ce2874752c7bff78f278"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_4.sm" } }
+known = { optimum = "57" }
+
+[[instance]]
+name = "j3048_5.sm"
+sha256 = "47b72bf07fd6c1939015d145c605c26286160ee110f74b939a507fc8b5f7b0f4"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_5.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3048_6.sm"
+sha256 = "e1a98b73ff01357f7bd0c9e191d0017b2fc061c1e236ee5b4e4e320de6d51f67"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_6.sm" } }
+known = { optimum = "58" }
+
+[[instance]]
+name = "j3048_7.sm"
+sha256 = "d11de3de56821d18d069a4942eb2aea8dc94d22aaf68bce641f8543a07a8bb91"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_7.sm" } }
+known = { optimum = "55" }
+
+[[instance]]
+name = "j3048_8.sm"
+sha256 = "bd00e81a51ab5ac225eb04329684bb432dff6b9892dad68a144e0a48311c5c01"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_8.sm" } }
+known = { optimum = "44" }
+
+[[instance]]
+name = "j3048_9.sm"
+sha256 = "bd66c4c56b20195e17e9ac84338567ad27ccc27a85bdd49e02a3f72eadd47375"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_9.sm" } }
+known = { optimum = "59" }
+
+[[instance]]
+name = "j3048_10.sm"
+sha256 = "f8ba90466da3c2f9e9d52494f8d0b18b990a55f74c432c44725babb3df2cf80b"
+source = { archive = { url = "https://www.om-db.wi.tum.de/psplib/download_dataset.php?set=j30&mode=sm&format=tgz", sha256 = "c18202a56588e3cdf3c1aebc5fa59d06b22ee634c74ddf554b6df6bc100044ff", member = "j3048_10.sm" } }
+known = { optimum = "54" }

@@ -11,6 +11,7 @@ use gecode_iris::Failure;
 use crate::BuildError;
 
 pub mod project;
+pub mod psplib;
 pub mod rcpsp_max;
 
 /// The bytes that separate tokens in Iris.

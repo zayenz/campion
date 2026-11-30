@@ -105,11 +105,12 @@ assignment: 2 0 5 7
 ```
 
 `campion project rcpsp` reads Campion's native project format, which
-`crates/campion-project-scheduling/formats/project.md` specifies, and which may be
-compressed as `.gz`, `.xz` or `.zst`. `--algorithm` is `serial-sgs`, which is the default,
-and `--rule` is `lft`, `lst`, `mts` or `grpw`, `lft` by default. The status is `Feasible`,
-since the heuristic proves no optimum and reports no bound. The `cost` line gives the
-makespan and the `assignment` line each activity's start in file order.
+`crates/campion-project-scheduling/formats/project.md` specifies, or a PSPLIB single-mode
+file if the name ends in `.sm`. Either may be compressed as `.gz`, `.xz` or `.zst`.
+`--algorithm` is `serial-sgs`, which is the default, and `--rule` is `lft`, `lst`, `mts` or
+`grpw`, `lft` by default. The status is `Feasible`, since the heuristic proves no optimum
+and reports no bound. The `cost` line gives the makespan and the `assignment` line each
+activity's start in file order.
 
 `--json` prints the run record instead of the summary, with the rule in the solver's
 configuration, and `--help` lists the exit codes. A deadline below the critical path

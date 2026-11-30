@@ -196,6 +196,16 @@ fn multipass_records_its_best_schedule() {
 }
 
 #[test]
+fn multipass_reads_psplib_files() {
+    let record = run(&Multipass, &fixture("small.sm"), Limits::default()).unwrap();
+
+    assert_eq!(record.instance.format, "sm");
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(9));
+    assert_eq!(solution.certificate, [0, 2, 0, 6, 2, 9]);
+}
+
+#[test]
 fn multipass_reports_a_deadline_below_the_duration_as_infeasible() {
     let record = run(&Multipass, &fixture("late-deadline.project"), Limits::default()).unwrap();
 
