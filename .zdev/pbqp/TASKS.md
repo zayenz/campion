@@ -4,8 +4,8 @@
 
 - Total: 138
 - Ready: 13
-- Blocked: 19
-- Done: 106
+- Blocked: 18
+- Done: 107
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -76,7 +76,7 @@
 | [pbqp-065](tasks/065-run-hbfs-in-parallel-with-the-open-list-as-the-work-pool.md) | Run HBFS in parallel with the open list as the work pool | parallel | done | pbqp-063 |
 | [pbqp-066](tasks/066-add-deterministic-parallel-hbfs-by-bulk-synchronous-rounds.md) | Add deterministic parallel HBFS by bulk-synchronous rounds | parallel | done | pbqp-065 |
 | [pbqp-067](tasks/067-measure-speedup-curves-on-both-tracks.md) | Measure speedup curves on both tracks | parallel | done | pbqp-062, pbqp-066 |
-| [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | blocked | pbqp-067, pbqp-060, pbqp-064, pbqp-120 |
+| [pbqp-068](tasks/068-promote-the-s3-configurations.md) | Promote the S3 configurations | parallel | ready | pbqp-067, pbqp-060, pbqp-064, pbqp-120 |
 | [pbqp-069](tasks/069-record-anytime-traces-and-primal-integrals.md) | Record anytime traces and primal integrals | primal | done | — |
 | [pbqp-070](tasks/070-add-a-min-fill-elimination-order-and-tree-decomposition-to-c.md) | Apply campion-graph's min-fill tree decomposition to the PBQP interaction graph | primal | done | graph-044 (graph: done) |
 | [pbqp-071](tasks/071-add-descent-with-restarts-on-gain-vectors.md) | Add descent with restarts on gain vectors | primal | done | pbqp-069 |
@@ -128,7 +128,7 @@
 | [pbqp-117](tasks/117-cut-the-per-node-cost-of-full-support-repairs-and-ac-least-c.md) | Cut the per-node cost of full-support repairs and AC* least costs | perf | done | — |
 | [pbqp-118](tasks/118-give-reparametrised-lines-their-orientation-as-a-type.md) | Give reparametrised lines their orientation as a type | perf | done | pbqp-117 |
 | [pbqp-119](tasks/119-check-minus-sum-s-finite-subtrahends-only-in-debug-builds.md) | Check minus_sum's finite subtrahends only in debug builds | perf | done | pbqp-118 |
-| [pbqp-120](tasks/120-share-closed-root-regions-between-portfolio-workers.md) | Share closed root regions between portfolio workers | parallel | ready | pbqp-064 |
+| [pbqp-120](tasks/120-share-closed-root-regions-between-portfolio-workers.md) | Share closed root regions between portfolio workers | parallel | done | pbqp-064 |
 | [pbqp-121](tasks/121-report-the-rn-heuristic-s-root-bound.md) | Report the RN heuristic's root bound | — | ready | structure-023 (structure: done) |
 | [pbqp-122](tasks/122-compute-a-pbqp-root-bound-with-its-certificate-without-searc.md) | Compute a PBQP root bound with its Δ-certificate without searching | — | ready | structure-023 (structure: done) |
 | [pbqp-123](tasks/123-add-a-seeded-compiler-layout-generator-and-manifest.md) | Add a seeded compiler-layout generator and manifest | corpus | ready | — |

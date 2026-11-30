@@ -55,6 +55,23 @@
 //! and a bound above the cutoff in force at the fork. A fork of a failed state
 //! stays failed.
 //!
+//! **Restrictions.** A portfolio worker takes in a removal that a peer shared
+//! as a [`Restriction`]: option o of node n is removed, which holds at every
+//! upper bound up to its guard's cutoff (D12, brief question 16).
+//! [`adopt`](SearchState::adopt) only queues it. The state imposes the queued
+//! restrictions that its graph lacks, with a `Shared` reason, at the start of
+//! [`propagate`](SearchState::propagate) and after the target decisions of
+//! [`replay`](SearchState::replay). The root and each checkpoint record how
+//! many restrictions the graph held, so an undo or replay past an adoption
+//! leaves the restriction to the next propagation, which imposes it again;
+//! the queue itself is never undone. A restriction whose node is eliminated
+//! or whose option is already removed is skipped: unlike a decision, it is an
+//! optional strengthening, so replay still refuses a decision on an
+//! eliminated node. Propagation and replay refuse an upper bound above the
+//! least adopted guard as they refuse one above the cutoff. A fork keeps the
+//! queue. Restrictions are not assumptions: a solve's workers share their
+//! assumptions, and a restriction lives only as long as the state.
+//!
 //! **Decision levels.** A [`DecisionLevel`] is a local history and a depth in
 //! it. Only a branching decision opens a level: each successful
 //! [`apply`](SearchState::apply) adds one to the depth. The assumptions lie at
@@ -116,6 +133,7 @@
 //!
 //! [`undo_to`]: SearchState::undo_to
 
+pub(crate) mod board;
 pub(crate) mod bucket_elimination;
 pub(crate) mod clique_slot;
 mod control;
@@ -147,7 +165,9 @@ use crate::model::{Instance, NodeId};
 use crate::propagation::{
     Classes, DEFAULT_EPSILON, DacOrder, Engine, Propagated, PruningTop, Stop, virtual_arc_consistency,
 };
-use crate::working::{CostMove, DecisionId, GraphEdge, Mark, NoObserver, Observer, Reason, WorkerId, WorkingGraph};
+use crate::working::{
+    CostMove, DecisionId, GraphEdge, Mark, NoObserver, Observer, Reason, Scope, WorkerId, WorkingGraph,
+};
 
 // Parallel workers each own a search state (D12).
 const _: () = {
@@ -277,6 +297,42 @@ pub(crate) struct DecisionLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LocalHistory(u64);
 
+/// A removal that another worker of the solve proved (see the module
+/// documentation): option `option` of `node` is removed, which holds at
+/// every upper bound up to `guard`'s cutoff, in the state's normalised,
+/// possibly scaled, scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Restriction<C> {
+    pub(crate) node: NodeId,
+    pub(crate) option: usize,
+    pub(crate) guard: Scope<C>,
+}
+
+/// The restrictions that a search state adopted.
+#[derive(Debug, Clone)]
+struct Restrictions<C> {
+    /// The adopted restrictions, oldest first.
+    adopted: Vec<Restriction<C>>,
+    /// The node and option of each adopted restriction, sorted (D18).
+    keys: Vec<(NodeId, usize)>,
+    /// How many of `adopted`, a prefix, the graph holds.
+    in_force: usize,
+    /// The least cutoff of an adopted guard, or ∞: the highest upper bound
+    /// that the state may prune with.
+    least_guard: C,
+}
+
+impl<C: PruningTop> Restrictions<C> {
+    fn new() -> Self {
+        Self {
+            adopted: Vec::new(),
+            keys: Vec::new(),
+            in_force: 0,
+            least_guard: C::INFINITY,
+        }
+    }
+}
+
 /// The identity of a search state, which its checkpoints share.
 #[derive(Debug)]
 struct Owner;
@@ -318,6 +374,8 @@ struct Root<C> {
     /// failed state and a root reset a stable one.
     status: Status,
     cutoff: C,
+    /// How many adopted restrictions the graph held.
+    restrictions_in_force: usize,
 }
 
 /// What a search state needs to undo to a checkpoint and resume from it.
@@ -331,6 +389,8 @@ struct Record<C> {
     is_failed: bool,
     cutoff: C,
     level: DecisionLevel,
+    /// How many adopted restrictions the graph held.
+    restrictions_in_force: usize,
 }
 
 /// The working graph, engine and decisions of one search, with checkpoints
@@ -356,6 +416,8 @@ pub(crate) struct SearchState<'a, C, Obs = NoObserver> {
     next_history: u64,
     /// The LAP clique slot, once selected.
     slot: Option<CliqueSlot<C>>,
+    /// The restrictions adopted from other workers of the solve.
+    restrictions: Restrictions<C>,
 }
 
 #[cfg(test)]
@@ -396,6 +458,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             elimination_count: 0,
             status,
             cutoff: C::INFINITY,
+            restrictions_in_force: 0,
         };
         let engine = Engine::new(&mut graph, settings.classes);
         let mut state = Self {
@@ -417,6 +480,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             },
             next_history: 1,
             slot: None,
+            restrictions: Restrictions::new(),
         };
         // Replay's rebuild from the root repeats this order.
         for &assumption in assumptions {
@@ -468,13 +532,46 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// Propagates until `stop` says to stop, pruning against `upper_bound`,
     /// in the normalised scale, which becomes the cutoff if it is tighter.
     ///
-    /// Refuses an upper bound above the cutoff, leaving the state unchanged.
+    /// Imposes the adopted restrictions that the graph lacks first.
+    ///
+    /// Refuses an upper bound above the cutoff or above the least adopted
+    /// guard, leaving the state unchanged.
     pub(crate) fn propagate(&mut self, upper_bound: C, stop: Stop) -> Result<Outcome, StateError<C>> {
         self.check_open()?;
-        if upper_bound > self.cutoff {
-            return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
-        }
+        self.check_upper_bound(upper_bound)?;
+        self.impose_restrictions();
         Ok(self.run(upper_bound, stop))
+    }
+
+    /// Adopts `restriction`, which the next propagation or replay imposes,
+    /// and again the next one after each undo past it. Returns whether it was
+    /// new: a restriction of a node and option already adopted is dropped.
+    ///
+    /// The caller adopts only a restriction whose guard holds at every upper
+    /// bound that it will prune with; propagation refuses a higher one.
+    pub(crate) fn adopt(&mut self, restriction: Restriction<C>) -> bool {
+        let restrictions = &mut self.restrictions;
+        let key = (restriction.node, restriction.option);
+        let Err(position) = restrictions.keys.binary_search(&key) else {
+            return false;
+        };
+        restrictions.keys.insert(position, key);
+        if restriction.guard.cutoff < restrictions.least_guard {
+            restrictions.least_guard = restriction.guard.cutoff;
+        }
+        restrictions.adopted.push(restriction);
+        true
+    }
+
+    /// Returns whether an adopted restriction removes `option` of `node`.
+    pub(crate) fn is_restricted(&self, node: NodeId, option: usize) -> bool {
+        self.restrictions.keys.binary_search(&(node, option)).is_ok()
+    }
+
+    /// Returns whether the graph lacks an adopted restriction, which the
+    /// next propagation imposes.
+    pub(crate) fn has_pending_restrictions(&self) -> bool {
+        self.restrictions.in_force < self.restrictions.adopted.len()
     }
 
     /// Sets the order along which directional projection moves cost, so
@@ -514,6 +611,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             is_failed,
             cutoff: self.cutoff,
             level: self.level,
+            restrictions_in_force: self.restrictions.in_force,
         });
         Ok(Checkpoint {
             owner: Arc::clone(&self.owner),
@@ -550,6 +648,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             elimination_count: graph.eliminations().len(),
             status: self.status,
             cutoff: self.cutoff,
+            restrictions_in_force: self.restrictions.in_force,
         };
         Ok(SearchState {
             graph,
@@ -571,6 +670,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             },
             next_history: self.next_history + 1,
             slot: self.slot.clone(),
+            restrictions: self.restrictions.clone(),
         })
     }
 
@@ -618,6 +718,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
             elimination_count: self.graph.eliminations().len(),
             status: Status::Stable,
             cutoff: self.cutoff,
+            restrictions_in_force: self.restrictions.in_force,
         };
         self.start_local_history();
         Ok(moves)
@@ -690,12 +791,10 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
     /// match the moved costs.
     ///
     /// Refuses unless the state is stable, and an upper bound above the
-    /// cutoff, leaving the state unchanged.
+    /// cutoff or the least adopted guard, leaving the state unchanged.
     pub(crate) fn evaluate_clique_slot(&mut self, upper_bound: C, stop: Stop) -> Result<SlotOutcome<C>, StateError<C>> {
         self.check_stable()?;
-        if upper_bound > self.cutoff {
-            return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
-        }
+        self.check_upper_bound(upper_bound)?;
         self.cutoff = upper_bound;
         let top = C::pruning_top(upper_bound, self.settings.epsilon);
         loop {
@@ -784,6 +883,43 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         }
     }
 
+    /// Returns an error if `upper_bound` is above the cutoff, or above the
+    /// least adopted guard, beyond which a restriction might not hold.
+    fn check_upper_bound(&self, upper_bound: C) -> Result<(), StateError<C>> {
+        if upper_bound > self.cutoff {
+            return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
+        }
+        self.check_guards(upper_bound)
+    }
+
+    /// Returns an error if `upper_bound` is above the least adopted guard.
+    fn check_guards(&self, upper_bound: C) -> Result<(), StateError<C>> {
+        let least_guard = self.restrictions.least_guard;
+        if upper_bound > least_guard {
+            return Err(StateError::RelaxedCutoff { in_force: least_guard });
+        }
+        Ok(())
+    }
+
+    /// Imposes the adopted restrictions that the graph lacks, oldest first,
+    /// skipping one whose node is eliminated or whose option is already
+    /// removed.
+    fn impose_restrictions(&mut self) {
+        let restrictions = &mut self.restrictions;
+        for &Restriction { node, option, guard } in &restrictions.adopted[restrictions.in_force..] {
+            if self.graph.is_eliminated(node) || !self.graph.domain(node).contains(option) {
+                continue;
+            }
+            self.graph.remove_option(node, option, Reason::Shared { guard });
+            let empties = self.graph.domain(node).count() == 0;
+            let had_empty_domain = matches!(self.status, Status::Pending { has_empty_domain: true });
+            self.status = Status::Pending {
+                has_empty_domain: had_empty_domain || empties,
+            };
+        }
+        restrictions.in_force = restrictions.adopted.len();
+    }
+
     /// Imposes `decision` on the graph under a fresh id, as an assumption if
     /// the state holds fewer decisions than it has assumptions, adds it to
     /// the decisions and returns the id.
@@ -849,6 +985,7 @@ impl<'a, C: PruningTop, Obs: Observer<C>> SearchState<'a, C, Obs> {
         };
         self.cutoff = record.cutoff;
         self.level = record.level;
+        self.restrictions.in_force = record.restrictions_in_force;
     }
 
     /// Starts a new local history at decision level 0.
@@ -871,16 +1008,14 @@ impl<Obs: Observer<i64>> SearchState<'_, i64, Obs> {
     /// through the kernel, so [`undo_to`](Self::undo_to) undoes it.
     ///
     /// Refuses unless the state is stable, and an upper bound above the
-    /// cutoff, leaving the state unchanged.
+    /// cutoff or the least adopted guard, leaving the state unchanged.
     pub(crate) fn enforce_virtual_arc_consistency(
         &mut self,
         upper_bound: i64,
         stop: Stop,
     ) -> Result<Outcome, StateError<i64>> {
         self.check_stable()?;
-        if upper_bound > self.cutoff {
-            return Err(StateError::RelaxedCutoff { in_force: self.cutoff });
-        }
+        self.check_upper_bound(upper_bound)?;
         let top = i64::pruning_top(upper_bound, self.settings.epsilon);
         for _ in 0..virtual_arc_consistency::STAGES {
             if !virtual_arc_consistency::enforce(&mut self.graph, top) {

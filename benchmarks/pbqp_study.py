@@ -212,8 +212,12 @@ PORTFOLIO_FEATURES = {
 # The workers of `exact::Portfolio::primal`, as campion-bench prints them: one exact worker and
 # three primal workers, each primal worker with seed 0.
 PRIMAL_PORTFOLIO_WORKERS = ("pbqp.dfs_bab_wdeg_edac", "pbqp.lns", "pbqp.ls_descent", "pbqp.fusion")
-# The whole worker list that a portfolio id's run records, whatever its thread count.
-PORTFOLIO_LISTS = {"pbqp.portfolio": PORTFOLIO_WORKERS, "pbqp.portfolio_primal": PRIMAL_PORTFOLIO_WORKERS}
+# The whole portfolio that a portfolio id's run records, whatever its thread count. The default
+# portfolio shares closed regions, which it prints as a prefix.
+PORTFOLIO_LISTS = {
+    "pbqp.portfolio": "share=on; " + ", ".join(PORTFOLIO_WORKERS),
+    "pbqp.portfolio_primal": ", ".join(PRIMAL_PORTFOLIO_WORKERS),
+}
 # Deterministic parallel HBFS runs `pbqp.dhbfs_wdeg_edac`'s fixed number of tasks per round.
 DHBFS_TASKS = 8
 
@@ -499,7 +503,7 @@ def expected_run_configuration(solver: str) -> dict[str, str]:
         return expected
     expected["threads"] = str(config.threads)
     if config.strategy == "portfolio":
-        expected["workers"] = ", ".join(PORTFOLIO_LISTS[solver_id(solver)])
+        expected["workers"] = PORTFOLIO_LISTS[solver_id(solver)]
     if config.k is not None:
         expected["tasks"] = str(config.k)
     return expected

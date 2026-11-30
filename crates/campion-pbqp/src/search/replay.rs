@@ -8,7 +8,8 @@ use crate::working::Observer;
 impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
     /// Rebuilds the state of `path` under the state's assumptions, pruning
     /// against `upper_bound`, and propagates it once until `stop` says to
-    /// stop.
+    /// stop. It imposes the adopted restrictions after the decisions, as
+    /// propagation does.
     ///
     /// Replay starts from the deepest checkpoint that the path extends, whose
     /// state was stable under a cutoff at or above `upper_bound`, and where no
@@ -31,7 +32,8 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
     /// On a fork, whose root is the point it was taken, the path must extend
     /// the inherited path without deciding a node eliminated then, and the
     /// upper bound must be at most the cutoff in force then. A fork of a
-    /// failed state replays nothing. A refused replay leaves the state
+    /// failed state replays nothing. An upper bound above the least adopted
+    /// guard is refused, as propagation refuses it. A refused replay leaves the state
     /// unchanged.
     pub(crate) fn replay(&mut self, path: &[Decision], upper_bound: C, stop: Stop) -> Result<Outcome, StateError<C>> {
         if self.status == Status::Partial {
@@ -39,11 +41,13 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
         }
         let target: Vec<Decision> = self.assumptions().iter().chain(path).copied().collect();
         self.check_within_root(&target, upper_bound)?;
+        self.check_guards(upper_bound)?;
         self.graph.set_recomputing(true);
         let start = self.retreat(&target, upper_bound);
         for &decision in &target[start..] {
             self.impose(decision);
         }
+        self.impose_restrictions();
         self.start_local_history();
         // Whether the engine trusts its supports depends on what ran before.
         self.engine.distrust_supports();
@@ -112,8 +116,8 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
         }
     }
 
-    /// Returns the state to its root, with the decisions, status and cutoff it
-    /// had there. A new state's root is the point before its assumptions,
+    /// Returns the state to its root, with the decisions, status, cutoff and
+    /// restrictions in force it had there. A new state's root is the point before its assumptions,
     /// where it gets a new engine as at construction. A fork keeps its engine,
     /// whose queues are empty.
     fn rebuild_from_root(&mut self) {
@@ -125,5 +129,6 @@ impl<C: PruningTop, Obs: Observer<C>> SearchState<'_, C, Obs> {
         self.decisions.truncate(root.decision_count);
         self.status = root.status;
         self.cutoff = root.cutoff;
+        self.restrictions.in_force = root.restrictions_in_force;
     }
 }

@@ -970,3 +970,25 @@ entry that RN already solves. The primal portfolio could finish later than
 its exact worker, because the primal workers' set-up cannot be interrupted.
 The figures and the method are in "Measured primal workers (pbqp-076)" in
 `.zdev/pbqp/background/primal-and-proofs.md`.
+
+## Shared closed regions
+
+A portfolio can share the regions that its workers close
+(`exact::Portfolio::with_shared_regions`, the prefix `share=on;` in
+portfolio text, as in `share=on; pbqp.dfs_bab_wdeg_edac, pbqp.hbfs_wdeg_edac`).
+`exact::Portfolio::default`, the benchmark id `pbqp.portfolio`, shares; a
+list built with `Portfolio::new` or parsed without the prefix does not, and
+the prefix prints only when sharing is on. A DFS or Luby worker without
+dead-end elimination or improving substitutions publishes each `Assign`
+branch on its root's right spine that closes with nothing abandoned below
+it: the node, the option and the incumbent's cost as the guard. Since the
+worker pruned only with bounds at least the incumbent's and offered every
+solution first, no solution with that option costs less than the guard.
+Every DFS, Luby and HBFS worker of the solve then removes that option as a
+restriction of its state when it next propagates below its root or
+restarts, provided the guard is at least the bound it prunes with. The state
+imposes its restrictions again after every undo and replay, and refuses a
+bound above the least guard. A removed region holds nothing cheaper than the
+incumbent, so proofs and lower bounds hold as for pruned regions. Parallel
+HBFS, deterministic parallel HBFS and proof mode share nothing, and a
+portfolio of one thread never makes a board.

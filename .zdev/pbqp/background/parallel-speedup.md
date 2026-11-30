@@ -13,6 +13,9 @@ node counts, proved optima, determinism and RSS. D17's rule, applied to
 the figures as measured, chooses `pbqp.phbfs_wdeg_edac` for promotion. Its
 wall-time margins are smaller than the measured load noise, so a load-free
 rerun may revisit the choice; see [What is missing](#what-is-missing).
+The portfolio figures here predate shared closed regions, which the
+default portfolio has used since pbqp-120 ([brief](../brief.md) question
+16 has its measurements).
 
 ## Candidates
 

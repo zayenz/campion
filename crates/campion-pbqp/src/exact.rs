@@ -106,12 +106,14 @@
 //! - **Text form.** A portfolio prints and parses as
 //!
 //!   ```text
-//!   portfolio := worker (',' worker)*
+//!   portfolio := ['share' '=' ('on' | 'off') ';'] worker (',' worker)*
 //!   worker    := ID ['(' setting (',' setting)* ')']
 //!   setting   := KEY '=' VALUE
 //!   ```
 //!
-//!   with whitespace around tokens ignored. `ID` is a named configuration's
+//!   with whitespace around tokens ignored. The prefix `share=on;` turns on
+//!   sharing, below, and prints only when it is on, as it is for
+//!   [`Portfolio::default`]. `ID` is a named configuration's
 //!   [id](Config::id), and each setting, at most once per worker, changes
 //!   it: `seed` is an RN [id](heuristic::Config::id) or `none`, `strategy` is
 //!   `dfs`, `hbfs`, `phbfs`, `dhbfs:K` or `luby:UNIT`, `order` is `llvm`, `ratio`, `max_degree`
@@ -139,6 +141,16 @@
 //!   never prove, so [`Portfolio::new`] refuses a list from which some
 //!   thread count would select a primal worker first, and the solve stops
 //!   once every exact worker has finished.
+//! - **Sharing.** In [`Portfolio::default`], or with
+//!   [`Portfolio::with_shared_regions`], DFS and Luby workers without DEE or improving substitutions publish
+//!   each region of their root's right spine that they closed without
+//!   abandoning anything: an option of a node, with the incumbent's cost
+//!   when it closed as its guard. Every exact worker of those strategies and
+//!   HBFS then removes such an option, as a restriction that holds while its
+//!   cutoff is at most the guard, when it next propagates below its root or
+//!   restarts. A removed region holds nothing cheaper than the incumbent, so
+//!   proofs and bounds hold as they do for pruned regions. The other
+//!   strategies neither publish nor read. One thread shares nothing.
 //! - **Proofs.** Each worker prunes only with bounds read from the
 //!   incumbent, whose cost never rises. So a worker that exhausts its search,
 //!   with no region abandoned, proves that nothing is cheaper than the final
@@ -188,7 +200,8 @@ use crate::local_search;
 use crate::model::{Assignment, Instance};
 use crate::propagation::{Classes, Stop};
 pub use crate::search::Decision;
-use crate::search::dfs::{self, IncumbentView, Setup};
+use crate::search::board::Board;
+use crate::search::dfs::{self, IncumbentView, Setup, SharedRemoval};
 use crate::search::events::SearchObserver;
 use crate::search::ordering::{NodeOrder, WeightedDegree};
 use crate::search::{Control, Incumbent, Settings};
@@ -1576,6 +1589,7 @@ pub fn solve<C: ExactCost>(instance: &Instance<C>, config: Config, inputs: &Inpu
     portfolio::run(
         instance,
         &[Worker::new(config)],
+        false,
         Stop::AtFixpoint,
         inputs,
         &mut Unobserved,
@@ -1594,7 +1608,14 @@ pub fn solve_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     inputs: &Inputs,
     observer: &mut O,
 ) -> Result<Solved<C>, SolveError> {
-    portfolio::run(instance, &[Worker::new(config)], Stop::AtFixpoint, inputs, observer)
+    portfolio::run(
+        instance,
+        &[Worker::new(config)],
+        false,
+        Stop::AtFixpoint,
+        inputs,
+        observer,
+    )
 }
 
 /// Solves `instance` exactly with the workers of `portfolio` that
@@ -1624,7 +1645,14 @@ pub fn solve_portfolio_observed<C: ExactCost, O: Observer<C> + ?Sized>(
     observer: &mut O,
 ) -> Result<Solved<C>, SolveError> {
     let workers = portfolio.select(inputs.threads);
-    portfolio::run(instance, &workers, Stop::AtFixpoint, inputs, observer)
+    portfolio::run(
+        instance,
+        &workers,
+        portfolio.shares_regions(),
+        Stop::AtFixpoint,
+        inputs,
+        observer,
+    )
 }
 
 /// The observer of an unobserved solve.
@@ -1669,6 +1697,7 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
         WorkerId(0),
         &mut observer,
         kernel,
+        None,
     ))
 }
 
@@ -1676,7 +1705,9 @@ pub(crate) fn solve_shared<C: ExactCost, O: SearchObserver<C>, P: Observer<C> + 
 /// warm start, if any, `incumbent` already holds: the configured RN seed
 /// unless there is a warm start, then the search of `config` within the
 /// limits of `control`, as `worker`. The search runs on `scaled`, the
-/// [`scaled_instance`] of `config`, if it has one.
+/// [`scaled_instance`] of `config`, if it has one. With `board`, a DFS, Luby
+/// or HBFS search shares closed regions with the other workers of the solve
+/// (brief question 16); parallel strategies ignore it.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -1692,6 +1723,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
     worker: WorkerId,
     observer: &mut O,
     kernel: K,
+    board: Option<&Board<SharedRemoval<C>>>,
 ) -> Solved<C> {
     debug_assert_eq!(scaled.is_some(), config.vac.is_some(), "only VAC scales the instance");
     let mut view = IncumbentView::new(instance, incumbent).scaled_by(config.vac.map(|vac| vac.scale));
@@ -1738,6 +1770,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
             view,
             observer,
             kernel,
+            board,
         ),
         Order::Rule(Selection::Ratio) => search(
             strategy,
@@ -1751,6 +1784,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
             view,
             observer,
             kernel,
+            board,
         ),
         Order::Rule(Selection::MaxDegree) => search(
             strategy,
@@ -1764,6 +1798,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
             view,
             observer,
             kernel,
+            board,
         ),
         Order::WeightedDegree => search(
             strategy,
@@ -1777,6 +1812,7 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
             view,
             observer,
             kernel,
+            board,
         ),
     }
 }
@@ -1784,7 +1820,8 @@ pub(crate) fn run_worker<C: ExactCost, O: SearchObserver<C>, K: working::Observe
 /// Runs the search of `strategy`, with static dispatch on it (D6), on up to
 /// `threads` threads under a parallel strategy and on the calling thread
 /// otherwise, within `discrepancy_limit` under DFS and Luby restarts, the
-/// only strategies that validation lets take one.
+/// only strategies that validation lets take one, sharing through `board`
+/// under DFS, Luby restarts and HBFS.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -1801,6 +1838,7 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
     view: &mut IncumbentView<'a, C>,
     observer: &mut O,
     kernel: K,
+    board: Option<&Board<SharedRemoval<C>>>,
 ) -> Solved<C> {
     match strategy {
         Strategy::Dfs => dfs::run(
@@ -1814,6 +1852,7 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
             kernel,
             None,
             discrepancy_limit,
+            board,
         ),
         Strategy::LubyDfs { unit } => dfs::run(
             instance,
@@ -1826,8 +1865,19 @@ fn search<'a, C: ExactCost, S: NodeOrder + Clone + Send, O: SearchObserver<C>, K
             kernel,
             Some(unit),
             discrepancy_limit,
+            board,
         ),
-        Strategy::Hbfs => hbfs::run(instance, setup, order, assumptions, control, view, observer, kernel),
+        Strategy::Hbfs => hbfs::run(
+            instance,
+            setup,
+            order,
+            assumptions,
+            control,
+            view,
+            observer,
+            kernel,
+            board,
+        ),
         // Proof mode, the only kernel observer, refuses parallel search.
         Strategy::ParallelHbfs => phbfs::run(instance, setup, order, assumptions, control, view, observer, threads),
         Strategy::DeterministicHbfs { tasks } => dhbfs::run(

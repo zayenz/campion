@@ -1226,12 +1226,15 @@ These are assumptions about the work on `plan/structure` and
       from the D19 binary clauses (Dold, Katsirelos et al., CP 2026), then
       adds one `pol` per node. pbqp-100, amended to this sum, is the
       implementation task.
-16. **Shared removals in a live state.** Answered by pbqp-064: a live
-    `SearchState` takes in a guarded root removal as a restriction that it
-    imposes again after every undo and replay past it. Sharing the root
-    regions that DFS workers close nearly halves PAR2 on the gap track at 4
-    and 8 threads and costs the compiler track nothing at 4 threads. The
-    8-thread compiler instances that run 30 s or more are not measured.
+16. **Shared removals in a live state.** Answered by pbqp-064 and
+    pbqp-120: a live `SearchState` takes in a guarded root removal as a
+    restriction that it imposes again after every undo and replay past it.
+    The default portfolio (`pbqp.portfolio`) shares the root regions that
+    its DFS and Luby workers close, since pbqp-120 measured a clean win on
+    both tracks at 4 and 8 threads: PAR2 falls by a third to two thirds on
+    the gap track and by up to 13% on the compiler track, where compiler
+    instance 17 proves at 4 threads in every round. `share=on;` in front of
+    a worker list turns it on for any other list.
     - **Mechanism.** The state keeps a queue of adopted restrictions
       (node, option, guard) and the number its graph holds; the root and each
       checkpoint record that number. `propagate` and `replay` first impose
@@ -1253,51 +1256,79 @@ These are assumptions about the work on `plan/structure` and
       checkpoint below it.
     - **Guards.** A restriction x ≠ a with guard u states that no solution
       with x = a costs less than u in the normalised scale, so it holds at
-      every cutoff ≤ u (D12). A worker adopts an item only when the guard is
-      at least the bound it prunes with, and keeps the others pending until
-      its bound falls. The state refuses an upper bound above the least
-      adopted guard (`RelaxedCutoff`), as it refuses a looser cutoff.
-      Restrictions are not assumptions, which stay fixed for the state's
-      lifetime; a shared item's assumption scope is the board's lifetime,
-      one solve, whose workers share their assumptions. Proof mode refuses
-      more than one worker, so no proof-logged state adopts anything.
+      every cutoff ≤ u (D12). The publisher's guard is the incumbent's cost
+      when the region closes, in the caller's scale, so that a reader on a
+      VAC-scaled instance converts it with its own cutoff. A reader refreshes
+      its incumbent after it reads the board, so every guard it reads is at
+      least its bound, and it adopts the item; only a scaled cutoff can round
+      a guard below the bound, and that item is dropped. The state refuses
+      an upper bound above the least adopted guard (`RelaxedCutoff`), as it
+      refuses a looser cutoff. Restrictions are not assumptions, which stay
+      fixed for the state's lifetime; a shared item's assumption scope is
+      the board's lifetime, one solve, whose workers share their
+      assumptions. Proof mode refuses more than one worker, so no
+      proof-logged state adopts anything.
     - **Producer.** DFS and Luby workers publish the closure of each
       `Assign` branch on their right spine, whose path holds only the
       assumptions and `Remove` decisions whose `Assign` sibling closed
       cleanly in the current run. A region closes cleanly when it was pruned
-      or explored with no abandoned part; its removal carries the bound at
-      closure as its guard, and offer-before-prune means every solution in
-      it was offered first. Workers with dead-end elimination publish
-      nothing, since Dominance keeps only one optimal assignment, and HBFS
-      dives publish nothing, since an `Assign` sibling may wait in the open
-      list. Every worker adopts, checking for news with one atomic load
-      before each propagation, and an `Assign` branch on an adopted
-      restriction is skipped like a prune.
-    - **Effect.** Every instance ran off and on back to back, alternating
-      which went first, and a second pass reversed the order; the one-minute
-      load stayed between 4.40 and 9.55 before and after every run. PAR2 off →
-      on, pass 1 then pass 2: gap at 4 threads 1.87 → 1.02 s (−45%) and
-      1.98 → 1.13 s (−43%), 8/8 proved; gap at 8 threads 1.95 → 0.70 s
-      (−64%) and 1.91 → 0.88 s (−54%), 8/8; compiler at 4 threads 17.95 →
-      17.20 s (−4.2%) and 17.96 → 17.27 s (−3.8%), 26/30 in both modes;
-      compiler at 8 threads, 25 instances below 5 s, 0.10 s in both modes
-      (+0.8% and +0.9%, a difference of about 1 ms). Two instances carry the
-      gain: CELAR6-SUB1 proves in 8.1–9.0 s instead of 14.5–15.8 s at 4
-      threads and in 5.5–7.0 s instead of 15.2–15.9 s at 8, with 1–8
-      effective removals per worker at 4 threads and 8–76 at 8 (a removal
-      counts once, at its first imposition), and the 4-thread proof of
-      compiler instance 17 takes 33.6–35.7 s instead of 56.3 s, with 36.0M →
-      22.3–22.5M nodes, from at most one effective removal per worker. The other compiler instances adopt
-      almost nothing, and the four unproved ones keep their bound; one
-      incumbent at the limit differed in one run. The eight-thread compiler
-      instances 17, 24, 25, 27 and 28 run 30–60 s, which lifts this
-      machine's load by about 9, so they meet the load rule only from a
-      load near 1, which did not occur in five hours.
-    - **Reproduce.** Local branch `probe/pbqp-064` at 5870814 (on c870538,
-      never merged): build `campion-bench` in release and run the portfolio
-      manifests with `CAMPION_PBQP_SHARE_REMOVALS=1`; each solve prints
-      `share-removals worker=… published=… adopted=… effective=…` to
-      stderr.
+      or explored with no abandoned part; its removal carries the incumbent's
+      cost at closure as its guard, and offer-before-prune means every
+      solution in it was offered first. Workers with dead-end elimination or
+      improving substitutions publish nothing, since their removals keep
+      only some optimal assignments, and HBFS dives publish nothing, since
+      an `Assign` sibling may wait in the open list. DFS, Luby and HBFS
+      workers adopt, checking for news with one atomic load before each
+      propagation below the root and at each restart, and an `Assign`
+      branch on an adopted restriction is pruned. A restart under new
+      restrictions propagates the root again first. Parallel and
+      deterministic parallel HBFS neither publish nor adopt, and one thread
+      makes no board, so it repeats the default solver node for node.
+    - **Effect.** Measured by pbqp-120 from the clean commit 0b16d11 on
+      local branch `pbqp-120-measure` (the change on 335d018), all 456
+      records `dirty: false`. Each instance of the 4- and 8-thread portfolio
+      manifests ran off and on back to back at 60 s, alternating which went
+      first from instance to instance and flipping each round, for three
+      rounds. The one-minute load read 7.17–410.39 before and after the
+      runs, and 373 of 456 runs read above 10, so the timings are measured
+      under load. PAR2 off → on, rounds 1, 2 and 3:
+
+      | Track, threads | Proved off/on | PAR2 off → on (s) |
+      | --- | --- | --- |
+      | gap, 4 | 8/8, 8/8, 8/8 | 1.98 → 1.17 (−41%), 4.85 → 2.47 (−49%), 2.68 → 1.80 (−33%) |
+      | gap, 8 | 8/8, 8/8, 7/8 | 1.98 → 0.69 (−65%), 4.00 → 1.56 (−61%), 15.02 → 5.04 (−66%) |
+      | compiler, 4 | 25/26 in each | 20.09 → 17.43 (−13%), 20.12 → 18.00 (−11%), 20.43 → 18.49 (−9.5%) |
+      | compiler, 8 | 26/26, 25/26, 25/25 | 17.57 → 17.29 (−1.6%), 20.14 → 18.09 (−10%), 20.10 → 20.10 (+0.0%) |
+
+      Proved sets, nodes and optima, which load does not change: the gap
+      track's nodes fall from 0.66–0.82M to 0.34–0.40M at 4 threads and
+      from 0.81–1.28M to 0.41–0.46M at 8. CELAR6-SUB1 proves in 9.3, 19.7
+      and 14.3 s instead of 15.8, 38.7 and 21.3 s at 4 threads (0.66–0.81M
+      → 0.34–0.40M nodes), and in 5.5, 12.4 and 40.2 s at 8 threads, where
+      off took 15.8 and 31.9 s and missed the limit in round 3. Compiler
+      instance 17 proves at 4 threads in 40.2, 55.6 and 54.4 s with sharing
+      and never without; at 8 threads on proves it in rounds 1 and 2 and
+      off in round 1 only. Compiler instances 24, 25, 27 and 28 stay
+      unproved at both thread counts with the same incumbents and bounds,
+      except instance 27 at 8 threads in round 3, whose incumbent improved
+      in both modes. No optimum differs between the modes or from a known
+      optimum, and the toulbar2 crosscheck of the four manifests with
+      sharing reports 66 ok, 0 MISMATCH and 10 UNPROVEN: compiler instances
+      17, 24, 25, 27 and 28 at each thread count, where campion's incumbent
+      equals or beats toulbar2's. At one thread, where no board exists
+      whatever the setting, 0b16d11 repeats 335d018 node for node on all 33
+      proved instances of the one-thread manifests, CELAR6-SUB1 at 171171
+      nodes. pbqp-064's probe,
+      at loads 4.40–9.55, saw the same gap-track gain.
+    - **Reproduce.** `exact::Portfolio::default` shares; in a manifest,
+      `options = { threads = T, workers = "share=on; …" }` or the list
+      without the prefix chooses explicitly. `target/pbqp-120/driver.py`
+      in the pbqp-120 checkout writes one-entry manifests under
+      `target/pbqp-120/manifests/` with the default list with and without
+      the prefix, runs them interleaved as above with the measure
+      worktree's release `campion-bench`, and appends to
+      `target/pbqp-120/runs.jsonl`; `analyse.py` beside it prints the
+      tables and the verdict.
 
 ## Testing
 

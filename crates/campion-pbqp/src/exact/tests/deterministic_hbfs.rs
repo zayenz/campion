@@ -64,7 +64,7 @@ fn solve_deterministic<C: ExactCost>(instance: &Instance<C>, count: usize, stop:
         threads: threads(count),
         ..Inputs::default()
     };
-    portfolio::run(instance, &[Worker::new(DHBFS)], stop, &inputs, &mut Unobserved).unwrap()
+    portfolio::run(instance, &[Worker::new(DHBFS)], false, stop, &inputs, &mut Unobserved).unwrap()
 }
 
 /// Checks that deterministic HBFS proves the brute-force optimum on 1, 2

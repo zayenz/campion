@@ -24,7 +24,8 @@
 
 use std::ops::ControlFlow;
 
-use super::dfs::{Dfs, DiveEnd, DiveLimit, End, IncumbentView, Setup};
+use super::board::Board;
+use super::dfs::{Dfs, DiveEnd, DiveLimit, End, IncumbentView, Setup, SharedRemoval};
 use super::events::SearchObserver;
 use super::frontier::{Base, OpenList, OpenNode, PathStore, StoredPrefixes};
 use super::ordering::NodeOrder;
@@ -39,7 +40,9 @@ const MAX_BACKTRACKS: u64 = 1 << 14;
 
 /// Runs hybrid best-first search on `instance` under `assumptions` within the
 /// limits of `control`, and returns the result, whose solution is the incumbent's. The
-/// arguments are those of [`dfs::run`](super::dfs::run).
+/// arguments are those of [`dfs::run`](super::dfs::run). With `board`, the
+/// search adopts what other workers publish but publishes nothing, since an
+/// `Assign` sibling of its dives may wait in the open list.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -53,9 +56,14 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     view: &mut IncumbentView<'a, C>,
     observer: &mut O,
     kernel: K,
+    board: Option<&Board<SharedRemoval<C>>>,
 ) -> Solved<C> {
+    let mut search = Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel);
+    if let Some(board) = board {
+        search.share(board, false);
+    }
     let mut hbfs = Hbfs {
-        search: Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel),
+        search,
         paths: PathStore::new(),
         open: OpenList::new(),
         backtrack_limit: BacktrackLimit::new(),

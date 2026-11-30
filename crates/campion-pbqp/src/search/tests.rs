@@ -1843,3 +1843,107 @@ fn undo_takes_back_the_bound_that_a_vac_pass_raised_below_the_root() {
     assert!(state.graph() == &before);
     assert_eq!(state.path().len(), 1);
 }
+
+/// A restriction of `option` of `node` under a guard of `cutoff`, outside the
+/// assumptions.
+fn restriction(node: NodeId, option: usize, cutoff: i64) -> Restriction<i64> {
+    Restriction {
+        node,
+        option,
+        guard: Scope {
+            cutoff,
+            is_assumed: false,
+        },
+    }
+}
+
+#[test]
+fn an_undo_past_an_adoption_imposes_the_restriction_again() {
+    let instance = triangle();
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    let root = state.checkpoint().unwrap();
+    assert!(state.adopt(restriction(x(), 1, INF)));
+    assert!(!state.adopt(restriction(x(), 1, INF)));
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    assert!(!state.graph().domain(x()).contains(1));
+
+    state.undo_to(&root).unwrap();
+    assert!(state.graph().domain(x()).contains(1));
+    state.apply(Decision::Remove { node: a(), option: 0 }).unwrap();
+    assert_eq!(state.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+
+    assert!(!state.graph().domain(x()).contains(1));
+}
+
+#[test]
+fn replay_imposes_an_adopted_restriction() {
+    let instance = triangle();
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    state.adopt(restriction(x(), 1, INF));
+    assert!(state.graph().domain(x()).contains(1));
+
+    let path = [Decision::Remove { node: a(), option: 0 }];
+    assert_eq!(state.replay(&path, INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+
+    assert!(!state.graph().domain(x()).contains(1));
+    assert!(!state.graph().domain(a()).contains(0));
+}
+
+#[test]
+fn replay_skips_a_restriction_on_an_eliminated_node_but_refuses_its_decision() {
+    let instance = triangle();
+    let removal = Decision::Remove { node: a(), option: 1 };
+    let mut state = SearchState::new(&instance, Settings::new(BASELINE), &[removal]);
+    assert_eq!(state.propagate(5, Stop::AtFixpoint), Ok(Outcome::Stable));
+    assert!(state.graph().is_eliminated(x()));
+    state.drop_root_history().unwrap();
+    state.adopt(restriction(x(), 0, INF));
+
+    assert_eq!(state.replay(&[], 5, Stop::AtFixpoint), Ok(Outcome::Stable));
+
+    let decided = [Decision::Assign { node: x(), option: 1 }];
+    assert_eq!(
+        state.replay(&decided, 5, Stop::AtFixpoint),
+        Err(StateError::Eliminated { node: x() })
+    );
+}
+
+#[test]
+fn a_bound_above_a_guard_is_refused() {
+    let instance = triangle();
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    state.adopt(restriction(x(), 1, 5));
+    let path = [Decision::Remove { node: a(), option: 0 }];
+
+    let refused = Err(StateError::RelaxedCutoff { in_force: 5 });
+    assert_eq!(state.propagate(6, Stop::AtFixpoint), refused);
+    assert_eq!(state.replay(&path, 6, Stop::AtFixpoint), refused);
+    assert_eq!(state.propagate(5, Stop::AtFixpoint), Ok(Outcome::Stable));
+    assert!(!state.graph().domain(x()).contains(1));
+}
+
+#[test]
+fn a_fork_keeps_the_adopted_restrictions() {
+    let instance = triangle();
+    let mut state = SearchState::new(&instance, Settings::new(NO_REDUCTIONS), &[]);
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    state.adopt(restriction(x(), 1, INF));
+    state.propagate(INF, Stop::AtFixpoint).unwrap();
+    state.adopt(restriction(a(), 0, INF));
+
+    let mut fork = state.fork(WorkerId(1), NoObserver).unwrap();
+    assert!(!fork.graph().domain(x()).contains(1));
+    let checkpoint = fork.checkpoint().unwrap();
+    fork.apply(Decision::Remove { node: a(), option: 2 }).unwrap();
+    assert_eq!(fork.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+    assert!(!fork.graph().domain(a()).contains(0));
+    fork.undo_to(&checkpoint).unwrap();
+    assert!(fork.graph().domain(a()).contains(0));
+    assert_eq!(fork.propagate(INF, Stop::AtFixpoint), Ok(Outcome::Stable));
+
+    assert!(!fork.graph().domain(a()).contains(0));
+    assert!(!fork.graph().domain(x()).contains(1));
+}

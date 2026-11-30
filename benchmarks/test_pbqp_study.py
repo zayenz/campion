@@ -161,8 +161,10 @@ def test_expected_run_configurations_match_what_campion_bench_records():
         "threads": "4",
         "workers": "pbqp.dfs_bab_wdeg_edac, pbqp.lns, pbqp.ls_descent, pbqp.fusion",
     }
-    # A default portfolio records its whole list at every thread count.
-    assert expected_run_configuration("pbqp.portfolio@4")["workers"].count(", ") == 7
+    # A default portfolio records its whole list at every thread count, after its sharing prefix.
+    workers = expected_run_configuration("pbqp.portfolio@4")["workers"]
+    assert workers.startswith("share=on; ")
+    assert workers.count(", ") == 7
 
 
 def test_heuristics_are_ranked_by_primal_score_then_time_score():

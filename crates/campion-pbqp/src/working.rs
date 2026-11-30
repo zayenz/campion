@@ -88,7 +88,7 @@ pub(crate) use elimination::{CreatedEdges, Elimination, EliminationRule};
 pub(crate) use events::{CostMove, Event, EventKind, NoObserver, Observer, ProducedEdges, WorkerId};
 #[cfg(test)]
 pub(crate) use events::{Recorded, Recorder};
-pub(crate) use explanation::{DecisionId, EdgeEvidence, Explanation, InferenceId, Reason, Support};
+pub(crate) use explanation::{DecisionId, EdgeEvidence, Explanation, InferenceId, Reason, Scope, Support};
 pub(crate) use feed::{EdgeGeneration, GraphChange, HistoryToken};
 
 // Parallel workers each own a working graph (D12).
@@ -1653,6 +1653,7 @@ impl<'g, C: Cost> EdgeTables<'g, C> {
             Reason::Dominance { witness, top } => Explanation::Dominance { witness, top },
             Reason::CliqueBound { top } => Explanation::CliqueBound { top },
             Reason::Substitution { target } => Explanation::Substitution { target },
+            Reason::Shared { guard } => Explanation::Shared { guard },
         }
     }
 

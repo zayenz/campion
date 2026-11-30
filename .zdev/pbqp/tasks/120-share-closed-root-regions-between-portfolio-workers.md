@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-120"
 key = "shared-root-regions"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -32,13 +32,21 @@ Open question 16 in brief.md (answered by pbqp-064) settles the mechanism, the g
 
 ## Done when
 
-- [ ] State tests cover: an undo past an adoption imposes the restriction again; replay imposes restrictions and skips one whose node is eliminated while still refusing a decision on it; a bound above a guard is refused; a fork keeps the restrictions.
-- [ ] The exact-search oracle and stress portfolio tests pass with sharing at 2 and 4 threads, and a test shows that a worker adopts a peer's closed region.
-- [ ] One-thread node counts are unchanged.
-- [ ] The gap and compiler portfolio manifests at 4 and 8 threads are rerun with sharing under the load rule, their optima agree with toulbar2, and the figures are recorded in brief.md question 16.
+- [x] State tests cover: an undo past an adoption imposes the restriction again; replay imposes restrictions and skips one whose node is eliminated while still refusing a decision on it; a bound above a guard is refused; a fork keeps the restrictions.
+- [x] The exact-search oracle and stress portfolio tests pass with sharing at 2 and 4 threads, and a test shows that a worker adopts a peer's closed region.
+- [x] One-thread node counts are unchanged.
+- [x] The gap and compiler portfolio manifests at 4 and 8 threads are rerun with sharing under the load rule, their optima agree with toulbar2, and the figures are recorded in brief.md question 16.
 
 ## Validation
 
 - Run just check.
 - Run just bench on benchmarks/pbqp-{gap,compiler}-portfolio-{4,8}.toml from a clean checkout under the load rule.
 - Run just crosscheck-toulbar2 on those manifests and confirm 0 MISMATCH.
+
+## Result
+
+Multi-worker portfolios share the root regions their DFS and Luby workers close. SearchState keeps guarded restrictions, imposes them again after undo and replay, and refuses a bound above a guard; a PBQP-free per-solve board carries closed right-spine regions guarded by the incumbent at closure; every DFS, Luby and HBFS worker adopts them, and DEE, substitution, HBFS dives, parallel and deterministic HBFS and proof mode publish nothing. The text form takes a share=on; prefix. Sharing won cleanly on both tracks (gap PAR2 -33% to -66% at 4 and 8 threads; compiler -9.5% to -13% at 4 threads, -1.6%, -10% and +0.0% at 8), so Portfolio::default() now shares. Figures in brief.md question 16, measured under load.
+
+Validation:
+
+- State tests (undo, replay imposing and skipping, guard refusal, fork), adoption test, guard proptest against brute force, sharing portfolios in the oracle and stress tests; 456 interleaved runs at 0b16d11 over gap and compiler at 4 and 8 threads, three rounds, load 7.17-410; one-thread node counts identical on 33 proved instances (CELAR6-SUB1 171171); crosscheck-toulbar2 66 ok, 0 MISMATCH, 10 UNPROVEN; just check exit 0; second independent verification PASS.

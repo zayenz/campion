@@ -53,6 +53,11 @@ pub(crate) enum Reason<C> {
     /// within the current domains uses it: improving-substitution pruning
     /// at the root ([`substitution`](crate::search::substitution)).
     Substitution { target: usize },
+    /// Another worker of the solve closed the region of the option's
+    /// assignment, so no solution with the option costs less than `guard`'s
+    /// cutoff: a restriction adopted from a portfolio peer
+    /// ([`SearchState::adopt`](crate::search::SearchState::adopt)).
+    Shared { guard: Scope<C> },
 }
 
 /// Names one decision or assumption that search applied, so that the removals
@@ -128,6 +133,10 @@ impl InferenceId {
 ///   restore the option. A nogood or a removal shared between workers must
 ///   not adopt it as an implied fact, since two workers that pick tied
 ///   witnesses differently could together remove both options.
+/// - [`Shared`](Self::Shared) rests on another worker's search, outside this
+///   graph's history. It holds only up to its guard: at pruning tops at or
+///   below the guard's cutoff, and under the assumptions that the solve's
+///   workers share.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Explanation<'e, C> {
     Decision {
@@ -157,6 +166,11 @@ pub(crate) enum Explanation<'e, C> {
     Substitution {
         target: usize,
     },
+    /// `guard` is the guard of the closure that another worker shared, in
+    /// this graph's normalised, possibly scaled, scale.
+    Shared {
+        guard: Scope<C>,
+    },
 }
 
 #[cfg(test)]
@@ -174,6 +188,7 @@ impl<C: Cost> Explanation<'_, C> {
                 cutoff: C::INFINITY,
                 is_assumed: true,
             },
+            Explanation::Shared { guard } => *guard,
             Explanation::Decision { .. }
             | Explanation::InfiniteUnary
             | Explanation::InfiniteSupport(_)
@@ -199,6 +214,7 @@ impl<C: Clone + 'static> Explanation<'_, C> {
             Explanation::Dominance { witness, top } => Explanation::Dominance { witness, top },
             Explanation::CliqueBound { top } => Explanation::CliqueBound { top },
             Explanation::Substitution { target } => Explanation::Substitution { target },
+            Explanation::Shared { guard } => Explanation::Shared { guard },
         }
     }
 }
@@ -211,7 +227,6 @@ impl<C: Clone + 'static> Explanation<'_, C> {
 /// A removal's full guard joins the guards of its own step and of the steps
 /// of all its antecedents, transitively: the lowest cutoff, and assumed if
 /// any step is. A future full-path nogood carries that guard.
-#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Scope<C> {
     pub(crate) cutoff: C,

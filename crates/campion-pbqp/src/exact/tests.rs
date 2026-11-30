@@ -1243,6 +1243,7 @@ fn a_restart_keeps_the_learned_weights_and_the_incumbent() {
         NoObserver,
         Some(unit),
         None,
+        None,
     );
     assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
 

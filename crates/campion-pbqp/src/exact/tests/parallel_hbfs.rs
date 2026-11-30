@@ -16,7 +16,7 @@ fn solve_parallel<C: ExactCost>(instance: &Instance<C>, count: usize, stop: Stop
         threads: threads(count),
         ..Inputs::default()
     };
-    portfolio::run(instance, &[Worker::new(PHBFS)], stop, &inputs, &mut Unobserved).unwrap()
+    portfolio::run(instance, &[Worker::new(PHBFS)], false, stop, &inputs, &mut Unobserved).unwrap()
 }
 
 /// Checks that parallel HBFS proves the brute-force optimum on 1, 2 and 4

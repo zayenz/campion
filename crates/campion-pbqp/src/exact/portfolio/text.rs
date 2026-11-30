@@ -36,6 +36,8 @@ pub enum ParsePortfolioError {
     },
     /// The worker sets `key` twice.
     RepeatedKey { index: usize, key: &'static str },
+    /// The portfolio's `share` setting is neither `on` nor `off`.
+    InvalidShare { value: String },
     /// The workers do not make a portfolio.
     Portfolio(PortfolioError),
 }
@@ -56,6 +58,7 @@ impl Display for ParsePortfolioError {
                 write!(formatter, "worker {}: '{value}' is not a value of {key}", index + 1)
             }
             Self::RepeatedKey { index, key } => write!(formatter, "worker {}: {key} is set twice", index + 1),
+            Self::InvalidShare { value } => write!(formatter, "'{value}' is not a value of {SHARE}"),
             Self::Portfolio(error) => write!(formatter, "{error}"),
         }
     }
@@ -68,17 +71,24 @@ impl FromStr for Portfolio {
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let mut parser = Parser { text, offset: 0 };
+        let shares_regions = parser.share()?;
         let mut workers = vec![parser.worker(0)?];
         while parser.eat(',') {
             workers.push(parser.worker(workers.len())?);
         }
         parser.finish()?;
-        Self::new(workers).map_err(ParsePortfolioError::Portfolio)
+        let portfolio = Self::new(workers).map_err(ParsePortfolioError::Portfolio)?;
+        Ok(portfolio.with_shared_regions(shares_regions))
     }
 }
 
 impl Display for Portfolio {
+    /// Writes the portfolio, prefixed by `share=on; ` only if it shares
+    /// regions, so that a list alone keeps its meaning.
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        if self.shares_regions {
+            write!(formatter, "{SHARE}=on; ")?;
+        }
         for (index, worker) in self.workers.iter().enumerate() {
             if index > 0 {
                 formatter.write_str(", ")?;
@@ -137,6 +147,9 @@ fn nearest_named(config: Config) -> (Config, &'static str) {
         .min_by_key(|&(named, _)| differences(named))
         .expect("the registry has configurations")
 }
+
+/// The key of the portfolio's setting for sharing closed root regions.
+const SHARE: &str = "share";
 
 /// The key of a worker's smallest thread count.
 const THREADS: &str = "threads";
@@ -454,7 +467,7 @@ impl Setting {
 /// A reader of the grammar
 ///
 /// ```text
-/// portfolio := worker (',' worker)*
+/// portfolio := ['share' '=' ('on' | 'off') ';'] worker (',' worker)*
 /// worker    := ID ['(' setting (',' setting)* ')']
 /// setting   := KEY '=' VALUE
 /// ```
@@ -467,6 +480,29 @@ struct Parser<'t> {
 }
 
 impl<'t> Parser<'t> {
+    /// Reads the portfolio's `share` setting if it comes next, and returns
+    /// whether it is on: off if left out.
+    fn share(&mut self) -> Result<bool, ParsePortfolioError> {
+        let start = self.offset;
+        if self.word("a configuration id") != Ok(SHARE) {
+            self.offset = start;
+            return Ok(false);
+        }
+        self.expect('=', "'='")?;
+        let value = self.word("a value")?;
+        let shares_regions = match value {
+            "on" => true,
+            "off" => false,
+            _ => {
+                return Err(ParsePortfolioError::InvalidShare {
+                    value: value.to_owned(),
+                });
+            }
+        };
+        self.expect(';', "';'")?;
+        Ok(shares_regions)
+    }
+
     /// Reads the worker at position `index`.
     fn worker(&mut self, index: usize) -> Result<Worker, ParsePortfolioError> {
         let id = self.word("a configuration id")?;

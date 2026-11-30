@@ -5,7 +5,8 @@
 # pbqp-compiler.toml, so that the results of the portfolio and the single
 # configurations compare. Keep it in step with pbqp-compiler.toml. Each entry runs the
 # first 8 workers of the default portfolio (campion_pbqp::exact::Portfolio), which
-# share the incumbent; the time limit is one wall-clock limit for all of them.
+# share the incumbent and the root regions they close; the time limit is one
+# wall-clock limit for all of them.
 # pbqp-compiler-portfolio-1.toml, -2, -4 and -8 differ only in the thread count.
 # pbqp.portfolio is a benchmark id, not a registered algorithm. To measure it and
 # cross-check its optima:

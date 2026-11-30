@@ -21,6 +21,8 @@ use super::{
 };
 use crate::model::Instance;
 use crate::propagation::Stop;
+use crate::search::board::Board;
+use crate::search::dfs::SharedRemoval;
 use crate::search::events::{SearchEvent, SearchEventKind, SearchObserver};
 use crate::search::{Control, Incumbent};
 use crate::working::{NoObserver, WorkerId};
@@ -101,13 +103,15 @@ impl Worker {
     }
 }
 
-/// An ordered list of workers, from which a thread count selects (D12).
+/// An ordered list of workers, from which a thread count selects (D12), and
+/// whether its exact workers share the root regions they close.
 ///
 /// It has a text form, which [`Display`] prints and
 /// [`FromStr`](std::str::FromStr) parses; see [Portfolios](super#portfolios).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Portfolio {
     workers: Vec<Worker>,
+    shares_regions: bool,
 }
 
 /// Why [`Portfolio::new`] refused a list of workers.
@@ -161,7 +165,7 @@ impl Display for PortfolioError {
 impl Error for PortfolioError {}
 
 impl Portfolio {
-    /// Returns the portfolio of `workers`, in order.
+    /// Returns the portfolio of `workers`, in order, without sharing.
     ///
     /// # Errors
     ///
@@ -201,7 +205,10 @@ impl Portfolio {
                 });
             }
         }
-        Ok(Self { workers })
+        Ok(Self {
+            workers,
+            shares_regions: false,
+        })
     }
 
     /// The workers of `pbqp.portfolio_primal`, a benchmark-only list, each
@@ -227,6 +234,21 @@ impl Portfolio {
     /// Returns the workers, in order.
     pub fn workers(&self) -> &[Worker] {
         &self.workers
+    }
+
+    /// Returns the portfolio whose exact workers share the root regions they
+    /// close if `on`; see [Portfolios](super#portfolios).
+    #[must_use]
+    pub fn with_shared_regions(self, on: bool) -> Self {
+        Self {
+            shares_regions: on,
+            ..self
+        }
+    }
+
+    /// Returns whether the exact workers share the root regions they close.
+    pub fn shares_regions(&self) -> bool {
+        self.shares_regions
     }
 
     /// Returns the workers that run on `threads` threads: those whose
@@ -257,7 +279,7 @@ impl Default for Portfolio {
     /// 8. `pbqp.hbfs_wdeg_edac` with d-way branching, without a seed.
     ///
     /// No two workers run the same seed: the later ones start from the
-    /// shared incumbent.
+    /// shared incumbent. The exact workers share the root regions they close.
     fn default() -> Self {
         let unseeded = |config: Config| Config { seed: None, ..config };
         let workers = [
@@ -286,14 +308,16 @@ impl Default for Portfolio {
         ];
         Self {
             workers: workers.into_iter().map(Worker::new).collect(),
+            shares_regions: true,
         }
     }
 }
 
 /// Runs `worker` as `WorkerId(index)` with the shared `incumbent` and
-/// `control`, on `scaled` if it is an exact worker under VAC. An exact worker
-/// that proves its result, or that is the last of `exact_left` to finish,
-/// stops the solve, which ends the primal workers.
+/// `control`, on `scaled` if it is an exact worker under VAC, sharing closed
+/// regions through `board` if it is an exact worker and there is one. An
+/// exact worker that proves its result, or that is the last of `exact_left`
+/// to finish, stops the solve, which ends the primal workers.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate input of the worker; a struct would only regroup them"
@@ -307,6 +331,7 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
     incumbent: &Incumbent<C, usize>,
     control: &Control,
     exact_left: &AtomicUsize,
+    board: Option<&Board<SharedRemoval<C>>>,
     index: usize,
     observer: &mut O,
 ) -> Solved<C> {
@@ -314,7 +339,7 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
     match worker.kind {
         WorkerKind::Exact(config) => {
             let solved = run_worker(
-                instance, scaled, config, stop, inputs, incumbent, control, id, observer, NoObserver,
+                instance, scaled, config, stop, inputs, incumbent, control, id, observer, NoObserver, board,
             );
             let proves = matches!(solved.report.outcome, Outcome::Optimal { .. } | Outcome::Infeasible);
             if exact_left.fetch_sub(1, Ordering::Relaxed) == 1 || proves {
@@ -340,7 +365,10 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
 
 /// Solves `instance` with `workers`, worker i as `WorkerId(i)`, under `stop`
 /// below the root, sharing one incumbent and the limits of `inputs`, and
-/// reports the progress of all to `observer` on the calling thread.
+/// reports the progress of all to `observer` on the calling thread. If
+/// `shares_regions` and more than one worker is exact, the exact workers
+/// share closed root regions through one board, which lives as long as the
+/// solve.
 ///
 /// Worker 0 runs on the calling thread, which also runs the observer; each
 /// other worker runs on a thread of its own and sends its solutions and
@@ -348,6 +376,7 @@ fn run_one<C: ExactCost, O: SearchObserver<C>>(
 pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
     instance: &Instance<C>,
     workers: &[Worker],
+    shares_regions: bool,
     stop: Stop,
     inputs: &Inputs,
     observer: &mut O,
@@ -363,7 +392,9 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let incumbent = Incumbent::new();
-    let exact_left = AtomicUsize::new(workers.iter().filter(|worker| worker.kind.exact().is_some()).count());
+    let exact_count = workers.iter().filter(|worker| worker.kind.exact().is_some()).count();
+    let exact_left = AtomicUsize::new(exact_count);
+    let board = (shares_regions && exact_count > 1).then(Board::new);
     offer_warm_start(instance, inputs, &incumbent);
     let (first, others) = workers.split_first().expect("a solve has a worker");
     let (sender, receiver) = mpsc::channel();
@@ -374,7 +405,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
             .zip(&scaled[1..])
             .map(|((index, worker), scaled)| {
                 let mut remote = Remote { sender: sender.clone() };
-                let (incumbent, control, exact_left) = (&incumbent, &control, &exact_left);
+                let (incumbent, control, exact_left, board) = (&incumbent, &control, &exact_left, board.as_ref());
                 scope.spawn(move || {
                     let _guard = StopOnPanic(control);
                     run_one(
@@ -386,6 +417,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
                         incumbent,
                         control,
                         exact_left,
+                        board,
                         index,
                         &mut remote,
                     )
@@ -409,6 +441,7 @@ pub(crate) fn run<C: ExactCost, O: Observer<C> + ?Sized>(
                 &incumbent,
                 &control,
                 &exact_left,
+                board.as_ref(),
                 0,
                 &mut inline,
             )

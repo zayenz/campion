@@ -118,8 +118,8 @@ pub(crate) enum SearchEventKind<'e, C> {
     },
     /// The search skips the branch `decision` of the node at `path`,
     /// because the branch's `bound` reached the pruning top of
-    /// `upper_bound`. `constant` is the c₀ the node opened with, all
-    /// normalised.
+    /// `upper_bound`, or a restriction shared by another worker covers it.
+    /// `constant` is the c₀ the node opened with, all normalised.
     Prune {
         path: &'e [Decision],
         decision: Decision,

@@ -23,12 +23,14 @@ pub(super) fn threads(count: usize) -> NonZeroUsize {
 /// generators.
 const PRIMAL_MIXED: &str = "pbqp.dfs_bab_wdeg_edac(ls=tabu:100), pbqp.ls_tabu(seed=3), pbqp.lns(seed=1)";
 
-fn portfolios() -> [Portfolio; 4] {
+fn portfolios() -> [Portfolio; 6] {
     [
         Portfolio::default(),
         MIXED.parse().unwrap(),
         Portfolio::primal(),
         PRIMAL_MIXED.parse().unwrap(),
+        Portfolio::default().with_shared_regions(false),
+        format!("share=on; {MIXED}").parse().unwrap(),
     ]
 }
 
@@ -49,7 +51,15 @@ fn run_portfolio<C: ExactCost>(
     inputs: &Inputs,
 ) -> Solved<C> {
     let workers = portfolio.select(inputs.threads);
-    portfolio::run(instance, &workers, stop, inputs, &mut Unobserved).unwrap()
+    portfolio::run(
+        instance,
+        &workers,
+        portfolio.shares_regions(),
+        stop,
+        inputs,
+        &mut Unobserved,
+    )
+    .unwrap()
 }
 
 /// What a public observer received, in order.
@@ -199,12 +209,15 @@ proptest! {
             };
             let mut alone = Watcher::default();
             let expected = solve_observed(&instance, Config::DFS_BAB_WDEG_EDAC, &inputs, &mut alone).unwrap();
-            let mut first = Watcher::default();
-            let solved = solve_portfolio_observed(&instance, &Portfolio::default(), &inputs, &mut first).unwrap();
-            prop_assert_eq!(&solved.report.outcome, &expected.report.outcome);
-            prop_assert_eq!(solved.report.statistics.nodes, expected.report.statistics.nodes);
-            prop_assert_eq!(&solved.certificate, &expected.certificate);
-            prop_assert_eq!(first.seen, alone.seen);
+            for shares_regions in [false, true] {
+                let portfolio = Portfolio::default().with_shared_regions(shares_regions);
+                let mut first = Watcher::default();
+                let solved = solve_portfolio_observed(&instance, &portfolio, &inputs, &mut first).unwrap();
+                prop_assert_eq!(&solved.report.outcome, &expected.report.outcome);
+                prop_assert_eq!(solved.report.statistics.nodes, expected.report.statistics.nodes);
+                prop_assert_eq!(&solved.certificate, &expected.certificate);
+                prop_assert_eq!(&first.seen, &alone.seen);
+            }
         }
     }
 
@@ -491,7 +504,7 @@ fn the_default_portfolio_prints_its_workers() {
     let printed = Portfolio::default().to_string();
     assert_eq!(
         printed,
-        "pbqp.dfs_bab_wdeg_edac, \
+        "share=on; pbqp.dfs_bab_wdeg_edac, \
          pbqp.hbfs_wdeg_edac(seed=pbqp.rn_early_llvm), \
          pbqp.dfs_bab_wdeg_edac_luby(seed=pbqp.rn_early_ratio), \
          pbqp.dfs_bab_wdeg_fdac(seed=none), \
@@ -502,7 +515,7 @@ fn the_default_portfolio_prints_its_workers() {
     );
     assert_eq!(printed.parse::<Portfolio>(), Ok(Portfolio::default()));
     assert_eq!(
-        Portfolio::new(Portfolio::default().workers().to_vec()),
+        Portfolio::new(Portfolio::default().workers().to_vec()).map(|portfolio| portfolio.with_shared_regions(true)),
         Ok(Portfolio::default())
     );
 }
@@ -755,6 +768,19 @@ fn invalid_portfolios_are_refused() {
             ParsePortfolioError::Portfolio(PortfolioError::ParallelWorker { index: 1 }),
         ),
         (
+            "share=yes; pbqp.dfs_bab",
+            ParsePortfolioError::InvalidShare {
+                value: "yes".to_owned(),
+            },
+        ),
+        (
+            "share=on pbqp.dfs_bab",
+            ParsePortfolioError::Syntax {
+                offset: 9,
+                expected: "';'",
+            },
+        ),
+        (
             "pbqp.dfs_bab(strategy=dhbfs:0)",
             ParsePortfolioError::InvalidValue {
                 index: 0,
@@ -882,12 +908,153 @@ proptest! {
     fn a_printed_portfolio_parses_back(
         mut list in proptest::collection::vec(workers(), 1..=5),
         single in any::<Index>(),
+        shares_regions in any::<bool>(),
     ) {
         let index = single.index(list.len());
         list[index].threads = NonZeroUsize::MIN;
         let portfolio = Portfolio::new(list);
         prop_assume!(!matches!(portfolio, Err(PortfolioError::FirstWorkerNotComplete { .. })));
-        let portfolio = portfolio.unwrap();
+        let portfolio = portfolio.unwrap().with_shared_regions(shares_regions);
         prop_assert_eq!(portfolio.to_string().parse::<Portfolio>(), Ok(portfolio));
+    }
+}
+
+/// Keeps the options that a worker removed by restrictions from the board.
+struct SharedRemovals<'r>(&'r mut Vec<(NodeId, usize)>);
+
+impl<C> working::Observer<C> for SharedRemovals<'_> {
+    fn observe(&mut self, event: working::Event<'_, C>) {
+        if let working::EventKind::OptionRemoved {
+            node,
+            option,
+            explanation: working::Explanation::Shared { .. },
+            ..
+        } = event.kind
+        {
+            self.0.push((node, option));
+        }
+    }
+}
+
+/// Returns what the workers published on `board`.
+fn published<C: Copy>(board: &Board<SharedRemoval<C>>) -> Vec<SharedRemoval<C>> {
+    let mut items = Vec::new();
+    board.read_news(&mut 0, usize::MAX, &mut items);
+    items
+}
+
+/// Runs exact worker `worker` of `config` to its end or `limits`, on
+/// `incumbent` and `board`.
+fn run_sharing_worker<C: ExactCost, K: working::Observer<C>>(
+    instance: &Instance<C>,
+    config: Config,
+    limits: Limits,
+    incumbent: &Incumbent<C, usize>,
+    board: &Board<SharedRemoval<C>>,
+    worker: WorkerId,
+    kernel: K,
+) -> Solved<C> {
+    let scaled = scaled_instance(instance, config).unwrap();
+    run_worker(
+        instance,
+        scaled.as_ref(),
+        config,
+        Stop::AtFixpoint,
+        &Inputs::default(),
+        incumbent,
+        &Control::new(limits),
+        worker,
+        &mut NoObserver,
+        kernel,
+        Some(board),
+    )
+}
+
+/// A worker that starts after a peer published closed regions removes their
+/// options below its root and still proves the optimum.
+#[test]
+fn a_worker_adopts_a_peers_closed_region() {
+    // Large enough that the second worker must branch, since it reads the
+    // board only below its root.
+    let shape = Uniform {
+        nodes: 9,
+        max_options: 4,
+        edge_percent: 50,
+        forbidden_percent: 5,
+        max_magnitude: 20,
+    };
+    let unseeded = |config| Config { seed: None, ..config };
+    let mut adoptions = 0;
+    for seed in 0..8 {
+        let instance = uniform(&shape, seed, |draw| draw).unwrap();
+        let incumbent = Incumbent::new();
+        let board = Board::new();
+        let config = unseeded(Config::DFS_BAB);
+        run_sharing_worker(
+            &instance,
+            config,
+            Limits::default(),
+            &incumbent,
+            &board,
+            WorkerId(1),
+            NoObserver,
+        );
+        let items = published(&board);
+
+        let mut removals = Vec::new();
+        let solved = run_sharing_worker(
+            &instance,
+            config,
+            Limits::default(),
+            &incumbent,
+            &board,
+            WorkerId(0),
+            SharedRemovals(&mut removals),
+        );
+        assert_eq!(proven_optimum(&instance, &solved.report.outcome), optimum(&instance));
+        for removal in &removals {
+            assert!(items.iter().any(|item| (item.node, item.option) == *removal));
+        }
+        adoptions += removals.len();
+    }
+    assert!(adoptions > 0, "no worker adopted a published region");
+}
+
+/// Returns the least cost of an assignment of `instance` that gives `node`
+/// option `option`, if one is finite.
+fn least_cost_with(instance: &Instance<i64>, node: NodeId, option: usize) -> Option<i64> {
+    finite_assignments(instance)
+        .into_iter()
+        .filter(|priced| priced.assignment[node.index()] == option)
+        .map(|priced| priced.cost)
+        .min()
+}
+
+proptest! {
+    #![proptest_config(property_config())]
+
+    #[test]
+    fn published_guards_never_exceed_the_optimum_with_that_option(
+        instance in instances(|draw| draw),
+        kind in 0..3_usize,
+        limit in 1..=16_u64,
+    ) {
+        let unseeded = |config| Config { seed: None, ..config };
+        let (config, limits) = match kind {
+            0 => (unseeded(Config::DFS_BAB), Limits::default()),
+            1 => (unseeded(Config::DFS_BAB_WDEG_VAC_ROOT), Limits::default()),
+            _ => (
+                unseeded(with_luby(Config::DFS_BAB_WDEG_EDAC)),
+                Limits { nodes: Some(limit), ..Limits::default() },
+            ),
+        };
+        let incumbent = Incumbent::new();
+        let board = Board::new();
+        run_sharing_worker(&instance, config, limits, &incumbent, &board, WorkerId(1), NoObserver);
+        for SharedRemoval { node, option, guard } in published(&board) {
+            if let Some(least) = least_cost_with(&instance, node, option) {
+                prop_assert!(guard <= least, "{node:?}/{option} guarded by {guard} above {least}");
+            }
+        }
     }
 }

@@ -57,6 +57,25 @@
 //! stops, leaves the root to branch as it would without it. Restarts and
 //! replay never run it again.
 //!
+//! **Sharing** (D12, brief question 16). In a portfolio, the search may take
+//! part in a [`Board`] of its solve ([`Dfs::share`]). A publishing search
+//! offers the region of each `Assign` branch on its right spine when the
+//! region closes: the spine is the root and each node below it whose path
+//! holds only `Remove` decisions whose `Assign` sibling closed. A region
+//! closes when it was explored or pruned with nothing abandoned below it;
+//! the search then knows no solution with that assignment costs less than
+//! the incumbent, since it pruned only with bounds no lower and offered every
+//! solution first, and the spine makes the claim hold for the whole problem.
+//! It publishes the node, the option and the incumbent's cost as the guard.
+//! Searches with dead-end elimination or improving substitutions publish
+//! nothing, since their removals keep only some optimal assignments, and
+//! neither do HBFS dives, whose `Assign` siblings may wait in the open list.
+//! Every sharing search checks for news before each propagation and adopts
+//! each item whose guard holds at its bound as a restriction of its state,
+//! never at the root's first propagation. An `Assign` branch on an adopted
+//! restriction is pruned. A restart propagates the root again under the
+//! restrictions adopted since.
+//!
 //! **Restarts.** With a Luby unit, DFS runs as a sequence of dives, the i-th
 //! limited to unit × luby(i) failed search nodes. When a dive reaches its
 //! limit, [`Dfs::restart`] abandons the stack and opens the root again. The
@@ -73,17 +92,18 @@ use campion_core::{
     Bound, Cost, Outcome as SolveOutcome, Report, Solution as CoreSolution, SolutionChecker, Statistics,
 };
 
+use super::board::Board;
 use super::bucket_elimination::{BucketLimits, Buckets};
 use super::events::{RootOutcome, SearchEvent, SearchEventKind, SearchObserver};
 use super::frontier::Opened;
 use super::incumbent::{Incumbent, Solution};
 use super::ordering::{Failure, NodeOrder};
-use super::{Checkpoint, Control, Decision, Outcome, SearchState, Settings, SlotOutcome};
+use super::{Checkpoint, Control, Decision, Outcome, Restriction, SearchState, Settings, SlotOutcome};
 use crate::certificate::Certificate;
 use crate::exact::{Branching, ExactCost, RootDac, Solved, Vac};
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{DacOrder, Stop};
-use crate::working::{GraphEdge, Observer, WorkerId};
+use crate::working::{GraphEdge, Observer, Scope, WorkerId};
 
 /// How the search branches and propagates.
 #[derive(Debug, Clone, Copy)]
@@ -137,7 +157,9 @@ pub(crate) const DFS_BUCKET_LIMITS: BucketLimits = BucketLimits {
 /// every kernel event goes to `kernel` and every search event to `observer`.
 /// With `luby_unit`, the search restarts on the Luby schedule of that many
 /// failed search nodes. With `discrepancy_limit`, every run cuts the branches
-/// whose paths have more discrepancies than that.
+/// whose paths have more discrepancies than that. With `board`, the search
+/// shares closed regions with the other workers of its solve, publishing
+/// unless it runs dead-end elimination or improving substitutions.
 #[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate service of the search; a struct would only regroup them"
@@ -153,8 +175,16 @@ pub(crate) fn run<'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Obser
     kernel: K,
     luby_unit: Option<NonZeroU64>,
     discrepancy_limit: Option<u64>,
+    board: Option<&Board<SharedRemoval<C>>>,
 ) -> Solved<C> {
     let mut search = Dfs::new(instance, setup, order, assumptions, control, view, observer, kernel);
+    if let Some(board) = board {
+        // Dead-end elimination and improving substitutions remove options
+        // that some assignments of least cost take, so their regions close
+        // without covering every such assignment.
+        let publishes = !setup.settings.classes.dead_end_elimination && !setup.subst;
+        search.share(board, publishes);
+    }
     let Some(root) = search.start() else {
         return Solved {
             report: search.finish(End::BeforeRoot),
@@ -194,6 +224,16 @@ fn luby(index: u64) -> u64 {
         }
         index -= (1 << (k - 1)) - 1;
     }
+}
+
+/// A region that a worker closed, as it publishes it on its solve's board: no
+/// solution with option `option` of `node` costs less than `guard`, a cost in
+/// the caller's scale, so that a reader on a scaled instance can convert it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SharedRemoval<C> {
+    pub(crate) node: NodeId,
+    pub(crate) option: usize,
+    pub(crate) guard: C,
 }
 
 /// The search's window on the shared incumbent: the only path for its offers
@@ -262,10 +302,22 @@ impl<'a, C: ExactCost> IncumbentView<'a, C> {
     /// as the cutoff of the scaled instance if the search runs on one. It
     /// never rises, because the incumbent's cost never does.
     pub(super) fn upper_bound(&self) -> C {
-        let upper_bound = self
-            .adopted
-            .as_ref()
-            .map_or(C::INFINITY, |solution| solution.cost.minus(self.instance.offset()));
+        self.cutoff(self.cost())
+    }
+
+    /// Returns the adopted cost in the caller's scale, or ∞ without one.
+    fn cost(&self) -> C {
+        self.adopted.as_ref().map_or(C::INFINITY, |solution| solution.cost)
+    }
+
+    /// Returns the bound that the search prunes with for `cost`, in the
+    /// caller's scale: `cost` in the normalised scale, as the cutoff of the
+    /// scaled instance if the search runs on one, or ∞ for ∞.
+    pub(super) fn cutoff(&self, cost: C) -> C {
+        if cost.is_infinite() {
+            return C::INFINITY;
+        }
+        let upper_bound = cost.minus(self.instance.offset());
         match self.scale {
             Some(scale) => C::scale_cutoff(upper_bound, scale),
             None => upper_bound,
@@ -386,6 +438,22 @@ pub(super) struct Dfs<'s, 'a, C, S, O, K> {
     slot_floor: C,
     /// The root's `slot_floor`, to which a restart returns.
     root_slot_floor: C,
+    /// How many regions the search abandoned, which tells a closed region
+    /// from one with an abandoned part.
+    abandonments: u64,
+    /// The search's part in its solve's board, if it shares.
+    sharing: Option<Sharing<'s, C>>,
+}
+
+/// A search's part in its solve's board (see the module documentation).
+struct Sharing<'s, C> {
+    board: &'s Board<SharedRemoval<C>>,
+    /// Whether the search publishes the regions it closes on its spine.
+    publishes: bool,
+    /// How many board items the search has read.
+    cursor: usize,
+    /// The items read and not yet adopted, kept to reuse the allocation.
+    news: Vec<SharedRemoval<C>>,
 }
 
 /// How exploration ended.
@@ -482,6 +550,22 @@ struct Frame<C> {
     /// Whether a branch of the node has been explored, so that exploring
     /// another is a backtrack.
     has_explored: bool,
+    /// Whether the node is on the spine of a publishing search: the root, or
+    /// a node whose path holds only `Remove` decisions whose `Assign` sibling
+    /// closed in this run.
+    is_spine: bool,
+    /// The `Assign` branch of a spine node that left last, whose region
+    /// closes when the node's next branch leaves.
+    closing: Option<Closing>,
+}
+
+/// An `Assign` branch whose region closes when the next branch of its node
+/// leaves, unless the search abandoned a region after `abandonments`.
+#[derive(Debug, Clone, Copy)]
+struct Closing {
+    node: NodeId,
+    option: usize,
+    abandonments: u64,
 }
 
 /// One branch of a search node, with the lower bound of its region in the
@@ -538,7 +622,22 @@ impl<'s, 'a, C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> D
             discrepancies: 0,
             slot_floor: C::ZERO,
             root_slot_floor: C::ZERO,
+            abandonments: 0,
+            sharing: None,
         }
+    }
+
+    /// Has the search share closed regions through `board`, adopting what
+    /// others publish, and publishing its own if `publishes`. A search that
+    /// propagated its root no longer can.
+    pub(super) fn share(&mut self, board: &'s Board<SharedRemoval<C>>, publishes: bool) {
+        debug_assert!(self.nodes == 0, "a search shares from its start");
+        self.sharing = Some(Sharing {
+            board,
+            publishes,
+            cursor: 0,
+            news: Vec::new(),
+        });
     }
 }
 
@@ -671,10 +770,16 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     pub(super) fn branch_root(&mut self, root: &Root) {
         match root.outcome {
             RootOutcome::Stable if self.setup.bucket_elimination && self.would_branch() => self.solve_root_by_buckets(),
-            RootOutcome::Stable => self.expand(),
+            RootOutcome::Stable => self.expand(self.publishes()),
             RootOutcome::Failed => self.emit_fail(),
         }
         self.report_lower_bound();
+    }
+
+    /// Returns whether the search publishes the regions it closes, which
+    /// makes the root a spine node.
+    fn publishes(&self) -> bool {
+        self.sharing.as_ref().is_some_and(|sharing| sharing.publishes)
     }
 
     /// Returns whether [`expand`](Self::expand) would branch: whether some
@@ -700,7 +805,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             })
             .expect("the root is stable");
         match buckets {
-            Buckets::TooWide | Buckets::Stopped => self.expand(),
+            Buckets::TooWide | Buckets::Stopped => self.expand(self.publishes()),
             Buckets::Infeasible => self.emit_fail(),
             // The root pruned with at most this bound, so an optimum at or
             // above it leaves the incumbent optimal.
@@ -734,7 +839,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             }
             let frame = self.stack.last_mut().expect("a frame remains");
             let branch = frame.branches.pop().expect("the top frame has a branch left");
-            if self.is_pruned(branch.bound) {
+            let is_child_spine = self.open_region(branch);
+            if self.is_pruned(branch.bound) || self.is_covered(branch.decision) {
                 self.emit_prune(branch);
             } else if branch.discrepancies > limit.discrepancies {
                 self.cut(branch);
@@ -743,6 +849,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                 let frame = self.stack.last_mut().expect("a frame remains");
                 let is_out_of_backtracks = frame.has_explored && backtracks == limit.backtracks;
                 if is_out_of_nodes || is_out_of_backtracks {
+                    frame.closing = None;
                     frame.branches.push(branch);
                     return DiveEnd::Suspended;
                 }
@@ -750,7 +857,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
                     backtracks += 1;
                 }
                 frame.has_explored = true;
-                self.explore(branch);
+                self.explore(branch, is_child_spine);
             }
             self.report_lower_bound();
         }
@@ -799,7 +906,9 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
 
     /// Abandons every node on the stack of a suspended dive and opens the
     /// root again, whose checkpoint is `root`. The regions abandoned before
-    /// lie in the new run's tree, so they no longer weaken its result.
+    /// lie in the new run's tree, so they no longer weaken its result. If the
+    /// search adopted restrictions that the root lacks, the root propagates
+    /// again under them first.
     pub(super) fn restart(&mut self, root: &Checkpoint) {
         emit(self.observer, self.setup.worker, SearchEventKind::Restart);
         self.stack.clear();
@@ -809,7 +918,16 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         self.state
             .undo_to(root)
             .expect("search never undoes past the root, so its checkpoint stays valid");
-        self.expand();
+        self.take_in_shared();
+        if !self.state.has_pending_restrictions() {
+            self.expand(self.publishes());
+        } else {
+            match self.propagate(Stop::AtFixpoint) {
+                Outcome::Stable => self.expand(self.publishes()),
+                Outcome::Failed { .. } => self.emit_fail(),
+                Outcome::Partial => unreachable!("propagation to the fixpoint is never partial"),
+            }
+        }
         self.report_lower_bound();
     }
 
@@ -843,7 +961,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .undo_to(root)
             .expect("search never undoes past the root, so its checkpoint stays valid");
         self.count_node();
-        self.view.refresh();
+        self.take_in_shared();
         let outcome = self
             .state
             .replay(path, self.view.upper_bound(), self.setup.stop)
@@ -852,10 +970,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             Outcome::Stable => {
                 self.floor = higher(bound, self.state.graph().constant());
                 self.discrepancies = 0;
-                self.expand();
+                self.expand(false);
             }
             Outcome::Failed { blamed } => self.record_failure(decision, blamed),
-            Outcome::Partial => self.abandoned = lower(self.abandoned, bound),
+            Outcome::Partial => self.abandon(bound),
         }
     }
 
@@ -941,7 +1059,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         false
     }
 
-    /// Reports `branch` of the top frame as pruned by the incumbent's bound.
+    /// Reports `branch` of the top frame as pruned by the incumbent's bound or
+    /// covered by an adopted restriction.
     fn emit_prune(&mut self, branch: Branch<C>) {
         let frame = self.stack.last().expect("a frame remains");
         let path = &self.state.path()[..frame.depth];
@@ -963,7 +1082,7 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     /// Leaves `branch` of the top frame unexplored, since its path has more
     /// discrepancies than the dive allows, and abandons its region.
     fn cut(&mut self, branch: Branch<C>) {
-        self.abandoned = lower(self.abandoned, branch.bound);
+        self.abandon(branch.bound);
         let frame = self.stack.last().expect("a frame remains");
         let path = &self.state.path()[..frame.depth];
         emit(
@@ -977,9 +1096,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
         );
     }
 
-    /// Explores `branch` of the top frame. A failed branch is reported to the
-    /// ordering; an abandoned one is not.
-    fn explore(&mut self, branch: Branch<C>) {
+    /// Explores `branch` of the top frame, whose search node is on the spine
+    /// if `is_spine`. A failed branch is reported to the ordering; an
+    /// abandoned one is not.
+    fn explore(&mut self, branch: Branch<C>, is_spine: bool) {
         self.discrepancies = branch.discrepancies;
         let frame = self.stack.last().expect("a frame remains");
         self.state
@@ -1004,10 +1124,17 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .apply(decision)
             .expect("a stable state takes a decision on a live node");
         match self.propagate(self.setup.stop) {
-            Outcome::Stable => self.expand(),
+            Outcome::Stable => self.expand(is_spine),
             Outcome::Failed { blamed } => self.record_failure(decision, blamed),
-            Outcome::Partial => self.abandoned = lower(self.abandoned, branch.bound),
+            Outcome::Partial => self.abandon(branch.bound),
         }
+    }
+
+    /// Abandons a region with lower bound `bound`, which then joins the
+    /// lower bound, and counts it.
+    fn abandon(&mut self, bound: C) {
+        self.abandonments += 1;
+        self.abandoned = lower(self.abandoned, bound);
     }
 
     /// Reports the failure of the search node that `decision` led to, blamed
@@ -1023,12 +1150,13 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     }
 
     /// Counts a search node and propagates it under `stop`, pruning with the
-    /// incumbent's bound adopted just before, then enforces VAC if the node
+    /// incumbent's bound adopted just before, together with the board's
+    /// news ([`take_in_shared`](Self::take_in_shared)), then enforces VAC if the node
     /// ends stable within the setup's VAC depth, and evaluates the clique
     /// slot if it is still stable.
     fn propagate(&mut self, stop: Stop) -> Outcome {
         self.count_node();
-        self.view.refresh();
+        self.take_in_shared();
         let upper_bound = self.view.upper_bound();
         let mut outcome = self
             .state
@@ -1069,9 +1197,10 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             .is_some_and(|vac| u32::try_from(self.state.path().len()).is_ok_and(|depth| depth <= vac.depth))
     }
 
-    /// Branches on the node that the ordering picks in the stable state, or
-    /// completes and offers its solution if every node is decided.
-    fn expand(&mut self) {
+    /// Branches on the node that the ordering picks in the stable state, as a
+    /// spine node if `is_spine`, or completes and offers its solution if
+    /// every node is decided.
+    fn expand(&mut self, is_spine: bool) {
         let graph = self.state.graph();
         let candidates = (0..graph.node_count())
             .map(NodeId::new)
@@ -1091,6 +1220,8 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
             ancestors_bound,
             constant,
             has_explored: false,
+            is_spine,
+            closing: None,
         });
         let path = self.state.path();
         let upper_bound = self.view.upper_bound();
@@ -1249,6 +1380,87 @@ impl<C: ExactCost, S: NodeOrder, O: SearchObserver<C>, K: Observer<C>> Dfs<'_, '
     pub(super) fn is_pruned(&mut self, bound: C) -> bool {
         self.view.refresh();
         bound >= C::pruning_top(self.view.upper_bound(), self.setup.settings.epsilon)
+    }
+
+    /// Settles the region of the top frame's last branch as `branch` leaves
+    /// the frame, and opens `branch`'s region. On a spine node, the last
+    /// branch's region is published if it closed, and the region of
+    /// `branch`, if it assigns, starts closing. Returns whether `branch`
+    /// leads to a spine node: whether its node is on the spine, it removes
+    /// and its `Assign` sibling closed.
+    fn open_region(&mut self, branch: Branch<C>) -> bool {
+        let frame = self.stack.last_mut().expect("a frame remains");
+        if !frame.is_spine {
+            return false;
+        }
+        let closing = frame.closing.take();
+        frame.closing = match branch.decision {
+            Decision::Assign { node, option } => Some(Closing {
+                node,
+                option,
+                abandonments: self.abandonments,
+            }),
+            Decision::Remove { .. } => None,
+        };
+        let has_closed_sibling = closing.is_some_and(|closing| self.publish_closure(closing));
+        has_closed_sibling && matches!(branch.decision, Decision::Remove { .. })
+    }
+
+    /// Publishes the region of `closing` unless the search abandoned a region
+    /// since it opened, and returns whether it closed. Its guard is the
+    /// incumbent's cost now: every prune inside used a bound at least as
+    /// high, and every solution inside was offered first. A region that an
+    /// adopted restriction covers is closed already, and not published again.
+    fn publish_closure(&mut self, closing: Closing) -> bool {
+        if closing.abandonments != self.abandonments {
+            return false;
+        }
+        if self.state.is_restricted(closing.node, closing.option) {
+            return true;
+        }
+        self.view.refresh();
+        let sharing = self.sharing.as_ref().expect("only a publishing search has spine nodes");
+        let removal = SharedRemoval {
+            node: closing.node,
+            option: closing.option,
+            guard: self.view.cost(),
+        };
+        sharing.board.publish(self.setup.worker.0, removal);
+        true
+    }
+
+    /// Refreshes the incumbent, then adopts each board item that other
+    /// workers published since the last call and whose guard holds at the
+    /// refreshed bound. The refresh comes after the read, so the bound is at
+    /// most every guard just read, and an item is dropped only if a scaled
+    /// cutoff rounds it below. Without a board, it only refreshes.
+    fn take_in_shared(&mut self) {
+        let Some(sharing) = &mut self.sharing else {
+            self.view.refresh();
+            return;
+        };
+        sharing
+            .board
+            .read_news(&mut sharing.cursor, self.setup.worker.0, &mut sharing.news);
+        self.view.refresh();
+        let upper_bound = self.view.upper_bound();
+        let is_assumed = !self.state.assumptions().is_empty();
+        for SharedRemoval { node, option, guard } in sharing.news.drain(..) {
+            let cutoff = self.view.cutoff(guard);
+            if cutoff >= upper_bound {
+                let guard = Scope { cutoff, is_assumed };
+                self.state.adopt(Restriction { node, option, guard });
+            }
+        }
+    }
+
+    /// Returns whether an adopted restriction removes the option that
+    /// `decision` assigns, so that its region is closed already.
+    fn is_covered(&self, decision: Decision) -> bool {
+        match decision {
+            Decision::Assign { node, option } => self.state.is_restricted(node, option),
+            Decision::Remove { .. } => false,
+        }
     }
 
     /// Counts a search node, for this search and in the shared total.
