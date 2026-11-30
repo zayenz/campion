@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 138
-- Ready: 12
+- Ready: 11
 - Blocked: 15
-- Done: 111
+- Done: 112
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -96,7 +96,7 @@
 | [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | done | pbqp-053 |
 | [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | done | pbqp-053 |
 | [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | ready | pbqp-053, pbqp-070 |
-| [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | ready | pbqp-053, pbqp-123 |
+| [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | done | pbqp-053, pbqp-123 |
 | [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b bounds against toulbar2 | search | blocked | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-087, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-132, pbqp-133, pbqp-134, pbqp-137 |
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
 | [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090 |

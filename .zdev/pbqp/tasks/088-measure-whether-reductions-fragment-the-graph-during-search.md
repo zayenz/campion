@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-088"
 key = "components-question"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,10 +26,18 @@ The user decided on 2026-11-23 to build decomposition during search (DDS); this 
 
 ## Done when
 
-- [ ] The record gives, per instance class and for both orderings, the share of search nodes whose live graph has two or more components with an undecided node, the depth at which splits first appear, and the components' sizes.
-- [ ] The record gives the time of a from-scratch component check per node against the node's propagation time, and whether the kernel's change events make an incremental check practical.
-- [ ] decomposition-during-search.md records the recommended check policy (the paper's every-node baseline, a measured rate-limited policy, or incremental) and ordering for the DDS task, with the evidence and whether §1's hypothesis held.
+- [x] The record gives, per instance class and for both orderings, the share of search nodes whose live graph has two or more components with an undecided node, the depth at which splits first appear, and the components' sizes.
+- [x] The record gives the time of a from-scratch component check per node against the node's propagation time, and whether the kernel's change events make an incremental check practical.
+- [x] decomposition-during-search.md records the recommended check policy (the paper's every-node baseline, a measured rate-limited policy, or incremental) and ordering for the DDS task, with the evidence and whether §1's hypothesis held.
 
 ## Validation
 
 - Run `git diff --check` and `zdev check pbqp --format json`; run `just check` too if instrumentation or ordering code stays in the tree.
+
+## Result
+
+Measured component splits during search on the compiler, pairwise and layout tracks under the default and the DDS paper's hybrid ordering (with and without last conflict) and a weak variant; decomposition-during-search.md §6 records the results. Open compiler instances split at 63% of search nodes under the default (from depth 2, ~14 components), pairwise at under 1%; a from-scratch check costs ~10% of propagation on compiler at equal work. §1's hypothesis held on compiler (80% split below a hub). Recommendation for pbqp-132: check every stable node from scratch, keep the default ordering, and try both hybrids in a second DDS measurement. Instrumentation stays on branch pbqp-088-measure (333ecdd, cedd6cd, 700653f).
+
+Validation:
+
+- Verifier-3 PASS after verifier-1 (three wording fixes) and verifier-2 (one claim fix); verifiers recomputed the summaries from per-node records. git diff --check, zdev check pbqp. Measured under load (1-min 34-141). Evidence archived under campion-evidence/campion-pbqp-108/pbqp-088.
