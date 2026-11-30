@@ -1,7 +1,8 @@
 //! The serial schedule-generation scheme for the classical resource-constrained
 //! project scheduling problem (RCPSP), PS|prec|Cmax, with priority rules.
-//! [`parallel_sgs`](crate::parallel_sgs) and [`multipass`](crate::multipass)
-//! share its rules, schedule and errors.
+//! [`parallel_sgs`](crate::parallel_sgs), [`multipass`](crate::multipass) and
+//! [`forward_backward`](crate::forward_backward) share its rules, schedule and
+//! errors.
 //!
 //! The scheme takes the activities one at a time, in the order of an activity
 //! list in which every activity comes after its predecessors, and starts each
@@ -307,6 +308,8 @@ pub enum SgsError {
     RepeatedActivity(ActivityId),
     /// The list puts the precedence's `to` activity before its `from` activity.
     ListBreaksPrecedence { precedence: PrecedenceId },
+    /// The schedule to improve does not have one start per activity.
+    ScheduleLength { expected: usize, found: usize },
     /// The precedences form a cycle, so the parallel scheme can start none of
     /// its activities. A cycle of classical lags runs through activities of
     /// duration zero only.
@@ -343,6 +346,9 @@ impl Display for SgsError {
                 "the activity list puts the second activity of precedence {} before the first",
                 precedence.index()
             ),
+            Self::ScheduleLength { expected, found } => {
+                write!(formatter, "the schedule needs {expected} starts but has {found}")
+            }
             Self::PrecedenceCycle => write!(
                 formatter,
                 "the precedences form a cycle, so no activity on it can start"

@@ -39,18 +39,20 @@
 //! and the native format otherwise. It records the makespan of the serial
 //! scheme's schedule under its priority rule as its cost, and the starts, in
 //! activity order, as its certificate. The scheme is a heuristic, so it
-//! reports the schedule as feasible, without a bound. Its id is the same for
-//! every rule, and the record's solver configuration holds `rule`, such as
-//! `lft`. The scheme ignores the deadline: a deadline below the critical path
-//! duration makes the project infeasible, and a schedule that misses a later
-//! deadline leaves the outcome unknown. A project that is not classical RCPSP,
-//! a cycle of precedences and times beyond the range of the critical path
-//! method are errors.
+//! reports the schedule as feasible, with max(LB0, LB1) of [`lower_bounds`] as
+//! its bound. Its id is the same for every rule, and the record's solver
+//! configuration holds `rule`, such as `lft`. The scheme ignores the deadline:
+//! a deadline below the critical path duration makes the project infeasible,
+//! and a schedule that misses a later deadline leaves the outcome unknown, with
+//! the same bound. A project that is not classical RCPSP, a cycle of
+//! precedences and times beyond the range of the critical path method are
+//! errors.
 //!
-//! [`ParallelSgs`] does the same with the parallel scheme, and [`Multipass`]
-//! with the best schedule of [`multipass::solve`]. Multipass has no
-//! configuration, and the run record has no place for the scheme and rule of
-//! its best pass, which the library returns.
+//! [`ParallelSgs`] does the same with the parallel scheme, [`Multipass`]
+//! with the best schedule of [`multipass::solve`], and [`ForwardBackward`]
+//! with that schedule improved by [`forward_backward::solve`]. Multipass and
+//! forward-backward have no configuration, and the run record has no place for
+//! the scheme and rule of multipass's best pass, which the library returns.
 //!
 //! [`BruteForce`] reads the same formats as [`SerialSgs`], and records the
 //! least makespan of [`brute_force::solve`] as its cost and the starts, in
@@ -77,7 +79,7 @@ use crate::cpm::{self, CpmError};
 use crate::formats::{project, psplib, rcpsp_max};
 use crate::serial_sgs::{self, Rule, SgsError, SgsSchedule};
 use crate::stn::{self, Consistency, MinimalNetwork, Options, StnError};
-use crate::{multipass, parallel_sgs};
+use crate::{forward_backward, lower_bounds, multipass, parallel_sgs};
 
 /// Every solver id that the adapters of this module report. Each one needs an
 /// entry in `algorithms.toml`, which `crates/campion/tests/registry.rs` checks.
@@ -87,6 +89,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "project.serial_sgs",
     "project.parallel_sgs",
     "project.multipass",
+    "project.forward_backward",
     "project.brute_force",
 ];
 
@@ -352,6 +355,42 @@ impl Adapter for Multipass {
     }
 }
 
+/// Runs [`forward_backward::solve`] on native project and PSPLIB `.sm` files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ForwardBackward;
+
+impl Adapter for ForwardBackward {
+    type Instance = Project;
+    type Cost = i64;
+    type Assignment = Vec<i64>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            id: "project.forward_backward".to_owned(),
+            configuration: BTreeMap::new(),
+            seed: None,
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
+        read_rcpsp(format, bytes)
+    }
+
+    fn digits(&self, _project: &Project) -> u32 {
+        0
+    }
+
+    fn solve(&self, project: &Project, _limits: Limits) -> Result<Report<i64, Vec<i64>>, FamilyError> {
+        let start = Instant::now();
+        heuristic_report(project, forward_backward::solve(project), start)
+    }
+}
+
 /// Runs [`brute_force::solve`] on native project and PSPLIB `.sm` files.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BruteForce;
@@ -396,23 +435,27 @@ fn read_rcpsp(format: &str, bytes: &[u8]) -> Result<Project, FamilyError> {
     }
 }
 
-/// Turns the result of a schedule-generation heuristic, which ignores the
-/// deadline, into a report: feasible without a bound if the schedule meets the
-/// deadline, unknown if it misses it, and infeasible if the deadline is below
-/// the critical path duration. Other errors fail the solve.
+/// Turns the result of an RCPSP heuristic, which ignores the deadline, into a
+/// report: feasible if the schedule meets the deadline and unknown if it misses
+/// it, both with max(LB0, LB1) as the bound, and infeasible if the deadline is
+/// below the critical path duration. Other errors fail the solve.
 fn heuristic_report(
     project: &Project,
     result: Result<SgsSchedule, SgsError>,
     start: Instant,
 ) -> Result<Report<i64, Vec<i64>>, FamilyError> {
     let outcome = match result {
-        Ok(schedule) if project.deadline().is_some_and(|deadline| schedule.makespan > deadline) => {
-            Outcome::Unknown { bound: None }
+        Ok(schedule) => {
+            let bound = Some(lower_bounds::lower_bound(project)?.into());
+            if project.deadline().is_some_and(|deadline| schedule.makespan > deadline) {
+                Outcome::Unknown { bound }
+            } else {
+                Outcome::Feasible {
+                    solution: Solution::new(schedule.starts, schedule.makespan).expect("a makespan is finite"),
+                    bound,
+                }
+            }
         }
-        Ok(schedule) => Outcome::Feasible {
-            solution: Solution::new(schedule.starts, schedule.makespan).expect("a makespan is finite"),
-            bound: None,
-        },
         Err(SgsError::Cpm(CpmError::DeadlineBelowDuration { .. })) => Outcome::Infeasible,
         Err(error) => return Err(error.into()),
     };

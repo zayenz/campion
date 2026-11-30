@@ -4,8 +4,8 @@
 
 - Total: 48
 - Ready: 5
-- Blocked: 22
-- Done: 21
+- Blocked: 21
+- Done: 22
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -19,8 +19,8 @@
 | [scheduling-008](tasks/008-add-the-parallel-scheme-and-multipass.md) | Add the parallel scheme and multipass | done | scheduling-007 |
 | [scheduling-009](tasks/009-let-a-manifest-entry-name-one-member-of-a-pinned-archive.md) | Let a manifest entry name one member of a pinned archive | done | — |
 | [scheduling-010](tasks/010-read-psplib-sm-files-and-benchmark-multipass-on-j30.md) | Read PSPLIB .sm files and benchmark multipass on j30 | done | scheduling-008, scheduling-009 |
-| [scheduling-011](tasks/011-add-forward-backward-improvement-and-the-lb0-and-lb1-bounds.md) | Add forward-backward improvement and the LB0 and LB1 bounds | ready | scheduling-010 |
-| [scheduling-012](tasks/012-promote-project-scheduling-to-preview.md) | Promote the RCPSP heuristics to preview | blocked | scheduling-003, scheduling-005, scheduling-006, scheduling-007, scheduling-008, scheduling-010, scheduling-011, scheduling-046 |
+| [scheduling-011](tasks/011-add-forward-backward-improvement-and-the-lb0-and-lb1-bounds.md) | Add forward-backward improvement and the LB0 and LB1 bounds | done | scheduling-010 |
+| [scheduling-012](tasks/012-promote-project-scheduling-to-preview.md) | Promote the RCPSP heuristics to preview | ready | scheduling-003, scheduling-005, scheduling-006, scheduling-007, scheduling-008, scheduling-010, scheduling-011, scheduling-046 |
 | [scheduling-013](tasks/013-reach-project-scheduling-from-python.md) | Reach project scheduling from Python | blocked | scheduling-012 |
 | [scheduling-014](tasks/014-reach-project-scheduling-from-c.md) | Reach project scheduling from C++ | blocked | scheduling-012 |
 | [scheduling-015](tasks/015-add-campion-machine-scheduling-with-its-model-checker-and-ge.md) | Add campion-machine-scheduling with its model, checker and generator | done | — |

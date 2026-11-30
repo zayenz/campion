@@ -52,7 +52,7 @@ use campion_path_search::runner::{
 use campion_pbqp::exact;
 use campion_pbqp::heuristic::beam;
 use campion_pbqp::runner::{Beam, BruteForce, Exact, Fusion, Heuristic, Lns, LocalSearch, ParallelExact, Portfolio};
-use campion_project_scheduling::runner::{Cpm, Multipass, ParallelSgs, SerialSgs, Stn};
+use campion_project_scheduling::runner::{Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn};
 use campion_project_scheduling::serial_sgs::Rule;
 use campion_runner::{Adapter, RunError, run};
 use campion_stable_matching::runner::{GaleShapley, Irving, Optimal};
@@ -245,6 +245,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "project.serial_sgs" => run_entries(serial_sgs_adapter, &manifest, &cache, out),
         "project.parallel_sgs" => run_entries(parallel_sgs_adapter, &manifest, &cache, out),
         "project.multipass" => run_fixed(Multipass, &manifest, &cache, out),
+        "project.forward_backward" => run_fixed(ForwardBackward, &manifest, &cache, out),
         "machine.smith" => run_fixed(Smith, &manifest, &cache, out),
         "machine.edd" => run_fixed(Edd, &manifest, &cache, out),
         "machine.moore_hodgson" => run_fixed(MooreHodgson, &manifest, &cache, out),

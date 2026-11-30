@@ -21,8 +21,9 @@
 # Every successor of a job becomes a finish-start precedence (i, j, p_i), so the
 # projects are classical RCPSP. The recorded cost is the makespan, and the
 # certificate the starts, one per job. Multipass takes no options. It is a
-# heuristic, so it reports its schedule as feasible without a bound: a makespan
-# above the optimum is a gap, and one below it a contradiction. The recorded run
+# heuristic, so it reports its schedule as feasible, with max(LB0, LB1) as its
+# lower bound: a makespan above the optimum is a gap, and one below it, or a
+# bound above it, a contradiction. The recorded run
 # belongs to the task that promotes project scheduling.
 
 solver = "project.multipass"

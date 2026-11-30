@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
 use campion_project_scheduling::cpm::CpmError;
-use campion_project_scheduling::runner::{BruteForce, Cpm, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate};
+use campion_project_scheduling::runner::{
+    BruteForce, Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate,
+};
 use campion_project_scheduling::serial_sgs::{Rule, SgsError};
 use campion_runner::{CostValue, RecordedSolution, RunError, run};
 
@@ -110,7 +112,6 @@ fn serial_sgs_records_a_feasible_schedule_under_its_rule() {
     assert_eq!(record.solver.id, "project.serial_sgs");
     assert_eq!(record.solver.configuration["rule"], "grpw");
     assert_eq!(record.status, Status::Feasible);
-    assert_eq!(record.bound, None);
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(8));
     assert_eq!(solution.certificate.len(), 4);
@@ -210,4 +211,43 @@ fn multipass_reports_a_deadline_below_the_duration_as_infeasible() {
     let record = run(&Multipass, &fixture("late-deadline.project"), Limits::default()).unwrap();
 
     assert_eq!(record.status, Status::Infeasible);
+}
+
+#[test]
+fn forward_backward_records_its_improved_schedule() {
+    let record = run(&ForwardBackward, &fixture("rcpsp.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "project.forward_backward");
+    assert!(record.solver.configuration.is_empty());
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(8));
+}
+
+#[test]
+fn forward_backward_reads_psplib_files() {
+    let record = run(&ForwardBackward, &fixture("small.sm"), Limits::default()).unwrap();
+
+    assert_eq!(record.instance.format, "sm");
+    assert_eq!(record.solution.unwrap().cost, CostValue::Integer(9));
+}
+
+#[test]
+fn forward_backward_reports_a_deadline_below_the_duration_as_infeasible() {
+    let record = run(&ForwardBackward, &fixture("late-deadline.project"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+}
+
+#[test]
+fn every_heuristic_reports_the_larger_of_lb0_and_lb1() {
+    // The critical path lasts 4 and the resource's energy needs 6.
+    let path = fixture("rcpsp.project");
+    let bounds = [
+        run(&SerialSgs::default(), &path, Limits::default()).unwrap().bound,
+        run(&ParallelSgs::default(), &path, Limits::default()).unwrap().bound,
+        run(&Multipass, &path, Limits::default()).unwrap().bound,
+        run(&ForwardBackward, &path, Limits::default()).unwrap().bound,
+    ];
+
+    assert_eq!(bounds, [Some(CostValue::Integer(6)); 4]);
 }

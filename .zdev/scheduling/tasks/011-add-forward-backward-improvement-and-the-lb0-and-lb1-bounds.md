@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-011"
 key = "forward-backward"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,12 +21,20 @@ Read the brief's source Valls, Ballestín and Quintanilla, EJOR 165 (2005). LB0 
 
 ## Done when
 
-- [ ] Every forward-backward schedule passes the checker and is no longer than the schedule it started from.
-- [ ] On small generated projects, LB0 and LB1 never exceed the oracle's optimum, and forward-backward never beats it.
-- [ ] LB0 and LB1 match hand-computed values on a fixture, and serial, parallel, multipass and forward-backward results all carry max(LB0, LB1).
-- [ ] `campion project rcpsp --algorithm forward-backward` works. `benchmarks/project-forward-backward-j60.toml` and `benchmarks/project-forward-backward-j120.toml` run through `campion-bench` with no contradiction. `docs/algorithms/project-forward-backward.md` exists.
+- [x] Every forward-backward schedule passes the checker and is no longer than the schedule it started from.
+- [x] On small generated projects, LB0 and LB1 never exceed the oracle's optimum, and forward-backward never beats it.
+- [x] LB0 and LB1 match hand-computed values on a fixture, and serial, parallel, multipass and forward-backward results all carry max(LB0, LB1).
+- [x] `campion project rcpsp --algorithm forward-backward` works. `benchmarks/project-forward-backward-j60.toml` and `benchmarks/project-forward-backward-j120.toml` run through `campion-bench` with no contradiction. `docs/algorithms/project-forward-backward.md` exists.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/project-forward-backward-j60.toml`, `benchmarks/project-forward-backward-j120.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-project`.
+
+## Result
+
+Added forward-backward improvement on top of the multipass schedule (project.forward_backward), the LB0 (CPM) and LB1 (energy over capacity) lower bounds attached to the serial, parallel, multipass and forward-backward results, the CLI --algorithm forward-backward, an experimental algorithms.toml entry, docs, and j60 and j120 manifests with PSPLIB best heuristic makespans as best_bound and known.optimum where the published lower bound meets it.
+
+Validation:
+
+- cargo fmt --check and workspace clippy passed; cargo test --workspace passed through campion-pbqp (including bench manifests, cli rcpsp_runs_forward_backward and the facade registry); cargo test -p campion-project-scheduling and cargo doc -D warnings passed; just bench on the j60 (480) and j120 (600) manifests exited 0 with all records feasible and no contradictions.

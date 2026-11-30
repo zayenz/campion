@@ -135,7 +135,10 @@ fn rcpsp_prints_the_serial_schemes_schedule_under_lft_by_default() {
     let output = project("rcpsp", &fixture("rcpsp.project"), &["--algorithm", "serial-sgs"]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Feasible\ncost: 8\nassignment: 2 0 5 7\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 8\nassignment: 2 0 5 7\nlower bound: 6\n"
+    );
 }
 
 #[test]
@@ -156,7 +159,7 @@ fn rcpsp_reads_psplib_files() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "status: Feasible\ncost: 9\nassignment: 0 2 0 6 2 9\n"
+        "status: Feasible\ncost: 9\nassignment: 0 2 0 6 2 9\nlower bound: 7\n"
     );
 }
 
@@ -174,7 +177,10 @@ fn rcpsp_runs_the_parallel_scheme() {
     let output = project("rcpsp", &fixture("rcpsp.project"), &["--algorithm", "parallel-sgs"]);
 
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(text(&output.stdout), "status: Feasible\ncost: 8\nassignment: 2 0 5 7\n");
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 8\nassignment: 2 0 5 7\nlower bound: 6\n"
+    );
 }
 
 #[test]
@@ -190,4 +196,20 @@ fn rcpsp_runs_multipass() {
     assert_eq!(record["solver"]["id"], "project.multipass");
     assert_eq!(record["status"], "feasible");
     assert_eq!(record["solution"]["cost"], 8);
+}
+
+#[test]
+fn rcpsp_runs_forward_backward() {
+    let output = project(
+        "rcpsp",
+        &fixture("rcpsp.project"),
+        &["--algorithm", "forward-backward", "--json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "project.forward_backward");
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"]["cost"], 8);
+    assert_eq!(record["bound"], 6);
 }

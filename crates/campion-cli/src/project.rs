@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_project_scheduling::runner::{Cpm, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate};
+use campion_project_scheduling::runner::{
+    Cpm, ForwardBackward, Multipass, ParallelSgs, SerialSgs, Stn, StnCertificate,
+};
 use campion_project_scheduling::serial_sgs::Rule;
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -23,7 +25,8 @@ pub(crate) enum Command {
     #[command(after_help = EXIT_CODES)]
     Stn(StnArgs),
     /// Schedule a classical resource-constrained project with the chosen heuristic, which
-    /// reports a feasible schedule. A lag below its first activity's duration, as every
+    /// reports a feasible schedule and the larger of the critical path and resource energy
+    /// lower bounds. A lag below its first activity's duration, as every
     /// maximum lag is, is an error. The deadline is ignored while scheduling: one below the
     /// critical path duration makes the project infeasible, and a schedule that misses it
     /// leaves the status unknown
@@ -46,6 +49,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
             RcpspAlgorithm::SerialSgs => solve(&SerialSgs { rule: args.rule.into() }, &args.instance, args.json),
             RcpspAlgorithm::ParallelSgs => solve(&ParallelSgs { rule: args.rule.into() }, &args.instance, args.json),
             RcpspAlgorithm::Multipass => solve(&Multipass, &args.instance, args.json),
+            RcpspAlgorithm::ForwardBackward => solve(&ForwardBackward, &args.instance, args.json),
         },
     }
 }
@@ -86,12 +90,14 @@ pub(crate) struct RcpspArgs {
     /// the order of the priority rule and starts each as early as its precedences and the
     /// resources allow. The parallel scheme moves forward in time and starts, in priority
     /// order, every activity that can start at each time. Multipass runs both schemes under
-    /// every rule and keeps the shortest schedule
+    /// every rule and keeps the shortest schedule. Forward-backward improves the multipass
+    /// schedule by justifying it to the right and back to the left while that shortens it
     #[arg(long, value_enum, default_value_t = RcpspAlgorithm::SerialSgs)]
     algorithm: RcpspAlgorithm,
 
     /// The priority rule: latest finish time, latest start time, most total successors or
-    /// greatest rank positional weight. Multipass tries every rule and ignores this one
+    /// greatest rank positional weight. Multipass and forward-backward try every rule and
+    /// ignore this one
     #[arg(long, value_enum, default_value_t = RuleArg::Lft)]
     rule: RuleArg,
 
@@ -105,6 +111,7 @@ enum RcpspAlgorithm {
     SerialSgs,
     ParallelSgs,
     Multipass,
+    ForwardBackward,
 }
 
 /// The command line's names of the priority rules.

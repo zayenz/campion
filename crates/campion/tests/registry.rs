@@ -169,6 +169,7 @@ checked_modules!(
     campion_machine_scheduling::weighted_intervals,
     campion_project_scheduling::brute_force,
     campion_project_scheduling::cpm,
+    campion_project_scheduling::forward_backward,
     campion_project_scheduling::multipass,
     campion_project_scheduling::parallel_sgs,
     campion_project_scheduling::serial_sgs,

@@ -45,7 +45,9 @@ impl Rule {
 pub(crate) fn ordered_activities(project: &Project, rule: Rule, analysis: &Analysis) -> Vec<ActivityId> {
     let successors = successor_lists(project);
     let keys = priority_keys(project, rule, analysis, &successors);
-    eligible_order(&successors, &keys)
+    let order = eligible_order(&successors, &keys);
+    debug_assert_eq!(order.len(), successors.len(), "the precedences form no cycle");
+    order
 }
 
 /// Returns every activity from the highest priority under `rule` to the
@@ -61,7 +63,7 @@ pub(crate) fn priority_order(project: &Project, rule: Rule, analysis: &Analysis)
 
 /// Returns each activity's immediate successors, each once, in increasing id
 /// order.
-fn successor_lists(project: &Project) -> Vec<Vec<usize>> {
+pub(crate) fn successor_lists(project: &Project) -> Vec<Vec<usize>> {
     let mut successors = vec![Vec::new(); project.activity_count()];
     for precedence in project.precedences() {
         successors[precedence.from.index()].push(precedence.to.index());
@@ -124,8 +126,9 @@ fn total_successor_counts(successors: &[Vec<usize>]) -> Vec<usize> {
 }
 
 /// Repeatedly takes the eligible activity of smallest key, ties to the lowest
-/// id, and returns them in that order. The successors must form no cycle.
-fn eligible_order(successors: &[Vec<usize>], keys: &[i64]) -> Vec<ActivityId> {
+/// id, and returns them in that order. The activities on a cycle of successors
+/// never become eligible, so the order leaves them and their successors out.
+pub(crate) fn eligible_order(successors: &[Vec<usize>], keys: &[i64]) -> Vec<ActivityId> {
     let mut unscheduled_predecessors = vec![0_usize; successors.len()];
     for &next in successors.iter().flatten() {
         unscheduled_predecessors[next] += 1;
@@ -144,6 +147,5 @@ fn eligible_order(successors: &[Vec<usize>], keys: &[i64]) -> Vec<ActivityId> {
             }
         }
     }
-    debug_assert_eq!(order.len(), successors.len(), "the precedences form no cycle");
     order
 }

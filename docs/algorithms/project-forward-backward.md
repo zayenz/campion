@@ -1,0 +1,142 @@
+# Forward-backward improvement
+
+Maturity: experimental, on its way to preview. The module is
+`campion_project_scheduling::forward_backward`, and its id in run records and `algorithms.toml`
+is `project.forward_backward`. A later task records its benchmark results, on PSPLIB's j60 and
+j120 sets, and promotes it with the other RCPSP heuristics. The facade reaches it as
+`campion::project_scheduling::forward_backward` with the default `project-scheduling` feature.
+Its α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
+makespan. It has no Python or C++ interface yet.
+
+## What it does
+
+Forward-backward improvement is a heuristic for the classical resource-constrained project
+scheduling problem (RCPSP). It shortens a schedule by double justification, repeated while
+that helps:
+
+- `forward_backward::improve` takes the starts of a schedule and returns an `SgsSchedule` that
+  is never longer, if the starts meet the precedences and the capacities, and that meets them
+  whatever the starts;
+- `forward_backward::solve` improves the best schedule of [multipass](project-multipass.md).
+
+Both are deterministic. The run records of every RCPSP heuristic, the
+[serial](project-serial-sgs.md) and [parallel](project-parallel-sgs.md) schemes, multipass and
+forward-backward, carry max(LB0, LB1) of `campion_project_scheduling::lower_bounds` as their
+lower bound. LB0 is the critical path duration, and LB1 the largest, over the resources, of the
+demanded energy, the sum of demand times duration, divided by the capacity and rounded up.
+
+## The algorithm
+
+Justifying a schedule to the right takes its activities from the latest finish to the earliest
+and starts each as late as the precedences and the resources allow, given those already moved,
+without passing the makespan. Justifying it to the left then takes them from the earliest start
+to the latest and starts each as early as possible. Neither step lengthens the schedule: an
+activity can always stay where it was, given those moved before it.
+
+Both steps are the [serial scheme](project-serial-sgs.md). The right step runs on the reversed
+project, in which time runs backwards from the makespan and each precedence (i, j, l) becomes
+(j, i, l + p_j − p_i), classical again. Each step's activity list is the other step's
+activities from the latest finish to the earliest, ties to the lowest id among the activities
+whose predecessors are all listed. A round of both steps repeats until it no longer shortens
+the schedule, and the shortest schedule is returned. Each round decodes two lists in
+O(n² R + m) time for n activities, R resources and m precedences, and there are at most as
+many rounds as the first makespan minus the critical path duration, plus two.
+
+## Outcomes and errors
+
+Forward-backward accepts what the schemes accept and returns their `SgsError`:
+`LagBelowDuration` for a precedence (i, j, l) with l < p_i, which includes every negative or
+maximum lag. `improve` refuses starts that are not one per activity as `ScheduleLength`, and a
+cycle of precedences, which classical lags allow only through activities of duration zero, as
+`PrecedenceCycle`. `solve` returns the errors of `multipass::solve`, among them `Cpm` for a
+cycle, a deadline below the critical path duration or times beyond its range. It ignores the
+deadline while it schedules, as the schemes do.
+
+## Tests
+
+- On generated RCPSP projects, improving the multipass schedule and the schedule of each scheme
+  under each rule gives a schedule that passes the project's checker and is no longer.
+- `solve` is never longer than multipass, never below max(LB0, LB1), and shorter on some
+  generated projects.
+- On small generated projects, its makespan is never below the optimum of the brute-force
+  oracle, and LB0 and LB1 are never above it.
+- LB0 and LB1 match hand-computed values on the `rcpsp.project` fixture and on a project with
+  several resources, and the run records of serial, parallel, multipass and forward-backward
+  all carry their maximum.
+- Starts of the wrong length and a cycle through activities of duration zero are refused.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- project rcpsp crates/campion-project-scheduling/tests/fixtures/rcpsp.project --algorithm forward-backward
+```
+
+```text
+status: Feasible
+cost: 8
+assignment: 2 0 5 7
+lower bound: 6
+```
+
+`campion project rcpsp` reads Campion's native project format, which
+`crates/campion-project-scheduling/formats/project.md` specifies, or a PSPLIB single-mode file
+if the name ends in `.sm`. Either may be compressed as `.gz`, `.xz` or `.zst`. Forward-backward
+starts from multipass, which tries every rule, so it ignores `--rule`. The status is
+`Feasible`, since the heuristic proves no optimum. The `cost` line gives the makespan, the
+`assignment` line each activity's start in file order, and the `lower bound` line max(LB0,
+LB1).
+
+`--json` prints the run record instead of the summary. The solver's configuration is empty. A
+deadline below the critical path duration makes the project infeasible, with exit code 3, and a
+schedule that misses a later deadline leaves the status unknown, with the same bound. A file
+that cannot be read, a project that is not classical RCPSP and a cycle of precedences print an
+error and exit with code 1. `statistics.nodes` is zero.
+
+## Rust
+
+```rust
+use campion_project_scheduling::serial_sgs::{self, Rule};
+use campion_project_scheduling::{Project, forward_backward, lower_bounds};
+
+let mut builder = Project::builder();
+let crane = builder.add_resource(2)?;
+let lift = builder.add_activity(1)?;
+let place = builder.add_activity(1)?;
+let weld = builder.add_activity(3)?;
+builder.set_demand(lift, crane, 1)?;
+builder.set_demand(place, crane, 2)?;
+builder.set_demand(weld, crane, 1)?;
+builder.add_precedence(lift, place, 1)?;
+let project = builder.build()?;
+
+let serial = serial_sgs::solve(&project, Rule::Lft)?;
+let improved = forward_backward::improve(&project, &serial.starts)?;
+assert!(improved.makespan <= serial.makespan);
+assert!(improved.makespan >= lower_bounds::lower_bound(&project)?);
+```
+
+## Benchmarks
+
+`benchmarks/project-forward-backward-j60.toml` and `benchmarks/project-forward-backward-j120.toml`
+hold the 480 instances of PSPLIB's j60 set and the 600 of its j120 set, 60 and 120 jobs on four
+resources. Each entry records PSPLIB's best heuristic makespan as `best_bound`, or as
+`known.optimum` where PSPLIB's published lower bound meets it: 382 j60 and 90 j120 instances.
+PSPLIB's lower-bound files list only 410 j60 and 184 j120 instances, so the others stay open
+here. PSPLIB states no licence, so `campion-bench` fetches each set's archive into its cache and
+takes each instance from it; nothing is committed. A makespan below an optimum, or a lower
+bound above an entry's value, would contradict the manifest. Results are not committed; the
+task that promotes project scheduling records the figures here. To run them:
+
+```sh
+just bench benchmarks/project-forward-backward-j60.toml > target/project-forward-backward-j60.jsonl
+just bench benchmarks/project-forward-backward-j120.toml > target/project-forward-backward-j120.jsonl
+```
+
+## References
+
+- V. Valls, F. Ballestín and S. Quintanilla, Justification and RCPSP: A technique that pays,
+  European Journal of Operational Research 165(2), 2005: double justification and the LB0 and
+  LB1 bounds it is measured against.
+- S. Hartmann and R. Kolisch, Experimental evaluation of state-of-the-art heuristics for the
+  resource-constrained project scheduling problem, European Journal of Operational Research
+  127(2), 2000: the serial scheme and the priority rules that multipass uses.

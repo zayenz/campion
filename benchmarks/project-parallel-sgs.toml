@@ -12,7 +12,8 @@
 #
 # The recorded cost is the makespan, and the certificate the starts. An entry's `rule` option
 # chooses the priority rule, lft by default, and no entry sets it. The scheme is a heuristic,
-# so it reports its schedule as feasible without a bound. Each best_bound is the makespan of
+# so it reports its schedule as feasible, with max(LB0, LB1) as its lower bound, which may
+# not exceed the entry's value. Each best_bound is the makespan of
 # multipass, the best of the serial and parallel schemes under the four rules, LFT, LST, MTS
 # and GRPW, at the commit that added this manifest; the optima are unknown. The manifest test
 # checks each schedule with the project's checker and compares it with the run record.

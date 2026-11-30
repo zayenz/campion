@@ -52,7 +52,9 @@
 //! activity list, on the timetable [`cumulative::Profile`] of each resource.
 //! [`parallel_sgs`] schedules them with the parallel scheme under the same
 //! rules, and [`multipass`] keeps the best schedule of both schemes under every
-//! rule.
+//! rule. [`forward_backward`] improves a schedule, by default that of
+//! multipass, by repeated double justification, and [`lower_bounds`] gives the
+//! LB0 and LB1 bounds that the heuristics report beside their schedules.
 //! [`brute_force`] finds an optimal makespan for small classical RCPSP projects
 //! by decoding every precedence-feasible activity list with the serial scheme.
 //!
@@ -69,9 +71,11 @@ pub mod cpm;
 pub mod cumulative;
 #[cfg(feature = "formats")]
 pub mod formats;
+pub mod forward_backward;
 #[cfg(feature = "generators")]
 pub mod generators;
 mod lag_checks;
+pub mod lower_bounds;
 mod model;
 pub mod multipass;
 pub mod parallel_sgs;
