@@ -480,10 +480,10 @@ is at most 1.6% below it on the rest; the rest of the difference comes
 from the order of cost moves within one propagation.
 
 Proof mode logs the extra propagation like any other, so the proof needs
-no new rules. `pbqp.dfs_bab_wdeg_edac_alt` is registered at preview as the
-candidate for the default exact solver; its promotion waits for a timing run
-on a quiet machine. [Its page](pbqp-dfs-bab-wdeg-edac-alt.md) has its
-measured results.
+no new rules. `pbqp.dfs_bab_wdeg_edac_alt` is registered at preview. It
+was measured against the default and not promoted: it proves the same
+instances, but its median pairwise PAR2 is 1.07% higher.
+[Its page](pbqp-dfs-bab-wdeg-edac-alt.md) has its measured results.
 `pbqp.dfs_bab_wdeg_fdac_alt` is a benchmark id, not a registered algorithm.
 Their gap manifests list the same instances as `benchmarks/pbqp-gap.toml`:
 

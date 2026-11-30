@@ -1516,17 +1516,116 @@ raise the bound further; it is a possible follow-up, not measured here.
 
 ### The default decision
 
-The decision is pending. The brief's Evaluation section requires a timing run
-that chooses a default to record the one-minute load average before and
-after, and to be repeated when either exceeds the machine's core count. The
-load stayed far above 10 for days, and the runs below were at 540–600. They
-cannot choose the default, so `pbqp.dfs_bab_wdeg_edac` remains the default.
-`pbqp.dfs_bab_wdeg_edac_alt` is registered at preview as the candidate, and
-the CLI, Python and C++ offer it by name. Its promotion waits for a PAR2 run
-in a window that meets the load rule.
+**`pbqp.dfs_bab_wdeg_edac` stays the default (pbqp-115).** The alternating
+root proves the same instances on both tracks, but its median pairwise PAR2
+over three rounds is 1.07% above the default's. The promotion rule asks that
+it not rise, and the study's 1% tie margin does not cover 1.07%. The
+timings were measured under load, and round 3 reverses the comparison, so
+the timing alone does not settle it. The load-free counts point the same
+way: the alternating root retires 1.04% more instructions over the pairwise
+track, and on CELAR6-SUB1, the instance that makes up three quarters of
+pairwise PAR2, it searches more nodes and retires 1.63% more instructions.
+`pbqp.dfs_bab_wdeg_edac_alt` stays at preview under its id, and the CLI,
+Python and C++ still offer it by name.
+
+**Provenance.** Measured on 30 November 2026, 04:13–04:47 UTC, on the Apple
+M1 Max with 64 GB and 10 cores running macOS 27.0.1. The code is commit
+`68a5258`, run from a clean worktree of the local branch
+`pbqp-115-measure` at that commit, so every record says `dirty: false`.
+campion-bench and the CLI were built in release with the default profile.
+The tracks are those of §5 and §7: pairwise is `pbqp-gap.toml`,
+`pbqp-dfs-bab.toml` and `pbqp-mid.toml` (43 instances), compiler is
+`pbqp-compiler.toml` (30). Every run had a 60-second wall-clock limit, in a
+fresh process, one at a time. A driver ran three rounds over both tracks.
+In each round it ran each manifest under both ids back to back, which id
+went first alternating by manifest and round, and it recorded the one-minute
+load before and after every run. `benchmarks/pbqp_study.py summarize` scored
+each round.
+
+**Load.** Under the brief's Evaluation rule (relaxed 2026-11-22), load
+rejects no run. A reading above 10 marks the figure as measured under load.
+
+| Round | Track | Load before → after, `pbqp.dfs_bab_wdeg_edac` | Load before → after, `_alt` | Under load |
+|---:|---|---|---|---|
+| 1 | pairwise (gap, dfs-bab, mid) | 85.61 → 62.82, 62.82 → 62.82, 58.03 → 53.95 | 114.93 → 85.61, 62.82 → 62.82, 62.82 → 58.03 | yes |
+| 1 | compiler | 53.95 → 7.76 | 7.76 → 10.77 | yes |
+| 2 | pairwise | 10.77 → 9.94, 8.28 → 8.28, 8.28 → 8.42 | 9.94 → 8.28, 8.28 → 8.28, 8.42 → 8.47 | the default's gap run |
+| 2 | compiler | 10.16 → 13.03 | 8.47 → 10.16 | yes |
+| 3 | pairwise | 11.12 → 10.84, 10.84 → 10.84, 10.43 → 10.48 | 13.03 → 11.12, 10.84 → 10.84, 10.84 → 10.43 | yes |
+| 3 | compiler | 10.48 → 7.78 | 7.78 → 17.08 | yes |
+
+So every figure below is measured under load except round 2's pairwise
+figure for `_alt`; round 2's pairwise figure for the default includes its
+gap run, which started at 10.77. The
+driver also sampled the load every 15 s during each run. The highest
+readings were 91.3, during round 1's `_alt` compiler run, and 24.3, during
+round 2's default compiler run.
+
+**Proved sets and PAR2.**
+
+| Round | Configuration | Pairwise proved | Pairwise PAR2 (s) | Compiler proved | Compiler PAR2 (s) | PAR2 score (s) |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | `pbqp.dfs_bab_wdeg_edac` | 43/43 | 0.5269 | 25/30 | 20.0753 | 10.3011 |
+| 1 | `pbqp.dfs_bab_wdeg_edac_alt` | 43/43 | 0.5324 | 25/30 | 20.0580 | 10.2952 |
+| 2 | `pbqp.dfs_bab_wdeg_edac` | 43/43 | 0.5281 | 25/30 | 20.0701 | 10.2991 |
+| 2 | `pbqp.dfs_bab_wdeg_edac_alt` | 43/43 | 0.5337 | 25/30 | 20.0713 | 10.3025 |
+| 3 | `pbqp.dfs_bab_wdeg_edac` | 43/43 | 0.5806 | 25/30 | 20.0592 | 10.3199 |
+| 3 | `pbqp.dfs_bab_wdeg_edac_alt` | 43/43 | 0.5791 | 25/30 | 20.0827 | 10.3309 |
+| median | `pbqp.dfs_bab_wdeg_edac` | | 0.5281 | | 20.0701 | 10.3011 |
+| median | `pbqp.dfs_bab_wdeg_edac_alt` | | 0.5337 | | 20.0713 | 10.3025 |
+
+- Both ids prove all 43 pairwise instances in every round, and the same 25
+  compiler instances in every round. The five compiler instances left
+  unproved are those of §7: BZ2_compressBlock.2,
+  convertToWithoutRowidTable, ecjpake_zkp_write, mpi_miller_rabin and
+  sqlite3GenerateConstraintChecks. Both ids end each of them with the same
+  lower bound and the same incumbent.
+- The `_alt` pairwise PAR2 is 1.05% above the default's in round 1 and 1.07%
+  in round 2, and 0.26% below it in round 3. The medians differ by 1.07%. On the compiler
+  track the medians differ by 0.006%.
+- In every round, the selector in `benchmarks/pbqp_study.py` puts the two
+  ids within 1% on PAR2 score, a tie that goes to `pbqp.dfs_bab_wdeg_edac`,
+  which has fewer features. With equal weights the compiler track hides the
+  pairwise difference, so the promotion rule reads the pairwise PAR2 on its
+  own.
+
+**Load-independent evidence.**
+
+- Nodes. On the 43 pairwise instances, which both prove, `_alt` searches
+  356,149 nodes against 357,222 (−0.30%), the same count in every round. It
+  searches fewer on 15 instances and more on three: CELAR6-SUB1 (171,680
+  against 171,171), CELAR7-SUB0 (362 against 320) and isel-64-2 (14 against
+  12). The grids gain most: grid-9x9-1 takes 135 nodes instead of 1,053, and
+  example 481 instead of 915. Every proved compiler instance takes one node
+  under both. Compiler node totals include the unproved runs, so they depend
+  on load and are not compared.
+- Instructions retired. These come from `/usr/bin/time -l` on a separate
+  `campion pbqp solve` run of every pairwise instance under both ids, back
+  to back (load 16.0–16.9). `_alt` retires 270.53 G instructions against
+  267.76 G, 1.04% more. CELAR6-SUB1 alone goes from 208.94 G to 212.34 G
+  (+1.63%), more than the whole net rise. The largest falls are on grids:
+  −82% on grid-9x9-1, −42% on example and −6% on cap131. The CLI runs
+  searched the same node counts as the study's runs.
+- Root bounds. The first lower bound each run reports comes after the root
+  and its first branching step. On the 42 pairwise instances that report
+  one, `_alt`'s is higher on 17 and equal on 25. It is higher on grid-4x3-2,
+  the four mid grids, the seven feasible uniform instances of 16 nodes or more, cap131
+  (7,911,467 against 7,901,515), example (20 against 15), isel-48-2 and both
+  isel-64 instances. It is equal on the rest, among them every regalloc and
+  CELAR instance. It is equal on all 30 compiler instances. The stronger bound
+  does not pay off on CELAR6-SUB1, where both ids start from 0. There the
+  rounds lead to a slightly different search, with 0.3% more nodes and 1.6%
+  more instructions.
+
+`pbqp.dfs_bab_wdeg_edac` keeps its id and behaviour. `pbqp.portfolio` keeps
+it as its first worker.
+
+#### Earlier runs (pbqp-110)
 
 The runs were on 14 November 2026, each track manifest with both ids back to
-back and the order alternating per manifest. Instructions retired come from
+back and the order alternating per manifest, at a load of 540–600, which the
+load rule of that time did not accept for choosing a default. Instructions
+retired come from
 `/usr/bin/time -l` on separate `campion pbqp solve` runs of each instance
 both ids proved, also back to back; they depend little on load.
 
@@ -1537,7 +1636,7 @@ both ids proved, also back to back; they depend little on load.
 | Compiler | `pbqp.dfs_bab_wdeg_edac` | 25/30 | 20.570 |
 | Compiler | `pbqp.dfs_bab_wdeg_edac_alt` | 25/30 | 20.484 |
 
-The evidence gathered so far:
+The evidence gathered then:
 
 - Root bound. c₀ never falls in a round. The root table above shows the
   alternating root at or above the single pass on all 17 instances.
@@ -1559,10 +1658,23 @@ The evidence gathered so far:
   same consistency without it, so on these figures it would pick
   `pbqp.dfs_bab_wdeg_edac`.
 
-`pbqp.dfs_bab_wdeg_edac` keeps its id and behaviour. `pbqp.portfolio` keeps
-it as its first worker.
+At that load neither id proved CELAR6-SUB1, so these runs could not show its
+extra cost under `_alt`.
 
 ### Reproducing
+
+pbqp-115's driver, analysis, run records, summaries, load log and
+instruction counts are in `target/pbqp-115/`, which is not tracked. The
+driver runs from a clean worktree of the snapshot at
+`target/pbqp-115/measure`, with the binaries copied to
+`target/pbqp-115/bin`.
+
+```sh
+P=target/pbqp-115
+python3 $P/driver.py        # three interleaved rounds, records in $P/results/round-N, loads in load.jsonl
+python3 $P/analyse.py       # per-round summaries, medians, proved sets, nodes, bounds, decision
+python3 $P/instructions.py  # instructions retired per pairwise instance, both ids back to back
+```
 
 The scratch scripts are in `target/pbqp-110/`, which is not tracked. The
 root reporter was a throwaway worktree with an environment hook in

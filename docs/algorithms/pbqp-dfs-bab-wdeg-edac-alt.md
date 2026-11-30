@@ -3,10 +3,11 @@
 Maturity: preview. The module is `campion_pbqp::exact`, reached through the
 facade as `campion::pbqp::exact`, and its id in run records is
 `pbqp.dfs_bab_wdeg_edac_alt`, the configuration
-`exact::Config::DFS_BAB_WDEG_EDAC_ALT`. It is the candidate to replace
+`exact::Config::DFS_BAB_WDEG_EDAC_ALT`. It was measured as a replacement for
 [`pbqp.dfs_bab_wdeg_edac`](pbqp-dfs-bab-wdeg-edac.md) as the default
-algorithm of `campion pbqp solve` and of Python's `campion.pbqp.solve`; the
-promotion waits for a timing run on a quiet machine.
+algorithm of `campion pbqp solve` and of Python's `campion.pbqp.solve`. It
+proves the same instances but is about 1% slower on the pairwise track, so
+it is not the default.
 
 ## What it does
 
@@ -33,11 +34,12 @@ observers, proofs and determinism without a time limit.
 
 ## When to use it
 
-Use it when the optimum is needed and the root bound matters, as on grids.
-On the benchmark tracks it proves the same instances as
-`pbqp.dfs_bab_wdeg_edac`, the default, with slightly fewer nodes and
-instructions in total. Use the brute-force solver as an oracle on tiny
-instances, and the RN heuristic when a good solution is enough.
+Use it when the optimum is needed and the root bound matters, as on grids,
+where it searches far fewer nodes. On the benchmark tracks it proves the
+same instances as `pbqp.dfs_bab_wdeg_edac`, the default, which is about 1%
+faster on the pairwise track because the rounds cost more than they save on
+`CELAR6-SUB1`. Use the brute-force solver as an oracle on tiny instances,
+and the RN heuristic when a good solution is enough.
 
 ## Command line
 
@@ -68,33 +70,33 @@ time_limit, assumptions, warm_start, on_solution, on_bound)`.
 
 ## Measured results
 
-Measured on 14 November 2026 on an Apple M1 Max with 64 GB of memory
-running macOS 27.0.1, at campion commit `628782f` plus the change that added
-this configuration, each run in a fresh process with a 60-second limit. The
-machine was shared: one-minute load averages were 540–600, far above its 10
-cores, so seconds are inflated and noisy. Each track manifest ran both
-configurations back to back, so the two met the same load. Instructions
-retired come from `/usr/bin/time -l` on a separate command-line run of each
-instance that both configurations proved, and depend little on load.
+Measured on 30 November 2026 on an Apple M1 Max with 64 GB of memory
+running macOS 27.0.1, at campion commit `68a5258` from a clean checkout,
+each run in a fresh process with a 60-second limit. Three rounds ran both
+configurations back to back on each track manifest, alternating which went
+first. The machine was shared. The one-minute load average before and after
+each run was 7.8–115, above the 10 cores in every round. Only the second
+round's pairwise runs stayed near 10 (8.3–10.8; the default's first run
+started at 10.77). The seconds are therefore measured under load. The table gives the median over the three rounds.
 
 | Configuration | Pairwise proved | Pairwise PAR2 (s) | Compiler proved | Compiler PAR2 (s) |
 |---|---:|---:|---:|---:|
-| `pbqp.dfs_bab_wdeg_edac_alt` | 42/43 | 3.690 | 25/30 | 20.484 |
-| `pbqp.dfs_bab_wdeg_edac` | 42/43 | 3.691 | 25/30 | 20.570 |
+| `pbqp.dfs_bab_wdeg_edac_alt` | 43/43 | 0.5337 | 25/30 | 20.071 |
+| `pbqp.dfs_bab_wdeg_edac` | 43/43 | 0.5281 | 25/30 | 20.070 |
 
-The brief's rule for choosing a default asks for a timing run whose load
-average stays below the machine's core count, so these PAR2 figures cannot
-decide it, and `pbqp.dfs_bab_wdeg_edac` stays the default until such a run.
-
-Both proved the same instances; under this load neither proved
-`CELAR6-SUB1`, which `pbqp.dfs_bab_wdeg_edac` proves in 41 s on a quiet
-machine. On the 67 instances both proved, this configuration searched 0.85%
-fewer nodes and retired 0.63% fewer instructions in total (median per
-instance −0.4%). The rounds cost most on small instances: up to 7% more
-instructions on `isel-64-2` and 4.5% on `CELAR7-SUB0`. They save most on
-grids, where the stronger root prunes the tree: `grid-9x9-1` takes 135 nodes
-instead of 1,053 and 84% fewer instructions, and `example` 481 nodes
-instead of 915.
+Both prove the same instances in every round. On the pairwise track this
+configuration's PAR2 is 1.07% higher, more than the 1% that the choice of
+default counts as a tie, so `pbqp.dfs_bab_wdeg_edac` stays the default.
+Instruction and node counts, which do not depend on load, show the same.
+Instructions retired, from `/usr/bin/time -l` on a separate command-line run
+of each pairwise instance, rise 1.04% in total (267.76 G to 270.53 G),
+although nodes fall 0.30% (357,222 to 356,149). Most of the cost is on
+`CELAR6-SUB1`, which accounts for three quarters of pairwise PAR2. There
+this configuration searches 171,680 nodes instead of 171,171 and retires
+1.6% more instructions. The rounds save most on grids, where the stronger root
+prunes the tree: `grid-9x9-1` takes 135 nodes instead of 1,053 and 82% fewer
+instructions, and `example` 481 nodes instead of 915. They cost most on
+small instances: `CELAR7-SUB0` takes 362 nodes instead of 320.
 
 At the root, the bound is never below that of `pbqp.dfs_bab_wdeg_edac`. On
 the 14 instances of the persistency study with a nonzero root bound, it
@@ -113,8 +115,10 @@ just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml
 ```
 
 `pbqp-study run` runs one configuration over all tracks before the next;
-the figures above came from a scratch script that alternated per manifest.
-The output is evidence, so it is not committed.
+the figures above came from a scratch script that alternated per manifest
+and recorded the load around each run. The output is evidence, so it is not
+committed. `.zdev/pbqp/background/toulbar2-gap.md` §6 has every round's
+figures and loads.
 
 ## Gap to toulbar2
 

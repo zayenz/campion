@@ -5,8 +5,7 @@
 # The instances, URLs, checksums, known optima and time limit are those of
 # pbqp-gap.toml, so that the results of pbqp.dfs_bab_wdeg_edac_alt and the other
 # configurations compare. Keep it in step with pbqp-gap.toml.
-# pbqp.dfs_bab_wdeg_edac_alt is the candidate for the default exact solver. To
-# measure it and cross-check its optima:
+# To measure pbqp.dfs_bab_wdeg_edac_alt and cross-check its optima:
 #
 #   just bench benchmarks/pbqp-gap-edac-alt.toml
 #   just crosscheck-toulbar2 benchmarks/pbqp-gap-edac-alt.toml

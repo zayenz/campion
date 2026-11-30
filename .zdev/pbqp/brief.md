@@ -736,10 +736,20 @@ Detail: [propagation-and-bounds.md](background/propagation-and-bounds.md)
     unit lose CELAR6-SUB1 under every ordering. The ordering, not the
     strategy, decides robustness
     ([toulbar2-gap.md](background/toulbar2-gap.md) §7).
-  - **Candidate (pbqp-110):** `pbqp.dfs_bab_wdeg_edac_alt` adds toulbar2's
-    alternating DAC rounds at the root. Its promotion waits for a PAR2 run
-    that meets the load rule in Evaluation; the runs so far were at load
-    540–600 ([toulbar2-gap.md](background/toulbar2-gap.md) §6).
+  - **Candidate (pbqp-110), not promoted (measured 2026-11-30, pbqp-115):**
+    `pbqp.dfs_bab_wdeg_edac_alt` adds toulbar2's alternating DAC rounds at
+    the root. Three interleaved rounds over both tracks from commit
+    `68a5258` were measured under load (7.8–115 on 10 cores; round 2's
+    pairwise segments at 8.3–10.8). Both ids prove 43 of 43 pairwise and 25
+    of 30 compiler instances in every round, but the alternating root's
+    median pairwise PAR2 is 1.07% higher (0.5337 s against 0.5281 s). The
+    rise is outside the 1% margin. The timings were taken under load and
+    round 3 reverses them, but the load-free counts agree: on CELAR6-SUB1 it
+    searches 0.3% more nodes and retires 1.6% more instructions, and over the
+    pairwise track it retires 1.04% more instructions despite 0.3% fewer
+    nodes and a root bound that is higher on 17 instances and never lower.
+    `pbqp.dfs_bab_wdeg_edac` stays the default
+    ([toulbar2-gap.md](background/toulbar2-gap.md) §6).
   - **Parallel configuration for S3 (measured 2026-11-22, pbqp-067):**
     `pbqp.phbfs_wdeg_edac`, parallel HBFS. The portfolio,
     `pbqp.phbfs_wdeg_edac` and `pbqp.dhbfs_wdeg_edac` were run at 1, 2, 4

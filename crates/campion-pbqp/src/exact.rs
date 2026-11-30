@@ -1162,9 +1162,9 @@ impl Config {
 
     /// [`DFS_BAB_WDEG_EDAC`](Self::DFS_BAB_WDEG_EDAC) with the alternating
     /// root passes ([`RootDac::Alternating`]): `pbqp.dfs_bab_wdeg_edac_alt`.
-    /// It is registered at preview as the candidate to replace
-    /// `pbqp.dfs_bab_wdeg_edac` as the default; the promotion waits for a
-    /// timing run on a quiet machine.
+    /// It is registered at preview. It proves the same benchmark instances as
+    /// `pbqp.dfs_bab_wdeg_edac` but is about 1% slower on the pairwise
+    /// track, so `pbqp.dfs_bab_wdeg_edac` stays the default.
     pub const DFS_BAB_WDEG_EDAC_ALT: Self = Self {
         consistency: Consistency::Edac {
             budget: 10_000,

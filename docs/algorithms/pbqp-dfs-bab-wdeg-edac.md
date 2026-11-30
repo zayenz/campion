@@ -32,7 +32,8 @@ results, assumptions, observers and determinism without a time limit.
 Use it when the optimum is needed; it proves more instances than
 `pbqp.dfs_bab` on the benchmark tracks.
 [`pbqp.dfs_bab_wdeg_edac_alt`](pbqp-dfs-bab-wdeg-edac-alt.md) adds a
-stronger root and is the candidate to replace it as the default. Use
+stronger root and proves the same instances, but on the pairwise track it is
+about 1% slower, so this configuration stays the default. Use
 `pbqp.dfs_bab` to reproduce earlier run records. Use the brute-force solver
 as an oracle on tiny instances, and the RN heuristic when a good solution is
 enough.
