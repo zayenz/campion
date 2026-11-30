@@ -1,0 +1,205 @@
+# The hard pairwise track: public pairwise instances that the default exact
+# configuration, pbqp.dfs_bab_wdeg_edac, mostly does not solve within the standard
+# 60 s limit, so that the track can rank the next bound and search changes.
+# benchmarks/pbqp-gap.toml and benchmarks/pbqp-mid.toml are solved, so they no longer
+# do (pbqp-107).
+#
+# campion-bench fetches each file into target/bench-cache, which is ignored, and checks
+# its sha256 there; the files are never committed (D11 in the brief of .zdev/pbqp).
+# Two hosts serve them:
+#
+# - C: the Cost Function Library, https://forge.inrae.fr/thomas.schiex/cost-function-library,
+#   at commit 932cd8e, so its checksums stay valid. CELAR is real/celar/instances/wcsp;
+#   QAPLIB is qaplib/data, byte for byte the QAPLIB files at
+#   https://coral.ise.lehigh.edu/wp-content/uploads/2014/07/data.d/ (checked for these
+#   three).
+# - E: the collection of B. Hurley, B. O'Sullivan, D. Allouche, G. Katsirelos,
+#   T. Schiex, M. Zytnicki and S. de Givry, "Multi-language evaluation of exact
+#   solvers in graphical model discrete optimization", Constraints 21 (2016) 413-434
+#   (CPAIOR 2016), at https://genoweb.toulouse.inrae.fr/~degivry/evalgm. Its URLs carry
+#   no version, so the checksum is what pins the file. ProteinDesign comes as UAI,
+#   because Campion refuses E's ProteinDesign .wcsp files, whose upper bound equals
+#   the cost sum. ProteinFolding is the protein-folding set of Yanover et al., which E
+#   files under PIC2011 and OpenGM2 under its order-2 sets. OpenGM's other order-2 sets
+#   are only in E's CVPR_uai.tar.xz, an archive kind the manifest cannot read.
+#
+# The instances by family, with the reason each is here:
+#
+# - CELAR (7): CELAR6-SUB2 to SUB4, CELAR7-SUB2 to SUB4 and graph06. toulbar2 proves
+#   each at its defaults in 5-43 s. CELAR6-SUB2 is the one the default solved, in 52 s.
+# - ProteinFolding (7): 1CKK, 1CM1, 1SY9, 2BBN, 2FOT, 2HQW and 3BXL. toulbar2 proves
+#   each in 3-38 s; the default proved only 1SY9, in 7.4 s.
+# - ProteinDesign (2): 2DHC.14p.19aa, which the default proves in 14 s, and
+#   1UBI.13p.19aa, which no solver has proved.
+# - PIC2011 Grid (1): grid20x20.f10. Neither the default nor toulbar2 comes near
+#   proving it in 60 s; it is here for the primal side and as a bound stretch.
+# - QAPLIB (3): had14, which neither proves in 60 s, and chr15a and scr15, which both
+#   prove in 3-31 s.
+#
+# Selection: 50 candidates from these families were run once with the default at 60 s
+# and with toulbar2 at its defaults at 60 s of CPU (pbqp-107, 29-30 November 2026,
+# commit c0c6332, Apple M1 Max, one-minute load average 12-350, so measured under
+# load). The default left 15 of these 20 unsolved; toulbar2 left 3. Of the other 30,
+# ten were too easy for the default (graph05, graph07, graph12, CELAR7-SUB1, five
+# ProteinDesign, chr15b), 2F3Y and had16 were left out to keep their families small,
+# and 18 were hopeless for both at 60 s (graph11, graph13, scen06-08, 2BCX, 2O60,
+# pdb1b25, pdb1kgn, two more grids and seven QAPLIB instances whose bound stays at
+# 0). .zdev/pbqp/background/hard-track.md records the runs.
+#
+# Known values and their sources:
+#
+# - CELAR: the optimum in C's NAME.ub beside each instance, proved by toulbar2 0.9.8
+#   in E's results.csv, and proved again by toulbar2 1.4.0.1 in the selection run.
+# - ProteinFolding: the optimum that toulbar2 0.9.8 proved on these files in E's
+#   results.csv, proved again by toulbar2 1.4.0.1 in the selection run. Campion reads
+#   the .wcsp with 0 digits, at the same scale.
+# - 2DHC.14p.19aa: proved optimal at 0.505792 by both the default and toulbar2 1.4.0.1
+#   in the selection run. The value is at Campion's UAI scale, -ln p in 6 digits, so
+#   it is not E's 1410850, which is at its .wcsp scale.
+# - 1UBI.13p.19aa: a best_bound, the lowest cost found by the selection run and one
+#   600 s reference run of each solver (pbqp-107, commit c0c6332, measured under
+#   load). toulbar2 0.9.8 did not prove it in 3600 s in E either.
+# - grid20x20.f10: the optimum that CPLEX 12.6, MaxHS 2.51 and daoopt 1.1.2 each proved
+#   in E's results.csv; toulbar2 did not.
+# - QAPLIB: the .sln costs at https://coral.ise.lehigh.edu/wp-content/uploads/2014/07/soln.d/,
+#   which QAPLIB marks (OPT): R.E. Burkard, S.E. Karisch and F. Rendl, "QAPLIB - A
+#   Quadratic Assignment Problem Library", J. Global Optim. 10 (1997) 391-403.
+#
+# A run that beats the best_bound is a new best, not a contradiction. To measure the
+# track and toulbar2 on it:
+#
+#   just bench benchmarks/pbqp-hard.toml
+#   just toulbar2-reference benchmarks/pbqp-hard.toml --configuration defaults --lc-level 4
+
+solver = "pbqp.dfs_bab_wdeg_edac"
+time_limit_seconds = 60
+
+# CELAR (C), radio link frequency assignment.
+
+[[instance]]
+name = "CELAR6-SUB2.wcsp.xz"
+sha256 = "c2df322488e0485df3d6b17580033fc30a5ddf5e0a2aa2c41600d8def3f7021e"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/real/celar/instances/wcsp/CELAR6-SUB2.wcsp.xz" }
+known = { optimum = "2746" }
+
+[[instance]]
+name = "CELAR6-SUB3.wcsp.xz"
+sha256 = "b15f547046fcbba1302fb1fd0e19f8e7931a2e607bb175632d18df332a3c8c81"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/real/celar/instances/wcsp/CELAR6-SUB3.wcsp.xz" }
+known = { optimum = "3079" }
+
+[[instance]]
+name = "CELAR6-SUB4.wcsp.xz"
+sha256 = "58176636dc3481e3de41570cfda0f57011b61ad5f0a9c0179bf36aa496522182"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/real/celar/instances/wcsp/CELAR6-SUB4.wcsp.xz" }
+known = { optimum = "3230" }
+
+[[instance]]
+name = "CELAR7-SUB2.wcsp.xz"
+sha256 = "10f2c764f13391db7cc6fbb7b73dc6623de4a1fead0fe749ea5c63dd5fe7c5fc"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/real/celar/instances/wcsp/CELAR7-SUB2.wcsp.xz" }
+known = { optimum = "173252" }
+
+[[instance]]
+name = "CELAR7-SUB3.wcsp.xz"
+sha256 = "b58b41ecb5b0317f18bc6fd23a0624084acf725a8bb2c1c4fda8023e8d402d7b"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/real/celar/instances/wcsp/CELAR7-SUB3.wcsp.xz" }
+known = { optimum = "203460" }
+
+[[instance]]
+name = "CELAR7-SUB4.wcsp.xz"
+sha256 = "29bfb34a9b45a8e9f22296f3eca0da8e99f17ef8d6ec1120f240fd0a62c4b3d2"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/real/celar/instances/wcsp/CELAR7-SUB4.wcsp.xz" }
+known = { optimum = "242443" }
+
+[[instance]]
+name = "graph06.wcsp.xz"
+sha256 = "673bab786157990fd70ecb3500b11a298130d4d1ecff23828d846986481e4423"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/real/celar/instances/wcsp/graph06.wcsp.xz" }
+known = { optimum = "4123" }
+
+# ProteinFolding (E), side-chain placement.
+
+[[instance]]
+name = "1CKK.wcsp.xz"
+sha256 = "3ca375946bf237e97b428fc0b7ec3c5868aa04c912f6cc36d75525f68a081ae6"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/MRF/ProteinFolding/1CKK.wcsp.xz" }
+known = { optimum = "1131100" }
+
+[[instance]]
+name = "1CM1.wcsp.xz"
+sha256 = "1de588485968348421217e912d0b6bb8fe6c50e362b24365a51cf2bff03b4b4a"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/MRF/ProteinFolding/1CM1.wcsp.xz" }
+known = { optimum = "1036240" }
+
+[[instance]]
+name = "1SY9.wcsp.xz"
+sha256 = "b33c85b90f6ac1e2dcd87d96089e6f3a1a15e7ee52e98223b6fe51a51ca5e2d5"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/MRF/ProteinFolding/1SY9.wcsp.xz" }
+known = { optimum = "746968" }
+
+[[instance]]
+name = "2BBN.wcsp.xz"
+sha256 = "ffce8de79431291ee6bab67edf34f6e74d2a166de4f230eff402c8006944dbf9"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/MRF/ProteinFolding/2BBN.wcsp.xz" }
+known = { optimum = "1076416" }
+
+[[instance]]
+name = "2FOT.wcsp.xz"
+sha256 = "988fb61df82e5c20b74434473a83f05c2ea758596e7e270aeddde300d031ef90"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/MRF/ProteinFolding/2FOT.wcsp.xz" }
+known = { optimum = "1177658" }
+
+[[instance]]
+name = "2HQW.wcsp.xz"
+sha256 = "ae8fb51e7ae55f1b458efc8480f377c49dd90318bc0fbff3575cef5a427b33ac"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/MRF/ProteinFolding/2HQW.wcsp.xz" }
+known = { optimum = "1211526" }
+
+[[instance]]
+name = "3BXL.wcsp.xz"
+sha256 = "dd56e085d472b47b804958ffe535a21597f85c2f5af83b046b8075766f676093"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/MRF/ProteinFolding/3BXL.wcsp.xz" }
+known = { optimum = "1029725" }
+
+# ProteinDesign (E), as UAI.
+
+[[instance]]
+name = "2DHC.14p.19aa.usingEref_self_digit2.uai.xz"
+sha256 = "c76f2088e480fdc72960931d824fb911e97e4cbf5f2557a8b8ad4f81a35435e1"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/CFN/ProteinDesign/2DHC.14p.19aa.usingEref_self_digit2.uai.xz" }
+known = { optimum = "0.505792" }
+
+[[instance]]
+name = "1UBI.13p.19aa.usingEref_self_digit2.uai.xz"
+sha256 = "5001f058e755ed282f362fdbd13112a009611be499944f7894fbc1f764b2e6be"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/CFN/ProteinDesign/1UBI.13p.19aa.usingEref_self_digit2.uai.xz" }
+known = { best_bound = "0.121179" }
+
+# PIC2011 Grid (E).
+
+[[instance]]
+name = "grid20x20.f10.wcsp.xz"
+sha256 = "dc8e72a32eb6c38fe9c52b19fd628419b883be9975bb660280720e6320d3c939"
+source = { url = "https://genoweb.toulouse.inrae.fr/~degivry/evalgm/MRF/Grid/grid20x20.f10.wcsp.xz" }
+known = { optimum = "91581" }
+
+# QAPLIB (C), read as dense PBQP.
+
+[[instance]]
+name = "had14.dat"
+sha256 = "4d369dbfdd598a7d45f504267772f8d05540dddcb1207e5f764318a36fbe292b"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/had14.dat" }
+known = { optimum = "2724" }
+
+[[instance]]
+name = "chr15a.dat"
+sha256 = "76f11323c1a90b601f6cba1d0bc669bf282f0c1352a3c9ec485d5de2ed844078"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/chr15a.dat" }
+known = { optimum = "9896" }
+
+[[instance]]
+name = "scr15.dat"
+sha256 = "82c331582812c7615e03d2304205fe1b4a47fe8fba361d932fd4fcf8eb69d6ee"
+source = { url = "https://forge.inrae.fr/thomas.schiex/cost-function-library/-/raw/932cd8e82f8a5a5fd90849fede1e6c6b81b88bba/qaplib/data/scr15.dat" }
+known = { optimum = "51140" }

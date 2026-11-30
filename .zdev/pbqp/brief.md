@@ -1372,3 +1372,8 @@ Read only the file whose question you are working on.
 - [instances-and-formats.md](background/instances-and-formats.md): formats
   to convert, benchmark families that are pairwise, and the sourcing of
   compiler instances. Read it for S0b, D8, D11 and the harness.
+- [hard-track.md](background/hard-track.md): the hard pairwise track
+  (`benchmarks/pbqp-hard.toml`), its selection and the sources of its known
+  values, the default's run on it, toulbar2 at its defaults on the compiler
+  track, and repeat spreads, measured under load (pbqp-107). Read it before
+  ranking bound or search changes on the pairwise track.
