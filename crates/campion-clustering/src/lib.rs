@@ -46,6 +46,8 @@
 //! - [`brute_force`] holds the oracles that tests compare the algorithms with: every
 //!   partition for k-means, every set of medoids for k-medoids and every set of centres
 //!   for k-center.
+//! - [`agreement`] compares two labellings of the same items by the adjusted Rand index,
+//!   exactly, and normalised mutual information.
 //! - [`formats`] reads and writes points and labels as text, reads `.fvecs`, `.bvecs`
 //!   and `.fbin` vector files and writes `.fvecs`, and reads and writes OR-Library
 //!   p-median files, read as dissimilarity matrices.
@@ -64,6 +66,7 @@
 //! Randomised methods take a `u64` seed and use the crate's own generator, so a seed
 //! gives the same result on every platform and in every release.
 
+pub mod agreement;
 pub mod brute_force;
 pub mod dbscan;
 pub mod dissimilarity;

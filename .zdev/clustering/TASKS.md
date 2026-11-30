@@ -4,8 +4,8 @@
 
 - Total: 24
 - Ready: 1
-- Blocked: 2
-- Done: 21
+- Blocked: 1
+- Done: 22
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -31,5 +31,5 @@
 | [clustering-020](tasks/020-reach-clustering-from-c.md) | Reach clustering from C++ | done | clustering-018 |
 | [clustering-021](tasks/021-decide-where-ari-and-nmi-live.md) | Decide where ARI and NMI live | done | — |
 | [clustering-022](tasks/022-run-2-d-dbscan-through-the-geometry-index.md) | Run 2-D DBSCAN through the geometry index | blocked | structure-025 (structure: open) |
-| [clustering-023](tasks/023-compare-labellings-by-ari-and-nmi.md) | Compare labellings by ARI and NMI | ready | — |
-| [clustering-024](tasks/024-report-agreement-with-ground-truth-labels-in-clustering-benc.md) | Report agreement with ground-truth labels in clustering benchmarks | blocked | clustering-023 |
+| [clustering-023](tasks/023-compare-labellings-by-ari-and-nmi.md) | Compare labellings by ARI and NMI | done | — |
+| [clustering-024](tasks/024-report-agreement-with-ground-truth-labels-in-clustering-benc.md) | Report agreement with ground-truth labels in clustering benchmarks | ready | clustering-023 |

@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-023"
 key = "agreement-metrics"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -26,10 +26,21 @@ The user decided on 2026-11-30 that `campion-clustering` owns these metrics and 
 
 ## Done when
 
-- [ ] ARI agrees exactly, and NMI within rounding, with oracles written from the definitions on generated labellings.
-- [ ] Identical labellings score 1, renumbering clusters on either side changes neither value, and the degenerate cases return the documented values.
-- [ ] Labellings of different lengths give a typed error.
+- [x] ARI agrees exactly, and NMI within rounding, with oracles written from the definitions on generated labellings.
+- [x] Identical labellings score 1, renumbering clusters on either side changes neither value, and the degenerate cases return the documented values.
+- [x] Labellings of different lengths give a typed error.
 
 ## Validation
 
 - Run `just rust`.
+
+## Result
+
+Added campion-clustering agreement metrics: exact rational adjusted Rand index (campion_graph::Ratio, checked i128) and f64 normalised mutual information (arithmetic-mean normalisation), over arbitrary usize labels, with a typed length-mismatch error and documented degenerate cases.
+
+Validation:
+
+- cargo fmt --check
+- cargo clippy --workspace -D warnings, plus clustering-experimental clippy for cli and bench
+- cargo doc --workspace with -D warnings
+- cargo test --workspace: 139 test binaries passed including campion-clustering agreement proptests against independent ARI and NMI oracles and doctests
