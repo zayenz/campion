@@ -109,6 +109,34 @@ fn too_many_assignments_is_an_error_without_a_record() {
 }
 
 #[test]
+fn heuristic_run_after_an_rn_step_records_its_root_bound() {
+    // No reduction applies to the complete graph on four nodes, so RN steps
+    // decide it. Each node pays -1 for option 0, which takes the offset to -4,
+    // and each edge 3 when its ends agree. Nothing raises c₀ before the first
+    // RN step, so the root bound is the offset, below the optimum of 4.
+    let mut builder = Instance::<i64>::builder();
+    let nodes: Vec<_> = (0..4).map(|_| builder.add_node(vec![-1, 0]).unwrap()).collect();
+    let agree = builder.add_matrix(2, 2, vec![3, 0, 0, 3]).unwrap();
+    for (first, second) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
+        builder.add_edge(nodes[first], nodes[second], agree).unwrap();
+    }
+    let instance = builder.build().unwrap();
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("k4-negative-unary.pbqp");
+    let mut file = Vec::new();
+    pbqp::write(&instance, &mut file).unwrap();
+    fs::write(&path, file).unwrap();
+
+    let record = run(&Heuristic::<i64>::RN_LLVM, &path, Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
+    assert!(record.statistics.nodes > 0);
+    assert_eq!(record.bound, Some(CostValue::Integer(-4)));
+    assert_traced(&record);
+    let trace = record.trace.as_ref().unwrap();
+    assert_eq!(trace.bounds.last().map(|point| point.cost), record.bound);
+}
+
+#[test]
 fn other_formats_are_named_in_the_error() {
     let adapter = BruteForce::<i64>::default();
     let error = adapter.read("hdf5", b"").unwrap_err();

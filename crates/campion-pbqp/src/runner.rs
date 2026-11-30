@@ -17,7 +17,7 @@
 //! rise of its lower bound as it happens, through an [`exact::Observer`]; a
 //! proof-logging solve reports those of the search that its proof logs. The
 //! heuristic and beam RN find one solution, which the trace records at the end
-//! of the solve, with the lower bound of an optimal result. Local search, LNS
+//! of the solve, with the result's lower bound. Local search, LNS
 //! and fusion report each improving solution as it happens, through the same
 //! observer.
 

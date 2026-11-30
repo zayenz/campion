@@ -14,6 +14,12 @@
 //!   c(a) + Σⱼ min_b (C(a, b) + cⱼ(b)) over the node's live edges, removes the
 //!   node's other options, and folds its edges into the neighbours.
 //!
+//! A result after an RN step carries the root bound: c₀, the cost that every
+//! assignment pays, as the reductions leave it before the first RN step, in
+//! the caller's scale. The reductions preserve the optimum and leave every
+//! remaining cost non-negative, so c₀ bounds the optimum from below. An f64
+//! bound holds under floating-point arithmetic, as exact search's do.
+//!
 //! The [`Selection`] rules pick the node: LLVM's rule, the ratio of spill cost
 //! to degree, or the largest degree. [`beam`] runs a beam of early-decision
 //! runs. [`Config`] names the configurations that the solver registry will
@@ -41,7 +47,7 @@
 
 use std::time::Instant;
 
-use campion_core::{Cost, Outcome, Report, Solution, Statistics};
+use campion_core::{Bound, Cost, Outcome, Report, Solution, Statistics};
 
 use crate::model::{Assignment, Instance, NodeId};
 use crate::propagation::{Classes, Engine, Stop, Wipeout};
@@ -145,8 +151,9 @@ impl Config {
 /// - If the reductions alone eliminate every node, the outcome is
 ///   [`Outcome::Optimal`], or [`Outcome::Infeasible`] if they empty a domain.
 /// - After an RN step, a solution of finite cost is [`Outcome::Feasible`]
-///   without a lower bound. A heuristic that reaches an infinite cost or
-///   empties a domain after an RN step reports [`Outcome::Unknown`].
+///   with the root bound of the [module documentation](self). A heuristic
+///   that reaches an infinite cost or empties a domain after an RN step
+///   reports [`Outcome::Unknown`] with the same bound.
 ///
 /// The statistics count each RN step as one search node.
 pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assignment> {
@@ -161,33 +168,40 @@ pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assig
 }
 
 /// What the RN heuristic reached: the backpropagated assignment, whatever
-/// its cost, or the wipeout that ended it, and the RN steps it took. For beam
-/// RN, the assignment is the cheapest one that an entry reached.
-pub(crate) struct Run {
+/// its cost, or the wipeout that ended it, the root bound and the RN steps it
+/// took. For beam RN, the assignment is the cheapest one that an entry
+/// reached.
+pub(crate) struct Run<C> {
     pub(crate) assignment: Result<Assignment, Wipeout>,
+    /// c₀ when the first RN step began, in the instance's normalised scale,
+    /// or `None` if the run took no RN step.
+    pub(crate) root_bound: Option<C>,
     pub(crate) rn_steps: u64,
 }
 
-impl Run {
+impl<C: Cost> Run<C> {
     /// Returns the outcome that [`solve`] reports for this run.
-    pub(crate) fn outcome<C: Cost>(&self, instance: &Instance<C>) -> Outcome<C, Assignment> {
+    pub(crate) fn outcome(&self, instance: &Instance<C>) -> Outcome<C, Assignment> {
+        let bound = self
+            .root_bound
+            .map(|constant| Bound::from(constant.plus(instance.offset())));
         match &self.assignment {
             Ok(assignment) => {
                 let cost = instance.total_cost(assignment);
                 match Solution::new(assignment.clone(), cost) {
                     Some(solution) if self.rn_steps == 0 => Outcome::Optimal { solution, witness: () },
-                    Some(solution) => Outcome::Feasible { solution, bound: None },
-                    None => Outcome::Unknown { bound: None },
+                    Some(solution) => Outcome::Feasible { solution, bound },
+                    None => Outcome::Unknown { bound },
                 }
             }
             Err(_) if self.rn_steps == 0 => Outcome::Infeasible,
-            Err(_) => Outcome::Unknown { bound: None },
+            Err(_) => Outcome::Unknown { bound },
         }
     }
 }
 
 /// Runs the RN heuristic on `instance` under `config`, as [`solve`] does.
-pub(crate) fn run<C: Cost>(instance: &Instance<C>, config: Config) -> Run {
+pub(crate) fn run<C: Cost>(instance: &Instance<C>, config: Config) -> Run<C> {
     match config.selection {
         Selection::Llvm => run_with(instance, config.timing, &LlvmRule),
         Selection::Ratio => run_with(instance, config.timing, &RatioRule),
@@ -196,31 +210,47 @@ pub(crate) fn run<C: Cost>(instance: &Instance<C>, config: Config) -> Run {
 }
 
 /// [`run`] with the selection rule `rule`.
-fn run_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeSelection) -> Run {
+fn run_with<C: Cost>(instance: &Instance<C>, timing: Timing, rule: &impl NodeSelection) -> Run<C> {
     let mut graph = WorkingGraph::new(instance);
-    let mut rn_steps = 0;
-    let assignment = eliminate_every_node(&mut graph, timing, rule, &mut rn_steps).map(|()| backpropagated(&graph));
-    Run { assignment, rn_steps }
+    let mut steps = RnSteps {
+        count: 0,
+        root_bound: None,
+    };
+    let assignment = eliminate_every_node(&mut graph, timing, rule, &mut steps).map(|()| backpropagated(&graph));
+    Run {
+        assignment,
+        root_bound: steps.root_bound,
+        rn_steps: steps.count,
+    }
+}
+
+/// The RN steps that a run has taken so far.
+struct RnSteps<C> {
+    count: u64,
+    /// c₀ when the first step began, once it has.
+    root_bound: Option<C>,
 }
 
 /// Reduces `graph`, and takes an RN step at the node that `rule` picks among
 /// the remaining nodes whenever no reduction applies, until every node is
 /// eliminated. Each run of the engine starts from the changes of the RN step
-/// before it, which the graph's change feed holds. Counts the RN steps in `rn_steps`.
+/// before it, which the graph's change feed holds. Records the RN steps in
+/// `steps`.
 ///
 /// Returns a [`Wipeout`] if a reduction or an RN step empties a domain.
 fn eliminate_every_node<C: Cost>(
     graph: &mut WorkingGraph<'_, C>,
     timing: Timing,
     rule: &impl NodeSelection,
-    rn_steps: &mut u64,
+    steps: &mut RnSteps<C>,
 ) -> Result<(), Wipeout> {
     let mut engine = Engine::new(graph, Classes::HEURISTIC);
     while let Some(node) = reduce_and_select(graph, &mut engine, rule)? {
-        *rn_steps += 1;
+        steps.root_bound.get_or_insert(graph.constant());
+        steps.count += 1;
         match timing {
             Timing::Late => decide_late(graph, node),
-            Timing::Early => decide_early(graph, node, DecisionId::new(*rn_steps))?,
+            Timing::Early => decide_early(graph, node, DecisionId::new(steps.count))?,
         }
     }
     Ok(())
@@ -424,7 +454,7 @@ mod tests {
     }
 
     /// Checks every claim of a heuristic solve against brute force and the
-    /// checker, and that a second run repeats it.
+    /// checker, its root bound included, and that a second run repeats it.
     fn check_solve<C: Cost>(instance: &Instance<C>, config: Config) -> Result<(), TestCaseError> {
         check_claims(instance, |instance| solve(instance, config))
     }
@@ -451,9 +481,16 @@ mod tests {
                 prop_assert_eq!(rn_steps, 0);
                 prop_assert_eq!(optimum, None);
             }
-            Outcome::Feasible { bound, .. } | Outcome::Unknown { bound } => {
+            Outcome::Feasible { .. } | Outcome::Unknown { .. } => {
                 prop_assert!(rn_steps > 0);
-                prop_assert_eq!(bound, &None);
+                let bound = report.outcome.bound();
+                prop_assert!(bound.is_some(), "an RN step left no root bound");
+                if let Some(optimum) = optimum {
+                    prop_assert!(bound <= Some(optimum), "bound {bound:?} above the optimum {optimum:?}");
+                }
+                if let Some(solution) = report.outcome.solution() {
+                    prop_assert!(bound <= Some(solution.cost()), "bound {bound:?} above the cost");
+                }
             }
         }
         let again = solve(instance);
@@ -584,7 +621,7 @@ mod tests {
         let instance = build(&vec![vec![0, 0, 0]; 4], &edges);
         for config in CONFIGS {
             let report = solve(&instance, config);
-            assert_eq!(report.outcome, Outcome::Unknown { bound: None });
+            assert_eq!(report.outcome, Outcome::Unknown { bound: Some(0.into()) });
             assert!(report.statistics.nodes > 0);
         }
     }

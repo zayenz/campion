@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 138
-- Ready: 12
+- Ready: 11
 - Blocked: 18
-- Done: 108
+- Done: 109
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -129,7 +129,7 @@
 | [pbqp-118](tasks/118-give-reparametrised-lines-their-orientation-as-a-type.md) | Give reparametrised lines their orientation as a type | perf | done | pbqp-117 |
 | [pbqp-119](tasks/119-check-minus-sum-s-finite-subtrahends-only-in-debug-builds.md) | Check minus_sum's finite subtrahends only in debug builds | perf | done | pbqp-118 |
 | [pbqp-120](tasks/120-share-closed-root-regions-between-portfolio-workers.md) | Share closed root regions between portfolio workers | parallel | done | pbqp-064 |
-| [pbqp-121](tasks/121-report-the-rn-heuristic-s-root-bound.md) | Report the RN heuristic's root bound | — | ready | structure-023 (structure: done) |
+| [pbqp-121](tasks/121-report-the-rn-heuristic-s-root-bound.md) | Report the RN heuristic's root bound | — | done | structure-023 (structure: done) |
 | [pbqp-122](tasks/122-compute-a-pbqp-root-bound-with-its-certificate-without-searc.md) | Compute a PBQP root bound with its Δ-certificate without searching | — | ready | structure-023 (structure: done) |
 | [pbqp-123](tasks/123-add-a-seeded-compiler-layout-generator-and-manifest.md) | Add a seeded compiler-layout generator and manifest | corpus | ready | — |
 | [pbqp-124](tasks/124-add-i128-as-a-second-exact-integer-cost-type.md) | Add i128 as a second exact integer cost type | — | blocked | pbqp-123 |

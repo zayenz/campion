@@ -32,9 +32,10 @@
 //! nothing, so the status is that of [`heuristic::solve`](super::solve): the
 //! reductions alone give [`Optimal`](campion_core::Outcome::Optimal) or
 //! [`Infeasible`](campion_core::Outcome::Infeasible), and after an RN step
-//! the result is [`Feasible`](campion_core::Outcome::Feasible) without a
-//! bound, or [`Unknown`](campion_core::Outcome::Unknown) if no entry reached
-//! a finite cost.
+//! the result is [`Feasible`](campion_core::Outcome::Feasible), or
+//! [`Unknown`](campion_core::Outcome::Unknown) if no entry reached a finite
+//! cost, with the root bound of early RN: c₀ before the first RN step, which
+//! every entry shares.
 //!
 //! Beam RN differs from CABS, which assigns along a fixed order without
 //! reductions and drops dominated states by boundary keys: it reduces, lets
@@ -108,7 +109,7 @@ pub fn solve<C: Cost>(instance: &Instance<C>, config: Config) -> Report<C, Assig
 
 /// Runs beam RN on `instance` with `width`, layer by layer, until no entry
 /// is left.
-fn run<C: Cost>(instance: &Instance<C>, width: NonZeroUsize) -> Run {
+fn run<C: Cost>(instance: &Instance<C>, width: NonZeroUsize) -> Run<C> {
     let mut graph = WorkingGraph::new(instance);
     let engine = Engine::new(&mut graph, Classes::HEURISTIC);
     let mut beam = vec![Entry {
@@ -118,11 +119,16 @@ fn run<C: Cost>(instance: &Instance<C>, width: NonZeroUsize) -> Run {
         depth: 0,
     }];
     let mut reached = Reached::default();
+    let mut root_bound = None;
     let mut rn_steps = 0;
     while !beam.is_empty() {
         let mut open = Vec::new();
         for mut entry in beam {
-            match reduce_and_select(&mut entry.graph, &mut entry.engine, &LlvmRule) {
+            let selected = reduce_and_select(&mut entry.graph, &mut entry.engine, &LlvmRule);
+            if entry.depth == 0 && matches!(selected, Ok(Some(_))) {
+                root_bound = Some(entry.graph.constant());
+            }
+            match selected {
                 Err(wipeout) => reached.wipeout = Some(wipeout),
                 Ok(None) => reached.offer(instance, backpropagated(&entry.graph)),
                 Ok(Some(node)) if early_scores(&entry.graph, node).next().is_none() => {
@@ -139,6 +145,7 @@ fn run<C: Cost>(instance: &Instance<C>, width: NonZeroUsize) -> Run {
     }
     Run {
         assignment: reached.into_assignment(),
+        root_bound,
         rn_steps,
     }
 }

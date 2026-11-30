@@ -461,9 +461,10 @@ pub mod ffi {
     ///
     /// The RN heuristic configurations take no limits and ignore a valid one.
     /// Their result is `Optimal` only if the reductions alone solve the graph.
-    /// After a heuristic decision it is `Feasible` without a lower bound, or
-    /// `Unknown` if the decisions reach an infinite cost, and the statistics
-    /// count those decisions as nodes.
+    /// After a heuristic decision it is `Feasible`, or `Unknown` if the
+    /// decisions reach an infinite cost, and its bound is the cost that the
+    /// reductions showed every assignment pays before the first decision. The
+    /// statistics count those decisions as nodes.
     ///
     /// `DfsBab`, `DfsBabWdegEdac`, `DfsBabWdegEdacAlt` and `DfsBabWdegEdacLs`
     /// run without assumptions, warm start or callbacks; use `solve_exact` for

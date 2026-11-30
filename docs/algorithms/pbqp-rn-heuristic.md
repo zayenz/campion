@@ -27,7 +27,11 @@ If the reductions alone solve the instance, the result is optimal, and if they
 prove it infeasible, the result is infeasible. After an RN step, a solution of
 finite cost is feasible, with no proof of optimality. If the heuristic reaches
 an infinite cost or empties a domain after an RN step, the result is unknown
-and carries no solution, since the instance may still be feasible. Ties go to the lowest node id, so a
+and carries no solution, since the instance may still be feasible. Either
+result after an RN step carries a lower bound on the optimum: the cost that the
+reductions have shown every assignment pays before the first RN step. It costs
+nothing to compute and is often weak: where the reductions remove few nodes, it
+is little more than the sum of each cost table's least entry. Ties go to the lowest node id, so a
 configuration gives the same result on every run. The heuristic ignores time
 limits.
 

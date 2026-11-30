@@ -285,9 +285,10 @@ def solve(
     `"rn_llvm"`, `"rn_early_llvm"` and `"rn_early_ratio"` run the RN heuristic
     configurations of the same names in the registry, such as
     `pbqp.rn_llvm`. The result is `Status.Optimal` only if the reductions
-    alone solve the graph. After a heuristic decision it is `Status.Feasible`
-    without a lower bound, or `Status.Unknown` if the decisions reach an
-    infinite cost. `statistics.nodes` counts those decisions. The heuristic
+    alone solve the graph. After a heuristic decision it is `Status.Feasible`,
+    or `Status.Unknown` if the decisions reach an infinite cost, and `bound`
+    is the cost that the reductions showed every assignment pays before the
+    first decision. `statistics.nodes` counts those decisions. The heuristic
     takes no limits, so `time_limit` has no effect on it.
 
     `"fusion"`, `pbqp.fusion`, fuses pairs of solutions from a pool that RN,
