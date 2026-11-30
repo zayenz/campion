@@ -37,14 +37,15 @@ Observable success:
 - No GPU code, low-precision (BF16, FP8, INT8) assignment, approximate (IVF)
   assignment, distributed or sharded training. Those are what make e-means
   fast at 10^9 points; Campion implements the algorithm, not that system.
-- No spatial index (k-d tree, ball tree, grid). DBSCAN and the
+- No spatial index of this crate's own (k-d tree, ball tree, grid). The
   dissimilarity-based algorithms work on an explicit n×n matrix, so they are
-  for up to tens of thousands of objects.
+  for up to tens of thousands of objects. DBSCAN on 2-D points instead uses
+  the R-tree of the shared `campion-geometry` crate (user decision,
+  2026-11-30; `clustering-022`).
 - No exact k-means beyond one dimension (column generation, branch and bound).
 - No HDBSCAN, OPTICS, spectral or Gaussian-mixture clustering.
 - No kernel or spherical k-means, and no weighted points, in the first version.
-- Partition-comparison metrics (ARI, NMI) are not part of this area; see Open
-  questions.
+- Partition-comparison metrics beyond ARI and NMI (see "Agreement metrics").
 
 ## Terms and settled decisions
 
@@ -208,16 +209,17 @@ Observable success:
 - **Zero-copy input.** Solver entry points accept validated borrowed
   row-major coordinates as well as owned `Points`, so the Python binding can
   solve straight from a NumPy buffer.
+- **Agreement metrics** (user decision, 2026-11-30). `campion-clustering`
+  owns the adjusted Rand index (exact, from pair counts) and normalised mutual
+  information (`f64`) over two label vectors; `campion-network` reuses them
+  for graph partitions (`network-009`), a family-to-family dependency the
+  architecture allows. Clustering benchmarks report agreement with
+  ground-truth labels where a manifest instance has them (Fränti's sets do).
+  Tasks: `clustering-023`, `clustering-024`.
 
 ## Open questions
 
-- **ARI and NMI.** Task `network-009` plans ARI and NMI inside
-  `campion-network`, on graph partitions. They depend only on two label
-  vectors. If clustering benchmarks should report agreement with ground-truth
-  labels (Fränti's sets have them), the metrics should live in one place,
-  probably `campion-clustering` with `campion-network` reusing them. That
-  changes another area's task, so it needs the user's decision before a task
-  depends on it.
+None at present.
 
 ## Testing
 
