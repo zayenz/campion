@@ -5,7 +5,9 @@ from typing import ClassVar, Final, Literal, Never, TypeAlias, final
 INF: Final[int]
 
 # `campion.pbqp.solve` runs "dfs_bab_wdeg_edac" when no config is named.
-_ExactConfig: TypeAlias = Literal["dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls"]
+_ExactConfig: TypeAlias = Literal[
+    "dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls", "phbfs_wdeg_edac"
+]
 # The OPB model and proof paths of a solve that writes a proof.
 _ProofPaths: TypeAlias = tuple[str | PathLike[str], str | PathLike[str]]
 
@@ -88,6 +90,7 @@ class Int64Graph:
         on_bound: Callable[[int], object] | None = None,
         proof: _ProofPaths | None = None,
         local_search_moves: int | None = None,
+        threads: int | None = None,
     ) -> Int64Result: ...
 
 @final
@@ -137,6 +140,7 @@ class Float64Graph:
         on_bound: Callable[[float], object] | None = None,
         proof: _ProofPaths | None = None,
         local_search_moves: int | None = None,
+        threads: int | None = None,
     ) -> Float64Result: ...
 
 @final

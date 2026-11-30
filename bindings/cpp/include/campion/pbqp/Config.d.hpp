@@ -48,7 +48,8 @@ namespace campion::pbqp {
  * `DfsBab`, `DfsBabWdegEdac`, `DfsBabWdegEdacAlt` and `DfsBabWdegEdacLs`
  * run without assumptions, warm start or callbacks; use `solve_exact` for
  * those. `Fusion` runs with seed 0 and no node limit; use `solve_fusion`
- * to choose them.
+ * to choose them. Parallel hybrid best-first search needs a thread
+ * count, so only `solve_exact` with a `ParallelHbfs` runs it.
  *
  * Every solver is a preview algorithm whose API may change.
  */

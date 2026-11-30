@@ -339,47 +339,12 @@ limit as UNPROVEN, and exits non-zero while any does.
 `exact::Config::PHBFS_WDEG_EDAC`, with the id `pbqp.phbfs_wdeg_edac` in run
 records, runs the search of `pbqp.hbfs_wdeg_edac` on `Inputs::threads`
 workers that share one open list (`exact::Strategy::ParallelHbfs`; Beldjilali
-et al. 2022). A master on the calling thread owns the open list and never
-searches. It leases the open node of least bound to each idle worker. The
-worker rebuilds the node by replay from its own root, dives below it with at
-most Z backtracks, and sends back the branches still open and the incumbent
-cost it ended under. Each worker adapts its own Z. The workers share only the
-incumbent and the limits.
-
-A lease is outstanding until the master merges what its worker sent back, and
-the merge queues the returned branches in the same step. So the master knows
-every region is closed once nothing is queued and no lease is out. A region
-cannot be in flight between a worker and the open list. The global lower
-bound is the least of the incumbent cost, the bounds of the queued regions,
-the bounds of the leased regions until they return, and the incumbent costs
-that returned regions were explored under. The master reports it when it
-rises, as sequential HBFS does. On a limit or a stop request, the master
-leases nothing more and waits for every outstanding lease. A stopped worker
-returns its stack as open branches, so the final bound covers it.
-
-The solve uses `threads + 1` OS threads, since the master mostly sleeps while
-it waits for messages. Every worker propagates the root once, and each root
-counts as a search node, so node counts include `threads − 1` extra roots. A
-node limit holds for all the workers together and may overshoot by at most
-`threads − 1` nodes. With one thread the search repeats `pbqp.hbfs_wdeg_edac`
-node for node. Above one thread, the order in which messages arrive varies
-from run to run, and so do the search nodes, the solutions found and the
-reported bounds. A proved optimum's cost and a proof of infeasibility do not
-vary. Proof mode refuses the configuration, even on one thread, and a
-portfolio refuses it as a worker.
-
-It is a benchmark id, not a registered algorithm: neither the command line
-nor the bindings offer it. Its manifests list the instances of
-`benchmarks/pbqp-gap.toml` and `pbqp-compiler.toml` at 1, 2, 4 and 8 threads:
-
-```sh
-for track in gap compiler; do
-  for threads in 1 2 4 8; do
-    just bench benchmarks/pbqp-$track-phbfs-$threads.toml > target/pbqp-$track-phbfs-$threads.jsonl
-  done
-done
-just crosscheck-toulbar2 benchmarks/pbqp-gap-phbfs-{1,2,4,8}.toml benchmarks/pbqp-compiler-phbfs-{1,2,4,8}.toml
-```
+et al. 2022). A master on the calling thread owns the open list, leases its
+open nodes to the workers and merges the branches they send back. It is
+registered at preview, with the command line's `--algorithm phbfs-wdeg-edac
+--threads N` and the bindings, and has
+[its own page](pbqp-phbfs-wdeg-edac.md), which describes the master's rules
+and gives the measured results.
 
 ## Deterministic parallel hybrid best-first search
 

@@ -1,6 +1,7 @@
 //! The `campion pbqp` subcommands.
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -9,7 +10,7 @@ use campion_core::Limits;
 use campion_pbqp::Instance;
 use campion_pbqp::formats::{cfn, pbqp, wcsp};
 use campion_pbqp::proof::write_opb;
-use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, ProvedExact};
+use campion_pbqp::runner::{BruteForce, Exact, Fusion, Heuristic, ParallelExact, ProvedExact};
 use campion_runner::read;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Subcommand, ValueEnum};
@@ -54,7 +55,9 @@ pub(crate) struct SolveArgs {
     /// the root, `dfs-bab-wdeg-vac-root` VACε at the root and
     /// `dfs-bab-wdeg-vac` VACε at the root and down to depth 2, both on costs
     /// scaled by 1000,
-    /// `hbfs-wdeg-edac` searches hybrid best-first and
+    /// `hbfs-wdeg-edac` searches hybrid best-first,
+    /// `phbfs-wdeg-edac` does so on `--threads` threads that share its open
+    /// nodes, and
     /// `dfs-bab-wdeg-edac-luby` restarts on the Luby schedule,
     /// `dfs-bab-wdeg-edac-ls` improves its RN seed by local search first,
     /// `dfs-bab-wdeg-edac-lap` adds the LAP clique bound, which writes no
@@ -73,6 +76,10 @@ pub(crate) struct SolveArgs {
     #[arg(long)]
     seed: Option<u64>,
 
+    /// The number of search threads of `phbfs-wdeg-edac`, which needs it
+    #[arg(long, value_name = "COUNT")]
+    threads: Option<NonZeroUsize>,
+
     /// Stop the solve after this many seconds, with the best solution found
     #[arg(long, value_name = "SECONDS", value_parser = parse_seconds)]
     time_limit: Option<Duration>,
@@ -84,8 +91,8 @@ pub(crate) struct SolveArgs {
     /// Write a VeriPB proof of the result's bounds, with `--opb`. The proof
     /// logs every solution found and the search. A finished solve proves its
     /// result; a stopped one proves the root's lower bound, or under
-    /// `hbfs-wdeg-edac` the lower bound it reports. Only the branch-and-bound
-    /// algorithms write proofs.
+    /// `hbfs-wdeg-edac` the lower bound it reports. Only the sequential
+    /// branch-and-bound algorithms write proofs.
     /// Both files are removed if the solve fails
     #[arg(long, value_name = "PATH", requires = "opb")]
     proof: Option<PathBuf>,
@@ -118,6 +125,7 @@ enum PbqpAlgorithm {
     DfsBabRii,
     DfsBabWdegEdacRii,
     HbfsWdegEdac,
+    PhbfsWdegEdac,
     DfsBabWdegEdacLuby,
     DfsBabWdegEdacAlt,
     DfsBabWdegEdacDee,
@@ -142,6 +150,12 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             .error(ErrorKind::ArgumentConflict, "--seed applies only to fusion")
             .exit();
     }
+    let is_parallel = matches!(args.algorithm, PbqpAlgorithm::PhbfsWdegEdac);
+    if args.threads.is_some() && !is_parallel {
+        Cli::command()
+            .error(ErrorKind::ArgumentConflict, "--threads applies only to phbfs-wdeg-edac")
+            .exit();
+    }
     if let (Some(opb), Some(proof)) = (&args.opb, &args.proof) {
         let exact = match args.algorithm {
             PbqpAlgorithm::DfsBab => Exact::<i64>::DFS_BAB,
@@ -162,7 +176,7 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             _ => Cli::command()
                 .error(
                     ErrorKind::ArgumentConflict,
-                    "only the branch-and-bound algorithms write proofs",
+                    "only the sequential branch-and-bound algorithms write proofs",
                 )
                 .exit(),
         };
@@ -180,6 +194,14 @@ fn solve_pbqp(args: &SolveArgs) -> ExitCode {
             solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_RII, instance, limits, json)
         }
         PbqpAlgorithm::HbfsWdegEdac => solve_with_limits(&Exact::<i64>::HBFS_WDEG_EDAC, instance, limits, json),
+        PbqpAlgorithm::PhbfsWdegEdac => {
+            let Some(threads) = args.threads else {
+                Cli::command()
+                    .error(ErrorKind::MissingRequiredArgument, "phbfs-wdeg-edac needs --threads")
+                    .exit();
+            };
+            solve_with_limits(&ParallelExact::<i64>::phbfs_wdeg_edac(threads), instance, limits, json)
+        }
         PbqpAlgorithm::DfsBabWdegEdacLuby => {
             solve_with_limits(&Exact::<i64>::DFS_BAB_WDEG_EDAC_LUBY, instance, limits, json)
         }

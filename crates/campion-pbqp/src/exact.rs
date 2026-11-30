@@ -1133,8 +1133,8 @@ impl Config {
 
     /// [`HBFS_WDEG_EDAC`](Self::HBFS_WDEG_EDAC) on [`Inputs::threads`]
     /// worker threads ([`Strategy::ParallelHbfs`]): `pbqp.phbfs_wdeg_edac`.
-    /// It is a benchmark id for measuring parallel search, not a registered
-    /// algorithm.
+    /// It is registered at preview as the parallel configuration that the S3
+    /// speedup study chose.
     pub const PHBFS_WDEG_EDAC: Self = Self {
         strategy: Strategy::ParallelHbfs,
         ..Self::HBFS_WDEG_EDAC
@@ -1305,9 +1305,10 @@ impl Config {
     /// Returns the id that run records show for a named configuration, or
     /// `None` for any other combination. `algorithms.toml` registers
     /// `pbqp.dfs_bab`, `pbqp.dfs_bab_wdeg_edac`,
-    /// `pbqp.dfs_bab_wdeg_edac_alt`, `pbqp.dhbfs_wdeg_edac`,
-    /// `pbqp.dfs_bab_wdeg_vac_root`, `pbqp.dfs_bab_wdeg_vac`,
-    /// `pbqp.dfs_bab_wdeg_edac_ls`, `pbqp.dfs_bab_wdeg_edac_lap`,
+    /// `pbqp.dfs_bab_wdeg_edac_alt`, `pbqp.phbfs_wdeg_edac`,
+    /// `pbqp.dhbfs_wdeg_edac`, `pbqp.dfs_bab_wdeg_vac_root`,
+    /// `pbqp.dfs_bab_wdeg_vac`, `pbqp.dfs_bab_wdeg_edac_ls`,
+    /// `pbqp.dfs_bab_wdeg_edac_lap`,
     /// `pbqp.dfs_bab_wdeg_edac_subst` and `pbqp.dfs_bab_wdeg_edac_be`; the
     /// others are benchmark ids.
     ///

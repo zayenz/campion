@@ -27,7 +27,7 @@ const RULE: &str = "every solver that a runner adapter exposes gets its entry, a
 
 /// The PBQP runner's ids that name benchmark configurations of a registered
 /// algorithm rather than algorithms of their own, so they need no entry.
-const PBQP_CONFIGURATION_IDS: [&str; 21] = [
+const PBQP_CONFIGURATION_IDS: [&str; 20] = [
     "pbqp.dfs_bab_rii",
     "pbqp.dfs_bab_wdeg",
     "pbqp.dfs_bab_fdac",
@@ -42,7 +42,6 @@ const PBQP_CONFIGURATION_IDS: [&str; 21] = [
     "pbqp.dfs_bab_wdeg_fdac_alt",
     "pbqp.dfs_bab_wdeg_edac_dee",
     "pbqp.dfs_bab_wdeg_edac_dee_sns",
-    "pbqp.phbfs_wdeg_edac",
     "pbqp.portfolio",
     "pbqp.dfs_bab_max_degree_edac",
     "pbqp.dfs_bab_edac_luby",

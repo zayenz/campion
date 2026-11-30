@@ -33,7 +33,11 @@ Use it when the optimum is needed; it proves more instances than
 `pbqp.dfs_bab` on the benchmark tracks.
 [`pbqp.dfs_bab_wdeg_edac_alt`](pbqp-dfs-bab-wdeg-edac-alt.md) adds a
 stronger root and proves the same instances, but on the pairwise track it is
-about 1% slower, so this configuration stays the default. Use
+about 1% slower, so this configuration stays the default. With several
+free cores, [`pbqp.phbfs_wdeg_edac`](pbqp-phbfs-wdeg-edac.md) runs the same
+propagation and ordering as parallel hybrid best-first search, which was
+faster on four and eight threads but repeats neither its search nor its
+solutions from run to run. Use
 `pbqp.dfs_bab` to reproduce earlier run records. Use the brute-force solver
 as an oracle on tiny instances, and the RN heuristic when a good solution is
 enough.
@@ -101,6 +105,19 @@ configuration now proves every pairwise instance, `CELAR6-SUB1` in 41 s. Every
 configuration proved the same 25 compiler instances, so the compiler track
 did not separate them; on the five it leaves, the lower bound stays at the
 root bound.
+
+The S3 strategy study, pbqp-062, kept this configuration as the sequential
+default. It measured DFS, DFS with Luby restarts and HBFS under LLVM's rule,
+max degree and dom/wdeg, all with EDAC, from snapshot commit `388f73b`
+(campion `0f6b7d5` plus the study's ids and script), on runs whose
+one-minute load stayed at most 10 on the 10 cores
+(`.zdev/pbqp/background/toulbar2-gap.md` §7). This configuration proved
+43 of 43 pairwise and 25 of 30 compiler instances with a PAR2 of 0.52 s and
+20.06 s, a PAR2 score of 10.29 s. `pbqp.hbfs_wdeg_edac` proved the same
+instances with 10.38 s, under the 1% tie margin, and the tie goes to DFS.
+The study of the alternating root, pbqp-115, measured from commit
+`68a5258` under load, kept it again; see
+[`pbqp.dfs_bab_wdeg_edac_alt`](pbqp-dfs-bab-wdeg-edac-alt.md).
 
 To reproduce, build in release and run the study's script for this
 configuration, and cross-check the mid-sized instances with toulbar2:

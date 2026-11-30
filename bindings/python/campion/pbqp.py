@@ -15,8 +15,9 @@ large number.
 
 `solve` runs exact branch and bound, `"dfs_bab_wdeg_edac"`, unless another
 config is named. The brute-force solver, the RN heuristic configurations,
-fusion and the exact solver configurations are preview algorithms, so their
-API may still change.
+fusion and the exact solver configurations, among them parallel hybrid
+best-first search on several threads, are preview algorithms, so their API
+may still change.
 
 For an `int64` graph, an exact config can also write a VeriPB proof of the
 result's bounds, with `solve(graph, proof=ProofFiles(opb, proof))`.
@@ -64,6 +65,7 @@ Config: TypeAlias = Literal[
     "dfs_bab_wdeg_edac",
     "dfs_bab_wdeg_edac_alt",
     "dfs_bab_wdeg_edac_ls",
+    "phbfs_wdeg_edac",
 ]
 Assumption: TypeAlias = Assign | Remove
 CostArray: TypeAlias = npt.NDArray[np.int64] | npt.NDArray[np.float64]
@@ -73,7 +75,7 @@ Result: TypeAlias = Int64Result | Float64Result
 
 _NativeBuilder: TypeAlias = _native.Int64GraphBuilder | _native.Float64GraphBuilder
 
-_EXACT_CONFIGS = ("dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls")
+_EXACT_CONFIGS = ("dfs_bab", "dfs_bab_wdeg_edac", "dfs_bab_wdeg_edac_alt", "dfs_bab_wdeg_edac_ls", "phbfs_wdeg_edac")
 
 __all__ = [
     "INF",
@@ -195,6 +197,7 @@ def solve(
     node_limit: int | None = None,
     seed: int | None = None,
     local_search_moves: int | None = None,
+    threads: int | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[int, list[int]], object] | None = None,
@@ -210,6 +213,7 @@ def solve(
     node_limit: int | None = None,
     seed: int | None = None,
     local_search_moves: int | None = None,
+    threads: int | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[float, list[int]], object] | None = None,
@@ -224,6 +228,7 @@ def solve(
     node_limit: int | None = None,
     seed: int | None = None,
     local_search_moves: int | None = None,
+    threads: int | None = None,
     assumptions: Sequence[Assumption] = (),
     warm_start: Sequence[int] | None = None,
     on_solution: Callable[[Any, list[int]], object] | None = None,
@@ -239,10 +244,15 @@ def solve(
     with LLVM's ordering and AC*, `pbqp.dfs_bab`. `"dfs_bab_wdeg_edac_ls"`,
     `pbqp.dfs_bab_wdeg_edac_ls`, improves the default's RN seed by 10,000
     moves of descent before the search, and only it takes
-    `local_search_moves`, a positive number of moves to use instead. A
+    `local_search_moves`, a positive number of moves to use instead.
+    `"phbfs_wdeg_edac"`, `pbqp.phbfs_wdeg_edac`, runs the default's
+    propagation and ordering as hybrid best-first search on `threads` worker
+    threads that share its open nodes, and only it takes `threads`, which it
+    needs: a positive count. Above one thread its search nodes, solutions
+    and bounds vary from run to run, but a proved optimum's cost does not. A
     `time_limit` that interrupts any of these searches gives a `Feasible` or
     `Unknown` result, with the best lower bound it proved; a search that
-    finished keeps its proof. Only these four configs take the incremental
+    finished keeps its proof. Only these five configs take the incremental
     arguments:
 
     - `assumptions`: `Assign` and `Remove` constraints that hold for the
@@ -257,11 +267,13 @@ def solve(
       the OPB model of the graph under the assumptions and a VeriPB proof of
       the result's bounds. The two files must differ. Only `int64` graphs
       have exact costs and take it, and a solve with a proof takes no
-      callbacks. A refused solve leaves both files untouched; after an
-      `OSError`, discard both.
+      callbacks. `"phbfs_wdeg_edac"` writes no proof, since proofs log a
+      sequential search. A refused solve leaves both files untouched; after
+      an `OSError`, discard both.
 
     The solve releases the GIL, and takes it back for each callback, which
-    runs on the calling thread. An exception in a callback stops the solve,
+    runs on the calling thread, also when `"phbfs_wdeg_edac"` searches on
+    other threads. An exception in a callback stops the solve,
     no callback runs after it, and `solve` raises it.
 
     `"brute_force"` enumerates every assignment. Reaching `time_limit`, in
@@ -296,21 +308,26 @@ def solve(
     Brute force raises `TooManyAssignmentsError` without searching if the
     graph has more than 2^30 assignments. Every config raises `ValueError`
     for an unknown `config` or a negative, NaN or infinite `time_limit`, and
-    for a `seed`, `node_limit` or `local_search_moves` given to a config that
-    does not take it.
+    for a `seed`, `node_limit`, `local_search_moves` or `threads` given to a
+    config that does not take it.
     The exact configs raise `ValueError` for an assumption outside the graph
     or an invalid warm start, and for a proof with a `float64` graph, with
-    callbacks or with the same file for both. The other configs raise it if
+    callbacks, with the same file for both or with `"phbfs_wdeg_edac"`, which
+    also raises it without a positive `threads`. The other configs raise it if
     they get an incremental argument or a proof. Writing a proof raises `OSError` if a file cannot be written.
     """
     if config != "fusion" and (seed is not None or node_limit is not None):
         raise ValueError(f"config {config!r} takes no seed or node limit")
     if config != "dfs_bab_wdeg_edac_ls" and local_search_moves is not None:
         raise ValueError(f"config {config!r} takes no local-search moves")
+    if config != "phbfs_wdeg_edac" and threads is not None:
+        raise ValueError(f"config {config!r} takes no thread count")
+    if config == "phbfs_wdeg_edac" and threads is None:
+        raise ValueError(f"config {config!r} needs a thread count")
     if config in _EXACT_CONFIGS:
         files = None if proof is None else (proof.opb, proof.proof)
         return graph.solve_exact(
-            config, time_limit, assumptions, warm_start, on_solution, on_bound, files, local_search_moves
+            config, time_limit, assumptions, warm_start, on_solution, on_bound, files, local_search_moves, threads
         )
     if assumptions or warm_start is not None or on_solution is not None or on_bound is not None or proof is not None:
         raise ValueError(f"config {config!r} takes no assumptions, warm start, callbacks or proof")

@@ -1,4 +1,5 @@
 import math
+import threading
 from collections.abc import Callable
 from decimal import Decimal
 from importlib.metadata import version
@@ -166,6 +167,64 @@ def test_the_seeded_config_takes_a_local_search_budget():
         pbqp.solve(graph, config="dfs_bab_wdeg_edac_ls", local_search_moves=0)
 
 
+def test_parallel_hbfs_takes_threads_assumptions_and_a_warm_start():
+    graph = read_graph(TINY_FIXTURE, float, np.float64)
+    solutions = []
+
+    assumed = pbqp.solve(graph, config="phbfs_wdeg_edac", threads=2, assumptions=[pbqp.Assign(0, 0), pbqp.Remove(1, 0)])
+    warm = pbqp.solve(
+        graph,
+        config="phbfs_wdeg_edac",
+        threads=2,
+        warm_start=[1, 1],
+        on_solution=lambda *solution: solutions.append(solution),
+    )
+
+    assert assumed.status == pbqp.Status.Optimal
+    assert assumed.assignment == [0, 1]
+    assert warm.assignment == [1, 1]
+    assert solutions == []
+
+
+def test_parallel_hbfs_runs_the_callbacks_on_the_calling_thread():
+    callers = []
+    solutions = []
+
+    def on_solution(cost: Any, assignment: list[int]) -> None:
+        callers.append(threading.get_ident())
+        solutions.append((cost, assignment))
+
+    def on_bound(_bound: Any) -> None:
+        callers.append(threading.get_ident())
+
+    # The warm start costs 30, so the workers find the improving solutions.
+    result = pbqp.solve(
+        all_different_graph(),
+        config="phbfs_wdeg_edac",
+        threads=2,
+        warm_start=[0, 0, 0, 0],
+        on_solution=on_solution,
+        on_bound=on_bound,
+    )
+
+    assert result.status == pbqp.Status.Optimal
+    assert result.cost == 10
+    assert solutions[-1] == (result.cost, result.assignment)
+    assert set(callers) == {threading.get_ident()}
+
+
+@pytest.mark.parametrize("threads", [None, 0])
+def test_parallel_hbfs_needs_a_positive_thread_count(threads: int | None):
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), config="phbfs_wdeg_edac", threads=threads)
+
+
+@pytest.mark.parametrize("config", ["dfs_bab_wdeg_edac", "fusion", "rn_llvm"])
+def test_only_parallel_hbfs_takes_a_thread_count(config: pbqp.Config):
+    with pytest.raises(ValueError):
+        pbqp.solve(float_builder().build(), config=config, threads=2)
+
+
 @pytest.mark.parametrize("config", ["dfs_bab_wdeg_edac", "fusion", "rn_llvm"])
 def test_only_the_seeded_config_takes_a_local_search_budget(config: pbqp.Config):
     with pytest.raises(ValueError):
@@ -260,6 +319,7 @@ def test_exact_solve_writes_a_proof_for_int64_costs(config: pbqp.Config, tmp_pat
         (read_graph(TINY_FIXTURE, scaled_cost, np.int64), "dfs_bab", {"on_bound": print}),
         (read_graph(TINY_FIXTURE, scaled_cost, np.int64), "dfs_bab", {"assumptions": [pbqp.Assign(2, 0)]}),
         (read_graph(TINY_FIXTURE, scaled_cost, np.int64), "brute_force", {}),
+        (read_graph(TINY_FIXTURE, scaled_cost, np.int64), "phbfs_wdeg_edac", {"threads": 2}),
     ],
 )
 def test_a_refused_proof_leaves_the_files_untouched(graph: Any, config: Any, options: Any, tmp_path: Path):

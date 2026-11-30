@@ -107,6 +107,34 @@ fn seed_applies_only_to_fusion() {
 }
 
 #[test]
+fn algorithm_option_runs_parallel_hbfs_on_the_given_threads() {
+    let output = solve(&tiny(), &["--algorithm", "phbfs-wdeg-edac", "--threads", "2", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "pbqp.phbfs_wdeg_edac");
+    assert_eq!(record["solver"]["configuration"]["threads"], "2");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"], json!({ "cost": 1_750_000, "certificate": [1, 1] }));
+}
+
+#[test]
+fn parallel_hbfs_needs_threads() {
+    let output = solve(&tiny(), &["--algorithm", "phbfs-wdeg-edac"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("phbfs-wdeg-edac needs --threads"));
+}
+
+#[test]
+fn threads_apply_only_to_parallel_hbfs() {
+    let output = solve(&tiny(), &["--threads", "2"]);
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("--threads applies only to phbfs-wdeg-edac"));
+}
+
+#[test]
 fn infeasible_instance_has_its_own_exit_code() {
     let path = fixture("tests/fixtures/infeasible.pbqp");
 
@@ -221,7 +249,31 @@ fn only_branch_and_bound_writes_proofs() {
     );
 
     assert_eq!(output.status.code(), Some(USAGE_EXIT));
-    assert!(text(&output.stderr).contains("only the branch-and-bound algorithms write proofs"));
+    assert!(text(&output.stderr).contains("only the sequential branch-and-bound algorithms write proofs"));
+    assert!(!opb.exists() && !proof.exists());
+}
+
+#[test]
+fn parallel_search_writes_no_proofs() {
+    let (opb, proof) = (output("phbfs.opb"), output("phbfs.pbp"));
+    let paths = [opb.to_str().unwrap(), proof.to_str().unwrap()];
+
+    let output = solve(
+        &tiny(),
+        &[
+            "--algorithm",
+            "phbfs-wdeg-edac",
+            "--threads",
+            "2",
+            "--opb",
+            paths[0],
+            "--proof",
+            paths[1],
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(USAGE_EXIT));
+    assert!(text(&output.stderr).contains("only the sequential branch-and-bound algorithms write proofs"));
     assert!(!opb.exists() && !proof.exists());
 }
 

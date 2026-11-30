@@ -3,7 +3,7 @@ schema_version = 1
 id = "pbqp-068"
 key = "parallel-promote"
 area = "pbqp"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,10 +27,18 @@ Promotion follows D14 (Maturity) and pbqp-029 and pbqp-046: an entry in `algorit
 
 ## Done when
 
-- [ ] `algorithms.toml` registers the chosen ids at preview and the registry test covers them; documentation pages state their measured results and commit.
-- [ ] The CLI and Python use the sequential choice when no algorithm is named, if it differs from today's default, and their help and docs say so.
-- [ ] Python and C++ can select the configurations with a thread count, assumptions, warm start and callbacks, callbacks run on the calling thread, and binding tests cover selection and callbacks.
+- [x] `algorithms.toml` registers the chosen ids at preview and the registry test covers them; documentation pages state their measured results and commit.
+- [x] The CLI and Python use the sequential choice when no algorithm is named, if it differs from today's default, and their help and docs say so.
+- [x] Python and C++ can select the configurations with a thread count, assumptions, warm start and callbacks, callbacks run on the calling thread, and binding tests cover selection and callbacks.
 
 ## Validation
 
 - Run `just ffi-generate`, then `just check`, and confirm the regenerated headers are committed.
+
+## Result
+
+Registered pbqp.phbfs_wdeg_edac, the parallel configuration chosen by pbqp-067, at preview with a documentation page citing its measured results (snapshot 6de1ddf, under load); pbqp.dfs_bab_wdeg_edac stays the preview sequential default (pbqp-062, pbqp-115), so the CLI and Python defaults are unchanged. The CLI takes --algorithm phbfs-wdeg-edac --threads N, Python solve takes config="phbfs_wdeg_edac" with threads, and C++ takes a ParallelHbfs{.threads} struct in place of ExactConfig (so no proof overload accepts it), each with assumptions, warm start and callbacks run on the calling thread; proof mode refuses parallel search everywhere.
+
+Validation:
+
+- Registry test, CLI tests, Python smoke tests (callbacks on the calling thread, thread-count validation, proof refusal), C++ smoke test (thread ids, assumptions, zero-thread refusal); just ffi-generate with byte-identical regeneration; just check exit 0; second independent verification PASS.

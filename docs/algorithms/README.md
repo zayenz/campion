@@ -11,6 +11,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [PBQP branch and bound with dom/wdeg, EDAC and a local-search seed](pbqp-dfs-bab-wdeg-edac-ls.md)
 - [PBQP depth-first branch and bound](pbqp-dfs-bab.md)
 - [PBQP fusion moves](pbqp-fusion.md)
+- [PBQP parallel hybrid best-first search with dom/wdeg and EDAC](pbqp-phbfs-wdeg-edac.md)
 - [PBQP RN heuristic](pbqp-rn-heuristic.md)
 
 ## Graphs

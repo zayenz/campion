@@ -24,7 +24,8 @@ namespace capi {
       SolveError_Io = 6,
       SolveError_SameProofFile = 7,
       SolveError_InvalidMoves = 8,
-      SolveError_Panic = 9,
+      SolveError_InvalidThreads = 9,
+      SolveError_Panic = 10,
     };
 
     typedef struct SolveError_option {union { SolveError ok; }; bool is_ok; } SolveError_option;
@@ -79,9 +80,13 @@ public:
          */
         InvalidMoves = 8,
         /**
+         * A parallel search was given zero threads.
+         */
+        InvalidThreads = 9,
+        /**
          * Campion panicked, which is a bug. Discard this graph.
          */
-        Panic = 9,
+        Panic = 10,
     };
 
     SolveError(): value(Value::TooManyAssignments) {}

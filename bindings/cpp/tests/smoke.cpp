@@ -18,8 +18,10 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -98,6 +100,23 @@ std::unique_ptr<pbqp::Float64GraphBuilder> float_builder() {
     value_of(builder->add_node(costs));
     value_of(builder->add_node(costs));
     return builder;
+}
+
+/// Returns four nodes with two options each that pay 5 for each pair that
+/// agrees, whose optimum is 10.
+std::unique_ptr<pbqp::Int64Graph> all_different_graph() {
+    auto builder = pbqp::Int64GraphBuilder::create();
+    const std::array<int64_t, 2> free{0, 0};
+    for (int node = 0; node < 4; ++node) {
+        value_of(builder->add_node(free));
+    }
+    const std::array<int64_t, 4> agree{5, 0, 0, 5};
+    for (size_t first = 0; first < 4; ++first) {
+        for (size_t second = first + 1; second < 4; ++second) {
+            value_of(builder->add_edge(first, second, 2, 2, agree));
+        }
+    }
+    return value_of(builder->build());
 }
 
 template <typename Graph> auto solve(const Graph &graph) {
@@ -245,20 +264,44 @@ void exact_solve_takes_a_local_search_budget() {
                .err() == SolveError::InvalidMoves);
 }
 
+void exact_solve_runs_parallel_hbfs_on_threads() {
+    const auto graph = all_different_graph();
+    std::set<std::thread::id> callers;
+    std::vector<int64_t> costs;
+    const auto record_solution = [&](int64_t cost, campion::diplomat::span<const uint64_t>) {
+        callers.insert(std::this_thread::get_id());
+        costs.push_back(cost);
+    };
+    const auto record_bound = [&](int64_t) { callers.insert(std::this_thread::get_id()); };
+    const std::array<size_t, 4> costly_start{0, 0, 0, 0};
+
+    // The warm start costs 30, so the workers find the improving solutions.
+    const auto searched = value_of(pbqp::solve_exact(*graph, pbqp::ParallelHbfs{.threads = 2}, 60.0, {}, costly_start,
+                                                     record_solution, record_bound));
+    expect(searched->status() == Status::Optimal);
+    expect(searched->cost() == 10);
+    expect(searched->bound() == searched->cost());
+    expect(!costs.empty() && costs.back() == 10);
+    expect(callers == std::set{std::this_thread::get_id()});
+
+    const auto tiny = read_graph<double>(CAMPION_TINY_FIXTURE);
+    const auto ignore_solution = [](double, campion::diplomat::span<const uint64_t>) {};
+    const auto ignore_bound = [](double) {};
+    const std::array assumptions{
+        pbqp::Assumption{.kind = pbqp::AssumptionKind::Assign, .node = 0, .option = 0},
+        pbqp::Assumption{.kind = pbqp::AssumptionKind::Remove, .node = 1, .option = 0},
+    };
+    const auto assumed = value_of(pbqp::solve_exact(*tiny, pbqp::ParallelHbfs{.threads = 2}, std::nullopt, assumptions,
+                                                    std::nullopt, ignore_solution, ignore_bound));
+    expect(assumed->status() == Status::Optimal);
+    expect(has_assignment(*assumed, {0, 1}));
+    expect(pbqp::solve_exact(*tiny, pbqp::ParallelHbfs{.threads = 0}, std::nullopt, {}, std::nullopt, ignore_solution,
+                             ignore_bound)
+               .err() == SolveError::InvalidThreads);
+}
+
 void fusion_finds_a_solution_and_repeats_for_a_seed_and_node_limit() {
-    // Four nodes that pay 5 for each pair that agrees, with two options each.
-    auto builder = pbqp::Int64GraphBuilder::create();
-    const std::array<int64_t, 2> free{0, 0};
-    for (int node = 0; node < 4; ++node) {
-        value_of(builder->add_node(free));
-    }
-    const std::array<int64_t, 4> agree{5, 0, 0, 5};
-    for (size_t first = 0; first < 4; ++first) {
-        for (size_t second = first + 1; second < 4; ++second) {
-            value_of(builder->add_edge(first, second, 2, 2, agree));
-        }
-    }
-    const auto graph = value_of(builder->build());
+    const auto graph = all_different_graph();
 
     const auto first = value_of(pbqp::solve_fusion(*graph, 7, std::nullopt, 10'000));
     const auto second = value_of(pbqp::solve_fusion(*graph, 7, 60.0, 10'000));
@@ -491,6 +534,7 @@ int main() try {
     exact_solve_takes_assumptions_and_a_warm_start();
     exact_solve_takes_a_configuration();
     exact_solve_takes_a_local_search_budget();
+    exact_solve_runs_parallel_hbfs_on_threads();
     fusion_finds_a_solution_and_repeats_for_a_seed_and_node_limit();
     exact_solve_writes_a_proof_for_int64_costs();
 

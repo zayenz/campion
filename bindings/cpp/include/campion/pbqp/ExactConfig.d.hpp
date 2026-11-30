@@ -27,7 +27,9 @@ namespace capi {
 
 namespace campion::pbqp {
 /**
- * The exact solver that `solve_exact(graph, config, ...)` runs.
+ * The exact solver that `solve_exact(graph, config, ...)` runs on the
+ * calling thread. Pass a `ParallelHbfs` instead for a search on several
+ * threads.
  *
  * Every configuration is a preview algorithm whose API may change.
  */

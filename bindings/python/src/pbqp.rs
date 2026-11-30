@@ -3,7 +3,7 @@
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::mem;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -124,6 +124,7 @@ fn exact_config(config: &str) -> PyResult<exact::Config> {
         "dfs_bab_wdeg_edac" => Ok(exact::Config::DFS_BAB_WDEG_EDAC),
         "dfs_bab_wdeg_edac_alt" => Ok(exact::Config::DFS_BAB_WDEG_EDAC_ALT),
         "dfs_bab_wdeg_edac_ls" => Ok(exact::Config::DFS_BAB_WDEG_EDAC_LS),
+        "phbfs_wdeg_edac" => Ok(exact::Config::PHBFS_WDEG_EDAC),
         _ => Err(PyValueError::new_err(format!("unknown config: {config:?}"))),
     }
 }
@@ -146,6 +147,14 @@ fn exact_config_with_moves(config: &str, local_search_moves: Option<u64>) -> PyR
     Ok(exact::Config {
         local_search: Some(LocalSearchSeed { moves, ..seed }),
         ..named
+    })
+}
+
+/// Returns the most threads of an exact solve: `threads`, which must be
+/// positive, or one if it is not given.
+fn exact_threads(threads: Option<usize>) -> PyResult<NonZeroUsize> {
+    threads.map_or(Ok(NonZeroUsize::MIN), |threads| {
+        NonZeroUsize::new(threads).ok_or_else(|| PyValueError::new_err("the solve needs at least one thread"))
     })
 }
 
@@ -492,8 +501,11 @@ macro_rules! bind_cost_type {
             /// a callback stops the solve and is raised here. With `proof`,
             /// the paths of the OPB model and the proof, the solve writes both
             /// and takes no callbacks. `local_search_moves` replaces the
-            /// move budget of a configuration with a local-search seed.
-            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None, proof=None, local_search_moves=None))]
+            /// move budget of a configuration with a local-search seed, and
+            /// `threads` is the most threads the solve may use, one if it is
+            /// not given; only a parallel configuration uses more. The
+            /// callbacks run on the calling thread even then.
+            #[pyo3(signature = (config, time_limit=None, assumptions=Vec::new(), warm_start=None, on_solution=None, on_bound=None, proof=None, local_search_moves=None, threads=None))]
             #[expect(clippy::too_many_arguments, reason = "the arguments are the keyword arguments of `solve`")]
             fn solve_exact(
                 &self,
@@ -506,12 +518,14 @@ macro_rules! bind_cost_type {
                 on_bound: Option<Py<PyAny>>,
                 proof: Option<(PathBuf, PathBuf)>,
                 local_search_moves: Option<u64>,
+                threads: Option<usize>,
             ) -> PyResult<$result> {
                 let config = exact_config_with_moves(config, local_search_moves)?;
                 let inputs = Inputs {
                     assumptions: assumptions.into_iter().map(Decision::from).collect(),
                     warm_start,
                     limits: limits(time_limit)?,
+                    threads: exact_threads(threads)?,
                     ..Inputs::default()
                 };
                 if let Some((opb, proof)) = proof {

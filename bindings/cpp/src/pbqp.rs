@@ -2,7 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::time::Duration;
@@ -74,8 +74,10 @@ impl From<ProofError> for ffi::SolveError {
     fn from(error: ProofError) -> Self {
         match error {
             ProofError::InexactCosts => Self::InexactCosts,
-            ProofError::Parallel { .. } => unreachable!("the C++ bridge's exact inputs always allow one thread"),
-            ProofError::ParallelSearch => unreachable!("the C++ bridge offers only sequential configurations"),
+            ProofError::Parallel { .. } => unreachable!("the C++ bridge's proof inputs always allow one thread"),
+            ProofError::ParallelSearch => {
+                unreachable!("the C++ bridge writes proofs of sequential configurations only")
+            }
             ProofError::DeadEndElimination => {
                 unreachable!("the C++ bridge offers no configuration with dead-end elimination")
             }
@@ -239,6 +241,20 @@ fn run_exact<C: ExactCost>(
     Ok(exact::solve_observed(instance, config, inputs, &mut closures)?.report)
 }
 
+/// Runs `pbqp.phbfs_wdeg_edac` on the threads of `search` under the inputs,
+/// reporting its progress to the closures on the calling thread.
+fn run_parallel_hbfs<C: ExactCost>(
+    instance: &Instance<C>,
+    search: ffi::ParallelHbfs,
+    inputs: Inputs,
+    on_solution: impl FnMut(C, &[u64]),
+    on_bound: impl FnMut(C),
+) -> Result<Report<C, Assignment>, ffi::SolveError> {
+    let threads = NonZeroUsize::new(search.threads).ok_or(ffi::SolveError::InvalidThreads)?;
+    let inputs = Inputs { threads, ..inputs };
+    run_exact(instance, exact::Config::PHBFS_WDEG_EDAC, &inputs, on_solution, on_bound)
+}
+
 /// Runs the exact configuration `config` under the inputs, writing the OPB
 /// model to the file at `opb` and its proof to the file at `proof`. Each
 /// file is created or truncated only once writing begins.
@@ -338,7 +354,9 @@ pub mod ffi {
     use campion_pbqp::{Assignment, Instance, InstanceBuilder, NodeId};
     use diplomat_runtime::{DiplomatStr, DiplomatStrSlice};
 
-    use super::{exact_inputs, owned_label, run_exact, run_exact_with_proof, run_fusion, run_solver};
+    use super::{
+        exact_inputs, owned_label, run_exact, run_exact_with_proof, run_fusion, run_parallel_hbfs, run_solver,
+    };
     use crate::guarded;
 
     /// How a solve ended.
@@ -428,6 +446,8 @@ pub mod ffi {
         SameProofFile,
         /// A local-search seed has a budget of zero moves.
         InvalidMoves,
+        /// A parallel search was given zero threads.
+        InvalidThreads,
         /// Campion panicked, which is a bug. Discard this graph.
         Panic,
     }
@@ -448,7 +468,8 @@ pub mod ffi {
     /// `DfsBab`, `DfsBabWdegEdac`, `DfsBabWdegEdacAlt` and `DfsBabWdegEdacLs`
     /// run without assumptions, warm start or callbacks; use `solve_exact` for
     /// those. `Fusion` runs with seed 0 and no node limit; use `solve_fusion`
-    /// to choose them.
+    /// to choose them. Parallel hybrid best-first search needs a thread
+    /// count, so only `solve_exact` with a `ParallelHbfs` runs it.
     ///
     /// Every solver is a preview algorithm whose API may change.
     pub enum Config {
@@ -481,7 +502,9 @@ pub mod ffi {
         Fusion,
     }
 
-    /// The exact solver that `solve_exact(graph, config, ...)` runs.
+    /// The exact solver that `solve_exact(graph, config, ...)` runs on the
+    /// calling thread. Pass a `ParallelHbfs` instead for a search on several
+    /// threads.
     ///
     /// Every configuration is a preview algorithm whose API may change.
     pub enum ExactConfig {
@@ -507,6 +530,19 @@ pub mod ffi {
     /// be positive. Moves are not search nodes, so no limit counts them.
     pub struct LocalSearchSeed {
         pub moves: u64,
+    }
+
+    /// Parallel hybrid best-first search, `pbqp.phbfs_wdeg_edac`: the
+    /// propagation and ordering of `DfsBabWdegEdac` searched best first by
+    /// `threads` worker threads that share the open nodes, while the calling
+    /// thread coordinates them and runs the callbacks. Passed to
+    /// `solve_exact` in place of an `ExactConfig`; the count must be
+    /// positive. Above one thread the search nodes, solutions and bounds vary
+    /// from run to run, but a proved optimum's cost does not. Proofs log a
+    /// sequential search, so no `solve_exact_with_proof` takes it. It is a
+    /// preview algorithm whose API may change.
+    pub struct ParallelHbfs {
+        pub threads: usize,
     }
 
     /// Whether an assumption fixes its node's option or forbids it.
@@ -542,6 +578,7 @@ pub mod ffi {
             $solve_exact:ident,
             $solve_exact_with_config:ident,
             $solve_exact_with_local_search:ident,
+            $solve_exact_with_parallel_hbfs:ident,
             $solve_exact_with_proof:ident,
             $solve_exact_with_local_search_and_proof:ident,
             $solve_fusion:ident
@@ -740,6 +777,27 @@ pub mod ffi {
                 })
             }
 
+            /// Solves `graph` like `solve_exact` above with parallel hybrid
+            /// best-first search on `parallel_hbfs.threads` worker threads.
+            /// The callbacks still run on the calling thread, one at a time.
+            /// Zero threads give `InvalidThreads`.
+            #[diplomat::attr(cpp, rename = "solve_exact")]
+            pub fn $solve_exact_with_parallel_hbfs(
+                graph: &$graph,
+                parallel_hbfs: ParallelHbfs,
+                time_limit: Option<f64>,
+                assumptions: &[Assumption],
+                warm_start: Option<&[usize]>,
+                on_solution: impl FnMut($cost, &[u64]),
+                on_bound: impl FnMut($cost),
+            ) -> Result<Box<$result>, SolveError> {
+                guarded(SolveError::Panic, || {
+                    let inputs = exact_inputs(time_limit, assumptions, warm_start)?;
+                    let report = run_parallel_hbfs(&graph.0, parallel_hbfs, inputs, on_solution, on_bound)?;
+                    Ok($result::of(graph, report))
+                })
+            }
+
             /// Solves `graph` with fusion, `pbqp.fusion`, seeded by `seed`,
             /// for at most `time_limit` seconds and `node_limit` search
             /// nodes, or without either limit for `std::nullopt`. Fusion also
@@ -823,6 +881,7 @@ pub mod ffi {
         solve_exact_int64,
         solve_exact_with_config_int64,
         solve_exact_with_local_search_int64,
+        solve_exact_with_parallel_hbfs_int64,
         solve_exact_with_proof_int64,
         solve_exact_with_local_search_and_proof_int64,
         solve_fusion_int64
@@ -836,6 +895,7 @@ pub mod ffi {
         solve_exact_float64,
         solve_exact_with_config_float64,
         solve_exact_with_local_search_float64,
+        solve_exact_with_parallel_hbfs_float64,
         solve_exact_with_proof_float64,
         solve_exact_with_local_search_and_proof_float64,
         solve_fusion_float64
