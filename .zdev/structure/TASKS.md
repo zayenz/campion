@@ -2,9 +2,9 @@
 
 # Tasks: structure
 
-- Total: 23
-- Ready: 0
-- Blocked: 0
+- Total: 25
+- Ready: 1
+- Blocked: 1
 - Done: 23
 
 | ID | Task | State | Blocked by |
@@ -32,3 +32,5 @@
 | [structure-021](tasks/021-record-the-parallelism-policy-in-an-adr.md) | Record the parallelism policy in an ADR | done | — |
 | [structure-022](tasks/022-decide-the-scope-of-a-first-release.md) | Decide the scope of a first release | done | — |
 | [structure-023](tasks/023-carry-objective-direction-a-direction-neutral-bound-and-a-du.md) | Carry objective direction, a direction-neutral bound and a dual witness in core's outcome | done | — |
+| [structure-024](tasks/024-add-campion-geometry-with-exact-2-d-predicates.md) | Add campion-geometry with exact 2-D predicates | ready | — |
+| [structure-025](tasks/025-add-the-simplified-str-r-tree.md) | Add the simplified STR R-tree | blocked | structure-024 |
