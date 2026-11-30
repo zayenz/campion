@@ -31,6 +31,7 @@ family, and each page states its maturity.
 | `crates/campion-clustering` | k-means, k-medoids, k-center, DBSCAN and hierarchical clustering of points |
 | `crates/campion-core` | Rust core library |
 | `crates/campion-flow` | Minimum-cost flow on `campion-graph` digraphs |
+| `crates/campion-geometry` | 2-D points, boxes and segments with exact predicates |
 | `crates/campion-graph` | Graph data structures and graph algorithms |
 | `crates/campion-machine-scheduling` | Single-machine, parallel-machine and fixed-interval scheduling (unpublished) |
 | `crates/campion-network` | Network analysis on `campion-graph` graphs: the diameter, eccentricities, closeness, betweenness, PageRank, eigenvector and Katz centrality, and HITS so far |

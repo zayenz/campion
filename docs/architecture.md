@@ -52,6 +52,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-graph` | foundation | Graph data structures and graph algorithms | yes |
 | `campion-proof` | foundation | VeriPB proof logging | yes |
 | `campion-random` | foundation | The seeded SplitMix64 generator of every family's instance generators | yes |
+| `campion-geometry` | foundation | 2-D points, boxes and segments with exact predicates ([geometry](geometry.md)) | yes |
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
 | `campion-flow` | family | Minimum-cost flow, transportation and b-matching | yes |
@@ -520,6 +521,7 @@ crates/
     formats/            Iris reader specs
   campion-proof/
   campion-random/
+  campion-geometry/
   campion-pbqp/
     formats/            Iris reader specs
   campion-path-search/

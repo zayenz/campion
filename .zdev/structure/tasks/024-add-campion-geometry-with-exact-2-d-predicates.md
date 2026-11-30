@@ -3,7 +3,7 @@ schema_version = 1
 id = "structure-024"
 key = "geometry-predicates"
 area = "structure"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -27,11 +27,21 @@ The user decided on 2026-11-30 to add a shared geometry crate, mined from the si
 
 ## Done when
 
-- [ ] Orientation and segment intersection agree with an exact-rational oracle on generated `i64` and `f64` inputs, including collinear, touching, zero-length and near-degenerate `f64` cases.
-- [ ] f64 constructors reject NaN and infinite values, and the `i64` coordinate bound or overflow error is tested at the bound.
-- [ ] The crate is in the workspace, `docs/architecture.md` lists it, and a documentation page states the exactness guarantees.
+- [x] Orientation and segment intersection agree with an exact-rational oracle on generated `i64` and `f64` inputs, including collinear, touching, zero-length and near-degenerate `f64` cases.
+- [x] f64 constructors reject NaN and infinite values, and the `i64` coordinate bound or overflow error is tested at the bound.
+- [x] The crate is in the workspace, `docs/architecture.md` lists it, and a documentation page states the exactness guarantees.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just msrv`.
+
+## Result
+
+Added the campion-geometry foundation crate with exact orientation, squared-distance and segment-intersection predicates for bounded i64 and f64 coordinates, and documented its exactness guarantees.
+
+Validation:
+
+- just rust steps passed: rustfmt check, workspace clippy -D warnings, cargo test --workspace, clustering-experimental clippy and tests, cargo doc -D warnings
+- just msrv under Rust 1.88.0 compiled the workspace and passed geometry unit, property and doc tests (run later hit the time limit on unrelated crates)
+- git diff --check clean
