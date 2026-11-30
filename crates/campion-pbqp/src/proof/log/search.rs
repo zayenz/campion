@@ -294,12 +294,43 @@ impl<W: Write> State<'_, W> {
     }
 
     /// Ends the propagating node at `path`, a leaf whose fixed literals cost
-    /// at least `upper_bound` after its C. Its RUP needs unit propagation
-    /// through the marginals of the leaf's options, which takes no hints.
+    /// at least `upper_bound` after its C.
     fn leaf(&mut self, path: &[Decision], upper_bound: i64) -> io::Result<()> {
         let solution = self.solution_at(upper_bound);
-        self.derive_bound_step(solution)?;
-        self.end_node(path, Vec::new())
+        let mut hints = self.leaf_hints();
+        hints.push(self.derive_bound_step(solution)?);
+        self.end_node(path, hints)
+    }
+
+    /// Returns the hints that set the literals of a leaf for its C: the
+    /// exactly-one hints of every node with one live option, which set its
+    /// options, and, for every entry between two such options that has a
+    /// positive residual, its row's `at_least` marginal and the `at_most`
+    /// marginals of the row's other columns, which set it true. The kernel
+    /// prices the leaf from exactly these literals.
+    fn leaf_hints(&self) -> Vec<ConstraintId> {
+        let instance = self.encoding.instance;
+        let fixed: Vec<Option<usize>> = (0..instance.node_count())
+            .map(|node| self.deaths.only_live(NodeId::new(node)))
+            .collect();
+        let fixed_nodes = (0..instance.node_count()).filter(|&node| fixed[node].is_some());
+        let mut hints: Vec<ConstraintId> = fixed_nodes
+            .flat_map(|node| self.exactly_one_hints(NodeId::new(node)))
+            .collect();
+        let layout = &self.encoding.layout;
+        for (set, (row, col), residual) in self.residuals.entries() {
+            let entries = self.sets.get(self.encoding, set);
+            let is_fixed = fixed[entries.first.index()] == Some(row) && fixed[entries.second.index()] == Some(col);
+            if residual <= 0 || !is_fixed || self.introduced.is_missing(set, &entries) {
+                continue;
+            }
+            hints.push(self.introduced.marginal(layout, set, 0, row).at_least);
+            let others = (0..entries.cols).filter(|&other| other != col && entries.entry(row, other).is_some());
+            hints.extend(others.map(|other| self.introduced.marginal(layout, set, 1, other).at_most));
+        }
+        hints.sort_unstable();
+        hints.dedup();
+        hints
     }
 
     /// Derives ¬P for the propagating node at `path` by RUP over `hints`,
@@ -313,8 +344,9 @@ impl<W: Write> State<'_, W> {
 
     /// Derives ¬P for the top frame at `path`, whose branches are all closed,
     /// and hands the clause to its parent: from its children's clauses and
-    /// exactly-one, or, if it pruned a branch, by unit propagation over the
-    /// whole database, which its C joins.
+    /// the exactly-one of the node it branched on, and, if it pruned a
+    /// branch, its C, which sets the pruned option false as it does for a
+    /// removal by the bound.
     ///
     /// A frame that the discrepancy limit left incomplete derives nothing
     /// and leaves its parent incomplete, so no clause claims a region that
@@ -338,19 +370,17 @@ impl<W: Write> State<'_, W> {
             }
             return self.proof.delete(scope.into_owned().chain(nogoods));
         }
-        let hints = if has_pruned {
+        let mut hints: Vec<ConstraintId> = nogoods
+            .iter()
+            .copied()
+            .chain(self.exactly_one_hints(branched))
+            .collect();
+        if has_pruned {
             let solution = self
                 .solution
                 .expect("only a logged solution gives the bound that prunes");
-            scope.derive_bound_step(&mut self.proof, solution, self.scale)?;
-            Vec::new()
-        } else {
-            nogoods
-                .iter()
-                .copied()
-                .chain(self.exactly_one_hints(branched))
-                .collect()
-        };
+            hints.push(scope.derive_bound_step(&mut self.proof, solution, self.scale)?);
+        }
         let refuted = self.proof.rup_hinted(refutation(path), 1, hints)?;
         self.proof.delete(scope.into_owned().chain(nogoods))?;
         self.hand_up(refuted)

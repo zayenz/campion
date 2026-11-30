@@ -11,8 +11,8 @@
 //!
 //! - F1 = ¬t ∨ y_ij(a, b) and F2 = ¬t ∨ x_kc by `red` with t ↦ 0, for every
 //!   triple, then F3 = t ∨ ¬y_ij(a, b) ∨ ¬x_kc by `red` with t ↦ 1, for
-//!   every triple, which `core id` then moves to the core set, so that a
-//!   logged solution fixes each t;
+//!   every triple, which `core id` then moves to the core set, as an
+//!   introduced set's definitions are;
 //! - F4 = ¬t ∨ y_ik(a, c) by RUP from F1, y_ij → x_ia, F2 and
 //!   y_ik ∨ ¬x_ia ∨ ¬x_kc;
 //! - Eq2(a, b): Σ_c t ≤ y_ij(a, b), which is F1 for one triple and otherwise
@@ -138,7 +138,7 @@ impl Triangle {
     }
 
     /// Returns the triple literal of (a, b, c).
-    fn literal(&self, options: [usize; 3]) -> Variable {
+    pub(super) fn literal(&self, options: [usize; 3]) -> Variable {
         let [eliminated, first, second] = self.roles.nodes;
         Variable::Triple {
             eliminated,

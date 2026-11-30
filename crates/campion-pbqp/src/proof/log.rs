@@ -42,11 +42,13 @@
 //! - a node that fails, ¬P, from C when c₀ reached the top, or from the
 //!   wiped-out node's `at_least` exactly-one and why each of its options is
 //!   false;
-//! - a node that completes to a leaf, ¬P after C, unhinted, since the leaf's
-//!   fixed literals reach the top through their marginals;
+//! - a node that completes to a leaf, ¬P, from C, the exactly-ones that fix
+//!   each node with one live option, and, for each entry between fixed options
+//!   with a positive residual, its row's `at_least` marginal and the
+//!   `at_most` marginals of the row's other columns, which set it true;
 //! - an open node whose branches are all closed, ¬P, from its children's
-//!   clauses and the exactly-one of the node it branched on, or, if it pruned
-//!   a branch by the bound, unhinted after its C.
+//!   clauses and the exactly-one of the node it branched on, and, if it
+//!   pruned a branch by the bound, its C.
 //!
 //! A clause pair's marginals are not in the model. [`introduction`] derives
 //! them for the rest of the proof: before D₀ if D₀ subtracts the pair's
@@ -61,8 +63,8 @@
 //! [`State::take_in_created_edge`], that leave the residuals of z at the created
 //! edge's costs, so that later moves on the edge are moves on its set, and
 //! each entry at ∞ gets its clause, which the node keeps like its removal
-//! clauses. A logged solution fixes every new literal through its definition
-//! in the core.
+//! clauses. A logged solution lists every new literal, as it lists every
+//! literal the proof knows.
 //!
 //! RM merges i into a neighbour j that determines it, and creates an edge
 //! from j to each other neighbour k. The log takes each in as RII's
@@ -972,12 +974,7 @@ impl<'a, W: Write> State<'a, W> {
         if self.solution.is_some_and(|solution| cost >= solution.cost) {
             return Ok(());
         }
-        let literals = assignment.iter().enumerate().map(|(node, &option)| {
-            Literal::positive(Variable::Node {
-                node: NodeId::new(node),
-                option,
-            })
-        });
+        let literals = self.solution_literals(assignment);
         let id = self.proof.log_improving_solution(literals, cost)?;
         self.solution = Some(LoggedSolution { cost, id });
         self.solutions.push(id);
@@ -987,6 +984,49 @@ impl<'a, W: Write> State<'a, W> {
             .chain(self.frames.iter_mut().map(|frame| &mut frame.scope));
         let stale: Vec<ConstraintId> = scopes.filter_map(Scope::forget_bound_step).collect();
         self.proof.delete(stale)
+    }
+
+    /// Returns a literal for every variable that the proof knows so far, true
+    /// exactly where `assignment` puts it: each option, each entry of a
+    /// literal set that the model has or the proof introduced, and each triple
+    /// of a derived triangle. VeriPB then finds every constraint satisfied by
+    /// the solution itself and need not propagate it, which on a large model
+    /// takes seconds per solution. Options come first, then the sets by id
+    /// and the triangles by their nodes, each entry in order.
+    fn solution_literals(&self, assignment: &[usize]) -> Vec<Literal<Variable>> {
+        let instance = self.encoding.instance;
+        let takes = |node: NodeId, option: usize| assignment[node.index()] == option;
+        let valued = |variable: Variable, is_true: bool| Literal {
+            variable,
+            negated: !is_true,
+        };
+        let mut literals = Vec::new();
+        for node in (0..instance.node_count()).map(NodeId::new) {
+            let options = 0..instance.domain_size(node);
+            literals.extend(options.map(|option| valued(Variable::Node { node, option }, takes(node, option))));
+        }
+        for set in self.sets.ids() {
+            let entries = self.sets.get(self.encoding, set);
+            if self.introduced.is_missing(set, &entries) {
+                continue;
+            }
+            for row in 0..entries.rows {
+                for col in 0..entries.cols {
+                    if let Some(variable) = entries.entry(row, col) {
+                        let is_true = takes(entries.first, row) && takes(entries.second, col);
+                        literals.push(valued(variable, is_true));
+                    }
+                }
+            }
+        }
+        for triangle in self.triangles.values() {
+            let [i, j, k] = triangle.roles.nodes;
+            literals.extend(triangle.triples().map(|[a, b, c]| {
+                let is_true = takes(i, a) && takes(j, b) && takes(k, c);
+                valued(triangle.literal([a, b, c]), is_true)
+            }));
+        }
+        literals
     }
 
     fn end_root(&mut self, outcome: RootOutcome) -> io::Result<()> {

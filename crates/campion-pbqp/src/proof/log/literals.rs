@@ -15,6 +15,7 @@
 //! always that of its live edge and needs no undo.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use crate::model::NodeId;
 use crate::proof::Variable;
@@ -85,6 +86,11 @@ impl LiteralSets {
     /// edge with the same index.
     pub(super) fn map_created(&mut self, edge: GraphEdge, set: usize) {
         self.created.insert(edge.index(), set);
+    }
+
+    /// Returns the id of every set, the pairs' and then the z-sets'.
+    pub(super) fn ids(&self) -> Range<usize> {
+        0..self.pair_count + self.products.len()
     }
 
     /// Returns the set `set`.

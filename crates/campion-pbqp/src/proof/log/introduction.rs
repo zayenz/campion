@@ -17,10 +17,11 @@
 //! 2. then `red 1 y 1 ~xᵢₐ 1 ~xⱼᵦ >= 1 : y -> 1`, for every entry;
 //! 3. then `core id …` over all the definitions.
 //!
-//! VeriPB fixes the `y` of a logged solution by propagating it, and the core
-//! set is where it reliably does: VeriPB 3.0.2 stops propagating over derived
-//! constraints in a solution check after a deletion invalidates its
-//! top-level propagations, which DFS's deletions do.
+//! A logged solution lists every `y`. If VeriPB propagates a solution
+//! anyway, which it does when the listed literals leave a constraint
+//! unsatisfied, the core set is where it reliably does: VeriPB 3.0.2 stops
+//! propagating over derived constraints in a solution check after a deletion
+//! invalidates its top-level propagations, which DFS's deletions do.
 //!
 //! Then it derives the marginals, each row's and then each column's:
 //!

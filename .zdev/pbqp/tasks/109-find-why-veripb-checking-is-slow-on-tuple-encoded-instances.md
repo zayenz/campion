@@ -26,9 +26,9 @@ The cause of VeriPB's checking time on CELAR6-SUB0 is recorded, with either a lo
 
 ## Done when
 
-- [ ] The background file has a section with VeriPB's time by step kind on the CELAR6-SUB0 proof, measured by ablation where VeriPB reports no per-kind time, and the measured effect of each change tried.
-- [ ] If a change helps, it is in the logger, all proofs of `benchmarks/pbqp-proof.toml` still check, and the section states check time against solve time before and after.
-- [ ] The section states whether a check time within ten times the logged solve time is reachable and what would be needed.
+- [x] The background file has a section with VeriPB's time by step kind on the CELAR6-SUB0 proof, measured by ablation where VeriPB reports no per-kind time, and the measured effect of each change tried.
+- [x] If a change helps, it is in the logger, all proofs of `benchmarks/pbqp-proof.toml` still check, and the section states check time against solve time before and after.
+- [x] The section states whether a check time within ten times the logged solve time is reachable and what would be needed.
 
 ## Validation
 

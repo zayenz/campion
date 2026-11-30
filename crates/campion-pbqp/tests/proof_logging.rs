@@ -3,7 +3,8 @@
 //! negative costs and forbidden entries, under both branching modes, with
 //! RII, also over the edges it created, with RM, with VAC on scaled costs,
 //! and under discrepancy limits. The checker must reject a proof whose
-//! removal step or triple definition is mutated.
+//! removal step or triple definition is mutated. Each finished solve's proof
+//! must also keep what makes VeriPB fast: full solutions and hinted clauses.
 
 mod mutation;
 mod proof_check;
@@ -16,6 +17,7 @@ use campion_pbqp::proof::{ProofError, solve_exact};
 use campion_pbqp::{Assignment, Instance, NodeId};
 use campion_testkit::property_config;
 use proptest::prelude::*;
+use std::collections::BTreeSet;
 use std::iter;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
@@ -333,12 +335,75 @@ fn check_finished(instance: &Instance<i64>, assumptions: &[Decision], configs: &
             .map(|solution| i128::from(solution.cost()));
         prop_assert_eq!(cost, optimum.map(i128::from), "{:?}", config);
         prop_assert_eq!((lower, upper), (cost, cost), "{:?}", config);
+        check_full_solutions_and_hinted_clauses(instance, assumptions, &opb, &proof)
+            .map_err(|error| TestCaseError::fail(format!("{config:?}: {error}\n{proof}")))?;
 
         let (_, opb_again, proof_again) = solve_logged(instance, config, &inputs);
         prop_assert_eq!(&opb, &opb_again);
         prop_assert_eq!(&proof, &proof_again);
     }
     Ok(())
+}
+
+/// Checks the two properties that keep VeriPB's check of a proof fast on a
+/// large model. Each `soli` assigns every variable that the model or an
+/// earlier step names, so that VeriPB finds every constraint satisfied
+/// without propagating the solution. Every clause that a `rup` derives names
+/// the constraints that propagate it, except the empty clause of a failed
+/// root and the units of the assumptions, which come once.
+fn check_full_solutions_and_hinted_clauses(
+    instance: &Instance<i64>,
+    assumptions: &[Decision],
+    opb: &str,
+    proof: &str,
+) -> Result<(), String> {
+    let removed_by_assumption = |&assumption: &Decision| -> Vec<(NodeId, usize)> {
+        match assumption {
+            Decision::Assign { node, option } => (0..instance.domain_size(node))
+                .filter(|&other| other != option)
+                .map(|other| (node, other))
+                .collect(),
+            Decision::Remove { node, option } => vec![(node, option)],
+        }
+    };
+    let assumption_units: Vec<String> = assumptions
+        .iter()
+        .flat_map(removed_by_assumption)
+        .map(|(node, option)| format!("rup 1 ~x{}_{option} >= 1 ;", node.index()))
+        .collect();
+    let mut known: BTreeSet<&str> = opb.lines().flat_map(variables).collect();
+    for line in proof.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        match tokens.as_slice() {
+            ["soli", literals @ .., ":", _, ";"] => {
+                let assigned: BTreeSet<&str> = literals.iter().map(|literal| literal.trim_start_matches('~')).collect();
+                if let Some(missing) = known.difference(&assigned).next() {
+                    return Err(format!("a soli leaves {missing} unassigned"));
+                }
+            }
+            ["rup", terms @ .., ">=", degree, ";"]
+                if !terms.is_empty() && *degree != "0" && !assumption_units.iter().any(|unit| unit == line) =>
+            {
+                return Err(format!("{line}: a clause without hints"));
+            }
+            _ => {}
+        }
+        known.extend(variables(line));
+    }
+    Ok(())
+}
+
+/// Returns the variables that `line` names: the `x`, `y`, `z` and `t`
+/// literals and the guard `lb`.
+fn variables(line: &str) -> impl Iterator<Item = &str> {
+    line.split_whitespace()
+        .map(|token| token.trim_start_matches('~'))
+        .filter(|name| {
+            let mut chars = name.chars();
+            let is_literal =
+                matches!(chars.next(), Some('x' | 'y' | 'z' | 't')) && chars.next().is_some_and(|c| c.is_ascii_digit());
+            is_literal || *name == "lb"
+        })
 }
 
 /// Depth-first configurations of both branching modes, with RII and RM.

@@ -124,8 +124,8 @@ counts with and without proofs match on every instance that finished.
   that VeriPB checks in 22.6 s.
 - **Checking.** VeriPB time grows with proof and OPB size, not with solve
   time. CELAR6-SUB0 takes 111 s for dfs-bab (180× the plain solve) and 65 s
-  for wdeg-edac, whose proof is only 2.1 MB, so the 5.7 MB OPB dominates
-  there. That is far above the 1.4× reported for graph colouring. Apart from
+  for wdeg-edac, whose proof is only 2.1 MB. *(Corrected, pbqp-109)*: the
+  OPB alone checks in 0.07 s; the eight solution checks take most of it. That is far above the 1.4× reported for graph colouring. Apart from
   CELAR6-SUB0 and the time-limited example.wcsp dfs-bab run above, every
   proof checks in well under a second.
 
@@ -292,6 +292,176 @@ EDAC and write a proof of the same size to within 0.1 MB.
   RII to fold a residual that a VAC move at the root left off a multiple
   of K, which those cases did not hit.
 
+## Measured proof-check scaling (pbqp-109)
+
+*(Measured under load, pbqp-109)*: VeriPB 3.0.2 on proofs of
+CELAR6-SUB0.wcsp written by the pbqp-109 working tree, based on cb6c805, on
+the M1 Max with rustc 1.98.1. The instance has 16 nodes; its OPB has 94,384
+variables and 9,280 constraints (5.7 MB). "DFS" is
+`dfs-bab-wdeg-edac` (116 nodes), "HBFS" is `hbfs-wdeg-edac` (227 nodes) and
+"dfs-bab" is `dfs-bab` (5,739 nodes). Every variant ran in three interleaved
+rounds; figures are the median with the range in brackets. The one-minute
+load, recorded before and after every run, ranged from 10 to 390, so every
+reading is measured under load unless a load is given. Scripts and raw
+results stayed outside git, under the task's scratch directory.
+
+**Step mix at cb6c805.**
+
+| Config | Proof | `rup` (hint-free) | `pol` | `del` | `soli` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DFS | 2.1 MB | 10,844 (15) | 2,567 | 1,320 | 8 |
+| HBFS | 5.2 MB | 20,319 (14) | 5,339 | 2,740 | 14 |
+| dfs-bab | 141.1 MB | 398,915 (13) | 107,930 | 55,295 | 9 |
+
+**Time by step kind.** VeriPB reports no time per kind, so each kind was
+replaced by an unchecked assumption, and the table gives the difference to
+the unchanged proof within each round. "soli" turns each `soli` into an
+assumed objective bound `a … ≥ …` one below its cost, concluding with no upper
+bound; "RUP" turns every `rup` into `a`; "hint-free RUP" only the `rup`s
+without hints. The OPB with an empty proof checks in 0.07 s.
+
+| Config | Check s | soli | RUP | hint-free RUP |
+| --- | --- | --- | --- | --- |
+| DFS | 73.1 [58.7–108.8] | 68.1 [47.6–98.8] | 13.9 [−7.9–44.3] | 18.9 [−36.2–19.9] |
+| HBFS | 201.0 [123.9–245.5] | 185.3 [116.7–235.4] | 31.7 [22.9–56.7] | 8.1 [−17.0–98.0] |
+| dfs-bab | 158.9 [124.0–214.7] | 15.0 [8.4–140.1] | 51.3 [25.3–108.5] | 14.9 [−64.1–96.7] |
+
+- **Solutions dominate DFS and HBFS**, at 80–94% of each round's check.
+  VeriPB 3.0.2 first tests whether the logged literals alone satisfy every
+  constraint, and if they do, accepts the solution without propagating. A
+  `soli` that lists only `x` leaves the `y` literals and clause pairs
+  unassigned and always misses this fast path, so VeriPB propagates it
+  through the model and every derived constraint alive at that point. A
+  solution's cost therefore grows with the proof before it. Prefixes of the DFS proof that end just
+  before and just after a `soli` give 0.07 → 0.12 s for the first (line 3),
+  0.42 → 8.59 s for the second (line 556) and 98.2 → 114.1 s for the eighth
+  (line 4769).
+- **The OPB does not dominate.** It checks alone in 0.07 s, against
+  pbqp-054's reading that the 5.7 MB model dominated the DFS check.
+- **dfs-bab is different.** Its nine solutions and 13 hint-free RUPs take a
+  smaller share; hinted RUPs take about a third, and `pol`, deletion and
+  parsing the rest. The RUP split at cb6c805 is within the load noise; the
+  changed proofs below resolve it on DFS and HBFS.
+- VeriPB's `-u` mode, which skips checking, processed every proof, but 3.0.2
+  then refuses the conclusion ("No solution has been logged"), so it gave
+  timings only and is left out of the table.
+
+**Changes tried.**
+
+- **A. Full-assignment solutions (adopted).** A `soli` now lists a literal
+  for every variable the proof knows by then: every `x`, the `y` of every
+  model pair and introduced clause pair, and the RII `z` and `t`. The literals
+  agree with the solution, so the fast path holds and VeriPB propagates
+  nothing. On DFS the check drops from 58.7 s (load 15–22) to 5.24 s
+  (load 72–76), single low-load readings. Each `soli` grows from about
+  110 bytes to 1.02 MB (94,384 literals, one per OPB variable). DFS's
+  proof grows from 2.1 to 10.3 MB, HBFS's from 5.2 to 19.5 MB and
+  dfs-bab's from 141.1 to 150.3 MB.
+- **B. Hints on the last hint-free search RUPs (adopted).** After A, the
+  hint-free RUPs of leaves and of closes that pruned by the bound cost 5.91 s
+  [5.76–6.22] of DFS's 11.30 s [11.03–11.76] check and 2.04 s [1.13–2.34] of
+  HBFS's 16.14 s [13.04–16.94], at load 340–370. A leaf now hints the
+  exactly-one constraints of its fixed nodes. For each entry with a positive
+  residual whose two nodes are fixed to it, it also hints the row's
+  `at_least` marginal and the other columns' `at_most` marginals. A close
+  that pruned by the bound adds its C. Within each round, B saves 6.06 s
+  [5.96–6.14] on DFS and 2.67 s [0.58–3.63] on HBFS. Only the root's
+  `rup >= 0` stays hint-free. It adds 11 KB to DFS's proof.
+- **Deleting the stale C before each `soli` (not adopted).** Paired with
+  the unchanged proof, it took 58.5 s [57.4–84.7] against 60.8 s
+  [57.6–72.6], within-round difference 0.13 s [−23.9–14.1]: no gain.
+- **No deletions (not adopted).** Every `rup` assumed and every `del`
+  dropped timed out at 600 s in one round, against 64.5 s with the
+  deletions kept. The deletions keep propagation affordable.
+
+After A and B, at load 316–370, DFS checks in 5.34 s [4.98–5.63], of which
+hinted RUPs take 1.93 s [1.27–1.97] and solutions −0.17 s [−0.34–0.46],
+that is nothing. HBFS checks in 12.50 s [12.45–14.27], with hinted RUPs at
+2.94 s [2.55–3.32] and solutions at −0.01 s [−0.69–0.88]. The rest is
+`pol`, deletion and parsing, where 8.2 MB of DFS's 10.3 MB are `soli`
+lines.
+
+**RII and the `t` literals.** The plan's default rule was to list every
+variable, `t` included, unless that makes a manifest proof check slower or
+more than doubles its size. Neither happened, so solutions list `t`. Below,
+"without t" is the changed proof with its `t` literals stripped from every
+`soli`.
+
+| Instance | Config | Proof MB cb6c805 → with t (without t) | VeriPB s cb6c805 / with t / without t |
+| --- | --- | --- | --- |
+| example.wcsp | `dfs-bab-wdeg-edac-rii` | 24.4 → 25.2 (24.5) | 1.78 / 1.64 / 1.71 |
+| psa_crypto (compiler) | `dfs-bab-rii` | 47.36 → 47.38 | 3.22 / 3.06 / – |
+| generateSortTail (compiler) | `dfs-bab-rii` | 30.23 → 30.27 | 1.63 / 1.57 / – |
+| CELAR6-SUB0, stopped at 10 s | `dfs-bab-rii` | 969.1 (868.7) | – / 306.7 / 730.3 |
+| CELAR6-SUB0, stopped at 10 s | `dfs-bab-wdeg-edac-rii` | 889.9 (810.8) | – / 222.9 / 470.5 |
+
+psa_crypto's solutions precede its triangles, so it has no `t` to list. The
+two stopped CELAR6-SUB0 solves reach a different node each time (76 nodes
+at cb6c805 against 62 with the change, and 28 against 23), so they compare
+the changed proof with and without `t`, in one round each. Their solutions
+list up to 2.06 million literals.
+Before, these proofs took over 400 s or timed out (pbqp-055, pbqp-083).
+
+**Against solve time.** Each binary solved and checked in three paired,
+interleaved rounds. DFS and HBFS ran in a quieter window, VeriPB at load 10
+to 170 and the solves at load 21; dfs-bab ran VeriPB at load 11 to 345 and
+the solves at load 10. "Logged" is the logged solve's wall time, which
+matches the "Logged s" of earlier tables, and "elapsed" its
+`elapsed_seconds`. Node counts with and without proofs are equal everywhere.
+
+| Config | Version | Proof MB | Logged s | Elapsed s | VeriPB s | ÷ logged | ÷ elapsed |
+| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| DFS | cb6c805 | 2.1 | 0.375 | 0.084 | 71.3 [57.8–78.2] | 190 | 849 |
+| DFS | A + B | 10.3 | 0.505 | 0.226 | 2.40 [2.38–4.41] | 4.8 | 10.6 |
+| HBFS | cb6c805 | 5.2 | 0.589 | 0.266 | 105.3 [103.9–138.4] | 179 | 396 |
+| HBFS | A + B | 19.5 | 0.810 | 0.512 | 7.16 [6.67–8.61] | 8.8 | 14.0 |
+| dfs-bab | cb6c805 | 141.1 | 3.142 | 2.853 | 116.9 [99.6–183.9] | 37.2 | 41.0 |
+| dfs-bab | A + B | 150.4 | 3.289 | 2.992 | 72.9 [71.4–104.1] | 22.2 | 24.4 |
+
+Within each round, A and B save 68.9 s [55.4–73.8] on DFS, 96.7 s
+[96.7–131.8] on HBFS and 44.0 s [28.3–79.7] on dfs-bab. An earlier paired
+batch at load 110 to 390 gave the same picture: DFS 129.1 → 4.50 s against
+logged solves of 0.749 and 0.742 s, and HBFS 188.9 → 11.79 s against 0.926
+and 1.084 s. The plain solve took 0.25–0.28 s wall (0.017 s elapsed) on DFS
+and 0.25 s (0.029–0.030 s) on HBFS with either binary, and 0.41–0.43 s
+(0.19 s) on dfs-bab. Writing the longer solutions costs about 18 ms of
+elapsed time per `soli` (DFS 0.084 → 0.226 s for 8, HBFS 0.266 → 0.512 s
+for 14).
+
+**Proof size for LNS and fusion.** `solve_lns` and `solve_fusion` write
+proofs of `soli` lines alone, with no derived constraints, so their
+solutions checked cheaply before (the first DFS solution above, 0.12 s) and
+gain no speed from A. Each improving solution they log now costs as many
+literals as the model has variables: 1.02 MB on CELAR6-SUB0, so a run that
+logs 1,000 improvements writes about 1 GB, against about 110 KB before.
+
+**Ten times the logged solve.**
+
+- **By wall time (primary).** Reached on CELAR6-SUB0 under DFS at 4.8× and
+  under HBFS at 8.8×, from 190× and 179× at cb6c805. dfs-bab falls from
+  37.2× to 22.2× and does not reach it.
+- **By elapsed time.** Not reached: 10.6× under DFS, 14.0× under HBFS and
+  24.4× on dfs-bab. What remains on DFS and HBFS is hinted RUPs, `pol`,
+  deletion and parsing, with `soli` lines making up most of the bytes
+  parsed. Closing the rest needs shorter solution lines, which lose the
+  fast path unless VeriPB checks a partial assignment without propagating,
+  or cheaper hinted RUPs.
+- **At scale.** dfs-bab writes about 70 hinted RUPs and 19 `pol`s per node,
+  and after A and B its solutions no longer matter. Reaching 10× needs about
+  2.5× less work per node: one D/C `pol` per propagation fixpoint instead of
+  one per bound removal, and fewer or cheaper hinted RUPs.
+
+**Manifest run.** One `just proof-check` run over `benchmarks/pbqp-proof.toml`
+with the changed logger, 600 s VeriPB timeout, at load 94 falling to 8,
+accepted all 143 proofs, with none rejected, no timeouts and no errors. On
+CELAR6-SUB0, the DFS proof (10.3 MB) checked in 2.32 s against a 0.46 s
+logged solve, HBFS (19.5 MB) in 6.47 s against 0.65 s and dfs-bab
+(150.4 MB) in 72.0 s against 5.65 s. The Luby, alternating-DAC and VAC
+configurations checked in 2.2 to 2.4 s. The stopped RII solves, which
+timed out before, checked in 189 s (`dfs-bab-rii`, 1158.7 MB) and 161 s
+(`dfs-bab-wdeg-edac-rii`, 1197.7 MB). DEE stays slow, at 131.7 s for a
+37.9 MB proof; this task did not measure where its time goes.
+
 ## Q1. Encoding PBQP in pseudo-Boolean form
 
 **(a) Local-polytope encoding.** This is the tuple encoding with which CPLEX
@@ -443,7 +613,9 @@ for the PBQP form.
   `at_most`, and a removal clause takes its id. With D clean, C = D + S
   alone hints each removal and bound fail (`rup … : C`), and wipeouts and
   closes hint the EO `at_least` with the reason clauses and child nogoods.
-  A hinted RUP costs about 0.06 ms, and the check takes 108 s. Summing the
+  A hinted RUP costs about 0.06 ms, and the check takes 108 s. Hinted RUPs
+  take about a third of it, solutions little, and `pol`, deletion and parsing
+  the rest (pbqp-109). Summing the
   large C last in each `pol` also matters, because VeriPB's cost per
   addition grows with the size of the running sum.
 
@@ -567,7 +739,9 @@ for the PBQP form.
   - Finished CELAR6-SUB0 runs, with no limit, do not fit in 600 s.
     wdeg-edac-rii writes 1.71 GB in 13.1 s, and dfs-bab-rii writes 3.91 GB
     in 36.9 s. VeriPB times out on both at 600 s, at 13.7 GB and 13.0 GB
-    RSS. A facts-only wdeg-edac-rii proof checked in 253 s.
+    RSS. That was before pbqp-109's full-assignment solutions, which brought
+    the stopped 10 s proofs to 223 s and 307 s under load; the finished
+    proofs were not rechecked. A facts-only wdeg-edac-rii proof checked in 253 s.
   - Most triangles recur: about 45 eliminations reuse each of CELAR's 144
     triangles, so introducing the facts lazily would still need nearly
     every triple.

@@ -126,6 +126,17 @@ impl Deaths {
         self.options[node.index()].iter().all(Option::is_some)
     }
 
+    /// Returns the only live option of `node`, or `None` if it has none or
+    /// more than one.
+    pub(super) fn only_live(&self, node: NodeId) -> Option<usize> {
+        let options = self.options[node.index()].iter().enumerate();
+        let mut live = options.filter_map(|(option, death)| death.is_none().then_some(option));
+        match (live.next(), live.next()) {
+            (Some(option), None) => Some(option),
+            _ => None,
+        }
+    }
+
     /// Returns the deaths of the options of `node`, `None` for a live one.
     pub(super) fn of(&self, node: NodeId) -> impl Iterator<Item = Option<Death>> + '_ {
         self.options[node.index()].iter().copied()

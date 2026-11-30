@@ -86,7 +86,10 @@
 //! A proof of [`solve_exact`] logs, in VeriPB's format 3.0:
 //!
 //! - every improving solution, as `soli`, from the warm start or the RN seed
-//!   to the last one the search found, with its cost in the caller's scale;
+//!   to the last one the search found, with its cost in the caller's scale.
+//!   It lists every variable that the proof knows by then, `y`, `z` and `t`
+//!   included, each true exactly where the solution puts it, so that VeriPB
+//!   finds every constraint satisfied without propagating the solution;
 //! - the introduction of a clause pair's `y` variables and marginals, by
 //!   `red` steps that define each `y` as the conjunction of its two `x`, and
 //!   a `core` step that moves those definitions to the core set, when a step
@@ -103,9 +106,9 @@
 //!   literals non-negative, and adds the last solution when a step uses the
 //!   bound; the RUP clause ¬P ∨ ¬x for each option it removes by the bound
 //!   or an ∞ support; and the RUP clause ¬P when it fails, completes to a
-//!   leaf, or has closed every branch. Most RUPs list hints, the constraints
-//!   that propagate them, which keeps them cheap to check. The root's clause
-//!   is the empty one;
+//!   leaf, or has closed every branch. Every such RUP lists hints, the
+//!   constraints that propagate it, which keeps it cheap to check. The
+//!   root's clause is the empty one;
 //! - `conclusion BOUNDS`: the last solution's cost twice, or `INF` twice, if
 //!   the search finished without cutting a branch by the discrepancy limit,
 //!   which proves optimality or infeasibility, and
