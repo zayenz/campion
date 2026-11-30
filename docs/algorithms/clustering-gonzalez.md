@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_clustering::gonzalez`, and its id in run
 records and `algorithms.toml` is `clustering.gonzalez`. The facade reaches it as
 `campion::clustering::gonzalez` with the default `clustering` feature. Python reaches it
-as `campion.clustering.kcenter`, and it has no C++ interface yet.
+as `campion.clustering.kcenter`, and C++ as
+`campion::clustering::kcenter`.
 
 ## What it does
 
@@ -168,6 +169,37 @@ bound have the matrix's type. The dissimilarities are a square NumPy array of `i
 `Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
 match Rust and the command line exactly, and the solve releases the GIL. Python has no
 checker.
+
+## C++
+
+`campion::clustering::kcenter` runs the traversal from a start object, and
+`kcenter_random` from an object drawn from a seed. The last argument declares the matrix a
+metric, unchecked, as `Dissimilarity::declare_metric` does; without it, `lower_bound()` is
+`std::nullopt`. These are the Euclidean distances between the points of the command-line
+example:
+
+```cpp
+#include <campion/clustering/Points.hpp>
+#include <campion/clustering/free_functions.hpp>
+
+namespace clustering = campion::clustering;
+
+// read_file stands for the caller's own helper that returns the bytes of a file.
+const std::vector<uint8_t> bytes = read_file("crates/campion-clustering/tests/fixtures/two-pairs.points");
+auto points = clustering::Points::read(bytes).ok().value();
+// euclidean_distances stands for the caller's own n × n distances, summed axis by axis.
+std::vector<double> distances = euclidean_distances(*points);
+
+auto result = clustering::kcenter(distances, points->point_count(), 2, 3, true).ok().value();
+// result->centres() holds 3 0, result->labels() 1 1 0 0, result->radius() is 1,
+// and result->lower_bound() is 0.5.
+```
+
+The radius and bound have the matrix's type. The entries are a span of `int64_t` or
+`double`, an n × n matrix row by row, with n, checked as `Dissimilarity::from_square`
+checks them. Indices and labels are `size_t` values. Results match Rust and the command
+line exactly. A refused input is an error result rather than an exception, a
+`clustering::ClusteringError`, and a bug is `Panic`. C++ has no checker.
 
 ## Benchmarks
 

@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_clustering::linkage`, and its id in run
 records and `algorithms.toml` is `clustering.linkage`. The facade reaches it as
 `campion::clustering::linkage` with the default `clustering` feature. Python reaches it
-as `campion.clustering.linkage`, and it has no C++ interface yet.
+as `campion.clustering.linkage`, and C++ as
+`campion::clustering::linkage`.
 
 ## What it does
 
@@ -197,6 +198,37 @@ clusters. The dissimilarities are a square NumPy array of `int64` or `float64`, 
 `Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
 match Rust and the command line exactly, and the solve releases the GIL. Python has no
 checker.
+
+## C++
+
+`campion::clustering::linkage` returns the dendrogram's merges in SciPy's convention, one
+entry per merge in `firsts()`, `seconds()`, `heights()` and `sizes()`, the heights in the
+matrix's type. Ward linkage takes the entries as squared Euclidean distances, unchecked,
+as `Dissimilarity::declare_squared_euclidean` does:
+
+```cpp
+#include <campion/clustering/Points.hpp>
+#include <campion/clustering/free_functions.hpp>
+
+namespace clustering = campion::clustering;
+
+// read_file stands for the caller's own helper that returns the bytes of a file.
+const std::vector<uint8_t> bytes = read_file("crates/campion-clustering/tests/fixtures/two-pairs.points");
+auto points = clustering::Points::read(bytes).ok().value();
+
+// squared_euclidean_distances stands for the caller's own n × n matrix, summed axis by axis.
+std::vector<double> squared = squared_euclidean_distances(*points);
+auto dendrogram = clustering::linkage(squared, points->point_count(), clustering::LinkageMethod::Ward)
+                      .ok().value();
+// firsts() holds 0 2 4, seconds() 1 3 5, heights() 1 1 20, and sizes() 2 2 4.
+```
+
+An `int64_t` matrix takes single and complete linkage, and average or Ward linkage on one
+is `ClusteringError::MethodNeedsFloat64`. The entries are a span of `int64_t` or `double`,
+an n × n matrix row by row, with n, checked as `Dissimilarity::from_square` checks them.
+Indices and labels are `size_t` values. Results match Rust and the command line exactly. A
+refused input is an error result rather than an exception, a
+`clustering::ClusteringError`, and a bug is `Panic`. C++ has no checker.
 
 ## Benchmarks
 

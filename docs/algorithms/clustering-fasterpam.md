@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_clustering::fasterpam`, and its id in run
 records and `algorithms.toml` is `clustering.fasterpam`. The facade reaches it as
 `campion::clustering::fasterpam` with the default `clustering` feature. Python reaches it
-as `campion.clustering.kmedoids`, and it has no C++ interface yet.
+as `campion.clustering.kmedoids`, and C++ as
+`campion::clustering::kmedoids`.
 
 ## What it does
 
@@ -158,6 +159,35 @@ and the cost has the matrix's type. The dissimilarities are a square NumPy array
 `Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
 match Rust and the command line exactly, and the solve releases the GIL. Python has no
 checker.
+
+## C++
+
+`campion::clustering::kmedoids` runs FasterPAM on a matrix of dissimilarities, with the
+initialisation, the seed and an optional pass cap. These are the Euclidean distances
+between the points of the command-line example:
+
+```cpp
+#include <campion/clustering/Points.hpp>
+#include <campion/clustering/free_functions.hpp>
+
+namespace clustering = campion::clustering;
+
+// read_file stands for the caller's own helper that returns the bytes of a file.
+const std::vector<uint8_t> bytes = read_file("crates/campion-clustering/tests/fixtures/two-pairs.points");
+auto points = clustering::Points::read(bytes).ok().value();
+// euclidean_distances stands for the caller's own n × n distances, summed axis by axis.
+std::vector<double> distances = euclidean_distances(*points);
+
+auto result = clustering::kmedoids(distances, points->point_count(), 2, clustering::Initialisation::Build, 0, 100)
+                  .ok().value();
+// result->medoids() holds 1 2, result->labels() 0 0 1 1, and result->cost() is 2.
+```
+
+The cost has the matrix's type. The entries are a span of `int64_t` or `double`, an n × n
+matrix row by row, with n, checked as `Dissimilarity::from_square` checks them. Indices
+and labels are `size_t` values. Results match Rust and the command line exactly. A refused
+input is an error result rather than an exception, a `clustering::ClusteringError`, and a
+bug is `Panic`. C++ has no checker.
 
 ## Benchmarks
 

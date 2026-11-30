@@ -6,6 +6,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 pub mod clique;
+pub mod clustering;
 pub mod flow;
 pub mod graph;
 pub mod path_search;

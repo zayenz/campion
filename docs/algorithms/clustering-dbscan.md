@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_clustering::dbscan`, and its id in run
 records and `algorithms.toml` is `clustering.dbscan`. The facade reaches it as
 `campion::clustering::dbscan` with the default `clustering` feature. Python reaches it
-as `campion.clustering.dbscan`, and it has no C++ interface yet.
+as `campion.clustering.dbscan`, and C++ as
+`campion::clustering::dbscan`.
 
 ## What it does
 
@@ -154,6 +155,33 @@ On an `int64` matrix, `eps` counts as its floor, as on the command line. The dis
 `Dissimilarity::from_square` checks them; any other dtype raises `TypeError`. Results
 match Rust and the command line exactly, and the solve releases the GIL. Python has no
 checker.
+
+## C++
+
+`campion::clustering::dbscan` takes `eps` in the matrix's type and returns each object's
+cluster as an `int64_t`, with -1 for noise:
+
+```cpp
+#include <campion/clustering/Points.hpp>
+#include <campion/clustering/free_functions.hpp>
+
+namespace clustering = campion::clustering;
+
+// read_file stands for the caller's own helper that returns the bytes of a file.
+const std::vector<uint8_t> bytes = read_file("crates/campion-clustering/tests/fixtures/two-pairs.points");
+auto points = clustering::Points::read(bytes).ok().value();
+// euclidean_distances stands for the caller's own n × n distances, summed axis by axis.
+std::vector<double> distances = euclidean_distances(*points);
+
+auto result = clustering::dbscan(distances, points->point_count(), 1.0, 2).ok().value();
+// result->labels() holds 0 0 1 1.
+```
+
+The entries are a span of `int64_t` or `double`, an n × n matrix row by row, with n,
+checked as `Dissimilarity::from_square` checks them. Indices are `size_t` values, and
+labels are `int64_t` values with -1 for noise. Results match Rust and the command line exactly. A refused input is an error
+result rather than an exception, a `clustering::ClusteringError`, and a bug is `Panic`.
+C++ has no checker.
 
 ## Benchmarks
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-020"
 key = "cpp"
 area = "clustering"
-status = "open"
+status = "done"
 afk = true
 blocked_by = ["clustering-018"]
 +++
@@ -19,9 +19,18 @@ Follow the `campion/path_search` bridge in `bindings/cpp`. Points and matrices c
 
 ## Done when
 
-- [ ] Each algorithm has a ctest on a committed fixture, and a CLI test asserts the same expected result.
-- [ ] The generated headers are committed and the header check passes.
+- [x] Each algorithm has a ctest on a committed fixture, and a CLI test asserts the same expected result.
+- [x] The generated headers are committed and the header check passes.
 
 ## Validation
 
 - Run `just check`.
+
+## Result
+
+Every preview clustering algorithm is reachable from C++ through campion/clustering: a Diplomat bridge in bindings/cpp/src/clustering.rs with committed generated headers, a ctest per algorithm on committed fixtures, matching CLI test assertions, and C++ usage sections in the clustering algorithm docs.
+
+Validation:
+
+- just check passed, including the C++ ctests and the generated-header check (independent verification)
+- git diff --check passed after the documentation correction (independent recheck)

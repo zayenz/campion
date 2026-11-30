@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_clustering::brute_force`, and its id i
 records and `algorithms.toml` is `clustering.brute_force`. It is the clustering family's
 oracle, so it stays at this path at any maturity level. The facade reaches it as
 `campion::clustering::brute_force` with the default `clustering` feature. Python
-reaches its k-means oracle as `campion.clustering.brute_force`, and it has no C++ interface.
+reaches its k-means oracle as `campion.clustering.brute_force`, and C++ as
+`campion::clustering::brute_force`.
 
 ## What it does
 
@@ -113,6 +114,36 @@ in place when it is C-contiguous and copies otherwise; any other dtype raises `T
 The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
 the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
 GIL, and Python has no limits and no checker. The k-medoids and k-center oracles have no Python interface.
+
+## C++
+
+`campion::clustering::brute_force` is the k-means oracle, for at most 12 points; more is
+`ClusteringError::TooManyPoints`:
+
+```cpp
+#include <campion/clustering/Points.hpp>
+#include <campion/clustering/free_functions.hpp>
+
+namespace clustering = campion::clustering;
+
+// read_file stands for the caller's own helper that returns the bytes of a file.
+const std::vector<uint8_t> bytes = read_file("crates/campion-clustering/tests/fixtures/two-pairs.points");
+auto points = clustering::Points::read(bytes).ok().value();
+
+auto result = clustering::brute_force(points->coordinates(), points->point_count(), points->dimension(), 2)
+                  .ok().value();
+// result->labels() holds 0 0 1 1, and result->cost() is 1.
+```
+
+The coordinates are a span of `float` or `double`, point by point, with the point count
+and the dimension; the solve reads them in place, and `float` points give `float`
+centroids. `clustering::Points::read` reads a points file with the Iris spec, as `double`
+coordinates. The result's `labels()` are `size_t` clusters, its `centroids()` k rows of d
+coordinates, and its `cost()` the partition SSE as a `double`, all exactly as in Rust and
+on the command line; the spans stay valid while the result lives. A refused input is an
+error result rather than an exception, a `clustering::ClusteringError`, and a bug is
+`Panic`. C++ has no limits and no checker. The k-medoids and k-center oracles have no C++
+interface.
 
 ## Benchmarks
 

@@ -3,7 +3,8 @@
 Maturity: preview. The module is `campion_clustering::minibatch`, and its id in run
 records and `algorithms.toml` is `clustering.minibatch`. The facade reaches it as
 `campion::clustering::minibatch` with the default `clustering` feature. Python reaches it
-as `campion.clustering.minibatch`, and it has no C++ interface yet.
+as `campion.clustering.minibatch`, and C++ as
+`campion::clustering::minibatch`.
 
 ## What it does
 
@@ -177,6 +178,38 @@ in place when it is C-contiguous and copies otherwise; any other dtype raises `T
 The labels are an `int64` array, the centroids a `(k, d)` array of the points' dtype, and
 the cost a `float`, all exactly as in Rust and on the command line. The solve releases the
 GIL, and Python has no limits and no checker.
+
+## C++
+
+`campion::clustering::minibatch` takes a `MiniBatchOptions` of the seeding, the seed, the
+batch size and the batch cap, both at least one, and returns the trained centroids without
+the training and final-pass counts:
+
+```cpp
+#include <campion/clustering/Points.hpp>
+#include <campion/clustering/free_functions.hpp>
+
+namespace clustering = campion::clustering;
+
+// read_file stands for the caller's own helper that returns the bytes of a file.
+const std::vector<uint8_t> bytes = read_file("crates/campion-clustering/tests/fixtures/two-pairs.points");
+auto points = clustering::Points::read(bytes).ok().value();
+
+const clustering::MiniBatchOptions options{
+    .seeding = clustering::Seeding::GreedyKMeansPlusPlus, .seed = 1, .batch_size = 2, .max_iterations = 3};
+auto result = clustering::minibatch(points->coordinates(), points->point_count(), points->dimension(), 2,
+                                    options).ok().value();
+// result->centroids() holds 0 1 10 10.500000000000002, and result->cost() is 1.
+```
+
+The coordinates are a span of `float` or `double`, point by point, with the point count
+and the dimension; the solve reads them in place, and `float` points give `float`
+centroids. `clustering::Points::read` reads a points file with the Iris spec, as `double`
+coordinates. The result's `labels()` are `size_t` clusters, its `centroids()` k rows of d
+coordinates, and its `cost()` the partition SSE as a `double`, all exactly as in Rust and
+on the command line; the spans stay valid while the result lives. A refused input is an
+error result rather than an exception, a `clustering::ClusteringError`, and a bug is
+`Panic`. C++ has no limits and no checker.
 
 ## Benchmarks
 

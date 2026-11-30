@@ -1,6 +1,8 @@
 //! Runs `campion clustering kmeans` and `campion clustering linkage` on points files, and
 //! `campion clustering kmedoids`, `campion clustering kcenter` and
-//! `campion clustering dbscan` on p-median and points files.
+//! `campion clustering dbscan` on p-median and points files. The binding tests,
+//! `bindings/python/tests/test_clustering.py` and `bindings/cpp/tests/clustering.cpp`, assert
+//! the same results for the points fixtures.
 
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
