@@ -3,7 +3,7 @@ schema_version = 1
 id = "scheduling-012"
 key = "promote-project"
 area = "scheduling"
-status = "open"
+status = "done"
 complexity = "routine"
 afk = true
 priority = "normal"
@@ -21,12 +21,23 @@ Read "Benchmarking" and "Maturity" in `docs/architecture.md`, and see how `path-
 
 ## Done when
 
-- [ ] A clean run of each of these solvers' manifests gives lines with `dirty` false and no contradiction.
-- [ ] `project.serial_sgs`, `project.parallel_sgs`, `project.multipass`, `project.forward_backward` each have a preview entry in `algorithms.toml` with their α|β|γ class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
-- [ ] `project.brute_force` keeps its experimental entry.
-- [ ] The documentation pages state the measured figures and their commit.
+- [x] A clean run of each of these solvers' manifests gives lines with `dirty` false and no contradiction.
+- [x] `project.serial_sgs`, `project.parallel_sgs`, `project.multipass`, `project.forward_backward` each have a preview entry in `algorithms.toml` with their α|β|γ class, their modules are checked in `crates/campion/tests/registry.rs`, and the consistency test passes.
+- [x] `project.brute_force` keeps its experimental entry.
+- [x] The documentation pages state the measured figures and their commit.
 
 ## Validation
 
 - Run `just rust`.
 - Run `zdev check scheduling --format json`.
+
+## Result
+
+Promoted project.serial_sgs, project.parallel_sgs, project.multipass and project.forward_backward to preview in algorithms.toml with class PS|prec|Cmax; project.brute_force stays experimental. Each documentation page records the figures from a clean run of its manifest at aef9ea08, with hardware, time limit, reproduce command and a results table.
+
+Validation:
+
+- just rust passed (fmt, clippy, workspace tests including registry consistency, docs build)
+- zdev check scheduling --format json returned ok
+- git diff --check clean
+- Independent verifier re-ran serial-sgs, parallel-sgs and multipass manifests; all figures match the doc tables

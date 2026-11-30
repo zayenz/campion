@@ -1,9 +1,7 @@
 # Forward-backward improvement
 
-Maturity: experimental, on its way to preview. The module is
-`campion_project_scheduling::forward_backward`, and its id in run records and `algorithms.toml`
-is `project.forward_backward`. A later task records its benchmark results, on PSPLIB's j60 and
-j120 sets, and promotes it with the other RCPSP heuristics. The facade reaches it as
+Maturity: preview. The module is `campion_project_scheduling::forward_backward`, and its id in
+run records and `algorithms.toml` is `project.forward_backward`. The facade reaches it as
 `campion::project_scheduling::forward_backward` with the default `project-scheduling` feature.
 Its α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
 makespan. It has no Python or C++ interface yet.
@@ -124,13 +122,30 @@ resources. Each entry records PSPLIB's best heuristic makespan as `best_bound`, 
 PSPLIB's lower-bound files list only 410 j60 and 184 j120 instances, so the others stay open
 here. PSPLIB states no licence, so `campion-bench` fetches each set's archive into its cache and
 takes each instance from it; nothing is committed. A makespan below an optimum, or a lower
-bound above an entry's value, would contradict the manifest. Results are not committed; the
-task that promotes project scheduling records the figures here. To run them:
+bound above an entry's value, would contradict the manifest. Results are not committed.
+
+These figures were measured at commit `aef9ea08` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/project-forward-backward-j60.toml > target/project-forward-backward-j60.jsonl
 just bench benchmarks/project-forward-backward-j120.toml > target/project-forward-backward-j120.jsonl
 ```
+
+The deviation is the makespan's excess over the entry's optimum or `best_bound`, in percent.
+
+| Set | Entries | Known value | Reached | Mean deviation | Largest deviation |
+|---|---:|---|---:|---:|---:|
+| j60 | 382 | optimum | 269 | 1.86% | 17.00% |
+| j60 | 98 | `best_bound` | 45 | 4.35% | 13.95% |
+| j120 | 90 | optimum | 51 | 2.60% | 12.50% |
+| j120 | 510 | `best_bound` | 97 | 7.07% | 21.93% |
+
+A solve takes 0.93 milliseconds on average and at most 84 on j60, and 2.0 milliseconds on
+average and at most 70 on j120. All 1,080 runs finished with a feasible schedule and no
+contradiction.
 
 ## References
 

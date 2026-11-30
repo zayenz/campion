@@ -1,9 +1,7 @@
 # Multipass
 
-Maturity: experimental, on its way to preview. The module is
-`campion_project_scheduling::multipass`, and its id in run records and `algorithms.toml` is
-`project.multipass`. A later task records its benchmark results, on PSPLIB's j30 set among
-others, and promotes it with the other RCPSP heuristics. The facade reaches it as
+Maturity: preview. The module is `campion_project_scheduling::multipass`, and its id in run
+records and `algorithms.toml` is `project.multipass`. The facade reaches it as
 `campion::project_scheduling::multipass` with the default `project-scheduling` feature. Its
 α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
 makespan. It has no Python or C++ interface yet.
@@ -110,18 +108,34 @@ activities on four resources, with plain finish-to-start precedences. The optima
 so each entry records as `best_bound` the makespan of multipass at the commit that added the
 manifest, which is below the serial scheme's best on all three. The manifest test solves each
 project again, checks the schedule and compares it with the run record. Results are not
-committed; the task that promotes project scheduling records the figures here.
+committed.
 
 `benchmarks/project-multipass-j30.toml` holds the 480 instances of PSPLIB's j30 set, 30 jobs
 on four resources, each with its proven optimum. PSPLIB states no licence, so `campion-bench`
 fetches the set's archive into its cache and takes each instance from it; nothing is
 committed. A makespan above the optimum is a gap, and only one below it would contradict the
-manifest. To run them:
+manifest.
+
+These figures were measured at commit `aef9ea08` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/project-multipass.toml > target/project-multipass.jsonl
 just bench benchmarks/project-multipass-j30.toml > target/project-multipass-j30.jsonl
 ```
+
+| Instance | Activities | Makespan | Lower bound | `best_bound` | Microseconds |
+|---|---:|---:|---:|---:|---:|
+| `resource-constrained-30-1.project` | 30 | 95 | 75 | 95 | 426.166 |
+| `resource-constrained-120-1.project` | 120 | 269 | 247 | 269 | 1,645.500 |
+| `resource-constrained-1000-1.project` | 1,000 | 1,877 | 1,786 | 1,877 | 26,096.500 |
+
+On j30, multipass reaches the optimum on 302 of the 480 instances. Its makespan is on average
+2.15% above the optimum and at most 16.67% above it. A solve takes 178 microseconds on
+average and at most 5.1 milliseconds. All 483 runs finished with a feasible schedule and no
+contradiction.
 
 ## References
 

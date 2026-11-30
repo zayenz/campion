@@ -1,9 +1,7 @@
 # The parallel schedule-generation scheme
 
-Maturity: experimental, on its way to preview. The module is
-`campion_project_scheduling::parallel_sgs`, and its id in run records and `algorithms.toml` is
-`project.parallel_sgs`, whatever the priority rule. A later task records its benchmark results
-and promotes it with the other RCPSP heuristics. The facade reaches it as
+Maturity: preview. The module is `campion_project_scheduling::parallel_sgs`, and its id in run
+records and `algorithms.toml` is `project.parallel_sgs`, whatever the priority rule. The facade reaches it as
 `campion::project_scheduling::parallel_sgs` with the default `project-scheduling` feature. Its
 α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
 makespan. It has no Python or C++ interface yet.
@@ -150,12 +148,25 @@ manifest, from `campion_project_scheduling::generators::resource_constrained`, o
 unknown, so each entry records as `best_bound` the makespan of multipass at the commit that
 added the manifest. The manifest test solves each project again under LFT, checks the schedule
 and compares it with the run record. An entry's `rule` option chooses another rule. Results
-are not committed; the task that promotes project scheduling records the figures here. To run
-them:
+are not committed.
+
+These figures were measured at commit `aef9ea08` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/project-parallel-sgs.toml > target/project-parallel-sgs.jsonl
 ```
+
+| Instance | Activities | Makespan | Lower bound | `best_bound` | Microseconds |
+|---|---:|---:|---:|---:|---:|
+| `resource-constrained-30-1.project` | 30 | 102 | 75 | 95 | 198.541 |
+| `resource-constrained-120-1.project` | 120 | 279 | 247 | 269 | 189.500 |
+| `resource-constrained-1000-1.project` | 1,000 | 1,879 | 1,786 | 1,877 | 5,212.833 |
+
+All three runs finished with a feasible schedule and no contradiction. LFT alone is within 8%
+of multipass, and within 0.1% on the largest project.
 
 ## References
 

@@ -1,9 +1,7 @@
 # The serial schedule-generation scheme
 
-Maturity: experimental, on its way to preview. The module is
-`campion_project_scheduling::serial_sgs`, and its id in run records and `algorithms.toml` is
-`project.serial_sgs`, whatever the priority rule. A later task records its benchmark results
-and promotes it with the other RCPSP heuristics. The facade reaches it as
+Maturity: preview. The module is `campion_project_scheduling::serial_sgs`, and its id in run
+records and `algorithms.toml` is `project.serial_sgs`, whatever the priority rule. The facade reaches it as
 `campion::project_scheduling::serial_sgs` with the default `project-scheduling` feature. Its
 α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
 makespan. It has no Python or C++ interface yet.
@@ -155,12 +153,25 @@ activities on four resources, with plain finish-to-start precedences. The optima
 unknown, so each entry records as `best_bound` the smallest makespan of the four rules at
 the commit that added the manifest. The manifest test solves each project again under LFT,
 checks the schedule and compares it with the run record. An entry's `rule` option chooses
-another rule. Results are not committed; the task that promotes project scheduling records
-the figures here. To run them:
+another rule. Results are not committed.
+
+These figures were measured at commit `aef9ea08` on an Apple M1 Max with 10 logical cores
+and 64 GiB of memory, running macOS, with the manifest's 60-second time limit. The time is
+that of the solve alone, from one run of each instance. To reproduce them, run this from a
+clean checkout:
 
 ```sh
 just bench benchmarks/project-serial-sgs.toml > target/project-serial-sgs.jsonl
 ```
+
+| Instance | Activities | Makespan | Lower bound | `best_bound` | Microseconds |
+|---|---:|---:|---:|---:|---:|
+| `resource-constrained-30-1.project` | 30 | 101 | 75 | 96 | 2,694.125 |
+| `resource-constrained-120-1.project` | 120 | 284 | 247 | 274 | 115.375 |
+| `resource-constrained-1000-1.project` | 1,000 | 1,917 | 1,786 | 1,886 | 1,623.209 |
+
+All three runs finished with a feasible schedule and no contradiction. LFT alone is 1.6 to 5.2%
+above the best of the four rules.
 
 ## References
 
