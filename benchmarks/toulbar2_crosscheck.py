@@ -24,7 +24,9 @@ infeasible. It is reported as:
 - `UNPROVEN` when either solver stops at the limit without a proof, whatever it
   found. The line names the solver and shows the best cost found so far;
 - `INEXACT` when toulbar2's costs are too large for its floats to hold them at the
-  instance's decimal places, so neither its cost nor its proof can be compared exactly.
+  instance's decimal places, so neither its cost nor its proof can be compared exactly,
+  or when toulbar2 refuses to read the file because its bound would overflow toulbar2's
+  integer costs.
 
 The script exits with 1 unless every instance is `ok`. Both solvers report costs at
 the instance's scale: an i64 instance stores costs times 10 to its digits, and the
@@ -83,14 +85,27 @@ def toulbar2(path: Path, limit: int, options: Mapping[str, int | bool]) -> dict[
 
 
 def run_toulbar2(path: Path, limit: int, options: Mapping[str, int | bool] | None = None) -> dict[str, Any]:
-    """Runs `toulbar2` in a child process, because toulbar2 keeps global state."""
-    child = subprocess.run(
-        [sys.executable, "-I", __file__, "--toulbar2", str(path), str(limit), json.dumps(options or {})],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    """Runs `toulbar2` in a child process, because toulbar2 keeps global state. When toulbar2
+    refuses the file as it reads it, because its bound would overflow toulbar2's costs, the
+    result holds toulbar2's message as `overflow` instead. Any other failure raises."""
+    arguments = [sys.executable, "-I", __file__, "--toulbar2", str(path), str(limit), json.dumps(options or {})]
+    child = subprocess.run(arguments, check=False, capture_output=True, text=True)
+    if child.returncode != 0:
+        overflow = read_time_overflow(child.returncode, child.stderr)
+        if overflow is None:
+            raise subprocess.CalledProcessError(child.returncode, arguments, child.stdout, child.stderr)
+        return {"overflow": overflow, "seconds": 0.0}
     return json.loads(child.stdout.splitlines()[-1])
+
+
+def read_time_overflow(returncode: int, stderr: str) -> str | None:
+    """Returns toulbar2's message when the child exited with the error status of an uncaught
+    exception after toulbar2 refused the file's bound as a cost overflow, else `None`. A
+    signalled or otherwise failing child is not a refusal."""
+    if returncode != 1:
+        return None
+    lines = [line.strip() for line in stderr.splitlines()]
+    return next((line for line in lines if line.startswith("Error: bound generates Cost overflow")), None)
 
 
 def convert(binary: str, instance: Path, name: str) -> Path:
@@ -137,6 +152,8 @@ def exact(value: float, digits: int) -> bool:
 
 def verdict(ours: dict[str, Any], theirs: dict[str, Any], digits: int) -> tuple[str, str]:
     """Returns the verdict and the optimum, or what each solver found."""
+    if "overflow" in theirs:
+        return "INEXACT", f"toulbar2 refuses the costs: {theirs['overflow']}"
     floats = [value for value in (theirs["cost"], theirs["lower"], theirs["upper"]) if value is not None]
     if not all(exact(value, digits) for value in floats):
         return "INEXACT", f"toulbar2 costs {floats} cannot hold {digits} decimal places exactly"

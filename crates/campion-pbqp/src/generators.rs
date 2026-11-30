@@ -2,7 +2,9 @@
 //!
 //! [`uniform`] draws every cost independently, [`regalloc`] and [`isel`]
 //! build instances shaped like PBQP register allocation and instruction
-//! selection, and [`grid`] builds pairwise Markov random fields on a grid.
+//! selection, [`grid`] builds pairwise Markov random fields on a grid, and
+//! [`layout`] builds compiler layout selection over layered models, from
+//! priority vectors that [`layout_priorities`] exposes.
 //!
 //! The same parameters and seed give the same instance on every platform and
 //! in every release, because the generators draw from `campion-random`'s
@@ -29,6 +31,10 @@ use campion_random::SplitMix64;
 
 use crate::builder::BuildError;
 use crate::model::{Instance, NodeId};
+
+mod layout;
+
+pub use layout::{Encoding, Layout, LayoutEdge, LayoutPriorities, Priority, PriorityOrder, layout, layout_priorities};
 
 /// The parameters of [`uniform`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,0 +1,160 @@
+# Generated compiler-layout PBQP instances for the default configuration,
+# pbqp.dfs_bab_wdeg_edac.
+#
+# campion-pbqp's layout generator reproduces the measured structure of an
+# outside user's layout-selection instances, whose files stay out of the
+# repository (D11 in the brief of .zdev/pbqp): chains of repeated layers
+# around a few hubs, domains of 2 to 64 options with median 8, about 10%
+# single-option nodes and 36% violating pairwise cells. Its docs give the
+# model, the priority order and the encodings. Each size is 13 layers of a
+# 36-op block (470 variables), 7 layers of 450 ops (3,153) or 26 layers of
+# 672 ops (17,473), each from seed 3, in both encodings: full folds all six
+# priorities into one cost, and feasible forbids violations and folds the
+# other five. Every entry is i64. Each entry materialises into the cache from
+# its seed and parameters. crates/campion-bench/src/manifest.rs defines the
+# format.
+#
+# Known optima appear only where toulbar2 and pbqp.dfs_bab_wdeg_edac prove
+# the same one in `just crosscheck-toulbar2 benchmarks/pbqp-layout.toml`:
+# both 470-variable entries and the feasible 3,153-variable entry. toulbar2
+# refuses the bounds of the full 3,153-variable and feasible 17,473-variable
+# entries as too large for its costs, so they have none.
+#
+# Each sha256 pins the generator's stream and the output of the .pbqp writer,
+# as in pbqp-generated.toml. A change to either must update this file in the
+# same commit.
+#
+# Range refusals: the full encoding at 17,473 variables folds to a worst
+# total of about 1.7e22, beyond i64, so the generator returns the builder's
+# range error for it, and it waits for i128 (pbqp-124). A test in
+# crates/campion-bench/src/families/pbqp.rs reads each source below and
+# confirms that the generator refuses it.
+#
+# Refused: layout-17473-full.pbqp
+# [layout]
+# seed = 3
+# layers = 26
+# block = 672
+# skip_percent = 3
+# singleton_percent = 10
+# min_options = 2
+# median_options = 8
+# max_options = 64
+# hubs = 1
+# hub_degree = 1572
+# tables = 843
+# violation_percent = 36
+# priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+# order = "listed"
+# encoding = "full"
+
+solver = "pbqp.dfs_bab_wdeg_edac"
+time_limit_seconds = 60
+
+[[instance]]
+name = "layout-470-full.pbqp"
+sha256 = "752d262c0b028949579e6c97e9d09398a38ead4933494e89f6d5c8c0979717d6"
+known = { optimum = "22020652" }
+
+[instance.source.layout]
+seed = 3
+layers = 13
+block = 36
+skip_percent = 4
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 2
+hub_degree = 17
+tables = 47
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "full"
+
+[[instance]]
+name = "layout-470-feasible.pbqp"
+sha256 = "09c373d4cd98b143242d4a983de97be49d11b4fce8be047e7d08d6d169fccf38"
+known = { optimum = "22020652" }
+
+[instance.source.layout]
+seed = 3
+layers = 13
+block = 36
+skip_percent = 4
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 2
+hub_degree = 17
+tables = 47
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "feasible"
+
+[[instance]]
+name = "layout-3153-full.pbqp"
+sha256 = "478bab654a445557a1eb62babf70c791af29cfc286062d11f0b6695233bd8531"
+
+[instance.source.layout]
+seed = 3
+layers = 7
+block = 450
+skip_percent = 5
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 3
+hub_degree = 64
+tables = 600
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "full"
+
+[[instance]]
+name = "layout-3153-feasible.pbqp"
+sha256 = "2d00afac2babc69fa9d54e5c9b1e2b8a00b1a258b84998cc33ba9268178b128f"
+known = { optimum = "23855995090850" }
+
+[instance.source.layout]
+seed = 3
+layers = 7
+block = 450
+skip_percent = 5
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 3
+hub_degree = 64
+tables = 600
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "feasible"
+
+[[instance]]
+name = "layout-17473-feasible.pbqp"
+sha256 = "b27b0d19ef8ce89095504ddf01f5f94f708d7145c6ad1133002cd71d04da67f3"
+
+[instance.source.layout]
+seed = 3
+layers = 26
+block = 672
+skip_percent = 3
+singleton_percent = 10
+min_options = 2
+median_options = 8
+max_options = 64
+hubs = 1
+hub_degree = 1572
+tables = 843
+violation_percent = 36
+priorities = [{ max = 1, percent = 6 }, { max = 31, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }, { max = 1, percent = 6 }]
+order = "listed"
+encoding = "feasible"

@@ -3,9 +3,9 @@
 # Tasks: pbqp
 
 - Total: 138
-- Ready: 10
-- Blocked: 18
-- Done: 110
+- Ready: 12
+- Blocked: 15
+- Done: 111
 
 | ID | Task | Slice | State | Blocked by |
 | --- | --- | --- | --- | --- |
@@ -96,7 +96,7 @@
 | [pbqp-085](tasks/085-choose-how-to-exploit-interchangeable-registers.md) | Choose how to exploit interchangeable registers | search | done | pbqp-053 |
 | [pbqp-086](tasks/086-find-a-stronger-lower-bound-for-the-colouring-core.md) | Find a stronger lower bound for the colouring core | search | done | pbqp-053 |
 | [pbqp-087](tasks/087-add-experimental-cabs-dp-search-with-boundary-state-keys.md) | Add experimental CABS/DP search with boundary state keys | search | ready | pbqp-053, pbqp-070 |
-| [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | blocked | pbqp-053, pbqp-123 |
+| [pbqp-088](tasks/088-measure-whether-reductions-fragment-the-graph-during-search.md) | Measure how search fragments the graph for DDS | search | ready | pbqp-053, pbqp-123 |
 | [pbqp-089](tasks/089-measure-the-s5b-bounds-against-toulbar2.md) | Measure the S5b bounds against toulbar2 | search | blocked | pbqp-080, pbqp-083, pbqp-084, pbqp-085, pbqp-086, pbqp-087, pbqp-088, pbqp-099, pbqp-100, pbqp-101, pbqp-102, pbqp-132, pbqp-133, pbqp-134, pbqp-137 |
 | [pbqp-090](tasks/090-promote-the-s5b-configuration.md) | Promote the S5b configuration | search | blocked | pbqp-089 |
 | [pbqp-091](tasks/091-add-dfs-work-stealing-by-path-replay.md) | Add DFS work stealing by path replay | later | blocked | pbqp-065, pbqp-090 |
@@ -131,8 +131,8 @@
 | [pbqp-120](tasks/120-share-closed-root-regions-between-portfolio-workers.md) | Share closed root regions between portfolio workers | parallel | done | pbqp-064 |
 | [pbqp-121](tasks/121-report-the-rn-heuristic-s-root-bound.md) | Report the RN heuristic's root bound | — | done | structure-023 (structure: done) |
 | [pbqp-122](tasks/122-compute-a-pbqp-root-bound-with-its-certificate-without-searc.md) | Compute a PBQP root bound with its Δ-certificate without searching | — | done | structure-023 (structure: done) |
-| [pbqp-123](tasks/123-add-a-seeded-compiler-layout-generator-and-manifest.md) | Add a seeded compiler-layout generator and manifest | corpus | ready | — |
-| [pbqp-124](tasks/124-add-i128-as-a-second-exact-integer-cost-type.md) | Add i128 as a second exact integer cost type | — | blocked | pbqp-123 |
+| [pbqp-123](tasks/123-add-a-seeded-compiler-layout-generator-and-manifest.md) | Add a seeded compiler-layout generator and manifest | corpus | done | — |
+| [pbqp-124](tasks/124-add-i128-as-a-second-exact-integer-cost-type.md) | Add i128 as a second exact integer cost type | — | ready | pbqp-123 |
 | [pbqp-125](tasks/125-log-veripb-proofs-for-i128-pbqp-solves.md) | Log VeriPB proofs for i128 PBQP solves | proofs | blocked | pbqp-124 |
 | [pbqp-126](tasks/126-add-a-fixed-width-lexicographic-priority-cost.md) | Add a fixed-width lexicographic priority cost | — | blocked | pbqp-124 |
 | [pbqp-127](tasks/127-log-veripb-proofs-for-lexicographic-pbqp-solves.md) | Log VeriPB proofs for lexicographic PBQP solves | proofs | blocked | pbqp-126, pbqp-125 |
@@ -141,7 +141,7 @@
 | [pbqp-130](tasks/130-give-campion-pbqp-node-limits-seeds-refusal-records-and-a-ch.md) | Give `campion pbqp` node limits, seeds, refusal records and a check command | — | ready | pbqp-071, structure-023 (structure: done) |
 | [pbqp-131](tasks/131-solve-independent-root-components-under-one-budget.md) | Solve independent root components under one budget | search | ready | — |
 | [pbqp-132](tasks/132-decompose-into-independent-components-during-search.md) | Decompose into independent components during search | search | blocked | pbqp-131, pbqp-088 |
-| [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | blocked | pbqp-123 |
+| [pbqp-133](tasks/133-re-evaluate-rii-for-the-default-on-chain-heavy-layout-instan.md) | Re-evaluate RII for the default on chain-heavy layout instances | search | ready | pbqp-123 |
 | [pbqp-134](tasks/134-break-interchangeable-register-symmetry-during-dfs.md) | Break interchangeable-register symmetry during DFS | search | ready | — |
 | [pbqp-135](tasks/135-align-register-labels-before-fusing.md) | Align register labels before fusing | primal | blocked | pbqp-134 |
 | [pbqp-136](tasks/136-make-primal-worker-setup-and-nested-local-searches-interrupt.md) | Make primal-worker setup and nested local searches interruptible | primal | ready | — |

@@ -2,7 +2,10 @@
 
 use campion_pbqp::Instance;
 use campion_pbqp::formats;
-use campion_pbqp::generators::{Grid, Isel, Pairwise, Regalloc, Uniform, grid, isel, regalloc, uniform};
+use campion_pbqp::generators::{
+    Encoding, Grid, Isel, Layout, Pairwise, Priority, PriorityOrder, Regalloc, Uniform, grid, isel, layout, regalloc,
+    uniform,
+};
 use serde::Deserialize;
 
 /// The seed and parameters of a [`uniform`] instance.
@@ -142,6 +145,93 @@ impl GeneratedIsel {
     }
 }
 
+/// The seed, parameters and encoding of a [`layout`] instance. Each priority
+/// after violations is `{ max = 1, percent = 6 }`, the order is
+/// `order = "listed"` or `order = "reversed"`, and the encoding is
+/// `encoding = "full"` or `encoding = "feasible"`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedLayout {
+    seed: u64,
+    layers: usize,
+    block: usize,
+    skip_percent: u32,
+    singleton_percent: u32,
+    min_options: usize,
+    median_options: usize,
+    max_options: usize,
+    hubs: usize,
+    hub_degree: usize,
+    tables: usize,
+    violation_percent: u32,
+    priorities: Vec<LayoutPriority>,
+    order: LayoutOrder,
+    encoding: LayoutEncoding,
+}
+
+/// The manifest spelling of [`Priority`].
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LayoutPriority {
+    max: u64,
+    percent: u32,
+}
+
+/// The manifest spelling of [`PriorityOrder`].
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LayoutOrder {
+    Listed,
+    Reversed,
+}
+
+/// The manifest spelling of [`Encoding`].
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LayoutEncoding {
+    Full,
+    Feasible,
+}
+
+impl GeneratedLayout {
+    /// Generates the `i64` instance and returns its `.pbqp` file, as
+    /// [`GeneratedUniform::generate`] does. An encoding that `i64` cannot hold
+    /// gives the builder's range error as the reason.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        let parameters = Layout {
+            layers: self.layers,
+            block: self.block,
+            skip_percent: self.skip_percent,
+            singleton_percent: self.singleton_percent,
+            min_options: self.min_options,
+            median_options: self.median_options,
+            max_options: self.max_options,
+            hubs: self.hubs,
+            hub_degree: self.hub_degree,
+            tables: self.tables,
+            violation_percent: self.violation_percent,
+            priorities: self
+                .priorities
+                .iter()
+                .map(|priority| Priority {
+                    max: priority.max,
+                    percent: priority.percent,
+                })
+                .collect(),
+            order: match self.order {
+                LayoutOrder::Listed => PriorityOrder::Listed,
+                LayoutOrder::Reversed => PriorityOrder::Reversed,
+            },
+        };
+        let encoding = match self.encoding {
+            LayoutEncoding::Full => Encoding::Full,
+            LayoutEncoding::Feasible => Encoding::Feasible,
+        };
+        let instance = layout::<i64>(&parameters, encoding, self.seed).map_err(|error| error.to_string())?;
+        Ok(pbqp_file(&instance))
+    }
+}
+
 fn pbqp_file(instance: &Instance<i64>) -> Vec<u8> {
     let mut file = Vec::new();
     formats::pbqp::write(instance, &mut file).expect("writing to a vector cannot fail");
@@ -160,16 +250,23 @@ mod tests {
     use campion_pbqp::runner::BruteForce;
     use campion_runner::run;
 
+    use campion_pbqp::BuildError;
+    use serde::Deserialize;
+
+    use super::GeneratedLayout;
     use crate::cache::Cache;
     use crate::manifest::Manifest;
+
+    fn benchmarks() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks")
+    }
 
     /// Node limit zero stops every solve before its first assignment, but after
     /// the refusal of an oversized instance, so this proves the checksums and
     /// the size of the first manifest without solving it.
     #[test]
     fn the_first_manifest_materialises_within_the_size_limit() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/pbqp-generated.toml");
-        let manifest = Manifest::load(&path).unwrap();
+        let manifest = Manifest::load(&benchmarks().join("pbqp-generated.toml")).unwrap();
         let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{}", process::id()));
         let cache = Cache::new(directory.clone());
         let limits = Limits {
@@ -185,5 +282,50 @@ mod tests {
             assert!(entry.known.is_some(), "{}", entry.name);
         }
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_layout_manifest_materialises_its_checksums() {
+        let manifest = Manifest::load(&benchmarks().join("pbqp-layout.toml")).unwrap();
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-layout-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        for entry in &manifest.instances {
+            cache.instance(entry).unwrap();
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// A refused entry of the layout manifest, as its comment gives it.
+    #[derive(Deserialize)]
+    struct Refusal {
+        layout: GeneratedLayout,
+    }
+
+    /// The manifest's comment lists the size and encoding combinations that
+    /// `i64` cannot hold, each as `# Refused: <name>` followed by its
+    /// commented `[layout]` source. Each must give the builder's range error.
+    #[test]
+    fn the_layout_manifest_refuses_what_i64_cannot_hold() {
+        let text = fs::read_to_string(benchmarks().join("pbqp-layout.toml")).unwrap();
+        let mut lines = text.lines().peekable();
+        let mut refusals = 0;
+        while let Some(line) = lines.next() {
+            let Some(name) = line.strip_prefix("# Refused: ") else {
+                continue;
+            };
+            let mut source = String::new();
+            while let Some(line) = lines.next_if(|line| line.starts_with("# ")) {
+                source.push_str(&line[2..]);
+                source.push('\n');
+            }
+            let refusal: Refusal = toml::from_str(&source).unwrap();
+            assert_eq!(
+                refusal.layout.generate().unwrap_err(),
+                BuildError::CostRange.to_string(),
+                "{name}"
+            );
+            refusals += 1;
+        }
+        assert!(refusals > 0);
     }
 }

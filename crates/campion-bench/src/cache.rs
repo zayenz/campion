@@ -44,6 +44,7 @@ impl Cache {
                 Source::Regalloc(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Grid(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Isel(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::Layout(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::Gnm(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::RandomBipartite(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::RandomAssignment(generator) => materialise(generator.generate(), &entry.name, part),
