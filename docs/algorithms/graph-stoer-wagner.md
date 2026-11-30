@@ -113,11 +113,12 @@ adapter or command of its own.
 ## When to use it
 
 Use it for the lightest way to split an undirected graph, when no terminals are named. For
-a cut between two given nodes, or on a directed graph, use `flow::maximum_flow`. Use the
-oracle in tests and not as a solver.
+a cut between two given nodes, use `flow::maximum_flow`, and on a directed graph use
+[Hao-Orlin](graph-hao-orlin.md). Use the oracle in tests and not as a solver.
 
-Faster exact codes exist, such as Nagamochi-Ono-Ibaraki and Hao-Orlin. This one is here
-because it is simple and deterministic, and it can later cross-check them.
+Faster exact codes exist, such as Nagamochi-Ono-Ibaraki and Hao-Orlin, which also takes an
+undirected graph. This one is here because it is simple and deterministic, and the tests
+use it to cross-check Hao-Orlin.
 
 ## Command line
 
@@ -136,6 +137,10 @@ assignment: false false true true false false true true
 line gives the cut's value, and the `assignment` line has a flag per node, in file order,
 which is true on the side without the file's first node. An edge with no cost has
 weight 1, and a cost of `9223372036854775807` is infinite, so that edge may not be cut.
+
+`--algorithm hao-orlin` solves the same file with [Hao-Orlin](graph-hao-orlin.md)
+instead, which also reads a `p sp` file as a digraph. Stoer-Wagner, the default, refuses
+a `p sp` file.
 
 `--json` prints the run record instead of the summary, and `--help` lists the exit codes.
 An infeasible instance prints `status: Infeasible` and exits with code 3. The run record

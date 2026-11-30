@@ -49,6 +49,9 @@ impl Cache {
                 Source::RandomAssignment(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::GridNetwork(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::RingOfCliques(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::DirectedRingOfCliques(generator) => {
+                    materialise(generator.generate_directed(), &entry.name, part)
+                }
                 Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::PlantedTwoSat(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::PlantedCirculation(generator) => materialise(generator.generate(), &entry.name, part),

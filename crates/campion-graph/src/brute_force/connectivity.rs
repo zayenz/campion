@@ -128,6 +128,60 @@ fn crossing_weight<C: Cost>(instance: &cut::Instance<'_, C>, side: u32) -> C {
     total
 }
 
+/// Finds the value of a global minimum cut of `network`, with the meaning of [`cut`], by
+/// trying every proper nonempty set of nodes as the side that the cut's edges enter.
+/// Returns `None` if every such set is crossed by an infinite edge. On an undirected
+/// network this is the value of [`global_minimum_cut`].
+///
+/// ```
+/// use campion_graph::cut::Network;
+/// use campion_graph::{Digraph, brute_force};
+///
+/// // A cycle, whose arcs back weigh less than its arcs forward.
+/// let graph = Digraph::from_edges(3, &[0, 1, 2, 1, 2, 0], &[1, 2, 0, 0, 1, 2])?;
+/// let network = Network::directed(&graph, &[5, 6, 7, 1, 2, 3])?;
+///
+/// assert_eq!(brute_force::directed_global_minimum_cut(&network), Ok(Some(7)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A value is a plain sum in ascending id order, so with `f64` the lowest can differ
+/// from the solver's by rounding.
+///
+/// Returns [`BruteForceError::TooManyCutNodes`] without searching if there are more
+/// than [`MAX_CUT_NODES`] nodes.
+pub fn directed_global_minimum_cut<C: Cost>(network: &cut::Network<'_, C>) -> Result<Option<C>, BruteForceError> {
+    let nodes = network.node_count();
+    if nodes > MAX_CUT_NODES {
+        return Err(BruteForceError::TooManyCutNodes { nodes });
+    }
+    let mut lowest = None;
+    for side in 1..(1 << nodes) - 1 {
+        let value = entering_capacity(network, side);
+        if !value.is_infinite() && lowest.is_none_or(|lowest| value < lowest) {
+            lowest = Some(value);
+        }
+    }
+    Ok(lowest)
+}
+
+/// Returns the total capacity of the edges that enter `side`, which holds a bit per node,
+/// and that is infinite if an infinite edge enters. On an undirected network an edge
+/// enters when its ends are on different sides. This sums for itself, so that a defect
+/// in the cut checker cannot hide here too.
+fn entering_capacity<C: Cost>(network: &cut::Network<'_, C>, side: u32) -> C {
+    let is_inside = |node: NodeId| side >> node.index() & 1 == 1;
+    let mut total = C::ZERO;
+    for (&[first, second], &capacity) in zip(network.edges(), network.capacities()) {
+        let enters = is_inside(second) && !is_inside(first);
+        let leaves = is_inside(first) && !is_inside(second);
+        if enters || (leaves && !network.is_directed()) {
+            total = total.plus(capacity);
+        }
+    }
+    total
+}
+
 /// Finds the connectivity of `graph`, with the meaning of
 /// [`connectivity`](crate::connectivity#vertex-connectivity), by trying every set of nodes
 /// to remove.

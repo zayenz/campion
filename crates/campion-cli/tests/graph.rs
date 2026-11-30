@@ -59,6 +59,10 @@ fn cut_graph() -> PathBuf {
     fixture("../campion-graph/tests/fixtures/cut-edge.dimacs")
 }
 
+fn cut_digraph() -> PathBuf {
+    fixture("../campion-graph/tests/fixtures/cut-sp.dimacs")
+}
+
 fn graph_command(command: &str, instance: &Path, options: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_campion"))
         .args(["graph", command])
@@ -604,6 +608,48 @@ fn a_global_min_cut_of_a_negative_weight_is_an_error() {
     assert_eq!(output.status.code(), Some(ERROR_EXIT));
     let error = text(&output.stderr);
     assert!(error.starts_with("error: cannot solve"), "{error}");
+}
+
+#[test]
+fn hao_orlin_reports_the_cut_of_a_digraph() {
+    let output = global_min_cut(&cut_digraph(), &["--algorithm", "hao-orlin"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 4\nassignment: true true true false false false\n"
+    );
+}
+
+#[test]
+fn hao_orlin_json_option_prints_the_run_record() {
+    let output = global_min_cut(&cut_digraph(), &["--algorithm", "hao-orlin", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.hao_orlin");
+    assert_eq!(record["status"], "optimal");
+    assert_eq!(record["solution"]["cost"], 4);
+}
+
+#[test]
+fn hao_orlin_finds_stoer_and_wagners_value_on_a_graph() {
+    let output = global_min_cut(&cut_graph(), &["--algorithm", "hao-orlin", "--json"]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.hao_orlin");
+    assert_eq!(record["solution"]["cost"], 4);
+}
+
+#[test]
+fn stoer_wagner_is_the_default_and_refuses_a_digraph() {
+    let output = global_min_cut(&cut_graph(), &["--algorithm", "stoer-wagner", "--json"]);
+    let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["solver"]["id"], "graph.stoer_wagner");
+
+    let output = global_min_cut(&cut_digraph(), &[]);
+    assert_eq!(output.status.code(), Some(ERROR_EXIT));
 }
 
 #[test]

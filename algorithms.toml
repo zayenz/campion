@@ -199,6 +199,13 @@ maturity = "preview"
 source = "Stoer and Wagner, A simple min-cut algorithm, 1997"
 
 [[algorithm]]
+id = "graph.hao_orlin"
+family = "graph"
+module = "campion_graph::cut"
+maturity = "experimental"
+source = "Hao and Orlin, A faster algorithm for finding the minimum cut in a directed graph, Journal of Algorithms 17(3), 1994"
+
+[[algorithm]]
 id = "graph.cut_tree"
 family = "graph"
 module = "campion_graph::cut_tree"

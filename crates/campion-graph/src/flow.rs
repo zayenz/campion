@@ -199,6 +199,7 @@ use campion_core::Cost;
 
 use crate::{ArcId, Digraph, EdgeId, Graph, NodeId};
 
+pub(crate) mod buckets;
 mod check;
 mod cuts;
 mod dinic;
@@ -448,6 +449,22 @@ pub(crate) fn finite_total<C: Cost>(network: Network<'_>, capacities: &[C]) -> C
     zip(network.edges(), capacities)
         .filter(|&(&[first, second], capacity)| first != second && !capacity.is_infinite())
         .fold(C::ZERO, |sum, (_, &capacity)| sum.plus(capacity))
+}
+
+/// The work that a relabelling counts besides the arcs it scans, hi_pr's `BETA`.
+pub(crate) const RELABEL_WORK: usize = 12;
+
+/// Returns how much relabelling work push-relabel allows between global relabellings:
+/// hi_pr's 6n + m, with n nodes and m edges, over its frequency of one half.
+pub(crate) fn global_relabelling_threshold(network: Network<'_>) -> usize {
+    2 * (6 * network.node_count() as usize + network.edges().len())
+}
+
+/// Returns whether `arc` has infinite capacity, as an edge's forward arc or either arc of
+/// an undirected edge does when the edge's capacity is infinite.
+pub(crate) fn is_infinite_arc<C: Cost>(network: Network<'_>, capacities: &[C], arc: ArcId) -> bool {
+    let is_open = arc.is_forward() || !network.is_directed();
+    is_open && capacities[arc.edge().index()].is_infinite()
 }
 
 /// The reason a network was refused.

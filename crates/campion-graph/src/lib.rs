@@ -204,6 +204,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`cut::hao_orlin`] finds the lightest cut of a [`Digraph`], counting only the arcs
+//! that leave the first set for the second, by Hao and Orlin's algorithm. It also takes a
+//! [`Graph`], on which it finds Stoer and Wagner's value.
+//!
 //! [`cut_tree::minimum_cut_tree`] answers every pair of nodes at once, by Gusfield's
 //! algorithm, with n − 1 flows. The lightest tree edge on the path between two nodes is
 //! the value of a minimum cut between them, up to rounding on `f64`, and

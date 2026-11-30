@@ -2,15 +2,12 @@ use std::iter::zip;
 
 use campion_core::Cost;
 
-use super::{FlowOutcome, FlowStatus, Instance, MaximumFlow, cuts, finite_total};
+use super::buckets::Buckets;
+use super::{
+    FlowOutcome, FlowStatus, Instance, MaximumFlow, RELABEL_WORK, cuts, finite_total, global_relabelling_threshold,
+    is_infinite_arc,
+};
 use crate::{ArcId, NodeId};
-
-mod buckets;
-
-use buckets::Buckets;
-
-/// The work that a relabelling counts besides the arcs it scans, hi_pr's `BETA`.
-const RELABEL_WORK: usize = 12;
 
 /// The order in which [`push_relabel`] takes the nodes that hold excess.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -266,7 +263,8 @@ impl<C: Cost> PushRelabelWorkspace<C> {
             next += 1;
             for &arc in network.arcs(node) {
                 let head = network.head(arc);
-                if self.is_in_source_set[head.index()] || !is_infinite_arc(instance, arc) {
+                if self.is_in_source_set[head.index()] || !is_infinite_arc(instance.network, instance.capacities(), arc)
+                {
                     continue;
                 }
                 self.is_in_source_set[head.index()] = true;
@@ -310,7 +308,7 @@ impl<C: Cost> PushRelabelWorkspace<C> {
     /// relabelling starts it and recurs whenever the relabelling work since the last one
     /// passes hi_pr's threshold.
     fn build_preflow(&mut self, instance: &Instance<'_, C>, selection: Selection) {
-        let threshold = global_relabelling_threshold(instance);
+        let threshold = global_relabelling_threshold(instance.network);
         self.relabel_globally(instance, selection);
         while let Some(node) = self.buckets.pop_active(&self.labels) {
             self.discharge(instance, node);
@@ -397,7 +395,8 @@ impl<C: Cost> PushRelabelWorkspace<C> {
         let old = self.labels[node.index()];
         self.buckets.remove(node, old);
         if self.buckets.is_empty(old) {
-            self.buckets.lift_above(old, &mut self.labels);
+            let labels = &mut self.labels;
+            self.buckets.lift_above(old, |lifted| labels[lifted.index()] = top);
             self.labels[node.index()] = top;
             return false;
         }
@@ -578,17 +577,4 @@ impl<C: Cost> PushRelabelWorkspace<C> {
         let flow = self.flows[arc.edge().index()];
         if arc.is_forward() { C::ZERO.minus(flow) } else { flow }
     }
-}
-
-/// Returns how much relabelling work the first phase allows between global
-/// relabellings: hi_pr's 6n + m, with n nodes and m edges, over its frequency of one half.
-fn global_relabelling_threshold<C: Cost>(instance: &Instance<'_, C>) -> usize {
-    2 * (6 * instance.node_count() as usize + instance.edges().len())
-}
-
-/// Returns whether `arc` has infinite capacity, as an edge's forward arc or either arc of
-/// an undirected edge does when the edge's capacity is infinite.
-fn is_infinite_arc<C: Cost>(instance: &Instance<'_, C>, arc: ArcId) -> bool {
-    let is_open = arc.is_forward() || !instance.is_directed();
-    is_open && instance.capacities()[arc.edge().index()].is_infinite()
 }

@@ -274,9 +274,9 @@ impl GeneratedGridNetwork {
     }
 }
 
-/// The seeds and parameters of a [`ring_of_cliques`] with weights. The graph, the
-/// cliques' weights and the bridges' weights have a seed each, because they would
-/// otherwise share one random stream.
+/// The seeds and parameters of a [`ring_of_cliques`] with weights, as a graph or as a
+/// digraph. The graph, the cliques' weights and the bridges' weights have a seed each,
+/// because they would otherwise share one random stream.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GeneratedRingOfCliques {
@@ -303,12 +303,52 @@ impl GeneratedRingOfCliques {
     }
 
     pub(super) fn weighted_graph(&self) -> Result<WeightedGraph, String> {
-        let graph = ring_of_cliques(self.cliques, self.clique_size, self.bridges, self.seed)
-            .map_err(|error| error.to_string())?;
+        let graph = self.ring()?;
+        let weights = self.weights(graph.edge_count() as usize, self.clique_edges())?;
+        Ok(WeightedGraph { graph, weights })
+    }
+
+    /// Generates the ring as a digraph, as [`weighted_digraph`](Self::weighted_digraph)
+    /// describes, and returns its `p sp` file, or the reason the parameters give no graph.
+    pub fn generate_directed(&self) -> Result<Vec<u8>, String> {
+        let sp::WeightedDigraph { graph, weights } = self.weighted_digraph()?;
+        let mut file = Vec::new();
+        sp::write(&graph, &weights, &mut file).expect("there is a weight per edge and a vector cannot fail");
+        Ok(file)
+    }
+
+    /// Returns the ring with each edge `e` as two opposite arcs: arc `2e` from its first
+    /// end to its second and arc `2e + 1` back. Each arc draws its own weight, from the
+    /// cliques' range or the bridges' range, so a cut into a set differs from the cut out
+    /// of it.
+    pub(super) fn weighted_digraph(&self) -> Result<sp::WeightedDigraph, String> {
+        let ring = self.ring()?;
+        let (tails, heads): (Vec<u32>, Vec<u32>) = ring
+            .edges()
+            .iter()
+            .flat_map(|&[first, second]| [(first, second), (second, first)])
+            .map(|(tail, head)| (tail.index() as u32, head.index() as u32))
+            .unzip();
+        let graph = Digraph::from_edges(ring.node_count(), &tails, &heads).expect("the ring's ends are its nodes");
+        let weights = self.weights(graph.edge_count() as usize, 2 * self.clique_edges())?;
+        Ok(sp::WeightedDigraph { graph, weights })
+    }
+
+    fn ring(&self) -> Result<Graph, String> {
+        ring_of_cliques(self.cliques, self.clique_size, self.bridges, self.seed).map_err(|error| error.to_string())
+    }
+
+    /// Returns the number of edges inside the cliques, which come before the bridges.
+    fn clique_edges(&self) -> usize {
         let size = self.clique_size as usize;
-        let clique_edges = self.cliques as usize * (size * size.saturating_sub(1) / 2);
-        let mut weights = vec![0; graph.edge_count() as usize];
-        let (clique_weights, bridge_weights) = weights.split_at_mut(clique_edges);
+        self.cliques as usize * (size * size.saturating_sub(1) / 2)
+    }
+
+    /// Returns `count` weights, the first `clique_count` from the cliques' range and the
+    /// rest from the bridges' range.
+    fn weights(&self, count: usize, clique_count: usize) -> Result<Vec<i64>, String> {
+        let mut weights = vec![0; count];
+        let (clique_weights, bridge_weights) = weights.split_at_mut(clique_count);
         fill_weights(
             clique_weights,
             self.min_clique_weight..=self.max_clique_weight,
@@ -321,7 +361,7 @@ impl GeneratedRingOfCliques {
             self.bridge_weight_seed,
         )
         .map_err(|error| error.to_string())?;
-        Ok(WeightedGraph { graph, weights })
+        Ok(weights)
     }
 }
 
@@ -428,7 +468,7 @@ mod tests {
     use campion_graph::matching::{self, GeneralMatchingWorkspace, MatchingWorkspace, WeightedMatchingWorkspace};
     use campion_graph::runner::{
         AspvallPlassTarjan, BatageljZaversnik, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal,
-        GreedyColouring, GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan,
+        GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan,
         MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan,
         WangCheng, WeightedBlossom,
     };
@@ -895,6 +935,63 @@ mod tests {
             assert_eq!(smallest_cut_from_first_node(&graph, &weights), cost, "{}", entry.name);
 
             match brute_force::global_minimum_cut(&instance) {
+                Ok(lowest) => {
+                    assert_eq!(lowest, Some(cost), "{}", entry.name);
+                    oracle_checks += 1;
+                }
+                Err(BruteForceError::TooManyCutNodes { .. }) => search_checks += 1,
+                Err(error) => panic!("{}: {error}", entry.name),
+            }
+        }
+        assert!(oracle_checks > 0);
+        assert!(search_checks > 0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_hao_orlin_manifest_holds_checked_results() {
+        let name = "graph-hao-orlin";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, HaoOrlin.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+        let mut oracle_checks = 0;
+        let mut search_checks = 0;
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&HaoOrlin, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let solution = record.solution.unwrap();
+            let CostValue::Integer(cost) = solution.cost else {
+                panic!("{} has no integer cost", entry.name);
+            };
+            // The checksum ties this digraph to the file, and it saves reading a large
+            // file a second time, which takes seconds in a debug build.
+            let Source::DirectedRingOfCliques(generator) = &entry.source else {
+                panic!("{} is not generated", entry.name);
+            };
+            let sp::WeightedDigraph { graph, weights } = generator.weighted_digraph().unwrap();
+            let network = cut::Network::directed(&graph, &weights).unwrap();
+            let claimed = Solution::new(solution.certificate, cost).unwrap();
+            assert_eq!(network.check(&claimed), Ok(()));
+
+            assert!(
+                cost < lightest_directed_node_cut(&graph, &weights),
+                "{} is cut at one node",
+                entry.name
+            );
+            assert_eq!(
+                least_cut_from_first_node_and_back(&graph, &weights),
+                cost,
+                "{}",
+                entry.name
+            );
+
+            match brute_force::directed_global_minimum_cut(&network) {
                 Ok(lowest) => {
                     assert_eq!(lowest, Some(cost), "{}", entry.name);
                     oracle_checks += 1;
@@ -1697,6 +1794,38 @@ mod tests {
             totals[second.index()] += weight;
         }
         totals.into_iter().min().unwrap()
+    }
+
+    /// Returns the lightest cut into or out of one node of a digraph.
+    fn lightest_directed_node_cut(graph: &Digraph, weights: &[i64]) -> i64 {
+        let mut inflows = vec![0; graph.node_count() as usize];
+        let mut outflows = inflows.clone();
+        for (&[tail, head], &weight) in graph.edges().iter().zip(weights) {
+            if tail != head {
+                outflows[tail.index()] += weight;
+                inflows[head.index()] += weight;
+            }
+        }
+        inflows.into_iter().chain(outflows).min().unwrap()
+    }
+
+    /// Returns the least s-t cut from node 0 to every other node and back, by Dinic.
+    /// Every cut of a digraph separates node 0 from some node one way or the other, so
+    /// this is the global minimum, reached without Hao and Orlin's algorithm.
+    fn least_cut_from_first_node_and_back(graph: &Digraph, weights: &[i64]) -> i64 {
+        let first = NodeId::new(0);
+        (1..graph.node_count())
+            .map(NodeId::new)
+            .flat_map(|other| [(first, other), (other, first)])
+            .map(|(source, sink)| {
+                let instance = flow::Instance::directed(graph, weights, source, sink).unwrap();
+                match flow::maximum_flow(&instance) {
+                    FlowOutcome::Optimal(found) => found.value,
+                    FlowOutcome::Infeasible { .. } => panic!("the weights are finite"),
+                }
+            })
+            .min()
+            .unwrap()
     }
 
     /// Returns the smallest s-t cut from node 0 to any other node, by Dinic. Every cut

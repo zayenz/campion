@@ -218,6 +218,11 @@ pub enum Source {
     /// [`fill_weights`](campion_graph::generators::fill_weights), one range for the cliques and one for the
     /// bridges.
     RingOfCliques(graph::GeneratedRingOfCliques),
+    /// The output of [`ring_of_cliques`](campion_graph::generators::ring_of_cliques) as a `p sp` digraph,
+    /// each edge as two opposite arcs, with a weight per arc from
+    /// [`fill_weights`](campion_graph::generators::fill_weights), one range for the cliques and one for the
+    /// bridges.
+    DirectedRingOfCliques(graph::GeneratedRingOfCliques),
     /// The output of [`directed_gnm`](campion_graph::generators::directed_gnm), with every weight zero.
     DirectedGnm(graph::GeneratedDirectedGnm),
     /// The output of [`rooted_gnm`](campion_graph::generators::rooted_gnm) with weights from

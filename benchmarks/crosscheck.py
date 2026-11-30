@@ -32,6 +32,11 @@ For `graph.push_relabel` it runs `campion graph max-flow --algorithm push-relabe
 and without `--fifo`, and compares each flow value with NetworkX's `maximum_flow_value`, as
 for `graph.dinic`.
 
+For `graph.hao_orlin` it runs `campion graph global-min-cut --algorithm hao-orlin` on a
+`p sp` file and compares the cut value with the least of SciPy's `maximum_flow` values from
+node 1 to every other node and back. NetworkX has no directed global minimum cut, and its
+own maximum flows are too slow for the thousands of pairs.
+
 For `network.diameter` it runs `campion network diameter`, with `--weighted` where the
 manifest entry's options set `weighted`, and compares the diameter with NetworkX's
 `diameter`: on the simple graph of a graph file, or on the digraph of a `p sp` file read
@@ -167,6 +172,7 @@ from scipy.sparse.csgraph import (
     connected_components,
     csgraph_from_dense,
     maximum_bipartite_matching,
+    maximum_flow,
     min_weight_full_bipartite_matching,
     shortest_path,
 )
@@ -402,6 +408,30 @@ def max_flow(path: Path) -> int:
 @cache
 def global_min_cut(path: Path) -> int:
     return nx.stoer_wagner(simple_graph(path, "sum"))[0]
+
+
+@cache
+def directed_global_min_cut(path: Path) -> int:
+    """Returns the least cut of a `p sp` digraph read with Iris, with parallel arcs summed
+    and self-loops dropped: the least of SciPy's maximum flows from node 1 to every other
+    node and back, since every cut separates node 1 from some node one way or the other."""
+    nodes, arcs = timed_arcs(path)
+    kept = [arc for arc in arcs if arc.tail != arc.head]
+    if any(arc.weight == INFINITY for arc in kept):
+        raise ValueError(f"{path} has an infinite capacity")
+    capacities = coo_array(
+        (
+            [arc.weight for arc in kept],
+            ([arc.tail - 1 for arc in kept], [arc.head - 1 for arc in kept]),
+        ),
+        shape=(nodes, nodes),
+        dtype=np.int32,
+    ).tocsr()
+    return min(
+        int(maximum_flow(capacities, source, sink).flow_value)
+        for other in range(1, nodes)
+        for source, sink in ((0, other), (other, 0))
+    )
 
 
 @cache
@@ -1185,6 +1215,9 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
                 yield what, cost(record), max_flow(path)
         case "graph.stoer_wagner":
             yield "global cut", cost(campion(binary, "global-min-cut", path)), global_min_cut(path)
+        case "graph.hao_orlin":
+            record = campion(binary, "global-min-cut", path, "--algorithm", "hao-orlin")
+            yield "directed global cut", cost(record), directed_global_min_cut(path)
         case "graph.cut_tree":
             yield "cut tree", cost(campion(binary, "cut-tree", path)), cut_tree(path)
         case "graph.scc":

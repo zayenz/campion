@@ -16,7 +16,8 @@
 //! [`GreedyColouring`], [`EdgeIterator`] and [`MaximumCardinalitySearch`], `p asn` for
 //! [`ShortestAugmentingPath`], `p max` for [`Dinic`] and [`PushRelabel`] and `p sp` for [`Tarjan`],
 //! [`MinimumArborescence`] and [`LengauerTarjan`], [`Hierholzer`] reads `p edge` files as
-//! graphs and `p sp` files as digraphs, ignoring their weights, and
+//! graphs and `p sp` files as digraphs, ignoring their weights, [`HaoOrlin`] reads `p sp`
+//! files as digraphs whose weights are capacities and `p edge` files as graphs, and
 //! [`AspvallPlassTarjan`] reads `p cnf` files of clauses of one or two literals, and
 //! [`Circulation`] reads `p min` files, ignoring their costs. The
 //! runner still needs an extension to exist, so generated instances use `.dimacs`.
@@ -26,7 +27,9 @@
 //! which goes by the extension where the content does not decide. Each certificate is the
 //! chosen edge ids in ascending order, as the file numbers them, except for [`Dinic`]
 //! and [`PushRelabel`], whose certificate is the flow on each edge, [`StoerWagner`], whose certificate is a
-//! flag per node that is true on the side of the cut without the file's first node, and
+//! flag per node that is true on the side of the cut without the file's first node,
+//! [`HaoOrlin`], whose certificate is a flag per node that is true on the side that the
+//! cut's arcs enter, which on a `p edge` file is the side without the first node, and
 //! [`Gusfield`], whose certificate holds two numbers for each node after the first, in
 //! order: its parent in the tree, counting nodes from zero, and the value of the tree
 //! edge to that parent, [`Tarjan`], whose certificate is each node's component,
@@ -64,8 +67,9 @@
 //! assignment's cost, and an arc with an infinite cost is absent. [`Dinic`] and
 //! [`PushRelabel`] report the flow's value, and an arc with an infinite capacity may not
 //! be cut. The selection rule of [`PushRelabel`] is in the record's solver configuration. [`StoerWagner`]
-//! reports the cut's value, and an edge with an infinite cost may not be cut. A file of
-//! fewer than two nodes has no cut, which the runner reports as a failed solve.
+//! and [`HaoOrlin`] report the cut's value, and an edge with an infinite cost may not be
+//! cut. A file of fewer than two nodes has no cut, which the runner reports as a failed
+//! solve, as it does a negative weight and weights out of [range](crate::cut#range).
 //! [`Gusfield`] reports the sum of the tree's values, because the problem has no single
 //! objective. An infinite cost is an error, which the runner reports as a failed solve,
 //! because a cut tree needs a finite value for every pair. [`Tarjan`] reports the number
@@ -113,7 +117,8 @@
 //! never report infeasible. [`ShortestAugmentingPath`] does when no assignment
 //! covers the smaller side, [`WeightedBlossom::MinimumPerfect`] when no perfect matching
 //! exists, [`Dinic`] and [`PushRelabel`] when a path of infinite arcs joins the terminals, and [`StoerWagner`]
-//! when infinite edges connect all the nodes, [`MinimumArborescence`] when the root
+//! when infinite edges connect all the nodes, [`HaoOrlin`] when infinite arcs lead from
+//! every node to every other, [`MinimumArborescence`] when the root
 //! cannot reach a node, [`MaximumCardinalitySearch`] when the graph is not chordal, and
 //! [`AspvallPlassTarjan`] when the formula is unsatisfiable, [`Hierholzer`] when no
 //! Euler trail exists, and [`Circulation`] when no flow meets the bounds and supplies.
@@ -165,6 +170,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "graph.dinic",
     "graph.push_relabel",
     "graph.stoer_wagner",
+    "graph.hao_orlin",
     "graph.cut_tree",
     "graph.scc",
     "graph.degeneracy",

@@ -20,6 +20,7 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Chordal recognition](graph-chordal.md)
 - [Feasible circulations and b-flows](graph-circulation.md)
 - [Gusfield cut tree, disjoint paths and vertex connectivity](graph-cut-tree.md)
+- [Hao-Orlin directed global minimum cut](graph-hao-orlin.md)
 - [Core decomposition and degeneracy](graph-degeneracy.md)
 - [Dinic maximum flow and minimum s-t cuts](graph-dinic.md)
 - [Dominator trees](graph-dominators.md)

@@ -11,7 +11,7 @@ use crate::cut::{self, CutOutcome};
 use crate::cut_tree;
 use crate::flow::{self, FlowOutcome, Selection};
 use crate::formats::edge::{self, WeightedGraph};
-use crate::formats::{max, sp};
+use crate::formats::{self, max, sp};
 use crate::{Digraph, NodeId, dominators, scc};
 
 /// Runs [`flow::maximum_flow`] on `p max` files. Validating the capacities counts
@@ -142,11 +142,67 @@ impl Adapter for StoerWagner {
         let start = Instant::now();
         let instance = cut::Instance::new(&file.graph, &file.weights)?;
         let outcome = cut::global_minimum_cut(&instance);
-        let elapsed = start.elapsed();
-        Ok(match outcome {
-            CutOutcome::Optimal(found) => optimal_report(found.side, found.value, elapsed),
-            CutOutcome::Infeasible { .. } => infeasible_report(elapsed),
-        })
+        Ok(cut_report(outcome, start.elapsed()))
+    }
+}
+
+/// A file that [`HaoOrlin`] reads: a digraph whose weights are capacities, or a graph.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GlobalCutFile {
+    /// A `p sp` file.
+    Directed(sp::WeightedDigraph),
+    /// A `p edge` file.
+    Undirected(WeightedGraph),
+}
+
+/// Runs [`cut::hao_orlin`] on `p sp` files as digraphs and `p edge` files as graphs.
+/// Validating the capacities counts towards the solve's time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HaoOrlin;
+
+impl Adapter for HaoOrlin {
+    type Instance = GlobalCutFile;
+    type Cost = i64;
+    type Assignment = Vec<bool>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("graph.hao_orlin")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<GlobalCutFile, FamilyError> {
+        match formats::read(bytes)? {
+            formats::Instance::ShortestPath(file) => Ok(GlobalCutFile::Directed(file)),
+            formats::Instance::Edge(file) => Ok(GlobalCutFile::Undirected(file)),
+            _ => Err("expected a `p sp` or `p edge` file".into()),
+        }
+    }
+
+    fn digits(&self, _instance: &GlobalCutFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &GlobalCutFile, _limits: Limits) -> Result<Report<i64, Vec<bool>>, FamilyError> {
+        let start = Instant::now();
+        let network = match file {
+            GlobalCutFile::Directed(file) => cut::Network::directed(&file.graph, &file.weights)?,
+            GlobalCutFile::Undirected(file) => cut::Network::undirected(&file.graph, &file.weights)?,
+        };
+        let outcome = cut::hao_orlin(&network);
+        Ok(cut_report(outcome, start.elapsed()))
+    }
+}
+
+/// Reports a global minimum cut, with its side as the certificate, or a proof of
+/// infeasibility, which has no place for the infinite edges.
+fn cut_report(outcome: CutOutcome<i64>, elapsed: Duration) -> Report<i64, Vec<bool>> {
+    match outcome {
+        CutOutcome::Optimal(found) => optimal_report(found.side, found.value, elapsed),
+        CutOutcome::Infeasible { .. } => infeasible_report(elapsed),
     }
 }
 

@@ -56,8 +56,9 @@ pub const MAX_EDGES: usize = 24;
 /// The most nodes on either side that the assignment oracles agree to enumerate.
 pub const MAX_ASSIGNMENT_NODES: u32 = 10;
 
-/// The most nodes that [`minimum_cut`], [`global_minimum_cut`], [`vertex_connectivity`]
-/// and [`directed_vertex_connectivity`] agree to enumerate the subsets of.
+/// The most nodes that [`minimum_cut`], [`global_minimum_cut`],
+/// [`directed_global_minimum_cut`], [`vertex_connectivity`] and
+/// [`directed_vertex_connectivity`] agree to enumerate the subsets of.
 pub const MAX_CUT_NODES: u32 = 18;
 
 /// The most nodes whose reachability [`strong_components`] and [`immediate_dominators`]

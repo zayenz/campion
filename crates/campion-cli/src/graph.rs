@@ -8,7 +8,7 @@ use campion_graph::degree::{self, AssortativityError};
 use campion_graph::formats::pace_td::{self, GraphDecomposition};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
-    GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
+    GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
     MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::{NodeId, Ratio, SimpleGraph, triangles};
@@ -115,7 +115,10 @@ pub(crate) fn run(command: Command) -> ExitCode {
             (MaxFlowAlgorithm::PushRelabel, false) => solve(&PushRelabel::HighestLabel, &args.instance, args.json),
             (MaxFlowAlgorithm::PushRelabel, true) => solve(&PushRelabel::Fifo, &args.instance, args.json),
         },
-        Command::GlobalMinCut(args) => solve(&StoerWagner, &args.instance, args.json),
+        Command::GlobalMinCut(args) => match args.algorithm {
+            GlobalMinCutAlgorithm::StoerWagner => solve(&StoerWagner, &args.instance, args.json),
+            GlobalMinCutAlgorithm::HaoOrlin => solve(&HaoOrlin, &args.instance, args.json),
+        },
         Command::CutTree(args) => solve(&Gusfield, &args.instance, args.json),
         Command::Scc(args) => solve(&Tarjan, &args.instance, args.json),
         Command::Arborescence(args) => {
@@ -252,8 +255,14 @@ pub(crate) struct MaxFlowArgs {
 
 #[derive(Args)]
 pub(crate) struct GlobalMinCutArgs {
-    /// The DIMACS `p edge` file, which may be compressed as `.gz`, `.xz` or `.zst`
+    /// The DIMACS `p edge` file, or with `--algorithm hao-orlin` also a `p sp` file of a
+    /// directed graph, which may be compressed as `.gz`, `.xz` or `.zst`
     instance: PathBuf,
+
+    /// The algorithm to run. Hao-Orlin also reads directed graphs, and on a `p edge` file
+    /// it finds the same cut value as Stoer-Wagner
+    #[arg(long, value_enum, default_value_t = GlobalMinCutAlgorithm::StoerWagner)]
+    algorithm: GlobalMinCutAlgorithm,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]
@@ -423,6 +432,12 @@ enum TreeDecompositionAlgorithm {
 enum MaxFlowAlgorithm {
     Dinic,
     PushRelabel,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum GlobalMinCutAlgorithm {
+    StoerWagner,
+    HaoOrlin,
 }
 
 #[derive(Clone, Copy, ValueEnum)]

@@ -35,7 +35,7 @@ use campion_clustering::{fasterpam, gonzalez, lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal, GreedyColouring,
-    GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
+    GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan, MaximumCardinalitySearch,
     MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_machine_scheduling::runner::{
@@ -203,6 +203,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "graph.dinic" => run_fixed(Dinic, &manifest, &cache, out),
         "graph.push_relabel" => run_fixed(PushRelabel::default(), &manifest, &cache, out),
         "graph.stoer_wagner" => run_fixed(StoerWagner, &manifest, &cache, out),
+        "graph.hao_orlin" => run_fixed(HaoOrlin, &manifest, &cache, out),
         "graph.cut_tree" => run_fixed(Gusfield, &manifest, &cache, out),
         "graph.scc" => run_fixed(Tarjan, &manifest, &cache, out),
         "graph.arborescence" => run_fixed(MinimumArborescence::default(), &manifest, &cache, out),

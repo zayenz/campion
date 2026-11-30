@@ -42,7 +42,8 @@
 //! neighbours, first. Both reach width 2, the degeneracy, which proves it optimal.
 //!
 //! `cut-edge.dimacs` is Stoer and Wagner's example, whose minimum cut has weight 4, and
-//! infinite edges connect all the nodes of `infinite-edge.dimacs`. A cut tree of the
+//! infinite edges connect all the nodes of `infinite-edge.dimacs`. The minimum cut of the
+//! digraph `cut-sp.dimacs` enters its first three nodes with a value of 4. A cut tree of the
 //! example totals 41, which is the weight of a maximum spanning tree of the values of all
 //! pairs, found by enumerating every cut outside this repository.
 
@@ -52,9 +53,9 @@ use campion_core::{Bound, Limits, Outcome, Solution, SolutionChecker, Status};
 use campion_graph::formats::edge;
 use campion_graph::runner::{
     AspvallPlassTarjan, BatageljZaversnik, BruteForce, Circulation, Dinic, EdgeIterator, Edmonds, FilterKruskal,
-    GreedyColouring, GreedyElimination, Gusfield, Hierholzer, HopcroftKarp, Kruskal, LengauerTarjan,
-    MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath, StoerWagner, Tarjan,
-    WangCheng, WeightedBlossom,
+    GlobalCutFile, GreedyColouring, GreedyElimination, Gusfield, HaoOrlin, Hierholzer, HopcroftKarp, Kruskal,
+    LengauerTarjan, MaximumCardinalitySearch, MinimumArborescence, Prim, PushRelabel, ShortestAugmentingPath,
+    StoerWagner, Tarjan, WangCheng, WeightedBlossom,
 };
 use campion_graph::spanning::Instance;
 use campion_graph::{
@@ -70,6 +71,7 @@ const BLOSSOM_BYTES: &[u8] = include_bytes!("fixtures/tiny-blossom.dimacs");
 const ASSIGNMENT_BYTES: &[u8] = include_bytes!("fixtures/tiny-asn.dimacs");
 const FLOW_BYTES: &[u8] = include_bytes!("fixtures/flow-max.dimacs");
 const CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-edge.dimacs");
+const DIRECTED_CUT_BYTES: &[u8] = include_bytes!("fixtures/cut-sp.dimacs");
 const CUT_TREE_TOTAL: i64 = 41;
 const SP_BYTES: &[u8] = include_bytes!("fixtures/tiny-sp.dimacs");
 const ARBORESCENCE_BYTES: &[u8] = include_bytes!("fixtures/tiny-arborescence.dimacs");
@@ -536,6 +538,67 @@ fn stoer_wagner_ignores_the_format_it_is_given() {
         StoerWagner.read("anything", CUT_BYTES).unwrap(),
         StoerWagner.read("dimacs", CUT_BYTES).unwrap()
     );
+}
+
+#[test]
+fn hao_orlin_records_the_cut_of_a_digraph_and_its_value() {
+    let record = run(&HaoOrlin, &named_fixture("cut-sp.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "graph.hao_orlin");
+    assert_eq!(record.status, Status::Optimal);
+    assert_eq!(record.bound, Some(CostValue::Integer(4)));
+    let side = vec![true, true, true, false, false, false];
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(4),
+            certificate: side.clone(),
+        })
+    );
+    assert_eq!(record.statistics.nodes, 0);
+    let GlobalCutFile::Directed(file) = HaoOrlin.read("dimacs", DIRECTED_CUT_BYTES).unwrap() else {
+        panic!("a `p sp` file is a digraph");
+    };
+    let network = cut::Network::directed(&file.graph, &file.weights).unwrap();
+    assert_eq!(network.check(&Solution::new(side, 4).unwrap()), Ok(()));
+}
+
+#[test]
+fn hao_orlin_finds_stoer_and_wagners_value_on_a_graph() {
+    let record = run(&HaoOrlin, &cut_fixture(), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Optimal);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.cost, CostValue::Integer(4));
+    assert!(!solution.certificate[0]);
+    let GlobalCutFile::Undirected(file) = HaoOrlin.read("dimacs", CUT_BYTES).unwrap() else {
+        panic!("a `p edge` file is a graph");
+    };
+    let network = cut::Network::undirected(&file.graph, &file.weights).unwrap();
+    assert_eq!(network.check(&Solution::new(solution.certificate, 4).unwrap()), Ok(()));
+}
+
+#[test]
+fn hao_orlin_records_infinite_edges_that_connect_every_node_as_infeasible() {
+    let record = run(&HaoOrlin, &named_fixture("infinite-edge.dimacs"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Infeasible);
+    assert_eq!(record.solution, None);
+}
+
+#[test]
+fn hao_orlin_refuses_another_form_of_file() {
+    let error = run(&HaoOrlin, &flow_fixture(), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Read { .. }), "{error}");
+}
+
+#[test]
+fn a_negative_capacity_is_a_failed_directed_cut() {
+    let error = run(&HaoOrlin, &named_fixture("tiny-sp.dimacs"), Limits::default()).unwrap_err();
+
+    assert!(matches!(error, RunError::Solve { .. }), "{error}");
+    assert!(error.to_string().contains("not valid"), "{error}");
 }
 
 #[test]

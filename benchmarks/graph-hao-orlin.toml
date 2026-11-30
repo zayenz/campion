@@ -1,0 +1,79 @@
+# Generated directed rings of cliques for the directed global minimum cut solver.
+#
+# Each entry materialises into the cache from its seeds and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The first optimum comes from the oracle, campion_graph::brute_force. The other two
+# are too large for it, so they are the solver's own results accepted by its checker.
+# They catch regressions, and the manifest test also confirms every optimum with Dinic,
+# from the first node to each other node and back.
+#
+# The shape is a ring of cliques with each edge as two opposite arcs, because a random
+# digraph usually has its minimum cut at the lightest node, so it would measure an easy
+# path. Each arc draws its own weight: clique arcs 100 to 1000 and bridge arcs 1 to 50,
+# so every node's arcs in or out outweigh the bridge arcs into one arc of the ring, and
+# the cut splits the ring. The two directions differ, so the cut into a set is not the
+# cut out of it. The manifest test asserts that each optimum is below the lightest cut
+# into or out of one node.
+#
+# Each sha256 pins fill_weights, ring_of_cliques and the output of the `p sp` writer.
+# A change to any of them must update this file in the same commit, and earlier results
+# are then not comparable.
+#
+# Every instance is feasible, because a known optimum treats infeasible as a
+# contradiction. A new seed keeps it so, because no weight is infinite. The recorded run
+# belongs to the task that promotes the directed cut.
+
+solver = "graph.hao_orlin"
+time_limit_seconds = 60
+
+[[instance]]
+name = "hao-orlin-4x4-1.dimacs"
+sha256 = "b720e8acbd65b5e732603c155c92b83ea4b57b79ea41db6359c4b0c510ebafbb"
+known = { optimum = "25" }
+
+[instance.source.directed_ring_of_cliques]
+seed = 11
+clique_weight_seed = 12
+bridge_weight_seed = 13
+cliques = 4
+clique_size = 4
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50
+
+[[instance]]
+name = "hao-orlin-20x20-1.dimacs"
+sha256 = "31c8c729c7eb275cfbd67985f09d894f1918439e831e092f18541e5fca311ce9"
+known = { optimum = "24" }
+
+[instance.source.directed_ring_of_cliques]
+seed = 14
+clique_weight_seed = 15
+bridge_weight_seed = 16
+cliques = 20
+clique_size = 20
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50
+
+[[instance]]
+name = "hao-orlin-40x25-1.dimacs"
+sha256 = "59e4e603fe5467938113cbe6653520ae78daf786189d23864795032cf2e68abc"
+known = { optimum = "19" }
+
+[instance.source.directed_ring_of_cliques]
+seed = 17
+clique_weight_seed = 18
+bridge_weight_seed = 19
+cliques = 40
+clique_size = 25
+bridges = 2
+min_clique_weight = 100
+max_clique_weight = 1000
+min_bridge_weight = 1
+max_bridge_weight = 50

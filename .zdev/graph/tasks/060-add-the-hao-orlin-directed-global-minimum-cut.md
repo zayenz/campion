@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-060"
 key = "hao-orlin"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -21,14 +21,24 @@ Stage G11 of the [Classical toolbox](../brief.md#classical-toolbox-2026-11-11). 
 
 ## Done when
 
-- [ ] A checker recomputes a cut's capacity from the input and refuses a wrong value or an empty or full side.
-- [ ] The cut value agrees with a brute-force oracle over node subsets on small generated digraphs, and with the least of the Dinic cuts from one node to every other and back on larger ones.
-- [ ] On undirected input the value equals Stoer-Wagner's.
-- [ ] A property test shows that permuting the input edges leaves the cut value unchanged.
-- [ ] `campion graph global-min-cut --algorithm hao-orlin` works on a `p sp` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
+- [x] A checker recomputes a cut's capacity from the input and refuses a wrong value or an empty or full side.
+- [x] The cut value agrees with a brute-force oracle over node subsets on small generated digraphs, and with the least of the Dinic cuts from one node to every other and back on larger ones.
+- [x] On undirected input the value equals Stoer-Wagner's.
+- [x] A property test shows that permuting the input edges leaves the cut value unchanged.
+- [x] `campion graph global-min-cut --algorithm hao-orlin` works on a `p sp` file. An adapter, a command, a manifest of its own, a documentation page and a `benchmarks/crosscheck.py` case exist.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench` on `benchmarks/graph-hao-orlin.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to the promotion task.
 - Run `just crosscheck`.
+
+## Result
+
+Add the Hao-Orlin directed global minimum cut as graph.hao_orlin: push-relabel phases with a growing sink set and dormant nodes on the shared flow buckets, a checker that recomputes a cut's capacity and refuses empty or full sides, tests against brute force, Stoer-Wagner and Dinic, an edge-permutation property test, campion graph global-min-cut --algorithm hao-orlin on p sp and p edge files, a runner adapter, its own benchmark manifest, a crosscheck case, a documentation page and an experimental registry entry.
+
+Validation:
+
+- just rust passed
+- just bench benchmarks/graph-hao-orlin.toml passed; all three instances optimal at the known optimum (25, 24, 19)
+- just crosscheck passed with 0 mismatches

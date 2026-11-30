@@ -1,0 +1,15 @@
+c Two directed triangles of heavy arcs. Arcs of 2 and 3 lead from the first triangle to
+c the second, and one of 4 leads back, so the minimum cut enters the first triangle with
+c a value of 4. The lightest cut that leaves it weighs 5, and every node has arcs of at
+c least 20 in and out.
+
+p sp 6 9
+a 1 2 20
+a 2 3 20
+a 3 1 20
+a 4 5 20
+a 5 6 20
+a 6 4 20
+a 1 4 2
+a 2 5 3
+a 6 3 4
