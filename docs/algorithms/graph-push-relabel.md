@@ -1,6 +1,6 @@
 # Push-relabel maximum flow
 
-Maturity: experimental. The function is `campion_graph::flow::push_relabel`, reached
+Maturity: preview. The function is `campion_graph::flow::push_relabel`, reached
 through the facade as `campion::graph::flow::push_relabel`, and its id in run records is
 `graph.push_relabel`. It has no Python or C++ binding yet.
 
@@ -142,8 +142,25 @@ to 1000, under their own names, so the two solvers can be compared instance by i
 The manifest measures highest-label selection, the default. The first optimum comes from
 the oracle and the other two from Dinic's checked results, which push-relabel must match.
 The manifest's test solves each entry again and checks both closest cuts, and for the two
-larger entries it asserts more than one global relabelling. The task that promotes the flow
-extensions records the measured figures here.
+larger entries it asserts more than one global relabelling.
+
+The figures below come from `benchmarks/graph-push-relabel.toml`, which has a 60-second time
+limit. They were measured at commit `efe2ecd0` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is
+evidence, so it is not committed.
+
+```sh
+just bench benchmarks/graph-push-relabel.toml > target/graph-push-relabel.jsonl
+```
+
+| Instance | Nodes | Flow value | Microseconds |
+|---|---:|---:|---:|
+| `push-relabel-4x4-1` | 16 | 1,281 | 102.500 |
+| `push-relabel-30x30-1` | 900 | 9,004 | 483.958 |
+| `push-relabel-100x100-1` | 10,000 | 29,706 | 12,471.792 |
+
+All three runs finished with an optimal outcome and no contradiction.
 
 ## References
 

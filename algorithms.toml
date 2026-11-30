@@ -188,7 +188,7 @@ source = "Dinitz, Algorithm for solution of a problem of maximum flow in network
 id = "graph.push_relabel"
 family = "graph"
 module = "campion_graph::flow"
-maturity = "experimental"
+maturity = "preview"
 source = "Goldberg and Tarjan, A new approach to the maximum-flow problem, 1988; Cherkassky and Goldberg, On implementing the push-relabel method for the maximum flow problem (hi_pr), 1997"
 
 [[algorithm]]
@@ -202,7 +202,7 @@ source = "Stoer and Wagner, A simple min-cut algorithm, 1997"
 id = "graph.hao_orlin"
 family = "graph"
 module = "campion_graph::cut"
-maturity = "experimental"
+maturity = "preview"
 source = "Hao and Orlin, A faster algorithm for finding the minimum cut in a directed graph, Journal of Algorithms 17(3), 1994"
 
 [[algorithm]]
@@ -279,7 +279,7 @@ source = "Hierholzer, Über die Möglichkeit, einen Linienzug ohne Wiederholung 
 id = "graph.circulation"
 family = "graph"
 module = "campion_graph::circulation"
-maturity = "experimental"
+maturity = "preview"
 source = "Hoffman, Some recent applications of the theory of linear inequalities to extremal combinatorial analysis, 1960; the reduction to one maximum flow of LEMON's Circulation"
 
 [[algorithm]]

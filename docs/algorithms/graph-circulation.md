@@ -1,6 +1,6 @@
 # Feasible circulations and b-flows
 
-Maturity: experimental. The module is `campion_graph::circulation`, reached through the
+Maturity: preview. The module is `campion_graph::circulation`, reached through the
 facade as `campion::graph::circulation`, and its id in run records is
 `graph.circulation`. It has no Python or C++ binding yet.
 
@@ -139,8 +139,25 @@ planted flow of 0 to 100 per arc, a lower bound at or below it, an upper bound u
 above it or, on one arc in eight, none, and the supplies that the flow leaves. A feasible
 flow records cost 0, and an infeasible instance records infeasible, which the benchmark's
 known optimum treats as a contradiction, so every instance is feasible. The oracle
-confirms the first one, and the manifest test checks the solver's flow on each. The task
-that promotes the flow extensions records the measured figures here.
+confirms the first one, and the manifest test checks the solver's flow on each.
+
+The figures below come from `benchmarks/graph-circulation.toml`, which has a 60-second time
+limit. They were measured at commit `efe2ecd0` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is
+evidence, so it is not committed.
+
+```sh
+just bench benchmarks/graph-circulation.toml > target/graph-circulation.jsonl
+```
+
+| Instance | Nodes | Arcs | Cost | Microseconds |
+|---|---:|---:|---:|---:|
+| `planted-circulation-4-3-1` | 4 | 3 | 0 | 65.625 |
+| `planted-circulation-2000-8000-1` | 2,000 | 8,000 | 0 | 1,831.709 |
+| `planted-circulation-20000-80000-1` | 20,000 | 80,000 | 0 | 36,780.500 |
+
+All three runs found a feasible flow, with no contradiction.
 
 ## References
 

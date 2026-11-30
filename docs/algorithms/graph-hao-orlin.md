@@ -1,6 +1,6 @@
 # Hao-Orlin directed global minimum cut
 
-Maturity: experimental. The function is `campion_graph::cut::hao_orlin`, reached through
+Maturity: preview. The function is `campion_graph::cut::hao_orlin`, reached through
 the facade as `campion::graph::cut::hao_orlin`, and its id in run records is
 `graph.hao_orlin`. It has no Python or C++ binding yet.
 
@@ -174,8 +174,25 @@ optimum comes from the oracle and the other two from the solver's checked result
 manifest's test solves each entry again, checks each cut, asserts that it is lighter than
 any cut into or out of one node, and confirms its value with Dinic from the first node to
 every other node and back. `just crosscheck` compares each value with SciPy's maximum flows
-in the same way. The task that promotes the flow extensions records the measured figures
-here.
+in the same way.
+
+The figures below come from `benchmarks/graph-hao-orlin.toml`, which has a 60-second time
+limit. They were measured at commit `efe2ecd0` on an Apple M1 Max with 10 logical cores and
+64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
+instance. To reproduce them, run this from a clean checkout. The output is
+evidence, so it is not committed.
+
+```sh
+just bench benchmarks/graph-hao-orlin.toml > target/graph-hao-orlin.jsonl
+```
+
+| Instance | Nodes | Cut value | Microseconds |
+|---|---:|---:|---:|
+| `hao-orlin-4x4-1` | 16 | 25 | 129.416 |
+| `hao-orlin-20x20-1` | 400 | 24 | 13,220.584 |
+| `hao-orlin-40x25-1` | 1,000 | 19 | 32,569.333 |
+
+All three runs finished with an optimal outcome and no contradiction.
 
 ## References
 
