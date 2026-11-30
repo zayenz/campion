@@ -75,6 +75,17 @@ no release tasks exist. The known blockers will need tasks at that point:
 internal dependencies are path-only, `campion-cli` depends on
 `publish = false` families, and there is no changelog and no wheel workflow.
 
+## Shared geometry (2026-11-30)
+
+The user decided to add `campion-geometry`, a foundation crate beside
+`campion-random`, mined from the simplified STR index of the half-checking
+propagators code ([note](../_notes/half-checking-propagators.md)). This area
+owns it. Its first version is 2-D: points, axis-aligned boxes and line
+segments over `i64` and `f64` through a sealed coordinate trait, with exact
+predicates, and an immutable R-tree with box and radius queries. Its first
+consumer is DBSCAN on 2-D points (`clustering-022`); `campion-tsp` reuses it
+when that family starts. Tasks: `structure-024`, `structure-025`.
+
 ## Settled decisions
 
 The user settled these on 2026-11-04.

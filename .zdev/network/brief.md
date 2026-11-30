@@ -75,7 +75,8 @@ Observable success:
   - average clustering, harmonic closeness and the betweenness values are
     `f64`, computed in a fixed order from exact parts; betweenness counts
     shortest paths exactly;
-  - NMI is `f64`; ARI is exact.
+  - NMI is `f64`; ARI is exact. Both come from `campion-clustering`
+    (user decision, 2026-11-30).
 
   Directed degree assortativity is excluded: its formula has a square root.
 - **Graph semantics** (decided 2026-11-11).

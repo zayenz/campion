@@ -45,7 +45,8 @@ Observable success:
 - No exact k-means beyond one dimension (column generation, branch and bound).
 - No HDBSCAN, OPTICS, spectral or Gaussian-mixture clustering.
 - No kernel or spherical k-means, and no weighted points, in the first version.
-- Partition-comparison metrics beyond ARI and NMI (see "Agreement metrics").
+- No partition-comparison metrics beyond ARI and NMI (see "Agreement
+  metrics").
 
 ## Terms and settled decisions
 
