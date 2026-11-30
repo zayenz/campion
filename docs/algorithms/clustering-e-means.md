@@ -1,13 +1,15 @@
 # e-means
 
-Maturity: experimental, and it stays experimental until measurements on SIFT and DEEP
-subsets show where it stands against Lloyd's algorithm and a later task promotes it. It
-may change or disappear in any release. The module is
-`campion_clustering::experimental::e_means`, behind the crate's `experimental` feature,
-which is never a default, and its id in run records and `algorithms.toml` is
-`clustering.e_means`. The facade's features do not turn `experimental` on, and no
-binding reaches it. `campion-cli` and `campion-bench` reach it only when built with
-their `clustering-experimental` feature, which is not a default either.
+Maturity: experimental. [Measured on SIFT and DEEP](#measured-on-sift-and-deep) shows
+where it stands against Lloyd's algorithm, mini-batch and Faiss's implementation, and
+[Recommendation on promotion](#recommendation-on-promotion) draws on it; promotion to
+preview is a separate decision. Until then it may change or disappear in any release.
+The module is `campion_clustering::experimental::e_means`, behind the crate's
+`experimental` feature, which is never a default, and its id in run records and
+`algorithms.toml` is `clustering.e_means`. The facade's features do not turn
+`experimental` on, and no binding reaches it. `campion-cli` and `campion-bench` reach it
+only when built with their `clustering-experimental` feature, which is not a default
+either.
 
 ## What it does
 
@@ -47,7 +49,10 @@ arithmetic leaves its finite range.
 The cost is the partition SSE of the labels, which the checker recomputes from the
 labels. The finalised centroids are the means of the closing pass's batch clusters, not
 of the final clusters, so comparing them with another implementation's needs the
-nearest-centroid SSE instead, which Campion does not report.
+nearest-final-centroid SSE instead: each point's squared distance to its nearest final
+centroid, summed. Campion does not report it; `benchmarks/emeans_crosscheck.py` computes
+it in `f64` for every implementation, as under
+[Measured on SIFT and DEEP](#measured-on-sift-and-deep).
 
 ## The algorithm
 
@@ -162,8 +167,9 @@ Lloyd@25's:
 | 10,000 | 8 | 16 | 100 | 30 | 3 | 1.000003 | 1.043619 | 0.999440 |
 
 These are measurements of this code on this small corpus, not a guarantee and not the
-evidence that promotion needs: another seed, setting or data set can give a different
-ratio, on either side of one. Here e-means's SSE is within 0.06% of Lloyd@25's in five
+evidence that promotion needs, which is under
+[Measured on SIFT and DEEP](#measured-on-sift-and-deep): another seed, setting or data
+set can give a different ratio, on either side of one. Here e-means's SSE is within 0.06% of Lloyd@25's in five
 of six runs, below it in two, and 4.4% above it once. The test fails if a ratio changes,
 so a change to the algorithm's arithmetic or random draws shows up here.
 
@@ -249,6 +255,147 @@ them:
 ```sh
 cargo run --release --locked -p campion-bench --features clustering-experimental -- benchmarks/clustering-e-means.toml > target/clustering-e-means.jsonl
 ```
+
+## Measured on SIFT and DEEP
+
+Two scripts measure e-means on real data. `benchmarks/emeans_evidence.py`, through
+`just emeans-evidence`, compares it with Lloyd@25 and mini-batch, and
+`benchmarks/emeans_crosscheck.py`, through `just crosscheck-emeans`, with Faiss's
+`NumpyEmeans`. Both run `campion clustering kmeans --json` built with
+`clustering-experimental`, through the optional `emeans` dependency group (`faiss-cpu`
+1.16.0, NumPy 2.5.4 on Accelerate).
+
+**Data.** SIFT is the first 100,000 vectors of SIFT1M's `sift_base.fvecs` (TEXMEX,
+128 dimensions), with its 10,000 query vectors held out. DEEP is the first 100,000
+vectors of big-ann-benchmarks' `base.10M.fbin` (96 dimensions), with its 10,000
+`query.public.10K.fbin` vectors held out. The scripts fetch the files into
+`target/bench-cache`, under campion-bench's names, and check them against the sha256 values
+pinned in `emeans_crosscheck.py`. Both use k = 4096, about 13√n, the geometric middle of
+the paper's range from 4√n to 32√n.
+
+**Quantities.** Every SSE here is the nearest-final-centroid SSE: each point's squared
+distance to its nearest final centroid, summed in `f64` by the script for every
+implementation alike, on the training rows or on the held-out rows. The partition SSE
+that Campion reports, and Faiss's `obj`, a moving-pass objective, are not compared.
+Seconds are the solve time, `statistics.elapsed_seconds` of Campion's run record or
+Python's clock around `NumpyEmeans.train`, without reading the data.
+
+**Runs.** Seeds 0 to 4, with uniform seeding, so for a seed Lloyd, mini-batch and
+e-means start from the same centres. Lloyd@25 stops after 25 iterations, and every run
+used all 25. e-means takes B and α₀ from the scaling laws; the tables give them.
+Mini-batch trains on ⌈T · n / 1024⌉ batches of 1024 points, T passes' worth. Each figure
+is the median over the five seeds.
+
+**Machine and code.** An Apple M1 Max, 10 cores, 64 GB, on macOS. Rayon and Faiss's
+OpenMP used all 10 cores. Other processes kept the machine heavily loaded throughout,
+with load averages between 160 and 530, so the seconds are indicative only: the same
+budget varied by up to a factor of three between seeds. The measured code is commit
+`efe2ecd`; the Rust code is that commit's, and only the scripts were new.
+
+### SIFT, n = 100,000, k = 4096
+
+| Method | B, α₀ | Training SSE (10⁹) | Training SSE / Lloyd@25's | Held-out SSE (10⁸) | Seconds |
+| :----- | :---- | -----------------: | ------------------------: | -----------------: | ------: |
+| Lloyd@25 | | 3.9644 | 1.0000 | 4.9340 | 533 |
+| e-means T = 1 | 2048, 0.0956 | 4.1762 | 1.0534 | 4.9646 | 93 |
+| e-means T = 1.5 | 4096, 0.171 | 4.0298 | 1.0165 | 4.9403 | 102 |
+| e-means T = 2 | 4096, 0.166 | 3.9663 | 1.0005 | 4.9298 | 106 |
+| e-means T = 2.5 | 4096, 0.162 | 3.9436 | 0.9947 | 4.9263 | 101 |
+| e-means T = 3 | 8192, 0.297 | 3.9276 | 0.9907 | 4.9295 | 98 |
+| e-means T = 5 | 8192, 0.281 | 3.8819 | 0.9792 | 4.9279 | 156 |
+| mini-batch T = 1 | | 4.4140 | 1.1134 | 5.2223 | 116 |
+| mini-batch T = 2 | | 4.2983 | 1.0842 | 5.1466 | 183 |
+| mini-batch T = 3 | | 4.2489 | 1.0717 | 5.1155 | 266 |
+| mini-batch T = 5 | | 4.2027 | 1.0601 | 5.0884 | 297 |
+
+e-means first reaches Lloyd@25's median training SSE at **T = 2.5**, in a median 101 s
+against Lloyd@25's 533 s. At T = 2 it is 0.05% above.
+
+### DEEP, n = 100,000, k = 4096
+
+| Method | B, α₀ | Training SSE (10⁴) | Training SSE / Lloyd@25's | Held-out SSE (10³) | Seconds |
+| :----- | :---- | -----------------: | ------------------------: | -----------------: | ------: |
+| Lloyd@25 | | 3.9303 | 1.0000 | 4.4281 | 366 |
+| e-means T = 1 | 2048, 0.0956 | 4.0872 | 1.0399 | 4.4662 | 51 |
+| e-means T = 1.5 | 4096, 0.171 | 3.9660 | 1.0091 | 4.4310 | 26 |
+| e-means T = 2 | 4096, 0.166 | 3.9189 | 0.9971 | 4.4167 | 73 |
+| e-means T = 2.5 | 4096, 0.162 | 3.9030 | 0.9931 | 4.4093 | 54 |
+| e-means T = 3 | 8192, 0.297 | 3.8861 | 0.9888 | 4.4042 | 44 |
+| e-means T = 5 | 8192, 0.281 | 3.8494 | 0.9794 | 4.3974 | 95 |
+| mini-batch T = 1 | | 4.4198 | 1.1246 | 4.7690 | 131 |
+| mini-batch T = 2 | | 4.3201 | 1.0992 | 4.6926 | 153 |
+| mini-batch T = 3 | | 4.2770 | 1.0882 | 4.6592 | 124 |
+| mini-batch T = 5 | | 4.2369 | 1.0780 | 4.6298 | 259 |
+
+e-means first reaches Lloyd@25's median training SSE at **T = 2**, in a median 73 s
+against Lloyd@25's 366 s.
+
+The work behind the times does not depend on the load. Lloyd@25 assigns every point 25
+times, and e-means with budget T assigns T · n rows in training and n in the final pass,
+T + 1 passes. At the matching budgets that is 3.5 passes on SIFT and 3 on DEEP against
+25. On the held-out rows, e-means is below Lloyd@25 from T = 2 on, on both data sets.
+Mini-batch stays 6% to 13% above Lloyd@25 on the training rows at every budget measured.
+
+**Size.** n = 1,000,000 was left out. One Lloyd iteration on all of SIFT's base with
+k = 4096 took 190 s at a load average of about 400, so the grid, about 55 passes per
+seed, would take about 29 hours for five seeds on both data sets.
+
+**Faiss.** `just crosscheck-emeans` runs Campion's e-means and `NumpyEmeans` with T = 3
+on the same rows, with B = 8192 and α₀ = 0.29655 from Campion's certificate for both. The
+tolerance for each SSE is the larger of the two implementations' relative seed-to-seed
+ranges, (max − min) / median over the five seeds: a difference between medians larger
+than the whole spread of either sample would be systematic, not noise. The script exits
+with an error if either SSE is outside it.
+
+| Data | Rows | Median Campion | Median Faiss | Difference | Range Campion | Range Faiss | Tolerance |
+| :--- | :--- | -------------: | -----------: | ---------: | ------------: | ----------: | --------: |
+| SIFT | training | 3.92758 × 10⁹ | 3.92830 × 10⁹ | 0.018% | 0.084% | 0.139% | 0.139% |
+| SIFT | held-out | 4.92953 × 10⁸ | 4.93267 × 10⁸ | 0.064% | 0.189% | 0.159% | 0.189% |
+| DEEP | training | 3.88612 × 10⁴ | 3.88734 × 10⁴ | 0.031% | 0.066% | 0.090% | 0.090% |
+| DEEP | held-out | 4.40423 × 10³ | 4.40518 × 10³ | 0.022% | 0.236% | 0.192% | 0.236% |
+
+Campion's result is inside the tolerance on all four, and below Faiss's median on all
+four. The measurements exposed no defect. Faiss was faster: median 3.1 s against 34 s on
+SIFT and 14 s against 73 s on DEEP. Faiss assigns a batch with BLAS matrix products.
+Campion's kernel computes distances directly, in fixed chunks of 1024 points so that
+every thread count gives the same bits, and a batch of 8192 points keeps at most 8 of
+the 10 cores busy.
+
+**Reproducing.** From the repository root, which fetches the data on first use:
+
+```sh
+just crosscheck-emeans
+just emeans-evidence
+just emeans-evidence --epochs 1.5,2.5
+```
+
+The first prints the environment, one JSON line per run and the comparison, and the
+second the environment, one JSON line per run and a table for each data set. Both take
+`--dataset sift` or `--dataset deep`, `--rows`, `-k` and `--seeds`. The rows for
+T = 1.5 and 2.5 ran e-means alone; the third command repeats them, with Lloyd@25 and
+mini-batch at those budgets too. For time, the grid ran as several processes split by
+seed, through the same script functions. Each run is independent and deterministic for
+its seed, so the SSEs are those that the commands print, and only the seconds depend on
+how the runs shared the machine. Results stay out of the repository.
+
+## Recommendation on promotion
+
+The quality evidence supports promoting e-means to preview. On both data sets it
+reaches Lloyd@25's training SSE within the paper's 1.4 to 2.6 epochs, at T = 2.5 on
+SIFT and T = 2 on DEEP. That takes 3.5 and 3 assignment passes against Lloyd@25's 25,
+and a median 101 s against 533 s and 73 s against 366 s. At T = 3 it is 0.9% and 1.1%
+below Lloyd@25, and from T = 2 on its held-out SSE is below Lloyd@25's on both. Its
+results agree with Faiss's reference implementation within the seed-to-seed spread,
+0.018% to 0.064% apart against tolerances of 0.09% to 0.24%. Mini-batch, the other
+stochastic method, stays 6% to 13% above Lloyd@25 on the training rows even at five
+epochs.
+
+The limits of the evidence are these. Only n = 100,000 with k = 4096 was measured, not a
+million points. The seconds come from a heavily loaded machine, although the pass counts
+do not. Campion's e-means takes 5 to 11 times as long as Faiss's on the same settings,
+because of the assignment kernel, not the algorithm. A faster kernel would also speed up
+Lloyd and Hamerly. Preview could state these limits; whether to promote is the
+user's decision.
 
 ## References
 

@@ -59,6 +59,16 @@ crosscheck-toulbar2 *manifests="benchmarks/pbqp-dfs-bab.toml benchmarks/pbqp-pub
     cargo build --release --locked -p campion-cli -p campion-bench
     uv run --locked --isolated --only-group toulbar2 python benchmarks/toulbar2_crosscheck.py target/release/campion target/release/campion-bench {{ manifests }}
 
+# Compare Campion's e-means with Faiss's NumpyEmeans on SIFT and DEEP subsets by their median nearest-final-centroid SSE over seeds.
+crosscheck-emeans *options:
+    cargo build --release --locked -p campion-cli --features clustering-experimental
+    uv run --locked --isolated --only-group emeans python benchmarks/emeans_crosscheck.py target/release/campion {{ options }}
+
+# Measure e-means's epochs and time to reach Lloyd@25's SSE on SIFT and DEEP subsets, with mini-batch on the same epochs.
+emeans-evidence *options:
+    cargo build --release --locked -p campion-cli --features clustering-experimental
+    uv run --locked --isolated --only-group emeans python benchmarks/emeans_evidence.py target/release/campion {{ options }}
+
 # Measure toulbar2's defaults and bare search on a manifest's fetched instances, one JSON line per run.
 toulbar2-reference manifest="benchmarks/pbqp-gap.toml" *options:
     cargo build --release --locked -p campion-cli

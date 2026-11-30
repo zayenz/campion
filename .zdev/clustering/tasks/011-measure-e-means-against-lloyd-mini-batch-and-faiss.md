@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-011"
 key = "e-means-evidence"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "low"
@@ -25,11 +25,19 @@ Read "e-means evidence" and the cost definitions under "Arithmetic for k-means" 
 
 ## Done when
 
-- [ ] `docs/algorithms/clustering-e-means.md` states, for each dataset and size, the epochs and wall time e-means needs to match Lloyd@25's training SSE, the held-out SSE of each method, the seeds, the hardware and the commit.
-- [ ] `just crosscheck-emeans` runs Campion's and Faiss's e-means on the same subset and settings and reports both median nearest-final-centroid SSEs; the page states the tolerance it applies, justified by the seed-to-seed spread, and whether Campion's result is inside it.
-- [ ] The page ends with a recommendation on promotion that cites the measured figures.
+- [x] `docs/algorithms/clustering-e-means.md` states, for each dataset and size, the epochs and wall time e-means needs to match Lloyd@25's training SSE, the held-out SSE of each method, the seeds, the hardware and the commit.
+- [x] `just crosscheck-emeans` runs Campion's and Faiss's e-means on the same subset and settings and reports both median nearest-final-centroid SSEs; the page states the tolerance it applies, justified by the seed-to-seed spread, and whether Campion's result is inside it.
+- [x] The page ends with a recommendation on promotion that cites the measured figures.
 
 ## Validation
 
 - Run `just crosscheck-emeans`.
 - Run `just rust`.
+
+## Result
+
+Measured e-means against Lloyd and mini-batch k-means on SIFT and DEEP at n = 100,000, k = 4096, cross-checked it against Faiss NumpyEmeans with just crosscheck-emeans, and ended the page with a promotion recommendation left to the user.
+
+Validation:
+
+- just crosscheck-emeans exited 0 with all four Faiss comparisons inside tolerance; just rust passed; ruff format --check, ruff check and ty check passed on both new scripts; git diff --check is clean.

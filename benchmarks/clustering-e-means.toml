@@ -31,8 +31,9 @@
 # either must update this file in the same commit, and earlier results are then not
 # comparable.
 #
-# e-means is promoted only on measured evidence on SIFT and DEEP subsets, which a later
-# task records; these instances only show that it runs and is checked.
+# e-means is promoted only on measured evidence on SIFT and DEEP subsets, which
+# docs/algorithms/clustering-e-means.md records under "Measured on SIFT and DEEP"; these
+# instances only show that it runs and is checked.
 
 solver = "clustering.e_means"
 time_limit_seconds = 60

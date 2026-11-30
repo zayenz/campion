@@ -393,6 +393,10 @@ One changelog has a section per family.
   their manifests, through the optional `stable-matching` dependency group, and
   fails on an instance that `matching` cannot take. The roommates instances with
   incomplete lists, which it cannot take, have a manifest of their own.
+  `just crosscheck-emeans` compares experimental e-means with Faiss's
+  `NumpyEmeans` on SIFT and DEEP subsets, through the optional `emeans`
+  dependency group, by median nearest-final-centroid SSE over seeds, within a
+  tolerance set by their seed-to-seed spread.
   `just veripb` installs the pinned VeriPB into `target/tools` and checks the
   OPB encodings of the PBQP fixtures and
   campion-proof's hand-written proofs with it. `just proof-check` solves a
