@@ -21,6 +21,9 @@ Proposed order after `clique`:
    - LKH and Concorde stay external for licence reasons.
    - cpkb `2021-isoart-a-k-opt-based-constraint-for-the-tsp`.
    - Hamiltonian cycle is a TSP case (FHCP instances).
+   - Mining source: the user's half-checking propagators code (simplified STR
+     spatial index, 1-tree and Christofides bounds, no-crossing-lines rules);
+     see [half-checking-propagators.md](half-checking-propagators.md).
 3. **`campion-gap`**, generalised assignment.
    - Algorithms: a Lagrangian bound by knapsack DP, a greedy start plus ejection
      chains, and branch and bound (Posta, Ferland and Michelon, COAP 2012).
