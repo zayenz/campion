@@ -1293,7 +1293,7 @@ pub mod ffi {
                     self.cost
                 }
 
-                /// How many nodes the searches scanned.
+                /// How many nodes the searches after the initialisation scanned.
                 pub fn scans(&self) -> u64 {
                     self.scans
                 }

@@ -56,7 +56,7 @@ public:
   inline int64_t cost() const;
 
   /**
-   * How many nodes the searches scanned.
+   * How many nodes the searches after the initialisation scanned.
    */
   inline uint64_t scans() const;
 

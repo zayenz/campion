@@ -66,7 +66,7 @@ measurements that decided for them.
 Each search keeps a list of the columns it has reached, so both forms share one loop.
 For r nodes on the smaller side and c on the larger, this takes O(r²c) time on a matrix
 and O(r(m + rc)) on a graph of m edges, the initialisation included. No step recurses.
-`scans` counts the nodes the searches scanned, and the workspaces' `searches` counts the
+`scans` counts the nodes that the searches after the initialisation scanned, and the workspaces' `searches` counts the
 searches. Each search scans at least one node, so more scans than searches means that
 searches displaced earlier choices.
 

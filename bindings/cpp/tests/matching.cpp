@@ -207,7 +207,8 @@ void assignment_solves_the_cli_fixtures(const auto &convert) {
     expect(holds<uint32_t>(found->edges(), {0, 1}));
     expect(found->cost() == 3);
     expect(found->potentials().size() == 4);
-    expect(found->scans() >= 2);
+    // The initialisation solves this fixture, so no search runs.
+    expect(found->scans() == 0);
     expect(found->violator().empty());
 
     // The command-line test of this fixture reports it infeasible. Node 0 has only

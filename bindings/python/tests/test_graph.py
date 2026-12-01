@@ -568,7 +568,8 @@ def test_assignment_solves_the_cli_fixture(dtype: Any, value_type: type):
     assert type(found.cost) is value_type
     assert found.potentials.dtype == dtype
     assert len(found.potentials) == 4
-    assert found.scans >= 2
+    # The initialisation solves this fixture, so no search runs.
+    assert found.scans == 0
 
 
 def test_infeasible_assignment_returns_a_hall_violator():

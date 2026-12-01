@@ -343,7 +343,8 @@ def minimum_assignment(graph: Graph, is_right: npt.ArrayLike, costs: npt.ArrayLi
     that order, an `int` or a `float` as `costs` chooses. `potentials` holds a
     potential per node, with the dtype of `costs`, which proves the assignment
     optimal: on `float64` only when the costs, the potentials and their sums are
-    integers below 2**53. `scans` counts the nodes the searches scanned.
+    integers below 2**53. `scans` counts the nodes that the searches after the
+    initialisation scanned.
 
     If no assignment covers the smaller side, the result is a `HallViolator`,
     whose `nodes` are nodes of that side, in ascending order, with fewer
