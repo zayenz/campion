@@ -230,6 +230,12 @@ pub enum Source {
     /// The output of [`random_bipartite`](campion_graph::generators::random_bipartite) with costs from
     /// [`fill_weights`](campion_graph::generators::fill_weights).
     RandomAssignment(graph::GeneratedAssignment),
+    /// The output of [`random_bipartite`](campion_graph::generators::random_bipartite) with costs from
+    /// [`point_distances`](campion_graph::generators::point_distances).
+    GeometricAssignment(graph::GeneratedGeometricAssignment),
+    /// The output of [`random_bipartite`](campion_graph::generators::random_bipartite) with costs from
+    /// [`product_costs`](campion_graph::generators::product_costs).
+    ProductAssignment(graph::GeneratedProductAssignment),
     /// The output of [`grid_network`](campion_graph::generators::grid_network), with capacities from
     /// [`fill_weights`](campion_graph::generators::fill_weights) inside the grid and infinite ones on the
     /// terminals' edges.

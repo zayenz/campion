@@ -50,16 +50,29 @@ columns, gives every cost in O(r²c) time on a matrix and O(r(m + r²)) on a gra
 no allocation once warm. The instance must be that of the last solve or re-solve, and
 a solve or re-solve empties the result. The costs need no more range than the solve.
 
-The algorithm runs one shortest augmenting path search per node of the smaller side,
-on reduced costs, with no initialisation phase. Each search keeps a list of the
-columns it has reached, so both forms share one loop. For r nodes on the smaller side
-and c on the larger, this takes O(r²c) time on a matrix and O(r(m + rc)) on a graph of
-m edges. No step recurses. `scans` counts the nodes the searches scanned. Each search
-scans at least one, so a count above r means that searches displaced earlier choices.
+The algorithm starts with Jonker and Volgenant's initialisation, which matches most
+rows cheaply, and then runs one shortest augmenting path search, on reduced costs, from
+each node of the smaller side that the initialisation left free. On a square problem
+the initialisation runs column reduction, reduction transfer and two passes of
+augmenting row reduction. A rectangular problem runs only augmenting row reduction,
+because the other two steps would give free nodes of the larger side potentials, which
+the certificate forbids. On an infeasible problem, augmenting row reduction need not
+end, so each pass places at most r² rows again at once, and a fall in potential that
+would leave the range below leaves its row to the searches. The `assignment` module
+documentation describes the steps.
+[Jonker-Volgenant initialisation](#jonker-volgenant-initialisation) gives the
+measurements that decided for them.
 
-The structure follows SciPy's `rectangular_lsap.cpp`, the form without initialisation
-that Crouse (2016) describes, after Jonker and Volgenant (1987). The `assignment`
-module documentation cites them in full.
+Each search keeps a list of the columns it has reached, so both forms share one loop.
+For r nodes on the smaller side and c on the larger, this takes O(r²c) time on a matrix
+and O(r(m + rc)) on a graph of m edges, the initialisation included. No step recurses.
+`scans` counts the nodes the searches scanned, and the workspaces' `searches` counts the
+searches. Each search scans at least one node, so more scans than searches means that
+searches displaced earlier choices.
+
+The searches follow SciPy's `rectangular_lsap.cpp`, the form that Crouse (2016)
+describes, after Jonker and Volgenant (1987), whose initialisation precedes them. The
+`assignment` module documentation cites them in full.
 
 ## Rectangular shapes and forbidden pairs
 
@@ -94,7 +107,7 @@ summed in id or row order.
 range, even when the optimum would fit. With r nodes on the smaller side and M the
 largest magnitude of a finite cost, kM must stay finite, where k is 16r rounded up to a
 power of two. Potentials can reach 2rM, and the proved bound on an intermediate sum is
-10rM. The largest `i64` magnitude accepted is 2⁵⁹ − 1 for one node, 2⁵⁷ − 1 for three
+13rM. The largest `i64` magnitude accepted is 2⁵⁹ − 1 for one node, 2⁵⁷ − 1 for three
 and 2⁵⁶ − 1 for eight. Infinite costs and self-loops do not count towards M.
 
 `AssignmentError` gives the reason for a refusal:
@@ -323,9 +336,9 @@ the costs.
 ## Measured results
 
 These figures come from `benchmarks/graph-assignment.toml`, which has a 60-second time limit.
-They were measured at commit `419db77e` on an Apple M1 Max with 10 logical cores and
-64 GiB of memory, running macOS. The time is that of the solve alone, from one run of each
-instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
+They were measured at commit `419db77e`, before the initialisation and the last nine
+entries were added, on an Apple M1 Max with 10 logical cores and 64 GiB of memory, running
+macOS. The time is that of the solve alone, from one run of each instance. To reproduce them, run this from a clean checkout. The output is evidence, so it
 is not committed.
 
 ```sh
@@ -340,12 +353,79 @@ just bench benchmarks/graph-assignment.toml > target/graph-assignment.jsonl
 
 All three runs finished with an optimal outcome and no contradiction.
 
-The manifest holds three generated instances with 8 × 8, 1,010 × 1,000 and 2,000 × 2,000
-nodes. A file of `p asn` is sparse, so the manifest measures the sparse form.
+The manifest holds twelve generated instances, three of rising size in each of four cost
+classes. A file of `p asn` is sparse, so the manifest measures the sparse form. Each
+class has an 8 × 8 entry with 30 edges, a 1,000 × 1,000 entry with 12,000 and a
+2,000 × 2,000 entry with 28,000, except that the first class's middle entry has 1,010
+nodes on the left, so its smaller side is the right side.
 
-The first entry's optimum comes from the oracle. The other two are too large for it, so
+- Uniform costs from −50,000 to 50,000, the entries named `assignment-<size>-1`.
+- A low range, uniform costs from 0 to 9, with many ties.
+- Geometric costs: each node is a random point in a square of side 1,000,000, and an
+  edge costs the rounded distance between its ends' points, from
+  `generators::point_distances`.
+- McGeoch's product costs, i × j for the positions i and j of an edge's ends within
+  their sides, from `generators::product_costs` with a factor C of 1. Every row prefers
+  the same columns, so searches displace many earlier choices.
+
+The 8 × 8 entries' optima come from the oracle. The others are too large for it, so
 their optima are the solver's own results, accepted by its checker. Agreement with those
-two catches regressions. The manifest's test also solves each entry again through the
-library and checks its potentials, which prove the cost optimal. It asserts that the
-two larger entries need more than five scans per row, because slack makes this problem
-easy.
+catches regressions, and `just crosscheck` compares every entry with SciPy. The
+manifest's test also solves each entry again through the library and checks its
+potentials, which prove the cost optimal. It asserts that the searches that the
+initialisation leaves on the larger entries scan more than five rows each, so that no
+class is trivially easy.
+
+## Jonker-Volgenant initialisation
+
+The solver first had no initialisation phase. This comparison decided whether Jonker
+and Volgenant's column reduction, reduction transfer and augmenting row reduction join
+it. The protocol was fixed before measuring:
+
+- Instances: every entry of `benchmarks/graph-assignment.toml`, the three original
+  uniform entries and the nine of the new low-range, geometric and product classes.
+- Variants: the solver without initialisation and the solver with it, built from the
+  same checkout, which differed only in the call that runs the initialisation.
+- Repetitions: 11 runs of `just bench benchmarks/graph-assignment.toml` per variant,
+  interleaved, one run of each variant in turn.
+- Statistic: the median of the solve times that the run records report, per instance
+  and variant.
+- Threshold: keep the initialisation only if its median is at least 10% lower on each
+  new entry of 1,000 nodes or more a side, and at most 3% higher on each original entry
+  of that size. The 8 × 8 entries take microseconds, so they are reported but not
+  judged.
+
+The runs were made on 2026-12-01, on the dirty checkout of the task, on an Apple M1 Max
+with 10 logical cores and 64 GiB of memory, running macOS. Other work shared the
+machine, at a load average far above its core count, so single runs varied by up to a
+factor of five. Interleaving spread that load over both variants, and the differences
+below are much larger than the spread.
+
+| Instance | Without (µs) | With (µs) | Change |
+|---|---:|---:|---:|
+| `assignment-8-1.dimacs` | 12.2 | 13.1 | +6.8% |
+| `assignment-1010-1.dimacs` | 12,950.7 | 2,761.6 | −78.7% |
+| `assignment-2000-1.dimacs` | 134,537.2 | 9,354.0 | −93.0% |
+| `assignment-ties-8-1.dimacs` | 4.9 | 4.7 | −5.1% |
+| `assignment-ties-1000-1.dimacs` | 7,669.6 | 3,259.5 | −57.5% |
+| `assignment-ties-2000-1.dimacs` | 101,291.9 | 19,785.2 | −80.5% |
+| `assignment-geometric-8-1.dimacs` | 5.1 | 4.4 | −13.1% |
+| `assignment-geometric-1000-1.dimacs` | 60,791.3 | 3,800.2 | −93.7% |
+| `assignment-geometric-2000-1.dimacs` | 248,229.2 | 11,244.9 | −95.5% |
+| `assignment-product-8-1.dimacs` | 6.0 | 4.8 | −20.1% |
+| `assignment-product-1000-1.dimacs` | 350,610.8 | 131,567.7 | −62.5% |
+| `assignment-product-2000-1.dimacs` | 1,968,176.7 | 505,154.2 | −74.3% |
+
+Every run of both variants finished optimal with no contradiction. The initialisation
+cut the median by 57% to 96% on the new entries and by 79% and 93% on the original
+ones, the rectangular 1,010 × 1,000 entry included, which runs only augmenting row
+reduction. It meets the threshold, so the solver keeps it, and the variant without it
+is gone.
+
+Before these runs, single runs with a smaller limit on repeated placements, r per pass,
+were up to four times slower on the product entries than with no limit. The limit of r²
+per pass was chosen from those runs. On these instances neither it nor the floor on
+potentials is ever reached.
+
+These are comparison figures from a dirty checkout. The figures of a clean commit
+belong to the task that promotes the assignment solver.

@@ -3,7 +3,7 @@ schema_version = 1
 id = "graph-066"
 key = "lap-initialisation"
 area = "graph"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -21,12 +21,22 @@ A3 in the [roadmap note](../../_notes/roadmap-2026-11.md), section 2. The solver
 
 ## Done when
 
-- [ ] The manifest has entries of rising size for each new class, with optima from the oracle or the solver's own result accepted by its checker, and `just crosscheck` agrees with SciPy on them.
-- [ ] The page records the JV measurements and the decision, and the code holds only the chosen variant.
-- [ ] The assignment tests, the differential and allocation tests from `assignment-workspace`, and the forced-pair tests if present, pass with the chosen variant.
+- [x] The manifest has entries of rising size for each new class, with optima from the oracle or the solver's own result accepted by its checker, and `just crosscheck` agrees with SciPy on them.
+- [x] The page records the JV measurements and the decision, and the code holds only the chosen variant.
+- [x] The assignment tests, the differential and allocation tests from `assignment-workspace`, and the forced-pair tests if present, pass with the chosen variant.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/graph-assignment.toml` on both variants; a dirty-checkout warning is expected here.
 - Run `just crosscheck`.
+
+## Result
+
+Added low-range-tie, geometric and McGeoch product assignment cost classes with generators, manifest sources and entries of rising size, measured Jonker-Volgenant initialisation against a written protocol, and kept it in the solver because it met the threshold.
+
+Validation:
+
+- just rust: fmt, workspace clippy and all test binaries for touched crates passed (run in parts on a loaded machine), plus cargo doc with -D warnings
+- just bench benchmarks/graph-assignment.toml: all 12 entries optimal at their known optimum
+- just crosscheck: agreed with SciPy on all 12 assignment entries

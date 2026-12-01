@@ -3,16 +3,23 @@
 # Each entry materialises into the cache from its seeds and parameters.
 # crates/campion-bench/src/manifest.rs defines the format.
 #
-# The first optimum comes from the oracle, campion_graph::brute_force. The other
-# two are too large for it, so they are the solver's own results accepted by its
-# checker. They catch regressions, and each result's potentials prove it optimal
-# when the manifest test solves it again.
+# There are four cost classes, each with an 8 x 8 entry and two of about 1,000 and
+# 2,000 nodes a side:
+#
+# - uniform costs from -50000 to 50000, so that a search starts from negative costs;
+# - a low range, 0 to 9, with many ties;
+# - geometric costs, the rounded distances between random points in a square;
+# - McGeoch's products C * i * j of the ends' positions within their sides, with C = 1.
+#
+# The 8 x 8 optima come from the oracle, campion_graph::brute_force. The others are
+# too large for it, so they are the solver's own results accepted by its checker.
+# They catch regressions, and each result's potentials prove it optimal when the
+# manifest test solves it again.
 #
 # Slack makes this problem easy, because a free column is usually close by, so the
 # sides are equal or nearly so. The second entry has more left nodes than right, so
-# its smaller side is the right side. Costs run from -50000 to 50000, so that a
-# search starts from negative costs. The manifest test asserts that the two larger
-# entries need many more scans than rows.
+# its smaller side is the right side. The manifest test asserts that the searches
+# left after the initialisation on the larger entries scan many rows each.
 #
 # Each sha256 pins the generator's stream and the output of the `p asn` writer. A
 # change to either must update this file in the same commit, and earlier results
@@ -66,3 +73,120 @@ right = 2000
 edges = 28000
 min_cost = -50000
 max_cost = 50000
+
+[[instance]]
+name = "assignment-ties-8-1.dimacs"
+sha256 = "87538863974b0cec22475186df0e9b288eb5f0fb05988eeefe835750b4a7872c"
+known = { optimum = "27" }
+
+[instance.source.random_assignment]
+seed = 3
+cost_seed = 4
+left = 8
+right = 8
+edges = 30
+min_cost = 0
+max_cost = 9
+
+[[instance]]
+name = "assignment-ties-1000-1.dimacs"
+sha256 = "5e8ccb84facd1794458f13ecbc045c81a08af7a2c9417b7db5bfdbd6020d3186"
+known = { optimum = "858" }
+
+[instance.source.random_assignment]
+seed = 3
+cost_seed = 4
+left = 1000
+right = 1000
+edges = 12000
+min_cost = 0
+max_cost = 9
+
+[[instance]]
+name = "assignment-ties-2000-1.dimacs"
+sha256 = "04f1397547f086e73856bbd462b1d856e76013c3a5632cd6ab55a1aaf2286f28"
+known = { optimum = "1385" }
+
+[instance.source.random_assignment]
+seed = 3
+cost_seed = 4
+left = 2000
+right = 2000
+edges = 28000
+min_cost = 0
+max_cost = 9
+
+[[instance]]
+name = "assignment-geometric-8-1.dimacs"
+sha256 = "20beb10f34ea251f75e2c80ecff4c5734f8d172989bb14d14a6ec81113969bec"
+known = { optimum = "2897741" }
+
+[instance.source.geometric_assignment]
+seed = 5
+point_seed = 6
+left = 8
+right = 8
+edges = 30
+side = 1000000
+
+[[instance]]
+name = "assignment-geometric-1000-1.dimacs"
+sha256 = "271812b1f0fe4333816bef598c2c3169828dc3da3dfd7136d9311b1e17a9ad14"
+known = { optimum = "216398928" }
+
+[instance.source.geometric_assignment]
+seed = 5
+point_seed = 6
+left = 1000
+right = 1000
+edges = 12000
+side = 1000000
+
+[[instance]]
+name = "assignment-geometric-2000-1.dimacs"
+sha256 = "a2a81ca6edc36100cfb8059f7afdf73bb8e90a5a138985ce16707ad234fb648c"
+known = { optimum = "414366901" }
+
+[instance.source.geometric_assignment]
+seed = 5
+point_seed = 6
+left = 2000
+right = 2000
+edges = 28000
+side = 1000000
+
+[[instance]]
+name = "assignment-product-8-1.dimacs"
+sha256 = "c48132e40b69942954b98b70d03f45c188993fe0a24f416ad8bea9bd505c2286"
+known = { optimum = "138" }
+
+[instance.source.product_assignment]
+seed = 7
+left = 8
+right = 8
+edges = 30
+scale = 1
+
+[[instance]]
+name = "assignment-product-1000-1.dimacs"
+sha256 = "45db6007ff54200dc217aa0e778704ef9fcd864067485d4cf4c41856cd92de21"
+known = { optimum = "172358356" }
+
+[instance.source.product_assignment]
+seed = 7
+left = 1000
+right = 1000
+edges = 12000
+scale = 1
+
+[[instance]]
+name = "assignment-product-2000-1.dimacs"
+sha256 = "4ae2c3d45c5fa592857ef7240c2b56a72f1c6df82b0c874e2ad910a4e7af1475"
+known = { optimum = "1364792746" }
+
+[instance.source.product_assignment]
+seed = 7
+left = 2000
+right = 2000
+edges = 28000
+scale = 1

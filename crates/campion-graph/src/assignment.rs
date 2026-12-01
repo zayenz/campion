@@ -37,22 +37,58 @@
 //!
 //! # The algorithm
 //!
-//! One shortest augmenting path search per node of the smaller side, on reduced
-//! costs, with no initialisation phase. Each search keeps a list of the columns it
-//! has reached, so dense and sparse input share one loop. For r nodes on the smaller
-//! side and c on the larger, this takes O(r²c) time on a matrix, and O(r(m + rc)) on a
-//! graph of m edges. A search that fails gives the Hall violator of an infeasible
-//! outcome at no extra cost. Negative costs need no shift, and no step recurses.
+//! Jonker and Volgenant's initialisation matches most rows cheaply, as
+//! [Initialisation](#initialisation) describes, and then one shortest augmenting path
+//! search runs from each node of the smaller side that it left free, on reduced
+//! costs. Each search keeps a list of the columns it has reached, so dense and sparse
+//! input share one loop. For r nodes on the smaller side and c on the larger, this
+//! takes O(r²c) time on a matrix, and O(r(m + rc)) on a graph of m edges. A search
+//! that fails gives the Hall violator of an infeasible outcome at no extra cost.
+//! Negative costs need no shift, and no step recurses.
 //!
-//! The structure follows SciPy's `rectangular_lsap.cpp`, the form without
-//! initialisation that Crouse describes, with a list of reached columns in place of
-//! its list of remaining ones. A matrix with more rows than columns is transposed
-//! first, as SciPy does.
+//! The searches follow SciPy's `rectangular_lsap.cpp`, the form that Crouse describes,
+//! with a list of reached columns in place of its list of remaining ones. A matrix with
+//! more rows than columns is transposed first, as SciPy does.
 //!
 //! - D. F. Crouse, On implementing 2D rectangular assignment algorithms, IEEE
 //!   Transactions on Aerospace and Electronic Systems 52(4), 2016.
 //! - R. Jonker and A. Volgenant, A shortest augmenting path algorithm for dense and
 //!   sparse linear assignment problems, Computing 38(4), 1987.
+//!
+//! # Initialisation
+//!
+//! Take the smaller side as rows and the larger as columns. On a square problem the
+//! initialisation has three steps:
+//!
+//! 1. Column reduction gives each column the least cost into it as its potential, and
+//!    matches it to that cost's row, unless the row already holds a column of lower
+//!    potential. Every row has potential 0.
+//! 2. Reduction transfer gives each row that only one column chose the least reduced
+//!    cost of its other choices as its potential, and lowers its column's potential by
+//!    as much, so its pair stays tight.
+//! 3. Augmenting row reduction makes two passes over the free rows. Each row takes the
+//!    column of its least reduced cost, whose potential falls until the row's second
+//!    least is as low, and that column's row becomes free. A row freed so is placed
+//!    again at once if the potential fell, and in the next pass otherwise.
+//!
+//! A rectangular problem runs only the third step, from potentials of 0, because the
+//! first two give potentials to free columns, which condition 3 of
+//! [Checking](#checking) forbids. The third only lowers the potential of a column that
+//! it matches, so the condition holds throughout.
+//!
+//! Each step keeps u + v ≤ c on every choice of a matched row and every matched pair
+//! tight, and a row left free gets a potential of 0, so the searches start from the
+//! invariants they need, and the result is optimal, with potentials that prove it. On
+//! a square problem a free column can keep a potential other than 0, which no
+//! condition restricts.
+//!
+//! On an infeasible problem the third step need not end, because potentials can fall
+//! for ever. So each pass places at most r² rows again at once, and a fall that would
+//! take a column's potential below −(4r − 1)M, with M as in [Range](#range), leaves the
+//! row free for the searches. Those limits keep the step within the time of the
+//! searches and the potentials within the range below. A row with no choice also stays
+//! free. Rows matched here need no search, so `searches` counts only the rows that the
+//! initialisation left free, and `scans` only the rows that their searches scanned.
 //!
 //! # Workspaces and reoptimisation
 //!
@@ -149,7 +185,7 @@
 //! A re-solve stays within the same bound with M taken over every instance since the
 //! last solve from scratch, because each of them passed this check with the same r.
 //! Forced-pair costs need no more range, because every sum that they compute stays
-//! below 15rM.
+//! below 13rM.
 //!
 //! # `f64`
 //!
@@ -219,9 +255,9 @@ pub struct Assignment<C> {
     pub potentials: Vec<C>,
     /// The total cost of `edges`, summed in ascending id order.
     pub cost: C,
-    /// How many nodes the searches scanned. Each search scans at least one, so a
-    /// higher count than the smaller side's size means that searches displaced
-    /// earlier choices.
+    /// How many nodes the searches scanned after the initialisation. Each search
+    /// scans at least one, so a higher count than the number of searches means that
+    /// they displaced earlier choices.
     pub scans: u64,
 }
 
@@ -503,25 +539,39 @@ fn confirm_costs<C: Cost>(expected: u64, costs: &[C]) -> Result<(), AssignmentEr
 ///
 /// With M the largest magnitude, an alternating path visits at most r rows, so its
 /// raw cost, forward edges minus matched edges, is at most (2r − 1)M in magnitude.
-/// Write D for −v, which is never negative. Since a search's first row has u = 0, a
-/// distance is the raw cost of its path plus D. After a search, a scanned column has
-/// D equal to the raw cost of the sink's path minus that of its own. That does not
-/// depend on its earlier value, so D ≤ (4r − 2)M at all times. A re-solve keeps that
-/// true with M the largest magnitude since the last solve from scratch, because a
-/// freed column gets D = 0 and a stale D came from an earlier search. That search's
-/// path is a raw cost of its own instance, and the bound needs only that matched pairs
-/// are tight, which a repair keeps. A matched row has u = c + v, so |u| ≤ (4r − 1)M. Distances are at most (6r − 3)M, and the largest
-/// intermediate is `base.plus(cost)`, at most (10r − 3)M. Stage updates and the total,
-/// at most rM, are smaller.
+/// Write D for −v.
 ///
-/// Forced-pair costs search on the same potentials with every row matched, so
-/// u = c − v ≥ −M. A detour visits at most r rows, and a padding arc costs 0, so its raw
-/// cost is again at most (2r − 1)M in magnitude. Its distance is that raw cost minus the
-/// u of its first row, which the padding lacks, and minus the v of its last column, so
-/// it lies within (6r − 2)M of 0. Every relaxed value and the hub's distance are such
-/// distances, and `base.plus(cost)` is at most (10r − 2)M in magnitude. In the forced
-/// cost, D − u is at most (10r − 3)M, then minus v (14r − 5)M, plus the optimum
-/// (15r − 5)M, and plus the pair's cost (15r − 4)M. So all values stay below 16rM.
+/// Column reduction gives a column D = −c for its least cost c, so |D| ≤ M. A reduction
+/// transfer raises one column's D by a slack of at most M plus the largest D, and
+/// there are at most r of them, so D ≤ (2r + 1)M. Augmenting row reduction raises D but
+/// never past (4r − 1)M, because of its floor. A search raises the D of each column it
+/// scans and changes no other, so D ≥ −M at all times. A free column keeps its D, so
+/// |D| ≤ M there. Since a search's first row has u = 0, a distance is the raw cost of
+/// its path plus D. After a search, a scanned column has D equal to the raw cost of the
+/// sink's path minus that of its own, plus the sink's D. That does not depend on its
+/// earlier value, so −M ≤ D ≤ (4r − 1)M at all times. A re-solve keeps that true with M
+/// the largest magnitude since the last solve from scratch, because a freed column gets
+/// D = 0 and a stale D came from an earlier search or initialisation. That search's path
+/// is a raw cost of its own instance, and the bound needs only that matched pairs are
+/// tight, which a repair keeps.
+///
+/// A matched row has u = c + D, so −2M ≤ u ≤ 4rM, and every potential that the
+/// initialisation or a repair gives a row has that form or is 0. Distances lie within
+/// (6r − 2)M of 0, so `base.plus(cost)` is at most (10r − 1)M in magnitude and a stage
+/// update at most (12r − 4)M. In augmenting row reduction, a reduced cost c + D lies
+/// within 4rM of 0, a fall is at most (4r + 2)M, and the lowered potential before the
+/// floor check at least −(8r + 1)M. The floor itself, (4r − 1)M, is built by doublings
+/// that stay below 4rM. The total is at most rM.
+///
+/// Forced-pair costs search on the same potentials with every row matched. A detour
+/// visits at most r rows, and a padding arc costs 0, so its raw cost is again at most
+/// (2r − 1)M in magnitude. Its distance is a sum of reduced costs, so it is not
+/// negative, and it is that raw cost minus the u of its first row, which the padding
+/// lacks, plus the D of its last column, so it is at most 6rM. Every relaxed value and
+/// the hub's distance are such distances, and `base.plus(cost)` lies within (6r + 3)M
+/// of 0. In the forced cost, the detour minus u lies within (6r + 2)M of 0, then minus v
+/// (10r + 1)M, plus the optimum (11r + 1)M, and plus the pair's cost (11r + 2)M. So all
+/// values stay below 13rM, and so below 16rM.
 fn confirm_range<C: Cost>(rows: u32, costs: impl Iterator<Item = C>) -> Result<(), AssignmentError> {
     if fits_range(rows, costs) {
         Ok(())
@@ -542,6 +592,23 @@ pub(crate) fn fits_range<C: Cost>(count: u32, costs: impl Iterator<Item = C>) ->
         limit = limit.plus(limit);
     }
     !limit.is_infinite()
+}
+
+/// Returns `cost` added to itself `count` times, by doubling and adding, or zero for
+/// a count of zero. [`Cost`] has no multiplication, and the sum saturates.
+pub(crate) fn times<C: Cost>(cost: C, count: u64) -> C {
+    let (mut total, mut power) = (C::ZERO, cost);
+    let mut remaining = count;
+    while remaining > 0 {
+        if remaining & 1 == 1 {
+            total = total.plus(power);
+        }
+        remaining >>= 1;
+        if remaining > 0 {
+            power = power.plus(power);
+        }
+    }
+    total
 }
 
 /// Returns the magnitude of a finite cost. With `i64` that is infinite for `i64::MIN`

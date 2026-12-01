@@ -2,12 +2,14 @@
 //! finite choices. Rows are the smaller side.
 //!
 //! Each search starts from a free row and grows a shortest path tree over the
-//! reduced costs until it reaches a free column. These invariants hold after every
-//! completed search, and after every repair of a re-solve:
+//! reduced costs until it reaches a free column. These invariants hold after the
+//! initialisation, after every completed search, and after every repair of a
+//! re-solve:
 //!
 //! 1. u_i + v_j ≤ c_ij on every choice of a matched row, with equality on matched
 //!    pairs.
-//! 2. v_j ≤ 0 for every column, and v_j = 0 on every free column. A column's
+//! 2. A free column keeps its potential until it is matched. On a rectangular
+//!    problem v_j ≤ 0 for every column, and v_j = 0 on every free column. A column's
 //!    potential changes when it is scanned, and a scanned column other than the
 //!    sink is matched. A repair that frees a column resets its potential to 0.
 //! 3. Free rows have u_i = 0.
@@ -29,7 +31,11 @@
 //! The invariants are then those of a solve from scratch, and searches from the
 //! freed rows complete the matching.
 
+use std::iter::zip;
+
 use campion_core::Cost;
+
+use super::{magnitude, times};
 
 /// The rows, the columns and the finite costs between them.
 pub(super) trait Choices<C> {
@@ -67,6 +73,10 @@ pub(super) struct Search<C> {
     violator: Vec<u32>,
     /// The freed columns whose potentials a repair has yet to reset.
     freed_columns: Vec<usize>,
+    /// Per row, how many columns the column reduction gave it.
+    reductions: Vec<u32>,
+    /// The free rows that the augmenting row reduction has yet to place.
+    free_rows: Vec<usize>,
     scans: u64,
     searches: u64,
 }
@@ -86,6 +96,8 @@ impl<C: Cost> Default for Search<C> {
             lowest: C::ZERO,
             violator: Vec::new(),
             freed_columns: Vec::new(),
+            reductions: Vec::new(),
+            free_rows: Vec::new(),
             scans: 0,
             searches: 0,
         }
@@ -110,6 +122,38 @@ impl<C: Cost> Search<C> {
         }
         self.violator.clear();
         self.violator.reserve(rows);
+        refill(&mut self.reductions, rows, 0);
+        self.free_rows.clear();
+        self.free_rows.reserve(rows);
+    }
+
+    /// Matches rows cheaply before the searches, by Jonker and Volgenant's column
+    /// reduction, reduction transfer and two passes of augmenting row reduction, as
+    /// [Initialisation](super#initialisation) describes. A rectangular problem runs
+    /// only the last, because the first two would give free columns potentials other
+    /// than 0. `choices` must be in the range that
+    /// [`confirm_range`](super::confirm_range) accepts.
+    pub fn initialise(&mut self, choices: &impl Choices<C>) {
+        let rows = self.column_of_row.len();
+        if rows == self.row_of_column.len() {
+            self.reduce_columns(choices);
+            self.transfer_reductions(choices);
+        }
+        let floor = C::ZERO.minus(times(
+            self.largest_magnitude(choices),
+            (4 * rows as u64).saturating_sub(1),
+        ));
+        self.free_rows.clear();
+        self.free_rows
+            .extend((0..rows).filter(|&row| self.column_of_row[row].is_none()));
+        for _ in 0..2 {
+            self.reduce_free_rows(choices, floor);
+        }
+        for (potential, column) in zip(&mut self.row_potentials, &self.column_of_row) {
+            if column.is_none() {
+                *potential = C::ZERO;
+            }
+        }
     }
 
     /// Runs one search from each free row, in ascending order, and returns whether
@@ -190,6 +234,172 @@ impl<C: Cost> Search<C> {
     /// path.
     pub fn searches(&self) -> u64 {
         self.searches
+    }
+
+    /// Gives each column the potential of its cheapest choice and matches it to that
+    /// choice's row, unless the row already holds a cheaper column. Rows keep a
+    /// potential of 0, so every pair stays feasible and every match tight.
+    fn reduce_columns(&mut self, choices: &impl Choices<C>) {
+        for column in (0..self.row_of_column.len()).rev() {
+            let mut cheapest: Option<(usize, C)> = None;
+            choices.for_each_choice_in_column(column, |row, cost| {
+                if cheapest.is_none_or(|(_, lowest)| cost < lowest) {
+                    cheapest = Some((row, cost));
+                }
+            });
+            let Some((row, cost)) = cheapest else {
+                continue;
+            };
+            self.column_potentials[column] = cost;
+            self.reductions[row] += 1;
+            match self.column_of_row[row] {
+                None => self.match_pair(row, column),
+                Some(held) if cost < self.column_potentials[held as usize] => {
+                    self.row_of_column[held as usize] = None;
+                    self.match_pair(row, column);
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    /// Moves the slack of each row that only one column reduced onto that column: the
+    /// row takes its least reduced cost into another column as its potential, and the
+    /// column's potential falls by as much, so the match stays tight.
+    fn transfer_reductions(&mut self, choices: &impl Choices<C>) {
+        for row in 0..self.column_of_row.len() {
+            let Some(held) = self.column_of_row[row].filter(|_| self.reductions[row] == 1) else {
+                continue;
+            };
+            let held = held as usize;
+            let mut slack = C::INFINITY;
+            choices.for_each_choice(row, |column, cost| {
+                let reduced = cost.minus(self.column_potentials[column]);
+                if column != held && reduced < slack {
+                    slack = reduced;
+                }
+            });
+            if !slack.is_infinite() {
+                self.column_potentials[held] = self.column_potentials[held].minus(slack);
+                self.row_potentials[row] = slack;
+            }
+        }
+    }
+
+    /// Returns the largest magnitude of a finite choice.
+    fn largest_magnitude(&self, choices: &impl Choices<C>) -> C {
+        let mut largest = C::ZERO;
+        for row in 0..self.column_of_row.len() {
+            choices.for_each_choice(row, |_, cost| {
+                let size = magnitude(cost);
+                if size > largest {
+                    largest = size;
+                }
+            });
+        }
+        largest
+    }
+
+    /// Runs one pass of augmenting row reduction over `free_rows`, and leaves there
+    /// the rows for the next pass. Each row takes the column of its least reduced
+    /// cost, and that column's potential falls until the row's second least is as low,
+    /// but never below `floor`. A row that this displaces is placed again at once if
+    /// the potential fell, and in the next pass otherwise, as Jonker and Volgenant do.
+    /// At most r² rows are placed again at once, because the falls need not end on an
+    /// infeasible problem.
+    fn reduce_free_rows(&mut self, choices: &impl Choices<C>, floor: C) {
+        let count = self.free_rows.len();
+        let mut repeats = self.column_of_row.len().saturating_mul(self.column_of_row.len());
+        let (mut position, mut deferred) = (0, 0);
+        while position < count {
+            let row = self.free_rows[position];
+            position += 1;
+            let Some(placement) = self.placement(choices, row, floor) else {
+                continue;
+            };
+            let column = placement.column;
+            if let Some(lowered) = placement.lowered_potential {
+                self.column_potentials[column] = lowered;
+            }
+            let displaced = self.row_of_column[column];
+            if let Some(displaced) = displaced {
+                self.column_of_row[displaced as usize] = None;
+            }
+            self.match_pair(row, column);
+            self.row_potentials[row] = placement.row_potential;
+
+            // Both writes land on slots already read, so one list serves both passes.
+            let Some(displaced) = displaced else {
+                continue;
+            };
+            if placement.lowered_potential.is_some() && repeats > 0 {
+                repeats -= 1;
+                position -= 1;
+                self.free_rows[position] = displaced as usize;
+            } else {
+                self.free_rows[deferred] = displaced as usize;
+                deferred += 1;
+            }
+        }
+        self.free_rows.truncate(deferred);
+    }
+
+    /// Returns where augmenting row reduction places `row`, or `None` if the row has
+    /// no choice or its column's potential would fall below `floor`, which leaves it
+    /// to the searches. On a tie it prefers a free column.
+    fn placement(&self, choices: &impl Choices<C>, row: usize, floor: C) -> Option<Placement<C>> {
+        let Reductions { first, second } = self.least_reductions(choices, row)?;
+        let (column, lowest) = first;
+        match second {
+            Some((_, next)) if lowest < next => {
+                let lowered = self.column_potentials[column].minus(next.minus(lowest));
+                (lowered >= floor).then_some(Placement {
+                    column,
+                    row_potential: next,
+                    lowered_potential: Some(lowered),
+                })
+            }
+            Some((other, next)) if self.row_of_column[column].is_some() => Some(Placement {
+                column: other,
+                row_potential: next,
+                lowered_potential: None,
+            }),
+            _ => Some(Placement {
+                column,
+                row_potential: lowest,
+                lowered_potential: None,
+            }),
+        }
+    }
+
+    /// Returns the least and second least reduced costs of `row` into distinct
+    /// columns, each with its column, or `None` if the row has no choice.
+    fn least_reductions(&self, choices: &impl Choices<C>, row: usize) -> Option<Reductions<C>> {
+        let mut first: Option<(usize, C)> = None;
+        let mut second: Option<(usize, C)> = None;
+        choices.for_each_choice(row, |column, cost| {
+            let reduced = cost.minus(self.column_potentials[column]);
+            match first {
+                Some((best, lowest)) if best == column => first = Some((best, cheaper(lowest, reduced))),
+                Some((_, lowest)) if reduced >= lowest => match second {
+                    Some((runner_up, next)) if runner_up == column => {
+                        second = Some((runner_up, cheaper(next, reduced)))
+                    }
+                    Some((_, next)) if reduced >= next => {}
+                    _ => second = Some((column, reduced)),
+                },
+                _ => {
+                    second = first;
+                    first = Some((column, reduced));
+                }
+            }
+        });
+        first.map(|first| Reductions { first, second })
+    }
+
+    fn match_pair(&mut self, row: usize, column: usize) {
+        self.column_of_row[row] = Some(column as u32);
+        self.row_of_column[column] = Some(row as u32);
     }
 
     /// Frees `column` and its row, if it has one. The column's potential becomes 0,
@@ -367,6 +577,29 @@ impl<C: Cost> Search<C> {
         self.violator.extend(matched.chain([start as u32]));
         self.violator.sort_unstable();
     }
+}
+
+/// Where augmenting row reduction places a row.
+#[derive(Debug, Clone, Copy)]
+struct Placement<C> {
+    column: usize,
+    /// The row's potential, which makes its pair tight.
+    row_potential: C,
+    /// The column's new potential, if it fell.
+    lowered_potential: Option<C>,
+}
+
+/// A row's least and second least reduced costs into distinct columns, each with
+/// its column.
+#[derive(Debug, Clone, Copy)]
+struct Reductions<C> {
+    first: (usize, C),
+    second: Option<(usize, C)>,
+}
+
+/// Returns the lower of two costs.
+fn cheaper<C: Cost>(first: C, second: C) -> C {
+    if second < first { second } else { first }
 }
 
 /// Empties `values` and fills it with `len` copies of `value`, keeping its capacity.

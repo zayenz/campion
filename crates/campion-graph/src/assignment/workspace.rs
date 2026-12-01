@@ -112,6 +112,7 @@ impl<C: Cost> AssignmentWorkspace<C> {
             instance: *instance,
             partition: &self.partition,
         };
+        self.search.initialise(&choices);
         let is_complete = self.search.augment_free_rows(&choices);
         self.record_result(instance, is_complete)
     }
@@ -222,8 +223,9 @@ impl<C: Cost> AssignmentWorkspace<C> {
     }
 
     /// Returns how many searches the last solve or re-solve ran, whether or not they
-    /// found a path. A solve from scratch runs one per node of the smaller side, until
-    /// one fails, and a re-solve one per pair that it freed.
+    /// found a path. A solve from scratch runs one per node of the smaller side that
+    /// the [initialisation](super#initialisation) left free, until one fails, and a
+    /// re-solve one per pair that it freed.
     pub fn searches(&self) -> u64 {
         self.search.searches()
     }
@@ -405,6 +407,7 @@ impl<C: Cost> DenseAssignmentWorkspace<C> {
         self.violator.clear();
         self.violator.reserve(smaller as usize);
         let choices = oriented_choices(instance, &mut self.transposed);
+        self.search.initialise(&choices);
         let is_complete = self.search.augment_free_rows(&choices);
         self.record_result(instance, is_complete)
     }

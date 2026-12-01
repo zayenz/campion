@@ -7,8 +7,8 @@ use campion_graph::formats::min::{self, CostNetwork};
 use campion_graph::formats::{asn, cnf, sp};
 use campion_graph::generators::{
     GeneratorError, PlantedCirculation, PlantedTwoSat, RandomBipartite, directed_gnm, directed_random_walk,
-    fill_weights, gnm, grid_network, k_tree, partial_k_tree, planted_circulation, planted_two_sat, random_bipartite,
-    random_chordal, random_walk, ring_of_cliques, series_parallel,
+    fill_weights, gnm, grid_network, k_tree, partial_k_tree, planted_circulation, planted_two_sat, point_distances,
+    product_costs, random_bipartite, random_chordal, random_walk, ring_of_cliques, series_parallel,
 };
 use campion_graph::{Digraph, Graph, NodeId};
 use serde::Deserialize;
@@ -211,11 +211,7 @@ impl GeneratedAssignment {
     /// Generates the instance and returns its `p asn` file, or the reason the
     /// parameters give no instance.
     pub fn generate(&self) -> Result<Vec<u8>, String> {
-        let asn::Assignment { graph, sides, costs } = self.assignment()?;
-        let mut file = Vec::new();
-        asn::write(&graph, &sides, &costs, &mut file)
-            .expect("edges run from left to right, each has a cost, and a vector cannot fail");
-        Ok(file)
+        write_assignment(self.assignment()?)
     }
 
     fn assignment(&self) -> Result<asn::Assignment, String> {
@@ -225,6 +221,69 @@ impl GeneratedAssignment {
         fill_weights(&mut costs, self.min_cost..=self.max_cost, self.cost_seed).map_err(|error| error.to_string())?;
         Ok(asn::Assignment { graph, sides, costs })
     }
+}
+
+/// The seeds and parameters of a [`random_bipartite`] graph with costs from
+/// [`point_distances`]. The graph and its points have a seed each.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedGeometricAssignment {
+    seed: u64,
+    point_seed: u64,
+    left: u32,
+    right: u32,
+    edges: u32,
+    side: u32,
+}
+
+impl GeneratedGeometricAssignment {
+    /// Generates the instance and returns its `p asn` file, or the reason the
+    /// parameters give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        write_assignment(self.assignment()?)
+    }
+
+    fn assignment(&self) -> Result<asn::Assignment, String> {
+        let RandomBipartite { graph, sides } =
+            random_bipartite(self.left, self.right, self.edges, self.seed).map_err(|error| error.to_string())?;
+        let costs = point_distances(&graph, self.side, self.point_seed);
+        Ok(asn::Assignment { graph, sides, costs })
+    }
+}
+
+/// The seed and parameters of a [`random_bipartite`] graph with costs from
+/// [`product_costs`], which have no randomness of their own.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedProductAssignment {
+    seed: u64,
+    left: u32,
+    right: u32,
+    edges: u32,
+    scale: i64,
+}
+
+impl GeneratedProductAssignment {
+    /// Generates the instance and returns its `p asn` file, or the reason the
+    /// parameters give no instance.
+    pub fn generate(&self) -> Result<Vec<u8>, String> {
+        write_assignment(self.assignment()?)
+    }
+
+    fn assignment(&self) -> Result<asn::Assignment, String> {
+        let RandomBipartite { graph, sides } =
+            random_bipartite(self.left, self.right, self.edges, self.seed).map_err(|error| error.to_string())?;
+        let costs = product_costs(&graph, &sides, self.scale).map_err(|error| error.to_string())?;
+        Ok(asn::Assignment { graph, sides, costs })
+    }
+}
+
+/// Returns the `p asn` file of a generated assignment instance.
+fn write_assignment(asn::Assignment { graph, sides, costs }: asn::Assignment) -> Result<Vec<u8>, String> {
+    let mut file = Vec::new();
+    asn::write(&graph, &sides, &costs, &mut file)
+        .expect("edges run from left to right, each has a cost, and a vector cannot fail");
+    Ok(file)
 }
 
 /// The seed and parameters of a [`grid_network`] with capacities. Its shape has no
@@ -459,7 +518,7 @@ mod tests {
 
     use campion_core::{Solution, SolutionChecker, Status};
     use campion_graph::arborescence::{self, ArborescenceOutcome};
-    use campion_graph::assignment::{self, AssignmentOutcome};
+    use campion_graph::assignment::{self, AssignmentStatus};
     use campion_graph::brute_force::{self, BruteForceError};
     use campion_graph::cut::{self, CutOutcome};
     use campion_graph::cut_tree::{self, TreeEdge};
@@ -786,20 +845,25 @@ mod tests {
             let cost = i64::try_from(cost).expect("an i64 run records i64 costs");
             // The checksum ties this graph to the file, and it saves reading a large
             // file a second time, which takes seconds in a debug build.
-            let Source::RandomAssignment(generator) = &entry.source else {
-                panic!("{} is not generated", entry.name);
+            let generated = match &entry.source {
+                Source::RandomAssignment(generator) => generator.assignment(),
+                Source::GeometricAssignment(generator) => generator.assignment(),
+                Source::ProductAssignment(generator) => generator.assignment(),
+                _ => panic!("{} is not generated", entry.name),
             };
-            let asn::Assignment { graph, sides, costs } = generator.assignment().unwrap();
+            let asn::Assignment { graph, sides, costs } = generated.unwrap();
             let edges = solution.certificate.iter().map(|&id| EdgeId::new(id as u32)).collect();
             let instance = assignment::Instance::new(&graph, &sides, &costs).unwrap();
             assert_eq!(instance.check(&Solution::new(edges, cost).unwrap()), Ok(()));
 
-            let AssignmentOutcome::Optimal(found) = assignment::minimum_assignment(&graph, &sides, &costs).unwrap()
-            else {
-                panic!("{} is infeasible", entry.name);
-            };
-            assert_eq!(instance.check_potentials(&found.edges, &found.potentials), Ok(()));
-            assert_eq!(found.cost, cost, "{}", entry.name);
+            let mut workspace = assignment::AssignmentWorkspace::new();
+            let status = workspace.solve(&instance);
+            assert_eq!(status, AssignmentStatus::Optimal, "{}", entry.name);
+            assert_eq!(
+                instance.check_potentials(workspace.edges(), workspace.potentials()),
+                Ok(())
+            );
+            assert_eq!(workspace.cost(), cost, "{}", entry.name);
 
             match brute_force::assignment_cost(&graph, &sides, &costs) {
                 Ok(optimum) => {
@@ -807,11 +871,12 @@ mod tests {
                     oracle_checks += 1;
                 }
                 Err(BruteForceError::TooManyNodes { .. }) => {
-                    let right = (0..graph.node_count())
-                        .filter(|&node| sides.is_right(NodeId::new(node)))
-                        .count() as u64;
-                    let rows = right.min(u64::from(graph.node_count()) - right);
-                    assert!(found.scans > 5 * rows, "{} took the easy path", entry.name);
+                    let (scans, searches) = (workspace.scans(), workspace.searches());
+                    assert!(
+                        searches > 0 && scans > 5 * searches,
+                        "{} took the easy path",
+                        entry.name
+                    );
                 }
                 Err(error) => panic!("{}: {error}", entry.name),
             }

@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campion_graph::generators::{
     GeneratorError, RandomBipartite, complete, cycle, directed_gnm, fill_weights, gnm, grid, grid_digraph,
-    grid_network, k_tree, partial_k_tree, path, random_bipartite, random_chordal, random_dag, random_tree,
-    ring_of_cliques, rooted_gnm, series_parallel, star,
+    grid_network, k_tree, partial_k_tree, path, point_distances, product_costs, random_bipartite, random_chordal,
+    random_dag, random_tree, ring_of_cliques, rooted_gnm, series_parallel, star,
 };
 use campion_graph::{Digraph, Graph, NodeId, components, directed_bfs, two_colour};
 use campion_testkit::property_config;
@@ -142,6 +142,35 @@ fn random_families_pin_their_output_exactly() {
         weights,
         [4456085495900499605, -6273545944727883517, -4084088288392011950]
     );
+}
+
+#[test]
+fn product_costs_multiply_positions_within_sides() {
+    let RandomBipartite { graph, sides } = random_bipartite(3, 4, 5, 42).unwrap();
+
+    // The edges are (0, 4), (1, 4), (2, 3), (2, 5) and (2, 6), and node 3 is the
+    // first on the right.
+    assert_eq!(product_costs(&graph, &sides, 5).unwrap(), [10, 20, 15, 45, 60]);
+    assert_eq!(
+        product_costs(&graph, &sides, i64::MAX / 4),
+        Err(GeneratorError::CostOverflow)
+    );
+}
+
+#[test]
+fn point_distances_round_distances_within_the_square() {
+    let graph = complete(30).unwrap();
+
+    // Every coordinate is 0 or 1, so a distance is 0, 1 or √2, which rounds to 1.
+    let distances = point_distances(&graph, 1, 7);
+    assert!(distances.contains(&0) && distances.contains(&1));
+    assert!(distances.iter().all(|&distance| distance <= 1));
+
+    assert_eq!(point_distances(&graph, 1000, 7), point_distances(&graph, 1000, 7));
+    assert_ne!(point_distances(&graph, 1000, 7), point_distances(&graph, 1000, 8));
+    // The diagonal of the largest square is √2 (2³² − 1), which rounds to 6,074,001,000.
+    let longest = point_distances(&graph, u32::MAX, 7).into_iter().max().unwrap();
+    assert!((0..=6_074_001_000).contains(&longest));
 }
 
 #[test]

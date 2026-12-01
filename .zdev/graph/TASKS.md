@@ -3,9 +3,9 @@
 # Tasks: graph
 
 - Total: 94
-- Ready: 12
+- Ready: 11
 - Blocked: 6
-- Done: 76
+- Done: 77
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -74,7 +74,7 @@
 | [graph-063](tasks/063-reach-circulation-push-relabel-and-hao-orlin-from-c.md) | Reach circulation, push-relabel and Hao-Orlin from C++ | done | graph-061 |
 | [graph-064](tasks/064-give-the-assignment-solver-a-workspace-and-reoptimisation.md) | Give the assignment solver a workspace and reoptimisation | done | — |
 | [graph-065](tasks/065-compute-forced-pair-assignment-costs.md) | Compute forced-pair assignment costs | done | graph-064 |
-| [graph-066](tasks/066-add-harder-assignment-instances-and-measure-jv-initialisatio.md) | Add harder assignment instances and measure JV initialisation | ready | graph-064 |
+| [graph-066](tasks/066-add-harder-assignment-instances-and-measure-jv-initialisatio.md) | Add harder assignment instances and measure JV initialisation | done | graph-064 |
 | [graph-067](tasks/067-add-bottleneck-assignment.md) | Add bottleneck assignment | ready | — |
 | [graph-068](tasks/068-add-k-best-assignments-by-murty-s-method.md) | Add k-best assignments by Murty's method | ready | graph-065 |
 | [graph-069](tasks/069-promote-bottleneck-and-k-best-assignment-to-preview.md) | Promote bottleneck and k-best assignment to preview | blocked | graph-066, graph-067, graph-068 |

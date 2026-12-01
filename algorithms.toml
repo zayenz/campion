@@ -231,7 +231,7 @@ id = "graph.assignment"
 family = "graph"
 module = "campion_graph::assignment"
 maturity = "preview"
-source = "Crouse, On implementing 2D rectangular assignment algorithms, 2016"
+source = "Crouse, On implementing 2D rectangular assignment algorithms, 2016; initialisation from Jonker and Volgenant, A shortest augmenting path algorithm for dense and sparse linear assignment problems, 1987"
 
 [[algorithm]]
 id = "graph.edmonds"

@@ -588,6 +588,57 @@ pub fn fill_weights(weights: &mut [i64], range: RangeInclusive<i64>, seed: u64) 
     Ok(())
 }
 
+/// Places each node of `graph` at a point drawn uniformly from the square of
+/// integer coordinates 0 to `side`, and returns, per edge, the Euclidean distance
+/// between the points of its ends, rounded to the nearest integer.
+///
+/// These are the geometric costs of the assignment literature, which are metric and
+/// so give near ties between neighbouring pairs. Points depend only on `seed`, `side`
+/// and node ids.
+pub fn point_distances(graph: &Graph, side: u32, seed: u64) -> Vec<i64> {
+    let mut random = SplitMix64::new(seed);
+    let mut coordinate = || at_most(&mut random, u64::from(side)) as i64;
+    let points: Vec<[i64; 2]> = (0..graph.node_count()).map(|_| [coordinate(), coordinate()]).collect();
+    let distance = |&[first, second]: &[NodeId; 2]| {
+        let ([x0, y0], [x1, y1]) = (points[first.index()], points[second.index()]);
+        let squared = u128::from((x0 - x1).unsigned_abs()).pow(2) + u128::from((y0 - y1).unsigned_abs()).pow(2);
+        rounded_square_root(squared) as i64
+    };
+    graph.edges().iter().map(distance).collect()
+}
+
+/// Returns, per edge of `graph`, the cost `scale * i * j`, where i and j are the
+/// positions of its ends within their sides, counted from 1 in node id order.
+///
+/// These are McGeoch's product costs, on which every row prefers the same columns,
+/// so shortest augmenting paths displace many earlier choices. On a complete graph
+/// with equal sides, the optimum pairs position i with position n + 1 − i. Returns
+/// [`GeneratorError::CostOverflow`] if a cost exceeds the range of an `i64`.
+pub fn product_costs(graph: &Graph, sides: &Sides, scale: i64) -> Result<Vec<i64>, GeneratorError> {
+    let mut counts = [0_i64; 2];
+    let positions: Vec<i64> = (0..graph.node_count())
+        .map(|node| {
+            let count = &mut counts[usize::from(sides.is_right(NodeId::new(node)))];
+            *count += 1;
+            *count
+        })
+        .collect();
+    let product = |&[first, second]: &[NodeId; 2]| {
+        scale
+            .checked_mul(positions[first.index()])
+            .and_then(|cost| cost.checked_mul(positions[second.index()]))
+            .ok_or(GeneratorError::CostOverflow)
+    };
+    graph.edges().iter().map(product).collect()
+}
+
+/// Returns the integer nearest the square root of `value`. Halves cannot occur,
+/// because (r + ½)² is never an integer.
+fn rounded_square_root(value: u128) -> u128 {
+    let root = value.isqrt();
+    if value - root * root > root { root + 1 } else { root }
+}
+
 /// The reason a generator could not satisfy its parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GeneratorError {
@@ -603,6 +654,8 @@ pub enum GeneratorError {
     NoVariables { clauses: u32 },
     /// A formula would exceed its limits.
     Formula(FormulaError),
+    /// A generated cost would exceed the range of an `i64`.
+    CostOverflow,
 }
 
 impl Display for GeneratorError {
@@ -620,6 +673,7 @@ impl Display for GeneratorError {
             Self::EmptyRange { min, max } => write!(formatter, "the weight range {min}..={max} is empty"),
             Self::NoVariables { clauses } => write!(formatter, "{clauses} clauses need at least one variable"),
             Self::Formula(error) => write!(formatter, "{error}"),
+            Self::CostOverflow => write!(formatter, "a generated cost exceeds the range of an i64"),
         }
     }
 }

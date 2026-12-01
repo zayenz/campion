@@ -96,6 +96,10 @@ struct Bipartite {
 }
 
 impl Bipartite {
+    fn instance(&self) -> Instance<'_, i64> {
+        Instance::new(&self.graph, &self.sides, &self.costs).unwrap()
+    }
+
     fn solve(&self) -> AssignmentOutcome<Assignment<i64>> {
         minimum_assignment(&self.graph, &self.sides, &self.costs).unwrap()
     }
@@ -388,13 +392,15 @@ struct Tally {
 }
 
 impl Tally {
-    fn record<A>(&mut self, outcome: &AssignmentOutcome<A>, rows: u32, scans: impl Fn(&A) -> u64) {
-        match outcome {
-            AssignmentOutcome::Optimal(found) => {
+    /// Records a solve that ended in `status`. Its searches displaced earlier choices
+    /// if they scanned more rows than there were searches.
+    fn record(&mut self, status: AssignmentStatus, scans: u64, searches: u64) {
+        match status {
+            AssignmentStatus::Optimal => {
                 self.feasible += 1;
-                self.displacing += u32::from(scans(found) > u64::from(rows));
+                self.displacing += u32::from(scans > searches);
             }
-            AssignmentOutcome::Infeasible { .. } => self.infeasible += 1,
+            AssignmentStatus::Infeasible => self.infeasible += 1,
         }
     }
 
@@ -413,6 +419,8 @@ fn every_kind_of_result_occurs() {
     let mut tall = Tally::default();
     let mut square = Tally::default();
     let mut sparse = Tally::default();
+    let mut dense_workspace = DenseAssignmentWorkspace::new();
+    let mut sparse_workspace = AssignmentWorkspace::new();
     for index in 0..2000 {
         let seed = scrambled(13, index);
 
@@ -422,14 +430,12 @@ fn every_kind_of_result_occurs() {
             std::cmp::Ordering::Greater => &mut tall,
             std::cmp::Ordering::Equal => &mut square,
         };
-        tally.record(&matrix.solve(), matrix.rows.min(matrix.columns), |found| found.scans);
+        let status = dense_workspace.solve(&matrix.instance());
+        tally.record(status, dense_workspace.scans(), dense_workspace.searches());
 
         let bipartite = bipartite_from(seed);
-        let right = (0..bipartite.graph.node_count())
-            .filter(|&id| bipartite.sides.is_right(node(id)))
-            .count() as u32;
-        let rows = right.min(bipartite.graph.node_count() - right);
-        sparse.record(&bipartite.solve(), rows, |found| found.scans);
+        let status = sparse_workspace.solve(&bipartite.instance());
+        sparse.record(status, sparse_workspace.scans(), sparse_workspace.searches());
     }
     wide.assert_every_kind_occurred();
     tall.assert_every_kind_occurred();
@@ -1269,14 +1275,15 @@ fn resolves_reach_every_kind_of_result() {
 }
 
 #[test]
-fn a_resolve_after_one_row_change_searches_once() {
+fn a_resolve_after_one_row_change_searches_from_few_rows() {
     let size = 6;
     let mut costs: Vec<i64> = (0..size * size)
         .map(|index| if index % (size + 1) == 0 { 0 } else { 100 })
         .collect();
     let mut workspace = DenseAssignmentWorkspace::new();
     workspace.solve(&DenseInstance::new(size as u32, size as u32, &costs).unwrap());
-    assert_eq!(workspace.searches(), size as u64);
+    // The column reduction matches every row of the diagonal, so no search runs.
+    assert_eq!(workspace.searches(), 0);
 
     costs[2 * size + 3] = -5;
     let instance = DenseInstance::new(size as u32, size as u32, &costs).unwrap();
@@ -1284,7 +1291,9 @@ fn a_resolve_after_one_row_change_searches_once() {
         workspace.reoptimise(&instance, &[node(2)]),
         Ok(AssignmentStatus::Optimal)
     );
-    assert_eq!(workspace.searches(), 1);
+    // Row 2 loses its pair, and resetting its column's potential to 0 frees the row
+    // that the reduction transfer gave the highest potential.
+    assert!(workspace.searches() <= 2, "{} searches", workspace.searches());
     assert_eq!(workspace.cost(), 0);
     let potentials = (workspace.row_potentials(), workspace.column_potentials());
     assert_eq!(
