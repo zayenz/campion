@@ -69,6 +69,12 @@
 //!   `campion-bench` refuses an unknown key or a mistyped value before it
 //!   fetches, generates or solves anything. The bench record stores the table as
 //!   written, so a recorded run can be repeated.
+//! - `ground_truth` is optional, and names a file of the instance's true clusters, which
+//!   [`GroundTruth`] defines, such as
+//!   `ground_truth = { centroids = { url = "https://cs.uef.fi/sipu/datasets/b1-gt.txt", sha256 = "..." } }`.
+//!   `campion-bench` fetches and checks it as it does the instance, and the bench
+//!   record of each k-means run of the entry holds the run's agreement with it. A
+//!   solver without k-means labels refuses an entry with ground truth.
 //!
 //! The `sha256` of a generated entry pins both the generator's stream and the
 //! output of the family's writer, which is `.pbqp`, DIMACS `p edge`, DIMACS `p asn`,
@@ -86,7 +92,8 @@ use campion_core::Limits;
 use serde::Deserialize;
 
 use crate::BenchError;
-use crate::families::{clustering, flow, graph, machine, path_search, pbqp, project, stable_matching};
+use crate::families::clustering::{self, GroundTruth};
+use crate::families::{flow, graph, machine, path_search, pbqp, project, stable_matching};
 use crate::known::Known;
 use crate::options::Options;
 
@@ -142,6 +149,8 @@ pub struct Entry {
     /// The settings of the adapter that runs the entry.
     #[serde(default)]
     pub options: Options,
+    /// The instance's true clusters, which k-means runs are compared with.
+    pub ground_truth: Option<GroundTruth>,
 }
 
 impl Entry {
@@ -158,6 +167,14 @@ impl Entry {
         {
             return Err(format!(
                 "the sha256 of the archive of {} is not 64 lower-case hex digits",
+                self.name
+            ));
+        }
+        if let Some(truth) = &self.ground_truth
+            && !is_digest(&truth.file().sha256)
+        {
+            return Err(format!(
+                "the sha256 of the ground truth of {} is not 64 lower-case hex digits",
                 self.name
             ));
         }
@@ -315,6 +332,7 @@ pub(crate) mod tests {
             source: Source::Url("file:///unused".to_owned()),
             known: None,
             options: Options::default(),
+            ground_truth: None,
         }
     }
 
@@ -343,6 +361,17 @@ pub(crate) mod tests {
         assert!(archived(DIGEST).validate().is_ok());
         let message = archived(&DIGEST.to_uppercase()).validate().unwrap_err();
         assert!(message.contains("the archive of tiny.pbqp"), "{message}");
+
+        let judged = |truth_sha256: &str| Entry {
+            ground_truth: Some(GroundTruth::Centroids(clustering::TruthFile {
+                url: "file:///unused.txt".to_owned(),
+                sha256: truth_sha256.to_owned(),
+            })),
+            ..entry("tiny.points", DIGEST)
+        };
+        assert!(judged(DIGEST).validate().is_ok());
+        let message = judged(&DIGEST[1..]).validate().unwrap_err();
+        assert!(message.contains("the ground truth of tiny.points"), "{message}");
     }
 
     #[test]

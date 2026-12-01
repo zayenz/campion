@@ -4,6 +4,7 @@ use campion_runner::RunRecord;
 use serde::Serialize;
 
 use crate::environment::{Commit, Hardware};
+use crate::families::clustering::Agreement;
 use crate::known::Known;
 use crate::manifest::Entry;
 use crate::options::Options;
@@ -56,11 +57,18 @@ const SCHEMA_VERSION: u32 = 1;
 /// - `contradiction` says how the run contradicts `known`.
 /// - `run` is the [`RunRecord`], with its own schema version. It stays nested
 ///   because the two versions would otherwise clash.
+/// - `agreement` belongs to the clustering family alone. A k-means run of an
+///   entry with ground truth that found a solution has it, as
+///   `{ "ari": 0.98, "nmi": 0.97 }`: the adjusted Rand index and the normalised
+///   mutual information of the solution's labels and the true ones, which
+///   [`campion_clustering::agreement`] defines. It is reporting only, and
+///   changes no cost or check.
 ///
-/// A missing value is always JSON `null`, and no key is ever left out. That
-/// covers `commit` outside a Git checkout, `cpu`, `logical_cores` and
-/// `memory_bytes` on a system that does not report them, and `known` and
-/// `contradiction`.
+/// Apart from `agreement`, which every other record leaves out, so that the
+/// records of other families keep their schema, a missing value is always JSON
+/// `null`, and no key is ever left out. That covers `commit` outside a Git
+/// checkout, `cpu`, `logical_cores` and `memory_bytes` on a system that does
+/// not report them, and `known` and `contradiction`.
 #[derive(Debug, Serialize)]
 pub struct BenchRecord<'a, A, W> {
     schema_version: u32,
@@ -71,6 +79,8 @@ pub struct BenchRecord<'a, A, W> {
     options: &'a Options,
     contradiction: Option<&'a str>,
     run: &'a RunRecord<A, W>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agreement: Option<&'a Agreement>,
 }
 
 impl<'a, A, W> BenchRecord<'a, A, W> {
@@ -80,6 +90,7 @@ impl<'a, A, W> BenchRecord<'a, A, W> {
         hardware: &'a Hardware,
         contradiction: Option<&'a str>,
         run: &'a RunRecord<A, W>,
+        agreement: Option<&'a Agreement>,
     ) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
@@ -90,6 +101,7 @@ impl<'a, A, W> BenchRecord<'a, A, W> {
             options: &entry.options,
             contradiction,
             run,
+            agreement,
         }
     }
 }

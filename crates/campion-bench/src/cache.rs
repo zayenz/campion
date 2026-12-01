@@ -3,8 +3,9 @@
 //! A file's name starts with its checksum, so entries with the same name cannot
 //! collide, and ends with the entry's name, which keeps the suffixes that the
 //! runner reads. An archive that an entry takes its file from is kept as its
-//! checksum with `.tar.gz`, so the entries that share it fetch it once. Only
-//! verified files reach their final name.
+//! checksum with `.tar.gz`, so the entries that share it fetch it once. An
+//! entry's ground-truth file is kept as its checksum, the entry's name and
+//! `.truth`. Only verified files reach their final name.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use std::{fs, io};
 use campion_runner::sha256_hex;
 use flate2::read::GzDecoder;
 
+use crate::families::clustering::TruthFile;
 use crate::manifest::{ArchiveMember, Entry, Source};
 use crate::{BenchError, Pinned};
 
@@ -80,6 +82,17 @@ impl Cache {
                 Source::RandomDissimilarity(generator) => materialise(generator.generate(), &entry.name, part),
             },
         )
+    }
+
+    /// Returns the path of the entry's ground-truth `file`, after fetching it if
+    /// the cache lacks it. Either way the file has been checked against its
+    /// checksum.
+    pub fn ground_truth(&self, entry: &Entry, file: &TruthFile) -> Result<PathBuf, BenchError> {
+        let file_name = format!("{}-{}.truth", file.sha256, entry.name);
+        let pinned = Pinned::GroundTruth;
+        self.verified(&file_name, &file.sha256, &entry.name, pinned, |part| {
+            fetch(&file.url, &pinned.file_of(&entry.name), part)
+        })
     }
 
     /// Writes the archive's member to `part`, after fetching the archive into

@@ -31,6 +31,12 @@
 # - DIM032 and DIM064: dim032.txt and dim064.txt in
 #   https://cs.uef.fi/sipu/datasets/dim-txt.zip
 #
+# Unbalance, Birch1 and Birch2 name their centroid files as ground truth, which
+# campion-bench fetches into target/bench-cache and checks as it does the points, so each
+# of their records holds the ARI and NMI of the run's labels against the partition that
+# the centroids induce. The other sets' centroids come only inside zip archives, which
+# campion-bench does not read, so their records hold no agreement.
+#
 # The measured figures are on its documentation page.
 
 solver = "clustering.lloyd"
@@ -91,6 +97,7 @@ sha256 = "41263f3801181a68857a6361c29a6865c8b66c4c74fdee2320ebd8cce28ad438"
 source = { url = "https://cs.uef.fi/sipu/datasets/unbalance.txt" }
 known = { best_bound = "214492062847.68338" }
 options = { k = 8, seed = 1 }
+ground_truth = { centroids = { url = "https://cs.uef.fi/sipu/datasets/unbalance-gt.txt", sha256 = "2ef172a1a986d1f84a378bb5afff849ab6f2a9f5fc277ced6851a2411f670d47" } }
 
 [[instance]]
 name = "birch1.txt"
@@ -98,6 +105,7 @@ sha256 = "95230d302b2ffbe15de77f732af7002b037887c30c19b1539999dedfe3587400"
 source = { url = "https://cs.uef.fi/sipu/datasets/birch1.txt" }
 known = { best_bound = "92806788020624.03" }
 options = { k = 100, seed = 1 }
+ground_truth = { centroids = { url = "https://cs.uef.fi/sipu/datasets/b1-gt.txt", sha256 = "7680074f7a7c9e1cad7589957d4d7877b25b150d708a785952e465b827a017b6" } }
 
 [[instance]]
 name = "birch2.txt"
@@ -105,6 +113,7 @@ sha256 = "4d8babe0a92e4bf3011bde7c60656cf96cef177e25d1e12e7961e6f9c77f568e"
 source = { url = "https://cs.uef.fi/sipu/datasets/birch2.txt" }
 known = { best_bound = "456725116283.71625" }
 options = { k = 100, seed = 1 }
+ground_truth = { centroids = { url = "https://cs.uef.fi/sipu/datasets/b2-gt.txt", sha256 = "d18032af004324d24ae117794519aedfe55f948ec3ed37eccd8a0635053767ce" } }
 
 [[instance]]
 name = "dim032.txt"

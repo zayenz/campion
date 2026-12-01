@@ -1,0 +1,8 @@
+# The layout of a clustering file. `campion_clustering::formats` documents the format.
+#
+# Each non-blank line is the label of one point, an integer counted from zero.
+format campion-labels
+
+repeat until eof {
+  line "{label:0..}"
+}

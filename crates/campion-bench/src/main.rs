@@ -14,10 +14,11 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::fs;
 use std::io::{self, Write};
 use std::iter::zip;
 use std::num::{NonZeroU32, NonZeroUsize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use campion_clique::runner::{MaxClique, MaxIndependentSet, MinVertexCover};
@@ -30,6 +31,7 @@ use campion_clustering::linkage::ParseMethodError;
 use campion_clustering::runner::EMeans;
 use campion_clustering::runner::{
     BruteForce as KMeansBruteForce, Dbscan, FasterPamPmed, GonzalezPmed, Hamerly, KMeans1d, Linkage, Lloyd, MiniBatch,
+    PointSet,
 };
 use campion_clustering::{fasterpam, gonzalez, lloyd, minibatch};
 use campion_flow::runner::{ChinesePostman, NetworkSimplex, Ssp};
@@ -61,7 +63,8 @@ use serde::Deserialize;
 
 use cache::Cache;
 use environment::{Commit, Hardware};
-use manifest::Manifest;
+use families::clustering::{Agreement, GroundTruth, Labelled};
+use manifest::{Entry, Manifest};
 use options::Options;
 use record::BenchRecord;
 
@@ -117,7 +120,9 @@ fn main() -> ExitCode {
 /// passes [`run_entries`] a builder that reads an entry's [`Options`] with
 /// [`Options::parse`] into a struct with `#[serde(deny_unknown_fields)]`, which
 /// declares the keys it accepts, and an adapter that reports the settings it
-/// uses in its [`SolverInfo`](campion_runner::SolverInfo). A new family's crate
+/// uses in its [`SolverInfo`](campion_runner::SolverInfo). A k-means solver
+/// passes its builder to [`run_kmeans_entries`] instead, so that its records
+/// compare with an entry's ground truth. A new family's crate
 /// must become a dependency of this one. If the solver's instances are generated, add a
 /// generator to [`Source`](manifest::Source) too. The check of a known value follows
 /// the direction that the adapter declares in [`Adapter::direction`].
@@ -406,17 +411,17 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "clique.max_clique" => run_fixed(MaxClique, &manifest, &cache, out),
         "clique.max_independent_set" => run_fixed(MaxIndependentSet, &manifest, &cache, out),
         "clique.min_vertex_cover" => run_fixed(MinVertexCover, &manifest, &cache, out),
-        "clustering.lloyd" => run_entries(lloyd_adapter, &manifest, &cache, out),
-        "clustering.hamerly" => run_entries(hamerly_adapter, &manifest, &cache, out),
-        "clustering.minibatch" => run_entries(minibatch_adapter, &manifest, &cache, out),
-        "clustering.kmeans_1d" => run_entries(kmeans_1d_adapter, &manifest, &cache, out),
-        "clustering.brute_force" => run_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
+        "clustering.lloyd" => run_kmeans_entries(lloyd_adapter, &manifest, &cache, out),
+        "clustering.hamerly" => run_kmeans_entries(hamerly_adapter, &manifest, &cache, out),
+        "clustering.minibatch" => run_kmeans_entries(minibatch_adapter, &manifest, &cache, out),
+        "clustering.kmeans_1d" => run_kmeans_entries(kmeans_1d_adapter, &manifest, &cache, out),
+        "clustering.brute_force" => run_kmeans_entries(kmeans_brute_force_adapter, &manifest, &cache, out),
         "clustering.fasterpam" => run_entries(fasterpam_adapter, &manifest, &cache, out),
         "clustering.gonzalez" => run_entries(gonzalez_adapter, &manifest, &cache, out),
         "clustering.dbscan" => run_entries(dbscan_adapter, &manifest, &cache, out),
         "clustering.linkage" => run_entries(linkage_adapter, &manifest, &cache, out),
         #[cfg(feature = "clustering-experimental")]
-        "clustering.e_means" => run_entries(e_means_adapter, &manifest, &cache, out),
+        "clustering.e_means" => run_kmeans_entries(e_means_adapter, &manifest, &cache, out),
         #[cfg(not(feature = "clustering-experimental"))]
         "clustering.e_means" => Err(BenchError::Manifest {
             path: cli.manifest.clone(),
@@ -433,19 +438,77 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
 
 /// Runs every entry of the manifest with the adapter that `build` makes from
 /// the entry's options, and writes one line each to `out`. Returns how many
-/// results contradict the manifest.
+/// results contradict the manifest. An entry with ground truth is refused.
 fn run_entries<A: Adapter>(
     build: impl Fn(&Options) -> Result<A, String>,
     manifest: &Manifest,
     cache: &Cache,
     out: &mut impl Write,
 ) -> Result<usize, BenchError> {
+    run_compared_entries(build, None, manifest, cache, out)
+}
+
+/// Runs every entry as [`run_entries`] does, for a k-means solver, whose
+/// records of an entry with ground truth hold their agreement with it.
+fn run_kmeans_entries<A>(
+    build: impl Fn(&Options) -> Result<A, String>,
+    manifest: &Manifest,
+    cache: &Cache,
+    out: &mut impl Write,
+) -> Result<usize, BenchError>
+where
+    A: Adapter<Instance = PointSet>,
+    A::Assignment: Labelled,
+{
+    let comparison = Comparison {
+        truth_labels: GroundTruth::labels,
+        found_labels: <A::Assignment as Labelled>::labels,
+    };
+    run_compared_entries(build, Some(comparison), manifest, cache, out)
+}
+
+/// How a solver's runs compare with an entry's ground truth.
+struct Comparison<A: Adapter> {
+    truth_labels: TruthLabels<A::Instance>,
+    /// Returns the cluster of each point in a solution's certificate.
+    found_labels: fn(&A::Assignment) -> &[usize],
+}
+
+/// Returns the true cluster of each point of an instance, from the bytes of a
+/// ground truth's file, or why the file does not fit.
+type TruthLabels<I> = fn(&GroundTruth, &I, &[u8]) -> Result<Vec<usize>, String>;
+
+/// Runs every entry as [`run_entries`] does, and records the agreement of each
+/// solution with its entry's ground truth through `comparison`. Without
+/// `comparison`, an entry with ground truth is refused before anything is
+/// fetched.
+fn run_compared_entries<A: Adapter>(
+    build: impl Fn(&Options) -> Result<A, String>,
+    comparison: Option<Comparison<A>>,
+    manifest: &Manifest,
+    cache: &Cache,
+    out: &mut impl Write,
+) -> Result<usize, BenchError> {
     let adapters = build_adapters(build, manifest)?;
+    if comparison.is_none()
+        && let Some(entry) = manifest.instances.iter().find(|entry| entry.ground_truth.is_some())
+    {
+        return Err(BenchError::GroundTruth {
+            name: entry.name.clone(),
+            reason: format!("{} records no k-means labels to compare with it", manifest.solver),
+        });
+    }
     let paths = manifest
         .instances
         .iter()
         .map(|entry| cache.instance(entry))
         .collect::<Result<Vec<PathBuf>, BenchError>>()?;
+    let truths = match &comparison {
+        Some(comparison) => zip(&manifest.instances, zip(&adapters, &paths))
+            .map(|(entry, (adapter, path))| true_labels(comparison, entry, adapter, path, cache))
+            .collect::<Result<Vec<Option<Vec<usize>>>, BenchError>>()?,
+        None => manifest.instances.iter().map(|_| None).collect(),
+    };
 
     let commit = Commit::capture();
     warn_about(commit.as_ref());
@@ -453,13 +516,31 @@ fn run_entries<A: Adapter>(
 
     let limits = manifest.limits();
     let mut contradictions = 0;
-    for (entry, (adapter, path)) in zip(&manifest.instances, zip(&adapters, &paths)) {
+    for (entry, (adapter, (path, truth))) in zip(&manifest.instances, zip(&adapters, zip(&paths, &truths))) {
         let record = run(adapter, path, limits).map_err(|source| BenchError::Run {
             name: entry.name.clone(),
             source,
         })?;
         let contradiction = entry.known.as_ref().and_then(|known| known.contradiction(&record));
-        let line = BenchRecord::new(entry, commit.as_ref(), &hardware, contradiction.as_deref(), &record);
+        let agreement = match (&comparison, truth, &record.solution) {
+            (Some(comparison), Some(truth), Some(solution)) => {
+                let found = (comparison.found_labels)(&solution.certificate);
+                let agreement = Agreement::between(truth, found).map_err(|reason| BenchError::GroundTruth {
+                    name: entry.name.clone(),
+                    reason,
+                })?;
+                Some(agreement)
+            }
+            _ => None,
+        };
+        let line = BenchRecord::new(
+            entry,
+            commit.as_ref(),
+            &hardware,
+            contradiction.as_deref(),
+            &record,
+            agreement.as_ref(),
+        );
         let json = serde_json::to_string(&line).expect("a bench record has only JSON-safe values");
         writeln!(out, "{json}").map_err(BenchError::Output)?;
         if let Some(message) = contradiction {
@@ -468,6 +549,31 @@ fn run_entries<A: Adapter>(
         }
     }
     Ok(contradictions)
+}
+
+/// Returns the true cluster of each point of the entry's instance at `path`,
+/// after fetching the entry's ground truth, or `None` for an entry without.
+fn true_labels<A: Adapter>(
+    comparison: &Comparison<A>,
+    entry: &Entry,
+    adapter: &A,
+    path: &Path,
+    cache: &Cache,
+) -> Result<Option<Vec<usize>>, BenchError> {
+    let Some(truth) = &entry.ground_truth else {
+        return Ok(None);
+    };
+    let file = cache.ground_truth(entry, truth.file())?;
+    let bytes = fs::read(&file).map_err(|source| BenchError::Cache { path: file, source })?;
+    let instance = campion_runner::read(adapter, path).map_err(|source| BenchError::Run {
+        name: entry.name.clone(),
+        source,
+    })?;
+    let labels = (comparison.truth_labels)(truth, &instance, &bytes).map_err(|reason| BenchError::GroundTruth {
+        name: entry.name.clone(),
+        reason,
+    })?;
+    Ok(Some(labels))
 }
 
 /// Runs every entry with the one `adapter`, as [`run_entries`] does, for a
@@ -1008,6 +1114,8 @@ enum BenchError {
         expected: String,
         actual: String,
     },
+    /// The ground truth of an entry cannot be compared with its runs.
+    GroundTruth { name: String, reason: String },
     /// An entry gave no run record.
     Run { name: String, source: RunError },
     /// A line could not be written.
@@ -1021,6 +1129,8 @@ enum Pinned {
     Instance,
     /// The archive that the instance file is extracted from, which the source's `sha256` covers.
     Archive,
+    /// The ground-truth file, which the `sha256` of the entry's `ground_truth` covers.
+    GroundTruth,
 }
 
 impl Pinned {
@@ -1029,6 +1139,7 @@ impl Pinned {
         match self {
             Self::Instance => name.to_owned(),
             Self::Archive => format!("the archive of {name}"),
+            Self::GroundTruth => format!("the ground truth of {name}"),
         }
     }
 }
@@ -1068,6 +1179,7 @@ impl Display for BenchError {
                 pinned.file_of(name),
                 path.display()
             ),
+            Self::GroundTruth { name, reason } => write!(formatter, "invalid ground truth for {name}: {reason}"),
             Self::Run { name, source } => write!(formatter, "cannot run {name}: {source}"),
             Self::Output(source) => write!(formatter, "cannot write a result: {source}"),
         }
@@ -1084,6 +1196,7 @@ impl Error for BenchError {
             | Self::Fetch { .. }
             | Self::Extract { .. }
             | Self::Generate { .. }
+            | Self::GroundTruth { .. }
             | Self::Checksum { .. }
             | Self::CachedChecksum { .. } => None,
         }
@@ -1410,6 +1523,124 @@ mod tests {
         assert_eq!(
             line["run"]["solution"],
             json!({ "cost": 1.0, "certificate": { "labels": [0, 0, 1, 1], "centroids": [[0.0, 0.5], [10.0, 10.5]] } })
+        );
+    }
+
+    /// Writes `content` to `file_name` in `directory`, and returns the TOML of a
+    /// `ground_truth` table of that `kind` that names it.
+    fn ground_truth(directory: &Path, kind: &str, file_name: &str, content: &str) -> String {
+        fs::create_dir_all(directory).unwrap();
+        let path = directory.join(file_name);
+        fs::write(&path, content).unwrap();
+        let digest = campion_runner::sha256_hex(content.as_bytes());
+        format!(
+            "ground_truth = {{ {kind} = {{ url = \"file://{}\", sha256 = \"{digest}\" }} }}",
+            path.display()
+        )
+    }
+
+    /// A Lloyd manifest of `two-pairs.points` entries, each with the given TOML lines.
+    fn lloyd_manifest(entries: &[&str]) -> Manifest {
+        let (url, digest) = two_pairs_source();
+        let entries: String = entries
+            .iter()
+            .map(|lines| {
+                format!(
+                    "[[instance]]\nname = \"two-pairs.points\"\nsha256 = \"{digest}\"\nsource = {{ url = \"{url}\" }}\n\
+                     options = {{ k = 2, seed = 1 }}\n{lines}\n"
+                )
+            })
+            .collect();
+        toml::from_str(&format!(
+            "solver = \"clustering.lloyd\"\ntime_limit_seconds = 60\n{entries}"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn kmeans_records_hold_their_agreement_with_ground_truth_where_an_entry_has_it() {
+        let directory = env::temp_dir().join(format!("campion-bench-ground-truth-{}", process::id()));
+        let truths = directory.join("truths");
+        // Lloyd finds the labels 0, 0, 1, 1.
+        let centroids = ground_truth(&truths, "centroids", "centroids.txt", "0 0.4\n10 10.4\n");
+        let matching = ground_truth(&truths, "labels", "matching.labels", "5\n5\n2\n2\n");
+        let splitting = ground_truth(&truths, "labels", "splitting.labels", "0\n1\n2\n3\n");
+        let manifest = lloyd_manifest(&[&centroids, &matching, &splitting, ""]);
+        let mut out = Vec::new();
+
+        let result = run_kmeans_entries(lloyd_adapter, &manifest, &Cache::new(directory.join("cache")), &mut out);
+
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        let lines: Vec<Value> = str::from_utf8(&out)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(lines[0]["agreement"], json!({ "ari": 1.0, "nmi": 1.0 }));
+        assert_eq!(lines[1]["agreement"], json!({ "ari": 1.0, "nmi": 1.0 }));
+        // Every point alone shares no pair with the found clusters.
+        assert_eq!(lines[2]["agreement"]["ari"], 0.0);
+        assert!(lines[2]["agreement"]["nmi"].as_f64().unwrap() < 1.0);
+        assert!(lines[3].get("agreement").is_none());
+        assert_eq!(lines[3]["run"]["solution"]["cost"], 1.0);
+    }
+
+    #[test]
+    fn ground_truth_that_does_not_fit_the_points_is_an_error_naming_the_instance() {
+        let directory = env::temp_dir().join(format!("campion-bench-unfit-truth-{}", process::id()));
+        let truths = directory.join("truths");
+        let cases = [
+            (
+                ground_truth(&truths, "centroids", "deep.txt", "0 0 0\n10 10 10\n"),
+                "its centroids have 3 coordinates, but the points have 2",
+            ),
+            (
+                ground_truth(&truths, "labels", "short.labels", "0\n0\n1\n"),
+                "it has 3 labels for 4 points",
+            ),
+            (
+                ground_truth(&truths, "labels", "negative.labels", "0\n-1\n"),
+                "its labels file, line 2",
+            ),
+        ];
+        for (truth, message) in cases {
+            let manifest = lloyd_manifest(&[&truth]);
+            let mut out = Vec::new();
+
+            let result = run_kmeans_entries(lloyd_adapter, &manifest, &Cache::new(directory.join("cache")), &mut out);
+
+            let Err(BenchError::GroundTruth { name, reason }) = result else {
+                panic!("expected a ground-truth error for {truth}, got {result:?}");
+            };
+            assert_eq!(name, "two-pairs.points");
+            assert!(reason.contains(message), "{reason}");
+            assert!(out.is_empty());
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_solver_without_kmeans_labels_refuses_ground_truth_before_any_fetch() {
+        let (_, digest) = two_pairs_source();
+        let truth = format!("{{ labels = {{ url = \"file:///nonexistent/truth\", sha256 = \"{digest}\" }} }}");
+        let manifest = clustering_manifest(
+            "clustering.dbscan",
+            "file:///nonexistent/two-pairs.points",
+            digest,
+            &format!("{{ eps = 1.0, min_points = 2 }}\nground_truth = {truth}"),
+        );
+        let cache = Cache::new(env::temp_dir().join("campion-bench-never-created"));
+
+        let result = run_entries(dbscan_adapter, &manifest, &cache, &mut Vec::new());
+
+        let Err(BenchError::GroundTruth { name, reason }) = result else {
+            panic!("expected a ground-truth error, got {result:?}");
+        };
+        assert_eq!(name, "two-pairs.points");
+        assert!(
+            reason.contains("clustering.dbscan records no k-means labels"),
+            "{reason}"
         );
     }
 

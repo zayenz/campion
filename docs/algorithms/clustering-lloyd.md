@@ -217,7 +217,9 @@ states no licence, only that users cite the benchmark paper and each set's origi
 article, so `campion-bench` fetches the files and they are never committed. No SSE value
 is published for them, so each known value is a best bound: the partition SSE of the
 partition that the set's ground-truth centroids induce, as the checker computes it. The
-manifest's header names each ground-truth file.
+manifest's header names each ground-truth file. Unbalance, Birch1 and Birch2 also name
+theirs as the entry's ground truth, so their records hold the ARI and NMI of Lloyd's
+labels against that partition.
 
 These figures were measured in the same way, at commit `ef26b6a0`. To reproduce them, run
 this from a clean checkout:

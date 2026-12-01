@@ -8,7 +8,7 @@
 //!
 //! ```
 //! use campion_clustering::Points;
-//! use campion_clustering::formats::{read_points, write_labels, write_points};
+//! use campion_clustering::formats::{read_labels, read_points, write_labels, write_points};
 //!
 //! let points = read_points(b"0 0\n0 1\n   10\t10\n10 11\n")?;
 //! assert_eq!(points, Points::new(vec![0.0, 0.0, 0.0, 1.0, 10.0, 10.0, 10.0, 11.0], 4, 2)?);
@@ -20,6 +20,7 @@
 //! let mut labels = Vec::new();
 //! write_labels(&[0, 0, 1, 1], &mut labels)?;
 //! assert_eq!(labels, b"0\n0\n1\n1\n");
+//! assert_eq!(read_labels(&labels)?, [0, 0, 1, 1]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -97,12 +98,15 @@
 //! # Labels
 //!
 //! A clustering file holds one label per line, the cluster of each point in order,
-//! counted from zero.
+//! counted from zero. `formats/labels.iris` in the crate is the reader spec for its
+//! layout. Blank lines may appear anywhere and are skipped, and a file without labels
+//! reads as none.
 //!
 //! # Errors
 //!
-//! A [`ReadError`] of a points file, and a [`PmedError::Layout`] of a p-median file,
-//! has the line at fault, counted from one in the file, blank lines included.
+//! A [`ReadError`] of a points or clustering file, and a [`PmedError::Layout`] of a
+//! p-median file, has the line at fault, counted from one in the file, blank lines
+//! included.
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -118,8 +122,11 @@ mod vectors;
 pub use pmed::{Pmed, PmedError, read_pmed, write_pmed};
 pub use vectors::{VectorsError, VectorsErrorKind, read_bvecs, read_fbin, read_fvecs, write_fvecs};
 
-/// The name Iris gives the input in its messages.
-const ORIGIN: &str = "campion-points";
+/// The name Iris gives a points file in its messages.
+const POINTS_ORIGIN: &str = "campion-points";
+
+/// The name Iris gives a clustering file in its messages.
+const LABELS_ORIGIN: &str = "campion-labels";
 
 /// The bytes that separate tokens in Iris.
 const SEPARATORS: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
@@ -129,7 +136,7 @@ const SEPARATORS: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
 /// `input` holds the file's bytes, already decompressed.
 pub fn read_points(input: &[u8]) -> Result<Points<f64>, ReadError> {
     let spec = iris!(file = "formats/points.iris");
-    let data = spec.read(input, ORIGIN, &Params::new()).map_err(layout_error)?;
+    let data = spec.read(input, POINTS_ORIGIN, &Params::new()).map_err(layout_error)?;
     let rows = data
         .value("coordinates", &[])
         .expect("the spec defines a row of coordinates per point");
@@ -182,7 +189,18 @@ pub fn write_labels(labels: &[usize], out: &mut impl io::Write) -> io::Result<()
     Ok(())
 }
 
-/// The reason a points file could not be read.
+/// Reads a clustering file, as the [module documentation](self#labels) describes.
+///
+/// `input` holds the file's bytes, already decompressed.
+pub fn read_labels(input: &[u8]) -> Result<Vec<usize>, ReadError> {
+    let spec = iris!(file = "formats/labels.iris");
+    let data = spec.read(input, LABELS_ORIGIN, &Params::new()).map_err(layout_error)?;
+    // A file without labels may leave the spec's array undefined.
+    let labels = data.ints("label", &[]).unwrap_or_default();
+    Ok(labels.iter().map(|&label| label as usize).collect())
+}
+
+/// The reason a points or clustering file could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadError {
     /// The line of the file, counted from one. It is `None` for a problem with the file
@@ -192,7 +210,7 @@ pub struct ReadError {
     pub kind: ReadErrorKind,
 }
 
-/// What went wrong while reading a points file.
+/// What went wrong while reading a points or clustering file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadErrorKind {
     /// The file does not have the layout of the format, for example because a field is

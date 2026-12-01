@@ -1,11 +1,16 @@
-//! The generator sources of the clustering family and the tests of its manifests.
+//! The generator sources of the clustering family, the ground truth that its k-means runs
+//! are compared with, and the tests of its manifests.
 
-use campion_clustering::Points;
-use campion_clustering::formats::{Pmed, write_pmed, write_points};
+use campion_clustering::agreement::{adjusted_rand_index, normalised_mutual_information};
+use campion_clustering::formats::{Pmed, read_labels, read_points, write_pmed, write_points};
 use campion_clustering::generators::{
     GaussianMixture, LineClusters, line_clusters, noisy_gaussian_mixture, random_dissimilarity,
 };
-use serde::Deserialize;
+#[cfg(feature = "clustering-experimental")]
+use campion_clustering::runner::EMeansCertificate;
+use campion_clustering::runner::{KMeansCertificate, MiniBatchCertificate, PointSet};
+use campion_clustering::{Coordinate, Points, PointsView};
+use serde::{Deserialize, Serialize};
 
 /// The seed and parameters of a
 /// [`gaussian_mixture`](campion_clustering::generators::gaussian_mixture) point set, optionally followed by
@@ -105,6 +110,141 @@ impl GeneratedRandomDissimilarity {
         let mut file = Vec::new();
         write_pmed(&pmed, &mut file).expect("a vector cannot fail");
         Ok(file)
+    }
+}
+
+/// The ground truth of an entry's points, with which `campion-bench` compares the labels of
+/// each k-means run, in an entry's optional `ground_truth` table:
+///
+/// ```toml
+/// ground_truth = { centroids = { url = "https://cs.uef.fi/sipu/datasets/unbalance-gt.txt", sha256 = "..." } }
+/// ```
+///
+/// The file is fetched into the cache and checked against its `sha256`, as an instance
+/// file is, and it is never committed.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroundTruth {
+    /// A clustering file, one label per line counted from zero, with a label for each
+    /// point that the run reads.
+    Labels(TruthFile),
+    /// A points file of the true centroids, in the points' dimension. Each point's true
+    /// cluster is that of its nearest centroid by Euclidean distance, the first on a tie,
+    /// as Fränti's sets give their ground truth.
+    Centroids(TruthFile),
+}
+
+impl GroundTruth {
+    /// Returns where the ground truth's file comes from.
+    pub fn file(&self) -> &TruthFile {
+        match self {
+            Self::Labels(file) | Self::Centroids(file) => file,
+        }
+    }
+
+    /// Returns the true cluster of each of `points`, from the bytes of the ground
+    /// truth's file, or why the file does not fit the points.
+    pub fn labels(&self, points: &PointSet, file: &[u8]) -> Result<Vec<usize>, String> {
+        let point_count = match points {
+            PointSet::F64(points) => points.view().point_count(),
+            PointSet::F32(points) => points.view().point_count(),
+        };
+        match self {
+            Self::Labels(_) => {
+                let labels = read_labels(file).map_err(|error| format!("its labels file, {error}"))?;
+                if labels.len() != point_count {
+                    return Err(format!("it has {} labels for {point_count} points", labels.len()));
+                }
+                Ok(labels)
+            }
+            Self::Centroids(_) => {
+                let centroids = read_points(file).map_err(|error| format!("its centroids file, {error}"))?;
+                match points {
+                    PointSet::F64(points) => nearest_centroids(points.view(), &centroids),
+                    PointSet::F32(points) => nearest_centroids(points.view(), &centroids),
+                }
+            }
+        }
+    }
+}
+
+/// A ground-truth file that `curl` fetches, and its checksum.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TruthFile {
+    /// A URL of the file.
+    pub url: String,
+    /// The lower-case hex SHA-256 of the file as fetched.
+    pub sha256: String,
+}
+
+/// Returns the index of the centroid nearest each point, the first on a tie, or why the
+/// centroids do not fit the points.
+fn nearest_centroids<T: Coordinate>(points: PointsView<'_, T>, centroids: &Points<f64>) -> Result<Vec<usize>, String> {
+    let centroids = centroids.view();
+    if centroids.dimension() != points.dimension() {
+        return Err(format!(
+            "its centroids have {} coordinates, but the points have {}",
+            centroids.dimension(),
+            points.dimension()
+        ));
+    }
+    let squared_distance = |point: &[T], centroid: &[f64]| -> f64 {
+        let differences = point.iter().zip(centroid).map(|(&x, &centre)| x.to_f64() - centre);
+        differences.map(|difference| difference * difference).sum()
+    };
+    let nearest = |point: &[T]| {
+        (0..centroids.point_count())
+            .map(|index| (index, squared_distance(point, centroids.point(index))))
+            .min_by(|(_, first), (_, second)| first.total_cmp(second))
+            .map(|(index, _)| index)
+            .expect("a points file holds at least one centroid")
+    };
+    Ok((0..points.point_count())
+        .map(|index| nearest(points.point(index)))
+        .collect())
+}
+
+/// A k-means certificate, whose labels a run compares with ground truth.
+pub trait Labelled {
+    /// Returns the cluster of each point.
+    fn labels(&self) -> &[usize];
+}
+
+impl Labelled for KMeansCertificate {
+    fn labels(&self) -> &[usize] {
+        &self.labels
+    }
+}
+
+impl Labelled for MiniBatchCertificate {
+    fn labels(&self) -> &[usize] {
+        &self.clustering.labels
+    }
+}
+
+#[cfg(feature = "clustering-experimental")]
+impl Labelled for EMeansCertificate {
+    fn labels(&self) -> &[usize] {
+        &self.clustering.labels
+    }
+}
+
+/// How a run's labels agree with the ground truth, as its bench record holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Agreement {
+    /// The adjusted Rand index, from its exact value.
+    pub ari: f64,
+    /// The normalised mutual information.
+    pub nmi: f64,
+}
+
+impl Agreement {
+    /// Compares the labels a run `found` with the `truth`, which label the same points.
+    pub fn between(truth: &[usize], found: &[usize]) -> Result<Self, String> {
+        let ari = adjusted_rand_index(truth, found).map_err(|error| error.to_string())?;
+        let nmi = normalised_mutual_information(truth, found).map_err(|error| error.to_string())?;
+        Ok(Self { ari: ari.to_f64(), nmi })
     }
 }
 

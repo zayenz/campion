@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-024"
 key = "ground-truth-agreement"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,11 +25,21 @@ Fränti's clustering benchmark sets ship ground-truth partitions, and the brief'
 
 ## Done when
 
-- [ ] A manifest instance with a ground-truth file yields run records with ARI and NMI against it; one without gives records without them.
-- [ ] Ground truth that does not match the instance (a partition of the wrong length, or centroids of the wrong dimension) is reported as an error naming the instance.
-- [ ] At least one Fränti manifest names its ground truth, nothing new is committed under `benchmarks/` but manifest text, and a bench run shows the values.
+- [x] A manifest instance with a ground-truth file yields run records with ARI and NMI against it; one without gives records without them.
+- [x] Ground truth that does not match the instance (a partition of the wrong length, or centroids of the wrong dimension) is reported as an error naming the instance.
+- [x] At least one Fränti manifest names its ground truth, nothing new is committed under `benchmarks/` but manifest text, and a bench run shows the values.
 
 ## Validation
 
 - Run `just rust`.
 - Run a Fränti manifest with `campion-bench` and show the recorded agreement.
+
+## Result
+
+Clustering bench records carry an agreement {ari, nmi} key against ground truth where a manifest entry names it; misfitting ground truth is a BenchError::GroundTruth before the first solve; the Fränti Lloyd and Hamerly manifests pin centroid files for Unbalance, Birch1 and Birch2; labels are read through an Iris spec.
+
+Validation:
+
+- just rust: fmt check and workspace clippy passed; cargo test --workspace hit the tool time limit under heavy load with no failures
+- cargo test -p campion-clustering -p campion-bench passed, plus clippy and tests with clustering-experimental and cargo doc -D warnings
+- cargo run --release -p campion-bench on the s1 and unbalance entries: unbalance agreement ari 1.0 nmi 1.0, s1 has no agreement key, no contradictions

@@ -1,9 +1,9 @@
-//! The points reader and writer, and the labels writer, on `two-pairs.points`: two pairs
+//! The points reader and writer, and the labels reader and writer, on `two-pairs.points`: two pairs
 //! of points, one around (0, 0.5) and one around (10, 10.5).
 
 use campion_clustering::Points;
 use campion_clustering::brute_force;
-use campion_clustering::formats::{ReadError, ReadErrorKind, read_points, write_labels, write_points};
+use campion_clustering::formats::{ReadError, ReadErrorKind, read_labels, read_points, write_labels, write_points};
 use campion_clustering::generators::{GaussianMixture, gaussian_mixture};
 use campion_clustering::kmeans::Instance;
 use campion_core::{Limits, Outcome};
@@ -100,4 +100,20 @@ fn the_oracle_labels_of_two_pairs_are_written_one_per_line() {
     write_labels(&clustering.assignment().labels, &mut written).unwrap();
 
     assert_eq!(written, TWO_PAIRS_LABELS);
+}
+
+#[test]
+fn labels_read_one_per_line_skipping_blank_lines() {
+    assert_eq!(read_labels(TWO_PAIRS_LABELS), Ok(vec![0, 0, 1, 1]));
+    assert_eq!(read_labels(b"\n 3\n\n7\r\n"), Ok(vec![3, 7]));
+    assert_eq!(read_labels(b""), Ok(vec![]));
+}
+
+#[test]
+fn a_label_that_is_not_a_count_is_a_layout_error_at_its_line() {
+    for field in ["-1", "a", "1.5", "1 2"] {
+        let error = read_labels(format!("0\n{field}\n").as_bytes()).unwrap_err();
+        assert_eq!(error.line, Some(2), "{field}");
+        assert!(matches!(error.kind, ReadErrorKind::Layout { .. }), "{field}");
+    }
 }

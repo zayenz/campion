@@ -447,6 +447,16 @@ One changelog has a section per family.
   the run before any instance is fetched or solved. A result line stores the
   table as written, so the run can be repeated, and the run record's solver
   fields show the settings the adapter used.
+- **Ground truth** is an entry's optional `ground_truth`, a file of the
+  instance's true clusters with its URL and `sha256`: a clustering file of
+  labels, or a points file of centroids, each point then belonging to its
+  nearest, as Fränti's sets give theirs. It is fetched and checked like an
+  instance file and never committed. Only the k-means solvers take it, and the
+  bench record of each of their runs then holds an `agreement` key with the
+  ARI and NMI of the run's labels against it. The key belongs to the
+  clustering family: other records leave it out, so their schema is
+  unchanged. Ground truth that does not fit the instance stops the run before
+  the first solve.
 - **Instances** are fetched or materialised into a local cache,
   `target/bench-cache` by default, and never committed, apart from tiny test
   instances. A file reaches the cache only after its checksum passes.
