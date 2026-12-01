@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
+use std::ops::{Add, Sub};
 
 use crate::float::{self, SquaredF64};
 use crate::point::{Orientation, Point};
@@ -37,10 +38,19 @@ pub const MIN_F64_MAGNITUDE: f64 = f64::from_bits((1023 - 480) << 52);
 /// Its methods are the exact arithmetic behind the predicates of
 /// [`Point`](crate::Point), [`BoundingBox`](crate::BoundingBox) and
 /// [`LineSegment`](crate::LineSegment), which callers normally use instead.
-pub trait Coordinate: sealed::Sealed + Copy + PartialOrd + Debug + Send + Sync {
+///
+/// Sums and differences of two accepted coordinates are exact for `i64` and
+/// rounded for `f64`; the predicates never rely on them, and the
+/// [`RTree`](crate::RTree) uses them only to order its items.
+pub trait Coordinate:
+    sealed::Sealed + Copy + PartialOrd + Add<Output = Self> + Sub<Output = Self> + Debug + Send + Sync
+{
     /// An exact squared distance between two points of this type, which is
     /// `u128` for `i64` and [`SquaredF64`] for `f64`.
     type Squared: Copy + Ord + Debug;
+
+    /// The coordinate zero.
+    const ZERO: Self;
 
     /// Returns this coordinate if the predicates answer it exactly: see
     /// [`MAX_I64_COORDINATE`], [`MIN_F64_MAGNITUDE`] and [`MAX_F64_MAGNITUDE`].
@@ -51,10 +61,15 @@ pub trait Coordinate: sealed::Sealed + Copy + PartialOrd + Debug + Send + Sync {
 
     /// Returns the squared Euclidean distance between `a` and `b`.
     fn squared_distance(a: Point<Self>, b: Point<Self>) -> Self::Squared;
+
+    /// Returns the square of this accepted coordinate.
+    fn square(self) -> Self::Squared;
 }
 
 impl Coordinate for i64 {
     type Squared = u128;
+
+    const ZERO: Self = 0;
 
     fn validate(self) -> Result<Self, CoordinateError> {
         if (-MAX_I64_COORDINATE..=MAX_I64_COORDINATE).contains(&self) {
@@ -75,10 +90,16 @@ impl Coordinate for i64 {
         let squared_gap = |to: i64, from: i64| (i128::from(to) - i128::from(from)).unsigned_abs().pow(2);
         squared_gap(b.x(), a.x()) + squared_gap(b.y(), a.y())
     }
+
+    fn square(self) -> u128 {
+        u128::from(self.unsigned_abs()).pow(2)
+    }
 }
 
 impl Coordinate for f64 {
     type Squared = SquaredF64;
+
+    const ZERO: Self = 0.0;
 
     fn validate(self) -> Result<Self, CoordinateError> {
         if !self.is_finite() {
@@ -98,6 +119,10 @@ impl Coordinate for f64 {
 
     fn squared_distance(a: Point<Self>, b: Point<Self>) -> SquaredF64 {
         float::squared_distance(a, b)
+    }
+
+    fn square(self) -> SquaredF64 {
+        float::square(self)
     }
 }
 

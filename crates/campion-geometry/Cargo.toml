@@ -5,14 +5,21 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "2-D points, boxes and segments with exact predicates for Campion"
+description = "2-D points, boxes and segments with exact predicates, and an R-tree, for Campion"
 readme = "../../README.md"
 
 [dev-dependencies]
+campion-random = { path = "../campion-random" }
+campion-testkit = { path = "../campion-testkit" }
+divan = "0.1.21"
 num-bigint = "0.4"
 num-rational = "0.4"
 num-traits = "0.2"
 proptest = "1"
+
+[[bench]]
+name = "rtree"
+harness = false
 
 [lints]
 workspace = true

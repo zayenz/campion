@@ -54,6 +54,13 @@ pub(crate) fn squared_distance(a: Point<f64>, b: Point<f64>) -> SquaredF64 {
     SquaredF64 { sum }
 }
 
+/// Returns the exact square of `value`.
+pub(crate) fn square(value: f64) -> SquaredF64 {
+    let mut sum = Expansion::new();
+    sum.add_product(value, value);
+    SquaredF64 { sum }
+}
+
 /// An exact squared distance between two `f64` points, which compares exactly.
 #[derive(Debug, Clone, Copy)]
 pub struct SquaredF64 {

@@ -32,6 +32,19 @@ impl<T: Coordinate> BoundingBox<T> {
         self.max
     }
 
+    /// Returns the smallest box that holds both this box and `other`.
+    pub fn union(&self, other: &Self) -> Self {
+        let lesser = |a: T, b: T| ordered(a, b).0;
+        let greater = |a: T, b: T| ordered(a, b).1;
+        Self {
+            min: Point::from_validated(lesser(self.min.x(), other.min.x()), lesser(self.min.y(), other.min.y())),
+            max: Point::from_validated(
+                greater(self.max.x(), other.max.x()),
+                greater(self.max.y(), other.max.y()),
+            ),
+        }
+    }
+
     /// Returns whether this box and `other` share a point, including a point
     /// on their boundaries.
     pub fn intersects(&self, other: &Self) -> bool {

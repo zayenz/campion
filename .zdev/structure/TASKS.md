@@ -3,9 +3,9 @@
 # Tasks: structure
 
 - Total: 25
-- Ready: 1
+- Ready: 0
 - Blocked: 0
-- Done: 24
+- Done: 25
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -33,4 +33,4 @@
 | [structure-022](tasks/022-decide-the-scope-of-a-first-release.md) | Decide the scope of a first release | done | — |
 | [structure-023](tasks/023-carry-objective-direction-a-direction-neutral-bound-and-a-du.md) | Carry objective direction, a direction-neutral bound and a dual witness in core's outcome | done | — |
 | [structure-024](tasks/024-add-campion-geometry-with-exact-2-d-predicates.md) | Add campion-geometry with exact 2-D predicates | done | — |
-| [structure-025](tasks/025-add-the-simplified-str-r-tree.md) | Add the simplified STR R-tree | ready | structure-024 |
+| [structure-025](tasks/025-add-the-simplified-str-r-tree.md) | Add the simplified STR R-tree | done | structure-024 |

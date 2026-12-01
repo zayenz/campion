@@ -263,6 +263,9 @@ dependencies = [
 name = "campion-geometry"
 version = "0.0.0"
 dependencies = [
+ "campion-random",
+ "campion-testkit",
+ "divan",
  "num-bigint",
  "num-rational",
  "num-traits",

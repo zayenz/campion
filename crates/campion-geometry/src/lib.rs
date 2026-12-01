@@ -1,5 +1,5 @@
 //! 2-D points, axis-aligned boxes and line segments over `i64` or `f64`
-//! coordinates, with exact predicates.
+//! coordinates, with exact predicates, and an R-tree over boxes.
 //!
 //! Every predicate gives the answer exact arithmetic would give, for both
 //! coordinate types: orientation, segment intersection, box intersection and
@@ -12,6 +12,10 @@
 //! - `f64` coordinates are finite and either zero or of a magnitude between
 //!   [`MIN_F64_MAGNITUDE`] and [`MAX_F64_MAGNITUDE`], 2^−480 and 2^480, so
 //!   that the exact arithmetic of the predicates never overflows or underflows.
+//!
+//! [`RTree`] is an immutable packed R-tree over items with bounding boxes,
+//! which finds the items whose boxes intersect a query box or lie within a
+//! [`Radius`] of a point, exactly and without allocating.
 //!
 //! `docs/geometry.md` explains how each guarantee is met.
 //!
@@ -36,10 +40,12 @@ mod bounding_box;
 mod coordinate;
 mod float;
 mod point;
+mod rtree;
 mod segment;
 
 pub use bounding_box::BoundingBox;
 pub use coordinate::{Coordinate, CoordinateError, MAX_F64_MAGNITUDE, MAX_I64_COORDINATE, MIN_F64_MAGNITUDE};
 pub use float::SquaredF64;
 pub use point::{Orientation, Point, orientation};
+pub use rtree::{Order, RTree, Radius};
 pub use segment::LineSegment;
