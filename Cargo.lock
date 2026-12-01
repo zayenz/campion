@@ -301,10 +301,12 @@ dependencies = [
 name = "campion-network"
 version = "0.0.0"
 dependencies = [
+ "campion-clustering",
  "campion-core",
  "campion-graph",
  "campion-network",
  "campion-path-search",
+ "campion-random",
  "campion-runner",
  "campion-testkit",
  "proptest",

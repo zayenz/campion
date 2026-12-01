@@ -56,7 +56,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
 | `campion-flow` | family | Minimum-cost flow, transportation and b-matching | yes |
-| `campion-network` | family | Network analysis: the diameter; other distances, centrality and communities (planned) | yes |
+| `campion-network` | family | Network analysis: distances, centralities and modularity; communities (planned) | yes |
 | `campion-project-scheduling` | family | CPM, temporal networks and RCPSP | yes |
 | `campion-machine-scheduling` | family | Single-machine, parallel-machine and fixed-interval scheduling | yes |
 | `campion-shop-scheduling` | family | Flow, job and open shops (planned) | yes |

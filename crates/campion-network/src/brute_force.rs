@@ -139,8 +139,36 @@
 //! Both build A from [`Links::arcs`], counting links as [`hits`](crate::hits#the-measure)
 //! does. [`hits`] calls two eigenvalues equal within 1e-9 times the largest, as the solve
 //! does, and takes O(n³) time per sweep and O(n²) space.
+//!
+//! [`modularity`] and [`cpm`] score a partition in exact rationals, from the definitions
+//! as sums over pairs of nodes rather than over blocks:
+//!
+//! ```
+//! use campion_graph::{Graph, Ratio};
+//! use campion_network::brute_force;
+//! use campion_network::modularity::DEFAULT_RESOLUTION;
+//!
+//! // A path 0-1-2 with weights 1 and 3, cut between 0 and 1: W = 4, d = (1, 7), so
+//! // Q = 3/4 − (1 + 49)/64.
+//! let graph = Graph::from_edges(3, &[0, 1], &[1, 2])?;
+//! let weights = [1, 3];
+//! let partition = [0, 1, 1];
+//! let modularity = brute_force::modularity(&graph, Some(&weights), &partition, DEFAULT_RESOLUTION);
+//! assert_eq!(modularity, Ratio::new(-1, 32).unwrap());
+//! let cpm = brute_force::cpm(&graph, Some(&weights), &partition, DEFAULT_RESOLUTION);
+//! assert_eq!(cpm, Ratio::from_integer(2));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Both build the dense adjacency matrix A from the input's edges, counting them as
+//! [`modularity`](crate::modularity#multigraphs) does: without weights each pair of
+//! distinct adjacent nodes once and no self-loop, and with weights every edge by its
+//! weight, a self-loop of weight w as 2w on the diagonal. Then
+//! Q = Σᵢⱼ (Aᵢⱼ/2W − γkᵢkⱼ/4W²) and CPM = Σᵢ<ⱼ (Aᵢⱼ − γ) + Σᵢ Aᵢᵢ/2 over the pairs in one
+//! block, with Q = 0 when W = 0. They take O(n²) time and space, and panic if a sum
+//! overflows `i128`.
 
-use campion_graph::{NodeId, Ratio, components};
+use campion_graph::{Graph, NodeId, Ratio, components};
 
 use crate::diameter::DiameterError;
 use crate::distance::Instance;
@@ -764,4 +792,72 @@ fn solve_linear(system: &mut [Vec<f64>]) -> Vec<f64> {
         solution[row] = (system[row][size] - known) / system[row][row];
     }
     solution
+}
+
+/// Returns the modularity of `partition` at `resolution` from the definition, with
+/// `weights` indexed by edge or each distinct adjacency of weight 1 without them.
+pub fn modularity(graph: &Graph, weights: Option<&[i64]>, partition: &[usize], resolution: Ratio) -> Ratio {
+    let adjacency = adjacency_matrix(graph, weights);
+    let degrees: Vec<i128> = adjacency.iter().map(|row| row.iter().sum()).collect();
+    let doubled_weight: i128 = degrees.iter().sum();
+    let mut modularity = Ratio::from_integer(0);
+    if doubled_weight == 0 {
+        return modularity;
+    }
+    let (p, q) = (resolution.numerator(), resolution.denominator());
+    for (first, row) in adjacency.iter().enumerate() {
+        for (second, &entry) in row.iter().enumerate() {
+            if partition[first] != partition[second] {
+                continue;
+            }
+            let observed = Ratio::new(entry, doubled_weight).expect("W is positive");
+            let expected = Ratio::new(
+                -p * degrees[first] * degrees[second],
+                q * doubled_weight * doubled_weight,
+            );
+            let term = sum(observed, expected.expect("W is positive")).expect("a small graph's sum fits");
+            modularity = sum(modularity, term).expect("a small graph's sum fits");
+        }
+    }
+    modularity
+}
+
+/// Returns the CPM quality of `partition` at `resolution` from the definition, with
+/// `weights` indexed by edge or each distinct adjacency of weight 1 without them.
+pub fn cpm(graph: &Graph, weights: Option<&[i64]>, partition: &[usize], resolution: Ratio) -> Ratio {
+    let adjacency = adjacency_matrix(graph, weights);
+    let penalty = Ratio::new(-resolution.numerator(), resolution.denominator()).expect("a denominator is positive");
+    let mut quality = Ratio::from_integer(0);
+    for (first, row) in adjacency.iter().enumerate() {
+        quality = sum(quality, Ratio::new(row[first], 2).unwrap()).expect("a small graph's sum fits");
+        for (second, &entry) in row.iter().enumerate().skip(first + 1) {
+            if partition[first] == partition[second] {
+                let term = sum(Ratio::from_integer(entry), penalty).expect("a small graph's sum fits");
+                quality = sum(quality, term).expect("a small graph's sum fits");
+            }
+        }
+    }
+    quality
+}
+
+/// Returns the symmetric adjacency matrix of `graph` that the quality oracles score.
+fn adjacency_matrix(graph: &Graph, weights: Option<&[i64]>) -> Vec<Vec<i128>> {
+    let nodes = graph.node_count() as usize;
+    let mut adjacency = vec![vec![0; nodes]; nodes];
+    for (position, &[first, second]) in graph.edges().iter().enumerate() {
+        let (first, second) = (first.index(), second.index());
+        match weights {
+            None if first != second => {
+                adjacency[first][second] = 1;
+                adjacency[second][first] = 1;
+            }
+            None => {}
+            Some(weights) => {
+                let weight = i128::from(weights[position]);
+                adjacency[first][second] += weight;
+                adjacency[second][first] += weight;
+            }
+        }
+    }
+    adjacency
 }

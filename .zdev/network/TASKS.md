@@ -4,8 +4,8 @@
 
 - Total: 25
 - Ready: 1
-- Blocked: 5
-- Done: 19
+- Blocked: 4
+- Done: 20
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -17,8 +17,8 @@
 | [network-006](tasks/006-add-eccentricities-radius-centre-and-periphery.md) | Add eccentricities, radius, centre and periphery | done | network-005, network-022 |
 | [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | done | network-005, network-022 |
 | [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | done | network-005, network-022 |
-| [network-009](tasks/009-evaluate-modularity-and-compare-partitions.md) | Evaluate modularity and compare partitions | ready | network-005, clustering-023 (clustering: done) |
-| [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | blocked | network-009 |
+| [network-009](tasks/009-evaluate-modularity-and-compare-partitions.md) | Evaluate modularity and compare partitions | done | network-005, clustering-023 (clustering: done) |
+| [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | ready | network-009 |
 | [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | blocked | network-010 |
 | [network-012](tasks/012-add-pagerank-and-personalised-pagerank.md) | Add PageRank and personalised PageRank | done | network-005 |
 | [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | done | network-012 |
