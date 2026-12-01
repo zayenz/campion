@@ -509,7 +509,8 @@ impl Certificate for kcenter::Clustering {
 pub(crate) struct DbscanArgs {
     /// An OR-Library p-median file with the extension `.pmed`, whose p is ignored, or a
     /// points or vector file, whose dissimilarities are the Euclidean distances between
-    /// the points
+    /// the points. Points in two dimensions find their neighbours with an R-tree rather
+    /// than a matrix, with the same labels
     instance: PathBuf,
 
     /// The radius of a neighbourhood: objects at most this dissimilarity apart are

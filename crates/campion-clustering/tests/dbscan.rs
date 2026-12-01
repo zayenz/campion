@@ -1,10 +1,13 @@
 //! DBSCAN and its checker: constructed instances whose labels follow from the
 //! definitions, each violation the checker reports, and generated Gaussian mixtures with
-//! uniform noise and random matrices, whose labellings the checker accepts.
+//! uniform noise and random matrices, whose labellings the checker accepts. The
+//! point-based path over 2-D points gives the labels of the matrix path.
 
-use campion_clustering::dbscan::{self, Clustering, Instance, InstanceError, Violation};
-use campion_clustering::generators::{GaussianMixture, noisy_gaussian_mixture, random_dissimilarity};
-use campion_clustering::{Dissimilarity, Distance};
+use campion_clustering::dbscan::{
+    self, Clustering, Instance, InstanceError, PlaneInstance, PlaneInstanceError, Violation,
+};
+use campion_clustering::generators::{GaussianMixture, noisy_gaussian_mixture, random_dissimilarity, uniform_points};
+use campion_clustering::{Coordinate, Dissimilarity, Distance, Points, PointsView};
 use campion_core::{CheckError, Cost, Outcome, Solution, SolutionChecker};
 use campion_testkit::{property_config, shuffled};
 use proptest::prelude::*;
@@ -191,6 +194,114 @@ fn dbscan_finds_the_clusters_and_noise_of_gaussian_mixtures() {
         assert!(labels[..300].iter().filter(|label| label.is_none()).count() < 15);
         assert!(labels[300..].iter().filter(|label| label.is_none()).count() > 15);
     }
+}
+
+/// Returns the labels of the point-based and the matrix-based DBSCAN of `points`, with
+/// `eps` the radius of both, after confirming that each checker accepts its result.
+fn plane_and_matrix_labels<T: Coordinate>(
+    points: PointsView<'_, T>,
+    eps: f64,
+    min_points: usize,
+) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
+    let plane = PlaneInstance::new(points, eps, min_points).unwrap();
+    let report = dbscan::solve_plane(&plane);
+    let solution = report.outcome.solution().unwrap();
+    assert_eq!(plane.check(solution), Ok(()));
+    let matrix = Dissimilarity::from_points(points, Distance::Euclidean).unwrap();
+    let matrix_labels = labels(&Instance::new(&matrix, eps, min_points).unwrap());
+    (solution.assignment().labels.clone(), matrix_labels)
+}
+
+#[test]
+fn the_plane_path_labels_gaussian_mixtures_as_the_matrix_does() {
+    for seed in 0..3 {
+        let mixture = GaussianMixture {
+            points: 400,
+            dimension: 2,
+            clusters: 4,
+            centre_range: 50.0,
+            deviation: 3.0,
+            seed,
+        };
+        let wide = noisy_gaussian_mixture::<f64>(&mixture, 80).unwrap();
+        let narrow = noisy_gaussian_mixture::<f32>(&mixture, 80).unwrap();
+        for (eps, min_points) in [(0.5, 2), (1.5, 4), (3.0, 5), (6.0, 12)] {
+            let (plane, matrix) = plane_and_matrix_labels(wide.view(), eps, min_points);
+            assert_eq!(plane, matrix, "f64, seed {seed}, eps {eps}, min_points {min_points}");
+            let (plane, matrix) = plane_and_matrix_labels(narrow.view(), eps, min_points);
+            assert_eq!(plane, matrix, "f32, seed {seed}, eps {eps}, min_points {min_points}");
+        }
+    }
+}
+
+/// On a grid of step 0.1, many pairs lie at distances such as 0.1, 0.3 or 0.5 whose
+/// `f64` value rounds either side of the same `eps`, so the point-based test must round
+/// exactly as the matrix does to agree with it.
+#[test]
+fn the_plane_path_agrees_with_the_matrix_at_rounded_distances() {
+    let side = 12;
+    let coordinates: Vec<f64> = (0..side * side)
+        .flat_map(|cell| [f64::from(cell % side) * 0.1, f64::from(cell / side) * 0.1])
+        .collect();
+    let grid = Points::new(coordinates, (side * side) as usize, 2).unwrap();
+    for eps in [0.1, 0.2, 0.3, 0.5, 0.1_f64.hypot(0.2), 0.3_f64.hypot(0.4)] {
+        for eps in [eps.next_down(), eps, eps.next_up()] {
+            for min_points in [3, 5, 9] {
+                let (plane, matrix) = plane_and_matrix_labels(grid.view(), eps, min_points);
+                assert_eq!(plane, matrix, "eps {eps}, min_points {min_points}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_plane_path_labels_uniform_points_as_the_matrix_does() {
+    let points = uniform_points::<f64>(500, 2, -1e6..1e6, 11).unwrap();
+    for (eps, min_points) in [(0.0, 1), (5e4, 3), (1e5, 6), (f64::INFINITY, 2)] {
+        let (plane, matrix) = plane_and_matrix_labels(points.view(), eps, min_points);
+        assert_eq!(plane, matrix, "eps {eps}, min_points {min_points}");
+    }
+}
+
+#[test]
+fn a_plane_instance_needs_planar_points_in_range_and_valid_parameters() {
+    let pair = Points::new(vec![0.0, 0.0, 1.0, 1.0], 2, 2).unwrap();
+    assert_eq!(
+        PlaneInstance::new(pair.view(), -1.0, 2).unwrap_err(),
+        PlaneInstanceError::Parameter(InstanceError::InvalidEps)
+    );
+    assert_eq!(
+        PlaneInstance::new(pair.view(), f64::NAN, 2).unwrap_err(),
+        PlaneInstanceError::Parameter(InstanceError::InvalidEps)
+    );
+    assert_eq!(
+        PlaneInstance::new(pair.view(), 1.0, 0).unwrap_err(),
+        PlaneInstanceError::Parameter(InstanceError::NoMinPoints)
+    );
+    let line = Points::new(vec![0.0, 1.0, 2.0], 3, 1).unwrap();
+    assert_eq!(
+        PlaneInstance::new(line.view(), 1.0, 2).unwrap_err(),
+        PlaneInstanceError::NotPlanar { dimension: 1 }
+    );
+    let tiny = Points::new(vec![0.0, 0.0, 1e-300, 0.0], 2, 2).unwrap();
+    assert_eq!(
+        PlaneInstance::new(tiny.view(), 1.0, 2).unwrap_err(),
+        PlaneInstanceError::CoordinateOutOfRange { point: 1 }
+    );
+}
+
+#[test]
+fn the_plane_checker_rejects_a_noise_point_near_a_core_point() {
+    // Three points within 1 of each other and one far away.
+    let points = Points::new(vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 5.0, 5.0], 4, 2).unwrap();
+    let instance = PlaneInstance::new(points.view(), 1.0, 2).unwrap();
+    let clustering = Clustering {
+        labels: vec![Some(0), Some(0), None, None],
+    };
+    assert_eq!(
+        instance.recompute_cost(&clustering),
+        Err(Violation::CoreNoise { object: 2 })
+    );
 }
 
 proptest! {

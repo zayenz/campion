@@ -3,7 +3,7 @@ schema_version = 1
 id = "clustering-022"
 key = "dbscan-geometry-index"
 area = "clustering"
-status = "open"
+status = "done"
 complexity = "standard"
 afk = true
 priority = "normal"
@@ -25,11 +25,20 @@ DBSCAN accepts 2-D points directly and finds neighbours through `campion-geometr
 
 ## Done when
 
-- [ ] On generated 2-D point sets, the point-based and matrix-based DBSCAN give identical labels for several ε and min_points values.
-- [ ] A 2-D set too large for an n×n matrix solves within its manifest's limits.
-- [ ] The documentation page covers the point-based path.
+- [x] On generated 2-D point sets, the point-based and matrix-based DBSCAN give identical labels for several ε and min_points values.
+- [x] A 2-D set too large for an n×n matrix solves within its manifest's limits.
+- [x] The documentation page covers the point-based path.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just crosscheck` if the manifest joins the cross-check.
+
+## Result
+
+DBSCAN takes 2-D points directly through a PlaneInstance that finds neighbours with campion-geometry's R-tree box query and decides each pair with the matrix path's squared-distance test, so both paths give identical labels. The runner and command line send 2-D point files to it, and a benchmark manifest holds 220,000- and 550,000-point sets too large for a matrix.
+
+Validation:
+
+- tests/dbscan.rs: plane and matrix labels agree on Gaussian mixtures in f64 and f32 for four eps/min_points pairs, on a grid with eps one ulp either side of the boundary, and with eps zero and infinite
+- cargo fmt --check, workspace clippy -D warnings, cargo test (campion-clustering, campion-bench, campion-cli), campion-clustering doc-tests, experimental-feature clippy and tests for campion-cli and campion-bench, workspace cargo doc -D warnings

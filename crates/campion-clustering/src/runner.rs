@@ -81,11 +81,12 @@
 //!
 //! # DBSCAN
 //!
-//! [`Dbscan`] runs [`dbscan::solve`], as `clustering.dbscan`, on an OR-Library p-median
-//! file with the extension `.pmed`, read as an `i64` matrix whose p it ignores, or on a
-//! points or vector file, read as the matrix of `f64` Euclidean distances between its
-//! points. On an `i64` matrix, `eps` counts as its floor, which keeps the same
-//! neighbours. The configuration holds `eps` and `min_points`. The certificate is the
+//! [`Dbscan`] runs DBSCAN, as `clustering.dbscan`, on an OR-Library p-median file with
+//! the extension `.pmed`, read as an `i64` matrix whose p it ignores, or on a points or
+//! vector file. It runs [`dbscan::solve_plane`] on points in two dimensions, finding
+//! neighbourhoods with an R-tree, and [`dbscan::solve`] on the matrix of `f64` Euclidean
+//! distances between points in any other dimension; both give the labels of the matrix.
+//! On an `i64` matrix, `eps` counts as its floor, which keeps the same neighbours. The configuration holds `eps` and `min_points`. The certificate is the
 //! [`dbscan::Clustering`]: each object's cluster, counted from zero, or `null` for noise.
 //! The cost is the number of noise objects, a summary of the result, which is optimal
 //! because the definitions fix it. DBSCAN ignores the limits. An `eps` that is NaN or
@@ -153,6 +154,23 @@ pub enum PointSet {
 }
 
 impl PointSet {
+    /// Returns the number of coordinates per point.
+    fn dimension(&self) -> usize {
+        match self {
+            Self::F64(points) => points.view().dimension(),
+            Self::F32(points) => points.view().dimension(),
+        }
+    }
+
+    /// Returns the matrix of `f64` `distance` between these points.
+    fn matrix(&self, distance: Distance) -> Result<Dissimilarity<f64>, FamilyError> {
+        let matrix = match self {
+            Self::F64(points) => Dissimilarity::from_points(points.view(), distance)?,
+            Self::F32(points) => Dissimilarity::from_points(points.view(), distance)?,
+        };
+        Ok(matrix)
+    }
+
     /// Runs `solver` on these points, whatever their coordinate type.
     fn solve_with<S: PointsSolver>(
         &self,
@@ -883,11 +901,7 @@ fn read_pmed_file(algorithm: &str, format: &str, bytes: &[u8]) -> Result<Pmed, F
 
 /// Reads a points or vector file as the matrix of `f64` `distance` between its points.
 fn read_point_matrix(format: &str, bytes: &[u8], distance: Distance) -> Result<Dissimilarity<f64>, FamilyError> {
-    let matrix = match read_point_set(format, bytes, None)? {
-        PointSet::F64(points) => Dissimilarity::from_points(points.view(), distance)?,
-        PointSet::F32(points) => Dissimilarity::from_points(points.view(), distance)?,
-    };
-    Ok(matrix)
+    read_point_set(format, bytes, None)?.matrix(distance)
 }
 
 /// Runs [`gonzalez::solve`] on an OR-Library p-median file, as the
@@ -994,7 +1008,7 @@ fn gonzalez_solver(clusters: Option<usize>, options: gonzalez::Options) -> Solve
     }
 }
 
-/// Runs [`dbscan::solve`] on a p-median, points or vector file, as the
+/// Runs DBSCAN on a p-median, points or vector file, as the
 /// [module documentation](self#dbscan) describes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Dbscan {
@@ -1004,17 +1018,20 @@ pub struct Dbscan {
     pub min_points: usize,
 }
 
-/// The matrix that [`Dbscan`] reads, with the cost type of its file's format.
+/// The objects that [`Dbscan`] reads, as its file's format and dimension give them.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ObjectMatrix {
+pub enum DbscanObjects {
     /// The shortest distances of a p-median file.
     Integer(Dissimilarity<i64>),
-    /// The Euclidean distances between the points of a points or vector file.
+    /// The Euclidean distances between the points, in other than two dimensions, of a
+    /// points or vector file.
     Real(Dissimilarity<f64>),
+    /// The points, in two dimensions, of a points or vector file.
+    Plane(PointSet),
 }
 
 impl Adapter for Dbscan {
-    type Instance = ObjectMatrix;
+    type Instance = DbscanObjects;
     type Cost = i64;
     type Assignment = dbscan::Clustering;
     type Witness = ();
@@ -1034,24 +1051,24 @@ impl Adapter for Dbscan {
         }
     }
 
-    fn read(&self, format: &str, bytes: &[u8]) -> Result<ObjectMatrix, FamilyError> {
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<DbscanObjects, FamilyError> {
         if format == "pmed" {
-            return Ok(ObjectMatrix::Integer(formats::read_pmed(bytes)?.dissimilarity));
+            return Ok(DbscanObjects::Integer(formats::read_pmed(bytes)?.dissimilarity));
         }
-        Ok(ObjectMatrix::Real(read_point_matrix(
-            format,
-            bytes,
-            Distance::Euclidean,
-        )?))
+        let points = read_point_set(format, bytes, None)?;
+        if points.dimension() == 2 {
+            return Ok(DbscanObjects::Plane(points));
+        }
+        Ok(DbscanObjects::Real(points.matrix(Distance::Euclidean)?))
     }
 
-    fn digits(&self, _matrix: &ObjectMatrix) -> u32 {
+    fn digits(&self, _objects: &DbscanObjects) -> u32 {
         0
     }
 
-    fn solve(&self, matrix: &ObjectMatrix, _limits: Limits) -> Result<Report<i64, dbscan::Clustering>, FamilyError> {
-        let report = match matrix {
-            ObjectMatrix::Integer(matrix) => {
+    fn solve(&self, objects: &DbscanObjects, _limits: Limits) -> Result<Report<i64, dbscan::Clustering>, FamilyError> {
+        let report = match objects {
+            DbscanObjects::Integer(matrix) => {
                 if self.eps.is_nan() {
                     return Err(dbscan::InstanceError::InvalidEps.into());
                 }
@@ -1061,7 +1078,13 @@ impl Adapter for Dbscan {
                 let eps = self.eps.floor() as i64;
                 dbscan::solve(&dbscan::Instance::new(matrix, eps, self.min_points)?)
             }
-            ObjectMatrix::Real(matrix) => dbscan::solve(&dbscan::Instance::new(matrix, self.eps, self.min_points)?),
+            DbscanObjects::Real(matrix) => dbscan::solve(&dbscan::Instance::new(matrix, self.eps, self.min_points)?),
+            DbscanObjects::Plane(PointSet::F64(points)) => {
+                dbscan::solve_plane(&dbscan::PlaneInstance::new(points.view(), self.eps, self.min_points)?)
+            }
+            DbscanObjects::Plane(PointSet::F32(points)) => {
+                dbscan::solve_plane(&dbscan::PlaneInstance::new(points.view(), self.eps, self.min_points)?)
+            }
         };
         Ok(report)
     }

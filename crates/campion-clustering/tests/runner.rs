@@ -12,12 +12,12 @@ use campion_clustering::kmedoids::{self, Initialisation};
 use campion_clustering::linkage::{Merge, Method};
 use campion_clustering::lloyd;
 use campion_clustering::runner::{
-    BruteForce, Dbscan, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d,
+    BruteForce, Dbscan, DbscanObjects, FasterPamPmed, FasterPamPoints, GonzalezPmed, GonzalezPoints, Hamerly, KMeans1d,
     KMeansCertificate, Linkage, Lloyd, TooFewRows,
 };
 use campion_clustering::{dbscan, fasterpam, gonzalez, kcenter};
 use campion_core::{Limits, Status};
-use campion_runner::{CostValue, RecordedSolution, RunError, run};
+use campion_runner::{Adapter, CostValue, RecordedSolution, RunError, run};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -481,6 +481,24 @@ fn dbscan_clusters_points_by_their_euclidean_distances() {
     let solution = record.solution.unwrap();
     assert_eq!(solution.cost, CostValue::Integer(0));
     assert_eq!(solution.certificate.labels, [Some(0), Some(0), Some(1), Some(1)]);
+}
+
+#[test]
+fn dbscan_reads_points_in_two_dimensions_for_the_r_tree_and_others_as_a_matrix() {
+    let adapter = Dbscan {
+        eps: 1.0,
+        min_points: 2,
+    };
+    let plane = adapter.read("points", b"0 0\n0 1\n5 5\n").unwrap();
+    assert!(matches!(plane, DbscanObjects::Plane(_)), "{plane:?}");
+    let space = adapter.read("points", b"0 0 0\n0 1 0\n5 5 5\n").unwrap();
+    assert!(matches!(space, DbscanObjects::Real(_)), "{space:?}");
+
+    for objects in [plane, space] {
+        let report = adapter.solve(&objects, Limits::default()).unwrap();
+        let labels = &report.outcome.solution().unwrap().assignment().labels;
+        assert_eq!(labels, &[Some(0), Some(0), None]);
+    }
 }
 
 #[test]

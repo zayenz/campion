@@ -3,7 +3,8 @@ use std::fmt::{self, Display, Formatter};
 
 use campion_core::{Cost, Direction, SolutionChecker};
 
-use super::{Clustering, Instance, noise_cost};
+use super::{Clustering, Instance, Neighbourhoods, PlaneInstance, noise_cost};
+use crate::points::Coordinate;
 
 /// Confirms that a clustering labels the objects as the
 /// [definitions](super) require, and returns the number of noise objects.
@@ -24,111 +25,144 @@ impl<C: Cost> SolutionChecker for Instance<'_, C> {
     }
 
     fn recompute_cost(&self, clustering: &Clustering) -> Result<i64, Violation> {
-        let objects = self.dissimilarity().object_count();
-        let labels = &clustering.labels;
-        if labels.len() != objects {
-            return Err(Violation::WrongLabelCount {
-                expected: objects,
-                actual: labels.len(),
-            });
-        }
-        let is_core: Vec<bool> = (0..objects).map(|object| self.is_core(object)).collect();
-        self.check_core_labels(&is_core, labels)?;
-        self.check_other_labels(&is_core, labels)?;
-        Ok(noise_cost(clustering))
+        recompute_noise(self, clustering)
     }
 }
 
-impl<C: Cost> Instance<'_, C> {
-    /// Confirms that the clusters of the core objects are the connected components of the
-    /// core objects under the neighbour relation, numbered from zero without gaps.
-    ///
-    /// With every label below the number of components, and different components in
-    /// different clusters, every label from zero to that number is some component's.
-    fn check_core_labels(&self, is_core: &[bool], labels: &[Option<usize>]) -> Result<(), Violation> {
-        let (components, component_count) = self.core_components(is_core);
-        // The first core object of each component, in component order.
-        let mut representatives: Vec<usize> = Vec::with_capacity(component_count);
-        // The component of each cluster label that a core object has.
-        let mut label_components: Vec<Option<usize>> = vec![None; component_count];
-        for (object, component) in components.iter().enumerate() {
-            let Some(component) = *component else { continue };
-            let Some(label) = labels[object] else {
-                return Err(Violation::CoreNoise { object });
-            };
-            if component == representatives.len() {
-                representatives.push(object);
-            }
-            let representative = representatives[component];
-            if labels[representative] != Some(label) {
-                return Err(Violation::SplitCluster {
-                    first: representative,
+/// Confirms that a clustering labels the points as the [definitions](super) require,
+/// with the checks of the matrix instance's checker, and returns the number of noise
+/// points. It finds the neighbourhoods with the instance's R-tree.
+impl<T: Coordinate> SolutionChecker for PlaneInstance<'_, T> {
+    type Cost = i64;
+    type Assignment = Clustering;
+    type Violation = Violation;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn recompute_cost(&self, clustering: &Clustering) -> Result<i64, Violation> {
+        recompute_noise(self, clustering)
+    }
+}
+
+/// Confirms that `clustering` labels the objects of `neighbourhoods` as the checkers
+/// describe, and returns the number of noise objects.
+fn recompute_noise(neighbourhoods: &impl Neighbourhoods, clustering: &Clustering) -> Result<i64, Violation> {
+    let objects = neighbourhoods.object_count();
+    let labels = &clustering.labels;
+    if labels.len() != objects {
+        return Err(Violation::WrongLabelCount {
+            expected: objects,
+            actual: labels.len(),
+        });
+    }
+    let is_core: Vec<bool> = (0..objects).map(|object| neighbourhoods.is_core(object)).collect();
+    check_core_labels(neighbourhoods, &is_core, labels)?;
+    check_other_labels(neighbourhoods, &is_core, labels)?;
+    Ok(noise_cost(clustering))
+}
+
+/// Confirms that the clusters of the core objects are the connected components of the
+/// core objects under the neighbour relation, numbered from zero without gaps.
+///
+/// With every label below the number of components, and different components in
+/// different clusters, every label from zero to that number is some component's.
+fn check_core_labels(
+    neighbourhoods: &impl Neighbourhoods,
+    is_core: &[bool],
+    labels: &[Option<usize>],
+) -> Result<(), Violation> {
+    let (components, component_count) = core_components(neighbourhoods, is_core);
+    // The first core object of each component, in component order.
+    let mut representatives: Vec<usize> = Vec::with_capacity(component_count);
+    // The component of each cluster label that a core object has.
+    let mut label_components: Vec<Option<usize>> = vec![None; component_count];
+    for (object, component) in components.iter().enumerate() {
+        let Some(component) = *component else { continue };
+        let Some(label) = labels[object] else {
+            return Err(Violation::CoreNoise { object });
+        };
+        if component == representatives.len() {
+            representatives.push(object);
+        }
+        let representative = representatives[component];
+        if labels[representative] != Some(label) {
+            return Err(Violation::SplitCluster {
+                first: representative,
+                second: object,
+            });
+        }
+        if label >= component_count {
+            return Err(Violation::LabelOutOfRange { object, label });
+        }
+        match label_components[label] {
+            None => label_components[label] = Some(component),
+            Some(other) if other != component => {
+                return Err(Violation::MergedClusters {
+                    first: representatives[other],
                     second: object,
                 });
             }
-            if label >= component_count {
-                return Err(Violation::LabelOutOfRange { object, label });
-            }
-            match label_components[label] {
-                None => label_components[label] = Some(component),
-                Some(other) if other != component => {
-                    return Err(Violation::MergedClusters {
-                        first: representatives[other],
-                        second: object,
-                    });
-                }
-                Some(_) => {}
-            }
+            Some(_) => {}
         }
-        Ok(())
     }
+    Ok(())
+}
 
-    /// Returns, for each core object, the index of its connected component under the
-    /// neighbour relation, numbered in the order of each component's first object, and
-    /// `None` for every other object, with the number of components.
-    fn core_components(&self, is_core: &[bool]) -> (Vec<Option<usize>>, usize) {
-        let mut components: Vec<Option<usize>> = vec![None; is_core.len()];
-        let mut count = 0;
-        let mut stack = Vec::new();
-        for first in 0..is_core.len() {
-            if !is_core[first] || components[first].is_some() {
-                continue;
-            }
-            components[first] = Some(count);
-            stack.push(first);
-            while let Some(object) = stack.pop() {
-                for neighbour in self.neighbours(object) {
-                    if is_core[neighbour] && components[neighbour].is_none() {
-                        components[neighbour] = Some(count);
-                        stack.push(neighbour);
-                    }
+/// Returns, for each core object, the index of its connected component under the
+/// neighbour relation, numbered in the order of each component's first object, and
+/// `None` for every other object, with the number of components.
+fn core_components(neighbourhoods: &impl Neighbourhoods, is_core: &[bool]) -> (Vec<Option<usize>>, usize) {
+    let mut components: Vec<Option<usize>> = vec![None; is_core.len()];
+    let mut count = 0;
+    let mut stack = Vec::new();
+    for first in 0..is_core.len() {
+        if !is_core[first] || components[first].is_some() {
+            continue;
+        }
+        components[first] = Some(count);
+        stack.push(first);
+        while let Some(object) = stack.pop() {
+            for neighbour in neighbourhoods.neighbours(object) {
+                if is_core[neighbour] && components[neighbour].is_none() {
+                    components[neighbour] = Some(count);
+                    stack.push(neighbour);
                 }
             }
-            count += 1;
         }
-        (components, count)
+        count += 1;
     }
+    (components, count)
+}
 
-    /// Confirms that each object that is not a core object is either in the cluster of a
-    /// core object within `eps`, or noise with no core object within `eps`.
-    fn check_other_labels(&self, is_core: &[bool], labels: &[Option<usize>]) -> Result<(), Violation> {
-        let core_neighbours = |object: usize| self.neighbours(object).filter(|&neighbour| is_core[neighbour]);
-        for object in (0..labels.len()).filter(|&object| !is_core[object]) {
-            match labels[object] {
-                Some(label) => {
-                    if !core_neighbours(object).any(|core| labels[core] == Some(label)) {
-                        return Err(Violation::BorderTooFar { object, label });
-                    }
+/// Confirms that each object that is not a core object is either in the cluster of a
+/// core object within `eps`, or noise with no core object within `eps`.
+fn check_other_labels(
+    neighbourhoods: &impl Neighbourhoods,
+    is_core: &[bool],
+    labels: &[Option<usize>],
+) -> Result<(), Violation> {
+    let core_neighbours = |object: usize| {
+        neighbourhoods
+            .neighbours(object)
+            .filter(|&neighbour| is_core[neighbour])
+    };
+    for object in (0..labels.len()).filter(|&object| !is_core[object]) {
+        match labels[object] {
+            Some(label) => {
+                if !core_neighbours(object).any(|core| labels[core] == Some(label)) {
+                    return Err(Violation::BorderTooFar { object, label });
                 }
-                None => {
-                    if let Some(core) = core_neighbours(object).next() {
-                        return Err(Violation::NoiseNearCore { object, core });
-                    }
+            }
+            None => {
+                if let Some(core) = core_neighbours(object).next() {
+                    return Err(Violation::NoiseNearCore { object, core });
                 }
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 /// The reason a clustering is not the DBSCAN clustering of an instance.

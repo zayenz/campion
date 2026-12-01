@@ -70,8 +70,12 @@ half-checking propagators code (`spatial_index.h` in
 - `visit_within` finds the items whose boxes lie within Euclidean distance `r`
   of a point, boundary included. `Radius::new(r)` checks `r` once and keeps its
   exact square, which the query compares with exact squared box distances, so
-  the answer is exact for both coordinate types. This is the neighbourhood
-  query of DBSCAN.
+  the answer is exact for both coordinate types. DBSCAN over 2-D points
+  (`campion_clustering::dbscan::PlaneInstance`) uses the box query instead,
+  with a square a little wider than `eps`, and decides each candidate with
+  the matrix path's own `f64` distance: on its 220,000-point benchmark the
+  radius query's exact squared distances made each query about seventeen
+  times slower.
 - Queries walk the tree recursively and allocate nothing beyond the caller's
   output; a counting-allocator test checks this.
 

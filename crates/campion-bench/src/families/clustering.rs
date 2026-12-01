@@ -259,8 +259,7 @@ mod tests {
     use campion_clustering::formats::read_pmed;
     use campion_clustering::kmeans::{Clustering, Instance as ClusteringInstance};
     use campion_clustering::linkage::Method;
-    use campion_clustering::runner::ObjectMatrix;
-    use campion_clustering::runner::{KMeansCertificate, PointSet};
+    use campion_clustering::runner::{DbscanObjects, KMeansCertificate, PointSet};
     use campion_clustering::{dbscan, kcenter, linkage};
     use campion_core::{Bound, Limits, Solution, SolutionChecker, Status};
     use campion_runner::{Adapter, CostValue, run};
@@ -425,15 +424,25 @@ mod tests {
             let solution = Solution::new(recorded.certificate, noise).unwrap();
             let format = campion_runner::instance_format(&file).unwrap();
             let checked = match adapter.read(&format, &fs::read(&file).unwrap()).unwrap() {
-                ObjectMatrix::Integer(matrix) => {
+                DbscanObjects::Integer(matrix) => {
                     let eps = adapter.eps.floor() as i64;
                     dbscan::Instance::new(&matrix, eps, adapter.min_points)
                         .unwrap()
                         .check(&solution)
                 }
-                ObjectMatrix::Real(matrix) => dbscan::Instance::new(&matrix, adapter.eps, adapter.min_points)
+                DbscanObjects::Real(matrix) => dbscan::Instance::new(&matrix, adapter.eps, adapter.min_points)
                     .unwrap()
                     .check(&solution),
+                DbscanObjects::Plane(PointSet::F64(points)) => {
+                    dbscan::PlaneInstance::new(points.view(), adapter.eps, adapter.min_points)
+                        .unwrap()
+                        .check(&solution)
+                }
+                DbscanObjects::Plane(PointSet::F32(points)) => {
+                    dbscan::PlaneInstance::new(points.view(), adapter.eps, adapter.min_points)
+                        .unwrap()
+                        .check(&solution)
+                }
             };
             assert_eq!(checked, Ok(()), "{}", entry.name);
         }

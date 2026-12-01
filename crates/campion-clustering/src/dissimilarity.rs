@@ -322,18 +322,28 @@ fn rows_mut<C>(triangle: &mut [C], objects: usize) -> Vec<(usize, &mut [C])> {
 
 /// Returns the `f64` distance between two points of the same dimension.
 fn point_distance<T: Coordinate>(first: &[T], second: &[T], distance: Distance) -> f64 {
-    let squared: f64 = first
+    let squared = squared_euclidean(first, second);
+    match distance {
+        Distance::Euclidean => squared.sqrt(),
+        Distance::SquaredEuclidean => squared,
+    }
+}
+
+/// Returns the squared Euclidean distance between two points of the same dimension,
+/// summing the squared differences of their coordinates in `f64`, axis by axis.
+///
+/// Every distance between points goes through this one computation, so the point-based
+/// DBSCAN of [`dbscan::PlaneInstance`](crate::dbscan::PlaneInstance) rounds exactly as
+/// the matrices do.
+pub(crate) fn squared_euclidean<T: Coordinate>(first: &[T], second: &[T]) -> f64 {
+    first
         .iter()
         .zip(second)
         .map(|(&a, &b)| {
             let difference = a.to_f64() - b.to_f64();
             difference * difference
         })
-        .sum();
-    match distance {
-        Distance::Euclidean => squared.sqrt(),
-        Distance::SquaredEuclidean => squared,
-    }
+        .sum()
 }
 
 /// The reason a dissimilarity matrix could not be built.

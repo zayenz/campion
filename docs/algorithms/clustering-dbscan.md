@@ -54,6 +54,44 @@ as scikit-learn numbers them. It takes O(n²) time and O(n) space beyond the mat
 run record counts the range queries as search nodes: n, plus one per core object. It
 runs to the end whatever the limits.
 
+## Points in the plane
+
+A matrix holds n² entries, so `dbscan::Instance` serves up to tens of thousands of
+objects. For 2-D points, `dbscan::PlaneInstance::new(points, eps, min_points)` takes a
+`PointsView` of `f32` or `f64` points in two dimensions instead, builds an R-tree from
+`campion-geometry` over them in O(n log n) time, and `dbscan::solve_plane` labels them
+with O(n) extra space. It gives exactly the labels that `dbscan::solve` gives over
+`Dissimilarity::from_points(points, Distance::Euclidean)` with the same `eps` and
+`min_points`, ties and boundary pairs included:
+
+- `eps` is the Euclidean radius, as on the matrix path. The matrix entry of two points
+  is the square root of their squared distance, summed in `f64` axis by axis and
+  rounded. The plane instance compares squared distances instead: it finds once the
+  largest `f64` whose rounded square root is at most `eps`, and two points are
+  neighbours when their squared distance, summed by the same code as the matrix's, is at
+  most that. A correctly rounded square root never decreases, so both tests accept the
+  same pairs.
+- The R-tree only narrows the candidates. Each range query asks it for the points in a
+  square around the point that reaches a little beyond `eps` on each side, rounded
+  outward, so it holds every neighbour, and the test above decides. It uses the box
+  query rather than the radius query, whose exact squared distances made each query of
+  the 220,000-point benchmark about seventeen times slower.
+- The neighbours of each query are sorted, so the clusters grow in the order described
+  above and are numbered alike.
+
+`PlaneInstance::new` returns a `PlaneInstanceError`: `Parameter` with the matrix
+instance's `InstanceError` for an invalid `eps` or `min_points`, `NotPlanar` for points
+in other than two dimensions, which keep the matrix path, and `CoordinateOutOfRange` for
+a nonzero `f64` coordinate of magnitude below 2^−480 or above 2^480, outside the range
+that `campion-geometry` answers exactly. Every `f32` coordinate is in range.
+`PlaneInstance` implements `campion_core::SolutionChecker` with the same checks as the
+matrix instance, finding neighbourhoods with its R-tree.
+
+Tests compare the labels of both paths on generated Gaussian mixtures with uniform noise,
+in `f64` and `f32`, for several `eps` and `min_points`; on a grid of step 0.1, whose
+distances such as 0.3 round either side of an `eps` one unit in the last place away;
+and on uniform points, with `eps` zero and infinite.
+
 ## Checking a result
 
 `dbscan::Instance` implements `campion_core::SolutionChecker` with the clustering as the
@@ -96,7 +134,9 @@ labels: noise 0 0 0
 `campion clustering dbscan` reads an OR-Library p-median file with the extension
 `.pmed`, whose `i64` dissimilarities are the graph's shortest distances and whose p it
 ignores, or a points or vector file, whose dissimilarities are the `f64` Euclidean
-distances between the points. `--eps` and `--min-points` are required. On a p-median
+distances between the points. Points in two dimensions take the
+[plane path](#points-in-the-plane), with the labels of the matrix, and others the
+matrix. `--eps` and `--min-points` are required. On a p-median
 file `eps` counts as its floor, which keeps the same neighbours, as above, where 1.5
 acts as 1. The `labels` line gives each object's cluster, counted from zero, or `noise`.
 
@@ -128,6 +168,19 @@ let clustering = report.outcome.solution().unwrap();
 assert_eq!(clustering.assignment().labels, [Some(0), Some(0), Some(0), None, None]);
 assert_eq!(clustering.cost(), 2);
 assert_eq!(instance.check(clustering), Ok(()));
+```
+
+For 2-D points, the plane path takes the points directly:
+
+```rust
+use campion_clustering::dbscan::PlaneInstance;
+use campion_clustering::{Points, dbscan};
+
+let points = Points::new(vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 5.0, 5.0], 4, 2)?;
+let instance = PlaneInstance::new(points.view(), 1.0, 3)?;
+let report = dbscan::solve_plane(&instance);
+let labels = &report.outcome.solution().unwrap().assignment().labels;
+assert_eq!(labels, &[Some(0), Some(0), Some(0), None]);
 ```
 
 ## Python
@@ -212,7 +265,32 @@ just bench benchmarks/clustering-dbscan.toml > target/clustering-dbscan.jsonl
 | `random-60-1-5.pmed` | 6 | 4 | 1 | 118 | 27.666 |
 
 All five runs finished with an optimal outcome and no contradiction, and each matched its
-known noise count.
+known noise count. These figures predate the plane path; the 2-D entries now take it,
+with the same labels.
+
+`benchmarks/clustering-dbscan-plane.toml` holds two generated 2-D Gaussian mixtures with
+uniform noise that are too large for a matrix: 220,000 points, whose triangle alone would
+take about 190 GB of `f64` entries, and 550,000 points. They come from the same
+generator, and their known values are again the noise counts of DBSCAN's own runs, whose
+labels the checker accepted. They are too large for the debug-build manifest tests, so a
+release run of the manifest checks them:
+
+```sh
+just bench benchmarks/clustering-dbscan-plane.toml > target/clustering-dbscan-plane.jsonl
+```
+
+These figures were measured on the change that added the plane path, based on commit
+`d93fb6b0`, on the same Apple M1 Max, shared with other work, with the manifest's
+60-second time limit. The time is that of the solve alone, R-tree build included, from
+one run of each instance.
+
+| Instance | eps | min_points | Clusters | Noise | Range queries | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| `gaussian-noise-220000-2-20-6.points` | 2.0 | 10 | 39 | 24,773 | 411,911 | 2.29 |
+| `gaussian-noise-550000-2-25-7.points` | 1.5 | 8 | 133 | 58,180 | 1,036,533 | 7.43 |
+
+Both runs finished with an optimal outcome and no contradiction. On the same loaded
+machine the times varied by up to a factor of two between runs.
 
 ## References
 

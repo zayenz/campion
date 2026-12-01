@@ -23,6 +23,7 @@ runner = ["dep:campion-runner", "dep:serde", "formats"]
 
 [dependencies]
 campion-core = { path = "../campion-core" }
+campion-geometry = { path = "../campion-geometry" }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search", default-features = false, optional = true }
 campion-random = { path = "../campion-random" }

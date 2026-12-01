@@ -1,0 +1,53 @@
+# DBSCAN on generated 2-D Gaussian mixtures with uniform noise, too large for an n x n
+# matrix: the smaller entry's triangle alone would take about 190 GB of f64 entries.
+# campion-bench reads 2-D points into dbscan::PlaneInstance, which finds neighbourhoods
+# with campion-geometry's R-tree and gives the labels of the Euclidean matrix.
+#
+# Every entry materialises into target/bench-cache from its seed, and campion-bench checks
+# its sha256 there. The points come from
+# campion_clustering::generators::noisy_gaussian_mixture: the points of a Gaussian
+# mixture followed by `noise` points drawn uniformly from the box of its centres. Each
+# entry's options give eps and min_points.
+#
+# The cost is the number of noise points, which the definitions fix, so each known value
+# is an optimum: the noise count of DBSCAN's own run, whose labels the DBSCAN checker
+# accepted. These sets are too large for the debug-build manifest tests, so the check is
+# a release run of this manifest.
+#
+# Each sha256 pins its generator and the points writer. A change to either must update
+# this file in the same commit, and earlier results are then not comparable.
+#
+# The measured figures are on the DBSCAN documentation page.
+
+solver = "clustering.dbscan"
+time_limit_seconds = 60
+
+[[instance]]
+name = "gaussian-noise-220000-2-20-6.points"
+sha256 = "27198d8e1838b926fbb9a6ae2d0aa3aa53a5857b0a7db13e3a4bbe324c412e96"
+known = { optimum = "24773" }
+options = { eps = 2.0, min_points = 10 }
+
+[instance.source.gaussian_mixture]
+seed = 6
+points = 200000
+dimension = 2
+clusters = 20
+centre_range = 1000.0
+deviation = 10.0
+noise = 20000
+
+[[instance]]
+name = "gaussian-noise-550000-2-25-7.points"
+sha256 = "a9523ad22901ab74407d549bb65a22ff9536b460f6b40ef7d33bd7823ada4213"
+known = { optimum = "58180" }
+options = { eps = 1.5, min_points = 8 }
+
+[instance.source.gaussian_mixture]
+seed = 7
+points = 500000
+dimension = 2
+clusters = 25
+centre_range = 1000.0
+deviation = 10.0
+noise = 50000

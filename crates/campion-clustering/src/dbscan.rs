@@ -1,6 +1,6 @@
 //! DBSCAN, density-based clustering with noise (solver `clustering.dbscan`), its
-//! [`Instance`] of a dissimilarity matrix, `eps` and `min_points`, its [`Clustering`]
-//! result and the checker.
+//! [`Instance`] of a dissimilarity matrix, `eps` and `min_points`, its
+//! [`PlaneInstance`] of 2-D points, its [`Clustering`] result and the checkers.
 //!
 //! An object's neighbourhood is every object at dissimilarity at most `eps` from it, the
 //! object itself included. A core object has at least `min_points` objects in its
@@ -57,6 +57,32 @@
 //!
 //! Each range query scans a row of the matrix, so DBSCAN takes O(n²) time and O(n) extra
 //! space. It runs to the end, because the result is fixed by the definitions.
+//!
+//! # Points in the plane
+//!
+//! A matrix holds n² entries, which limits [`Instance`] to tens of thousands of objects.
+//! [`PlaneInstance`] instead takes 2-D points with their Euclidean distances, and
+//! [`solve_plane`] finds each neighbourhood with a query of an
+//! [`RTree`](campion_geometry::RTree) from `campion-geometry`, which takes O(n) space.
+//! Its labels are those that [`solve`] gives over
+//! [`Dissimilarity::from_points`] with [`Distance::Euclidean`](crate::Distance) and the
+//! same `eps`, bit for bit:
+//!
+//! ```
+//! use campion_clustering::dbscan::{Instance, PlaneInstance};
+//! use campion_clustering::{Dissimilarity, Distance, Points, dbscan};
+//!
+//! let points = Points::new(vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 5.0, 5.0], 4, 2)?;
+//! let plane = PlaneInstance::new(points.view(), 1.0, 3)?;
+//! let report = dbscan::solve_plane(&plane);
+//! let labels = &report.outcome.solution().unwrap().assignment().labels;
+//! assert_eq!(labels, &[Some(0), Some(0), Some(0), None]);
+//!
+//! let matrix = Dissimilarity::from_points(points.view(), Distance::Euclidean)?;
+//! let report = dbscan::solve(&Instance::new(&matrix, 1.0, 3)?);
+//! assert_eq!(&report.outcome.solution().unwrap().assignment().labels, labels);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -65,10 +91,26 @@ use std::time::Instant;
 use campion_core::{Cost, Outcome, Report, Solution, Statistics};
 
 use crate::dissimilarity::Dissimilarity;
+use crate::points::Coordinate;
 
 mod check;
+mod plane;
 
 pub use check::Violation;
+pub use plane::{PlaneInstance, PlaneInstanceError};
+
+/// The neighbourhoods of the objects that DBSCAN clusters, which [`Instance`] and
+/// [`PlaneInstance`] give from a matrix and from points.
+trait Neighbourhoods {
+    /// Returns the number of objects.
+    fn object_count(&self) -> usize;
+
+    /// Returns the neighbours of `object`, itself included, in index order.
+    fn neighbours(&self, object: usize) -> impl Iterator<Item = usize> + '_;
+
+    /// Returns whether `object` has at least `min_points` neighbours, itself included.
+    fn is_core(&self, object: usize) -> bool;
+}
 
 /// Objects, given by their dissimilarities, with the radius and the count that make an
 /// object a core object.
@@ -119,14 +161,18 @@ impl<'a, C: Cost> Instance<'a, C> {
     fn are_neighbours(&self, first: usize, second: usize) -> bool {
         self.dissimilarity.dissimilarity(first, second) <= self.eps
     }
+}
 
-    /// Returns the neighbours of `object`, itself included, in index order, scanning its
-    /// row of the matrix.
+impl<C: Cost> Neighbourhoods for Instance<'_, C> {
+    fn object_count(&self) -> usize {
+        self.dissimilarity.object_count()
+    }
+
+    /// Scans the row of `object` in the matrix.
     fn neighbours(&self, object: usize) -> impl Iterator<Item = usize> + '_ {
         (0..self.dissimilarity.object_count()).filter(move |&other| self.are_neighbours(object, other))
     }
 
-    /// Returns whether `object` has at least `min_points` neighbours, itself included.
     fn is_core(&self, object: usize) -> bool {
         self.neighbours(object).nth(self.min_points - 1).is_some()
     }
@@ -155,11 +201,24 @@ impl Clustering {
 /// range queries as search nodes: one per object to find the core objects, and one per
 /// core object to grow its cluster.
 pub fn solve<C: Cost>(instance: &Instance<'_, C>) -> Report<i64, Clustering> {
+    cluster(instance)
+}
+
+/// Labels the points of `instance` as [`solve`] labels the objects of a matrix
+/// instance, finding each neighbourhood with a query of the instance's R-tree, as the
+/// [module documentation](self#points-in-the-plane) describes.
+pub fn solve_plane<T: Coordinate>(instance: &PlaneInstance<'_, T>) -> Report<i64, Clustering> {
+    cluster(instance)
+}
+
+/// Labels the objects of `neighbourhoods`, with the result and statistics that [`solve`]
+/// describes.
+fn cluster(neighbourhoods: &impl Neighbourhoods) -> Report<i64, Clustering> {
     let start = Instant::now();
-    let objects = instance.dissimilarity().object_count();
-    let is_core: Vec<bool> = (0..objects).map(|object| instance.is_core(object)).collect();
+    let objects = neighbourhoods.object_count();
+    let is_core: Vec<bool> = (0..objects).map(|object| neighbourhoods.is_core(object)).collect();
     let clustering = Clustering {
-        labels: grow_clusters(instance, &is_core),
+        labels: grow_clusters(neighbourhoods, &is_core),
     };
     let core_count = is_core.iter().filter(|&&is_core| is_core).count();
     let noise = noise_cost(&clustering);
@@ -177,7 +236,7 @@ pub fn solve<C: Cost>(instance: &Instance<'_, C>) -> Report<i64, Clustering> {
 
 /// Returns each object's cluster, or `None` for noise, growing each cluster from its
 /// first core object depth first, as the [module documentation](self#rules) describes.
-fn grow_clusters<C: Cost>(instance: &Instance<'_, C>, is_core: &[bool]) -> Vec<Option<usize>> {
+fn grow_clusters(neighbourhoods: &impl Neighbourhoods, is_core: &[bool]) -> Vec<Option<usize>> {
     let mut labels: Vec<Option<usize>> = vec![None; is_core.len()];
     let mut clusters = 0;
     let mut stack = Vec::new();
@@ -193,7 +252,7 @@ fn grow_clusters<C: Cost>(instance: &Instance<'_, C>, is_core: &[bool]) -> Vec<O
             labels[object] = Some(clusters);
             if is_core[object] {
                 stack.extend(
-                    instance
+                    neighbourhoods
                         .neighbours(object)
                         .filter(|&neighbour| labels[neighbour].is_none()),
                 );

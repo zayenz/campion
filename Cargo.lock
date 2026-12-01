@@ -212,6 +212,7 @@ version = "0.0.0"
 dependencies = [
  "campion-clustering",
  "campion-core",
+ "campion-geometry",
  "campion-graph",
  "campion-path-search",
  "campion-random",
