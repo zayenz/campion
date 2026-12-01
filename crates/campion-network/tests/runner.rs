@@ -9,19 +9,20 @@
 //! to node 0, and with weights 7 from node 0 to node 3. Each file's eccentricities are
 //! the largest entry of each row of its distance matrix. `linked-pages.dimacs` is a `p sp` digraph of five pages with a self-loop, a
 //! doubled link and a page without out-links. `star.txt` is a star with centre 0 and
-//! three leaves.
+//! three leaves. `two-triangles.txt` is two triangles joined by one edge, with a parallel
+//! edge and a self-loop, whose best partition splits the triangles.
 
 use std::path::{Path, PathBuf};
 
 use campion_core::{Limits, Status};
-use campion_graph::{Digraph, Graph, NodeId};
+use campion_graph::{Digraph, Graph, NodeId, Ratio};
 use campion_network::eigenvector::{self, EigenvectorOptions};
 use campion_network::hits::{self, HitsOptions};
 use campion_network::katz::{self, KatzOptions};
 use campion_network::pagerank::{self, Dangling, PageRankOptions};
 use campion_network::runner::{
     BetweennessCertificate, Brandes, BruteForce, ClosenessCertificate, ClosenessSearch, HitsIteration, Ifub,
-    KatzIteration, LinkFile, PowerIteration, ShiftedPowerIteration, TakesKosters,
+    KatzIteration, LinkFile, Louvain, PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use campion_runner::{Adapter, CostValue, RunError, read, run};
 
@@ -477,4 +478,35 @@ fn hits_iteration_records_the_iterations_and_the_scores() {
 fn a_graph_without_unique_hubs_and_authorities_fails_the_solve() {
     // The star is bipartite, so its centre and its leaves tie.
     assert!(matches!(refusal(&HitsIteration, "star.txt"), RunError::Solve { .. }));
+}
+
+#[test]
+fn louvain_records_feasible_communities_and_their_scaled_modularity() {
+    let adapter = Louvain {
+        resolution: Ratio::new(1, 2).unwrap(),
+        seed: 7,
+    };
+    let record = run(&adapter, &fixture("two-triangles.txt"), Limits::default()).unwrap();
+
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.bound, None);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.certificate, vec![0, 0, 0, 1, 1, 1]);
+    // m = 7 and each triangle's degrees sum to 7: q·4m·ΣLc − p·Σdc² with p/q = 1/2.
+    assert_eq!(solution.cost, CostValue::Integer(2 * 4 * 7 * 6 - 2 * 49));
+    assert_eq!(record.solver.seed, Some(7));
+    assert_eq!(record.solver.configuration["resolution"], "1/2");
+}
+
+#[test]
+fn louvain_costs_nothing_on_an_empty_graph_and_refuses_a_digraph() {
+    let record = run(&Louvain::default(), &fixture("empty.dimacs"), Limits::default()).unwrap();
+    assert_eq!(record.status, Status::Feasible);
+    let solution = record.solution.unwrap();
+    assert_eq!((solution.cost, solution.certificate), (CostValue::Integer(0), vec![]));
+
+    assert!(matches!(
+        refusal(&Louvain::default(), "chorded-cycle.dimacs"),
+        RunError::Solve { .. }
+    ));
 }

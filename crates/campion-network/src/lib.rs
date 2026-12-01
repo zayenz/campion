@@ -57,7 +57,11 @@
 //! the constant Potts model, exactly as scaled integers, for unweighted graphs and for
 //! non-negative integer weights, and compares two partitions by `campion-clustering`'s
 //! adjusted Rand index and normalised mutual information. These are the building blocks
-//! of community detection, with no solver of their own.
+//! of community detection.
+//!
+//! [`louvain::solve`] finds communities by seeded, deterministic Louvain, comparing
+//! modularity gains exactly as those scaled integers, and ends where no single node can
+//! move to raise the modularity.
 //!
 //! - [`distance`] holds the instance of the distance measures and its weight rules.
 //! - [`diameter`] holds iFUB, the search from every node of a digraph, the reusable
@@ -72,6 +76,7 @@
 //! - [`katz`] holds fixed-point iteration, its reusable workspace and the checker.
 //! - [`hits`] holds power iteration on AᵀA, its reusable workspace and the checker.
 //! - [`modularity`] holds the quality instance and the agreement measures.
+//! - [`louvain`] holds local moving, aggregation and the reusable workspace.
 //! - [`brute_force`] holds the oracles that tests compare the measures with.
 //!
 //! The `generators` feature adds the `generators` module, with the planted-partition model. The
@@ -89,6 +94,7 @@ pub mod eigenvector;
 pub mod generators;
 pub mod hits;
 pub mod katz;
+pub mod louvain;
 pub mod modularity;
 pub mod pagerank;
 #[cfg(feature = "runner")]

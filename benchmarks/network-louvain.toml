@@ -1,0 +1,56 @@
+# Planted-partition graphs for communities by seeded, deterministic Louvain.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format.
+#
+# The solver runs with its defaults: resolution 1 and seed 0. The recorded cost is the
+# modularity of the communities scaled by 4m², an exact integer, and the certificate holds
+# each node's community. Louvain is a heuristic, so each run is feasible and no entry
+# holds a known optimum. The manifest test recomputes every cost with
+# campion_network::modularity's evaluator, and on the smallest graph confirms with
+# campion_network::brute_force::improving_move that no single node can move to raise it.
+# `just crosscheck` recomputes each partition's modularity with NetworkX and prints the
+# modularity of NetworkX's own Louvain beside it.
+#
+# Each graph has blocks of equal size, with a pair of nodes joined with probability
+# `within` inside a block and `between` across blocks: 32 nodes in 4 blocks, 500 in 10
+# and 5,000 in 20, the last with about 37,000 edges.
+#
+# Each sha256 pins planted_partition and the output of the `p edge` writer. A change to
+# either must update this file in the same commit, and earlier results are then not
+# comparable.
+#
+# The recorded run belongs to the task that promotes Louvain.
+
+solver = "network.louvain"
+time_limit_seconds = 60
+
+[[instance]]
+name = "planted-partition-4x8-1.dimacs"
+sha256 = "055ba78307276ce1c14d1d265f1994a175abcb58df5f046804ef8370706620e6"
+
+[instance.source.planted_partition]
+seed = 1
+sizes = [8, 8, 8, 8]
+within = [1, 2]
+between = [1, 20]
+
+[[instance]]
+name = "planted-partition-10x50-2.dimacs"
+sha256 = "aadb2261a7503f651e569c3f6fb55b82c0773a3780f73c7eba1f3ecbd9a3969e"
+
+[instance.source.planted_partition]
+seed = 2
+sizes = [50, 50, 50, 50, 50, 50, 50, 50, 50, 50]
+within = [1, 5]
+between = [1, 100]
+
+[[instance]]
+name = "planted-partition-20x250-3.dimacs"
+sha256 = "3f539b95a39ac94702a083a5eb58299be3b2c49732f75d406d72b1f3812f1a7d"
+
+[instance.source.planted_partition]
+seed = 3
+sizes = [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250]
+within = [1, 20]
+between = [1, 2000]

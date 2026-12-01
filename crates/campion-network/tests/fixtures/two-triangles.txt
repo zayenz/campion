@@ -1,0 +1,11 @@
+# Two triangles 0-1-2 and 3-4-5 joined by the edge 2-3, with a parallel edge and a
+# self-loop that the simple graph drops.
+0 1
+1 2
+2 0
+2 0
+3 4
+4 5
+5 3
+5 5
+2 3

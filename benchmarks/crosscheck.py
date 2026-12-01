@@ -118,6 +118,13 @@ multiplicity. Both normalise each vector to sum 1. NetworkX stops when a step mo
 hubs, scaled to a largest entry of 1, by less than its tolerance in the 1-norm, 1e-11
 here, and the largest entry of either difference must be within 1e-9.
 
+For `network.louvain` it runs `campion network louvain` with its defaults, resolution 1
+and seed 0, and recomputes the modularity of Campion's communities with NetworkX's
+`modularity` on the simple graph, which must be the recorded cost over 4m². Louvain is a
+heuristic, and NetworkX's `louvain_communities` finds another partition, so the
+modularity of NetworkX's partition, with seed 0, is printed beside it as a reference and
+never fails the check.
+
 It also runs both `campion flow min-cost <file> --json --algorithm ...` solvers on every
 instance of benchmarks/flow-ssp.toml and benchmarks/flow-network-simplex.toml, and compares
 each total cost with NetworkX's `network_simplex` and OR-tools' `SimpleMinCostFlow`. It reads
@@ -870,6 +877,21 @@ def hits_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
         yield f"hits {side}", verdict, "within tolerance"
 
 
+def louvain_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields Campion's modularity, the recorded cost over 4m², beside NetworkX's
+    recomputation, and then the modularity of NetworkX's Louvain as a reference that
+    always agrees with itself."""
+    graph = unweighted_simple_graph(path)
+    record = campion(binary, "louvain", path, family="network")
+    communities: dict[int, set[int]] = {}
+    for node, label in enumerate(certificate(record), 1):
+        communities.setdefault(label, set()).add(node)
+    edges = graph.number_of_edges()
+    yield "modularity", cost(record) / (4 * edges * edges), nx.community.modularity(graph, communities.values())
+    reference = nx.community.modularity(graph, nx.community.louvain_communities(graph, seed=0))
+    yield "networkx louvain", reference, reference
+
+
 @dataclass(frozen=True)
 class Arc:
     """An arc of a `p min` file with its lower bound removed: the capacity is what remains
@@ -1305,6 +1327,8 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             yield from katz_checks(binary, path)
         case "network.hits":
             yield from hits_checks(binary, path)
+        case "network.louvain":
+            yield from louvain_checks(binary, path)
         case "flow.ssp" | "flow.network_simplex":
             for algorithm in ("ssp", "network-simplex"):
                 ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))

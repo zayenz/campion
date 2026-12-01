@@ -116,7 +116,7 @@ struct WeightedEdge {
 /// For modularity the scale is q·4W², and zero exactly when W is, where the score is 0;
 /// for CPM it is q. Both are fixed by the instance and resolution, so two partitions of
 /// one instance compare by `scaled` alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Quality {
     pub scaled: i128,
     pub scale: i128,
@@ -190,6 +190,17 @@ impl Instance {
     /// Returns the number of nodes, which a partition must label.
     pub fn node_count(&self) -> u32 {
         self.node_count
+    }
+
+    /// Returns the ends and weight of each edge that counts, as
+    /// [the module](self#multigraphs) describes.
+    pub(crate) fn weighted_edges(&self) -> impl Iterator<Item = ([NodeId; 2], i128)> + '_ {
+        self.edges.iter().map(|edge| (edge.ends, edge.weight))
+    }
+
+    /// Returns W, the sum of the weights of the edges.
+    pub(crate) fn total_weight(&self) -> i128 {
+        self.total_weight
     }
 
     /// Returns the modularity of `partition` at `resolution`, scaled by q·4W², as

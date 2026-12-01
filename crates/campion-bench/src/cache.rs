@@ -56,6 +56,7 @@ impl Cache {
                     materialise(generator.generate_directed(), &entry.name, part)
                 }
                 Source::DirectedGnm(generator) => materialise(generator.generate(), &entry.name, part),
+                Source::PlantedPartition(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::PlantedTwoSat(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::PlantedCirculation(generator) => materialise(generator.generate(), &entry.name, part),
                 Source::RandomWalk(generator) => materialise(generator.generate(), &entry.name, part),

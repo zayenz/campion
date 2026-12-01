@@ -114,13 +114,31 @@
 //! not unique, a graph with nodes but no arcs and an iteration that does not converge are
 //! errors, which the runner reports as failed solves. It ignores [`Limits`], and
 //! `statistics.nodes` is zero.
+//!
+//! # Louvain communities
+//!
+//! [`Louvain`] finds communities by [`louvain::solve`], with its resolution and seed. It
+//! reads a graph in the layouts of [`formats::read_graph`] and takes the simple graph
+//! underneath, ignoring any weights, as an unweighted
+//! [`modularity::Instance`] does. A DIMACS `p sp` file is a
+//! digraph, which it refuses.
+//!
+//! Its certificate is each node's community, counted from zero, and its cost is the
+//! modularity of the communities scaled by q·4m², for resolution p/q and m edges, narrowed
+//! to `i64` by a checked conversion; the exact [`Quality`](crate::modularity::Quality)
+//! stays in the library's [`Communities`](crate::louvain::Communities). An empty graph, and
+//! any graph without edges, costs 0. Louvain is a heuristic, so the outcome is feasible,
+//! with no bound. A digraph, a negative resolution and a cost that does not fit a finite
+//! `i64` are errors, which the runner reports as failed solves. It runs to completion, so
+//! it ignores [`Limits`], and `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
+use std::fmt::Display;
 use std::time::{Duration, Instant};
 
 use campion_core::{Cost, Direction, Limits, Outcome, Report, Solution, Statistics};
 use campion_graph::formats::{self, edge::WeightedGraph, sp::WeightedDigraph};
-use campion_graph::{Digraph, Graph, NodeId};
+use campion_graph::{Digraph, Graph, NodeId, Ratio};
 use campion_runner::{Adapter, FamilyError, SolverInfo};
 use serde::Serialize;
 
@@ -133,6 +151,8 @@ use crate::eccentricity;
 use crate::eigenvector::{self, EigenvectorOptions};
 use crate::hits::{self, HitsOptions};
 use crate::katz::{self, KatzOptions};
+use crate::louvain::{self, Options as LouvainOptions};
+use crate::modularity;
 use crate::pagerank::{self, Dangling, Links, PageRankOptions};
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -147,6 +167,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.eigenvector",
     "network.katz",
     "network.hits",
+    "network.louvain",
 ];
 
 /// A graph file as [`Ifub`], [`TakesKosters`], [`ClosenessSearch`], [`Brandes`] and
@@ -788,6 +809,68 @@ impl Adapter for HitsIteration {
     }
 }
 
+/// Runs [`louvain::solve`], local moving and aggregation, on a graph file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Louvain {
+    /// The resolution γ, at least zero. The default is 1.
+    pub resolution: Ratio,
+    /// The seed of the visiting orders. The default is 0.
+    pub seed: u64,
+}
+
+impl Default for Louvain {
+    fn default() -> Self {
+        let LouvainOptions { resolution, seed } = LouvainOptions::default();
+        Self { resolution, seed }
+    }
+}
+
+impl Adapter for Louvain {
+    type Instance = LinkFile;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        SolverInfo {
+            configuration: BTreeMap::from([("resolution".to_owned(), self.resolution.to_string())]),
+            seed: Some(self.seed),
+            ..solver_info("network.louvain")
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<LinkFile, FamilyError> {
+        LinkFile::read(format, bytes)
+    }
+
+    fn digits(&self, _file: &LinkFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let instance = modularity::Instance::unweighted(file.links())?;
+        let options = LouvainOptions {
+            resolution: self.resolution,
+            seed: self.seed,
+        };
+        let found = louvain::solve(&instance, &options)?;
+        let cost = finite_cost(found.modularity.scaled, "scaled modularity")?;
+        let solution = Solution::new(found.labels, cost).expect("a narrowed cost is finite");
+        Ok(Report {
+            outcome: Outcome::Feasible { solution, bound: None },
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
 fn solver_info(id: &str) -> SolverInfo {
     SolverInfo {
         id: id.to_owned(),
@@ -798,9 +881,9 @@ fn solver_info(id: &str) -> SolverInfo {
 
 /// Narrows `value`, the recorded summary named `what`, to a finite `i64` cost, or returns
 /// an error if it does not fit.
-fn finite_cost(value: impl Into<u128>, what: &str) -> Result<i64, FamilyError> {
-    let value = value.into();
-    i64::try_from(value)
+fn finite_cost<T: TryInto<i64> + Copy + Display>(value: T, what: &str) -> Result<i64, FamilyError> {
+    value
+        .try_into()
         .ok()
         .filter(|cost| !cost.is_infinite())
         .ok_or_else(|| format!("the {what} {value} does not fit in a finite 64-bit cost").into())

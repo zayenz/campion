@@ -9,7 +9,7 @@ description = "Network analysis on Campion graphs"
 readme = "../../README.md"
 
 [features]
-generators = ["dep:campion-random"]
+generators = []
 runner = ["dep:campion-core", "dep:campion-runner", "dep:serde", "campion-graph/formats"]
 
 [dependencies]
@@ -17,7 +17,7 @@ campion-clustering = { path = "../campion-clustering", default-features = false 
 campion-core = { path = "../campion-core", optional = true }
 campion-graph = { path = "../campion-graph", default-features = false }
 campion-path-search = { path = "../campion-path-search" }
-campion-random = { path = "../campion-random", optional = true }
+campion-random = { path = "../campion-random" }
 campion-runner = { path = "../campion-runner", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 

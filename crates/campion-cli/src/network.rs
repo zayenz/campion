@@ -3,12 +3,12 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use campion_graph::NodeId;
+use campion_graph::{NodeId, Ratio};
 use campion_network::pagerank::Dangling;
 use campion_network::runner::{
     BetweennessCertificate, Brandes, ClosenessCertificate, ClosenessSearch, EigenvectorCertificate, HitsCertificate,
-    HitsIteration, Ifub, KatzCertificate, KatzIteration, PageRankCertificate, PowerIteration, ShiftedPowerIteration,
-    TakesKosters,
+    HitsIteration, Ifub, KatzCertificate, KatzIteration, Louvain, PageRankCertificate, PowerIteration,
+    ShiftedPowerIteration, TakesKosters,
 };
 use clap::{Args, Subcommand, ValueEnum};
 
@@ -72,6 +72,14 @@ pub(crate) enum Command {
     /// counts, self-loops and parallel edges included
     #[command(after_help = EXIT_CODES)]
     Hits(LinkFileArgs),
+    /// Find communities by seeded Louvain, which moves single nodes and then merged
+    /// communities while that raises the modularity, and ends where no single node can
+    /// move to raise it. Each node's community is counted from zero, numbered in order of
+    /// its lowest node. The cost is the modularity scaled by q·4m² for resolution p/q and
+    /// m edges, an exact integer, and the status is feasible, since Louvain is a heuristic.
+    /// The graph's simple graph counts, without self-loops and with parallel edges once
+    #[command(after_help = EXIT_CODES)]
+    Louvain(LouvainArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -127,6 +135,13 @@ pub(crate) fn run(command: Command) -> ExitCode {
             solve(&adapter, &args.instance, args.json)
         }
         Command::Hits(args) => solve(&HitsIteration, &args.instance, args.json),
+        Command::Louvain(args) => {
+            let adapter = Louvain {
+                resolution: args.resolution,
+                seed: args.seed,
+            };
+            solve(&adapter, &args.instance, args.json)
+        }
     }
 }
 
@@ -228,6 +243,49 @@ pub(crate) struct LinkFileArgs {
     /// Print the JSON run record instead of a summary
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct LouvainArgs {
+    /// The graph file, read as for `campion network diameter`. A DIMACS `p sp` file is a
+    /// digraph, which is refused. Its weights are ignored
+    instance: PathBuf,
+
+    /// The resolution γ, at least zero: an integer, a fraction such as `1/2` or a decimal
+    /// such as `0.5`, taken exactly
+    #[arg(long, default_value = "1", value_parser = parse_resolution, allow_hyphen_values = true)]
+    resolution: Ratio,
+
+    /// The seed of the order in which nodes are visited
+    #[arg(long, default_value_t = Louvain::default().seed)]
+    seed: u64,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+/// Parses an integer, a fraction `p/q` or a decimal as an exact ratio.
+fn parse_resolution(text: &str) -> Result<Ratio, String> {
+    let invalid = || format!("{text} is not an integer, a fraction or a decimal");
+    let integer = |part: &str| part.parse::<i128>().map_err(|_| invalid());
+    let (numerator, denominator) = if let Some((numerator, denominator)) = text.split_once('/') {
+        (integer(numerator)?, integer(denominator)?)
+    } else if let Some((whole, fraction)) = text.split_once('.') {
+        let digits = u32::try_from(fraction.len()).map_err(|_| invalid())?;
+        if !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        let denominator = 10_i128.checked_pow(digits).ok_or_else(invalid)?;
+        let magnitude = (integer(whole.trim_start_matches('-'))?.checked_mul(denominator))
+            .and_then(|scaled| scaled.checked_add(integer(fraction).ok()?))
+            .ok_or_else(invalid)?;
+        let numerator = if whole.starts_with('-') { -magnitude } else { magnitude };
+        (numerator, denominator)
+    } else {
+        (integer(text)?, 1)
+    };
+    Ratio::new(numerator, denominator).ok_or_else(invalid)
 }
 
 #[derive(Clone, Copy, ValueEnum)]

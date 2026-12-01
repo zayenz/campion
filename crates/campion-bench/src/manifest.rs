@@ -93,7 +93,7 @@ use serde::Deserialize;
 
 use crate::BenchError;
 use crate::families::clustering::{self, GroundTruth};
-use crate::families::{flow, graph, machine, path_search, pbqp, project, stable_matching};
+use crate::families::{flow, graph, machine, network, path_search, pbqp, project, stable_matching};
 use crate::known::Known;
 use crate::options::Options;
 
@@ -245,6 +245,8 @@ pub enum Source {
     DirectedRingOfCliques(graph::GeneratedRingOfCliques),
     /// The output of [`directed_gnm`](campion_graph::generators::directed_gnm), with every weight zero.
     DirectedGnm(graph::GeneratedDirectedGnm),
+    /// The graph of [`planted_partition`](campion_network::generators::planted_partition), with no weights.
+    PlantedPartition(network::GeneratedPlantedPartition),
     /// The output of [`rooted_gnm`](campion_graph::generators::rooted_gnm) with weights from
     /// [`fill_weights`](campion_graph::generators::fill_weights), which potentials can turn negative.
     RootedGnm(path_search::GeneratedRootedGnm),

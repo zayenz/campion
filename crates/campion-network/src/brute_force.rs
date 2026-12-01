@@ -167,6 +167,25 @@
 //! Q = Σᵢⱼ (Aᵢⱼ/2W − γkᵢkⱼ/4W²) and CPM = Σᵢ<ⱼ (Aᵢⱼ − γ) + Σᵢ Aᵢᵢ/2 over the pairs in one
 //! block, with Q = 0 when W = 0. They take O(n²) time and space, and panic if a sum
 //! overflows `i128`.
+//!
+//! [`improving_move`] looks for a single node whose move to another block, or to a block
+//! of its own, raises the modularity, by scoring every such move with [`modularity`]:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_network::brute_force::{self, NodeMove};
+//! use campion_network::modularity::DEFAULT_RESOLUTION;
+//!
+//! // A path 0-1-2-3 split into {0} and {1, 2, 3}, of modularity −1/18: node 0 raises it
+//! // to 0 by joining the others.
+//! let graph = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
+//! let found = brute_force::improving_move(&graph, None, &[0, 1, 1, 1], DEFAULT_RESOLUTION);
+//! assert_eq!(found, Some(NodeMove { node: 0, block: 1 }));
+//! assert_eq!(brute_force::improving_move(&graph, None, &[0, 0, 1, 1], DEFAULT_RESOLUTION), None);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! It scores O(n²) partitions, each in O(n²) time, so it serves small graphs only.
 
 use campion_graph::{Graph, NodeId, Ratio, components};
 
@@ -838,6 +857,43 @@ pub fn cpm(graph: &Graph, weights: Option<&[i64]>, partition: &[usize], resoluti
         }
     }
     quality
+}
+
+/// A move of one node to another block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeMove {
+    pub node: usize,
+    /// The label of the block the node joins, which may be a new one.
+    pub block: usize,
+}
+
+/// Returns the first move of a single node, by node and then block label, to another
+/// block of `partition` or to a new block of its own that raises the modularity at
+/// `resolution`, or `None` if no move does. `weights` count as for [`modularity`].
+pub fn improving_move(
+    graph: &Graph,
+    weights: Option<&[i64]>,
+    partition: &[usize],
+    resolution: Ratio,
+) -> Option<NodeMove> {
+    let current = modularity(graph, weights, partition, resolution);
+    let new_block = partition.iter().max().map_or(0, |&largest| largest + 1);
+    let mut blocks: Vec<usize> = partition.iter().copied().chain([new_block]).collect();
+    blocks.sort_unstable();
+    blocks.dedup();
+    let mut moved = partition.to_vec();
+    for node in 0..partition.len() {
+        for &block in blocks.iter().filter(|&&block| block != partition[node]) {
+            moved[node] = block;
+            let raised = modularity(graph, weights, &moved, resolution);
+            // Both denominators are positive.
+            if raised.numerator() * current.denominator() > current.numerator() * raised.denominator() {
+                return Some(NodeMove { node, block });
+            }
+        }
+        moved[node] = partition[node];
+    }
+    None
 }
 
 /// Returns the symmetric adjacency matrix of `graph` that the quality oracles score.

@@ -4,8 +4,8 @@
 
 - Total: 25
 - Ready: 1
-- Blocked: 4
-- Done: 20
+- Blocked: 3
+- Done: 21
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -18,8 +18,8 @@
 | [network-007](tasks/007-add-closeness-and-harmonic-closeness.md) | Add closeness and harmonic closeness | done | network-005, network-022 |
 | [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | done | network-005, network-022 |
 | [network-009](tasks/009-evaluate-modularity-and-compare-partitions.md) | Evaluate modularity and compare partitions | done | network-005, clustering-023 (clustering: done) |
-| [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | ready | network-009 |
-| [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | blocked | network-010 |
+| [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | done | network-009 |
+| [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | ready | network-010 |
 | [network-012](tasks/012-add-pagerank-and-personalised-pagerank.md) | Add PageRank and personalised PageRank | done | network-005 |
 | [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | done | network-012 |
 | [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | done | network-012 |

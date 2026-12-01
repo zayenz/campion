@@ -5,8 +5,7 @@ pub mod clustering;
 pub mod flow;
 pub mod graph;
 pub mod machine;
-#[cfg(test)]
-mod network;
+pub mod network;
 pub mod path_search;
 pub mod pbqp;
 pub mod project;
