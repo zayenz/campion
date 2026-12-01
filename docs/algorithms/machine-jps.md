@@ -1,0 +1,158 @@
+# Jackson's preemptive schedule
+
+Maturity: experimental, on its way to preview. The modules are
+`campion_machine_scheduling::jps` for the model and `campion_machine_scheduling::unary` for
+the embeddable workspace, which are their final paths, and its id in run records and
+`algorithms.toml` is `machine.jps`. A later task records its benchmark results and promotes
+it with the other machine-scheduling algorithms. The facade reaches it as
+`campion::machine_scheduling::jps` with the `machine-scheduling` feature, which is not a
+default feature. It has no Python or C++ interface yet.
+
+## What it does
+
+Jackson's preemptive schedule solves 1|rj,pmtn|Lmax: jobs with release dates r_j,
+processing times p_j and due dates d_j on one machine, where a job may be interrupted and
+resumed later, minimising the maximum lateness max (C_j − d_j). Besides the schedule, it
+returns a witness Ω, a set of jobs whose bound
+
+  min r(Ω) + p(Ω) − max d(Ω)
+
+equals the maximum lateness. No schedule of Ω, preemptive or not, has a smaller maximum
+lateness: Ω cannot start before its earliest release, needs p(Ω) of work, and its last job
+completes no earlier than that and is due no later than max d(Ω). The witness therefore
+proves the schedule optimal.
+
+It comes in two forms:
+
+- `unary::JpsWorkspace::solve` takes three slices of release dates, processing times and due
+  dates, one entry per job. It is a pure function of those slices, deterministic and, once
+  its buffers have grown to the number of jobs, free of allocation, so a constraint solver
+  can call it inside propagation and a branch-and-bound solver, such as Carlier's, can use
+  it as its lower bound at every node. Times may be negative. After a solve, `schedule`
+  gives the pieces in time order, `completions` each job's completion, `max_lateness` the
+  maximum lateness, or `None` without jobs, and `witness` Ω in increasing order of job id.
+- `jps::solve` takes a `campion_machine_scheduling::Instance` and returns a
+  `PreemptiveSchedule` with the same `schedule`, its `value`, 0 without jobs, and the
+  `witness`.
+
+The workspace computes a schedule and its witness only. Rules that narrow time windows,
+such as edge finding, not-first/not-last and detectable precedences, belong to a
+constraint solver such as vallmo.
+
+## The algorithm
+
+At every time the machine runs, among the released jobs with work left, the one of
+earliest due date, the lowest id among equal due dates. The workspace sorts the jobs by
+release date and keeps the released jobs in a heap by due date. It runs the top job until
+it completes or the next job is released, whichever comes first, and a newly released job
+that is due earlier takes over. A job that keeps the machine across a release stays in one
+piece. Each piece ends at a completion or a release, so there are at most 2n pieces, and
+the schedule takes O(n log n) time for n jobs. Horn (1974) showed that this schedule
+minimises the maximum lateness among preemptive schedules.
+
+The witness comes from the schedule. Let k be the first job, in id order, of largest
+lateness, and t the start of the longest stretch that ends at C_k in which the machine runs
+only jobs due no later than d_k. Ω is the set of jobs that run in that stretch. Each of
+them is released at t or later, since otherwise the machine would have run it just before
+t instead of idling or running a job due later. They fill [t, C_k), so their bound is at
+least t + (C_k − t) − d_k, the lateness of k. No schedule beats the bound, so it equals the
+maximum lateness exactly (Carlier 1982).
+
+## Outcomes and errors
+
+There is no α|β|γ dispatcher, so `jps::solve` checks its own class and returns a
+`ClassError` naming the first reason it finds:
+
+- `MachineEnvironment` for anything but `Machines::Single`;
+- `Precedences` if the instance has precedences;
+- `Objective` with the required and the found objective for anything but
+  `Objective::MaxLateness`;
+- `NonPreemptive` if the instance does not allow preemption, since the schedule preempts.
+
+`JpsWorkspace::solve` returns a `JpsError` for slices it cannot schedule safely:
+
+- `LengthMismatch` with the three lengths unless the slices have one entry per job each;
+- `NegativeProcessingTime` with the job and its time;
+- `TimeRange` if the horizon, the latest release date plus the sum of the processing times,
+  is not an `i64`;
+- `LatenessRange` with the job if its lateness at any completion between r_j + p_j and the
+  horizon would leave the `i64` range.
+
+After an error the workspace holds the result of no jobs.
+
+## Tests
+
+- On generated instances of up to 60 jobs, the schedule passes the instance's checker as a
+  preemptive schedule, and the bound of the witness, computed from the instance, equals the
+  maximum lateness.
+- On instances of up to nine jobs, generated and with times on both sides of zero through
+  the slices, the maximum lateness equals the largest bound over all job subsets.
+- A warm workspace gives the same result as a fresh one, and a counting-allocator test
+  shows that it repeats a solve, or solves fewer jobs, without allocating.
+- An instance on identical machines, with a precedence, with another objective or without
+  preemption gets its `ClassError`, and slices of mismatched lengths, with a negative
+  processing time, or with times or latenesses that could overflow get their `JpsError`.
+
+## Command line
+
+```sh
+cargo run --release -p campion-cli -- machine solve crates/campion-machine-scheduling/tests/fixtures/preemptive-lateness.machine --algorithm jps
+```
+
+```text
+status: Optimal
+cost: 1
+assignment: 0:0-1@0 1:1-3@0 0:3-6@0 2:6-8@0 0:8-9@0
+```
+
+`campion machine solve` reads Campion's native machine-scheduling format, which
+`crates/campion-machine-scheduling/formats/machine.md` specifies, and which may be
+compressed as `.gz`, `.xz` or `.zst`. The `cost` line gives the maximum lateness and the
+`assignment` line each piece as `job:start-end@machine`, in time order. `--algorithm` is
+required; `--help` lists the other algorithms.
+
+`--json` prints the run record instead of the summary, with each piece as an object of
+`job`, `machine`, `start` and `end`, and the witness Ω as the job ids in increasing order,
+here `[2]`. `--help` lists the exit codes. A file that cannot be read and an instance
+outside the class print an error and exit with code 1. `statistics.nodes` is zero.
+
+## Rust
+
+The crate is not published yet, so depend on it by path, or on the facade with the
+`machine-scheduling` feature.
+
+```rust
+use campion_machine_scheduling::JobId;
+use campion_machine_scheduling::unary::JpsWorkspace;
+
+let mut workspace = JpsWorkspace::new();
+workspace.solve(&[0, 1, 6], &[5, 2, 2], &[9, 3, 7])?;
+assert_eq!(workspace.max_lateness(), Some(1));
+assert_eq!(workspace.witness(), [JobId::new(2)]);
+// Another solve of no more jobs reuses the buffers.
+workspace.solve(&[0, 0], &[3, 1], &[2, 2])?;
+assert_eq!(workspace.max_lateness(), Some(2));
+```
+
+## Benchmarks
+
+`benchmarks/machine-jps.toml` holds three preemptive instances from
+`campion_machine_scheduling::generators::generate`: 100, 1,000 and 10,000 jobs on one
+machine with processing times up to 100, release dates up to about half the expected total
+work and due dates up to a little more than it. The manifest test solves each instance
+again, checks the schedule and the bound of the witness and compares them with the run
+record. Results are not committed. The task that promotes machine scheduling records the
+figures here. To run them:
+
+```sh
+just bench benchmarks/machine-jps.toml > target/machine-jps.jsonl
+```
+
+## References
+
+- W. A. Horn, Some simple scheduling algorithms, Naval Research Logistics Quarterly 21(1),
+  1974.
+- J. Carlier, The one-machine sequencing problem, European Journal of Operational Research
+  11(1), 1982.
+- P. Brucker, Scheduling Algorithms, Springer: the single-machine chapter, on
+  1|rj,pmtn|Lmax.

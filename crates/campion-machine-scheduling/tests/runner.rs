@@ -1,4 +1,4 @@
-//! Runs the brute-force, Smith, EDD, McNaughton, list scheduling, SPT and
+//! Runs the brute-force, Smith, EDD, McNaughton, JPS, list scheduling, SPT and
 //! assignment adapters on native machine-scheduling files, and the activity
 //! selection, weighted interval and interval partitioning adapters on native
 //! fixed-interval files.
@@ -10,7 +10,7 @@ use campion_machine_scheduling::activity_selection::NonUnitWeight;
 use campion_machine_scheduling::brute_force::BruteForceError;
 use campion_machine_scheduling::intervals::IntervalId;
 use campion_machine_scheduling::runner::{
-    ActivitySelection, Assignment, BruteForce, Edd, IntervalPartitioning, List, McNaughton, Placement, Smith, Spt,
+    ActivitySelection, Assignment, BruteForce, Edd, IntervalPartitioning, Jps, List, McNaughton, Placement, Smith, Spt,
     Stretch, WeightedIntervals,
 };
 use campion_machine_scheduling::{ClassError, Objective};
@@ -137,6 +137,35 @@ fn mcnaughton_records_the_optimum_and_one_stretch_per_piece() {
             certificate,
         })
     );
+}
+
+#[test]
+fn jps_records_the_optimum_the_pieces_in_time_order_and_the_witness() {
+    let record = run(&Jps, &fixture("preemptive-lateness.machine"), Limits::default()).unwrap();
+
+    assert_eq!(record.solver.id, "machine.jps");
+    assert_eq!(record.status, Status::Optimal);
+    let stretch = |job, start, end| Stretch {
+        job,
+        machine: 0,
+        start,
+        end,
+    };
+    let certificate = vec![
+        stretch(0, 0, 1),
+        stretch(1, 1, 3),
+        stretch(0, 3, 6),
+        stretch(2, 6, 8),
+        stretch(0, 8, 9),
+    ];
+    assert_eq!(
+        record.solution,
+        Some(RecordedSolution {
+            cost: CostValue::Integer(1),
+            certificate,
+        })
+    );
+    assert_eq!(record.witness, Some(vec![2]));
 }
 
 #[test]

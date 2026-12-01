@@ -130,6 +130,17 @@ fn mcnaughton_prints_the_makespan_and_the_pieces() {
 }
 
 #[test]
+fn jps_prints_the_largest_lateness_and_the_pieces_in_time_order() {
+    let output = solve(&fixture("preemptive-lateness.machine"), "jps", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "status: Optimal\ncost: 1\nassignment: 0:0-1@0 1:1-3@0 0:3-6@0 2:6-8@0 0:8-9@0\n"
+    );
+}
+
+#[test]
 fn list_and_lpt_print_a_feasible_makespan_with_the_lower_bound() {
     for algorithm in ["list", "lpt"] {
         let output = solve(&fixture("identical-makespan.machine"), algorithm, &["--json"]);

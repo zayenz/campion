@@ -17,6 +17,9 @@ pub struct GeneratedSingleMachine {
     jobs: usize,
     objective: SingleMachineObjective,
     max_processing_time: u32,
+    /// The latest release date. Every job is released at 0 without it.
+    #[serde(default)]
+    max_release_date: Option<u32>,
     #[serde(default)]
     max_due_date: Option<u32>,
     #[serde(default)]
@@ -27,6 +30,9 @@ pub struct GeneratedSingleMachine {
     /// The chance, in percent, that a pair of jobs has a precedence.
     #[serde(default)]
     precedence_percent: u32,
+    /// Whether jobs may be split into pieces.
+    #[serde(default)]
+    preemptive: bool,
 }
 
 /// The objective of a [`GeneratedSingleMachine`] instance, named as in the native
@@ -68,12 +74,12 @@ impl GeneratedSingleMachine {
             environment: Environment::Single,
             objective,
             max_processing_time: self.max_processing_time,
-            max_release_date: None,
+            max_release_date: self.max_release_date,
             max_due_date: self.max_due_date,
             max_weight: self.max_weight,
             max_steps: self.max_steps,
             precedence_percent: self.precedence_percent,
-            preemptive: false,
+            preemptive: self.preemptive,
         };
         machine_generators::generate(&parameters, self.seed).map_err(|error| error.to_string())
     }
@@ -225,12 +231,12 @@ mod tests {
     use campion_graph::assignment::DenseInstance;
     use campion_machine_scheduling::intervals::IntervalId;
     use campion_machine_scheduling::runner::{
-        ActivitySelection, Assignment, Edd, IntervalPartitioning, Lawler, LawlerMoore, List, Lpt, McNaughton,
+        ActivitySelection, Assignment, Edd, IntervalPartitioning, Jps, Lawler, LawlerMoore, List, Lpt, McNaughton,
         MooreHodgson, Placement, Smith, Spt, Stretch, WeightedIntervals,
     };
     use campion_machine_scheduling::{
-        Piece, Schedule, Sequence, activity_selection, assignment, edd, interval_partitioning, lawler, lawler_moore,
-        list, lpt, mcnaughton, moore_hodgson, smith, spt, weighted_intervals,
+        JobId, Piece, Schedule, Sequence, activity_selection, assignment, edd, interval_partitioning, jps, lawler,
+        lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt, weighted_intervals,
     };
     use campion_runner::{Adapter, CostValue, RunRecord, run};
 
@@ -297,6 +303,56 @@ mod tests {
             (result.schedule, result.value)
         };
         assert_identical_manifest_checks("machine-spt", Spt, solve, placements);
+    }
+
+    /// Runs Jackson's preemptive schedule on each entry of its manifest, solves each
+    /// instance again, checks the schedule and that the bound of the witness, computed
+    /// from the instance, equals the maximum lateness, and compares them with the run
+    /// record.
+    #[test]
+    fn the_jps_manifest_holds_checked_results() {
+        let name = "machine-jps";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+        let manifest = Manifest::load(&path).unwrap();
+        assert_eq!(manifest.solver, Jps.solver().id);
+        let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+        let cache = Cache::new(directory.clone());
+
+        for entry in &manifest.instances {
+            let file = cache.instance(entry).unwrap();
+            let record = run(&Jps, &file, manifest.limits()).unwrap();
+            let known = entry.known.as_ref().unwrap();
+            assert_eq!(known.contradiction(&record), None, "{}", entry.name);
+
+            let Source::SingleMachine(generator) = &entry.source else {
+                panic!("{} is not generated on one machine", entry.name);
+            };
+            let instance = generator.instance().unwrap();
+            let result = jps::solve(&instance).unwrap();
+            let checked = Solution::new(result.schedule.clone(), result.value).unwrap();
+            assert_eq!(instance.check(&checked), Ok(()), "{}", entry.name);
+            assert_eq!(
+                witness_bound(&instance, &result.witness),
+                result.value,
+                "{}",
+                entry.name
+            );
+
+            let solution = record.solution.unwrap();
+            assert_eq!(solution.cost, CostValue::Integer(result.value.into()), "{}", entry.name);
+            assert_eq!(solution.certificate, stretches(&result.schedule), "{}", entry.name);
+            let witness: Vec<usize> = result.witness.iter().map(|job| job.index()).collect();
+            assert_eq!(record.witness, Some(witness), "{}", entry.name);
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Returns min r(Ω) + p(Ω) − max d(Ω) for the non-empty set Ω of `jobs`.
+    fn witness_bound(instance: &MachineInstance, jobs: &[JobId]) -> i64 {
+        let earliest_release = jobs.iter().map(|&job| instance.release_date(job)).min().unwrap();
+        let work: i64 = jobs.iter().map(|&job| instance.processing_time(job).unwrap()).sum();
+        let latest_due_date = jobs.iter().map(|&job| instance.due_date(job).unwrap()).max().unwrap();
+        earliest_release + work - latest_due_date
     }
 
     /// Runs the assignment on each entry of its manifest, solves each instance again,

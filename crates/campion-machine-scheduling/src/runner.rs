@@ -37,6 +37,13 @@
 //! [`McNaughton`] preempts, so its certificate is one [`Stretch`] per piece,
 //! ordered by job, then start, in place of the placements.
 //!
+//! [`Jps`] also ignores [`Limits`], visits no nodes and always proves its
+//! schedule optimal. Its certificate is one [`Stretch`] per piece, in time
+//! order, and its witness the ids of the jobs in its set Ω, in increasing
+//! order, whose bound min r(Ω) + p(Ω) − max d(Ω) equals the maximum lateness.
+//! An instance outside its class is a [`ClassError`], which the runner reports
+//! as a failed solve.
+//!
 //! [`Assignment`] also ignores [`Limits`] and visits no nodes. It proves its
 //! schedule optimal with [`SlotPotentials`] as the run record's witness. An
 //! instance outside its class, or too large or with costs too large for its
@@ -72,7 +79,8 @@ use crate::formats::{intervals, machine};
 use crate::intervals::{IntervalId, IntervalInstance};
 use crate::{
     Approximation, ClassError, Instance, Schedule, Sequence, activity_selection, assignment, brute_force, edd,
-    interval_partitioning, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt, weighted_intervals,
+    interval_partitioning, jps, lawler, lawler_moore, list, lpt, mcnaughton, moore_hodgson, smith, spt,
+    weighted_intervals,
 };
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -85,6 +93,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "machine.lawler_moore",
     "machine.lawler",
     "machine.mcnaughton",
+    "machine.jps",
     "machine.list",
     "machine.lpt",
     "machine.spt",
@@ -314,6 +323,44 @@ impl Adapter for McNaughton {
     fn solve(&self, instance: &Instance, _limits: Limits) -> Result<Report<i64, Vec<Stretch>>, FamilyError> {
         Ok(timed_report(mcnaughton::solve, instance, |result| {
             optimal(stretches(&result.schedule), result.value)
+        })?)
+    }
+}
+
+/// Runs [`jps::solve`] on native machine-scheduling files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Jps;
+
+impl Adapter for Jps {
+    type Instance = Instance;
+    type Cost = i64;
+    type Assignment = Vec<Stretch>;
+    type Witness = Vec<usize>;
+
+    fn direction(&self) -> Direction {
+        Direction::Minimise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        solver_info("machine.jps")
+    }
+
+    fn read(&self, _format: &str, bytes: &[u8]) -> Result<Instance, FamilyError> {
+        Ok(machine::read(bytes)?)
+    }
+
+    fn digits(&self, _instance: &Instance) -> u32 {
+        0
+    }
+
+    fn solve(
+        &self,
+        instance: &Instance,
+        _limits: Limits,
+    ) -> Result<Report<i64, Vec<Stretch>, Vec<usize>>, FamilyError> {
+        Ok(timed_report(jps::solve, instance, |result| Outcome::Optimal {
+            solution: Solution::new(stretches(&result.schedule), result.value).expect("the cost is finite"),
+            witness: result.witness.iter().map(|job| job.index()).collect(),
         })?)
     }
 }

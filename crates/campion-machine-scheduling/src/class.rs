@@ -67,6 +67,20 @@ pub(crate) fn refuse_outside_class_allowing_precedences(
     refuse_other_objective(instance, objective)
 }
 
+/// Refuses an instance that is not on a single machine with preemption and
+/// without precedences, minimising `objective`. Release dates are allowed.
+pub(crate) fn refuse_outside_preemptive_class(instance: &Instance, objective: Objective) -> Result<(), ClassError> {
+    if *instance.machines() != Machines::Single {
+        return Err(ClassError::MachineEnvironment);
+    }
+    refuse_precedences(instance)?;
+    refuse_other_objective(instance, objective)?;
+    if !instance.allows_preemption() {
+        return Err(ClassError::NonPreemptive);
+    }
+    Ok(())
+}
+
 /// Refuses an instance that is not on one or identical machines without
 /// release dates and precedences, minimising `objective`. One machine counts
 /// as a single identical machine.

@@ -3,9 +3,9 @@
 # Tasks: scheduling
 
 - Total: 48
-- Ready: 4
-- Blocked: 19
-- Done: 25
+- Ready: 5
+- Blocked: 17
+- Done: 26
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -33,8 +33,8 @@
 | [scheduling-022](tasks/022-solve-r-cj-as-an-assignment.md) | Solve R‖ΣCj as an assignment | done | scheduling-018 |
 | [scheduling-023](tasks/023-add-fixed-intervals-with-activity-selection-and-weighted-int.md) | Add fixed intervals with activity selection and weighted interval scheduling | done | scheduling-018 |
 | [scheduling-024](tasks/024-add-interval-partitioning-with-a-maximum-depth-witness.md) | Add interval partitioning with a maximum-depth witness | done | scheduling-023 |
-| [scheduling-025](tasks/025-add-jackson-s-preemptive-schedule-as-an-embeddable-workspace.md) | Add Jackson's preemptive schedule as an embeddable workspace | ready | scheduling-018 |
-| [scheduling-026](tasks/026-add-carlier-s-branch-and-bound-for-1-rj-lmax.md) | Add Carlier's branch and bound for 1\|rj\|Lmax | blocked | scheduling-025 |
+| [scheduling-025](tasks/025-add-jackson-s-preemptive-schedule-as-an-embeddable-workspace.md) | Add Jackson's preemptive schedule as an embeddable workspace | done | scheduling-018 |
+| [scheduling-026](tasks/026-add-carlier-s-branch-and-bound-for-1-rj-lmax.md) | Add Carlier's branch and bound for 1\|rj\|Lmax | ready | scheduling-025 |
 | [scheduling-027](tasks/027-add-the-subset-dynamic-program-for-1-wjtj.md) | Add the subset dynamic program for 1‖ΣwjTj | ready | scheduling-018 |
 | [scheduling-028](tasks/028-promote-machine-scheduling-to-preview.md) | Promote machine scheduling to preview | blocked | scheduling-018, scheduling-019, scheduling-020, scheduling-021, scheduling-022, scheduling-023, scheduling-024, scheduling-025, scheduling-026, scheduling-027 |
 | [scheduling-029](tasks/029-reach-machine-scheduling-from-python.md) | Reach machine scheduling from Python | blocked | scheduling-028 |
@@ -56,4 +56,4 @@
 | [scheduling-045](tasks/045-reach-shop-scheduling-from-c.md) | Reach shop scheduling from C++ | blocked | scheduling-043 |
 | [scheduling-046](tasks/046-promote-cpm-and-temporal-networks-to-preview.md) | Promote CPM and temporal networks to preview | done | — |
 | [scheduling-047](tasks/047-record-the-scheduling-crate-split-in-an-adr.md) | Record the scheduling crate split in an ADR | ready | — |
-| [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | blocked | scheduling-025 |
+| [scheduling-048](tasks/048-add-trees-and-trees-over-task-slices.md) | Add Θ-trees and Θ-Λ trees over task slices | ready | scheduling-025 |

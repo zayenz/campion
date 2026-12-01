@@ -1,0 +1,15 @@
+# Three jobs with release dates on one machine that may be preempted,
+# minimising the maximum lateness. Jackson's preemptive schedule runs job 0
+# over [0, 1), job 1 (released at 1, due 3) over [1, 3), job 0 over [3, 6),
+# job 2 (released at 6, due 7) over [6, 8) and job 0 over [8, 9). Job 2 is one
+# late, and alone it needs 6 + 2 - 7 = 1.
+machine-scheduling 3 3 0 0
+machines single
+objective lmax
+preemption yes
+job 0 0 1 5
+job 1 1 1 2
+job 2 6 1 2
+due 0 9
+due 1 3
+due 2 7

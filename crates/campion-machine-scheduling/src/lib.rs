@@ -67,6 +67,13 @@
 //! - [`lawler`], Lawler's backward algorithm for 1|prec|fmax, which alone
 //!   accepts precedences.
 //!
+//! [`jps`] solves 1|rj,pmtn|Lmax, with release dates, by Jackson's
+//! preemptive schedule. It returns a
+//! [`PreemptiveSchedule`](jps::PreemptiveSchedule) with a set of jobs that
+//! proves it optimal, or a [`ClassError`]. The [`unary`] module holds the
+//! schedule as a workspace over plain slices, which a solver embeds in its own
+//! loop without allocating.
+//!
 //! The identical-machine rules also accept one machine. The exact ones return
 //! a [`ParallelSchedule`], the heuristics an [`Approximation`] with a lower
 //! bound, and each a [`ClassError`] for an instance outside its class:
@@ -115,6 +122,7 @@ pub mod formats;
 pub mod generators;
 pub mod interval_partitioning;
 pub mod intervals;
+pub mod jps;
 pub mod lawler;
 pub mod lawler_moore;
 pub mod list;
@@ -128,6 +136,7 @@ pub mod runner;
 mod sequence;
 pub mod smith;
 pub mod spt;
+pub mod unary;
 pub mod weighted_intervals;
 
 pub use builder::{BuildError, InstanceBuilder};

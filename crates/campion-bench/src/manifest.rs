@@ -285,8 +285,7 @@ pub enum Source {
     /// The output of [`resource_constrained`](campion_project_scheduling::generators::resource_constrained), a
     /// classical RCPSP project.
     ResourceConstrained(project::GeneratedResourceConstrained),
-    /// The output of [`generators::generate`](campion_machine_scheduling::generators::generate) on one machine,
-    /// without release dates.
+    /// The output of [`generators::generate`](campion_machine_scheduling::generators::generate) on one machine.
     SingleMachine(machine::GeneratedSingleMachine),
     /// The output of [`generators::generate`](campion_machine_scheduling::generators::generate) on
     /// identical machines, without release dates, due dates, weights or precedences.

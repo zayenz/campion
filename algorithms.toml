@@ -703,6 +703,13 @@ maturity = "experimental"
 source = "McNaughton, Scheduling with deadlines and loss functions, Management Science 6(1), 1959: the wrap-around rule for P|pmtn|Cmax"
 
 [[algorithm]]
+id = "machine.jps"
+family = "machine-scheduling"
+module = "campion_machine_scheduling::jps"
+maturity = "experimental"
+source = "Horn, Some simple scheduling algorithms, Naval Research Logistics Quarterly 21(1), 1974, and Carlier, The one-machine sequencing problem, EJOR 11(1), 1982: Jackson's preemptive schedule for 1|rj,pmtn|Lmax"
+
+[[algorithm]]
 id = "machine.list"
 family = "machine-scheduling"
 module = "campion_machine_scheduling::list"

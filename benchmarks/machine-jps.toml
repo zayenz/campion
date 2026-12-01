@@ -1,0 +1,64 @@
+# Generated single-machine instances of 1|rj,pmtn|Lmax for Jackson's preemptive schedule.
+#
+# Each entry materialises into the cache from its seed and parameters.
+# crates/campion-bench/src/manifest.rs defines the format, and
+# campion_machine_scheduling::generators::generate the instances: jobs on one machine that
+# may be preempted, with processing times from 0 to max_processing_time, release dates from
+# 0 to max_release_date and due dates from 0 to max_due_date, without precedences.
+# max_release_date is about half the expected total processing time, so jobs keep arriving
+# while the machine works and preempt it, and max_due_date a little more than the total, so
+# some jobs are late and some early.
+#
+# The recorded cost is the maximum lateness, the certificate each piece in time order and
+# the witness a set of jobs whose bound min r + sum p - max d equals the cost. The schedule
+# is exact, so each optimum is the solver's own result, which the manifest test confirms
+# with the instance's checker and with the bound of the witness, computed from the instance.
+#
+# Each sha256 pins generate and the output of the native machine-scheduling writer. A
+# change to either must update this file in the same commit, and earlier results are then
+# not comparable. The recorded run belongs to the task that promotes machine scheduling.
+
+solver = "machine.jps"
+time_limit_seconds = 60
+
+[[instance]]
+name = "single-machine-preemptive-lmax-100-1.machine"
+sha256 = "74b2c39735182b4f55c75219b2388089bf84802cf6352268a428ba013393af7c"
+known = { optimum = "2346" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 100
+objective = "lmax"
+max_processing_time = 100
+max_release_date = 2500
+max_due_date = 6000
+preemptive = true
+
+[[instance]]
+name = "single-machine-preemptive-lmax-1000-1.machine"
+sha256 = "296f79192570a58891488fa52271272addf2ffbb0babeba36827bb2ea3cec2ca"
+known = { optimum = "22255" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 1000
+objective = "lmax"
+max_processing_time = 100
+max_release_date = 25000
+max_due_date = 60000
+preemptive = true
+
+[[instance]]
+name = "single-machine-preemptive-lmax-10000-1.machine"
+sha256 = "a664f04e29cd64860cfc21895b8183617b981cdc772a6460d5f64f1b0a394a6a"
+known = { optimum = "244502" }
+
+[instance.source.single_machine]
+seed = 1
+jobs = 10000
+objective = "lmax"
+max_processing_time = 100
+max_release_date = 250000
+max_due_date = 600000
+preemptive = true
