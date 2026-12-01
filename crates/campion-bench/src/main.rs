@@ -45,8 +45,8 @@ use campion_machine_scheduling::runner::{
     MooreHodgson, Smith, Spt, WeightedIntervals,
 };
 use campion_network::runner::{
-    Brandes, ClosenessSearch, HitsIteration, Ifub, KatzIteration, Louvain, PowerIteration, ShiftedPowerIteration,
-    TakesKosters,
+    Brandes, ClosenessSearch, HitsIteration, Ifub, KatzIteration, Leiden, Louvain, PowerIteration,
+    ShiftedPowerIteration, TakesKosters,
 };
 use campion_path_search::runner::{
     AStar, BellmanFord, Bidirectional, ContractionHierarchy, DagPaths, Dijkstra, FloydWarshall, Johnson, MinMeanCycle,
@@ -208,6 +208,7 @@ fn bench(cli: &Cli, out: &mut impl Write) -> Result<usize, BenchError> {
         "network.katz" => run_fixed(KatzIteration::default(), &manifest, &cache, out),
         "network.hits" => run_fixed(HitsIteration, &manifest, &cache, out),
         "network.louvain" => run_fixed(Louvain::default(), &manifest, &cache, out),
+        "network.leiden" => run_fixed(Leiden::default(), &manifest, &cache, out),
         "flow.ssp" => run_fixed(Ssp, &manifest, &cache, out),
         "flow.network_simplex" => run_fixed(NetworkSimplex, &manifest, &cache, out),
         "flow.chinese_postman" => run_fixed(ChinesePostman, &manifest, &cache, out),

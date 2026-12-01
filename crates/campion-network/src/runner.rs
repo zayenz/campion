@@ -131,6 +131,23 @@
 //! with no bound. A digraph, a negative resolution and a cost that does not fit a finite
 //! `i64` are errors, which the runner reports as failed solves. It runs to completion, so
 //! it ignores [`Limits`], and `statistics.nodes` is zero.
+//!
+//! # Leiden communities
+//!
+//! [`Leiden`] finds connected communities by [`leiden::solve`], with its objective,
+//! resolution and seed, and reads a graph as [`Louvain`] does, taking the simple graph
+//! underneath and refusing a digraph.
+//!
+//! Its certificate is each node's community, counted from zero, and its cost is the
+//! quality of the communities: the modularity scaled by q·4m², for resolution p/q and m
+//! edges, or the CPM quality scaled by q, narrowed to `i64` by a checked conversion; the
+//! exact [`Quality`](crate::modularity::Quality) stays in the library's
+//! [`Communities`](crate::leiden::Communities). An empty graph, and any graph without edges,
+//! costs 0. The solver configuration records the `resolution` and the `quality`,
+//! `modularity` or `cpm`. Leiden is a heuristic, so the outcome is feasible, with no bound.
+//! A digraph, a negative resolution and a cost that does not fit a finite `i64` are
+//! errors, which the runner reports as failed solves. It runs to completion, so it ignores
+//! [`Limits`], and `statistics.nodes` is zero.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -151,8 +168,9 @@ use crate::eccentricity;
 use crate::eigenvector::{self, EigenvectorOptions};
 use crate::hits::{self, HitsOptions};
 use crate::katz::{self, KatzOptions};
+use crate::leiden::{self, Options as LeidenOptions};
 use crate::louvain::{self, Options as LouvainOptions};
-use crate::modularity;
+use crate::modularity::{self, Objective};
 use crate::pagerank::{self, Dangling, Links, PageRankOptions};
 
 /// Every solver id that the adapters of this module report. Each one needs an
@@ -168,6 +186,7 @@ pub const SOLVER_IDS: &[&str] = &[
     "network.katz",
     "network.hits",
     "network.louvain",
+    "network.leiden",
 ];
 
 /// A graph file as [`Ifub`], [`TakesKosters`], [`ClosenessSearch`], [`Brandes`] and
@@ -860,6 +879,86 @@ impl Adapter for Louvain {
         };
         let found = louvain::solve(&instance, &options)?;
         let cost = finite_cost(found.modularity.scaled, "scaled modularity")?;
+        let solution = Solution::new(found.labels, cost).expect("a narrowed cost is finite");
+        Ok(Report {
+            outcome: Outcome::Feasible { solution, bound: None },
+            statistics: Statistics {
+                nodes: 0,
+                elapsed: start.elapsed(),
+            },
+        })
+    }
+}
+
+/// Runs [`leiden::solve`], local moving, refinement and aggregation, on a graph file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Leiden {
+    /// The quality to maximise. The default is modularity.
+    pub objective: Objective,
+    /// The resolution γ, at least zero. The default is 1.
+    pub resolution: Ratio,
+    /// The seed of the visiting orders and of refinement's draws. The default is 0.
+    pub seed: u64,
+}
+
+impl Default for Leiden {
+    fn default() -> Self {
+        let LeidenOptions {
+            objective,
+            resolution,
+            seed,
+        } = LeidenOptions::default();
+        Self {
+            objective,
+            resolution,
+            seed,
+        }
+    }
+}
+
+impl Adapter for Leiden {
+    type Instance = LinkFile;
+    type Cost = i64;
+    type Assignment = Vec<usize>;
+    type Witness = ();
+
+    fn direction(&self) -> Direction {
+        Direction::Maximise
+    }
+
+    fn solver(&self) -> SolverInfo {
+        let quality = match self.objective {
+            Objective::Modularity => "modularity",
+            Objective::Cpm => "cpm",
+        };
+        SolverInfo {
+            configuration: BTreeMap::from([
+                ("quality".to_owned(), quality.to_owned()),
+                ("resolution".to_owned(), self.resolution.to_string()),
+            ]),
+            seed: Some(self.seed),
+            ..solver_info("network.leiden")
+        }
+    }
+
+    fn read(&self, format: &str, bytes: &[u8]) -> Result<LinkFile, FamilyError> {
+        LinkFile::read(format, bytes)
+    }
+
+    fn digits(&self, _file: &LinkFile) -> u32 {
+        0
+    }
+
+    fn solve(&self, file: &LinkFile, _limits: Limits) -> Result<Report<i64, Vec<usize>>, FamilyError> {
+        let start = Instant::now();
+        let instance = modularity::Instance::unweighted(file.links())?;
+        let options = LeidenOptions {
+            objective: self.objective,
+            resolution: self.resolution,
+            seed: self.seed,
+        };
+        let found = leiden::solve(&instance, &options)?;
+        let cost = finite_cost(found.quality.scaled, "scaled quality")?;
         let solution = Solution::new(found.labels, cost).expect("a narrowed cost is finite");
         Ok(Report {
             outcome: Outcome::Feasible { solution, bound: None },

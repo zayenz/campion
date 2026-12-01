@@ -125,6 +125,15 @@ heuristic, and NetworkX's `louvain_communities` finds another partition, so the
 modularity of NetworkX's partition, with seed 0, is printed beside it as a reference and
 never fails the check.
 
+For `network.leiden` it runs `campion network leiden` with its defaults, modularity at
+resolution 1 and seed 0, recomputes the modularity of Campion's communities with
+NetworkX's `modularity` in the same way, and counts the communities whose subgraph is not
+connected by NetworkX's `is_connected`, which must be none. The modularity of NetworkX's
+`leiden_communities` with `metric="modularity"`, whose default is CPM, and seed 0 is
+printed beside it as a reference and never fails the check. A NetworkX that has
+`leiden_communities` only through a backend raises `NotImplementedError`, and then its
+`louvain_communities` gives the reference instead.
+
 It also runs both `campion flow min-cost <file> --json --algorithm ...` solvers on every
 instance of benchmarks/flow-ssp.toml and benchmarks/flow-network-simplex.toml, and compares
 each total cost with NetworkX's `network_simplex` and OR-tools' `SimpleMinCostFlow`. It reads
@@ -892,6 +901,30 @@ def louvain_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
     yield "networkx louvain", reference, reference
 
 
+def leiden_checks(binary: str, path: Path) -> Iterator[tuple[str, Any, Any]]:
+    """Yields Campion's modularity, the recorded cost over 4m², beside NetworkX's
+    recomputation, the number of Campion's communities that are not connected against
+    none, and then the modularity of NetworkX's Leiden, or of its Louvain without a
+    pure-Python Leiden, as a reference that always agrees with itself."""
+    graph = unweighted_simple_graph(path)
+    record = campion(binary, "leiden", path, family="network")
+    communities: dict[int, set[int]] = {}
+    for node, label in enumerate(certificate(record), 1):
+        communities.setdefault(label, set()).add(node)
+    edges = graph.number_of_edges()
+    yield "modularity", cost(record) / (4 * edges * edges), nx.community.modularity(graph, communities.values())
+    disconnected = sum(not nx.is_connected(graph.subgraph(community)) for community in communities.values())
+    yield "disconnected", disconnected, 0
+    try:
+        found = nx.community.leiden_communities(graph, metric="modularity", seed=0)
+        method = "leiden"
+    except NotImplementedError:
+        found = nx.community.louvain_communities(graph, seed=0)
+        method = "louvain"
+    reference = nx.community.modularity(graph, found)
+    yield f"networkx {method}", reference, reference
+
+
 @dataclass(frozen=True)
 class Arc:
     """An arc of a `p min` file with its lower bound removed: the capacity is what remains
@@ -1329,6 +1362,8 @@ def checks(binary: str, solver: str, path: Path, options: dict[str, Any]) -> Ite
             yield from hits_checks(binary, path)
         case "network.louvain":
             yield from louvain_checks(binary, path)
+        case "network.leiden":
+            yield from leiden_checks(binary, path)
         case "flow.ssp" | "flow.network_simplex":
             for algorithm in ("ssp", "network-simplex"):
                 ours = cost(campion(binary, "min-cost", path, "--algorithm", algorithm, family="flow"))

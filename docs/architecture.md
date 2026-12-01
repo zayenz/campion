@@ -56,7 +56,7 @@ The first solver is for Partitioned Boolean Quadratic Programming (PBQP).
 | `campion-pbqp` | family | The PBQP model, formats and solvers | yes |
 | `campion-path-search` | family | Shortest and longest paths on `campion-graph` graphs | yes |
 | `campion-flow` | family | Minimum-cost flow, transportation and b-matching | yes |
-| `campion-network` | family | Network analysis: distances, centralities, modularity and Louvain communities; Leiden (planned) | yes |
+| `campion-network` | family | Network analysis: distances, centralities, modularity, and Louvain and Leiden communities | yes |
 | `campion-project-scheduling` | family | CPM, temporal networks and RCPSP | yes |
 | `campion-machine-scheduling` | family | Single-machine, parallel-machine and fixed-interval scheduling | yes |
 | `campion-shop-scheduling` | family | Flow, job and open shops (planned) | yes |
@@ -192,6 +192,10 @@ Known deviations, recorded here and left as they are:
 - `campion-network/src/louvain.rs` is a heuristic that runs to completion, so
   it takes no `Limits` and returns its `Communities`, whose exact modularity is
   an `i128`; its adapter reports the outcome as feasible.
+- `campion-network/src/leiden.rs` is likewise a heuristic that runs to
+  completion, takes no `Limits` and returns its `Communities` with an exact
+  `i128` quality. Its refinement draws with `f64` `exp`, so a seed repeats its
+  result on one platform but not necessarily across platforms.
 
 Open points, for the user to decide:
 
@@ -248,6 +252,7 @@ workspace returns its answer with no witness.
 | `BetweennessWorkspace` | `campion-network` | Not applicable | Gap: no check |
 | `HitsWorkspace` | `campion-network` | Not applicable | Residuals of both eigen-equations (`hits::check`) |
 | `LouvainWorkspace` | `campion-network` | Not applicable | Not applicable: a heuristic; tests check its post-conditions |
+| `LeidenWorkspace` | `campion-network` | Not applicable | Not applicable: a heuristic; tests check its post-conditions |
 
 ## Runner and command line
 

@@ -3,7 +3,7 @@ schema_version = 1
 id = "network-011"
 key = "leiden"
 area = "network"
-status = "open"
+status = "done"
 complexity = "advanced"
 afk = true
 priority = "normal"
@@ -21,15 +21,25 @@ Read Traag, Waltman and van Eck from the [brief](../brief.md)'s sources, and "Fl
 
 ## Done when
 
-- [ ] On small generated graphs, including self-loops and parallel edges, the post-conditions hold for modularity and for CPM.
-- [ ] On a graph built as in the paper's example, where Louvain leaves a community disconnected, Leiden's communities are connected.
-- [ ] The same input and seed give the same partition, and the run status is `Feasible`.
-- [ ] The workspace repeats a solve without allocating once warm, shown by a test with a counting allocator.
-- [ ] `campion network leiden` works on a file, with `--seed`, `--resolution` and a CPM option. An adapter, `benchmarks/network-leiden.toml` with no known optimum, and `docs/algorithms/network-leiden.md` with the NetworkX quality comparison exist.
-- [ ] `just crosscheck` recomputes Leiden's modularity with NetworkX's `modularity` and checks that each community is connected, prints the reference quality beside it, and fails only on a recomputation mismatch or a disconnected community.
+- [x] On small generated graphs, including self-loops and parallel edges, the post-conditions hold for modularity and for CPM.
+- [x] On a graph built as in the paper's example, where Louvain leaves a community disconnected, Leiden's communities are connected.
+- [x] The same input and seed give the same partition, and the run status is `Feasible`.
+- [x] The workspace repeats a solve without allocating once warm, shown by a test with a counting allocator.
+- [x] `campion network leiden` works on a file, with `--seed`, `--resolution` and a CPM option. An adapter, `benchmarks/network-leiden.toml` with no known optimum, and `docs/algorithms/network-leiden.md` with the NetworkX quality comparison exist.
+- [x] `just crosscheck` recomputes Leiden's modularity with NetworkX's `modularity` and checks that each community is connected, prints the reference quality beside it, and fails only on a recomputation mismatch or a disconnected community.
 
 ## Validation
 
 - Run `just rust`.
 - Run `just bench benchmarks/network-leiden.toml`; a dirty-checkout warning is expected here, and the recorded run belongs to `promote-network`.
 - Run `just crosscheck`.
+
+## Result
+
+Added Leiden community detection (modularity and CPM) to campion-network, sharing Louvain's level, scaling and local-moving code through a private community_search module, with a zero-allocation warm workspace, CLI command, runner adapter, bench arm and manifest, NetworkX crosscheck arm, algorithm page and an experimental algorithms.toml entry.
+
+Validation:
+
+- just rust passed (fmt, clippy -D warnings, workspace tests, clustering-experimental clippy and tests, rustdoc -D warnings)
+- just bench benchmarks/network-leiden.toml passed; all three instances feasible
+- just crosscheck passed with 0 mismatches; NetworkX recomputes Campion's modularity exactly and no community is disconnected

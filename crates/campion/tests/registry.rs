@@ -129,6 +129,7 @@ checked_modules!(
     campion_network::eigenvector,
     campion_network::hits,
     campion_network::katz,
+    campion_network::leiden,
     campion_network::louvain,
     campion_network::pagerank,
     campion_clique::brute_force,

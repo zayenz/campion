@@ -34,7 +34,7 @@ family, and each page states its maturity.
 | `crates/campion-geometry` | 2-D points, boxes and segments with exact predicates |
 | `crates/campion-graph` | Graph data structures and graph algorithms |
 | `crates/campion-machine-scheduling` | Single-machine, parallel-machine and fixed-interval scheduling (unpublished) |
-| `crates/campion-network` | Network analysis on `campion-graph` graphs: the diameter, eccentricities, closeness, betweenness, PageRank, eigenvector and Katz centrality, HITS, and Louvain communities so far |
+| `crates/campion-network` | Network analysis on `campion-graph` graphs: the diameter, eccentricities, closeness, betweenness, PageRank, eigenvector and Katz centrality, HITS, and Louvain and Leiden communities so far |
 | `crates/campion-path-search` | Shortest paths on `campion-graph` graphs |
 | `crates/campion-pbqp` | PBQP model and builder |
 | `crates/campion-project-scheduling` | CPM, temporal networks and RCPSP |

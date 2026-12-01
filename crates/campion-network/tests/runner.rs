@@ -19,10 +19,11 @@ use campion_graph::{Digraph, Graph, NodeId, Ratio};
 use campion_network::eigenvector::{self, EigenvectorOptions};
 use campion_network::hits::{self, HitsOptions};
 use campion_network::katz::{self, KatzOptions};
+use campion_network::modularity::Objective;
 use campion_network::pagerank::{self, Dangling, PageRankOptions};
 use campion_network::runner::{
     BetweennessCertificate, Brandes, BruteForce, ClosenessCertificate, ClosenessSearch, HitsIteration, Ifub,
-    KatzIteration, LinkFile, Louvain, PowerIteration, ShiftedPowerIteration, TakesKosters,
+    KatzIteration, Leiden, LinkFile, Louvain, PowerIteration, ShiftedPowerIteration, TakesKosters,
 };
 use campion_runner::{Adapter, CostValue, RunError, read, run};
 
@@ -507,6 +508,45 @@ fn louvain_costs_nothing_on_an_empty_graph_and_refuses_a_digraph() {
 
     assert!(matches!(
         refusal(&Louvain::default(), "chorded-cycle.dimacs"),
+        RunError::Solve { .. }
+    ));
+}
+
+#[test]
+fn leiden_records_feasible_communities_and_their_scaled_quality() {
+    let record = run(&Leiden::default(), &fixture("two-triangles.txt"), Limits::default()).unwrap();
+    assert_eq!(record.status, Status::Feasible);
+    assert_eq!(record.bound, None);
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.certificate, vec![0, 0, 0, 1, 1, 1]);
+    // m = 7 and each triangle's degrees sum to 7: 4m·ΣLc − Σdc².
+    assert_eq!(solution.cost, CostValue::Integer(4 * 7 * 6 - 2 * 49));
+    assert_eq!(record.solver.configuration["quality"], "modularity");
+
+    let cpm = Leiden {
+        objective: Objective::Cpm,
+        resolution: Ratio::new(1, 2).unwrap(),
+        seed: 7,
+    };
+    let record = run(&cpm, &fixture("two-triangles.txt"), Limits::default()).unwrap();
+    let solution = record.solution.unwrap();
+    assert_eq!(solution.certificate, vec![0, 0, 0, 1, 1, 1]);
+    // q·ΣLc − p·Σ nc(nc − 1)/2 with p/q = 1/2: each triangle holds 3 edges and 3 pairs.
+    assert_eq!(solution.cost, CostValue::Integer(2 * 6 - 6));
+    assert_eq!(record.solver.seed, Some(7));
+    assert_eq!(record.solver.configuration["quality"], "cpm");
+    assert_eq!(record.solver.configuration["resolution"], "1/2");
+}
+
+#[test]
+fn leiden_costs_nothing_on_an_empty_graph_and_refuses_a_digraph() {
+    let record = run(&Leiden::default(), &fixture("empty.dimacs"), Limits::default()).unwrap();
+    assert_eq!(record.status, Status::Feasible);
+    let solution = record.solution.unwrap();
+    assert_eq!((solution.cost, solution.certificate), (CostValue::Integer(0), vec![]));
+
+    assert!(matches!(
+        refusal(&Leiden::default(), "chorded-cycle.dimacs"),
         RunError::Solve { .. }
     ));
 }

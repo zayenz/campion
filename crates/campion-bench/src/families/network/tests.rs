@@ -14,10 +14,11 @@ use campion_network::diameter;
 use campion_network::eccentricity;
 use campion_network::hits::{self, Hits};
 use campion_network::katz::{self, Katz, KatzOptions};
-use campion_network::modularity::{DEFAULT_RESOLUTION, Instance};
+use campion_network::modularity::{DEFAULT_RESOLUTION, Instance, Objective};
 use campion_network::pagerank::{self, PageRank, PageRankOptions};
 use campion_network::runner::{
-    ClosenessCertificate, HitsIteration, KatzIteration, LinkFile, Louvain, PowerIteration, ShiftedPowerIteration,
+    ClosenessCertificate, HitsIteration, KatzIteration, Leiden, LinkFile, Louvain, PowerIteration,
+    ShiftedPowerIteration,
 };
 use campion_runner::{Adapter, CostValue, read, run};
 
@@ -450,7 +451,51 @@ fn the_louvain_manifest_holds_checked_results() {
         assert_eq!(solution.cost, CostValue::Integer(scaled.into()), "{}", entry.name);
 
         if graph.node_count() <= 32 {
-            let found = network_oracles::improving_move(&graph, None, &solution.certificate, DEFAULT_RESOLUTION);
+            let modularity = Objective::Modularity;
+            let found =
+                network_oracles::improving_move(&graph, None, &solution.certificate, modularity, DEFAULT_RESOLUTION);
+            assert_eq!(found, None, "{}", entry.name);
+            oracle_checks += 1;
+        }
+    }
+    assert_eq!(oracle_checks, 1);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn the_leiden_manifest_holds_checked_results() {
+    let name = "network-leiden";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../benchmarks/{name}.toml"));
+    let manifest = Manifest::load(&path).unwrap();
+    let adapter = Leiden::default();
+    assert_eq!(manifest.solver, adapter.solver().id);
+    let directory: PathBuf = env::temp_dir().join(format!("campion-bench-{name}-{}", process::id()));
+    let cache = Cache::new(directory.clone());
+    let mut oracle_checks = 0;
+
+    for entry in &manifest.instances {
+        assert!(entry.known.is_none(), "{} claims a known value", entry.name);
+        let file = cache.instance(entry).unwrap();
+        let record = run(&adapter, &file, manifest.limits()).unwrap();
+        assert_eq!(record.status, Status::Feasible, "{}", entry.name);
+
+        let solution = record.solution.unwrap();
+        // The checksum ties this graph to the file.
+        let Source::PlantedPartition(generator) = &entry.source else {
+            panic!("{} is not a planted partition", entry.name);
+        };
+        let graph = generator.graph().unwrap();
+        let instance = Instance::unweighted((&graph).into()).unwrap();
+        let modularity = instance.modularity(&solution.certificate, DEFAULT_RESOLUTION).unwrap();
+        let scaled = i64::try_from(modularity.scaled).unwrap();
+        assert_eq!(solution.cost, CostValue::Integer(scaled.into()), "{}", entry.name);
+        let disconnected = network_oracles::disconnected_block(&graph, None, &solution.certificate);
+        assert_eq!(disconnected, None, "{}", entry.name);
+
+        if graph.node_count() <= 32 {
+            let modularity = Objective::Modularity;
+            let found =
+                network_oracles::improving_move(&graph, None, &solution.certificate, modularity, DEFAULT_RESOLUTION);
             assert_eq!(found, None, "{}", entry.name);
             oracle_checks += 1;
         }

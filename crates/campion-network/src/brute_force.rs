@@ -169,23 +169,45 @@
 //! overflows `i128`.
 //!
 //! [`improving_move`] looks for a single node whose move to another block, or to a block
-//! of its own, raises the modularity, by scoring every such move with [`modularity`]:
+//! of its own, raises the modularity or the CPM quality, by scoring every such move with
+//! [`modularity`] or [`cpm`]:
 //!
 //! ```
 //! use campion_graph::Graph;
 //! use campion_network::brute_force::{self, NodeMove};
-//! use campion_network::modularity::DEFAULT_RESOLUTION;
+//! use campion_network::modularity::{DEFAULT_RESOLUTION, Objective};
 //!
 //! // A path 0-1-2-3 split into {0} and {1, 2, 3}, of modularity −1/18: node 0 raises it
 //! // to 0 by joining the others.
 //! let graph = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
-//! let found = brute_force::improving_move(&graph, None, &[0, 1, 1, 1], DEFAULT_RESOLUTION);
+//! let modularity = Objective::Modularity;
+//! let found = brute_force::improving_move(&graph, None, &[0, 1, 1, 1], modularity, DEFAULT_RESOLUTION);
 //! assert_eq!(found, Some(NodeMove { node: 0, block: 1 }));
-//! assert_eq!(brute_force::improving_move(&graph, None, &[0, 0, 1, 1], DEFAULT_RESOLUTION), None);
+//! assert_eq!(brute_force::improving_move(&graph, None, &[0, 0, 1, 1], modularity, DEFAULT_RESOLUTION), None);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! It scores O(n²) partitions, each in O(n²) time, so it serves small graphs only.
+//!
+//! [`disconnected_block`] looks for a block whose nodes are not all joined through edges
+//! inside it, by a breadth-first search over the input's edges of positive weight:
+//!
+//! ```
+//! use campion_graph::Graph;
+//! use campion_network::brute_force;
+//!
+//! // A path 0-1-2-3 with the ends in one block, which no edge inside it joins.
+//! let graph = Graph::from_edges(4, &[0, 1, 2], &[1, 2, 3])?;
+//! assert_eq!(brute_force::disconnected_block(&graph, None, &[5, 7, 7, 5]), Some(5));
+//! assert_eq!(brute_force::disconnected_block(&graph, None, &[5, 5, 7, 7]), None);
+//! // An edge of weight zero joins nothing.
+//! assert_eq!(brute_force::disconnected_block(&graph, Some(&[0, 1, 1]), &[5, 5, 7, 7]), Some(5));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! It takes O(n + m) time per block.
+
+use std::collections::VecDeque;
 
 use campion_graph::{Graph, NodeId, Ratio, components};
 
@@ -195,6 +217,7 @@ use crate::eccentricity::EccentricityError;
 use crate::eigenvector::EigenvectorError;
 use crate::hits::HitsError;
 use crate::katz::{KatzError, KatzOptions};
+use crate::modularity::Objective;
 use crate::pagerank::{Dangling, Links, PageRankError, PageRankOptions, validate};
 
 /// The distance from every node to every other.
@@ -868,15 +891,21 @@ pub struct NodeMove {
 }
 
 /// Returns the first move of a single node, by node and then block label, to another
-/// block of `partition` or to a new block of its own that raises the modularity at
-/// `resolution`, or `None` if no move does. `weights` count as for [`modularity`].
+/// block of `partition` or to a new block of its own that raises the `objective`, the
+/// [`modularity`] or the [`cpm`] quality, at `resolution`, or `None` if no move does.
+/// `weights` count as for [`modularity`].
 pub fn improving_move(
     graph: &Graph,
     weights: Option<&[i64]>,
     partition: &[usize],
+    objective: Objective,
     resolution: Ratio,
 ) -> Option<NodeMove> {
-    let current = modularity(graph, weights, partition, resolution);
+    let quality = |partition: &[usize]| match objective {
+        Objective::Modularity => modularity(graph, weights, partition, resolution),
+        Objective::Cpm => cpm(graph, weights, partition, resolution),
+    };
+    let current = quality(partition);
     let new_block = partition.iter().max().map_or(0, |&largest| largest + 1);
     let mut blocks: Vec<usize> = partition.iter().copied().chain([new_block]).collect();
     blocks.sort_unstable();
@@ -885,13 +914,49 @@ pub fn improving_move(
     for node in 0..partition.len() {
         for &block in blocks.iter().filter(|&&block| block != partition[node]) {
             moved[node] = block;
-            let raised = modularity(graph, weights, &moved, resolution);
+            let raised = quality(&moved);
             // Both denominators are positive.
             if raised.numerator() * current.denominator() > current.numerator() * raised.denominator() {
                 return Some(NodeMove { node, block });
             }
         }
         moved[node] = partition[node];
+    }
+    None
+}
+
+/// Returns the label of the first block of `partition`, in order of its lowest node, whose
+/// nodes are not all joined through edges with both ends in the block, or `None` if every
+/// block is connected. Without `weights` every edge joins its ends, and with them, indexed
+/// by edge, only an edge of positive weight does.
+pub fn disconnected_block(graph: &Graph, weights: Option<&[i64]>, partition: &[usize]) -> Option<usize> {
+    let nodes = graph.node_count() as usize;
+    let mut neighbours = vec![Vec::new(); nodes];
+    for (position, &[first, second]) in graph.edges().iter().enumerate() {
+        if weights.is_none_or(|weights| weights[position] > 0) {
+            neighbours[first.index()].push(second.index());
+            neighbours[second.index()].push(first.index());
+        }
+    }
+    for start in 0..nodes {
+        let block = partition[start];
+        if partition[..start].contains(&block) {
+            continue;
+        }
+        let mut reached = vec![false; nodes];
+        reached[start] = true;
+        let mut queue = VecDeque::from([start]);
+        while let Some(node) = queue.pop_front() {
+            for &neighbour in &neighbours[node] {
+                if !reached[neighbour] && partition[neighbour] == block {
+                    reached[neighbour] = true;
+                    queue.push_back(neighbour);
+                }
+            }
+        }
+        if (0..nodes).any(|node| partition[node] == block && !reached[node]) {
+            return Some(block);
+        }
     }
     None
 }

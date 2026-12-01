@@ -123,3 +123,4 @@ One page per algorithm, grouped by family. Each page states its maturity;
 - [Katz centrality by fixed-point iteration](network-katz.md)
 - [HITS hubs and authorities by power iteration on AᵀA](network-hits.md)
 - [Communities by Louvain](network-louvain.md)
+- [Connected communities by Leiden](network-leiden.md)

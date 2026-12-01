@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use campion_graph::{NodeId, Ratio};
+use campion_network::modularity::Objective;
 use campion_network::pagerank::Dangling;
 use campion_network::runner::{
     BetweennessCertificate, Brandes, ClosenessCertificate, ClosenessSearch, EigenvectorCertificate, HitsCertificate,
-    HitsIteration, Ifub, KatzCertificate, KatzIteration, Louvain, PageRankCertificate, PowerIteration,
+    HitsIteration, Ifub, KatzCertificate, KatzIteration, Leiden, Louvain, PageRankCertificate, PowerIteration,
     ShiftedPowerIteration, TakesKosters,
 };
 use clap::{Args, Subcommand, ValueEnum};
@@ -80,6 +81,16 @@ pub(crate) enum Command {
     /// The graph's simple graph counts, without self-loops and with parallel edges once
     #[command(after_help = EXIT_CODES)]
     Louvain(LouvainArgs),
+    /// Find connected communities by seeded Leiden, which moves single nodes, refines each
+    /// community into well-connected subcommunities and merges those, while that raises
+    /// the modularity, or with `--cpm` the constant Potts model, and ends where no single
+    /// node can move to raise it. Each node's community is counted from zero, numbered in
+    /// order of its lowest node. The cost is the modularity scaled by q·4m², or the CPM
+    /// quality scaled by q, for resolution p/q and m edges, an exact integer, and the
+    /// status is feasible, since Leiden is a heuristic. The graph's simple graph counts,
+    /// without self-loops and with parallel edges once
+    #[command(after_help = EXIT_CODES)]
+    Leiden(LeidenArgs),
 }
 
 /// Runs `command` and returns the exit code of its result.
@@ -137,6 +148,18 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::Hits(args) => solve(&HitsIteration, &args.instance, args.json),
         Command::Louvain(args) => {
             let adapter = Louvain {
+                resolution: args.resolution,
+                seed: args.seed,
+            };
+            solve(&adapter, &args.instance, args.json)
+        }
+        Command::Leiden(args) => {
+            let adapter = Leiden {
+                objective: if args.cpm {
+                    Objective::Cpm
+                } else {
+                    Objective::Modularity
+                },
                 resolution: args.resolution,
                 seed: args.seed,
             };
@@ -259,6 +282,31 @@ pub(crate) struct LouvainArgs {
     /// The seed of the order in which nodes are visited
     #[arg(long, default_value_t = Louvain::default().seed)]
     seed: u64,
+
+    /// Print the JSON run record instead of a summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+pub(crate) struct LeidenArgs {
+    /// The graph file, read as for `campion network diameter`. A DIMACS `p sp` file is a
+    /// digraph, which is refused. Its weights are ignored
+    instance: PathBuf,
+
+    /// The resolution γ, at least zero: an integer, a fraction such as `1/2` or a decimal
+    /// such as `0.5`, taken exactly
+    #[arg(long, default_value = "1", value_parser = parse_resolution, allow_hyphen_values = true)]
+    resolution: Ratio,
+
+    /// The seed of the orders in which nodes are visited and of refinement's draws
+    #[arg(long, default_value_t = Leiden::default().seed)]
+    seed: u64,
+
+    /// Maximise the constant Potts model instead of modularity. At resolution 1 no two
+    /// nodes of an unweighted graph join, so a smaller one such as `1/2` is usual
+    #[arg(long)]
+    cpm: bool,
 
     /// Print the JSON run record instead of a summary
     #[arg(long)]

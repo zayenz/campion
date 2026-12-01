@@ -6,7 +6,7 @@ use campion_graph::{Graph, Ratio};
 use campion_network::brute_force;
 use campion_network::generators::planted_partition;
 use campion_network::louvain::{self, Communities, LouvainError, LouvainWorkspace, Options};
-use campion_network::modularity::{DEFAULT_RESOLUTION, Instance, Quality, adjusted_rand_index};
+use campion_network::modularity::{DEFAULT_RESOLUTION, Instance, Objective, Quality, adjusted_rand_index};
 use campion_testkit::property_config;
 use proptest::prelude::*;
 
@@ -60,7 +60,7 @@ fn assert_post_conditions(graph: &Graph, weights: Option<&[i64]>, options: &Opti
         brute_force::modularity(graph, weights, &found.labels, resolution)
     );
     prop_assert_eq!(
-        brute_force::improving_move(graph, weights, &found.labels, resolution),
+        brute_force::improving_move(graph, weights, &found.labels, Objective::Modularity, resolution),
         None
     );
     let mut next_label = 0;

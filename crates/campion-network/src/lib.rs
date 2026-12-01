@@ -63,6 +63,10 @@
 //! modularity gains exactly as those scaled integers, and ends where no single node can
 //! move to raise the modularity.
 //!
+//! [`leiden::solve`] finds communities by seeded Leiden, for modularity or the constant
+//! Potts model, with the same exact gains. Every community it returns is connected, and
+//! no single node can move to raise the quality.
+//!
 //! - [`distance`] holds the instance of the distance measures and its weight rules.
 //! - [`diameter`] holds iFUB, the search from every node of a digraph, the reusable
 //!   workspace and the checker.
@@ -77,6 +81,8 @@
 //! - [`hits`] holds power iteration on AᵀA, its reusable workspace and the checker.
 //! - [`modularity`] holds the quality instance and the agreement measures.
 //! - [`louvain`] holds local moving, aggregation and the reusable workspace.
+//! - [`leiden`] holds refinement, the split into connected parts and the reusable
+//!   workspace, and shares Louvain's local moving and aggregation.
 //! - [`brute_force`] holds the oracles that tests compare the measures with.
 //!
 //! The `generators` feature adds the `generators` module, with the planted-partition model. The
@@ -86,6 +92,7 @@
 pub mod betweenness;
 pub mod brute_force;
 pub mod closeness;
+mod community_search;
 pub mod diameter;
 pub mod distance;
 pub mod eccentricity;
@@ -94,6 +101,7 @@ pub mod eigenvector;
 pub mod generators;
 pub mod hits;
 pub mod katz;
+pub mod leiden;
 pub mod louvain;
 pub mod modularity;
 pub mod pagerank;

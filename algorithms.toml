@@ -500,6 +500,13 @@ maturity = "experimental"
 source = "Blondel, Guillaume, Lambiotte and Lefebvre, Fast unfolding of communities in large networks, Journal of Statistical Mechanics P10008, 2008; seeded local moving and aggregation with exact integer modularity gains, repeated until no single node can move"
 
 [[algorithm]]
+id = "network.leiden"
+family = "network"
+module = "campion_network::leiden"
+maturity = "experimental"
+source = "Traag, Waltman and van Eck, From Louvain to Leiden: guaranteeing well-connected communities, Scientific Reports 9, 5233, 2019; seeded local moving, refinement and aggregation for modularity and CPM with exact integer gains, and a split into connected parts where refinement merges nothing"
+
+[[algorithm]]
 id = "clique.max_clique"
 family = "clique"
 module = "campion_clique::max_clique"

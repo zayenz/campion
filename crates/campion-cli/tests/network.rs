@@ -1,6 +1,6 @@
 //! Runs `campion network diameter`, `campion network eccentricity`,
-//! `campion network closeness`, `campion network betweenness`, `campion network pagerank`, `campion network eigenvector`, `campion network katz`, `campion network hits` and
-//! `campion network louvain` on instance files.
+//! `campion network closeness`, `campion network betweenness`, `campion network pagerank`, `campion network eigenvector`, `campion network katz`, `campion network hits`,
+//! `campion network louvain` and `campion network leiden` on instance files.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -508,4 +508,48 @@ fn louvain_refuses_a_bad_resolution_and_a_digraph() {
     assert_fails_with(&louvain("chorded-cycle.dimacs", &[]), "undirected");
     let unparsed = louvain("two-triangles.txt", &["--resolution", "half"]);
     assert!(text(&unparsed.stderr).contains("not an integer, a fraction or a decimal"));
+}
+
+fn leiden(name: &str, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_campion"))
+        .args(["network", "leiden"])
+        .arg(network_fixture(name))
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn leiden_prints_the_communities_and_the_scaled_modularity() {
+    let output = leiden("two-triangles.txt", &[]);
+
+    assert_eq!(output.status.code(), Some(0));
+    // m = 7 and each triangle's degrees sum to 7, so 4m·ΣLc − Σdc² = 4·7·6 − 2·49.
+    assert_eq!(
+        text(&output.stdout),
+        "status: Feasible\ncost: 70\nassignment: 0 0 0 1 1 1\n"
+    );
+}
+
+#[test]
+fn leiden_records_cpm_its_resolution_and_seed() {
+    let record = record(&leiden(
+        "two-triangles.txt",
+        &["--json", "--cpm", "--resolution", "1/2", "--seed", "3"],
+    ));
+
+    assert_eq!(record["solver"]["id"], "network.leiden");
+    assert_eq!(record["solver"]["seed"], 3);
+    assert_eq!(record["solver"]["configuration"]["quality"], "cpm");
+    assert_eq!(record["solver"]["configuration"]["resolution"], "1/2");
+    assert_eq!(record["status"], "feasible");
+    assert_eq!(record["solution"]["certificate"], json!([0, 0, 0, 1, 1, 1]));
+    // q·ΣLc − p·Σ nc(nc − 1)/2 with p/q = 1/2: each triangle holds 3 edges and 3 pairs.
+    assert_eq!(record["solution"]["cost"], 2 * 6 - 6);
+}
+
+#[test]
+fn leiden_refuses_a_bad_resolution_and_a_digraph() {
+    assert_fails_with(&leiden("two-triangles.txt", &["--resolution", "-1/2"]), "negative");
+    assert_fails_with(&leiden("chorded-cycle.dimacs", &[]), "undirected");
 }

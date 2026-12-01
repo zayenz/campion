@@ -4,8 +4,8 @@
 
 - Total: 25
 - Ready: 1
-- Blocked: 3
-- Done: 21
+- Blocked: 2
+- Done: 22
 
 | ID | Task | State | Blocked by |
 | --- | --- | --- | --- |
@@ -19,7 +19,7 @@
 | [network-008](tasks/008-add-brandes-betweenness-with-exact-path-counts.md) | Add Brandes betweenness with exact path counts | done | network-005, network-022 |
 | [network-009](tasks/009-evaluate-modularity-and-compare-partitions.md) | Evaluate modularity and compare partitions | done | network-005, clustering-023 (clustering: done) |
 | [network-010](tasks/010-add-louvain-communities.md) | Add Louvain communities | done | network-009 |
-| [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | ready | network-010 |
+| [network-011](tasks/011-add-leiden-communities.md) | Add Leiden communities | done | network-010 |
 | [network-012](tasks/012-add-pagerank-and-personalised-pagerank.md) | Add PageRank and personalised PageRank | done | network-005 |
 | [network-013](tasks/013-add-eigenvector-centrality.md) | Add eigenvector centrality | done | network-012 |
 | [network-014](tasks/014-add-katz-centrality.md) | Add Katz centrality | done | network-012 |
@@ -31,6 +31,6 @@
 | [network-020](tasks/020-reach-network-measures-from-python.md) | Reach network measures from Python | blocked | network-017, network-023, network-024 |
 | [network-021](tasks/021-reach-network-measures-from-c.md) | Reach network measures from C++ | blocked | network-017, network-023, network-024 |
 | [network-022](tasks/022-add-the-weighted-and-directed-diameter-with-the-networkx-cro.md) | Add the weighted and directed diameter with the NetworkX cross-check | done | network-005 |
-| [network-023](tasks/023-promote-louvain-and-leiden-to-preview.md) | Promote Louvain and Leiden to preview | blocked | network-010, network-011, network-017 |
+| [network-023](tasks/023-promote-louvain-and-leiden-to-preview.md) | Promote Louvain and Leiden to preview | ready | network-010, network-011, network-017 |
 | [network-024](tasks/024-promote-pagerank-and-the-spectral-centralities-to-preview.md) | Promote PageRank and the spectral centralities to preview | done | network-012, network-013, network-014, network-015, network-017 |
 | [network-025](tasks/025-allow-for-rounding-in-the-pagerank-relabelling-property-test.md) | Allow for rounding in the PageRank relabelling property test | done | network-012 |

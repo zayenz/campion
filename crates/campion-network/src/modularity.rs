@@ -88,6 +88,16 @@ use crate::pagerank::Links;
 /// The usual resolution, γ = 1.
 pub const DEFAULT_RESOLUTION: Ratio = Ratio::from_integer(1);
 
+/// The quality that a community search maximises.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Objective {
+    /// Modularity, as [`Instance::modularity`] scores it.
+    #[default]
+    Modularity,
+    /// The constant Potts model, as [`Instance::cpm`] scores it.
+    Cpm,
+}
+
 /// A graph, with or without weights, whose partitions [`modularity`](Self::modularity)
 /// and [`cpm`](Self::cpm) score.
 ///
