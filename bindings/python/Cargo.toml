@@ -23,6 +23,7 @@ campion-flow = { path = "../../crates/campion-flow", default-features = false }
 campion-graph = { path = "../../crates/campion-graph", default-features = false }
 campion-path-search = { path = "../../crates/campion-path-search" }
 campion-pbqp = { path = "../../crates/campion-pbqp", default-features = false, features = ["proof"] }
+campion-project-scheduling = { path = "../../crates/campion-project-scheduling" }
 campion-stable-matching = { path = "../../crates/campion-stable-matching" }
 numpy = "0.30"
 pyo3 = "0.30"

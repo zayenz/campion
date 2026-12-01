@@ -8,6 +8,7 @@ mod flow;
 mod graph;
 mod path_search;
 mod pbqp;
+mod project_scheduling;
 mod stable_matching;
 
 #[pymodule(gil_used = false)]
@@ -31,6 +32,9 @@ mod _campion {
 
     #[pymodule_export]
     use crate::pbqp::pbqp;
+
+    #[pymodule_export]
+    use crate::project_scheduling::project_scheduling;
 
     #[pymodule_export]
     use crate::stable_matching::stable_matching;

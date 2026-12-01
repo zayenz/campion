@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_project_scheduling::multipass`, and it
 records and `algorithms.toml` is `project.multipass`. The facade reaches it as
 `campion::project_scheduling::multipass` with the default `project-scheduling` feature. Its
 α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
-makespan. It has no Python or C++ interface yet.
+makespan.
+Python reaches it as `campion.project_scheduling.multipass`. It has no C++ interface yet.
 
 ## What it does
 
@@ -99,6 +100,35 @@ let best = multipass::solve(&project)?;
 assert_eq!(best.schedule.makespan, 4);
 assert_eq!((best.scheme, best.rule), (Scheme::Serial, Rule::Lst));
 ```
+
+## Python
+
+`campion.project_scheduling.multipass` takes a `Project`. This is the command line's
+PSPLIB fixture:
+
+```python
+from campion import project_scheduling
+
+project = project_scheduling.read_psplib("crates/campion-project-scheduling/tests/fixtures/small.sm")
+
+best = project_scheduling.multipass(project)
+print(best.starts, best.makespan, best.lower_bound, best.scheme, best.rule)
+```
+
+```text
+[0 2 0 6 2 9] 9 7 serial lft
+```
+
+The result is a `MultipassSchedule`, whose `scheme`, `"serial"` or `"parallel"`, and `rule`
+name the pass that built the schedule, which the run record has no place for.
+A project is built with `project_scheduling.ProjectBuilder` or read with `read_project`
+or `read_psplib`, which unlike the command line read uncompressed files only. The result's
+`starts` is a read-only NumPy `int64` array in activity order, and `makespan` and
+`lower_bound`, max(LB0, LB1), are `int`s; all match Rust's exactly. The deadline is ignored
+while scheduling, as on the command line, but one below the critical path duration raises
+`ValueError`, as do a project that is not classical RCPSP and everything else that Rust
+refuses. Python has no checker, so to check a result, use Rust's. The solve releases the
+GIL and runs to completion.
 
 ## Benchmarks
 

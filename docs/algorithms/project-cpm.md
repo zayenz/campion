@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_project_scheduling::cpm`, and its id i
 records and `algorithms.toml` is `project.cpm`. The facade reaches it as
 `campion::project_scheduling::cpm` with the default `project-scheduling` feature. Its α|β|γ
 class is PS∞|temp, acyclic|Cmax: no resources, minimum lags of either sign in an acyclic
-network, and the project duration. It has no Python or C++ interface yet.
+network, and the project duration.
+Python reaches it as `campion.project_scheduling.cpm`. It has no C++ interface yet.
 
 ## What it does
 
@@ -155,6 +156,41 @@ assert_eq!(
 );
 assert_eq!(cpm::check(&project, &analysis), Ok(()));
 ```
+
+## Python
+
+`campion.project_scheduling.cpm` takes a `Project`, built with
+`project_scheduling.ProjectBuilder` or read with `read_project`. This is the project of the
+Rust example:
+
+```python
+from campion import project_scheduling
+
+builder = project_scheduling.ProjectBuilder()
+design = builder.add_activity(3)
+order = builder.add_activity(1)
+build = builder.add_activity(4)
+builder.add_precedence(design, build, 3)
+builder.add_precedence(order, build, 1)
+builder.set_deadline(9)
+
+analysis = project_scheduling.cpm(builder.build())
+print(analysis.duration, analysis.earliest_starts, analysis.latest_starts, analysis.slacks)
+print(analysis.critical_path.first, analysis.critical_path.precedences)
+```
+
+```text
+7 [0 0 3] [2 4 5] [2 4 2]
+0 [0]
+```
+
+The starts and slacks are read-only NumPy `int64` arrays in activity order, and the
+`critical_path` is a `CriticalPath` whose `precedences` are a read-only `int64` array of
+precedence ids, or `None` for a project without activities. All match Rust's exactly. Every
+`CpmError` raises `ValueError` with Rust's message, so a cyclic network points to
+`project_scheduling.stn`, and so does everything the builder refuses. Python has no
+checker, so to check a result, use Rust's. The solve releases the GIL and runs to
+completion.
 
 ## Benchmarks
 

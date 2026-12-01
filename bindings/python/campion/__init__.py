@@ -2,9 +2,20 @@
 
 from importlib.metadata import version as _distribution_version
 
-from . import clique, clustering, flow, graph, path_search, pbqp, stable_matching
+from . import clique, clustering, flow, graph, path_search, pbqp, project_scheduling, stable_matching
 from ._campion import version
 
 __version__ = _distribution_version("campion")
 
-__all__ = ["__version__", "clique", "clustering", "flow", "graph", "path_search", "pbqp", "stable_matching", "version"]
+__all__ = [
+    "__version__",
+    "clique",
+    "clustering",
+    "flow",
+    "graph",
+    "path_search",
+    "pbqp",
+    "project_scheduling",
+    "stable_matching",
+    "version",
+]

@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_project_scheduling::serial_sgs`, and i
 records and `algorithms.toml` is `project.serial_sgs`, whatever the priority rule. The facade reaches it as
 `campion::project_scheduling::serial_sgs` with the default `project-scheduling` feature. Its
 α|β|γ class is PS|prec|Cmax: renewable resources, finish-to-start precedences and the
-makespan. It has no Python or C++ interface yet.
+makespan.
+Python reaches it as `campion.project_scheduling.serial_sgs`. It has no C++ interface yet.
 
 ## What it does
 
@@ -144,6 +145,34 @@ assert_eq!(project.check(&solution), Ok(()));
 let other = serial_sgs::decode(&project, &[place, lift, inspect])?;
 assert_eq!(other.starts, [2, 0, 5]);
 ```
+
+## Python
+
+`campion.project_scheduling.serial_sgs` takes a `Project` and a rule, `"lft"` by
+default, or `"lst"`, `"mts"` or `"grpw"`. This is the command line's fixture:
+
+```python
+from campion import project_scheduling
+
+project = project_scheduling.read_project("crates/campion-project-scheduling/tests/fixtures/rcpsp.project")
+
+schedule = project_scheduling.serial_sgs(project, "lft")
+print(schedule.starts, schedule.makespan, schedule.lower_bound)
+```
+
+```text
+[2 0 5 7] 8 6
+```
+
+A project is built with `project_scheduling.ProjectBuilder` or read with `read_project`
+or `read_psplib`, which unlike the command line read uncompressed files only. The result's
+`starts` is a read-only NumPy `int64` array in activity order, and `makespan` and
+`lower_bound`, max(LB0, LB1), are `int`s; all match Rust's exactly. The deadline is ignored
+while scheduling, as on the command line, but one below the critical path duration raises
+`ValueError`, as do a project that is not classical RCPSP and everything else that Rust
+refuses. Python has no checker, so to check a result, use Rust's. The solve releases the
+GIL and runs to completion.
+An unknown rule raises `ValueError` too.
 
 ## Benchmarks
 

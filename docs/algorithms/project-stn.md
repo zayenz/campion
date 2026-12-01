@@ -4,7 +4,8 @@ Maturity: preview. The module is `campion_project_scheduling::stn`, and its id i
 records and `algorithms.toml` is `project.stn`. The facade reaches it as
 `campion::project_scheduling::stn` with the default `project-scheduling` feature. Its α|β|γ
 class is PS∞|temp|ΣS_j: no resources, minimum and maximum lags, and the sum of the earliest
-starts. It has no Python or C++ interface yet.
+starts.
+Python reaches it as `campion.project_scheduling.stn`. It has no C++ interface yet.
 
 ## What it does
 
@@ -167,6 +168,42 @@ assert_eq!(network.lag(pour, strip), Some(3));
 assert_eq!(network.lag(strip, pour), Some(-5));
 assert_eq!(stn::check(&project, &consistency), Ok(()));
 ```
+
+## Python
+
+`campion.project_scheduling.stn` takes a `Project`, built with
+`project_scheduling.ProjectBuilder` or read with `read_project` or `read_rcpsp_max`, and
+`minimal_network=True` to ask for the minimal network. This is the consistent project of the
+Rust example:
+
+```python
+from campion import project_scheduling
+
+builder = project_scheduling.ProjectBuilder()
+pour = builder.add_activity(2)
+strip = builder.add_activity(1)
+builder.add_precedence(pour, strip, 3)
+builder.add_maximum_lag(pour, strip, 5)
+
+analysis = project_scheduling.stn(builder.build(), minimal_network=True)
+print(analysis.earliest_starts, analysis.start_sum)
+print(analysis.minimal_network)
+```
+
+```text
+[0 3] 3
+[[ 0  3]
+ [-5  0]]
+```
+
+A consistent project gives a `StnAnalysis`, whose `earliest_starts` is a read-only NumPy
+`int64` array and whose `minimal_network` is a read-only n × n `int64` array, with
+`-campion.graph.INF` where the precedences imply no lag, or `None` unless asked for. An
+inconsistent project gives a `PositiveCycle`, whose `precedences` are a read-only `int64`
+array of precedence ids in cycle order. Both match Rust's exactly. Every `StnError` raises
+`ValueError` with Rust's message, and so does everything the builder refuses. Python has no
+checker, so to check a result, use Rust's. The solve releases the GIL and runs to
+completion.
 
 ## Benchmarks
 
